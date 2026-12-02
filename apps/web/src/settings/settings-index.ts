@@ -20,6 +20,11 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
   },
   {
     section: 'account',
+    label: '本地脚本接口',
+    keywords: ['local', 'api', 'script', 'cli', 'raycast', 'automation', '本地脚本'],
+  },
+  {
+    section: 'account',
     label: '自动备份',
     keywords: ['backup', 'restore', 'export', 'data', '备份', '恢复'],
   },

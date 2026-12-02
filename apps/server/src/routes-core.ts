@@ -14,6 +14,7 @@ import {
   patchUserBodySchema,
   patchWorkPolicyBodySchema,
   policyUseSchema,
+  putLocalApiBodySchema,
   putTopModelsBodySchema,
   routeUseSchema,
   serverUpdateRequestBodySchema,
@@ -466,6 +467,43 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
       ctx.logger?.warn({ err: error }, 'backup import failed');
       throw new HttpError(500, 'Backup import failed.');
     }
+  });
+
+  app.get('/api/local-api', (c) => {
+    c.header('cache-control', 'no-store');
+    requireOwnerCaller(c, ctx.authToken);
+    if (!isOwner(ctx.db, ctx.user.id)) {
+      throw new HttpError(403, 'owner session required');
+    }
+    if (ctx.localApi === undefined) {
+      return c.json({
+        enabled: false,
+        running: false,
+        url: null,
+        envControlled: false,
+        stateDir: `${ctx.homeDir}/local-api`,
+      });
+    }
+    return c.json(ctx.localApi.status());
+  });
+
+  app.put('/api/local-api', async (c) => {
+    c.header('cache-control', 'no-store');
+    requireOwnerCaller(c, ctx.authToken);
+    if (!isOwner(ctx.db, ctx.user.id)) {
+      throw new HttpError(403, 'owner session required');
+    }
+    if (
+      getCookie(c, AUTH_COOKIE) !== undefined &&
+      !sameOriginPageWrite(c, ctx.webOrigin, ctx.trustedProxies)
+    ) {
+      return c.body(null, 403);
+    }
+    if (ctx.localApi === undefined) {
+      throw new HttpError(503, 'Local scripts API is not available on this server.');
+    }
+    const body = parseWith(putLocalApiBodySchema, await jsonBody(c), 'body');
+    return c.json(await ctx.localApi.setEnabled(body.enabled));
   });
 
   app.get('/api/server/deploy', (c) => c.json(readDeployStatus(ctx.deployRecordPath)));

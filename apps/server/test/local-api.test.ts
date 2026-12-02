@@ -1,0 +1,556 @@
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { BROWSER_AUTH_HEADER, ENV_VARS } from '@cairn/shared';
+import { afterEach, describe, expect, test } from 'vitest';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
+import { createServerLogger } from '../src/lib/logger.js';
+import { proposeAction } from '../src/services/action-proposals.js';
+import { HOST_SHELL_ESCALATION_ACTION } from '../src/services/host-shell-escalation.js';
+import { createLocalApiService } from '../src/services/local-api.js';
+import { bootServer, postProject, seedRoute } from './helpers.js';
+
+const tempDirs: string[] = [];
+const cleanups: Array<() => Promise<void> | void> = [];
+
+function tempDir(prefix: string): string {
+  const dir = makeTestTempDir(prefix);
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    await cleanups.pop()?.();
+  }
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) releaseTestTempDir(dir);
+  }
+});
+
+describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', () => {
+  test('creates 0700 state dir and 0600 files, enforces Origin/Host 403 before 401 auth, and cleans up on stop', async () => {
+    const homeDir = tempDir('local-api-home-');
+    const dataDir = join(homeDir, 'server');
+    const stateDir = join(homeDir, 'local-api');
+    mkdirSync(dataDir, { recursive: true });
+
+    const s = bootServer({ homeDir, dataDir });
+    const logLines: string[] = [];
+    const logSecrets: string[] = [];
+    const logger = createServerLogger(
+      logSecrets,
+      { level: 'info' },
+      {
+        write(chunk: string) {
+          logLines.push(chunk);
+        },
+      },
+    );
+
+    const localApi = createLocalApiService(
+      {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        secretBox: s.secretBox,
+        vapidKeys: null,
+        user: s.user,
+        team: s.team,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        homeDir,
+        dataDir,
+        logger,
+      },
+      {
+        env: { [ENV_VARS.localApi]: '1', [ENV_VARS.localApiDir]: stateDir },
+        onToken: (token) => logSecrets.push(token),
+      },
+    );
+    cleanups.push(() => localApi.stop());
+
+    await localApi.sync();
+    const status = localApi.status();
+    expect(status.enabled).toBe(true);
+    expect(status.running).toBe(true);
+    expect(status.envControlled).toBe(true);
+    expect(status.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+
+    const dirMode = statSync(stateDir).mode & 0o777;
+    expect(dirMode).toBe(0o700);
+    for (const name of ['url', 'token', 'headers']) {
+      const filePath = join(stateDir, name);
+      expect(existsSync(filePath)).toBe(true);
+      expect(statSync(filePath).mode & 0o777).toBe(0o600);
+    }
+
+    const baseUrl = readFileSync(join(stateDir, 'url'), 'utf8').trim();
+    const token = readFileSync(join(stateDir, 'token'), 'utf8').trim();
+    const headersFile = readFileSync(join(stateDir, 'headers'), 'utf8');
+    expect(baseUrl).toBe(status.url);
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    expect(headersFile).toBe(`Authorization: Bearer ${token}\n`);
+
+    const port = new URL(baseUrl).port;
+
+    const originNoAuth = await fetch(`${baseUrl}/v1/status`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(originNoAuth.status).toBe(403);
+
+    const originWithAuth = await fetch(`${baseUrl}/v1/status`, {
+      headers: {
+        Origin: 'https://evil.example',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    expect(originWithAuth.status).toBe(403);
+
+    const wrongHost = await fetch(`http://localhost:${port}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(wrongHost.status).toBe(403);
+
+    const noAuth = await fetch(`${baseUrl}/v1/status`);
+    expect(noAuth.status).toBe(401);
+    expect(noAuth.headers.get('cache-control')).toBe('no-store');
+
+    const badAuth = await fetch(`${baseUrl}/v1/status`, {
+      headers: { Authorization: 'Bearer wrong-token' },
+    });
+    expect(badAuth.status).toBe(401);
+
+    const okRes = await fetch(`${baseUrl}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as { ok: boolean; teamId: string; port: number };
+    expect(okBody.ok).toBe(true);
+    expect(okBody.teamId).toBe(s.team.id);
+    expect(okBody.port).toBe(Number(port));
+
+    const nonJson = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'text/plain',
+      },
+      body: 'hello',
+    });
+    expect(nonJson.status).toBe(415);
+
+    const bigBody = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ text: 'a'.repeat(40 * 1024) }),
+    });
+    expect(bigBody.status).toBe(413);
+
+    logger.info({ leaked: token }, 'synthetic leak check');
+    const joinedLogs = logLines.join('\n');
+    expect(joinedLogs).not.toContain(token);
+
+    await localApi.stop();
+    expect(localApi.status().running).toBe(false);
+    expect(existsSync(join(stateDir, 'url'))).toBe(false);
+    expect(existsSync(join(stateDir, 'token'))).toBe(false);
+    expect(existsSync(join(stateDir, 'headers'))).toBe(false);
+  });
+
+  test('serves projects, schedules, pending, coordinator messages, schedule run, question answer, and approval respond', async () => {
+    const homeDir = tempDir('local-api-routes-');
+    const dataDir = join(homeDir, 'server');
+    const stateDir = join(homeDir, 'local-api');
+    mkdirSync(dataDir, { recursive: true });
+
+    const s = bootServer({ homeDir, dataDir });
+    seedRoute(s, 'coordinator', {
+      id: 'agent-chief-1',
+      provider: 'stub-gw',
+      modelId: 'stub-model',
+    });
+    const projectId = await postProject(s.app, 'Alpha');
+
+    const logLines: string[] = [];
+    const logSecrets: string[] = [];
+    const logger = createServerLogger(
+      logSecrets,
+      { level: 'info' },
+      {
+        write(chunk: string) {
+          logLines.push(chunk);
+        },
+      },
+    );
+
+    const localApi = createLocalApiService(
+      {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        secretBox: s.secretBox,
+        vapidKeys: null,
+        user: s.user,
+        team: s.team,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        homeDir,
+        dataDir,
+        logger,
+      },
+      {
+        env: { [ENV_VARS.localApi]: '1', [ENV_VARS.localApiDir]: stateDir },
+        onToken: (token) => logSecrets.push(token),
+      },
+    );
+    cleanups.push(() => localApi.stop());
+    await localApi.sync();
+
+    const baseUrl = readFileSync(join(stateDir, 'url'), 'utf8').trim();
+    const token = readFileSync(join(stateDir, 'token'), 'utf8').trim();
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const projRes = await fetch(`${baseUrl}/v1/projects`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(projRes.status).toBe(200);
+    const projects = (await projRes.json()) as Array<{ id: string; name: string }>;
+    expect(projects.some((p) => p.id === projectId && p.name === 'Alpha')).toBe(true);
+
+    const secretPayloadText = 'TOP_SECRET_BODY_SHOULD_NOT_BE_LOGGED_12345';
+    const msgRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: secretPayloadText,
+        projectId,
+        clientMessageId: 'cli-msg-1',
+      }),
+    });
+    expect(msgRes.status).toBe(202);
+    const msgBody = (await msgRes.json()) as {
+      ok: boolean;
+      threadId: string;
+      messageId: string;
+      replayed: boolean;
+    };
+    expect(msgBody.ok).toBe(true);
+    expect(msgBody.replayed).toBe(false);
+
+    const replayRes = await fetch(`${baseUrl}/v1/coordinator/messages`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        text: secretPayloadText,
+        projectId,
+        clientMessageId: 'cli-msg-1',
+      }),
+    });
+    expect(replayRes.status).toBe(202);
+    const replayBody = (await replayRes.json()) as { messageId: string; replayed: boolean };
+    expect(replayBody.replayed).toBe(true);
+    expect(replayBody.messageId).toBe(msgBody.messageId);
+
+    const futureMs = nowMs() + 3_600_000;
+    const chiefRow = s.db.select().from(chief).get();
+    if (chiefRow === undefined) throw new Error('chief row missing');
+    const schedThreadId = `chief-${newRecordId()}`;
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: schedThreadId,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        projectId,
+        title: 'Scheduled check',
+        createdAt: nowMs(),
+        updatedAt: nowMs(),
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: nowMs(),
+        toolDefHashes: {},
+        toolResultHashes: {},
+      })
+      .run();
+    const schedId = newRecordId();
+    s.db
+      .insert(schedule)
+      .values({
+        id: schedId,
+        teamId: s.team.id,
+        projectId,
+        todoId: null,
+        chiefThreadId: schedThreadId,
+        kind: 'daily',
+        cron: null,
+        prompt: 'Check build status',
+        enabled: true,
+        at: futureMs,
+        tz: 'UTC',
+        nextRunAt: futureMs,
+        lastRunAt: null,
+        lastRunStatus: null,
+        lastRunError: null,
+        pausedReason: null,
+        triggerSpec: null,
+        webhookTokenHash: null,
+        webhookMasked: null,
+        webhookLastUsedAt: null,
+        missedRunWindowMs: 1_800_000,
+        createdAt: nowMs(),
+        createdBy: s.user.id,
+      })
+      .run();
+
+    const schedListRes = await fetch(`${baseUrl}/v1/schedules`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(schedListRes.status).toBe(200);
+    const schedList = (await schedListRes.json()) as Array<{ id: string }>;
+    expect(schedList.some((row) => row.id === schedId)).toBe(true);
+
+    const runSchedRes = await fetch(`${baseUrl}/v1/schedules/${schedId}/run`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(runSchedRes.status).toBe(202);
+
+    const runSchedAgain = await fetch(`${baseUrl}/v1/schedules/${schedId}/run`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(runSchedAgain.status).toBe(409);
+
+    const qId = `ask-${newRecordId()}`;
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: qId,
+        threadId: msgBody.threadId,
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: 'ask_user_question',
+          requestId: qId,
+          status: 'pending',
+          questions: [
+            {
+              header: 'Target',
+              question: 'Which build?',
+              options: [
+                { label: 'Debug', description: 'Debug build' },
+                { label: 'Release', description: 'Release build' },
+              ],
+            },
+          ],
+          answers: null,
+          parkedAt: nowMs(),
+        }),
+        projectId,
+        createdAt: nowMs(),
+      })
+      .run();
+
+    const safeProposal = proposeAction(s.db, {
+      teamId: s.team.id,
+      actionId: 'todo.delete',
+      targetId: 'todo-1',
+      input: { todoIds: [], versions: {} },
+      threadId: msgBody.threadId,
+      scopeProjectId: projectId,
+    });
+    const hostEscalationProposal = proposeAction(s.db, {
+      teamId: s.team.id,
+      actionId: HOST_SHELL_ESCALATION_ACTION,
+      targetId: 'exec-1',
+      input: { stepId: 'step-1', command: 'echo hi' },
+      threadId: msgBody.threadId,
+      scopeProjectId: projectId,
+    });
+
+    const pendingRes = await fetch(`${baseUrl}/v1/pending`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(pendingRes.status).toBe(200);
+    const pending = (await pendingRes.json()) as {
+      questions: Array<{ requestId: string; threadId: string }>;
+      approvals: Array<{ requestId: string; actionId: string; requiresOwnerInApp: boolean }>;
+    };
+    expect(pending.questions.some((q) => q.requestId === qId)).toBe(true);
+    expect(
+      pending.approvals.find((a) => a.requestId === safeProposal.proposalId)?.requiresOwnerInApp,
+    ).toBe(false);
+    expect(
+      pending.approvals.find((a) => a.requestId === hostEscalationProposal.proposalId)
+        ?.requiresOwnerInApp,
+    ).toBe(true);
+
+    const ansRes = await fetch(`${baseUrl}/v1/questions/${qId}/answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ answers: [{ header: 'Target', choices: ['Debug'] }] }),
+    });
+    expect(ansRes.status).toBe(200);
+
+    const ansAgain = await fetch(`${baseUrl}/v1/questions/${qId}/answer`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ answers: [{ header: 'Target', choices: ['Debug'] }] }),
+    });
+    expect(ansAgain.status).toBe(409);
+
+    const escAccept = await fetch(
+      `${baseUrl}/v1/approvals/${hostEscalationProposal.proposalId}/respond`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ decision: 'accept' }),
+      },
+    );
+    expect(escAccept.status).toBe(403);
+
+    const safeDecline = await fetch(`${baseUrl}/v1/approvals/${safeProposal.proposalId}/respond`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ decision: 'decline' }),
+    });
+    expect(safeDecline.status).toBe(200);
+
+    const logs = logLines.join('\n');
+    expect(logs).not.toContain(token);
+    expect(logs).not.toContain(secretPayloadText);
+  });
+
+  test('/api/local-api persists toggle state, hides token, and returns 409 when env controlled', async () => {
+    const homeDir = tempDir('local-api-settings-');
+    const dataDir = join(homeDir, 'server');
+    const stateDir = join(homeDir, 'local-api');
+    mkdirSync(dataDir, { recursive: true });
+
+    const s = bootServer({
+      homeDir,
+      dataDir,
+      authToken: 'owner-auth-token',
+      loopbackOwner: true,
+    });
+    const localApi = createLocalApiService(
+      {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        secretBox: s.secretBox,
+        vapidKeys: null,
+        user: s.user,
+        team: s.team,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        homeDir,
+        dataDir,
+      },
+      { env: { [ENV_VARS.localApiDir]: stateDir } },
+    );
+    cleanups.push(() => localApi.stop());
+    s.ctx.localApi = localApi;
+
+    const getOff = await s.app.request('/api/local-api', {
+      headers: { Authorization: 'Bearer owner-auth-token' },
+    });
+    expect(getOff.status).toBe(200);
+    const offBody = (await getOff.json()) as {
+      enabled: boolean;
+      running: boolean;
+      url: string | null;
+      envControlled: boolean;
+    };
+    expect(offBody).toMatchObject({
+      enabled: false,
+      running: false,
+      url: null,
+      envControlled: false,
+    });
+
+    const putOn = await s.app.request('/api/local-api', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer owner-auth-token',
+        'Content-Type': 'application/json',
+        [BROWSER_AUTH_HEADER]: '1',
+      },
+      body: JSON.stringify({ enabled: true }),
+    });
+    expect(putOn.status).toBe(200);
+    const onText = await putOn.text();
+    const onBody = JSON.parse(onText) as {
+      enabled: boolean;
+      running: boolean;
+      url: string | null;
+      envControlled: boolean;
+    };
+    expect(onBody.enabled).toBe(true);
+    expect(onBody.running).toBe(true);
+    expect(onBody.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    const diskToken = readFileSync(join(stateDir, 'token'), 'utf8').trim();
+    expect(onText).not.toContain(diskToken);
+
+    const persisted = JSON.parse(readFileSync(join(dataDir, 'local-api.json'), 'utf8')) as {
+      enabled: boolean;
+    };
+    expect(persisted.enabled).toBe(true);
+
+    const putOff = await s.app.request('/api/local-api', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer owner-auth-token',
+        'Content-Type': 'application/json',
+        [BROWSER_AUTH_HEADER]: '1',
+      },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(putOff.status).toBe(200);
+    expect(existsSync(join(stateDir, 'token'))).toBe(false);
+
+    const envControlled = createLocalApiService(
+      {
+        db: s.db,
+        hub: s.hub,
+        machineHub: s.machineHub,
+        convHub: s.convHub,
+        secretBox: s.secretBox,
+        vapidKeys: null,
+        user: s.user,
+        team: s.team,
+        reposDir: s.reposDir,
+        attachmentsDir: s.attachmentsDir,
+        homeDir,
+        dataDir,
+      },
+      { env: { [ENV_VARS.localApi]: '1', [ENV_VARS.localApiDir]: stateDir } },
+    );
+    cleanups.push(() => envControlled.stop());
+    await envControlled.sync();
+    s.ctx.localApi = envControlled;
+
+    const blockedPut = await s.app.request('/api/local-api', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer owner-auth-token',
+        'Content-Type': 'application/json',
+        [BROWSER_AUTH_HEADER]: '1',
+      },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(blockedPut.status).toBe(409);
+  });
+});

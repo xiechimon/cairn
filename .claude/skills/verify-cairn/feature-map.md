@@ -645,7 +645,7 @@ Reach:
 - Web routes: `/app/account`
 - Settings: `设置` (Settings) › `账号` (Account)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `account-about`, `account-appearance`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `server-version`
+- Test ids in its code: `account-about`, `account-appearance`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`, `server-version`
 - Verify recipes: [.claude/skills/verify-cairn/features/avatars.md](features/avatars.md)
 - Research: [docs/research/bot-identity-and-coauthorship-2026-11-07.md](../../../docs/research/bot-identity-and-coauthorship-2026-11-07.md)
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
@@ -814,6 +814,26 @@ Reach:
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
 - Backend design: [docs/design/im-connections.md](../../../docs/design/im-connections.md)
 - Evidence: `apps/server/test/im-wechat.test.ts`, `apps/server/test/im-slack.test.ts`, `apps/server/test/im-core.test.ts`, `apps/server/test/im-routes.test.ts`
+
+### local-scripts-api
+
+**Local scripts API and CLI** (shipped, centrality 3). An opt-in loopback-only HTTP API on 127.0.0.1 with bearer-token auth and strict Origin/Host CSRF guards, paired with `cairn local-api` CLI subcommands so local scripts can message the Coordinator, run schedules, and answer pending questions or safe approvals without exposing tokens in argv or logs.
+
+States: Disabled by default in Settings > Account, enabled via UI toggle or CAIRN_LOCAL_API=1 (showing the active 127.0.0.1 URL without revealing the token, or env-managed when overridden), and stopped cleanly on disable or shutdown with 0600 state files removed.
+
+Reach:
+
+1. `settings account`
+2. `click testid:local-api-toggle`
+
+- Web routes: none
+- Settings: `设置` (Settings) › `账号` (Account)
+- Keyboard shortcuts in its code: none
+- Test ids in its code: `account-about`, `account-appearance`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`, `server-version`
+- Research: n/a: aligned with OpenBot docs/automation.md local scripts API contract
+- Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
+- Backend design: [docs/design/p1-1-local-scripts-api.md](../../../docs/design/p1-1-local-scripts-api.md)
+- Evidence: `apps/server/test/local-api.test.ts`, `packages/shared/test/local-api-command.test.ts`, `apps/daemon/test/local-api-cli.test.ts`, `apps/web/test/local-api-settings.test.ts`, `apps/web/e2e/local-api-settings.spec.ts`
 
 ### mail-connector
 

@@ -11,6 +11,7 @@ import {
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { BRAND, ENV_VARS, PROVIDER_COMMAND_NOTICE, sleep } from '@cairn/shared';
+import { runLocalApiCommand } from '@cairn/shared/local-api-command';
 import { activeManagedBin } from '@cairn/shared/managed-bin';
 import { runPasswordCommand } from '@cairn/shared/owner-password';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
@@ -370,6 +371,22 @@ export function buildProgram(): Command {
       const code = runPasswordCommand({
         env: process.env,
         writeOut: (text) => process.stdout.write(text),
+      });
+      if (code !== 0) process.exitCode = code;
+    });
+
+  program
+    .command('local-api')
+    .description('Call the loopback Local scripts API using the local state files')
+    .allowUnknownOption(true)
+    .allowExcessArguments(true)
+    .helpOption(false)
+    .argument('[args...]', 'Local API subcommand and arguments')
+    .action(async (args: string[]) => {
+      const code = await runLocalApiCommand(args, {
+        env: process.env,
+        writeOut: (text) => process.stdout.write(text),
+        writeErr: (text) => process.stderr.write(text),
       });
       if (code !== 0) process.exitCode = code;
     });

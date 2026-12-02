@@ -43,6 +43,10 @@
     "projects-and-settings": {
       "features": ["projects", "secrets", "machines"],
       "modes": ["browser"]
+    },
+    "local-scripts-api": {
+      "features": ["local-scripts-api"],
+      "modes": ["local-server", "remote-server", "browser"]
     }
   }
 }

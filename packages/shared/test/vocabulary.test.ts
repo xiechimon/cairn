@@ -456,6 +456,9 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       agentImportHome,
       parentPid,
       ownerChannel,
+      localApi,
+      localApiPort,
+      localApiDir,
       ...observed
     } = ENV_VARS;
     expect(observed).toEqual({
@@ -484,6 +487,9 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(claudeBin).toBe('CAIRN_CLAUDE_BIN');
     expect(agentImportHome).toBe('CAIRN_AGENT_IMPORT_HOME');
     expect(ownerChannel).toBe('CAIRN_OWNER_CHANNEL');
+    expect(localApi).toBe('CAIRN_LOCAL_API');
+    expect(localApiPort).toBe('CAIRN_LOCAL_API_PORT');
+    expect(localApiDir).toBe('CAIRN_LOCAL_API_DIR');
   });
 
   it('credential formats match the observed shapes (key prefix follows the BRAND slot)', () => {

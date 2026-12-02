@@ -1,0 +1,362 @@
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+import type { Readable } from 'node:stream';
+import { BRAND, ENV_VARS } from '../brand.js';
+import {
+  LOCAL_API_DIR_NAME,
+  LOCAL_API_TOKEN_FILE,
+  LOCAL_API_URL_FILE,
+  type LocalApiPendingResponse,
+} from '../records/local-api.js';
+import type { AskUserAnswer } from '../records/message.js';
+
+export interface LocalApiCommandIo {
+  env: NodeJS.ProcessEnv;
+  stdin?: Readable;
+  writeOut(text: string): void;
+  writeErr(text: string): void;
+}
+
+const EXIT = { done: 0, failed: 1, usage: 2, unreachable: 5 } as const;
+
+const USAGE = `Usage:
+  cairn local-api status [--json]
+  cairn local-api projects [--json]
+  cairn local-api schedules [--json]
+  cairn local-api send <text|-> [--thread <id>] [--project <id>] [--id <key>] [--tz <tz>] [--json]
+  cairn local-api schedule-run <scheduleId> [--json]
+  cairn local-api pending [--json]
+  cairn local-api answer <questionId> <answer...> [--json]
+  cairn local-api respond <requestId> <accept|decline> [--json]`;
+
+class CliError extends Error {
+  constructor(
+    message: string,
+    readonly exitCode: number,
+  ) {
+    super(message);
+  }
+}
+
+export function localApiStateDir(
+  env: NodeJS.ProcessEnv = process.env,
+  homeOverride?: string,
+): string {
+  const override = env[ENV_VARS.localApiDir];
+  if (override !== undefined && override !== '') return resolve(override);
+  const home = resolve(homeOverride ?? env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName));
+  return join(home, LOCAL_API_DIR_NAME);
+}
+
+async function readConnection(dir: string): Promise<{ url: string; token: string }> {
+  try {
+    const [url, token] = await Promise.all([
+      readFile(join(dir, LOCAL_API_URL_FILE), 'utf8'),
+      readFile(join(dir, LOCAL_API_TOKEN_FILE), 'utf8'),
+    ]);
+    const trimmedUrl = url.trim();
+    const trimmedToken = token.trim();
+    if (!trimmedUrl || !trimmedToken) throw new Error('empty local-api credentials');
+    return { url: trimmedUrl, token: trimmedToken };
+  } catch {
+    throw new CliError(
+      `Local scripts API is not running (no active state files in ${dir}). Enable it in Settings > Account or set ${ENV_VARS.localApi}=1.`,
+      EXIT.unreachable,
+    );
+  }
+}
+
+async function requestLocalApi<T>(
+  target: { url: string; token: string },
+  method: 'GET' | 'POST',
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${target.url}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${target.token}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new CliError(`Local scripts API did not answer at ${target.url}.`, EXIT.unreachable);
+  }
+  const raw = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = raw ? JSON.parse(raw) : null;
+  } catch {
+    parsed = null;
+  }
+  if (response.ok) return parsed as T;
+  const reason =
+    parsed !== null &&
+    typeof parsed === 'object' &&
+    'error' in parsed &&
+    typeof (parsed as { error?: unknown }).error === 'string'
+      ? (parsed as { error: string }).error
+      : `HTTP ${response.status}`;
+  if (response.status === 401 || response.status === 403) {
+    throw new CliError(reason, response.status === 401 ? EXIT.unreachable : EXIT.failed);
+  }
+  throw new CliError(reason, EXIT.failed);
+}
+
+function parseCliArgs(argv: readonly string[]): {
+  positional: string[];
+  flags: Map<string, string | true>;
+} {
+  const valued = new Set(['--thread', '--project', '--id', '--tz']);
+  const booleanFlags = new Set(['--json', '--help', '-h']);
+  const positional: string[] = [];
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? '';
+    if (arg === '--') {
+      positional.push(...argv.slice(i + 1));
+      break;
+    }
+    if (!arg.startsWith('-') || arg === '-') {
+      positional.push(arg);
+      continue;
+    }
+    if (booleanFlags.has(arg)) {
+      flags.set(arg, true);
+      continue;
+    }
+    if (!valued.has(arg)) throw new CliError(`Unknown option ${arg}.`, EXIT.usage);
+    const value = argv[++i];
+    if (value === undefined) throw new CliError(`${arg} requires a value.`, EXIT.usage);
+    flags.set(arg, value);
+  }
+  return { positional, flags };
+}
+
+async function readStdinText(stdin: Readable = process.stdin): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function matchOptionLabel(options: readonly { label: string }[], raw: string): string {
+  const needle = raw.trim().toLowerCase();
+  return options.find((opt) => opt.label.trim().toLowerCase() === needle)?.label ?? raw.trim();
+}
+
+function buildAnswers(
+  pending: LocalApiPendingResponse,
+  questionId: string,
+  answerArgs: readonly string[],
+): AskUserAnswer[] {
+  const entry = pending.questions.find((q) => q.requestId === questionId);
+  if (entry === undefined) {
+    throw new CliError(`Pending question ${questionId} not found.`, EXIT.failed);
+  }
+  if (answerArgs.length === 0) {
+    throw new CliError('Provide an answer value.', EXIT.usage);
+  }
+  if (entry.questions.length === 1) {
+    const q = entry.questions[0];
+    if (q === undefined) {
+      throw new CliError(`Pending question ${questionId} has no prompts.`, EXIT.failed);
+    }
+    if (q.options.length === 0) {
+      const text = answerArgs.join(' ').trim();
+      if (!text) throw new CliError('Answer text cannot be empty.', EXIT.usage);
+      return [{ header: q.header, text }];
+    }
+    if (q.multiSelect === true) {
+      return [
+        {
+          header: q.header,
+          choices: answerArgs.map((arg) => matchOptionLabel(q.options, arg)),
+        },
+      ];
+    }
+    const single = answerArgs.join(' ').trim();
+    return [{ header: q.header, choices: [matchOptionLabel(q.options, single)] }];
+  }
+  if (answerArgs.length !== entry.questions.length) {
+    throw new CliError(
+      `Question ${questionId} expects ${entry.questions.length} answers, got ${answerArgs.length}.`,
+      EXIT.usage,
+    );
+  }
+  return entry.questions.map((q, index) => {
+    const raw = (answerArgs[index] ?? '').trim();
+    if (q.options.length === 0) {
+      return { header: q.header, text: raw };
+    }
+    return { header: q.header, choices: [matchOptionLabel(q.options, raw)] };
+  });
+}
+
+async function execute(
+  positional: readonly string[],
+  flags: Map<string, string | true>,
+  io: LocalApiCommandIo,
+): Promise<{ data: unknown; text: string }> {
+  const [sub, ...rest] = positional;
+  if (!sub || flags.has('--help') || flags.has('-h')) {
+    throw new CliError(USAGE, sub ? EXIT.done : EXIT.usage);
+  }
+  const target = await readConnection(localApiStateDir(io.env));
+
+  switch (sub) {
+    case 'status': {
+      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const data = await requestLocalApi<{ ok: boolean; teamId: string; port: number }>(
+        target,
+        'GET',
+        '/v1/status',
+      );
+      return { data, text: `Running at ${target.url} (team ${data.teamId})` };
+    }
+    case 'projects': {
+      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const projects = await requestLocalApi<Array<{ id: string; name: string }>>(
+        target,
+        'GET',
+        '/v1/projects',
+      );
+      return {
+        data: { projects },
+        text: projects.map((p) => `${p.id}\t${p.name}`).join('\n'),
+      };
+    }
+    case 'schedules': {
+      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const schedules = await requestLocalApi<
+        Array<{ id: string; kind: string; enabled: boolean; prompt: string }>
+      >(target, 'GET', '/v1/schedules');
+      return {
+        data: { schedules },
+        text: schedules
+          .map(
+            (s) =>
+              `${s.id}\t${s.enabled ? 'enabled' : 'paused'}\t${s.kind}\t${s.prompt.slice(0, 60)}`,
+          )
+          .join('\n'),
+      };
+    }
+    case 'send': {
+      const [rawText, ...extra] = rest;
+      if (!rawText || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const text = rawText === '-' ? await readStdinText(io.stdin) : rawText;
+      const threadId = flags.get('--thread');
+      const projectId = flags.get('--project');
+      const clientMessageId = flags.get('--id');
+      const tz = flags.get('--tz');
+      const body = {
+        text,
+        ...(typeof threadId === 'string' ? { threadId } : {}),
+        ...(typeof projectId === 'string' ? { projectId } : {}),
+        ...(typeof clientMessageId === 'string' ? { clientMessageId } : {}),
+        ...(typeof tz === 'string' ? { tz } : {}),
+      };
+      const data = await requestLocalApi<{
+        ok: boolean;
+        threadId: string;
+        messageId: string;
+        replayed: boolean;
+      }>(target, 'POST', '/v1/coordinator/messages', body);
+      return {
+        data,
+        text: `Queued message ${data.messageId} on thread ${data.threadId}${data.replayed ? ' (replayed)' : ''}`,
+      };
+    }
+    case 'schedule-run': {
+      const [scheduleId, ...extra] = rest;
+      if (!scheduleId || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const data = await requestLocalApi<{ ok: boolean; schedule: { id: string } }>(
+        target,
+        'POST',
+        `/v1/schedules/${encodeURIComponent(scheduleId)}/run`,
+      );
+      return { data, text: `Triggered schedule ${data.schedule.id}` };
+    }
+    case 'pending': {
+      if (rest.length > 0) throw new CliError(USAGE, EXIT.usage);
+      const data = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
+      const lines = [
+        ...data.questions.map(
+          (q) =>
+            `question\t${q.requestId}\t${q.questions.map((item) => item.question).join(' | ')}`,
+        ),
+        ...data.approvals.map(
+          (a) =>
+            `approval\t${a.requestId}\t${a.actionId}${a.requiresOwnerInApp ? '\t(owner-in-app)' : ''}`,
+        ),
+      ];
+      return {
+        data,
+        text: lines.length === 0 ? 'No pending questions or approvals.' : lines.join('\n'),
+      };
+    }
+    case 'answer': {
+      const [questionId, ...answerArgs] = rest;
+      if (!questionId || answerArgs.length === 0) throw new CliError(USAGE, EXIT.usage);
+      const pending = await requestLocalApi<LocalApiPendingResponse>(target, 'GET', '/v1/pending');
+      const answers = buildAnswers(pending, questionId, answerArgs);
+      const data = await requestLocalApi<{ ok: boolean }>(
+        target,
+        'POST',
+        `/v1/questions/${encodeURIComponent(questionId)}/answer`,
+        { answers },
+      );
+      return { data, text: `Answered question ${questionId}` };
+    }
+    case 'respond': {
+      const [requestId, decision, ...extra] = rest;
+      if (!requestId || !decision || extra.length > 0) throw new CliError(USAGE, EXIT.usage);
+      if (
+        decision !== 'accept' &&
+        decision !== 'decline' &&
+        decision !== 'allow-once' &&
+        decision !== 'refuse'
+      ) {
+        throw new CliError('Decision must be accept or decline.', EXIT.usage);
+      }
+      const data = await requestLocalApi<{ ok: boolean; status: string }>(
+        target,
+        'POST',
+        `/v1/approvals/${encodeURIComponent(requestId)}/respond`,
+        { decision },
+      );
+      return { data, text: `Approval ${requestId}: ${data.status}` };
+    }
+    default:
+      throw new CliError(USAGE, EXIT.usage);
+  }
+}
+
+export async function runLocalApiCommand(
+  args: readonly string[],
+  io: LocalApiCommandIo,
+): Promise<number> {
+  let json = false;
+  try {
+    const { positional, flags } = parseCliArgs(args);
+    json = flags.has('--json');
+    const { data, text } = await execute(positional, flags, io);
+    io.writeOut(json ? `${JSON.stringify(data)}\n` : text ? `${text}\n` : '');
+    return EXIT.done;
+  } catch (error) {
+    const exitCode = error instanceof CliError ? error.exitCode : EXIT.failed;
+    const message = error instanceof Error ? error.message : String(error);
+    if (json) {
+      io.writeOut(`${JSON.stringify({ ok: exitCode === EXIT.done, exitCode, error: message })}\n`);
+    } else if (exitCode === EXIT.done) {
+      io.writeOut(`${message}\n`);
+    } else {
+      io.writeErr(`${message}\n`);
+    }
+    return exitCode;
+  }
+}

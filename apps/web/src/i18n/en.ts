@@ -3563,4 +3563,8 @@ export const EN: Record<string, string> = {
   关闭其他标签页: 'Close other tabs',
   选择一个面板开始: 'Choose a panel to open',
   侧边面板: 'Side panel',
+  本地脚本: 'Local scripts',
+  本地脚本接口: 'Local scripts API',
+  切换本地脚本接口: 'Toggle local scripts API',
+  由环境变量控制: 'Managed by env',
 };

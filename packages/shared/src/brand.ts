@@ -67,6 +67,9 @@ export const ENV_VARS = {
   agentImportHome: 'CAIRN_AGENT_IMPORT_HOME',
   parentPid: 'CAIRN_PARENT_PID',
   ownerChannel: 'CAIRN_OWNER_CHANNEL',
+  localApi: 'CAIRN_LOCAL_API',
+  localApiPort: 'CAIRN_LOCAL_API_PORT',
+  localApiDir: 'CAIRN_LOCAL_API_DIR',
 } as const;
 
 export const OWNER_CHANNEL_HEADER = 'x-cairn-owner-channel';

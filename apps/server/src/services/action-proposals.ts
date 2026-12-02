@@ -127,6 +127,16 @@ function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean 
   );
 }
 
+export function isOwnerOnlyProposalAction(
+  actionId: string,
+  registry: readonly ActionEntry[] = SLICE1_ACTIONS,
+): boolean {
+  const entry = registry.find((item) => item.id === actionId) ?? connectorActionForId(actionId);
+  const external =
+    (entry !== undefined && isExternalActionClass(entry.class)) || isConnectorActionId(actionId);
+  return external || actionId === HOST_SHELL_ESCALATION_ACTION;
+}
+
 export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX}${proposalId}`;
 
 const cardDigest = (questions: readonly AskUserQuestion[]) => hashInput(questions);

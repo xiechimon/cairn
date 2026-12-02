@@ -307,6 +307,7 @@ export const FILE_RULES = new Map([
     'apps/web/src/routes/account-page.tsx',
     [
       'account-',
+      'local-api-settings',
       'team-attribution-',
       'user-menu-',
       'cds-density',

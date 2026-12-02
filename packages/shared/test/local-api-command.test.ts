@@ -1,0 +1,202 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { afterEach, describe, expect, test } from 'vitest';
+import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { ENV_VARS } from '../src/brand.js';
+import { runLocalApiCommand } from '../src/node/local-api-command.js';
+
+const tempDirs: string[] = [];
+const cleanups: Array<() => Promise<void> | void> = [];
+
+function tempDir(prefix: string): string {
+  const dir = makeTestTempDir(prefix);
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  while (cleanups.length > 0) {
+    await cleanups.pop()?.();
+  }
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) releaseTestTempDir(dir);
+  }
+});
+
+async function startStubServer(
+  handler: (req: IncomingMessage, body: string, res: ServerResponse) => void,
+): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+    req.on('end', () => {
+      handler(req, Buffer.concat(chunks).toString('utf8'), res);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+describe('runLocalApiCommand', () => {
+  test('exits 5 when local-api state files are absent', async () => {
+    const dir = tempDir('local-api-cmd-missing-');
+    let out = '';
+    let err = '';
+    const code = await runLocalApiCommand(['status'], {
+      env: { [ENV_VARS.localApiDir]: dir },
+      writeOut: (t) => {
+        out += t;
+      },
+      writeErr: (t) => {
+        err += t;
+      },
+    });
+    expect(code).toBe(5);
+    expect(out).toBe('');
+    expect(err).toContain('Local scripts API is not running');
+  });
+
+  test('executes status, send, schedule-run, pending, answer, and respond without leaking token', async () => {
+    const dir = tempDir('local-api-cmd-ok-');
+    const token = 'super-secret-local-token-xyz';
+    const seen: Array<{ method: string; url: string; auth: string | undefined; body: string }> = [];
+
+    const stub = await startStubServer((req, body, res) => {
+      seen.push({
+        method: req.method ?? '',
+        url: req.url ?? '',
+        auth: req.headers.authorization,
+        body,
+      });
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/status') {
+        res.end(JSON.stringify({ ok: true, teamId: 'team-1', port: 12345 }));
+        return;
+      }
+      if (req.url === '/v1/coordinator/messages') {
+        res.statusCode = 202;
+        res.end(JSON.stringify({ ok: true, threadId: 't-1', messageId: 'm-1', replayed: false }));
+        return;
+      }
+      if (req.url === '/v1/schedules/sched-1/run') {
+        res.statusCode = 202;
+        res.end(JSON.stringify({ ok: true, schedule: { id: 'sched-1' } }));
+        return;
+      }
+      if (req.url === '/v1/pending') {
+        res.end(
+          JSON.stringify({
+            questions: [
+              {
+                requestId: 'ask-1',
+                threadId: 't-1',
+                projectId: null,
+                parked: true,
+                createdAt: 1,
+                questions: [
+                  {
+                    header: 'Build',
+                    question: 'Which target?',
+                    options: [{ label: 'Debug', description: 'Debug' }],
+                  },
+                ],
+              },
+            ],
+            approvals: [
+              {
+                requestId: 'prop-1',
+                actionId: 'todo.delete',
+                targetId: 'todo-1',
+                threadId: 't-1',
+                requiresOwnerInApp: false,
+                questions: [],
+                expiresAt: 9999999999999,
+                createdAt: 1,
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (req.url === '/v1/questions/ask-1/answer') {
+        res.end(JSON.stringify({ ok: true, question: { requestId: 'ask-1', status: 'answered' } }));
+        return;
+      }
+      if (req.url === '/v1/approvals/prop-1/respond') {
+        res.end(JSON.stringify({ ok: true, status: 'executed' }));
+        return;
+      }
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: 'not found' }));
+    });
+    cleanups.push(stub.close);
+
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'url'), stub.url);
+    writeFileSync(join(dir, 'token'), token);
+
+    const run = async (args: string[], stdinText?: string) => {
+      let out = '';
+      let err = '';
+      const code = await runLocalApiCommand(args, {
+        env: { [ENV_VARS.localApiDir]: dir },
+        stdin: stdinText !== undefined ? Readable.from([stdinText]) : undefined,
+        writeOut: (t) => {
+          out += t;
+        },
+        writeErr: (t) => {
+          err += t;
+        },
+      });
+      expect(out).not.toContain(token);
+      expect(err).not.toContain(token);
+      return { code, out, err };
+    };
+
+    const st = await run(['status', '--json']);
+    expect(st.code).toBe(0);
+    expect(JSON.parse(st.out)).toMatchObject({ ok: true, teamId: 'team-1' });
+
+    const snd = await run(['send', '-', '--project', 'proj-1', '--id', 'c-1'], 'Hello from stdin');
+    expect(snd.code).toBe(0);
+    expect(JSON.parse(seen.at(-1)?.body ?? '{}')).toEqual({
+      text: 'Hello from stdin',
+      projectId: 'proj-1',
+      clientMessageId: 'c-1',
+    });
+
+    const sch = await run(['schedule-run', 'sched-1']);
+    expect(sch.code).toBe(0);
+
+    const pnd = await run(['pending']);
+    expect(pnd.code).toBe(0);
+    expect(pnd.out).toContain('ask-1');
+    expect(pnd.out).toContain('prop-1');
+
+    const ans = await run(['answer', 'ask-1', 'debug']);
+    expect(ans.code).toBe(0);
+    expect(JSON.parse(seen.at(-1)?.body ?? '{}')).toEqual({
+      answers: [{ header: 'Build', choices: ['Debug'] }],
+    });
+
+    const rsp = await run(['respond', 'prop-1', 'accept']);
+    expect(rsp.code).toBe(0);
+    expect(JSON.parse(seen.at(-1)?.body ?? '{}')).toEqual({ decision: 'accept' });
+
+    for (const req of seen) {
+      expect(req.auth).toBe(`Bearer ${token}`);
+    }
+  });
+});

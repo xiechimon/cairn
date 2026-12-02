@@ -38,7 +38,7 @@ import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
-import { runServerCommand } from './server-command.js';
+import { runAsyncServerCommand } from './server-command.js';
 import {
   clearLaunchdServerOwner,
   ensureInitialOwnerPassword,
@@ -68,6 +68,7 @@ import { createSlackAdapter } from './services/im/slack.js';
 import { createWechatAdapter } from './services/im/wechat.js';
 import { backfillImTranscriptRows } from './services/im-transcript-backfill.js';
 import { backfillInfoReportVersions } from './services/info-handoff.js';
+import { createLocalApiService } from './services/local-api.js';
 import { MachineWakeHub } from './services/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines.js';
 import { createMailConnector } from './services/mail-connector.js';
@@ -107,7 +108,7 @@ import { backfillTranscriptOrigins } from './services/transcript-origin-backfill
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
-const commandExit = runServerCommand(process.argv.slice(2), {
+const commandExit = await runAsyncServerCommand(process.argv.slice(2), {
   env: process.env,
   writeOut: (text) => process.stdout.write(text),
   writeErr: (text) => process.stderr.write(text),
@@ -446,6 +447,29 @@ const runnerBootstrap = createRunnerBootstrap({
   tailscaleSshAvailable: process.platform !== 'darwin',
 });
 if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
+const localApi = createLocalApiService(
+  {
+    db,
+    hub,
+    machineHub,
+    convHub,
+    secretBox,
+    vapidKeys,
+    user: seeded.user,
+    team: seeded.team,
+    reposDir,
+    attachmentsDir,
+    homeDir: config.homeDir,
+    dataDir: config.dataDir,
+    logger,
+  },
+  {
+    onToken: (token) => {
+      logSecrets.push(token);
+    },
+  },
+);
+ctx.localApi = localApi;
 const app = createApp(ctx, logger);
 
 adoptGithubConnectorGrants({ db, box: secretBox });
@@ -545,6 +569,10 @@ if (config.authToken === null) {
   });
 }
 
+await localApi.sync().catch((error: unknown) => {
+  logger.warn({ err: error }, 'local scripts API could not start');
+});
+
 const server = serve(
   {
     fetch: app.fetch,
@@ -624,6 +652,7 @@ async function shutdown(): Promise<void> {
   await runShutdownSteps(
     [
       { run: () => drained, deadlineMs: SHUTDOWN_STEP_MS },
+      { run: () => localApi.stop(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => tailscale.withdraw(), deadlineMs: TAILSCALE_WITHDRAW_MS },
       { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },
       {

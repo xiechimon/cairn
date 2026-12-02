@@ -512,6 +512,59 @@
       "key": "CAIRN_MEMORY_HOLD_POLL_MS",
       "scope": "product",
       "userScenario": "Optional interval in milliseconds for daemon host memory pressure polling; when unset, Cairn polls automatically in the background."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_LOCAL_API",
+      "scope": "product",
+      "userScenario": "Set to 1 to start the loopback-only Local scripts API on boot without toggling Settings > Account, or 0 to keep it off on headless hosts."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_LOCAL_API_PORT",
+      "scope": "product",
+      "userScenario": "Optional fixed 127.0.0.1 port for the Local scripts API; leave unset so Cairn picks a free loopback port automatically and writes it to the state directory."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_LOCAL_API_DIR",
+      "scope": "product",
+      "userScenario": "Optional directory where Cairn writes the Local scripts API url, token, and headers files (0600); leave unset to use ~/.cairn/local-api."
+    },
+    {
+      "type": "setting",
+      "key": "putLocalApiBodySchema.enabled",
+      "userScenario": "Toggle Local scripts API on or off in Settings > Account; Cairn persists that choice in server state and starts or stops the 127.0.0.1 listener accordingly."
+    },
+    {
+      "type": "setting",
+      "key": "localApiMessageBodySchema.text",
+      "userScenario": "Nothing to set in UI: running cairn local-api send \"...\" sends your message text in POST /v1/coordinator/messages to start a Coordinator turn."
+    },
+    {
+      "type": "setting",
+      "key": "localApiMessageBodySchema.threadId",
+      "userScenario": "Nothing to set in UI: passing --thread <id> to cairn local-api send continues an existing Coordinator conversation thread instead of picking the default."
+    },
+    {
+      "type": "setting",
+      "key": "localApiMessageBodySchema.projectId",
+      "userScenario": "Nothing to set in UI: passing --project <id> to cairn local-api send attaches that project context to the new Coordinator message."
+    },
+    {
+      "type": "setting",
+      "key": "localApiMessageBodySchema.clientMessageId",
+      "userScenario": "Nothing to set in UI: local scripts may pass an idempotency key in POST /v1/coordinator/messages so retrying a timed-out script request does not duplicate turns."
+    },
+    {
+      "type": "setting",
+      "key": "localApiMessageBodySchema.tz",
+      "userScenario": "Nothing to set in UI: cairn local-api send forwards the caller IANA timezone in POST /v1/coordinator/messages so time-sensitive replies match local time."
+    },
+    {
+      "type": "setting",
+      "key": "localApiApprovalRespondBodySchema.decision",
+      "userScenario": "Nothing to set in UI: running cairn local-api respond <id> accept|decline records your approval choice on safe local proposals while blocking host escalations."
     }
   ]
 }

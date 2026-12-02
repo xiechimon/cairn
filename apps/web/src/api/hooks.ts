@@ -42,6 +42,7 @@ import type {
   ImportSkillBody,
   ImWechatLoginPoll,
   ImWechatLoginStart,
+  LocalApiStatus,
   MachineRecord,
   MailAccountCreateBody,
   MailAccountRecord,
@@ -580,6 +581,26 @@ export function useServerVersion(enabled: boolean) {
     enabled,
     refetchInterval: 60_000,
     retry: false,
+  });
+}
+
+export function useLocalApi(enabled: boolean) {
+  return useQuery({
+    queryKey: ['local-api'],
+    queryFn: () => api.get<LocalApiStatus>('/api/local-api'),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSetLocalApiEnabled() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { action: '切换本地脚本接口' },
+    mutationFn: (enabled: boolean) => api.put<LocalApiStatus>('/api/local-api', { enabled }),
+    onSuccess: (next) => {
+      qc.setQueryData(['local-api'], next);
+    },
   });
 }
 

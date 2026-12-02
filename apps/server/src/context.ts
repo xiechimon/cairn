@@ -13,6 +13,7 @@ import type { CodexDeviceState } from './services/codex-device-login.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
 import type { ImService } from './services/im/core.js';
+import type { LocalApiController } from './services/local-api.js';
 import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { PendingUpload } from './services/machine-uploads.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
@@ -72,6 +73,7 @@ export interface AppContext {
   backupStatusPath?: string;
   backupService?: BackupService;
   deployRecordPath?: string;
+  localApi?: LocalApiController;
   hostUpdate?: HostUpdateContext;
   releaseWatcher?: ReleaseWatcher;
   skillsDir: string;

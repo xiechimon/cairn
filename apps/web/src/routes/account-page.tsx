@@ -1,7 +1,12 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useApiMutations, useServerVersion } from '../api/hooks.js';
+import {
+  useApiMutations,
+  useLocalApi,
+  useServerVersion,
+  useSetLocalApiEnabled,
+} from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useDesktopUpdateControl } from '../board/desktop-update.js';
 import { useNotificationPermission } from '../board/notify-banner.js';
@@ -76,6 +81,8 @@ export function AccountPage() {
   const notifyBlocked = !desktopShell && notifyPrefOn && notifyPermission === 'denied';
   const devicePushLive = live && teamId !== undefined && !desktopShell && pushDeviceSupported();
   const serverVersion = useServerVersion(live);
+  const localApi = useLocalApi(live);
+  const setLocalApi = useSetLocalApiEnabled();
   const desktopUpdate = useDesktopUpdateControl();
   const showDesktopUpdate = desktopUpdate.bridge !== null;
   const desktopActionLabel =
@@ -281,6 +288,39 @@ export function AccountPage() {
                   )}
                 </SettingsRow>
               )}
+            </SettingsCard>
+          </SettingsSection>
+        )}
+        {live && localApi.data !== undefined && (
+          <SettingsSection title={t('本地脚本')} testId="account-local-api">
+            <SettingsCard>
+              <SettingsRow label={t('本地脚本接口')} testId="local-api-row">
+                {localApi.data.envControlled ? (
+                  <span className="text-ui text-content-secondary" data-testid="local-api-env-note">
+                    {t('由环境变量控制')}
+                  </span>
+                ) : (
+                  localApi.data.url !== null && (
+                    <span
+                      className="font-mono text-ui text-content-secondary tabular-nums"
+                      data-testid="local-api-url"
+                    >
+                      {localApi.data.url}
+                    </span>
+                  )
+                )}
+                <ToggleSwitch
+                  aria-label={t('本地脚本接口')}
+                  data-testid="local-api-toggle"
+                  checked={localApi.data.enabled}
+                  disabled={setLocalApi.isPending || localApi.data.envControlled}
+                  onCheckedChange={(checked) => {
+                    setLocalApi.mutate(checked, {
+                      onError: (error) => toastError(t('保存失败，请重试。'), error),
+                    });
+                  }}
+                />
+              </SettingsRow>
             </SettingsCard>
           </SettingsSection>
         )}

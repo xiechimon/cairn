@@ -2733,6 +2733,67 @@
         "apps/server/test/mail-imap.test.ts",
         "apps/server/test/mail-connector.test.ts"
       ]
+    },
+    {
+      "id": "local-scripts-api",
+      "name": "Local scripts API and CLI",
+      "summary": "An opt-in loopback-only HTTP API on 127.0.0.1 with bearer-token auth and strict Origin/Host CSRF guards, paired with `cairn local-api` CLI subcommands so local scripts can message the Coordinator, run schedules, and answer pending questions or safe approvals without exposing tokens in argv or logs.",
+      "states": "Disabled by default in Settings > Account, enabled via UI toggle or CAIRN_LOCAL_API=1 (showing the active 127.0.0.1 URL without revealing the token, or env-managed when overridden), and stopped cleanly on disable or shutdown with 0600 state files removed.",
+      "centrality": 3,
+      "status": "shipped",
+      "code": {
+        "web": [
+          "apps/web/src/routes/account-page.tsx"
+        ],
+        "server": [
+          "apps/server/src/services/local-api.ts",
+          "apps/server/src/services/local-api-pending.ts",
+          "apps/server/src/routes-local-api.ts"
+        ],
+        "daemon": [
+          "apps/daemon/src/cli.ts"
+        ],
+        "other": [
+          "packages/shared/src/records/local-api.ts",
+          "packages/shared/src/node/local-api-command.ts"
+        ]
+      },
+      "routes": {
+        "web": [
+          "settings:account"
+        ],
+        "server": [
+          "/api/local-api",
+          "/v1/status",
+          "/v1/projects",
+          "/v1/schedules",
+          "/v1/pending",
+          "/v1/coordinator/messages",
+          "/v1/schedules/:scheduleId/run",
+          "/v1/questions/:questionId/answer",
+          "/v1/approvals/:requestId/respond"
+        ]
+      },
+      "reach": [
+        "settings account",
+        "click testid:local-api-toggle"
+      ],
+      "research": {
+        "na": "aligned with OpenBot docs/automation.md local scripts API contract"
+      },
+      "frontendDesign": [
+        "docs/design/references/settings"
+      ],
+      "backendDesign": [
+        "docs/design/p1-1-local-scripts-api.md"
+      ],
+      "evidence": [
+        "apps/server/test/local-api.test.ts",
+        "packages/shared/test/local-api-command.test.ts",
+        "apps/daemon/test/local-api-cli.test.ts",
+        "apps/web/test/local-api-settings.test.ts",
+        "apps/web/e2e/local-api-settings.spec.ts"
+      ]
     }
   ]
 }
