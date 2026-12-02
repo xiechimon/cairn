@@ -134,7 +134,7 @@ test('a check never reflows the page: the result pops up from Verify, closes on 
 }) => {
   const mode = { current: 'slow' as Verify };
   await open(page, mode);
-  await expect(row(page)).toContainText('订阅 · 3 个模型');
+  await expect(row(page).getByTestId('provider-subtitle')).toHaveCount(0);
   const badge = row(page).getByTestId('subscription-quota-mini');
   await expect(badge).toHaveText('剩 62%');
   await expect(badge).toHaveAttribute('aria-label', '5 小时 剩 62%');

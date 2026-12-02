@@ -64,7 +64,6 @@ export interface ProviderItem {
   secondary?: string | null;
   Mark: ProviderMark;
   version?: string | null;
-  status: string;
   statusLabel: string;
   statusGlyph: ProviderStatus;
   tone: ProviderTone;
@@ -133,7 +132,7 @@ export function ProviderInstanceRow({
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex items-start gap-3 px-3.5 py-3',
+        'group/row relative flex items-center gap-3 px-3.5 py-3',
         grip !== undefined && 'pl-1.5',
         dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--e2)'
@@ -151,13 +150,12 @@ export function ProviderInstanceRow({
           item.name,
           item.secondary ?? null,
           item.version == null ? null : `v${item.version}`,
-          item.status,
           statusLabel,
         ]
           .filter(Boolean)
           .join(' ')}
         onClick={onSelect}
-        className="h-auto min-w-0 flex-1 items-start justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
+        className="h-auto min-w-0 flex-1 items-center justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
       >
         <span className="flex min-w-0 flex-1 items-start gap-2 p-px">
           <item.Mark
@@ -182,15 +180,6 @@ export function ProviderInstanceRow({
                 {item.secondary}
               </span>
             )}
-            <span className="flex min-w-0 items-center gap-1.5 text-meta tabular-nums">
-              <span
-                data-testid="provider-subtitle"
-                title={item.status}
-                className="truncate text-content-secondary"
-              >
-                {item.status}
-              </span>
-            </span>
           </span>
         </span>
         {(item.aside !== undefined || showStatusMark) && (

@@ -11,8 +11,9 @@ test('fixture: the routing page separates providers from the rule graph tab', as
   await page.goto('/app/settings/routing?scenario=model-routing');
   await expect(page.getByTestId('routing-tab-providers')).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByTestId('routing-tab-routing')).toHaveAttribute('aria-checked', 'false');
-  const rows = page.getByTestId('provider-instance');
-  await expect(rows.filter({ hasText: '订阅' })).toHaveCount(4);
+  const rows = page.locator('[data-testid="provider-instance"][data-instance-id^="subscription:"]');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first().getByTestId('provider-subtitle')).toHaveCount(0);
   const work = page.locator('[data-instance-id="subscription:sub-work"]');
   await work.click();
   await expect(page.getByTestId('subscription-detail')).toHaveAttribute('data-account-id', 'sub-work');
@@ -165,9 +166,10 @@ test('live: rename, verify and remove hit the agreed routes', async ({
   await expect.poll(() => calls).toContain('verify s1');
 
   const codex = page.locator('[data-instance-id="provider:p1"]');
-  await expect(codex).toContainText('订阅');
+  await expect(codex.getByTestId('provider-subtitle')).toHaveCount(0);
   await codex.click();
   await expect(page.getByTestId('subscription-detail')).toHaveCount(0);
+  await expect(page.getByTestId('provider-editor')).toContainText('订阅');
 
   await page.locator('[data-instance-id="subscription:s2"]').click();
   await expect(detail).toHaveAttribute('data-account-id', 's2');

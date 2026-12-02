@@ -421,10 +421,6 @@ export function providerRowStatus(
   };
 }
 
-export function subscriptionSummary(modelCount: number, t: TFunc): string {
-  return [t('订阅'), t('{n} 个模型', { n: modelCount })].join(' · ');
-}
-
 function isApiVerificationCheck(check: SubscriptionCheck): boolean {
   if (check.via !== undefined) return check.via === 'api';
   return (

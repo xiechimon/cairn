@@ -89,12 +89,11 @@ for (const theme of ['light', 'dark'] as const) {
         await row.getByRole('button').first().click();
         await expect(row).toHaveAttribute('aria-current', 'true');
       }
-      for (const testId of ['subscription-quota-mini', 'provider-subtitle']) {
-        expect(
-          await findLowContrast(page, `[data-instance-id="subscription:quota-account"] [data-testid="${testId}"]`),
-          `A3: ${theme} ${state} ${percent} text meets WCAG 1.4.3`,
-        ).toEqual([]);
-      }
+      await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
+      expect(
+        await findLowContrast(page, '[data-instance-id="subscription:quota-account"] [data-testid="subscription-quota-mini"]'),
+        `A3: ${theme} ${state} ${percent} text meets WCAG 1.4.3`,
+      ).toEqual([]);
     }
     const remaining = page.getByTestId('subscription-quota-remaining');
     await expect(remaining).toHaveText(`剩 ${percent}`);
@@ -125,12 +124,11 @@ for (const theme of ['light', 'dark'] as const) {
   test(`${theme}: the selected provider's secondary text meets AA contrast`, async ({ page }) => {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await page.goto('/app/settings/routing?scenario=model-routing');
-    const status = page
-      .locator('[data-instance-id][aria-current="true"]')
-      .getByTestId('provider-subtitle');
-    await expect(status).toBeVisible();
-    await expect(status).toHaveText(/^订阅 · \d+ 个模型$/);
-    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="provider-subtitle"]')).toEqual([]);
+    const selected = page.locator('[data-instance-id][aria-current="true"]');
+    const quota = selected.getByTestId('subscription-quota-mini');
+    await expect(selected.getByTestId('provider-subtitle')).toHaveCount(0);
+    await expect(quota).toHaveText(/^剩 \d+%$/);
+    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="subscription-quota-mini"]')).toEqual([]);
   });
 }
 

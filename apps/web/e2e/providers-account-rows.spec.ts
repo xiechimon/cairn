@@ -5,7 +5,7 @@ import { mockLive } from './chief-home-mock';
 const URL = '/app/settings/routing?scenario=model-routing';
 const CHECK_WORDS = ['可用', '未验证', '验证中', '验证失败', '登录失效'];
 for (const width of [1440, 390]) {
-  test(`subscription rows at ${width}px: one subtitle line and no diagnostic or usage copy`, async ({
+  test(`subscription rows at ${width}px: no redundant subtitle or diagnostic or usage copy`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -16,13 +16,14 @@ for (const width of [1440, 390]) {
     const count = await rows.count();
     for (let i = 0; i < count; i += 1) {
       const row = rows.nth(i);
-      await expect(row.getByText(/^订阅 · \d+ 个模型$/)).toHaveCSS('white-space', 'nowrap');
+      await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
+      await expect(row.locator('span.truncate').first()).toHaveCSS('white-space', 'nowrap');
       const text = (await row.textContent()) ?? '';
       expect(CHECK_WORDS.filter((word) => text.includes(word)), text).toEqual([]);
-      await expect(row.getByTestId('provider-subtitle')).not.toContainText(
-        /最近使用|尚未使用|需要更新 Cairn|需要新版 Cairn/,
+      await expect(row).not.toContainText(
+        /订阅 · \d+ 个模型|最近使用|尚未使用|需要更新 Cairn|需要新版 Cairn/,
       );
-      await expect(row.getByTestId('provider-subtitle')).not.toContainText(/冷却至|额度用尽|已过期/);
+      await expect(row).not.toContainText(/冷却至|额度用尽|已过期/);
     }
   });
 }
@@ -66,12 +67,11 @@ for (const theme of ['light', 'dark'] as const) {
       const list = page.getByTestId('provider-list');
       const row = list.getByTestId('provider-instance');
       const name = row.getByText(label, { exact: true });
-      const subtitle = row.getByTestId('provider-subtitle');
       const badge = row.getByTestId('subscription-quota-mini');
       await expect(name).toBeVisible();
-      await expect(subtitle).toHaveText('订阅 · 3 个模型');
+      await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
       await expect(badge).toHaveText('剩 7%');
-      await expect(subtitle).not.toContainText(/更新|新版|最近使用|尚未使用/);
+      await expect(row).not.toContainText(/订阅 · \d+ 个模型|更新|新版|最近使用|尚未使用/);
       await expect(badge).toHaveAccessibleName(`${windowLabel} 剩 7%`);
       await expect(badge).toHaveAttribute('title', `${windowLabel} 剩 7%`);
       await expect(
@@ -99,35 +99,33 @@ for (const theme of ['light', 'dark'] as const) {
         columnBox.width,
         'R1: the text column retains readable available width',
       ).toBeGreaterThanOrEqual(6 * rem);
-      for (const target of [name, subtitle]) {
-        const geometry = await target.evaluate((element) => {
-          const range = document.createRange();
-          range.selectNodeContents(element);
-          const rect = element.getBoundingClientRect();
-          return {
-            left: rect.left,
-            right: rect.right,
-            width: rect.width,
-            clientWidth: element.clientWidth,
-            scrollWidth: element.scrollWidth,
-            textWidth: range.getBoundingClientRect().width,
-          };
-        });
-        expect(geometry.left, 'R1: text starts inside the row').toBeGreaterThanOrEqual(rowBox.x);
+      const geometry = await name.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          textWidth: range.getBoundingClientRect().width,
+        };
+      });
+      expect(geometry.left, 'R1: text starts inside the row').toBeGreaterThanOrEqual(rowBox.x);
+      expect(
+        geometry.right,
+        'R1: the badge never overlaps the name',
+      ).toBeLessThanOrEqual(badgeBox.x);
+      if (label === 'Claude') {
         expect(
-          geometry.right,
-          'R1: the badge never overlaps the name or model count',
-        ).toBeLessThanOrEqual(badgeBox.x);
-        if (target === subtitle || label === 'Claude') {
-          expect(
-            geometry.scrollWidth,
-            'R1: the model count and short provider name are not clipped',
-          ).toBeLessThanOrEqual(geometry.clientWidth);
-          expect(
-            geometry.textWidth,
-            'R1: all subtitle glyphs fit, not just their element',
-          ).toBeLessThanOrEqual(geometry.width + 1);
-        }
+          geometry.scrollWidth,
+          'R1: short provider name is not clipped',
+        ).toBeLessThanOrEqual(geometry.clientWidth);
+        expect(
+          geometry.textWidth,
+          'R1: all name glyphs fit, not just their element',
+        ).toBeLessThanOrEqual(geometry.width + 1);
       }
       expect(
         badgeBox.x + badgeBox.width,
@@ -326,10 +324,9 @@ test('C1: the cooling fixture row button announces the same status as its detail
   const status = page.getByTestId('subscription-status');
   await expect(status).toHaveText(/^冷却至 .+/);
   await expect(row.locator('svg.lucide-clock-3')).toBeVisible();
-  const subtitle = row.getByTestId('provider-subtitle');
-  await expect(subtitle).toHaveText(/^订阅 · \d+ 个模型$/);
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
   await expect(row.getByRole('button').first()).toHaveAccessibleName(
-    `Work ${await subtitle.textContent()} ${await status.textContent()}`,
+    `Work ${await status.textContent()}`,
   );
 });
 
@@ -355,8 +352,8 @@ for (const { state, status, icon } of [
     });
     await page.goto('/app/settings/routing');
     const row = page.getByTestId('provider-instance');
-    await expect(row.getByRole('button').first()).toHaveAccessibleName(`Claude 订阅 · 0 个模型 ${status}`);
-    await expect(row.getByTestId('provider-subtitle')).toHaveText('订阅 · 0 个模型');
+    await expect(row.getByRole('button').first()).toHaveAccessibleName(`Claude ${status}`);
+    await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
     await expect(page.getByTestId('subscription-status')).toHaveText(status);
     await expect(row.locator(`svg.lucide-${icon}`)).toBeVisible();
     await expect(row).not.toContainText(status);
@@ -442,7 +439,7 @@ for (const theme of ['light', 'dark'] as const) {
         ).toBe(false);
       }
       expect(geometry.pageWidth, 'R1: no horizontal scroll at 390px').toBeLessThanOrEqual(390);
-      await expect(page.getByTestId('provider-subtitle').first()).toHaveCSS('white-space', 'nowrap');
+      await expect(page.getByTestId('provider-subtitle')).toHaveCount(0);
     });
   }
 }
@@ -452,7 +449,7 @@ test('the Devin subscription lists its catalog models and shows no quota section
 }) => {
   await page.goto(URL);
   const row = page.locator('[data-instance-id="subscription:sub-devin"]');
-  await expect(row.getByText('订阅 · 5 个模型', { exact: true })).toBeVisible();
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
   await expect(row.getByTestId('subscription-quota-mini')).toHaveCount(0);
   await row.click();
   const detail = page.getByTestId('subscription-detail');
@@ -474,13 +471,13 @@ test('subscriptions whose Runner reports nothing: Claude reads 0 models and warn
 }) => {
   await page.goto('/app/settings/routing?scenario=model-routing-no-runner');
   const row = page.locator('[data-instance-id="subscription:sub-personal"]');
-  await expect(row.getByText('订阅 · 0 个模型', { exact: true })).toBeVisible();
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
   await expect(row).toHaveAttribute('data-tone', 'warn');
   await row.click();
   const detail = page.getByTestId('subscription-detail');
   await expect(detail).toContainText('尚未勾选模型。从上游获取模型清单后勾选。');
   const devin = page.locator('[data-instance-id="subscription:sub-devin"]');
-  await expect(devin.getByText('订阅 · 5 个模型', { exact: true })).toBeVisible();
+  await expect(devin.getByTestId('provider-subtitle')).toHaveCount(0);
   await expect(devin).toHaveAttribute('data-tone', 'ok');
   await devin.click();
   await expect(detail.getByTestId('subscription-model')).toHaveCount(5);
@@ -507,7 +504,7 @@ test('an account nobody has used says so once, and still has a quota line of its
   await page.goto('/app/settings/routing');
   const row = page.getByTestId('provider-instance');
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('订阅 · 0 个模型');
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
   await expect(row).not.toContainText('未验证');
   await expect(row).not.toContainText('最近使用');
   const detail = page.getByTestId('subscription-detail');

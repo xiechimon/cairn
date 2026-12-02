@@ -154,7 +154,8 @@ it.each([false, true].flatMap((metadata) =>
     const html = renderProviderPage(client);
     expect(html.match(/data-testid="provider-instance"/g)).toHaveLength(1);
     expect(html).toContain('data-instance-id="provider:provider-a"');
-    expect(html).toContain('aria-label="Engineering provider API key · 1 个模型 未检查"');
+    expect(html).toContain('aria-label="Engineering provider 未检查"');
+    expect(html).not.toContain('data-testid="provider-subtitle"');
     expect(html).toContain('data-testid="provider-editor"');
     expect(html).toContain('data-model-id="current"');
     expect(html).not.toMatch(/data-testid="query-(loading|error)"/);
@@ -167,9 +168,8 @@ it('keeps update and last-use text out of the row and shows each fact once in th
   const { row, detail } = renderAccount(CLAUDE, CLAUDE_MODELS);
   expect(row).toContain(CLAUDE.label);
   expect(row).not.toContain('最近使用');
-  const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-  expect(subtitle).toBe('订阅 · 3 个模型');
-  expect(subtitle).not.toMatch(/更新 Cairn|需要新版 Cairn|最近使用/);
+  expect(row).not.toContain('data-testid="provider-subtitle"');
+  expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|更新 Cairn|需要新版 Cairn|最近使用/);
   expect(row).toContain('data-tone="warn"');
   expect(detail.match(/最近使用/g)).toHaveLength(1);
   expect(detail.match(/3 个模型需要新版 Cairn/g)).toHaveLength(1);
@@ -200,9 +200,8 @@ it('keeps retired models needing an update in the single notice', () => {
   expect(notices[0]?.[0]).not.toContain('claude-opus');
   expect(detail).toContain('data-model-id="claude-haiku-5-5" data-liveness="dead"');
   expect(detail).toContain('已下架');
-  const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-  expect(subtitle).toBe('订阅 · 3 个模型');
-  expect(subtitle).not.toMatch(/需要新版 Cairn|最近使用/);
+  expect(row).not.toContain('data-testid="provider-subtitle"');
+  expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|需要新版 Cairn|最近使用/);
 });
 
 it.each([null, 'Max', 'InternationalDesignAndEngineeringWorkspaceAnnualSubscriptionPlan'])(
@@ -309,9 +308,8 @@ it.each([
       lastUsedAt,
       windows: [...other, windowOf('seven_day', utilization, NOW + 73 * HOUR)],
     }, models);
-    const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-    expect(subtitle).toBe(`订阅 · ${models.length} 个模型`);
-    expect(subtitle).not.toMatch(/更新|新版|最近使用|尚未使用/);
+    expect(row).not.toContain('data-testid="provider-subtitle"');
+    expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|更新|新版|最近使用|尚未使用/);
     const badge = row.match(
       /data-testid="subscription-quota-mini"[^>]*>([^<]+)<\/span>/,
     )?.[1];
@@ -320,7 +318,7 @@ it.each([
     )?.[1];
     expect(badge).toBe(remaining);
     expect(remaining).toBe(`剩 ${percent}`);
-    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}订阅 · ${models.length} 个模型${badge}`);
+    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}${badge}`);
     expect(row).not.toMatch(/>5h \d+%/);
     expect(row).toContain('data-window="seven_day"');
     expect(row).toContain(`aria-label="每周 剩 ${percent}"`);
@@ -390,8 +388,8 @@ it.each([
   expect(detail).toContain(`aria-label="${remaining}"`);
   expect(row).toContain(`aria-label="${remaining}"`);
   expect(row).toContain(`title="${remaining}"`);
-  const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-  expect(subtitle).not.toMatch(/需要新版 Cairn|最近使用/);
+  expect(row).not.toContain('data-testid="provider-subtitle"');
+  expect(stripHtmlTags(row)).not.toMatch(/需要新版 Cairn|最近使用/);
 });
 
 function pickedModels(
@@ -424,9 +422,8 @@ it.each((['claude', 'antigravity', 'devin'] as const).flatMap((vendor) => [
     if (state === 'expired') expect(detail).toContain('这个订阅已过期');
     const label = row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1];
     expect(label).toContain(detailStatus);
-    const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-    expect(subtitle).toBe('订阅 · 3 个模型');
-    expect(subtitle).not.toMatch(/需要新版 Cairn|最近使用|冷却|额度用尽|已过期/);
+    expect(row).not.toContain('data-testid="provider-subtitle"');
+    expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|需要新版 Cairn|最近使用|冷却|额度用尽|已过期/);
   },
 );
 
@@ -441,16 +438,14 @@ it.each((['claude', 'antigravity', 'devin'] as const).flatMap((vendor) => [
       models,
     );
     expect(row).toMatch(new RegExp(`<svg(?=[^>]*aria-hidden="true")[^>]*class="[^"]*lucide-${icon}[^"]*"`));
-    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}订阅 · ${models.length} 个模型`);
+    expect(stripHtmlTags(row)).toBe(CLAUDE.label);
   }
 });
 
 it('uses existing readable ink only inside provider rows and details', () => {
   const { row, detail } = renderAccount({ ...CLAUDE, windows: [windowOf('seven_day', 0.4, null)] });
-  for (const testId of ['provider-subtitle', 'subscription-quota-mini']) {
-    const classes = row.match(new RegExp(`data-testid="${testId}"[^>]*class="([^"]+)"`))?.[1];
-    expect(classes?.split(' ')).toContain('text-content-secondary');
-  }
+  const classes = row.match(/data-testid="subscription-quota-mini"[^>]*class="([^"]+)"/)?.[1];
+  expect(classes?.split(' ')).toContain('text-content-secondary');
   expect(detail).toContain('[&amp;_.text-content-tertiary]:text-content-secondary');
   expect(detail).toContain('[&amp;_[data-variant=destructive]]:text-foreground');
 });
@@ -470,7 +465,7 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
       windows: [windowOf('five_hour', 0.2, NOW + HOUR), windowOf('seven_day', 0.7, NOW + 73 * HOUR), windowOf('billing_period', 0.4, null)],
     }, models);
     expect(row).toContain(CLAUDE.label);
-    expect(row).toContain('订阅 · 3 个模型');
+    expect(row).not.toContain('data-testid="provider-subtitle"');
     for (const field of ['Max', '最近使用', '5 小时', '每周', '计费周期', '剩 80%', '剩 30%', '剩 60%', '重置', 'current-model', 'retired-model', 'new-model', '已下架', '1 个模型需要新版 Cairn', '200K', 'provider-more-actions']) {
       expect(detail, `${vendor}: ${field}`).toContain(field);
     }
@@ -511,9 +506,8 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
       expect(label).toBeDefined();
       expect(label).not.toContain('没有模型');
       for (const reason of labels) expect(label).toContain(reason);
-      const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-      expect(subtitle).toBe(`订阅 · ${models.length} 个模型`);
-      expect(subtitle).not.toMatch(/更新|新版|最近使用|已下架|可用/);
+      expect(row).not.toContain('data-testid="provider-subtitle"');
+      expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|更新|新版|最近使用|已下架|可用/);
     }
   },
 );
@@ -532,15 +526,15 @@ it.each(['anthropic', 'custom-endpoint'])(
       };
       const { row, detail } = renderAccount(null, models, [record]);
       const kind = providerId === 'anthropic' ? 'API key' : '自定义端点';
-      const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-      expect(subtitle).toBe(`${kind} · ${models.length} 个模型`);
+      expect(row).not.toContain('data-testid="provider-subtitle"');
+      expect(row).not.toMatch(/(API key|自定义端点) · \d+ 个模型/);
       expect(row).toContain(`data-tone="${status === 'healthy' ? 'off' : 'warn'}"`);
       const label = row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1];
       expect(label).toBeDefined();
       if (status === 'empty') {
         const glyph = row.match(/data-testid="provider-status-mark"[^>]*aria-label="([^"]*)"/)?.[1];
         expect(glyph).toBe('未检查 · 需要处理');
-        expect(label).toBe(`${record.label} ${kind} · 0 个模型 ${glyph}`);
+        expect(label).toBe(`${record.label} ${glyph}`);
       } else expect(label).toContain(status === 'healthy' ? '未检查' : '已下架');
       if (status === 'retired') expect(label).toContain('1 个模型');
       for (const field of [record.label, kind, '协议', 'Anthropic Messages', '地址', record.baseUrl, '从上游选择', '全部测试', 'provider-more-actions']) expect(detail).toContain(field);
@@ -558,8 +552,8 @@ it.each((['claude', 'antigravity', 'devin'] as const).flatMap((vendor) => [
 ] as const))('does not repeat zero models in the $vendor $state row name', ({ vendor, state, status }) => {
   const { row } = renderAccount({ ...CLAUDE, vendor, state, label: 'Claude' });
   const label = row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1];
-  expect(label).toBe(`Claude 订阅 · 0 个模型${status}`);
-  expect(stripHtmlTags(row)).toBe('Claude订阅 · 0 个模型');
+  expect(label).toBe(`Claude${status}`);
+  expect(stripHtmlTags(row)).toBe('Claude');
 });
 
 it.each(['claude', 'antigravity', 'devin'] as const)(
@@ -569,10 +563,9 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
     const name = row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1];
     const status = row.match(/data-testid="provider-status-mark"[^>]*aria-label="([^"]*)"/)?.[1];
     expect(status).toBe('需要处理');
-    expect(name).toBe(`Work subscription 订阅 · 0 个模型 ${status}`);
-    expect(name?.match(/0 个模型/g)).toHaveLength(1);
+    expect(name).toBe(`Work subscription ${status}`);
     expect(row).toContain('data-status="warn"');
-    expect(stripHtmlTags(row)).toBe('Work subscription订阅 · 0 个模型');
+    expect(stripHtmlTags(row)).toBe('Work subscription');
   },
 );
 
@@ -592,8 +585,7 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
 
 it('does not inherit Runner models for an Antigravity subscription with no picked models', () => {
   const { row, detail } = renderAccount({ ...CLAUDE, vendor: 'antigravity' }, CLAUDE_MODELS);
-  const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-  expect(subtitle).toBe('订阅 · 0 个模型');
+  expect(row).not.toContain('data-testid="provider-subtitle"');
   expect(row).toContain('data-tone="warn"');
   expect(row.match(/data-testid="provider-status-mark"[^>]*aria-label="([^"]*)"/)?.[1]).toBe(
     '需要处理',
@@ -610,17 +602,17 @@ function renderRow(props: ComponentProps<typeof ProviderInstanceRow>) {
 
 it('keeps the visible version in the accessible row name without adding status text nodes', () => {
   const row = renderRow({
-    item: { id: 'versioned', name: 'Versioned provider', Mark: () => null, version: '1.2.3', status: 'API key · 1 model', statusLabel: 'Available', tone: 'ok', statusGlyph: 'ok' },
+    item: { id: 'versioned', name: 'Versioned provider', Mark: () => null, version: '1.2.3', statusLabel: 'Available', tone: 'ok', statusGlyph: 'ok' },
     selected: false,
     onSelect: () => undefined,
   });
-  expect(row).toContain('aria-label="Versioned provider v1.2.3 API key · 1 model Available"');
-  expect(stripHtmlTags(row)).toBe('Versioned providerv1.2.3API key · 1 model');
+  expect(row).toContain('aria-label="Versioned provider v1.2.3 Available"');
+  expect(stripHtmlTags(row)).toBe('Versioned providerv1.2.3');
 });
 
 it.each([false, true])('keeps off row text at full opacity when selected=%s', (selected) => {
   const row = renderRow({
-    item: { id: 'cooling', name: 'Cooling subscription', Mark: () => null, status: 'Subscription · 1 model', statusLabel: 'Cooling', tone: 'off', statusGlyph: 'cooling' },
+    item: { id: 'cooling', name: 'Cooling subscription', Mark: () => null, statusLabel: 'Cooling', tone: 'off', statusGlyph: 'cooling' },
     selected,
     onSelect: () => undefined,
   });
@@ -634,7 +626,6 @@ it('renders the right-side status mark and aside inside the selectable button so
       id: 'right-click',
       name: 'Right click provider',
       Mark: () => null,
-      status: 'API key · 1 model',
       statusLabel: 'Needs attention',
       tone: 'warn',
       statusGlyph: 'warn',
@@ -673,8 +664,8 @@ it.each([
   expect(name).toContain(label);
   if (tone !== 'ok') expect(name).not.toContain('可用');
   expect(row).toContain(`data-tone="${tone}"`);
-  const subtitle = row.match(/data-testid="provider-subtitle"[^>]*>([^<]*)<\/span>/)?.[1];
-  expect(subtitle).not.toMatch(/更新|新版|最近使用|填写|未登录|可用|未检查/);
+  expect(row).not.toContain('data-testid="provider-subtitle"');
+  expect(stripHtmlTags(row)).not.toMatch(/更新|新版|最近使用|填写|未登录|可用|未检查/);
 });
 
 it.each([
@@ -760,7 +751,7 @@ it('announces availability for a host-login Antigravity subscription only when i
     [{ id: 'other-runner-model', name: 'Other runner model' }],
   );
   expect(signedOut.row).toContain('data-tone="warn"');
-  expect(signedOut.row).toContain('>订阅 · 0 个模型<');
+  expect(signedOut.row).not.toContain('data-testid="provider-subtitle"');
   expect(signedOut.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('执行机未登录');
   expect(signedOut.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).not.toContain('可用');
   expect(signedOut.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>执行机未登录/);
@@ -770,7 +761,7 @@ it('announces availability for a host-login Antigravity subscription only when i
     [{ id: 'other-runner-model', name: 'Other runner model' }],
   );
   expect(offline.row).toContain('data-tone="warn"');
-  expect(offline.row).toContain('>订阅 · 0 个模型<');
+  expect(offline.row).not.toContain('data-testid="provider-subtitle"');
   expect(offline.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('执行机离线');
   expect(offline.row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).not.toContain('可用');
   expect(offline.detail).toMatch(/data-testid="subscription-status"[^>]*><span[^>]*><\/span>执行机离线/);
@@ -884,7 +875,7 @@ it('A3: the status table assigns every status a unique glyph and accessible name
 it('A3: gives every actionable row status a unique glyph without relying on color', () => {
   const rows = [
     ...(['warn', 'fail'] as const).map((tone) => renderRow({
-      item: { id: tone, name: tone, Mark: () => null, status: 'API key', statusLabel: tone, tone, statusGlyph: tone },
+      item: { id: tone, name: tone, Mark: () => null, statusLabel: tone, tone, statusGlyph: tone },
       selected: false,
       onSelect: () => undefined,
     })),
@@ -898,7 +889,7 @@ it('A3: gives every actionable row status a unique glyph without relying on colo
   expect(new Set(glyphs).size, JSON.stringify(glyphs)).toBe(rows.length);
   for (const idle of ['ok', 'off'] as const) {
     const html = renderRow({
-      item: { id: idle, name: idle, Mark: () => null, status: 'API key', statusLabel: idle, tone: idle, statusGlyph: idle },
+      item: { id: idle, name: idle, Mark: () => null, statusLabel: idle, tone: idle, statusGlyph: idle },
       selected: false,
       onSelect: () => undefined,
     });
@@ -913,7 +904,7 @@ it('leaves Devin without a balance badge and attributes its usage to Cairn', () 
     vendor: 'devin',
     label: 'Devin',
   });
-  expect(row).toContain('>订阅 · 0 个模型<');
+  expect(row).not.toContain('data-testid="provider-subtitle"');
   expect(row).not.toContain('subscription-quota-mini');
   expect(detail).toContain('Cairn 记录');
   expect(detail).not.toContain('role="progressbar"');

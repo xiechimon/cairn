@@ -107,7 +107,6 @@ import {
 import {
   FAILURE_SENTENCE,
   type ProviderEditActions,
-  providerKind,
   providerMark,
   TeamProviderEditor,
 } from './provider-editors.js';
@@ -120,7 +119,6 @@ import {
   SubscriptionDetail,
   subscriptionModels,
   subscriptionStatusView,
-  subscriptionSummary,
   teamProviderStatusView,
 } from './subscription-detail.js';
 import { QuotaMark } from './subscription-quota.js';
@@ -179,14 +177,12 @@ function teamEntries(
       })),
       t,
     );
-    const parts = [t(providerKind(record)), t('{n} 个模型', { n: record.models.length })];
     return {
       item: {
         id: `provider:${record.id}`,
         name: record.label,
         secondary: distinctAccountName(record.label, record.accountName),
         Mark: providerMark(record),
-        status: parts.join(' · '),
         ...status,
       },
       editor: (
@@ -249,7 +245,6 @@ function subscriptionEntries(
         name: account.label,
         secondary: distinctAccountName(account.label, account.accountName),
         Mark: VENDORS[account.vendor].Mark,
-        status: subscriptionSummary(shown.length, deps.t),
         ...status,
         aside: <QuotaMark windows={currentQuotaWindows(account.windows, deps.now)} />,
       },

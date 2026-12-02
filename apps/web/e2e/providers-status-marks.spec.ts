@@ -90,7 +90,8 @@ for (const width of [1440, 390]) {
       expect(new Set(glyphs.map(({ glyph }) => glyph)).size, 'A3: five actionable statuses have five glyphs').toBe(5);
       expect(glyphs.every(({ glyph, name }) => glyph !== undefined && Boolean(name))).toBe(true);
       for (const instance of await list.getByTestId('provider-instance').all()) {
-        await expect(instance.getByTestId('provider-subtitle')).not.toContainText(/更新|新版|最近使用|尚未使用/);
+        await expect(instance.getByTestId('provider-subtitle')).toHaveCount(0);
+        await expect(instance).not.toContainText(/更新|新版|最近使用|尚未使用/);
         const markCount = await instance.getByTestId('provider-status-mark').count();
         const tone = await instance.getAttribute('data-tone');
         if (markCount === 0) {

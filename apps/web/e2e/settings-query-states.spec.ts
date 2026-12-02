@@ -122,7 +122,8 @@ test('providers: a failed Claude subscriptions fetch still lists the API provide
   await page.goto('/app/settings/routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await expect(settings.getByTestId('provider-instance')).toContainText('Codex main');
-  await expect(settings.getByTestId('provider-instance')).toContainText('订阅');
+  await expect(settings.getByTestId('provider-instance').getByTestId('provider-subtitle')).toHaveCount(0);
+  await expect(settings.getByTestId('provider-editor')).toContainText('订阅');
   await expect(settings.getByTestId('providers-partial-error')).toContainText('订阅账户未能加载');
   state.fail = false;
   await settings.getByTestId('providers-partial-error').getByRole('button', { name: '重试' }).click();

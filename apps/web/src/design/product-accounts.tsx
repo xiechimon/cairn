@@ -20,7 +20,6 @@ import {
   providerRowStatus,
   SubscriptionDetail,
   subscriptionStatusView,
-  subscriptionSummary,
 } from '../resources/subscription-detail.js';
 import { QuotaMark } from '../resources/subscription-quota.js';
 import { Section, Specimen } from './specimen.js';
@@ -106,7 +105,6 @@ function SubscriptionPanelSpecimen() {
         id: account.id,
         name: account.label,
         Mark: ClaudeMark,
-        status: subscriptionSummary(SPECIMEN_SUBSCRIPTION_MODELS.length, t),
         ...status,
         aside: <QuotaMark windows={account.windows} />,
       };
@@ -115,7 +113,6 @@ function SubscriptionPanelSpecimen() {
       id: 'anthropic',
       name: 'Anthropic',
       Mark: ClaudeMark,
-      status: 'API key · 3 models',
       statusLabel: t('可用'),
       tone: 'ok',
       statusGlyph: 'ok',
@@ -197,7 +194,6 @@ function ProviderPanelSpecimen() {
       id: 'anthropic',
       name: 'Anthropic',
       Mark: ClaudeMark,
-      status: 'API key · 1 model',
       statusLabel: t('未检查'),
       tone: 'off',
       statusGlyph: 'off',
@@ -206,7 +202,6 @@ function ProviderPanelSpecimen() {
       id: 'relay',
       name: 'Gateway',
       Mark: Server,
-      status: 'Custom endpoint · 1 retired',
       statusLabel: t('已下架'),
       tone: 'warn',
       statusGlyph: 'warn',
@@ -216,7 +211,6 @@ function ProviderPanelSpecimen() {
       name: 'Claude Code',
       Mark: ClaudeMark,
       version: '2.1.316',
-      status: 'Not signed in',
       statusLabel: t('未登录'),
       tone: 'warn',
       statusGlyph: 'warn',

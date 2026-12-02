@@ -273,7 +273,8 @@ test('C1: a Cairn 429 retest keeps the last success and only the detail says not
   expect(tested).toBe(2);
   await expect(row).toHaveAttribute('data-tone', 'ok');
   await expect(row.getByRole('button').first()).toHaveAccessibleName(/可用/);
-  await expect(row.getByTestId('provider-subtitle')).not.toContainText(/更新|新版|最近使用/);
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
+  await expect(row).not.toContainText(/更新|新版|最近使用/);
 });
 
 test('C1: save-and-test after a model change shows the provider failure in both row and detail', async ({ page }) => {
@@ -313,7 +314,8 @@ test('C1: save-and-test after a model change shows the provider failure in both 
   expect(fingerprints).toEqual([RECORD.configurationFingerprint, CHANGED_FINGERPRINT]);
   await expect(row).toHaveAttribute('data-tone', 'fail');
   await expect(row.getByRole('button').first()).toHaveAccessibleName(/模型不存在/);
-  await expect(row.getByTestId('provider-subtitle')).toHaveText('自定义端点 · 2 个模型');
+  await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
+  await expect(editor(page).getByTestId('provider-models-summary')).toContainText('2 个');
 });
 
 test('an empty provider offers the upstream list; a failed list falls back to adding by ID', async ({
