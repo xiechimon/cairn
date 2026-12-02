@@ -11,6 +11,7 @@ import { describe, expect, test } from 'vitest';
 import { PI_CAPABILITIES } from '../src/backend/pi.js';
 import { StepJournal } from '../src/journal.js';
 import type { DaemonLogger } from '../src/log.js';
+import { MachineApiError } from '../src/machine-client.js';
 import { runStep } from '../src/runner.js';
 import { statePaths } from '../src/state.js';
 import { boot, CLAIMED, FakeMachineApi, waitFor } from './machine-loop-harness.js';
@@ -138,6 +139,42 @@ describe('#1473 only one copy of a step runs on the same machine', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(probe.createCalls).toBe(1);
     expect(api.doneBodies.map((d) => `${d.stepId}:${d.body.status}`)).toEqual(['s1:success']);
+    await handle.stop();
+    await handle.done;
+  });
+
+  test('repeated claim after awaiting-upload after stream drop resumes pending upload with new generation without re-running agent', async () => {
+    class FailOnceUploadApi extends FakeMachineApi {
+      failNextUpload = true;
+      override async uploadUrls(stepId: string) {
+        if (this.failNextUpload) {
+          this.failNextUpload = false;
+          throw new MachineApiError(422, 'upload rejected');
+        }
+        return super.uploadUrls(stepId);
+      }
+    }
+    const api = new FailOnceUploadApi();
+    const { backend, probe } = gatedBackend(Promise.resolve());
+    const { handle, lines } = await boot({ api, backend });
+    await waitFor(() => api.parked !== null);
+
+    api.parked?.({ ...CLAIMED, step: { ...CLAIMED.step, generation: 1 } });
+    await waitFor(() => lines.some((l) => l.includes('transcript upload failed')));
+    await waitFor(() => api.parked !== null);
+    expect(api.doneBodies).toHaveLength(0);
+    expect(probe.createCalls).toBe(1);
+
+    api.failStream?.();
+    await waitFor(() => lines.some((l) => l.includes('push channel down')));
+
+    api.parked?.({ ...CLAIMED, step: { ...CLAIMED.step, generation: 2 } });
+    await waitFor(() => api.doneBodies.length === 1);
+
+    expect(probe.createCalls).toBe(1);
+    expect(api.doneBodies[0]?.body.status).toBe('success');
+    expect(api.doneBodies[0]?.body.generation).toBe(2);
+    expect(lines.some((l) => l.includes('replaying final report (no agent round)'))).toBe(true);
     await handle.stop();
     await handle.done;
   });

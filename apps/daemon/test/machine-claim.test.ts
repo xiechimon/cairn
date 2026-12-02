@@ -63,4 +63,22 @@ describe('wake SSE vs in-flight claim (#482 ruling: client does not consume wake
     await handle.stop();
     await handle.done;
   });
+
+  test('lost wake while push channel is down still picks up work on the next claim response', async () => {
+    const api = new FakeMachineApi();
+    const { backend } = fakeBackend([{ type: 'done', usage: [] }]);
+    const { handle, lines } = await boot({ api, backend });
+    await waitFor(() => api.parked !== null);
+
+    api.failStream?.();
+    await waitFor(() => lines.some((l) => l.includes('push channel down')));
+
+    api.parked?.(null);
+    await waitFor(() => api.parked !== null);
+    api.parked?.(CLAIMED);
+    await waitFor(() => api.doneBodies.length === 1);
+    expect(api.doneBodies[0]?.body.status).toBe('success');
+    await handle.stop();
+    await handle.done;
+  });
 });

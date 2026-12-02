@@ -43,6 +43,7 @@ import {
   readRunnerReleaseVersion,
 } from './self-update.js';
 import { ensureStateDirs, loadOrCreateDeviceJson, saveMachineJson } from './state.js';
+import { resumePendingUpload } from './step-final-upload.js';
 import { StepStops } from './step-stops.js';
 import { createTaskSleepPrevention } from './task-sleep-prevention.js';
 import { DAEMON_VERSION } from './version.js';
@@ -368,16 +369,17 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     };
   }
 
-  const launchStepRun = (claimed: ClaimedStep, options: RunStepOptions) => {
-    const stepId = claimed.step.id;
-    runningConversations.set(
-      claimed.conversationId,
-      (runningConversations.get(claimed.conversationId) ?? 0) + 1,
-    );
-    const launched = runStep(stepDeps(), claimed, options)
+  const trackStepPromise = (
+    stepId: string,
+    conversationId: string,
+    label: string,
+    work: () => Promise<void>,
+  ) => {
+    runningConversations.set(conversationId, (runningConversations.get(conversationId) ?? 0) + 1);
+    const launched = work()
       .catch((err: unknown) => {
         logger.step(
-          `runStep crashed (step may need recover): ${
+          `${label} crashed (step may need recover): ${
             err instanceof Error ? err.message : String(err)
           }`,
         );
@@ -385,11 +387,34 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       .finally(() => {
         inFlight.delete(stepId);
         workerSlots.delete(stepId);
-        const left = (runningConversations.get(claimed.conversationId) ?? 1) - 1;
-        if (left <= 0) runningConversations.delete(claimed.conversationId);
-        else runningConversations.set(claimed.conversationId, left);
+        const left = (runningConversations.get(conversationId) ?? 1) - 1;
+        if (left <= 0) runningConversations.delete(conversationId);
+        else runningConversations.set(conversationId, left);
       });
     inFlight.set(stepId, launched);
+  };
+
+  const launchStepRun = (claimed: ClaimedStep, options: RunStepOptions) => {
+    const stepId = claimed.step.id;
+    const existing = journal.get(stepId);
+    if (existing?.state === 'awaiting-upload' && existing.doneBody != null) {
+      const updated = journal.update(stepId, {
+        claimed,
+        doneBody: {
+          ...existing.doneBody,
+          generation: claimed.step.generation,
+        },
+      });
+      if (updated != null) {
+        trackStepPromise(stepId, claimed.conversationId, 'resumePendingUpload', () =>
+          resumePendingUpload(stepDeps(), updated, { running: inFlight.size + 1 }),
+        );
+        return;
+      }
+    }
+    trackStepPromise(stepId, claimed.conversationId, 'runStep', () =>
+      runStep(stepDeps(), claimed, options),
+    );
   };
 
   await recoverPendingSteps({
