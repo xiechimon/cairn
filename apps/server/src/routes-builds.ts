@@ -75,7 +75,7 @@ function retryNowReplayResponse(stored: unknown): {
 export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
   const svc = svcOf(ctx);
 
-  app.get('/api/builds/:id', (c) => {
+  app.get('/api/builds/:id', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeamBuild(ctx.db, id, ctx.team.id);
     const record = getBuild(svc, id);
@@ -95,13 +95,13 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     );
   });
 
-  app.get('/api/builds/:id/steps', (c) => {
+  app.get('/api/builds/:id/steps', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeamBuild(ctx.db, id, ctx.team.id);
     return c.json(listSteps(svc, id));
   });
 
-  app.get('/api/conversations/:id/messages', (c) => {
+  app.get('/api/conversations/:id/messages', conditionalGet(), (c) => {
     const conversationId = c.req.param('id');
     requireTeamConversation(ctx.db, conversationId, ctx.team.id);
     const query = parseWith(conversationMessagesQuerySchema, c.req.query(), 'query');
@@ -276,7 +276,7 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     }
   });
 
-  app.get('/api/builds/:id/model-choices', (c) => {
+  app.get('/api/builds/:id/model-choices', conditionalGet(), (c) => {
     const buildId = c.req.param('id');
     requireTeamBuild(ctx.db, buildId, ctx.team.id);
     return c.json({ models: buildModelChoices(svc, buildId) });
@@ -308,7 +308,7 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ ok: true as const }, 202);
   });
 
-  app.get('/api/builds/:id/plans', (c) => {
+  app.get('/api/builds/:id/plans', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeamBuild(ctx.db, id, ctx.team.id);
     const rows = ctx.db

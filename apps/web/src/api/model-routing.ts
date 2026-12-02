@@ -29,6 +29,7 @@ export function useModelRouting(teamId: string | undefined, live: boolean) {
     queryKey: [MODEL_ROUTING_KEY, teamId],
     queryFn: () => api.get<ModelRouting>(`/api/teams/${teamId}/model-routing`),
     enabled: live && teamId !== undefined,
+    staleTime: 60_000,
     refetchInterval: QUOTA_REFRESH_MS,
   });
 }

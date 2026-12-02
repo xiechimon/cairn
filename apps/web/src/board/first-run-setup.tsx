@@ -84,16 +84,19 @@ export function FirstRunFrame() {
   );
 }
 
-export function useFirstRunSetup() {
+export function useFirstRunSetup(options?: { onlyWhenEmpty?: boolean }) {
   const { live, teamId, teamsQuery } = useLiveData();
   const projectsQ = useProjects(teamId, live, { includeArchived: true });
-  const providersQ = useProviders(teamId, live);
-  const routingQ = useModelRouting(teamId, live);
-  const machinesQ = useMachines(teamId, live);
-  const chiefQ = useChief(teamId, live);
-  const settingsQ = useRoutingSettings(teamId, live);
-  const sourcesQ = useModelSources(teamId, live);
-  const mac = useMacPermissionsStep(live);
+  const needDetails =
+    live &&
+    !(options?.onlyWhenEmpty === true && projectsQ.data !== undefined && projectsQ.data.length > 0);
+  const providersQ = useProviders(teamId, needDetails);
+  const routingQ = useModelRouting(teamId, needDetails);
+  const machinesQ = useMachines(teamId, needDetails);
+  const chiefQ = useChief(teamId, needDetails);
+  const settingsQ = useRoutingSettings(teamId, needDetails);
+  const sourcesQ = useModelSources(teamId, needDetails);
+  const mac = useMacPermissionsStep(needDetails);
   const connections = routingQ.data === undefined ? undefined : (routingQ.data.connections ?? []);
   const models = modelSides(
     coordinatorCanAnswer(chiefQ.data),

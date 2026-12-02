@@ -39,7 +39,29 @@ export function usePickModel(scope: ModelChoiceScope) {
     mutationFn: (body: PickModelBody) =>
       api.post<PickedEnvelope>(`${scopePath(scope)}/model`, body),
     onSettled: () => {
-      void qc.invalidateQueries();
+      const prefixes: readonly (readonly unknown[])[] =
+        scope.kind === 'build'
+          ? [
+              ['model-choices', scopePath(scope)],
+              ['build', scope.buildId],
+              ['todo'],
+              ['todos'],
+              ['task-model'],
+            ]
+          : [
+              ['model-choices', scopePath(scope)],
+              ['chief', scope.teamId],
+              ['chiefThread', scope.teamId, scope.threadId],
+              ['chiefThreads', scope.teamId],
+            ];
+      void qc.invalidateQueries({
+        predicate: (query) =>
+          prefixes.some(
+            (prefix) =>
+              query.queryKey.length >= prefix.length &&
+              prefix.every((part, index) => Object.is(query.queryKey[index], part)),
+          ),
+      });
     },
   });
 }

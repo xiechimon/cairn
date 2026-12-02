@@ -88,7 +88,7 @@ export function useSubscriptionQuota(
       return parseSubscriptionQuota(data);
     },
     retry: false,
-    gcTime: 0,
+    staleTime: 30_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });

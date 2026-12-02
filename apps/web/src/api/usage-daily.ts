@@ -10,7 +10,8 @@ export function useDailyUsage(teamId: string | undefined, days: number, tz: stri
         `/api/teams/${teamId}/usage/daily?${new URLSearchParams({ days: String(days), tz })}`,
       ),
     enabled: live && teamId !== undefined,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -19,6 +20,7 @@ export function useConversationUsage(teamId: string | undefined, live: boolean) 
     queryKey: ['usage-conversations', teamId],
     queryFn: () => api.get<ConversationUsage>(`/api/teams/${teamId}/usage/conversations`),
     enabled: live && teamId !== undefined,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 }

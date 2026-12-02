@@ -122,7 +122,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     }
   };
 
-  app.get('/api/teams/:id/chief', (c) => {
+  app.get('/api/teams/:id/chief', conditionalGet(), (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     const threadId = c.req.query('threadId');
@@ -158,7 +158,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     return c.json(listChiefThreads(svc, teamId));
   });
 
-  app.get('/api/teams/:id/chief/threads/:tid', (c) => {
+  app.get('/api/teams/:id/chief/threads/:tid', conditionalGet(), (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     const row = getChiefThread(svc, c.req.param('tid'));
@@ -170,7 +170,7 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
     return c.json(chiefThreadView(svc, teamId, row));
   });
 
-  app.get('/api/teams/:id/chief/threads/:tid/model-choices', (c) => {
+  app.get('/api/teams/:id/chief/threads/:tid/model-choices', conditionalGet(), (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     return c.json({ models: chiefModelChoices(svc, teamId, c.req.param('tid')) });

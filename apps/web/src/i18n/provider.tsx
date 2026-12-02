@@ -1,6 +1,8 @@
 import type { UserRecord } from '@cairn/shared';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { BOOTSTRAP_QUERY_KEY } from '../api/bootstrap.js';
 import { api } from '../api/client.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { useDesktopLocaleSync } from '../desktop-shell.js';
@@ -70,12 +72,14 @@ export function I18nProvider({
     },
     [applyLocale],
   );
+  const qc = useContext(QueryClientContext);
   useEffect(() => {
     if (initialLocale !== undefined || DEMO_MODE) return;
     let cancelled = false;
-    const sync = async () => {
-      const me = (await api.get('/api/user/me')) as UserRecord;
-      if (cancelled) return;
+    let syncedUserId: string | null = null;
+    const syncMe = async (me: UserRecord | undefined) => {
+      if (cancelled || me == null || syncedUserId === me.id) return;
+      syncedUserId = me.id;
       const client = readStoredLocale(safeLocalStorage());
       const action = localeSyncAction(me.locale, client);
       if (action === 'adopt' && me.locale != null) applyLocale(me.locale);
@@ -83,11 +87,55 @@ export function I18nProvider({
         await api.patch('/api/user/me', { locale: client });
       }
     };
-    void sync().catch((error) => console.debug('cairn: recoverable operation failed', error));
+    const fetchFallbackSession = async () => {
+      const me = (await api.get('/api/user/me')) as UserRecord;
+      await syncMe(me);
+    };
+    if (qc === undefined) {
+      void fetchFallbackSession().catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      );
+      return () => {
+        cancelled = true;
+      };
+    }
+    const existing = qc.getQueryData<UserRecord>(['session']);
+    if (existing !== undefined) {
+      void syncMe(existing).catch((error) =>
+        console.debug('cairn: recoverable operation failed', error),
+      );
+    }
+    const unsubscribe = qc.getQueryCache().subscribe((event) => {
+      if (event.query.queryKey[0] !== 'session') return;
+      const data = event.query.state.data as UserRecord | undefined;
+      if (data !== undefined) {
+        void syncMe(data).catch((error) =>
+          console.debug('cairn: recoverable operation failed', error),
+        );
+      }
+    });
+    queueMicrotask(() => {
+      if (cancelled || syncedUserId !== null) return;
+      if (
+        qc.getQueryData(['session']) === undefined &&
+        qc.isFetching({ queryKey: BOOTSTRAP_QUERY_KEY }) === 0 &&
+        qc.isFetching({ queryKey: ['session'] }) === 0
+      ) {
+        void qc
+          .ensureQueryData({
+            queryKey: ['session'],
+            queryFn: () => api.get<UserRecord>('/api/user/me'),
+            staleTime: 60_000,
+          })
+          .then((me) => syncMe(me))
+          .catch((error) => console.debug('cairn: recoverable operation failed', error));
+      }
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
-  }, [applyLocale, initialLocale]);
+  }, [applyLocale, initialLocale, qc]);
   useEffect(() => {
     if (initialLocale !== undefined || typeof window === 'undefined') return;
     return subscribeLocaleStorage(

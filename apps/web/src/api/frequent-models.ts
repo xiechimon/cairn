@@ -9,6 +9,7 @@ export function useFrequentModels(teamId: string | undefined, live: boolean) {
     queryKey: [FREQUENT_MODELS_KEY, teamId],
     queryFn: () => api.get<TopModelsEnvelope>(`/api/teams/${teamId}/top-models`),
     enabled: live && teamId !== undefined,
+    staleTime: 60_000,
   });
 }
 

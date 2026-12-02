@@ -27,6 +27,7 @@ export function useRoutingSettings(teamId: string | undefined, live: boolean) {
     queryKey: [ROUTING_SETTINGS_KEY, teamId],
     queryFn: () => api.get<TeamRoutingSettings>(`/api/teams/${teamId}/routing-settings`),
     enabled: live && teamId !== undefined,
+    staleTime: 60_000,
   });
 }
 

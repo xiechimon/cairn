@@ -29,6 +29,7 @@ export function useCliSubscriptions<TEntry>(
     queryKey: cliSubscriptionQueryKey(vendor, teamId),
     queryFn: () => api.get<TEntry[]>(cliSubscriptionPath(vendor, teamId)),
     enabled: live && teamId !== undefined,
+    staleTime: 60_000,
   });
 }
 

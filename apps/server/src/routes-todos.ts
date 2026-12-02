@@ -70,7 +70,7 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
     return c.json(needsYouQuerySchema.parse(listNeedsYou(svc, teamId)));
   });
 
-  app.get('/api/todos/:id', (c) => {
+  app.get('/api/todos/:id', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeamTodo(ctx.db, id, ctx.team.id);
     const record = getTodo(svc, id);
@@ -91,7 +91,7 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result);
   });
 
-  app.get('/api/todos/:id/model', (c) => {
+  app.get('/api/todos/:id/model', conditionalGet(), (c) => {
     return c.json(taskModel(ctx.db, ctx.team.id, c.req.param('id')));
   });
 

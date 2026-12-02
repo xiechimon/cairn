@@ -8,6 +8,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { actionJournal, actionProposal, build, project, todo } from './db/schema.js';
+import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import {
@@ -20,14 +21,12 @@ import {
 } from './routes-helpers.js';
 import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
-import { includingArchived } from './services/active-records.js';
+import { listTeamProjects, isOwnerSession as ownerSessionOf } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { listDir } from './services/fs-list.js';
 import { pickFolder } from './services/fs-pick.js';
 import { readBranches, readFiles, toProjectRecord } from './services/git.js';
-import { isOwner } from './services/instance-owner.js';
-import { listedProjects } from './services/personal-space.js';
 import { createProject, updateProject } from './services/projects.js';
 import { coordinatorProfile } from './services/routing-rules.js';
 import { listTodos } from './services/todos.js';
@@ -35,9 +34,7 @@ import { listTodos } from './services/todos.js';
 export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
   const svc = svcOf(ctx);
 
-  const isOwnerSession = (c: Context): boolean =>
-    (ctx.authToken === null || c.get('ownerIdentity') !== undefined) &&
-    isOwner(ctx.db, ctx.user.id);
+  const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
 
   const requireOwnerSession = (c: Context): void => {
     if (!isOwnerSession(c)) throw new HttpError(403, 'owner session required');
@@ -49,31 +46,21 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
     return Math.min(parsed, 500);
   };
 
-  app.get('/api/projects', (c) => {
+  app.get('/api/projects', conditionalGet(), (c) => {
     const teamId = c.req.query('teamId') ?? ctx.team.id;
     requireTeam(ctx, teamId);
     const origin = requestOrigin(c);
     const includeLocalPath = isOwnerSession(c);
     const includeArchived = c.req.query('includeArchived') === '1';
-    const rows = ctx.db
-      .select()
-      .from(project)
-      .where(
-        and(
-          listedProjects(teamId),
-          includeArchived ? includingArchived() : isNull(project.archivedAt),
-        ),
-      )
-      .all();
-    return c.json(rows.map((r) => toProjectRecord(r, origin, { includeLocalPath })));
+    return c.json(listTeamProjects(ctx, teamId, origin, { includeLocalPath, includeArchived }));
   });
 
-  app.get('/api/projects/:id/todos', (c) => {
+  app.get('/api/projects/:id/todos', conditionalGet(), (c) => {
     const row = requireProject(ctx, c.req.param('id'));
     return c.json(listTodos(svc, { projectId: row.id }));
   });
 
-  app.get('/api/projects/:id/builds', (c) => {
+  app.get('/api/projects/:id/builds', conditionalGet(), (c) => {
     const row = requireProject(ctx, c.req.param('id'));
     const todoIds = ctx.db
       .select({ id: todo.id })

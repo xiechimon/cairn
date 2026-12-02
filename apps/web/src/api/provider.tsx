@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { MachineIdentityContext } from '../components/machine-label.js';
@@ -21,9 +21,10 @@ import { translate } from '../i18n/translate.js';
 import { errorWasSurfaced } from '../lib/mutation-error-report.js';
 import { useClientPresence } from '../pwa/thread-presence.js';
 import { settingsSectionOf } from '../settings/settings-href.js';
-import { ApiError } from './client.js';
+import { BOOTSTRAP_QUERY_KEY, hydrateBootstrapCache, isBootstrapPayload } from './bootstrap.js';
+import { ApiError, api } from './client.js';
 import { useConnectionOutage } from './connection-state.js';
-import { useMachines, useSession, useTeams } from './hooks.js';
+import { BootstrapGateContext, useMachines, useSession, useTeams } from './hooks.js';
 import { refreshQueriesOnGateClose } from './invalidate.js';
 import { isFixtureMode } from './mode.js';
 import { useTeamStream } from './sse.js';
@@ -86,7 +87,7 @@ export function createProductQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
         retry: (failureCount, error) =>
           failureCount < 1 && !(error instanceof ApiError && error.status === 401),
-        staleTime: 2_000,
+        staleTime: 30_000,
       },
     },
   });
@@ -113,8 +114,22 @@ export function LiveDataBridge() {
       on = false;
     };
   }, [live, fixturesReady]);
-  const teams = useTeams(live);
-  const session = useSession(live);
+  const qc = useQueryClient();
+  const bootstrapQ = useQuery({
+    queryKey: BOOTSTRAP_QUERY_KEY,
+    queryFn: async () => {
+      const raw = await api.get<unknown>('/api/bootstrap');
+      if (!isBootstrapPayload(raw)) return null;
+      hydrateBootstrapCache(qc, raw);
+      return raw;
+    },
+    enabled: live,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const bootstrapPending = live && bootstrapQ.isPending && qc.getQueryData(['teams']) === undefined;
+  const teams = useTeams(live && !bootstrapPending);
+  const session = useSession(live && !bootstrapPending);
   const teamId = teams.data?.[0]?.id;
   const machines = useMachines(teamId, live);
   useTeamStream(teamId, live);
@@ -144,44 +159,49 @@ export function LiveDataBridge() {
   const scenarioId =
     live || !SCENARIOS_ENABLED ? null : new URLSearchParams(search).get(SCENARIO_PARAM);
   return (
-    <LiveDataContext.Provider value={value}>
-      {showOverlayBadge && (
-        <div role="status" className="fixed top-2 right-3 z-(--z-dialog) flex items-center gap-1.5">
-          <Badge variant="secondary" className="bg-popover text-muted-foreground transition-none">
-            {t('无法连接服务器')}
-          </Badge>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-5 px-2 text-caption text-muted-foreground"
-            onClick={outage.retryNow}
+    <BootstrapGateContext.Provider value={bootstrapPending}>
+      <LiveDataContext.Provider value={value}>
+        {showOverlayBadge && (
+          <div
+            role="status"
+            className="fixed top-2 right-3 z-(--z-dialog) flex items-center gap-1.5"
           >
-            {t('立即重试')}
-          </Button>
-        </div>
-      )}
-      <MachineIdentityContext.Provider
-        value={
-          live
-            ? (machines.data ?? [])
-            : (resolveScenario(new URLSearchParams(search)).resources?.machines ?? [])
-        }
-      >
-        {DEMO_MODE ? (
-          <div className="flex h-full flex-col">
-            <DemoBanner />
-            <div data-slot="demo-body" className="relative min-h-0 flex-1 contain-layout">
-              {fixturesReady ? <Outlet /> : null}
-            </div>
+            <Badge variant="secondary" className="bg-popover text-muted-foreground transition-none">
+              {t('无法连接服务器')}
+            </Badge>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-5 px-2 text-caption text-muted-foreground"
+              onClick={outage.retryNow}
+            >
+              {t('立即重试')}
+            </Button>
           </div>
-        ) : (
-          <>
-            {scenarioId != null && <FixtureModeChip id={scenarioId} />}
-            {live || fixturesReady ? <Outlet /> : null}
-          </>
         )}
-      </MachineIdentityContext.Provider>
-    </LiveDataContext.Provider>
+        <MachineIdentityContext.Provider
+          value={
+            live
+              ? (machines.data ?? [])
+              : (resolveScenario(new URLSearchParams(search)).resources?.machines ?? [])
+          }
+        >
+          {DEMO_MODE ? (
+            <div className="flex h-full flex-col">
+              <DemoBanner />
+              <div data-slot="demo-body" className="relative min-h-0 flex-1 contain-layout">
+                {fixturesReady ? <Outlet /> : null}
+              </div>
+            </div>
+          ) : (
+            <>
+              {scenarioId != null && <FixtureModeChip id={scenarioId} />}
+              {live || fixturesReady ? <Outlet /> : null}
+            </>
+          )}
+        </MachineIdentityContext.Provider>
+      </LiveDataContext.Provider>
+    </BootstrapGateContext.Provider>
   );
 }
 

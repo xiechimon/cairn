@@ -54,6 +54,7 @@ import {
   BackupNotFoundError,
 } from './services/backup-service.js';
 import { readBackupHealth } from './services/backup-status.js';
+import { readTeamRoutingSettings } from './services/bootstrap.js';
 import {
   AUTH_COOKIE,
   clearAuthCookie,
@@ -67,7 +68,6 @@ import {
 import { releaseParkedCoordinatorSteps } from './services/chief.js';
 import { filterKnownSkillIds } from './services/computer-skills.js';
 import { conversationUsage } from './services/conversation-usage.js';
-import { coordinatorRunsOnPi } from './services/coordinator-context.js';
 import { readDeployStatus } from './services/deploy-status.js';
 import { createSerialConnection } from './services/events.js';
 import { isOwner } from './services/instance-owner.js';
@@ -81,10 +81,8 @@ import {
 import { createPasswordAttempts } from './services/owner-password.js';
 import { pairedDeviceExists, pairedDeviceIdOfToken } from './services/paired-devices.js';
 import { releaseQuotaWaitsForModelSwitch } from './services/quota-wait.js';
-import { routingRuleIssues } from './services/routing-rule-issues.js';
 import {
   coordinatorProfile,
-  listRoutingSettings,
   sessionRouteModel,
   upsertRoutingRule,
   upsertWorkPolicy,
@@ -534,7 +532,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     return c.json(result, result.accepted ? 202 : 200);
   });
 
-  app.get('/api/teams', (c) => {
+  app.get('/api/teams', conditionalGet(), (c) => {
     const row = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
     return c.json(row === undefined ? [] : [toTeamRecord(row)]);
   });
@@ -545,29 +543,26 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     return c.json(getModelRouting(ctx.db, id));
   });
 
-  app.get('/api/teams/:id/routing-settings', (c) => {
+  app.get('/api/teams/:id/routing-settings', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
-    return c.json({
-      ...listRoutingSettings(ctx.db, id, coordinatorRunsOnPi()),
-      ruleIssues: routingRuleIssues(ctx.db, id),
-    });
+    return c.json(readTeamRoutingSettings(ctx, id));
   });
 
-  app.get('/api/teams/:id/usage/daily', (c) => {
+  app.get('/api/teams/:id/usage/daily', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
     const { days, tz } = parseWith(dailyUsageQuerySchema, c.req.query(), 'query');
     return c.json(dailyUsage(ctx.db, id, { days, tz, now: Date.now() }));
   });
 
-  app.get('/api/teams/:id/usage/conversations', (c) => {
+  app.get('/api/teams/:id/usage/conversations', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
     return c.json(conversationUsage(ctx.db, id));
   });
 
-  app.get('/api/teams/:id/top-models', (c) => {
+  app.get('/api/teams/:id/top-models', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
     return c.json(readTopModels(ctx.db, id, ctx.logger));
@@ -660,7 +655,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
     return c.json(upsertWorkPolicy(ctx.db, id, use, known));
   });
 
-  app.get('/api/teams/:id/members', (c) => {
+  app.get('/api/teams/:id/members', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
     const rows: TeamMember[] = [

@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
+import { registerBootstrapRoutes } from './routes-bootstrap.js';
 import { registerBuildRoutes } from './routes-builds.js';
 import { registerChiefRoutes } from './routes-chief.js';
 import { registerComputerScreenRoutes } from './routes-computer-screen.js';
@@ -23,6 +24,7 @@ import { registerTodoRoutes } from './routes-todos.js';
 import { registerUploadRoutes } from './routes-uploads.js';
 
 export function registerRoutes(app: Hono, ctx: AppContext): void {
+  registerBootstrapRoutes(app, ctx);
   registerCoreRoutes(app, ctx);
   registerDeployRoutes(app, ctx);
   registerComputerRoutes(app, ctx);

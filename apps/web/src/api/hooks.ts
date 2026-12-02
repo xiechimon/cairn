@@ -138,11 +138,12 @@ import {
   keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
+  useIsFetching,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { acknowledgeTaskFailed } from '../board/task-outbox.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
@@ -177,20 +178,48 @@ export interface ProvidersEnvelope {
   canTestConnection?: boolean;
 }
 
+function matchKeyPrefix(key: readonly unknown[], prefix: readonly unknown[]): boolean {
+  if (prefix.length === 0 || key.length < prefix.length) return false;
+  return prefix.every((part, index) => Object.is(key[index], part));
+}
+
+function invalidateKeys(qc: QueryClient, keys: readonly (readonly unknown[])[]): void {
+  if (keys.length === 0) return;
+  if (keys.length === 1) {
+    void qc.invalidateQueries({ queryKey: keys[0] });
+    return;
+  }
+  void qc.invalidateQueries({
+    predicate: (query) => keys.some((prefix) => matchKeyPrefix(query.queryKey, prefix)),
+  });
+}
+
 export const useSession = (enabled: boolean) =>
   useQuery({
     queryKey: ['session'],
     queryFn: () => api.get<UserRecord>('/api/user/me'),
     enabled,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
-export const useTeams = (enabled: boolean) =>
-  useQuery({
+export const BootstrapGateContext = createContext(false);
+
+function useBootstrapWaiting(): boolean {
+  const qc = useQueryClient();
+  const gating = useContext(BootstrapGateContext);
+  const fetchingBootstrap = useIsFetching({ queryKey: ['bootstrap'] }) > 0;
+  return (gating || fetchingBootstrap) && qc.getQueryData(['teams']) === undefined;
+}
+
+export const useTeams = (enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
     queryKey: ['teams'],
     queryFn: () => api.get<TeamRecord[]>('/api/teams'),
-    enabled,
+    enabled: enabled && !waitingForBootstrap,
     staleTime: Number.POSITIVE_INFINITY,
   });
+};
 
 export const projectsQueryKey = (teamId: string | undefined) => ['projects', teamId] as const;
 
@@ -207,6 +236,7 @@ export const useProjects = (
         ? records
         : records.filter((record) => record.archivedAt == null),
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useSearchResults(query: string, enabled: boolean, teamId?: string) {
@@ -253,10 +283,13 @@ export const useArchivedTodos = (teamId: string | undefined, enabled: boolean) =
     queryFn: ({ signal }) =>
       api.get<TodoRecord[]>(`/api/todos?teamId=${teamId}&archived=1`, signal),
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
+export const tasksQueryKey = (teamId: string | undefined) => ['tasks', teamId] as const;
+
 export const tasksQuery = (teamId: string | undefined) => ({
-  queryKey: ['tasks', teamId],
+  queryKey: tasksQueryKey(teamId),
   queryFn: async ({ signal }: { signal: AbortSignal }) =>
     tasksQuerySchema.parse(await api.get(`/api/tasks?teamId=${teamId}&sectioned=1`, signal)),
   structuralSharing: keepNewerTasks,
@@ -299,6 +332,7 @@ export const usePrs = (
         threadId !== undefined ? `/api/prs?threadId=${encodeURIComponent(threadId)}` : '/api/prs',
       ),
     enabled: enabled && teamId !== undefined,
+    staleTime: PR_POLL_MS,
     refetchInterval: PR_POLL_MS,
   });
 
@@ -444,6 +478,7 @@ export const useMachines = (teamId: string | undefined, enabled: boolean) =>
     queryFn: () => api.get<MachineRecord[]>(`/api/teams/${teamId}/machines`),
     select: registeredMachines,
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useComputerSteps(teamId: string | undefined, enabled: boolean) {
@@ -471,24 +506,30 @@ export function useComputers(
   });
 }
 
-export const useServerBackup = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['server-backup'],
-    queryFn: async (): Promise<BackupHealth | null> =>
-      backupHealthSchema.safeParse(await api.get('/api/server/backup')).data ?? null,
-    enabled,
-    refetchInterval: BACKUP_HEALTH_POLL_MS,
-  });
+const serverBackupQuery = () => ({
+  queryKey: ['server-backup'] as const,
+  queryFn: async (): Promise<BackupHealth | null> =>
+    backupHealthSchema.safeParse(await api.get('/api/server/backup')).data ?? null,
+  staleTime: STREAM_KEPT_FRESH_MS,
+  refetchInterval: BACKUP_HEALTH_POLL_MS,
+});
 
-export const useBackupNotice = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['server-backup'],
-    queryFn: async (): Promise<BackupHealth | null> =>
-      backupHealthSchema.safeParse(await api.get('/api/server/backup')).data ?? null,
-    select: (health) => backupNotice(health, Date.now()),
-    enabled,
-    refetchInterval: BACKUP_HEALTH_POLL_MS,
+export const useServerBackup = (enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    ...serverBackupQuery(),
+    enabled: enabled && !waitingForBootstrap,
   });
+};
+
+export const useBackupNotice = (enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    ...serverBackupQuery(),
+    select: (health) => backupNotice(health, Date.now()),
+    enabled: enabled && !waitingForBootstrap,
+  });
+};
 
 export function useBackupMutations() {
   const qc = useQueryClient();
@@ -574,10 +615,15 @@ export function useBackupMutations() {
   };
 }
 
+export const serverVersionQuery = () => ({
+  queryKey: ['server-version'] as const,
+  queryFn: () => api.get<ServerVersionResponse>('/api/server/version'),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export function useServerVersion(enabled: boolean) {
   return useQuery({
-    queryKey: ['server-version'],
-    queryFn: () => api.get<ServerVersionResponse>('/api/server/version'),
+    ...serverVersionQuery(),
     enabled,
     refetchInterval: 60_000,
     retry: false,
@@ -610,6 +656,7 @@ export const useProviders = (teamId: string | undefined, enabled: boolean) =>
     queryFn: () => api.get<ProvidersEnvelope>(`/api/teams/${teamId}/providers`),
     structuralSharing: keepNewerProviders,
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useSaveProviderOrder(teamId: string | undefined) {
@@ -702,7 +749,7 @@ export const useModelSources = (teamId: string | undefined, enabled: boolean) =>
     queryKey: ['model-sources', teamId],
     queryFn: () => api.get<ModelSourcesEnvelope>(`/api/teams/${teamId}/model-sources`),
     enabled: enabled && teamId !== undefined,
-    staleTime: 0,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useUpdateRuntime(teamId: string | undefined) {
@@ -960,6 +1007,7 @@ export const useImPairingRequests = (teamId: string | undefined, enabled: boolea
     queryFn: () =>
       api.get<{ requests: ImPairingRequestRecord[] }>(`/api/teams/${teamId}/im/pairing-requests`),
     enabled: enabled && teamId !== undefined,
+    staleTime: IM_POLL_MS,
     refetchInterval: IM_POLL_MS,
   });
 
@@ -1111,6 +1159,7 @@ export const useSkills = (teamId: string | undefined, enabled: boolean) =>
     queryKey: ['skills', teamId],
     queryFn: () => api.get<SkillRecord[]>(`/api/skills?teamId=${teamId}`),
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export const useSkillGithubCandidates = (
@@ -1153,6 +1202,7 @@ export function useChief(teamId: string | undefined, enabled: boolean, threadId?
       return api.get<ChiefGetResponse>(`/api/teams/${teamId}/chief${q}`);
     },
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
   const resumeExpiresInMs = query.data?.context?.resumeExpiresInMs;
   const dataUpdatedAt = query.dataUpdatedAt;
@@ -1171,6 +1221,7 @@ export const useChiefThreads = (teamId: string | undefined, enabled: boolean) =>
     queryKey: ['chiefThreads', teamId],
     queryFn: () => api.get<ChiefThread[]>(`/api/teams/${teamId}/chief/threads`),
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
     refetchInterval: (query) =>
       query.state.data?.some(threadTurnInFlight) ? CHIEF_THREADS_INFLIGHT_POLL_MS : false,
   });
@@ -1200,6 +1251,7 @@ export const useNotifications = (teamId: string | undefined, enabled: boolean) =
     queryKey: ['notifications', teamId],
     queryFn: () => api.get<NotificationsResponse>(`/api/teams/${teamId}/notifications`),
     enabled: enabled && teamId !== undefined,
+    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export const useProjectFiles = (projectId: string | undefined, enabled: boolean) =>
@@ -1222,7 +1274,11 @@ export function usePatchProject(teamId: string | undefined) {
       qc.setQueriesData<ProjectRecord[]>({ queryKey: ['projects', teamId] }, (records) =>
         records?.map((project) => (project.id === record.id ? record : project)),
       );
-      void qc.invalidateQueries();
+      invalidateKeys(qc, [
+        ['projects', teamId],
+        ['todos', teamId],
+        ['tasks', teamId],
+      ]);
     },
   });
 }
@@ -1239,8 +1295,8 @@ export function useStopBackgroundTask() {
         ),
         { ok: true as const },
       ),
-    onSettled: () => {
-      void qc.invalidateQueries();
+    onSettled: (_data, _error, input) => {
+      invalidateKeys(qc, [['steps', input.buildId], ['build', input.buildId], ['todo'], ['todos']]);
     },
   });
 }
@@ -1303,8 +1359,89 @@ export function upsertChiefThread(
 
 export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
-  const invalidateAll = () => {
-    void qc.invalidateQueries();
+  const invalidateTodoScope = (todoId?: string) => {
+    invalidateKeys(qc, [
+      ...(todoId === undefined ? [['todo']] : [['todo', todoId]]),
+      ['todos', teamId],
+      ['todos', teamId, 'archived'],
+      ['tasks', teamId],
+      ['chief', teamId],
+      ['chiefThreads', teamId],
+    ]);
+  };
+  const invalidateBuildScope = (buildId?: string) => {
+    invalidateKeys(qc, [
+      ...(buildId === undefined
+        ? [['build'], ['steps']]
+        : [
+            ['build', buildId],
+            ['steps', buildId],
+          ]),
+      ['todo'],
+      ['todos', teamId],
+      ['tasks', teamId],
+    ]);
+  };
+  const invalidateScheduleScope = () => {
+    invalidateKeys(qc, [SCHEDULES_KEY, ['todos', teamId], ['tasks', teamId]]);
+  };
+  const invalidateChiefScope = (threadId?: string | null) => {
+    invalidateKeys(qc, [
+      ...(threadId == null
+        ? []
+        : [
+            ['messages', threadId],
+            ['chiefThread', teamId, threadId],
+          ]),
+      ['chief', teamId],
+      ['chiefThreads', teamId],
+      ['tasks', teamId],
+      ['todos', teamId],
+    ]);
+  };
+  const invalidateProviderScope = () => {
+    invalidateKeys(qc, [
+      ['providers', teamId],
+      ['model-sources', teamId],
+      ['model-routing', teamId],
+      ['routing-settings', teamId],
+      ['chief', teamId],
+      ['machines', teamId],
+    ]);
+  };
+  const invalidateGithubScope = () => {
+    invalidateKeys(qc, [['github-connection', teamId], ['github-repos'], ['projects', teamId]]);
+  };
+  const invalidateMcpScope = () => {
+    invalidateKeys(qc, [
+      ['mcpConnectors', teamId],
+      ['githubConnector', teamId],
+      ['mcpServers', teamId],
+    ]);
+  };
+  const invalidateSecretScope = () => {
+    invalidateKeys(qc, [
+      ['secrets', teamId],
+      ['todos', teamId],
+      ['tasks', teamId],
+      ['chief', teamId],
+    ]);
+  };
+  const invalidateSkillScope = () => {
+    invalidateKeys(qc, [
+      ['skills', teamId],
+      ['skillFile', teamId],
+    ]);
+  };
+  const invalidateMemoryScope = () => {
+    invalidateKeys(qc, [
+      ['memories', teamId],
+      ['memory-corrections', teamId],
+      ['memory-consolidation', teamId],
+      ['memory-edit', teamId],
+      ['memory-import-candidates', teamId],
+      ['chief-memory-usage', teamId],
+    ]);
   };
   return {
     patchUser: useMutation({
@@ -1322,7 +1459,14 @@ export function useApiMutations(teamId: string | undefined) {
           spec: input.spec,
           ...(input.machineId != null ? { machineId: input.machineId } : {}),
         }),
-      onSuccess: invalidateAll,
+      onSuccess: () => {
+        invalidateKeys(qc, [
+          ['todos', teamId],
+          ['tasks', teamId],
+          ['projects', teamId],
+          ['chiefThreads', teamId],
+        ]);
+      },
     }),
     patchTodo: useMutation({
       meta: { action: '保存任务' },
@@ -1345,13 +1489,13 @@ export function useApiMutations(teamId: string | undefined) {
           ...(input.body.projectId === undefined ? {} : { projectId: input.body.projectId }),
           ...(input.body.orderIndex === undefined ? {} : { orderIndex: input.body.orderIndex }),
         }),
-      onError: (_error, _input, optimistic) => {
+      onError: (_error, input, optimistic) => {
         optimistic?.rollback();
-        invalidateAll();
+        invalidateTodoScope(input.id);
       },
-      onSuccess: (_record, _input, optimistic) => {
+      onSuccess: (_record, input, optimistic) => {
         optimistic?.settle();
-        invalidateAll();
+        invalidateTodoScope(input.id);
       },
     }),
     stopAndDoneTodo: useMutation({
@@ -1371,13 +1515,13 @@ export function useApiMutations(teamId: string | undefined) {
           section: 'resolved',
         });
       },
-      onSuccess: (_result, _id, optimistic) => {
+      onSuccess: (_result, id, optimistic) => {
         optimistic?.settle();
-        invalidateAll();
+        invalidateTodoScope(id);
       },
-      onError: (_error, _id, optimistic) => {
+      onError: (_error, id, optimistic) => {
         optimistic?.rollback();
-        invalidateAll();
+        invalidateTodoScope(id);
       },
     }),
     setTodoArchived: useMutation({
@@ -1388,17 +1532,17 @@ export function useApiMutations(teamId: string | undefined) {
         optimisticTodo(qc, teamId ?? '', input.id, {
           archivedAt: input.archived ? Date.now() : null,
         }),
-      onSuccess: (record, _input, optimistic) => {
+      onSuccess: (record, input, optimistic) => {
         optimistic?.settle();
         qc.setQueryData(['todo', record.id], record);
         qc.setQueryData<TodoRecord[]>(['todos', teamId], (records) =>
           records?.map((row) => (row.id === record.id ? record : row)),
         );
-        invalidateAll();
+        invalidateTodoScope(input.id);
       },
-      onError: (_error, _input, optimistic) => {
+      onError: (_error, input, optimistic) => {
         optimistic?.rollback();
-        invalidateAll();
+        invalidateTodoScope(input.id);
       },
     }),
     deleteTodo: useMutation({
@@ -1406,7 +1550,7 @@ export function useApiMutations(teamId: string | undefined) {
       mutationFn: (id: string) => api.del<void>(`/api/todos/${id}`),
       onSuccess: (_data, id) => {
         acknowledgeTaskFailed(id);
-        invalidateAll();
+        invalidateTodoScope(id);
       },
     }),
     setThreadRead: useMutation({
@@ -1446,7 +1590,10 @@ export function useApiMutations(teamId: string | undefined) {
           thread: ChiefThread;
           message: { id: string; role: 'user'; content: string; createdAt: number };
         }>(`/api/todos/${id}/orchestrate`, {}),
-      onSuccess: invalidateAll,
+      onSuccess: (result, id) => {
+        invalidateTodoScope(id);
+        void qc.invalidateQueries({ queryKey: ['messages', result.thread.id] });
+      },
     }),
     stepAction: useMutation({
       meta: { action: '提交步骤操作' },
@@ -1457,7 +1604,9 @@ export function useApiMutations(teamId: string | undefined) {
           | { action: 'revision'; feedback: string; clientMessageId: string }
           | { action: 'restart'; feedback: string; clientMessageId: string };
       }) => api.post<{ delegated: true }>(`/api/builds/${input.buildId}/steps`, input.body),
-      onSuccess: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateBuildScope(input.buildId);
+      },
     }),
     stopBuild: useMutation({
       meta: { action: '停止运行' },
@@ -1468,7 +1617,9 @@ export function useApiMutations(teamId: string | undefined) {
           }),
           { delegated: false },
         ),
-      onSettled: invalidateAll,
+      onSettled: (_data, _error, input) => {
+        invalidateBuildScope(input.buildId);
+      },
     }),
     retryBuildNow: useMutation({
       meta: { action: '立即重试' },
@@ -1477,8 +1628,12 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/builds/${encodeURIComponent(input.buildId)}/retry-now`,
           { clientMessageId: input.clientMessageId ?? randomId() },
         ),
-      onSuccess: invalidateAll,
-      onError: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateBuildScope(input.buildId);
+      },
+      onError: (_error, input) => {
+        invalidateBuildScope(input.buildId);
+      },
     }),
     quotaResume: useMutation({
       meta: { action: '到点继续' },
@@ -1487,8 +1642,13 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/todos/${encodeURIComponent(input.todoId)}/resume`,
           { resume: input.resume },
         ),
-      onSuccess: invalidateAll,
-      onError: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateTodoScope(input.todoId);
+        invalidateBuildScope();
+      },
+      onError: (_error, input) => {
+        invalidateTodoScope(input.todoId);
+      },
     }),
     createSchedule: useMutation({
       meta: { action: '创建定时任务' },
@@ -1499,7 +1659,7 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onSuccess: (saved) => {
         writeScheduleRow(qc, saved);
-        invalidateAll();
+        invalidateScheduleScope();
       },
     }),
     updateSchedule: useMutation({
@@ -1511,7 +1671,7 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onSuccess: (saved) => {
         writeScheduleRow(qc, saved);
-        invalidateAll();
+        invalidateScheduleScope();
       },
     }),
     patchSchedule: useMutation({
@@ -1528,11 +1688,11 @@ export function useApiMutations(teamId: string | undefined) {
             ),
       onError: (_error, _input, optimistic) => {
         if (optimistic !== undefined) qc.setQueryData(SCHEDULES_KEY, optimistic.previous);
-        invalidateAll();
+        invalidateScheduleScope();
       },
       onSuccess: (saved) => {
         writeScheduleRow(qc, saved);
-        invalidateAll();
+        invalidateScheduleScope();
       },
     }),
     deleteSchedule: useMutation({
@@ -1540,14 +1700,14 @@ export function useApiMutations(teamId: string | undefined) {
       mutationFn: (id: string) => api.del<void>(`/api/schedules/${id}`),
       onSuccess: (_deleted, id) => {
         editScheduleRows(qc, (rows) => rows.filter((row) => row.id !== id));
-        invalidateAll();
+        invalidateScheduleScope();
       },
     }),
     runSchedule: useMutation({
       meta: { action: '运行定时任务' },
       mutationFn: (id: string) => api.post<ScheduleRecord>(`/api/schedules/${id}/run`, {}),
-      onSuccess: invalidateAll,
-      onError: invalidateAll,
+      onSuccess: invalidateScheduleScope,
+      onError: invalidateScheduleScope,
     }),
     patchMachine: useMutation({
       meta: { action: '保存电脑设置' },
@@ -1573,7 +1733,14 @@ export function useApiMutations(teamId: string | undefined) {
         }
         return { previous, previousTeams };
       },
-      onSuccess: invalidateAll,
+      onSuccess: () => {
+        invalidateKeys(qc, [
+          ['machines', teamId],
+          ['routing-settings', teamId],
+          ['model-routing', teamId],
+          ['teams'],
+        ]);
+      },
       onError: (_error, _input, context) => {
         qc.setQueryData<MachineRecord[]>(['machines', teamId], context?.previous ?? []);
         if (context?.previousTeams !== undefined) {
@@ -1585,17 +1752,25 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '移除电脑' },
       mutationFn: (id: string) => api.del<void>(`/api/machines/${encodeURIComponent(id)}`),
       onSuccess: () => {
-        void qc.invalidateQueries({ queryKey: ['machines', teamId] });
-        void qc.invalidateQueries({ queryKey: ['routing-settings', teamId] });
-        void qc.invalidateQueries({ queryKey: ['model-routing', teamId] });
-        void qc.invalidateQueries({ queryKey: ['teams'] });
+        invalidateKeys(qc, [
+          ['machines', teamId],
+          ['routing-settings', teamId],
+          ['model-routing', teamId],
+          ['teams'],
+        ]);
       },
     }),
     createProject: useMutation({
       meta: { action: '创建项目' },
       mutationFn: (body: CreateProjectBody) =>
         api.post<ProjectRecord>('/api/projects', { ...body, ...(teamId ? { teamId } : {}) }),
-      onSuccess: invalidateAll,
+      onSuccess: () => {
+        invalidateKeys(qc, [
+          ['projects', teamId],
+          ['chief', teamId],
+          ['chiefThreads', teamId],
+        ]);
+      },
     }),
     patchProject: usePatchProject(teamId),
     pickLocalFolder: useMutation({
@@ -1622,7 +1797,13 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueriesData<ProjectRecord[]>({ queryKey: ['projects', teamId] }, (records) =>
           records?.map((row) => (row.id === record.id ? record : row)),
         );
-        invalidateAll();
+        invalidateKeys(qc, [
+          ['projects', teamId],
+          ['chief', teamId],
+          ['chiefThreads', teamId],
+          ['todos', teamId],
+          ['tasks', teamId],
+        ]);
       },
       onError: (_error, _input, context) => {
         qc.setQueryData(projectsQueryKey(teamId), context?.previous);
@@ -1667,7 +1848,7 @@ export function useApiMutations(teamId: string | undefined) {
           upsertChiefThread(threads, result.thread),
         );
         cacheUserMessage(qc, result.thread.id, result.message);
-        invalidateAll();
+        invalidateChiefScope(result.thread.id);
       },
     }),
     chiefOpenChannel: useMutation({
@@ -1697,9 +1878,11 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueryData<ChiefThread[]>(['chiefThreads', teamId], (threads) =>
           threads?.map((row) => (row.id === thread.id ? thread : row)),
         );
-        invalidateAll();
+        invalidateChiefScope(thread.id);
       },
-      onError: invalidateAll,
+      onError: (_error, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     chiefRewind: useMutation({
       meta: { action: '回到这条消息' },
@@ -1708,7 +1891,9 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/chief/threads/${input.threadId}/rewind`,
           { messageId: input.messageId },
         ),
-      onSuccess: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     chiefWithdraw: useMutation({
       meta: { action: '撤回消息' },
@@ -1718,8 +1903,12 @@ export function useApiMutations(teamId: string | undefined) {
             `/api/teams/${teamId}/chief/threads/${input.threadId}/messages/${input.messageId}`,
           ),
         ),
-      onSuccess: invalidateAll,
-      onError: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateChiefScope(input.threadId);
+      },
+      onError: (_error, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     chiefStop: useMutation({
       meta: { action: '停止回复' },
@@ -1731,7 +1920,9 @@ export function useApiMutations(teamId: string | undefined) {
           ),
           { delegated: false },
         ),
-      onSettled: invalidateAll,
+      onSettled: (_data, _error, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     chiefAnswerQuestion: useMutation({
       meta: { action: '提交回答' },
@@ -1740,7 +1931,9 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/chief/threads/${input.threadId}/questions/${input.requestId}/answer`,
           { answers: input.answers },
         ),
-      onSuccess: invalidateAll,
+      onSuccess: (_data, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     chiefCancelQuestion: useMutation({
       meta: { action: '取消问题' },
@@ -1749,7 +1942,9 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/chief/threads/${input.threadId}/questions/${input.requestId}/cancel`,
           {},
         ),
-      onSuccess: () => qc.invalidateQueries(),
+      onSuccess: (_data, input) => {
+        invalidateChiefScope(input.threadId);
+      },
     }),
     probeProviderModels: useMutation({
       meta: { action: '验证服务商密钥' },
@@ -1760,7 +1955,7 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '添加服务商' },
       mutationFn: (body: CreateProviderBody) =>
         api.post<ProviderRecord>(`/api/teams/${teamId}/providers`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateProviderScope,
     }),
     startProviderOAuth: useMutation({
       meta: { action: '发起登录' },
@@ -1782,7 +1977,7 @@ export function useApiMutations(teamId: string | undefined) {
           state,
         }),
       onSuccess: (result) => {
-        if (result.status === 'complete') invalidateAll();
+        if (result.status === 'complete') invalidateProviderScope();
       },
     }),
     startCodexDevice: useMutation({
@@ -1801,7 +1996,7 @@ export function useApiMutations(teamId: string | undefined) {
           { state },
         ),
       onSuccess: (result) => {
-        if (result.status === 'complete') invalidateAll();
+        if (result.status === 'complete') invalidateProviderScope();
       },
     }),
     startGithubOAuth: useMutation({
@@ -1822,7 +2017,7 @@ export function useApiMutations(teamId: string | undefined) {
           {},
         ),
       onSuccess: (result) => {
-        if (result.status === 'complete') invalidateAll();
+        if (result.status === 'complete') invalidateGithubScope();
       },
     }),
     cancelGithubConnectionDevice: useMutation({
@@ -1833,12 +2028,12 @@ export function useApiMutations(teamId: string | undefined) {
     disconnectGithub: useMutation({
       meta: { action: '断开 GitHub' },
       mutationFn: () => api.del<void>(`/api/teams/${teamId}/github/connection`),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateGithubScope,
     }),
     deleteProvider: useMutation({
       meta: { action: '移除服务商' },
       mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/providers/${id}`),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateProviderScope,
     }),
     testProvider: useMutation({
       meta: { action: '测试连接' },
@@ -1867,14 +2062,14 @@ export function useApiMutations(teamId: string | undefined) {
                 ),
               },
         );
-        invalidateAll();
+        invalidateProviderScope();
       },
     }),
     createMcpConnector: useMutation({
       meta: { action: '添加连接器' },
       mutationFn: (body: CreateMcpConnectorBody) =>
         api.post<McpConnectorRecord>(`/api/teams/${teamId}/mcp-connectors`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateMcpScope,
     }),
     patchMcpConnector: useMutation({
       meta: { action: '保存连接器' },
@@ -1883,7 +2078,7 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/mcp-connectors/${input.id}`,
           input.body,
         ),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateMcpScope,
     }),
     startMcpConnectorOAuth: useMutation({
       meta: { action: '发起连接器登录' },
@@ -1909,7 +2104,7 @@ export function useApiMutations(teamId: string | undefined) {
           body,
         ),
       onSuccess: (result) => {
-        if (result.status === 'connected') invalidateAll();
+        if (result.status === 'connected') invalidateMcpScope();
       },
     }),
     cancelMcpConnectorOAuthRelay: useMutation({
@@ -1924,7 +2119,7 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/mcp-connectors/github/bind`,
           connectorId === undefined ? {} : { connectorId },
         ),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateMcpScope,
     }),
     startGithubDevice: useMutation({
       meta: { action: '连接 GitHub' },
@@ -1942,7 +2137,7 @@ export function useApiMutations(teamId: string | undefined) {
           {},
         ),
       onSuccess: (result) => {
-        if (result.status === 'complete') invalidateAll();
+        if (result.status === 'complete') invalidateMcpScope();
       },
     }),
     cancelGithubDevice: useMutation({
@@ -1962,18 +2157,18 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '检查连接器' },
       mutationFn: (id: string) =>
         api.post<McpConnectorRecord>(`/api/teams/${teamId}/mcp-connectors/${id}/check`, {}),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateMcpScope,
     }),
     deleteMcpConnector: useMutation({
       meta: { action: '移除连接器' },
       mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/mcp-connectors/${id}`),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateMcpScope,
     }),
     createSecret: useMutation({
       meta: { action: '保存密钥' },
       mutationFn: (body: SetSecretBody) =>
         api.post<SecretRecord>(`/api/teams/${teamId}/secrets`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSecretScope,
     }),
     updateSecret: useMutation({
       meta: { action: '保存密钥' },
@@ -1986,24 +2181,24 @@ export function useApiMutations(teamId: string | undefined) {
           kind?: 'secret';
         };
       }) => api.patch<SecretRecord>(`/api/teams/${teamId}/secrets/${input.id}`, input.body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSecretScope,
     }),
     deleteSecret: useMutation({
       meta: { action: '删除密钥' },
       mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/secrets/${id}`),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSecretScope,
     }),
     answerSecretRequest: useMutation({
       meta: { action: '提交密钥' },
       mutationFn: (body: SecretRequestAnswer) =>
         api.post<SecretRequestAnswered>(`/api/teams/${teamId}/secret-requests`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSecretScope,
     }),
     createSkill: useMutation({
       meta: { action: '创建技能' },
       mutationFn: (body: CreateSkillBody) =>
         api.post<SkillRecord>(`/api/skills?teamId=${teamId}`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSkillScope,
     }),
     updateSkill: useMutation({
       meta: { action: '保存技能' },
@@ -2012,7 +2207,7 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/skills/${encodeURIComponent(input.id)}`,
           input.body,
         ),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSkillScope,
     }),
     deleteSkill: useMutation({
       meta: { action: '删除技能' },
@@ -2042,7 +2237,7 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '导入技能' },
       mutationFn: (body: ImportSkillBody) =>
         api.post<SkillRecord>(`/api/teams/${teamId}/skills/import`, body),
-      onSuccess: invalidateAll,
+      onSuccess: invalidateSkillScope,
     }),
     undoMemoryConsolidation: useMutation({
       meta: { action: '撤销记忆整理' },
@@ -2050,7 +2245,7 @@ export function useApiMutations(teamId: string | undefined) {
         api.post<MemoryConsolidationRecord>(
           `/api/teams/${teamId}/memory-consolidation/${input.consolidationId}/undo`,
         ),
-      onSuccess: () => invalidateAll(),
+      onSuccess: invalidateMemoryScope,
     }),
     deleteMemory: useMutation({
       meta: { action: '删除记忆' },
@@ -2060,7 +2255,7 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueryData<MemoryRecord[]>(['memories', teamId], (records) =>
           records?.filter((record) => record.id !== input.memoryId),
         );
-        invalidateAll();
+        invalidateMemoryScope();
       },
     }),
     updateMemory: useMutation({
@@ -2071,7 +2266,7 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueryData<MemoryRecord[]>(['memories', teamId], (records) =>
           records?.map((existing) => (existing.id === input.memoryId ? record : existing)),
         );
-        invalidateAll();
+        invalidateMemoryScope();
       },
     }),
     submitMemoryEdit: useMutation({
@@ -2080,7 +2275,7 @@ export function useApiMutations(teamId: string | undefined) {
         api.post<MemoryEditRecord>(`/api/teams/${teamId}/memory-edits`, body),
       onSuccess: (record) => {
         qc.setQueryData<MemoryEditRecord | null>(['memory-edit', teamId], record);
-        invalidateAll();
+        invalidateMemoryScope();
       },
     }),
     stopMemoryEdit: useMutation({
@@ -2096,7 +2291,7 @@ export function useApiMutations(teamId: string | undefined) {
       onSuccess: (record) => {
         if (record !== null)
           qc.setQueryData<MemoryEditRecord | null>(['memory-edit', teamId], record);
-        invalidateAll();
+        invalidateMemoryScope();
       },
     }),
     importMemoryFile: useMutation({
@@ -2111,7 +2306,7 @@ export function useApiMutations(teamId: string | undefined) {
               c.projectId === body.projectId && c.file === body.file ? { ...c, imported: true } : c,
             ),
         );
-        invalidateAll();
+        invalidateMemoryScope();
       },
     }),
     sendSteer: useMutation({

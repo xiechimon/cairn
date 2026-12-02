@@ -189,7 +189,7 @@ export function BoardPage() {
   const loginWarnings = useClaudeLoginWarnings(now);
   const devinLoginWarnings = useDevinLoginWarnings(now);
   const antigravityLoginWarnings = useAntigravityLoginWarnings(now);
-  const setup = useFirstRunSetup();
+  const setup = useFirstRunSetup({ onlyWhenEmpty: true });
   const bannerCandidates: { kind: HomeBannerKind; node: ReactNode }[] = [
     ...(backupWarning != null
       ? [{ kind: 'backup' as const, node: <BackupBanner key="backup" notice={backupWarning} /> }]

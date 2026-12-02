@@ -1,0 +1,206 @@
+import {
+  type MachineRunningThread,
+  machineStrain,
+  prPanelListSchema,
+  skillRecordSchema,
+  tasksQuerySchema,
+} from '@cairn/shared';
+import { and, eq, isNull, ne } from 'drizzle-orm';
+import type { Context } from 'hono';
+import type { AppContext } from '../context.js';
+import type { Db } from '../db/client.js';
+import { build, machine, project, step, team, todo } from '../db/schema.js';
+import { toTeamRecord } from '../db/seed.js';
+import { nowMs } from '../lib/ids.js';
+import { svcOf } from '../routes-helpers.js';
+import { includingArchived } from './active-records.js';
+import { listAntigravitySubscriptions } from './antigravity-subscriptions.js';
+import { readBackupHealth } from './backup-status.js';
+import { getChiefEnvelope, listChiefThreads } from './chief.js';
+import { listClaudeSubscriptions } from './claude-subscriptions.js';
+import { scanTeamSkills } from './computer-skills.js';
+import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { listDevinSubscriptions } from './devin-subscriptions.js';
+import { toProjectRecord } from './git.js';
+import { isOwner } from './instance-owner.js';
+import { machineRunningCount, toMachineRecord } from './machines.js';
+import { getModelRouting } from './model-routing.js';
+import { listUnreadEntityIds } from './notifications.js';
+import { listedProjects } from './personal-space.js';
+import { getModelSources, getProvidersEnvelope } from './providers.js';
+import { routingRuleIssues } from './routing-rule-issues.js';
+import { listRoutingSettings } from './routing-rules.js';
+import { queuedThreadsByMachine } from './step-queue.js';
+import { listTasks } from './tasks.js';
+import { listThreadPrs } from './thread-pr.js';
+import { listTodos } from './todos.js';
+import { readTopModels } from './top-models.js';
+
+export function isOwnerSession(ctx: AppContext, c: Context): boolean {
+  return (
+    (ctx.authToken === null || c.get('ownerIdentity') !== undefined) && isOwner(ctx.db, ctx.user.id)
+  );
+}
+
+export function listTeamProjects(
+  ctx: AppContext,
+  teamId: string,
+  origin: string,
+  opts: { includeLocalPath: boolean; includeArchived: boolean },
+) {
+  const rows = ctx.db
+    .select()
+    .from(project)
+    .where(
+      and(
+        listedProjects(teamId),
+        opts.includeArchived ? includingArchived() : isNull(project.archivedAt),
+      ),
+    )
+    .all();
+  return rows.map((r) => toProjectRecord(r, origin, { includeLocalPath: opts.includeLocalPath }));
+}
+
+function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRunningThread[]> {
+  const rows = db
+    .select({
+      machineId: machine.id,
+      threadId: todo.id,
+      title: todo.title,
+      projectId: todo.projectId,
+      claimedAt: step.claimedAt,
+      lastProgressAt: step.lastProgressAt,
+      createdAt: step.createdAt,
+    })
+    .from(step)
+    .innerJoin(build, eq(step.buildId, build.id))
+    .innerJoin(todo, eq(build.todoId, todo.id))
+    .innerJoin(machine, eq(step.machineId, machine.id))
+    .where(
+      and(
+        eq(step.status, 'claimed'),
+        ne(step.kind, 'chief'),
+        eq(machine.teamId, teamId),
+        eq(todo.teamId, teamId),
+        isNull(todo.archivedAt),
+      ),
+    )
+    .all();
+  const grouped = new Map<string, MachineRunningThread[]>();
+  for (const row of rows) {
+    const startedAt = row.claimedAt ?? row.createdAt;
+    const lastProgressAt = row.lastProgressAt ?? startedAt;
+    const threads = grouped.get(row.machineId) ?? [];
+    const listed = threads.find((thread) => thread.threadId === row.threadId);
+    if (listed === undefined) {
+      threads.push({
+        threadId: row.threadId,
+        title: row.title,
+        projectId: row.projectId,
+        startedAt,
+        lastProgressAt,
+      });
+      grouped.set(row.machineId, threads);
+    } else {
+      listed.startedAt = Math.min(listed.startedAt, startedAt);
+      listed.lastProgressAt = Math.max(listed.lastProgressAt ?? 0, lastProgressAt);
+    }
+  }
+  for (const threads of grouped.values()) threads.sort((a, b) => a.startedAt - b.startedAt);
+  return grouped;
+}
+
+export function listTeamMachines(ctx: AppContext, teamId: string) {
+  const rows = ctx.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const running = runningThreadsByMachine(ctx.db, teamId);
+  const queued = queuedThreadsByMachine(ctx.db, teamId);
+  const now = nowMs();
+  return rows.map((r) => {
+    const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id));
+    return {
+      ...record,
+      starting: !r.online && ctx.machineHub.isStarting(r.id, now),
+      running: running.get(r.id) ?? [],
+      queued: queued.get(r.id) ?? [],
+      strain: machineStrain(record.capabilities?.hardware),
+    };
+  });
+}
+
+export function listTeamSkills(ctx: AppContext, teamId: string) {
+  return scanTeamSkills(ctx).map((s) =>
+    skillRecordSchema.parse({
+      id: s.id,
+      teamId,
+      name: s.name,
+      description: s.description,
+      ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
+    }),
+  );
+}
+
+export function readTeamRoutingSettings(ctx: AppContext, teamId: string) {
+  return {
+    ...listRoutingSettings(ctx.db, teamId, coordinatorRunsOnPi()),
+    ruleIssues: routingRuleIssues(ctx.db, teamId),
+  };
+}
+
+export async function buildBootstrapPayload(
+  ctx: AppContext,
+  opts: { teamId: string; origin: string; includeLocalPath: boolean; canTestConnection: boolean },
+) {
+  const svc = svcOf(ctx);
+  const keysvc = { db: ctx.db, box: ctx.secretBox };
+  const teamRow = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
+  const teams = teamRow === undefined ? [] : [toTeamRecord(teamRow)];
+  const backupHealth =
+    ctx.backupService !== undefined
+      ? await ctx.backupService.health()
+      : readBackupHealth(ctx.backupStatusPath);
+  const notificationDeps = {
+    db: ctx.db,
+    hub: ctx.hub,
+    user: ctx.user,
+    vapidKeys: ctx.vapidKeys,
+  };
+  const { teamId } = opts;
+  return {
+    user: ctx.user,
+    teams,
+    teamId,
+    projects: listTeamProjects(ctx, teamId, opts.origin, {
+      includeLocalPath: opts.includeLocalPath,
+      includeArchived: true,
+    }),
+    todos: listTodos(svc, { teamId, archived: false }),
+    archivedTodos: listTodos(svc, { teamId, archived: true }),
+    tasks: tasksQuerySchema.parse(listTasks(svc, teamId, { sectionedOnly: true })),
+    chief: {
+      ...getChiefEnvelope(svc, teamId),
+      conversationModel: null,
+    },
+    chiefThreads: listChiefThreads(svc, teamId),
+    machines: listTeamMachines(ctx, teamId),
+    providers: {
+      ...getProvidersEnvelope(keysvc, teamId),
+      canTestConnection: opts.canTestConnection,
+    },
+    modelSources: getModelSources(keysvc, teamId),
+    modelRouting: getModelRouting(ctx.db, teamId),
+    routingSettings: readTeamRoutingSettings(ctx, teamId),
+    topModels: readTopModels(ctx.db, teamId, ctx.logger),
+    skills: listTeamSkills(ctx, teamId),
+    claudeSubscriptions: listClaudeSubscriptions(keysvc, teamId),
+    devinSubscriptions: listDevinSubscriptions(keysvc, teamId),
+    antigravitySubscriptions: listAntigravitySubscriptions(keysvc, teamId),
+    prs: prPanelListSchema.parse(listThreadPrs(ctx.db, { teamId })),
+    notifications: { unreadThreadIds: listUnreadEntityIds(notificationDeps, teamId) },
+    imPairingRequests: ctx.im === undefined ? [] : ctx.im.listPairingRequests(teamId),
+    backupHealth,
+  };
+}

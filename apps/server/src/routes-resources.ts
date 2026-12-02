@@ -12,8 +12,6 @@ import {
   createSkillBodySchema,
   githubReposResponseSchema,
   importSkillBodySchema,
-  type MachineRunningThread,
-  machineStrain,
   managedUpdateRuntimeSchema,
   mcpOAuthRelayCancelBodySchema,
   mcpOAuthRelayCompleteBodySchema,
@@ -44,8 +42,7 @@ import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import type { Db } from './db/client.js';
-import { build, machine, provider, routingRule, step, team, todo } from './db/schema.js';
+import { machine, provider, routingRule, team, todo } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { sha256Hex } from './lib/crypto.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
@@ -80,6 +77,11 @@ import {
   testAntigravitySubscriptionModel,
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
+import {
+  listTeamMachines,
+  listTeamSkills,
+  isOwnerSession as ownerSessionOf,
+} from './services/bootstrap.js';
 import { AUTH_COOKIE } from './services/browser-session.js';
 import {
   claudeSubscriptionUpstreamModels,
@@ -94,11 +96,7 @@ import {
   verifySubscriptionConnection,
 } from './services/claude-subscriptions.js';
 import { pollCodexDeviceLogin, startCodexDeviceLogin } from './services/codex-device-login.js';
-import {
-  refuseComputerSkill,
-  resolveTeamSkill,
-  scanTeamSkills,
-} from './services/computer-skills.js';
+import { refuseComputerSkill, resolveTeamSkill } from './services/computer-skills.js';
 import {
   createDevinSubscription,
   deleteDevinSubscription,
@@ -220,16 +218,13 @@ import {
   readSkillFile,
   updateLocalSkill,
 } from './services/skills.js';
-import { queuedThreadsByMachine } from './services/step-queue.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
 import { pollXaiDeviceLogin, startXaiDeviceLogin } from './services/xai-device-login.js';
 
 export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   const svc = svcOf(ctx);
 
-  const isOwnerSession = (c: Context): boolean =>
-    (ctx.authToken === null || c.get('ownerIdentity') !== undefined) &&
-    isOwner(ctx.db, ctx.user.id);
+  const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
 
   const requireOwnerSession = (c: Context, what = 'manage Claude subscription tokens'): void => {
     if (!isOwnerSession(c)) {
@@ -339,26 +334,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/teams/:id/machines', conditionalGet(), (c) => {
     const id = c.req.param('id');
     requireTeam(ctx, id);
-    const rows = ctx.db
-      .select()
-      .from(machine)
-      .where(and(eq(machine.teamId, id), isNull(machine.retiredAt)))
-      .all();
-    const running = runningThreadsByMachine(ctx.db, id);
-    const queued = queuedThreadsByMachine(ctx.db, id);
-    const now = nowMs();
-    return c.json(
-      rows.map((r) => {
-        const record = toMachineRecord(r, machineRunningCount(ctx.db, r.id));
-        return {
-          ...record,
-          starting: !r.online && ctx.machineHub.isStarting(r.id, now),
-          running: running.get(r.id) ?? [],
-          queued: queued.get(r.id) ?? [],
-          strain: machineStrain(record.capabilities?.hardware),
-        };
-      }),
-    );
+    return c.json(listTeamMachines(ctx, id));
   });
 
   app.patch('/api/machines/:id', async (c) => {
@@ -496,20 +472,10 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ todos: { total: rows.length, byPhase } });
   });
 
-  app.get('/api/skills', (c) => {
+  app.get('/api/skills', conditionalGet(), (c) => {
     const teamId = c.req.query('teamId') ?? ctx.team.id;
     requireTeam(ctx, teamId);
-    return c.json(
-      scanTeamSkills(ctx).map((s) =>
-        skillRecordSchema.parse({
-          id: s.id,
-          teamId,
-          name: s.name,
-          description: s.description,
-          ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
-        }),
-      ),
-    );
+    return c.json(listTeamSkills(ctx, teamId));
   });
 
   app.get('/api/teams/:id/skills/github-candidates', async (c) => {
@@ -758,7 +724,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
       return result;
     },
   });
-  app.get('/api/teams/:id/claude-subscriptions', claudeSub.list);
+  app.get('/api/teams/:id/claude-subscriptions', conditionalGet(), claudeSub.list);
   app.post('/api/teams/:id/claude-subscriptions/quota', claudeSub.quota);
   app.post('/api/teams/:id/claude-subscriptions', claudeSub.create);
   app.delete('/api/teams/:id/claude-subscriptions/:cid', claudeSub.remove);
@@ -791,7 +757,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     disable: (teamId, cid) => disableDevinSubscription(keysvc, teamId, cid),
     verify: (_c, teamId, cid) => verifyDevinSubscriptionConnection(keysvc, teamId, cid),
   });
-  app.get('/api/teams/:id/devin-subscriptions', devinSub.list);
+  app.get('/api/teams/:id/devin-subscriptions', conditionalGet(), devinSub.list);
   app.post('/api/teams/:id/devin-subscriptions', devinSub.create);
   app.delete('/api/teams/:id/devin-subscriptions/:cid', devinSub.remove);
   app.patch('/api/teams/:id/devin-subscriptions/:cid', devinSub.patch);
@@ -839,7 +805,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         signal: c.req.raw.signal,
       }),
   });
-  app.get('/api/teams/:id/antigravity-subscriptions', antigravitySub.list);
+  app.get('/api/teams/:id/antigravity-subscriptions', conditionalGet(), antigravitySub.list);
   app.post('/api/teams/:id/antigravity-subscriptions/quota', antigravitySub.quota);
   app.post('/api/teams/:id/antigravity-subscriptions', antigravitySub.create);
   app.delete('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.remove);
@@ -922,7 +888,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     );
   });
 
-  app.get('/api/teams/:id/providers', (c) => {
+  app.get('/api/teams/:id/providers', conditionalGet(), (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     return c.json({
@@ -938,7 +904,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
   });
 
-  app.get('/api/teams/:id/model-sources', (c) => {
+  app.get('/api/teams/:id/model-sources', conditionalGet(), (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     refreshAllRelayCatalogs(keysvc, teamId).catch(() => {});
@@ -1626,53 +1592,4 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     c.header('Cache-Control', 'no-store');
     return c.json(answerSecretRequest(keysvc, teamId, body));
   });
-}
-
-function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRunningThread[]> {
-  const rows = db
-    .select({
-      machineId: machine.id,
-      threadId: todo.id,
-      title: todo.title,
-      projectId: todo.projectId,
-      claimedAt: step.claimedAt,
-      lastProgressAt: step.lastProgressAt,
-      createdAt: step.createdAt,
-    })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .innerJoin(machine, eq(step.machineId, machine.id))
-    .where(
-      and(
-        eq(step.status, 'claimed'),
-        ne(step.kind, 'chief'),
-        eq(machine.teamId, teamId),
-        eq(todo.teamId, teamId),
-        isNull(todo.archivedAt),
-      ),
-    )
-    .all();
-  const grouped = new Map<string, MachineRunningThread[]>();
-  for (const row of rows) {
-    const startedAt = row.claimedAt ?? row.createdAt;
-    const lastProgressAt = row.lastProgressAt ?? startedAt;
-    const threads = grouped.get(row.machineId) ?? [];
-    const listed = threads.find((thread) => thread.threadId === row.threadId);
-    if (listed === undefined) {
-      threads.push({
-        threadId: row.threadId,
-        title: row.title,
-        projectId: row.projectId,
-        startedAt,
-        lastProgressAt,
-      });
-      grouped.set(row.machineId, threads);
-    } else {
-      listed.startedAt = Math.min(listed.startedAt, startedAt);
-      listed.lastProgressAt = Math.max(listed.lastProgressAt ?? 0, lastProgressAt);
-    }
-  }
-  for (const threads of grouped.values()) threads.sort((a, b) => a.startedAt - b.startedAt);
-  return grouped;
 }
