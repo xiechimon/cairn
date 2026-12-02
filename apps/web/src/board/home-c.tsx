@@ -68,7 +68,7 @@ import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
-import { SetupPrompt, useSetupStep } from './setup-prompt.js';
+import { ModelsComposerBar, SetupPrompt, useSetupStep } from './setup-prompt.js';
 import {
   availableSidePanelPanes,
   SIDE_PANEL_PANES,
@@ -981,6 +981,13 @@ export function HomeC({
     : projectName != null
       ? t('在 {name} 里发消息', { name: projectName })
       : t('给 Coordinator 发消息');
+  const modelsBar =
+    setupStep?.next === 'models' && !setupEmpty && !setupCoveredByOfflineCard ? (
+      <ModelsComposerBar
+        models={setupStep.models}
+        className="mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat"
+      />
+    ) : null;
   const archivedBar =
     archived === null ? null : (
       <ArchivedProjectBar
@@ -1144,18 +1151,20 @@ export function HomeC({
               onWithdraw={archived === null ? surface.onWithdraw : undefined}
               unsent={archived === null ? surface.unsent : undefined}
               onStop={archived === null ? surface.onStop : undefined}
-              composerReplacement={archivedBar}
+              composerReplacement={archivedBar ?? modelsBar}
+              hideComposer={setupEmpty}
               pendingComments={archived === null ? designComposer : null}
               earlier={surface.earlier}
               onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
-              showBindGate={!live}
               todoGlances={todoGlances}
               draftScope={chiefDraftKeys(draftProjectId ?? projectId).scope}
               draftStorageKey={chiefDraftKeys(draftProjectId ?? projectId).localKey}
               prefill={prefill}
               placeholder={composerPlaceholder}
               notice={
-                setupStep !== null && !setupCoveredByOfflineCard ? (
+                setupStep !== null &&
+                !setupCoveredByOfflineCard &&
+                (setupStep.next !== 'models' || setupEmpty) ? (
                   <SetupPrompt step={setupStep} empty={setupEmpty} />
                 ) : (
                   waitNotice

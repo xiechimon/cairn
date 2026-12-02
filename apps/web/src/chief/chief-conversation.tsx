@@ -5,7 +5,6 @@ import {
   encodeReplyQuotes,
   replySummary,
 } from '@cairn/shared';
-import { cn } from 'cn';
 import { ArrowDown } from 'lucide-react';
 import {
   type CSSProperties,
@@ -32,8 +31,6 @@ import { TimeDivider } from '../components/chat/message-time.js';
 import type { UnsentActions } from '../components/chat/unsent-send-retry.js';
 import { useArrivals } from '../components/growth.js';
 import { machineSecondary } from '../components/machine-label.js';
-import { Button } from '../components/ui/button.js';
-import { DIALOG_PRIMARY_BUTTON } from '../components/ui/dialog-shell.js';
 import {
   MessageScroller,
   MessageScrollerContent,
@@ -216,8 +213,8 @@ export interface ChiefConversationProps {
   prefill?: { text: string; key: number; merge?: boolean } | null;
   placeholder?: string;
   composerReplacement?: ReactNode;
+  hideComposer?: boolean;
   notice?: ReactNode;
-  showBindGate?: boolean;
   pendingComments?: PendingComments | null;
   focusMessageId?: string | null;
   onFocusMessage?: (found: boolean) => void;
@@ -247,8 +244,8 @@ export function ChiefConversation({
   prefill = null,
   placeholder,
   composerReplacement,
+  hideComposer = false,
   notice,
-  showBindGate = true,
   pendingComments,
   focusMessageId = null,
   onFocusMessage,
@@ -784,38 +781,22 @@ export function ChiefConversation({
   };
   const renderRows = (layout: StreamLayout) =>
     layout.keys.map((key, n) => <Fragment key={key}>{streamEntry(layout, n)}</Fragment>);
-  const gate = (extraClass?: string) =>
-    !chief.bound &&
-    showBindGate && (
-      <div
-        data-testid="chief-gate"
-        className={cn(
-          'mx-auto mt-4 flex h-14 w-[calc(100%-2rem)] max-w-chat flex-none items-center gap-3 rounded-(--radius-card) bg-(--card) pr-3 pl-4 text-ui text-(--text-secondary) ring-1 ring-(--border)',
-          extraClass,
-        )}
-      >
-        <span>{t('请先在「设置 → 模型」中配置 Coordinator。')}</span>
-        <Button className={`ml-auto cursor-pointer ${DIALOG_PRIMARY_BUTTON}`} onClick={onSettings}>
-          {t('设置')}
-        </Button>
-      </div>
-    );
   return (
     <CompactionDialogHost threadId={chief.threadId ?? null}>
       <QuestionArrivals>
         {heroLayout ? (
-          <div
-            {...drop.bind}
-            data-testid="chief-home-scroll"
-            className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
-          >
-            {hero}
-            {gate()}
-            {below}
-          </div>
+          hero != null || below != null ? (
+            <div
+              {...drop.bind}
+              data-testid="chief-home-scroll"
+              className="min-h-0 min-w-0 flex-1 in-data-[chat-top=under-header]:pt-12 overflow-x-hidden overflow-y-auto pointer-fine:overscroll-none pb-6"
+            >
+              {hero}
+              {below}
+            </div>
+          ) : null
         ) : (
           <>
-            {gate('in-data-[chat-top=under-header]:mt-16')}
             <MessageScroller className={SCROLLER_ROOT_CLS} {...drop.bind}>
               <FadeScrollerViewport
                 reserveEnd={false}
@@ -910,62 +891,64 @@ export function ChiefConversation({
         ) : (
           notice
         )}
-        <div
-          {...drop.bind}
-          data-testid="chief-composer-block"
-          data-turn={canStop ? 'active' : 'idle'}
-          className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
-        >
-          {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
-              <ChiefConnectionBanner onRetry={outage.retryNow} />
-            </div>
-          )}
-          {composerReplacement ?? (
-            <ComposerSurface
-              key="thread"
-              handleRef={surfaceRef}
-              binding={composerBinding}
-              editable={onSend != null}
-              onSend={sendFromComposer}
-              send={
-                pendingComments != null && pendingComments.count > 0
-                  ? {
-                      label: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                      text: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                      testId: 'chief-send-comments',
-                      enabled: onSend != null,
-                      ...(liveDraft.trim() === '' && sendFromComposer !== undefined
-                        ? {
-                            onClick: () => void sendFromComposer(pendingComments.emptyDraftText),
-                          }
-                        : {}),
-                    }
-                  : undefined
-              }
-              onAttachment={onAttachment}
-              mentionGroups={mentionGroups}
-              stop={{
-                available: canStop,
-                onStop: () => stopTurnRef.current?.(),
-              }}
-              onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
-              sendEmpty={replyQuotes.length > 0}
-              placeholder={composerPlaceholder}
-              composerRef={composerRef}
-              tab={queueTab}
-              above={
-                <>
-                  {pendingComments?.chips}
-                  {capsules}
-                </>
-              }
-              threadId={chief.threadId ?? null}
-              dropActive={drop.active}
-              seededFiles={live ? undefined : chief.composerFiles}
-            />
-          )}
-        </div>
+        {!hideComposer && (
+          <div
+            {...drop.bind}
+            data-testid="chief-composer-block"
+            data-turn={canStop ? 'active' : 'idle'}
+            className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
+          >
+            {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
+                <ChiefConnectionBanner onRetry={outage.retryNow} />
+              </div>
+            )}
+            {composerReplacement ?? (
+              <ComposerSurface
+                key="thread"
+                handleRef={surfaceRef}
+                binding={composerBinding}
+                editable={onSend != null}
+                onSend={sendFromComposer}
+                send={
+                  pendingComments != null && pendingComments.count > 0
+                    ? {
+                        label: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
+                        text: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
+                        testId: 'chief-send-comments',
+                        enabled: onSend != null,
+                        ...(liveDraft.trim() === '' && sendFromComposer !== undefined
+                          ? {
+                              onClick: () => void sendFromComposer(pendingComments.emptyDraftText),
+                            }
+                          : {}),
+                      }
+                    : undefined
+                }
+                onAttachment={onAttachment}
+                mentionGroups={mentionGroups}
+                stop={{
+                  available: canStop,
+                  onStop: () => stopTurnRef.current?.(),
+                }}
+                onCancelReply={replyQuotes.length === 0 ? undefined : () => setReplyQuotes([])}
+                sendEmpty={replyQuotes.length > 0}
+                placeholder={composerPlaceholder}
+                composerRef={composerRef}
+                tab={queueTab}
+                above={
+                  <>
+                    {pendingComments?.chips}
+                    {capsules}
+                  </>
+                }
+                threadId={chief.threadId ?? null}
+                dropActive={drop.active}
+                seededFiles={live ? undefined : chief.composerFiles}
+              />
+            )}
+          </div>
+        )}
       </QuestionArrivals>
     </CompactionDialogHost>
   );

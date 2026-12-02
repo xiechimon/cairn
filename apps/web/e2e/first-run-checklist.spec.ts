@@ -18,7 +18,7 @@ interface World {
 
 const BOUND_AGENT = { id: 'agent-1', displayName: 'scribe', modelId: 'm', tools: [] };
 
-async function open(page: Page, world: World, history = false) {
+async function open(page: Page, world: World, history = false, delayMachines = false) {
   await mockLive(
     page,
     history
@@ -32,7 +32,9 @@ async function open(page: Page, world: World, history = false) {
       if (path === '/api/teams/t1/model-routing') {
         return json({ edges: [], connections: world.connections ?? [], quota: [], settings: {} });
       }
-      if (path === '/api/teams/t1/machines') return json(world.machines);
+      if (path === '/api/teams/t1/machines') {
+        return delayMachines ? new Promise(() => undefined) : json(world.machines);
+      }
       if (path === '/api/teams/t1/chief' && route.request().method() === 'GET') {
         return json({
           chief: {
@@ -88,21 +90,22 @@ test('a fresh install puts one centered model-source prompt on the empty home in
   await expect(prompt(page)).not.toContainText('Claude 订阅');
   await expect(action(page)).toHaveText('接入模型来源');
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/routing/);
-  await expect(page.getByTestId('chief-composer-placeholder')).toHaveText('接入模型来源后就能发消息');
+  await expect(page.getByTestId('chief-composer-input')).toHaveCount(0);
   await expect(page.getByTestId('chief-quick-replies')).toHaveCount(0);
   await expect(page.getByTestId('first-run-checklist')).toHaveCount(0);
   await expect(page.getByTestId('chief-gate')).toHaveCount(0);
   await expect(page.getByTestId('home-spiral')).toHaveCount(0);
 });
 
-test('with a conversation already there the model-source prompt is one notice line after it', async ({
+test('with a conversation already there the model-source prompt replaces the composer bar', async ({
   page,
 }) => {
   await open(page, fresh(), true);
   await expect(page.getByText('这条和 #9 是同一处，已经补给它了。')).toBeVisible();
   await expect(prompt(page)).toHaveCount(1);
-  await expect(prompt(page)).toHaveAttribute('data-variant', 'separator');
-  await expect(prompt(page)).toHaveText(/Coordinator 现在没有模型可用/);
+  await expect(prompt(page)).toHaveAttribute('data-variant', 'composer');
+  await expect(prompt(page)).toContainText('接入模型来源后即可继续对话');
+  await expect(page.getByTestId('chief-composer-input')).toHaveCount(0);
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/routing/);
 });
 
@@ -308,7 +311,7 @@ test('nothing shows until every status read has loaded', async ({ page }) => {
 test('sending before the Coordinator is ready shows an actionable translated message, not the raw error', async ({
   page,
 }) => {
-  await open(page, fresh());
+  await open(page, fresh(), false, true);
   const composer = page.getByTestId('chief-composer-input');
   await expect(page.getByTestId('loading-composer')).toHaveCount(0);
   await composer.fill('hello');

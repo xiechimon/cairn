@@ -76,13 +76,6 @@ describe('above-composer status notices converge on NoticeLine separator', () =>
         }),
       ],
       [
-        'SetupPrompt (models)',
-        createElement(SetupPrompt, {
-          step: { next: 'models', models: { coordinator: false, tasks: false } },
-          empty: false,
-        }),
-      ],
-      [
         'SetupPrompt (machine)',
         createElement(SetupPrompt, {
           step: { next: 'machine', models: { coordinator: true, tasks: true } },
@@ -96,6 +89,16 @@ describe('above-composer status notices converge on NoticeLine separator', () =>
       expect(html, name).toContain('data-slot="marker"');
       expect(html, name).toContain('data-variant="separator"');
     }
+
+    const modelsHtml = wrap(
+      createElement(SetupPrompt, {
+        step: { next: 'models', models: { coordinator: false, tasks: false } },
+        empty: false,
+      }),
+    );
+    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-testid="setup-prompt"');
+    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-step="models"');
+    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-variant="composer"');
 
     const machineHtml = wrap(
       createElement(SetupPrompt, {

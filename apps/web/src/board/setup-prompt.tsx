@@ -1,4 +1,5 @@
 import { PUBLISHED_PACKAGES } from '@cairn/shared';
+import { cn } from 'cn';
 import { Key, Monitor } from 'lucide-react';
 import { Fragment, type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
@@ -110,6 +111,45 @@ export function runnerStep(
   };
 }
 
+export function ModelsComposerBar({
+  models,
+  className,
+}: {
+  models: ModelSides;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const href = settingsHref('routing');
+  return (
+    <div
+      role="status"
+      data-testid="setup-prompt"
+      data-step="models"
+      data-variant="composer"
+      className={cn(
+        'flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-composer) border-0 bg-background py-2 pr-2 pl-4 shadow-(--shadow-composer)',
+        className,
+      )}
+    >
+      <Key aria-hidden="true" className="size-5 flex-none text-(--waiting-ink)" />
+      <p className="m-0 min-w-0 flex-1 basis-48 text-ui text-foreground">
+        {models.tasks
+          ? t('Coordinator 还缺模型，配置后即可继续对话')
+          : t('接入模型来源后即可继续对话')}
+      </p>
+      <Button
+        variant="secondary"
+        size="sm"
+        data-testid="setup-prompt-action"
+        className="h-7.5 border-border px-3 text-ui font-medium text-foreground"
+        render={<Link to={href} />}
+      >
+        {t('接入模型来源')}
+      </Button>
+    </div>
+  );
+}
+
 function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean }) {
   const { t } = useI18n();
   const href = settingsHref('routing');
@@ -138,30 +178,7 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
       </div>
     );
   }
-  return (
-    <div className={NOTICE_WRAP_CLS}>
-      <NoticeLine
-        layout="separator"
-        tone="waiting"
-        live
-        icon={Key}
-        testId="setup-prompt"
-        data-step="models"
-        label={t('Coordinator 现在没有模型可用')}
-        actions={
-          <Button
-            variant="ghost"
-            size="sm"
-            data-testid="setup-prompt-action"
-            className={NOTICE_ACTION_CLS}
-            render={<Link to={href} />}
-          >
-            {t('接入模型来源')}
-          </Button>
-        }
-      />
-    </div>
-  );
+  return <ModelsComposerBar models={models} className="w-[calc(100%-2rem)] max-w-chat" />;
 }
 
 function MachinePrompt() {

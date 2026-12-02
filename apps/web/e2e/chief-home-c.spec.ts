@@ -266,19 +266,12 @@ test('nothing sits above the first loaded message, also when the conversation ha
   await expect(page.getByTestId('home-c')).not.toContainText('Scroll up for earlier messages');
 });
 
-test('unbound Coordinator configure-in-settings notice sits below the top status mark', async ({
+test('unbound Coordinator omits the top-of-stream chief-gate notice below the status mark', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(home('01'));
-  const gate = page.getByTestId('chief-gate');
-  const mark = page.getByTestId('chief-status-mark');
-  await expect(gate).toBeVisible();
-  await expect(mark).toBeVisible();
-  const gateBox = await gate.boundingBox();
-  const markBox = await mark.boundingBox();
-  expect(gateBox).not.toBeNull();
-  expect(markBox).not.toBeNull();
-  expect(gateBox!.y).toBeGreaterThanOrEqual(markBox!.y + markBox!.height + 8);
+  await expect(page.getByTestId('chief-status-mark')).toBeVisible();
+  await expect(page.getByTestId('chief-gate')).toHaveCount(0);
 });
 

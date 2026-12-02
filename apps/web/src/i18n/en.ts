@@ -536,9 +536,10 @@ export const EN: Record<string, string> = {
   接入模型来源: 'Connect a model source',
   连接一台执行机: 'Connect a Runner',
   'Coordinator 还缺模型': 'The Coordinator needs a model',
+  'Coordinator 还缺模型，配置后即可继续对话': 'Configure a Coordinator model to continue chatting',
   '先接入一个模型来源，Coordinator 才能回复你':
     'Connect a model source so the Coordinator can reply',
-  'Coordinator 现在没有模型可用': 'The Coordinator has no model to use right now',
+  接入模型来源后即可继续对话: 'Connect a model source to continue chatting',
   接入模型来源后就能发消息: 'Connect a model source to send messages',
   已保存: 'Saved',
   暂无可用的模型: 'No usable model',
@@ -1079,8 +1080,6 @@ export const EN: Record<string, string> = {
 
   主题: 'Thread',
   新主题: 'New thread',
-  '请先在「设置 → 模型」中配置 Coordinator。':
-    'Configure the Coordinator under Settings → Model first.',
   '有什么可以帮你的？': 'How can I help?',
   记忆: 'Memory',
   记忆已更新: 'Memory updated',
