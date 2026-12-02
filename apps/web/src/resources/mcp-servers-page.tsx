@@ -1,10 +1,14 @@
 import {
+  isDirectOAuthOrigin,
   MCP_CATALOG,
   type McpCatalogEntry,
   type McpConnectorRecord,
   type StartMcpConnectorOAuthBody,
   startMcpConnectorOAuthBodySchema,
 } from '@cairn/shared';
+
+export { isDirectOAuthOrigin };
+
 import { Ban, Mail, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -327,6 +331,39 @@ export function McpServersPage() {
       });
     };
     setAuthorizing(attemptKey(attempt));
+    if (!isDirectOAuthOrigin(window.location.origin)) {
+      mutations.startMcpConnectorOAuthRelay.mutate(attempt.body, {
+        onSuccess: (relay) => {
+          const parsed = URL.parse(relay.authorizationUrl);
+          if (
+            parsed !== null &&
+            parsed.protocol === 'https:' &&
+            parsed.searchParams.get('state') === relay.callback.state
+          ) {
+            setSignIn({
+              name,
+              host: parsed.host,
+              authorizationUrl: relay.authorizationUrl,
+              attempt,
+              relay: {
+                flowId: relay.flowId,
+                expiresAt: relay.expiresAt,
+                callback: relay.callback,
+              },
+              ...withEntry,
+            });
+            return;
+          }
+          failed(t('未能开始登录，请稍后重试。'), true);
+        },
+        onError: (error) => {
+          const status = error instanceof ApiError ? error.status : null;
+          failed(signInError(t, status, name), status !== 400 && status !== 409, error);
+        },
+        onSettled: () => setAuthorizing(null),
+      });
+      return;
+    }
     mutations.startMcpConnectorOAuth.mutate(attempt.body, {
       onSuccess: ({ authorizationUrl }) =>
         URL.canParse(authorizationUrl) && new URL(authorizationUrl).protocol === 'https:'
@@ -507,10 +544,37 @@ export function McpServersPage() {
         <McpSignInDialog
           signIn={signIn}
           onLeave={() => signIn.attempt !== undefined && saveAttempt(signIn.attempt)}
-          onClose={() => setSignIn(null)}
+          onClose={() => {
+            if (live && signIn.relay !== undefined) {
+              mutations.cancelMcpConnectorOAuthRelay.mutate({ flowId: signIn.relay.flowId });
+            }
+            setSignIn(null);
+          }}
           onUseToken={(entry) => {
+            if (live && signIn.relay !== undefined) {
+              mutations.cancelMcpConnectorOAuthRelay.mutate({ flowId: signIn.relay.flowId });
+            }
             setSignIn(null);
             setDialog({ kind: 'catalog', entry });
+          }}
+          onCompleteRelay={async (query) => {
+            if (signIn.relay === undefined) return;
+            if (!live) {
+              setSignIn(null);
+              return;
+            }
+            const result = await mutations.completeMcpConnectorOAuthRelay.mutateAsync({
+              flowId: signIn.relay.flowId,
+              query,
+            });
+            if (result.status === 'connected') {
+              setNotice(null);
+              forgetAttempt();
+              setSignIn(null);
+              return;
+            }
+            const failure = landingNotice(t, result.reason, signIn.attempt ?? null);
+            throw new Error(failure.body);
           }}
         />
       )}

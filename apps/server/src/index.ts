@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ENV_VARS } from '@cairn/shared';
+import { ENV_VARS, registerSecretValues } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
 import { probeHostKey } from '@cairn/shared/host-identity';
 import { parentPidFromEnv, watchParentProcess } from '@cairn/shared/parent-watch';
@@ -86,6 +86,7 @@ import { retireGithubIssueEffects } from './services/retired-effects.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
 import { createScheduler } from './services/scheduler.js';
+import { syncRegisteredTeamSecrets } from './services/secrets.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
 import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
@@ -142,6 +143,7 @@ if (refusal !== null) {
 }
 const config = ensureAccessToken(loadedConfig);
 logSecrets.push(config.authToken ?? '');
+registerSecretValues(logSecrets);
 if (!config.authOff && ensureInitialOwnerPassword(config.homeDir) === 'created') {
   logger.info(`initialized sign-in password from ${ENV_VARS.password}`);
 }
@@ -187,6 +189,7 @@ if (skillsHome.kind === 'shared') {
   logger.info({ skillsDir: config.skillsDir, ...skillsHome }, 'skills directory ready');
 }
 const secretBox = createKeyfileSecretBox(config.keyfilePath);
+syncRegisteredTeamSecrets({ db, box: secretBox });
 const vapidKeys = loadOrCreateVapidKeys(
   config.vapidKeysPath,
   config.vapidSubject,
@@ -297,7 +300,12 @@ const pageThumbnails = createPageThumbnails({
   capture: desktopPort === undefined ? undefined : capturePageOver(desktopPort),
 });
 const backupS3Config = loadBackupS3Config();
-logSecrets.push(backupS3Config?.secretAccessKey ?? '', envStr('CAIRN_BACKUP_ENCRYPTION_KEY') ?? '');
+const extraLogSecrets = [
+  backupS3Config?.secretAccessKey ?? '',
+  envStr('CAIRN_BACKUP_ENCRYPTION_KEY') ?? '',
+];
+logSecrets.push(...extraLogSecrets);
+registerSecretValues(extraLogSecrets);
 const backupService =
   process.env.CAIRN_BACKUP_DISABLED === '1' || config.dbPath === ':memory:'
     ? undefined
@@ -349,6 +357,7 @@ const ctx: AppContext = {
   streamTickets: createStreamTicketBook(),
   enrollments: new Map(),
   oauthStates: new Map(),
+  mcpOAuthRelayFlows: new Map(),
   xaiDeviceStates: new Map(),
   codexDeviceStates: new Map(),
   githubConnectionDeviceStates: new Map(),
@@ -543,6 +552,7 @@ const server = serve(
     hostname: config.host,
   },
   (info) => {
+    if (ctx.remote !== undefined) ctx.remote.listenPort = info.port;
     writeLaunchdServerOwner(config.homeDir, info.port);
     logger.info(
       { host: info.address, port: info.port, dataDir: config.dataDir, teamId: seeded.team.id },

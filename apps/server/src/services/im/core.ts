@@ -19,6 +19,7 @@ import {
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
   isAllowedAttachmentExt,
+  redactPostText,
   type ServerTextKey,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
@@ -368,15 +369,28 @@ export function createImService(deps: ImServiceDeps): ImService {
         return recipient === undefined ? [] : [{ connId: row.id, chatKey: recipient.chatKey }];
       });
 
+  const sanitizeOutbound = (msg: ImOutboundMessage): ImOutboundMessage => ({
+    ...msg,
+    text: redactPostText(msg.text),
+    ...(msg.buttons === undefined
+      ? {}
+      : {
+          buttons: msg.buttons.map((row) =>
+            row.map((btn) => ({ ...btn, label: redactPostText(btn.label) })),
+          ),
+        }),
+  });
+
   const deliverOnce = async (
     connId: string,
     msg: ImOutboundMessage,
   ): Promise<'delivered' | 'dropped' | 'permanent' | 'failed' | 'offline'> => {
     const session = live.get(connId);
     if (session === undefined) return 'offline';
+    const safeMsg = sanitizeOutbound(msg);
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       try {
-        await session.send(msg);
+        await session.send(safeMsg);
         if (live.get(connId) === session) clearSendFailure(connId);
         return 'delivered';
       } catch (err) {
@@ -450,7 +464,7 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const enqueueSend = (
     connId: string,
-    msg: ImOutboundMessage,
+    rawMsg: ImOutboundMessage,
     scope?: {
       kind: 'step' | 'imConnection';
       id: string;
@@ -470,6 +484,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       defer?: CommitEffects;
     },
   ): void => {
+    const msg = sanitizeOutbound(rawMsg);
     const conn = connRow(connId);
     if (conn === undefined) return;
     const { row } = recordEffect(deps.db, {

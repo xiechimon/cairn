@@ -1,5 +1,5 @@
 import type { StepFailureCode, StepFailureDetail } from '@cairn/shared';
-import { buildFailureRowContent, isBuildStepKind, uiText } from '@cairn/shared';
+import { buildFailureRowContent, isBuildStepKind, redactText, uiText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
 import { build, message, plan as planTable, step, stopPending, todo } from '../db/schema.js';
@@ -36,7 +36,8 @@ export function noteDeliveredPlanResidual(
     .get();
   if (planRow === undefined) return false;
   const id = `plan-residual-${stepRow.id}`;
-  const content = `Plan step ${stepRow.id} reported a failure after the plan was delivered and the confirm gate was parked: ${reason}. The delivered plan and the confirm gate are unchanged.`;
+  const safeReason = redactText(reason);
+  const content = `Plan step ${stepRow.id} reported a failure after the plan was delivered and the confirm gate was parked: ${safeReason}. The delivered plan and the confirm gate are unchanged.`;
   const createdAt = nowMs();
   const inserted = deps.db
     .insert(message)

@@ -2525,10 +2525,27 @@ export const EN: Record<string, string> = {
   '必须以 https:// 开头。支持浏览器登录的服务器不用填请求头。':
     'Must start with https://. A server that supports browser sign-in needs no headers.',
   '例如：https://example.com/mcp': 'For example: https://example.com/mcp',
+  '例如：http://127.0.0.1:{port}{path}?code=…': 'For example: http://127.0.0.1:{port}{path}?code=…',
   '值加密保存在本机，保存后看不到原文。':
     'Values are encrypted on this computer and cannot be viewed after saving.',
   删除连接: 'Delete connection',
   '登录并授权后会自动回到这里。': 'After you sign in and approve, you come back here.',
+  '在新标签页完成授权后，把浏览器地址栏里的回调链接粘贴到下方。':
+    'After signing in on the new tab, paste the callback link from the browser address bar below.',
+  回调地址: 'Callback URL',
+  完成连接: 'Finish connection',
+  '正在完成…': 'Completing…',
+  '回调地址必须是本机回环地址。': 'The callback URL must use a local loopback host.',
+  发起远程连接器登录: 'Start remote connector sign-in',
+  完成远程连接器登录: 'Complete remote connector sign-in',
+  取消远程连接器登录: 'Cancel remote connector sign-in',
+  '这个回调地址和本次登录不匹配，请完整复制浏览器地址栏里的回调链接。':
+    'This callback URL does not match this sign-in. Copy the full callback link from the browser address bar.',
+  '回调地址里的登录校验参数不匹配，请重新发起登录。':
+    'The sign-in state parameter did not match. Start the sign-in again.',
+  '请粘贴浏览器授权后跳转到的完整回调地址。':
+    'Paste the full callback URL shown in your browser after authorizing.',
+  '未能完成登录，请重新尝试。': 'Could not finish sign-in. Try again.',
   '你取消了授权，这次什么都没有保存。': 'You cancelled the sign-in, so nothing was saved.',
   '登录等得太久已经失效，重新接入一次。': 'The sign-in waited too long and expired. Connect again.',
   '授权期间这个连接有了变动，这次授权没有保存。':

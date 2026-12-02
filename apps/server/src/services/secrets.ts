@@ -11,6 +11,7 @@ import {
   isHttpSecretValue,
   isMailSecretName,
   normalizeSecretOrigin,
+  replaceSecretValueGroup,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -188,6 +189,7 @@ export function createSecret(
     .run();
   const row = getRow(deps, input.teamId, id);
   if (!row) throw new Error('secret missing after insert');
+  syncRegisteredTeamSecrets(deps);
   return toSecretRecord(row, linkedMailSecretIds(deps.db, input.teamId));
 }
 
@@ -256,6 +258,7 @@ export function updateSecret(
     .run();
   const updated = getRow(deps, teamId, id);
   if (!updated) throw new Error('secret missing after update');
+  syncRegisteredTeamSecrets(deps);
   return toSecretRecord(updated, linked);
 }
 
@@ -263,7 +266,28 @@ export function deleteSecret(deps: SecretDeps, teamId: string, id: string): bool
   const row = getRow(deps, teamId, id);
   if (!row) return false;
   deps.db.delete(secret).where(eq(secret.id, id)).run();
+  syncRegisteredTeamSecrets(deps);
   return true;
+}
+
+export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
+  const rows = deps.db.select().from(secret).all();
+  const linkedByTeam = new Map<string, ReadonlySet<string>>();
+  const values: string[] = [];
+  for (const row of rows) {
+    if (row.valueCipher === null || row.usernameCipher !== null) continue;
+    let linked = linkedByTeam.get(row.teamId);
+    if (linked === undefined) {
+      linked = linkedMailSecretIds(deps.db, row.teamId);
+      linkedByTeam.set(row.teamId, linked);
+    }
+    if (isEnvRow(row, linked)) continue;
+    try {
+      const plaintext = deps.box.open(row.valueCipher);
+      if (plaintext !== '') values.push(plaintext);
+    } catch {}
+  }
+  replaceSecretValueGroup('team-secrets', [{ values }]);
 }
 
 export function openMailPassword(

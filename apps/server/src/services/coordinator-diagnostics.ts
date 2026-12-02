@@ -4,6 +4,7 @@ import {
   isChiefSideThreadId,
   OWN_COMPUTER_NO_MAC,
   type RemoteToolDef,
+  redactSecrets,
   type StepFailureCode,
   type StepKind,
 } from '@cairn/shared';
@@ -298,7 +299,7 @@ export function buildCoordinatorDiagnostics(
         stepId: row.stepId,
       }),
     }));
-  return {
+  return redactSecrets({
     deploy: readDeployStatus(deps.deployRecordPath).deployed,
     serverVersion: readServerVersionInfo({ deployRecordPath: deps.deployRecordPath }),
     threadId: threadRow?.id ?? null,
@@ -313,5 +314,5 @@ export function buildCoordinatorDiagnostics(
     },
     machines,
     recentFailures,
-  };
+  }).value as CoordinatorDiagnostics;
 }

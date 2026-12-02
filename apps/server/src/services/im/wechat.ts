@@ -1,4 +1,5 @@
 import { createDecipheriv, randomBytes } from 'node:crypto';
+import { redactPostText } from '@cairn/shared';
 import { asSendError, ImSendError, sleepAbortable } from './errors.js';
 import type {
   ImAdapter,
@@ -672,10 +673,11 @@ export function createWechatAdapter(): ImAdapter {
 
       return {
         offset: () => (cursor === '' ? null : cursor),
-        send: async (msg: ImOutboundMessage) => {
+        send: async (rawMsg: ImOutboundMessage) => {
           if (stopped) {
             throw new ImSendError('permanent', 'WeChat connection is stopped');
           }
+          const msg: ImOutboundMessage = { ...rawMsg, text: redactPostText(rawMsg.text) };
           const sendOnce = (text: string, contextToken: string | undefined) =>
             call(
               'sendmessage',

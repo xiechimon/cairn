@@ -40,6 +40,7 @@ export * from './image-caption.js';
 export * from './linear-text.js';
 export * from './local-providers.js';
 export * from './mail.js';
+export * from './mcp-oauth-relay.js';
 export * from './model-routing.js';
 export * from './notification-text.js';
 export * from './phase.js';

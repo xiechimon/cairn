@@ -1,0 +1,256 @@
+import { clearRegisteredSecretsForTest, registerSecretValue } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test } from 'vitest';
+import { build, chiefMessage, message, project, todo } from '../src/db/schema.js';
+import { createServerLogger } from '../src/lib/logger.js';
+import {
+  coordinatorThreadRow,
+  ensureChief,
+  upsertChiefMessage,
+} from '../src/services/chief-store.js';
+import { buildCoordinatorDiagnostics } from '../src/services/coordinator-diagnostics.js';
+import { createSlackAdapter } from '../src/services/im/slack.js';
+import type { ImOutboundMessage } from '../src/services/im/types.js';
+import { createWechatAdapter } from '../src/services/im/wechat.js';
+import { upsertMessage } from '../src/services/machine-deps.js';
+import { readRunTrace } from '../src/services/run-trace.js';
+import { createSecret, deleteSecret, updateSecret } from '../src/services/secrets.js';
+import { insertMessageRow } from '../src/services/transcript.js';
+import { bootServer } from './helpers.js';
+import { insertStepFixture } from './step-groups-fixture.js';
+
+afterEach(() => {
+  clearRegisteredSecretsForTest();
+});
+
+function expectMaskedPreservingSafe(
+  text: string,
+  secrets: readonly string[],
+  safeStrings: readonly string[],
+): void {
+  let stripped = text;
+  for (const safe of safeStrings) {
+    expect(text).toContain(safe);
+    stripped = stripped.replaceAll(safe, '');
+  }
+  for (const sec of secrets) {
+    expect(stripped).not.toContain(sec);
+  }
+}
+
+describe('centralized secret redaction wiring', () => {
+  test('team secrets and ephemeral OAuth codes are redacted across logs, diagnostics, traces, persisted text/thinking, and IM replies while keeping emails and domains intact', async () => {
+    const s = bootServer();
+    const secretVal = ['cairn-saved', 'secret-9988'].join('-');
+    const rotatedVal = ['cairn-rotated', 'secret-7766'].join('-');
+    const oauthCode = ['oauth', 'ephemeral', 'code-5544'].join('_');
+    const safeEmail = `owner@${secretVal}.example.com`;
+    const safeDomain = `https://${secretVal}.example.com/status`;
+
+    const created = createSecret(
+      { db: s.db, box: s.secretBox },
+      { teamId: s.team.id, name: 'API_SECRET', value: secretVal },
+    );
+    registerSecretValue(oauthCode);
+
+    const logLines: string[] = [];
+    const logger = createServerLogger(
+      [],
+      { level: 'info' },
+      { write: (line) => logLines.push(line) },
+    );
+    logger.info(
+      { callback: `http://127.0.0.1:8787/api/oauth/callback?code=${oauthCode}`, email: safeEmail },
+      `secret ${secretVal} on ${safeDomain}`,
+    );
+    expect(logLines).toHaveLength(1);
+    expectMaskedPreservingSafe(logLines[0] ?? '', [secretVal, oauthCode], [safeEmail, safeDomain]);
+    expect(logLines[0]).toContain('[REDACTED]');
+
+    const now = Date.now();
+    s.db
+      .insert(project)
+      .values({
+        id: 'proj-redact-1',
+        teamId: s.team.id,
+        name: 'redact-proj',
+      })
+      .run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-redact-1',
+        teamId: s.team.id,
+        projectId: 'proj-redact-1',
+        title: 'Verify redaction',
+        phase: 'failed',
+        phaseAt: now,
+        seqNum: 9001,
+        latestBuildId: 'build-redact-1',
+      })
+      .run();
+    s.db
+      .insert(build)
+      .values({
+        id: 'build-redact-1',
+        todoId: 'todo-redact-1',
+        withPlan: false,
+        triggerSource: 'user',
+        errorMessage: `Failed using ${secretVal} and code=${oauthCode} for ${safeEmail} on ${safeDomain}`,
+        createdAt: now - 10_000,
+      })
+      .run();
+    insertStepFixture(s.db, {
+      id: 'step-redact-1',
+      buildId: 'build-redact-1',
+      kind: 'build',
+      status: 'failed',
+      createdAt: now - 10_000,
+      finishedAt: now - 1_000,
+    });
+
+    upsertMessage(
+      { db: s.db },
+      {
+        id: 'm-assistant-1',
+        conversationId: 'build-redact-1',
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: `Thinking secret=${secretVal} code=${oauthCode}` },
+          { type: 'text', text: `Reply ${secretVal} and ${safeEmail} and ${safeDomain}` },
+        ],
+        createdAt: 1000,
+      },
+    );
+    insertMessageRow({ db: s.db }, 'build-redact-1', {
+      id: 'm-user-1',
+      role: 'user',
+      content: `User pasted ${oauthCode}`,
+      createdAt: 1001,
+    });
+
+    const storedThreadRows = s.db
+      .select()
+      .from(message)
+      .where(eq(message.conversationId, 'build-redact-1'))
+      .all();
+    const serializedThread = JSON.stringify(storedThreadRows);
+    expectMaskedPreservingSafe(serializedThread, [secretVal, oauthCode], [safeEmail, safeDomain]);
+
+    const chiefThread = coordinatorThreadRow(s.svc, ensureChief(s.svc, s.team.id));
+    upsertChiefMessage(s.db, {
+      id: 'cm-assistant-1',
+      threadId: chiefThread.id,
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: `Chief thinking ${secretVal}` },
+        { type: 'text', text: `Chief reply ${oauthCode} to ${safeEmail}` },
+      ],
+      createdAt: 1002,
+    });
+    const storedChief = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, 'cm-assistant-1'))
+      .get();
+    expectMaskedPreservingSafe(JSON.stringify(storedChief), [secretVal, oauthCode], [safeEmail]);
+
+    const trace = readRunTrace(s.db, s.team.id, 'build-redact-1', true);
+    const traceJson = JSON.stringify(trace);
+    expectMaskedPreservingSafe(traceJson, [secretVal, oauthCode], [safeEmail, safeDomain]);
+
+    const diagnostics = buildCoordinatorDiagnostics(
+      { db: s.db, machineHub: s.machineHub, user: s.user },
+      s.team.id,
+    );
+    const diagJson = JSON.stringify(diagnostics);
+    expectMaskedPreservingSafe(diagJson, [secretVal, oauthCode], [safeEmail, safeDomain]);
+
+    const slackPayloads: string[] = [];
+    const slack = createSlackAdapter();
+    const slackConn = await slack.connect(
+      {
+        appToken: ['xapp', 'test', '1234567890'].join('-'),
+        botToken: ['xoxb', 'test', '1234567890'].join('-'),
+      },
+      { onStatus: () => {}, onMessage: () => {} },
+      {
+        fetch: (async (url, init) => {
+          const href = String(url);
+          if (href.endsWith('auth.test'))
+            return new Response(JSON.stringify({ ok: true, user_id: 'U1' }));
+          if (href.endsWith('apps.connections.open'))
+            return new Response(JSON.stringify({ ok: true, url: 'wss://slack.test/ws' }));
+          if (href.endsWith('chat.postMessage')) {
+            slackPayloads.push(String(init?.body ?? ''));
+            return new Response(JSON.stringify({ ok: true, ts: '1.1' }));
+          }
+          return new Response(JSON.stringify({ ok: true }));
+        }) as typeof fetch,
+        connectSocket: () => ({ send: () => {}, close: () => {} }),
+        sleep: async () => {},
+        now: () => Date.now(),
+      },
+    );
+    await slackConn.send({
+      chatKey: 'C1',
+      text: `Secret ${secretVal} code ${oauthCode} for ${safeEmail} at ${safeDomain}`,
+    } satisfies ImOutboundMessage);
+    await slackConn.stop();
+    expectMaskedPreservingSafe(
+      slackPayloads[0] ?? '',
+      [secretVal, oauthCode],
+      [safeEmail, safeDomain],
+    );
+
+    const wechatPayloads: string[] = [];
+    const wechat = createWechatAdapter();
+    const wechatConn = await wechat.connect(
+      { token: 'wx-bot-tok-123456', baseUrl: 'https://ilink.test/' },
+      { onStatus: () => {}, onMessage: () => {} },
+      {
+        fetch: (async (url, init) => {
+          const href = String(url);
+          if (href.includes('sendmessage')) {
+            wechatPayloads.push(String(init?.body ?? ''));
+            return new Response(JSON.stringify({ ret: 0 }));
+          }
+          if (href.includes('getupdates')) {
+            return new Response(JSON.stringify({ ret: 0, msgs: [], get_updates_buf: '1' }));
+          }
+          return new Response(JSON.stringify({ ret: 0 }));
+        }) as typeof fetch,
+        connectSocket: () => ({ send: () => {}, close: () => {} }),
+        sleep: async () => {},
+        now: () => Date.now(),
+      },
+    );
+    await wechatConn.send({
+      chatKey: 'wx-user-1',
+      text: `Secret ${secretVal} code ${oauthCode} for ${safeEmail}`,
+    });
+    await wechatConn.stop();
+    expectMaskedPreservingSafe(wechatPayloads[0] ?? '', [secretVal, oauthCode], [safeEmail]);
+
+    updateSecret({ db: s.db, box: s.secretBox }, s.team.id, created.id, { value: rotatedVal });
+    const rotatedLines: string[] = [];
+    const rotatedLogger = createServerLogger(
+      [],
+      { level: 'info' },
+      { write: (line) => rotatedLines.push(line) },
+    );
+    rotatedLogger.info(`rotated=${rotatedVal} old=${secretVal}`);
+    expect(rotatedLines[0]).not.toContain(rotatedVal);
+    expect(rotatedLines[0]).toContain(secretVal);
+
+    deleteSecret({ db: s.db, box: s.secretBox }, s.team.id, created.id);
+    const deletedLines: string[] = [];
+    const deletedLogger = createServerLogger(
+      [],
+      { level: 'info' },
+      { write: (line) => deletedLines.push(line) },
+    );
+    deletedLogger.info(`deleted=${rotatedVal}`);
+    expect(deletedLines[0]).toContain(rotatedVal);
+  });
+});

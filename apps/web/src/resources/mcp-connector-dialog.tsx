@@ -1,7 +1,9 @@
 import {
   type CreateMcpConnectorBody,
+  extractRelayedCallbackQuery,
   type McpCatalogEntry,
   type McpConnectorRecord,
+  type McpOAuthRelayCallbackInfo,
   mcpCatalogEntry,
 } from '@cairn/shared';
 import { cn } from 'cn';
@@ -43,6 +45,11 @@ export interface McpSignIn {
   host: string;
   authorizationUrl: string;
   entry?: McpCatalogEntry;
+  relay?: {
+    flowId: string;
+    expiresAt: number;
+    callback: McpOAuthRelayCallbackInfo;
+  };
 }
 
 export type McpOAuthRequest =
@@ -166,7 +173,7 @@ function DialogFoot({
   primaryRef,
   hideCancel,
 }: {
-  primary: FootAction;
+  primary: FootAction & { testId?: string };
   primaryRef?: Ref<HTMLButtonElement>;
   onCancel: () => void;
   danger?: FootAction;
@@ -207,6 +214,7 @@ function DialogFoot({
         className={cn(DIALOG_PRIMARY_BUTTON, PALE_DISABLED)}
         onClick={primary.onClick}
         disabled={primary.disabled}
+        {...(primary.testId !== undefined ? { 'data-testid': primary.testId } : {})}
       >
         {primary.label}
       </Button>
@@ -775,48 +783,154 @@ export function ConnectorStatus({ record }: { record: McpConnectorRecord }) {
   return <span className="text-meta text-content-tertiary">{t('未检查')}</span>;
 }
 
+function relayValidationMessage(
+  t: Translate,
+  reason:
+    | 'invalid_url'
+    | 'non_loopback_host'
+    | 'port_mismatch'
+    | 'path_mismatch'
+    | 'missing_state'
+    | 'state_mismatch',
+): string {
+  switch (reason) {
+    case 'non_loopback_host':
+      return t('回调地址必须是本机回环地址。');
+    case 'port_mismatch':
+    case 'path_mismatch':
+      return t('这个回调地址和本次登录不匹配，请完整复制浏览器地址栏里的回调链接。');
+    case 'missing_state':
+    case 'state_mismatch':
+      return t('回调地址里的登录校验参数不匹配，请重新发起登录。');
+    default:
+      return t('请粘贴浏览器授权后跳转到的完整回调地址。');
+  }
+}
+
 export function McpSignInDialog({
   signIn,
   onLeave,
   onClose,
   onUseToken,
+  onCompleteRelay,
 }: {
   signIn: McpSignIn;
   onLeave: () => void;
   onClose: () => void;
   onUseToken: (entry: McpCatalogEntry) => void;
+  onCompleteRelay?: (query: string) => Promise<void>;
 }) {
   const { t } = useI18n();
-  const { entry } = signIn;
+  const { entry, relay } = signIn;
+  const [callbackInput, setCallbackInput] = useState('');
+  const [relayError, setRelayError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const submitRelay = async () => {
+    if (relay === undefined || onCompleteRelay === undefined) return;
+    const extracted = extractRelayedCallbackQuery(callbackInput, relay.callback);
+    if (!extracted.ok) {
+      setRelayError(relayValidationMessage(t, extracted.reason));
+      return;
+    }
+    setRelayError(null);
+    setSubmitting(true);
+    try {
+      await onCompleteRelay(extracted.query);
+    } catch (error) {
+      setRelayError(
+        error instanceof Error && error.message !== ''
+          ? error.message
+          : t('未能完成登录，请重新尝试。'),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   return (
     <DialogShell
       title={t('前往 {host} 登录', { host: signIn.host })}
-      size="s"
+      size={relay !== undefined ? 'm' : 's'}
       onClose={onClose}
       footer={
-        <DialogFoot
-          primary={{
-            label: t('前往登录'),
-            onClick: () => {
-              onLeave();
-              window.location.assign(signIn.authorizationUrl);
-            },
-          }}
-          onCancel={onClose}
-          {...(entry?.auth.includes('token')
-            ? { secondary: { label: t('改用令牌'), onClick: () => onUseToken(entry) } }
-            : {})}
-        />
+        relay !== undefined ? (
+          <DialogFoot
+            primary={{
+              label: submitting ? t('正在完成…') : t('完成连接'),
+              testId: 'mcp-relay-submit',
+              disabled: submitting || callbackInput.trim() === '',
+              onClick: () => void submitRelay(),
+            }}
+            onCancel={onClose}
+            {...(entry?.auth.includes('token')
+              ? { secondary: { label: t('改用令牌'), onClick: () => onUseToken(entry) } }
+              : {})}
+          />
+        ) : (
+          <DialogFoot
+            primary={{
+              label: t('前往登录'),
+              onClick: () => {
+                onLeave();
+                window.location.assign(signIn.authorizationUrl);
+              },
+            }}
+            onCancel={onClose}
+            {...(entry?.auth.includes('token')
+              ? { secondary: { label: t('改用令牌'), onClick: () => onUseToken(entry) } }
+              : {})}
+          />
+        )
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
-        <p className="m-0 text-ui text-foreground">{t('登录并授权后会自动回到这里。')}</p>
+        <p className="m-0 text-ui text-foreground">
+          {relay !== undefined
+            ? t('在新标签页完成授权后，把浏览器地址栏里的回调链接粘贴到下方。')
+            : t('登录并授权后会自动回到这里。')}
+        </p>
         <p data-testid="mcp-signin-host" className={VALUE_BOX_CLS}>
           {signIn.host}
         </p>
         <p className="m-0 text-meta text-content-tertiary">
           {t('先确认这个网址属于 {name}，不认识就取消。', { name: signIn.name })}
         </p>
+        {relay !== undefined && (
+          <>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-testid="mcp-relay-open"
+                onClick={() => {
+                  onLeave();
+                  window.open(signIn.authorizationUrl, '_blank', 'noopener,noreferrer');
+                }}
+              >
+                {t('前往登录')}
+              </Button>
+            </div>
+            <FormField label={t('回调地址')} htmlFor="mcp-relay-callback">
+              <Input
+                id="mcp-relay-callback"
+                data-testid="mcp-relay-callback-input"
+                className={FIELD_CLS}
+                placeholder={t('例如：http://127.0.0.1:{port}{path}?code=…', {
+                  port: relay.callback.port,
+                  path: relay.callback.path,
+                })}
+                value={callbackInput}
+                onChange={(event) => {
+                  setCallbackInput(event.target.value);
+                  if (relayError !== null) setRelayError(null);
+                }}
+              />
+            </FormField>
+            <DialogError message={relayError} />
+          </>
+        )}
       </FormStack>
     </DialogShell>
   );

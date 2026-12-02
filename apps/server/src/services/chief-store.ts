@@ -4,6 +4,7 @@ import {
   chiefIdFormat,
   mailSharedTranscript,
   newChiefThreadId,
+  redactPostContent,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
@@ -157,7 +158,7 @@ function scrubMailFenceContent(content: unknown): unknown {
 }
 
 function scrubbedChiefContent(content: unknown): unknown {
-  return JSON.parse(JSON.stringify(scrubMailFenceContent(content))) as unknown;
+  return JSON.parse(JSON.stringify(redactPostContent(scrubMailFenceContent(content)))) as unknown;
 }
 
 export function chiefMessageStored(

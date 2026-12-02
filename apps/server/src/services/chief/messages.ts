@@ -1,6 +1,7 @@
 import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
 import {
   isChiefSideThreadId,
+  redactPostContent,
   redactSecrets,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   threadMessageContentSchema,
@@ -178,10 +179,11 @@ export function submitChiefMessage(
   const directNote = directThreadMessagesSinceLastTurn(deps.db, threadRow.id);
 
   const origin = opts.ownerWords === false ? ('synthetic' as const) : ('user' as const);
+  const sanitizedContent = String(redactPostContent(body.content));
   const message = {
     id: newRecordId(),
     role: 'user' as const,
-    content: body.content,
+    content: sanitizedContent,
     projectId: picked?.id ?? null,
     origin,
     ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
@@ -197,7 +199,7 @@ export function submitChiefMessage(
           id: message.id,
           threadId: threadRow.id,
           role: 'user',
-          content: body.content,
+          content: sanitizedContent,
           projectId: message.projectId,
           origin,
           sentByAgent: deps.sentByAgent ?? null,

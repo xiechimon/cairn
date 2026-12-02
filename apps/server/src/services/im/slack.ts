@@ -1,4 +1,4 @@
-import type { Locale } from '@cairn/shared';
+import { type Locale, redactPostText } from '@cairn/shared';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
@@ -677,8 +677,19 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
       const worker = run();
 
       return {
-        send: async (msg: ImOutboundMessage): Promise<void> => {
+        send: async (rawMsg: ImOutboundMessage): Promise<void> => {
           if (stopped) throw new ImSendError('permanent', 'slack connection is stopped');
+          const msg: ImOutboundMessage = {
+            ...rawMsg,
+            text: redactPostText(rawMsg.text),
+            ...(rawMsg.buttons === undefined
+              ? {}
+              : {
+                  buttons: rawMsg.buttons.map((row) =>
+                    row.map((btn) => ({ ...btn, label: redactPostText(btn.label) })),
+                  ),
+                }),
+          };
           const post = async (body: Record<string, unknown>): Promise<void> => {
             try {
               await slackApi(env, botToken, 'chat.postMessage', body, stopping.signal);
@@ -754,9 +765,10 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           }
           await postText(msg.text);
         },
-        settleCard: async (ref: ImCardMessageRef, summary: string): Promise<void> => {
+        settleCard: async (ref: ImCardMessageRef, rawSummary: string): Promise<void> => {
           if (stopped) return;
-          const baseText = ref.text?.trim() ?? '';
+          const summary = redactPostText(rawSummary);
+          const baseText = redactPostText(ref.text?.trim() ?? '');
           const sections =
             baseText === ''
               ? []

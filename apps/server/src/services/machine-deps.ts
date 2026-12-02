@@ -1,5 +1,5 @@
 import type { GitIdentity, StepRecord, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
-import { isChiefConversationId, stripSystemReminder } from '@cairn/shared';
+import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
@@ -239,7 +239,10 @@ export function upsertMessage(
     fileSource?: MessageFileSource | null;
   },
 ): void {
-  const sanitizedRow = { ...row, content: stripToolCallContentReminder(row.content) };
+  const sanitizedRow = {
+    ...row,
+    content: redactPostContent(stripToolCallContentReminder(row.content)),
+  };
   const existing = deps.db
     .select({ fileSource: message.fileSource })
     .from(message)
@@ -281,7 +284,10 @@ export function upsertChiefRow(
     fileSource?: MessageFileSource | null;
   },
 ): void {
-  const sanitizedRow = { ...row, content: stripToolCallContentReminder(row.content) };
+  const sanitizedRow = {
+    ...row,
+    content: redactPostContent(stripToolCallContentReminder(row.content)),
+  };
   const stored = upsertChiefMessage(deps.db, sanitizedRow);
   deps.convHub?.publishMessage(sanitizedRow.threadId, publicFileSourceRow(stored));
 }

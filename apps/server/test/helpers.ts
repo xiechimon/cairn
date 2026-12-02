@@ -113,6 +113,7 @@ export function bootServer(
     mcpConfigPath?: string;
     mcpFetch?: AppContext['mcpFetch'];
     mcpGithubApp?: AppContext['mcpGithubApp'];
+    oauthRelayFetch?: AppContext['oauthRelayFetch'];
     backupStatusPath?: string;
     backupService?: AppContext['backupService'];
     deployRecordPath?: string;
@@ -204,6 +205,8 @@ export function bootServer(
       streamTickets: createStreamTicketBook(),
       enrollments: new Map(),
       oauthStates,
+      mcpOAuthRelayFlows: new Map(),
+      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       xaiDeviceStates,
       codexDeviceStates,
       githubConnectionDeviceStates,
@@ -311,6 +314,8 @@ export function bootServer(
       dataDir,
       workspacesDir,
       oauthStates,
+      mcpOAuthRelayFlows: new Map(),
+      ...(opts.oauthRelayFetch !== undefined ? { oauthRelayFetch: opts.oauthRelayFetch } : {}),
       xaiDeviceStates,
       codexDeviceStates,
       githubConnectionDeviceStates,

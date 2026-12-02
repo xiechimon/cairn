@@ -19,7 +19,7 @@ import type { MachineWakeHub } from './services/machine-wake-hub.js';
 import type { MailConnector } from './services/mail-connector.js';
 import type { SendMail } from './services/mail-smtp.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
-import type { OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
+import type { McpOAuthRelayFlow, OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
 import type { PageThumbnails } from './services/page-thumbnails.js';
 import type { VapidKeys } from './services/push.js';
 import type { ReleaseWatcher } from './services/release-watcher.js';
@@ -88,6 +88,8 @@ export interface AppContext {
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
   oauthStates: Map<string, OAuthStateEntry>;
+  mcpOAuthRelayFlows?: Map<string, McpOAuthRelayFlow>;
+  oauthRelayFetch?: typeof fetch;
   xaiDeviceStates: Map<string, XaiDeviceState>;
   codexDeviceStates: Map<string, CodexDeviceState>;
   githubConnectionDeviceStates: Map<string, GithubConnectionDeviceAttempt>;

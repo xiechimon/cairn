@@ -49,6 +49,10 @@ import type {
   MailWakeMode,
   ManagedUpdateRuntime,
   McpConnectorRecord,
+  McpOAuthRelayCancelBody,
+  McpOAuthRelayCompleteBody,
+  McpOAuthRelayResult,
+  McpOAuthRelayStartResponse,
   McpServerRecord,
   MemoryConsolidationRecord,
   MemoryConsolidationsResponse,
@@ -1867,6 +1871,30 @@ export function useApiMutations(teamId: string | undefined) {
           `/api/teams/${teamId}/mcp-connectors/oauth/start`,
           body,
         ),
+    }),
+    startMcpConnectorOAuthRelay: useMutation({
+      meta: { action: '发起远程连接器登录' },
+      mutationFn: (body: StartMcpConnectorOAuthBody) =>
+        api.post<McpOAuthRelayStartResponse>(
+          `/api/teams/${teamId}/mcp-connectors/oauth/relay/start`,
+          body,
+        ),
+    }),
+    completeMcpConnectorOAuthRelay: useMutation({
+      meta: { action: '完成远程连接器登录' },
+      mutationFn: (body: McpOAuthRelayCompleteBody) =>
+        api.post<McpOAuthRelayResult>(
+          `/api/teams/${teamId}/mcp-connectors/oauth/relay/complete`,
+          body,
+        ),
+      onSuccess: (result) => {
+        if (result.status === 'connected') invalidateAll();
+      },
+    }),
+    cancelMcpConnectorOAuthRelay: useMutation({
+      meta: { action: '取消远程连接器登录' },
+      mutationFn: (body: McpOAuthRelayCancelBody) =>
+        api.post<void>(`/api/teams/${teamId}/mcp-connectors/oauth/relay/cancel`, body),
     }),
     bindGithubConnector: useMutation({
       meta: { action: '连接 GitHub' },

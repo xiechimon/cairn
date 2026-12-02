@@ -1,4 +1,4 @@
-import type { ImSendFailureReason } from '@cairn/shared';
+import { type ImSendFailureReason, redactText } from '@cairn/shared';
 
 export type ImSendErrorKind = 'permanent' | 'drop' | 'retry';
 
@@ -36,7 +36,7 @@ export function scrubSecrets(message: string, ...secrets: string[]): string {
   for (const secret of secrets) {
     if (secret !== '') out = out.split(secret).join('<redacted>');
   }
-  return out;
+  return redactText(out);
 }
 
 export function classifyHttpSendError(input: {

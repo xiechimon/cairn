@@ -1,5 +1,18 @@
-import { expect, test } from 'vitest';
-import { redactSecrets } from '../src/index.js';
+import { afterEach, expect, test } from 'vitest';
+import {
+  clearRegisteredSecretsForTest,
+  redactPostContent,
+  redactPostText,
+  redactSecrets,
+  redactText,
+  registerSecretValue,
+  registerSecretValues,
+  replaceSecretValueGroup,
+} from '../src/index.js';
+
+afterEach(() => {
+  clearRegisteredSecretsForTest();
+});
 
 test('redacts credentials in nested values and keys without changing the source', () => {
   const token = `ghp_${'A'.repeat(36)}`;
@@ -143,4 +156,61 @@ test('preserves ordinary Basic prose outside an authorization header', () => {
   expect(redactSecrets('Basic functionality and basic examples').value).toBe(
     'Basic functionality and basic examples',
   );
+});
+
+test('centralized registry masks registered secrets and OAuth codes as whole tokens without corrupting words, emails, or domains', () => {
+  const secret = 'acme-team-secret';
+  const oauthCode = 'oauth_code_9x7k2m4p';
+  registerSecretValue(secret);
+  registerSecretValues([oauthCode]);
+
+  const input = [
+    `token=${secret}`,
+    `callback?code=${oauthCode}&state=xyz`,
+    `word=my_${secret}_suffix`,
+    `email=alice@${secret}.example.com`,
+    `domain=https://${secret}.example.com/v1`,
+    `plain=Basic functionality and password prompt text`,
+    `sentence=${secret}.`,
+  ].join(' | ');
+
+  const redacted = redactText(input);
+  expect(redacted).toContain('token=[REDACTED]');
+  expect(redacted).toContain('callback?code=[REDACTED]&state=xyz');
+  expect(redacted).toContain(`word=my_${secret}_suffix`);
+  expect(redacted).toContain(`email=alice@${secret}.example.com`);
+  expect(redacted).toContain(`domain=https://${secret}.example.com/v1`);
+  expect(redacted).toContain('plain=Basic functionality and password prompt text');
+  expect(redacted).toContain('sentence=[REDACTED].');
+});
+
+test('replaceSecretValueGroup updates active group secrets and drops removed ones', () => {
+  replaceSecretValueGroup('team-secrets', [{ values: ['first-team-secret'] }]);
+  expect(redactText('use first-team-secret now')).toBe('use [REDACTED] now');
+
+  replaceSecretValueGroup('team-secrets', [{ values: ['second-team-secret'] }]);
+  expect(redactText('use first-team-secret now')).toBe('use first-team-secret now');
+  expect(redactText('use second-team-secret now')).toBe('use [REDACTED] now');
+});
+
+test('redactPostText and redactPostContent mask known key prefixes and registered secrets while keeping emails and domains intact', () => {
+  registerSecretValue('team-vault-token-77');
+  const jwt = ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiIxMjM0NTY3ODkwIn0', 'signaturepart12345'].join(
+    '.',
+  );
+  const slackBot = ['xoxb', '123456789012', '123456789012', 'abcdefghijklmnopqrstuvwx'].join('-');
+  const input = `Reply to dev@team-vault-token-77.example.com about https://team-vault-token-77.example.com using team-vault-token-77, ${slackBot}, and ${jwt}.`;
+  const post = redactPostText(input);
+  expect(post).toContain('dev@team-vault-token-77.example.com');
+  expect(post).toContain('https://team-vault-token-77.example.com');
+  expect(post).toContain('using [REDACTED], [REDACTED], and [REDACTED].');
+
+  const blocks = redactPostContent([
+    { type: 'thinking', thinking: `Thinking with team-vault-token-77 and ${slackBot}` },
+    { type: 'text', text: 'Send email to ops@example.com' },
+  ]);
+  expect(blocks).toEqual([
+    { type: 'thinking', thinking: 'Thinking with [REDACTED] and [REDACTED]' },
+    { type: 'text', text: 'Send email to ops@example.com' },
+  ]);
 });

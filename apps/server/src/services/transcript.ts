@@ -1,4 +1,8 @@
-import type { ConversationMessageEvent, TranscriptUserOrigin } from '@cairn/shared';
+import {
+  type ConversationMessageEvent,
+  redactPostContent,
+  type TranscriptUserOrigin,
+} from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { message } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -25,11 +29,13 @@ export function insertMessageRow(
   deliveredQueue?: ConversationMessageEvent['deliveredQueue'],
   clientMessageId?: string,
 ): void {
+  const sanitizedContent = redactPostContent(row.content);
   const { typedAt, sentByAgent, ...shown } = row;
   deps.db
     .insert(message)
     .values({
       ...row,
+      content: sanitizedContent,
       sentByAgent: sentByAgent ?? (row.origin === 'user' ? (deps.sentByAgent ?? null) : null),
       typedAt: typedAt ?? null,
       actor: row.actor ?? null,
@@ -40,6 +46,7 @@ export function insertMessageRow(
     .run();
   const published = {
     ...shown,
+    content: sanitizedContent,
     actor: row.actor ?? null,
     origin: row.origin ?? null,
     ...(clientMessageId !== undefined ? { clientMessageId } : {}),

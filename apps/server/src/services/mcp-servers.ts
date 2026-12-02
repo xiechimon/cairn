@@ -21,6 +21,7 @@ import {
   type PatchMcpConnectorBody,
   parseClaudeMcpEntries,
   publicUrl,
+  registerSecretValues,
   type SecretBox,
   type StartMcpConnectorOAuthBody,
 } from '@cairn/shared';
@@ -321,6 +322,7 @@ function localSlugs(deps: McpConnectorDeps, teamId: string): Set<string> {
 }
 
 function sealHeaders(deps: McpConnectorDeps, headers: Record<string, string>) {
+  registerSecretValues(Object.values(headers));
   return {
     headerNames: Object.keys(headers),
     valuesCipher: Object.keys(headers).length === 0 ? null : deps.box.seal(JSON.stringify(headers)),
@@ -613,6 +615,7 @@ function sealOAuth(
   tokens: OAuthTokens,
   previousRefresh: string | null,
 ): string {
+  registerSecretValues([tokens.access_token, tokens.refresh_token ?? previousRefresh ?? '']);
   const secrets: OAuthSecrets = {
     client,
     accessToken: tokens.access_token,

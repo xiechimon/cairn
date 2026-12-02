@@ -15,6 +15,8 @@ import {
   type MachineRunningThread,
   machineStrain,
   managedUpdateRuntimeSchema,
+  mcpOAuthRelayCancelBodySchema,
+  mcpOAuthRelayCompleteBodySchema,
   PHASE_VALUES,
   patchMachineBodySchema,
   patchMcpConnectorBodySchema,
@@ -23,6 +25,7 @@ import {
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
   redactSecrets,
+  registerSecretValue,
   renameAntigravitySubscriptionSchema,
   renameClaudeSubscriptionSchema,
   renameDevinSubscriptionSchema,
@@ -44,6 +47,7 @@ import type { AppContext } from './context.js';
 import type { Db } from './db/client.js';
 import { build, machine, provider, routingRule, step, team, todo } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
+import { sha256Hex } from './lib/crypto.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
 import {
   type GithubUserRepo,
@@ -52,7 +56,7 @@ import {
   isGithubAppUserToken,
 } from './lib/github.js';
 import { nowMs } from './lib/ids.js';
-import { requireOwnerCaller } from './lib/token-auth.js';
+import { pairedDeviceIdOf, requireOwnerCaller } from './lib/token-auth.js';
 import { newWebhookToken } from './lib/webhook-token.js';
 import {
   githubAppOf,
@@ -76,6 +80,7 @@ import {
   testAntigravitySubscriptionModel,
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
+import { AUTH_COOKIE } from './services/browser-session.js';
 import {
   claudeSubscriptionUpstreamModels,
   createClaudeSubscription,
@@ -157,12 +162,16 @@ import {
 import { refreshAllRelayCatalogs } from './services/model-liveness.js';
 import {
   abortOAuthCallback,
+  cancelMcpOAuthRelay,
+  completeMcpOAuthRelay,
   completeOAuthCallback,
+  getMcpOAuthRelayStatus,
   type OAuthDeps,
   OAuthFlowError,
   type OAuthStateKind,
   startGithubConnectionAuthorize,
   startMcpConnectorAuthorize,
+  startMcpOAuthRelay,
   startOAuthAuthorize,
 } from './services/oauth.js';
 import { outsideArchivedProject } from './services/project-visibility.js';
@@ -1106,10 +1115,35 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     db: ctx.db,
     box: ctx.secretBox,
     states: ctx.oauthStates,
+    ...(ctx.mcpOAuthRelayFlows !== undefined ? { relayFlows: ctx.mcpOAuthRelayFlows } : {}),
+    ...(ctx.remote !== undefined
+      ? {
+          relayLoopback: {
+            listenHost: ctx.remote.listenHost,
+            listenPort: ctx.remote.listenPort,
+          },
+        }
+      : {}),
+    ...(ctx.oauthRelayFetch !== undefined ? { oauthRelayFetch: ctx.oauthRelayFetch } : {}),
     fetch: ctx.oauthFetch ?? globalThis.fetch,
     client: ctx.oauthClient,
     mcp: mcpDeps(),
   });
+
+  const relayCallerKey = (c: Context): string => {
+    const deviceId = pairedDeviceIdOf(c);
+    if (deviceId !== null) return `device:${deviceId}`;
+    const auth = c.req.header('authorization');
+    if (auth !== undefined && auth !== '') return `auth:${sha256Hex(auth)}`;
+    const cookieHeader = c.req.header('cookie') ?? '';
+    for (const part of cookieHeader.split(';')) {
+      const [name, ...rest] = part.trim().split('=');
+      if (name === AUTH_COOKIE && rest.length > 0) {
+        return `session:${sha256Hex(rest.join('='))}`;
+      }
+    }
+    return `owner:${ctx.user.id}:${c.get('ownerIdentity')?.via ?? 'local'}`;
+  };
 
   const xaiDeviceDeps = () => ({
     db: ctx.db,
@@ -1187,6 +1221,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
 
   app.get('/api/oauth/callback', async (c) => {
     const code = c.req.query('code');
+    if (code !== undefined && code !== '') registerSecretValue(code);
     const state = c.req.query('state') ?? '';
     const landingFor = (kind: OAuthStateKind | undefined) =>
       kind === 'github-connection'
@@ -1414,6 +1449,57 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         body,
       }),
     );
+  });
+
+  app.post('/api/teams/:id/mcp-connectors/oauth/relay/start', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
+    return c.json(
+      await startMcpOAuthRelay(oauthDeps(), {
+        teamId,
+        callerKey: relayCallerKey(c),
+        body,
+      }),
+    );
+  });
+
+  app.get('/api/teams/:id/mcp-connectors/oauth/relay/:flowId', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    return c.json(
+      getMcpOAuthRelayStatus(oauthDeps(), {
+        teamId,
+        callerKey: relayCallerKey(c),
+        flowId: c.req.param('flowId'),
+      }),
+    );
+  });
+
+  app.post('/api/teams/:id/mcp-connectors/oauth/relay/complete', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const body = parseWith(mcpOAuthRelayCompleteBodySchema, await jsonBody(c), 'body');
+    return c.json(
+      await completeMcpOAuthRelay(oauthDeps(), {
+        teamId,
+        callerKey: relayCallerKey(c),
+        flowId: body.flowId,
+        query: body.query,
+      }),
+    );
+  });
+
+  app.post('/api/teams/:id/mcp-connectors/oauth/relay/cancel', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const body = parseWith(mcpOAuthRelayCancelBodySchema, await jsonBody(c), 'body');
+    cancelMcpOAuthRelay(oauthDeps(), {
+      teamId,
+      callerKey: relayCallerKey(c),
+      flowId: body.flowId,
+    });
+    return c.body(null, 204);
   });
 
   app.get('/api/teams/:id/mcp-connectors/github', (c) => {

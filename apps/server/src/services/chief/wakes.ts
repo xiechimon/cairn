@@ -6,6 +6,7 @@ import {
   deliverablesMessageSchema,
   isChiefSideThreadId,
   parseOrchestrationSourceRef,
+  redactPostText,
   redactSecrets,
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
@@ -598,7 +599,7 @@ export function scheduleChiefThreadTurn(
           id: messageId,
           threadId: threadRow.id,
           role: 'user',
-          content: input.prompt,
+          content: redactPostText(input.prompt),
           projectId: threadRow.projectId,
           origin: 'user',
           sentByAgent: null,
