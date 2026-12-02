@@ -182,7 +182,12 @@ export async function enableClaudeSubscription(
 ): Promise<ClaudeSubscription> {
   return subscriptions.enable(deps.db, teamId, id, {
     verify: async (target) => {
-      const token = deps.box.open(target.tokenCipher);
+      let token: string;
+      try {
+        token = deps.box.open(target.tokenCipher);
+      } catch {
+        return { ok: false, reason: 'failed' };
+      }
       const outcome = await verifyClaudeSubscription(token, {
         fetch: deps.fetch,
         ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),

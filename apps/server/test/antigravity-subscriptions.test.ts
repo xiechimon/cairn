@@ -1871,6 +1871,9 @@ describe('antigravity upstream models', () => {
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
     const created = await req(s.app, 'POST', path, { label: 'Antigravity', runnerId: macId });
     expect(created.status).toBe(201);
+    expect(((await created.json()) as { accountName?: string | null }).accountName).toBe(
+      'ian@gmail.com',
+    );
 
     const listed = (await (await req(s.app, 'GET', path)).json()) as Array<{
       accountName?: string | null;
@@ -1878,5 +1881,13 @@ describe('antigravity upstream models', () => {
     }>;
     expect(listed[0]?.accountName).toBe('ian@gmail.com');
     expect(listed[0]?.runnerLogins?.[0]?.accountName).toBe('ian@gmail.com');
+
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, macId)).run();
+    const offlineList = (await (await req(s.app, 'GET', path)).json()) as Array<{
+      accountName?: string | null;
+      runnerLogins?: Array<{ runnerId: string; accountName?: string | null }>;
+    }>;
+    expect(offlineList[0]?.accountName).toBe('ian@gmail.com');
+    expect(offlineList[0]?.runnerLogins?.[0]?.accountName).toBeUndefined();
   });
 });

@@ -143,16 +143,28 @@ function runnerLoginStatus(runner: Runner): AntigravityRunnerLogin['status'] {
   return report.authenticated === true ? 'ok' : 'missing_local_login';
 }
 
+function hostReportedAccountName(runners: readonly Runner[]): string | null {
+  return (
+    runners
+      .filter((runner) => runner.online && runner.capabilities?.antigravity?.authenticated === true)
+      .map((runner) => sanitizeAccountName(runner.capabilities?.antigravity?.accountName))
+      .find((name): name is string => name !== null) ?? null
+  );
+}
+
 function teamRunnerLogins(db: Pick<Db, 'select'>, teamId: string): AntigravityRunnerLogin[] {
-  return registeredRunners(db, teamId).map((runner) => ({
-    runnerId: runner.id,
-    name: runner.name,
-    online: runner.online,
-    status: runnerLoginStatus(runner),
-    ...(runner.capabilities?.antigravity?.accountName !== undefined
-      ? { accountName: sanitizeAccountName(runner.capabilities.antigravity.accountName) }
-      : {}),
-  }));
+  return registeredRunners(db, teamId).map((runner) => {
+    const status = runnerLoginStatus(runner);
+    const accountName =
+      status === 'ok' ? sanitizeAccountName(runner.capabilities?.antigravity?.accountName) : null;
+    return {
+      runnerId: runner.id,
+      name: runner.name,
+      online: runner.online,
+      status,
+      ...(accountName !== null ? { accountName } : {}),
+    };
+  });
 }
 
 function subscriptionRunner(
@@ -361,7 +373,7 @@ export function patchAntigravitySubscription(
       ...(patch.label !== undefined ? { label: patch.label } : {}),
       ...(models !== undefined ? { models } : {}),
       ...(patch.token !== undefined
-        ? { tokenCipher: deps.box.seal(patch.token), lastCheck: null }
+        ? { tokenCipher: deps.box.seal(patch.token), accountName: null, lastCheck: null }
         : {}),
       ...expiresPatch(patch.expiresAt, patch.token !== undefined, null),
     };
@@ -400,13 +412,27 @@ export async function enableAntigravitySubscription(
         verified.seededModels.length > 0
           ? dedupeSubscriptionModels(verified.seededModels, true)
           : undefined;
+      const reportedAccountName = isHostModeRow(fresh)
+        ? hostReportedAccountName(authenticatedRunners(tx, innerTeamId))
+        : null;
+      const nextAccountName =
+        reportedAccountName !== null && fresh.accountName !== reportedAccountName
+          ? reportedAccountName
+          : undefined;
       tx.update(antigravitySubscription)
-        .set({ enabledAt, ...(seeded !== undefined ? { models: seeded } : {}) })
+        .set({
+          enabledAt,
+          ...(seeded !== undefined ? { models: seeded } : {}),
+          ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
+        })
         .where(
           and(eq(antigravitySubscription.teamId, innerTeamId), eq(antigravitySubscription.id, id)),
         )
         .run();
-      return seeded !== undefined ? { models: seeded } : {};
+      return {
+        ...(seeded !== undefined ? { models: seeded } : {}),
+        ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
+      };
     },
   });
 }
@@ -487,11 +513,7 @@ export function listAntigravitySubscriptions(
       .map((window) => quotaWindowWire(window, now))
       .filter((window) => window !== null);
     const reportedAccountName =
-      login?.status === 'ok'
-        ? (login.runners
-            .map((runner) => sanitizeAccountName(runner.capabilities?.antigravity?.accountName))
-            .find((name): name is string => name !== null) ?? null)
-        : null;
+      login?.status === 'ok' ? hostReportedAccountName(login.runners) : null;
     const record = toRecord(
       login === undefined ? row : { ...row, runnerId: login.runnerId, models },
     );
@@ -525,11 +547,17 @@ export function createAntigravitySubscription(
       if (token === null && body.runnerId !== undefined && runner === undefined) {
         throw notFound('Runner');
       }
+      const initialAccountName =
+        token === null
+          ? hostReportedAccountName(
+              runner !== undefined ? [runner] : authenticatedRunners(tx, teamId),
+            )
+          : null;
       return {
         id: newRecordId(),
         teamId,
         label: body.label,
-        accountName: null,
+        accountName: initialAccountName,
         tokenCipher: token === null ? null : deps.box.seal(token),
         runnerId: runner?.id ?? null,
         expiresAt: body.expiresAt ?? null,
@@ -596,10 +624,19 @@ export async function verifyAntigravitySubscriptionConnection(
           seededModels.length > 0
             ? dedupeSubscriptionModels(seededModels, true)
             : undefined;
+        const reportedAccountName =
+          rest.ok && isHostModeRow(fresh)
+            ? hostReportedAccountName(authenticatedRunners(tx, teamId))
+            : null;
+        const nextAccountName =
+          reportedAccountName !== null && fresh.accountName !== reportedAccountName
+            ? reportedAccountName
+            : undefined;
         tx.update(antigravitySubscription)
           .set({
             lastCheck: check,
             ...(modelsToSeed !== undefined ? { models: modelsToSeed } : {}),
+            ...(nextAccountName !== undefined ? { accountName: nextAccountName } : {}),
           })
           .where(
             and(eq(antigravitySubscription.teamId, teamId), eq(antigravitySubscription.id, row.id)),

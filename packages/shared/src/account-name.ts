@@ -1,8 +1,10 @@
 import { stripAnsiEscapes } from './ansi.js';
+import { redactSecrets } from './secret-redaction.js';
 
 export const ACCOUNT_NAME_MAX_LENGTH = 200;
 
-const CREDENTIAL_PREFIX_PATTERN = /^(?:sk-|AIza|ghp_|gho_|cog_|eyJ|Bearer\s)/i;
+const CREDENTIAL_PREFIX_PATTERN =
+  /^(?:sk-|AIza|ghp_|gho_|ghu_|ghs_|ghr_|cog_|eyJ|ya29\.|1\/\/|v1:|cairn-sb1:|Bearer\s)/i;
 
 function replaceControlCharsWithSpaces(input: string): string {
   let out = '';
@@ -29,7 +31,13 @@ function decodeBase64UrlUtf8(input: string): string | null {
 export function sanitizeAccountName(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const cleaned = replaceControlCharsWithSpaces(stripAnsiEscapes(raw)).replace(/\s+/g, ' ').trim();
-  if (cleaned === '' || CREDENTIAL_PREFIX_PATTERN.test(cleaned)) return null;
+  if (
+    cleaned === '' ||
+    CREDENTIAL_PREFIX_PATTERN.test(cleaned) ||
+    redactSecrets(cleaned).count > 0
+  ) {
+    return null;
+  }
   return cleaned.slice(0, ACCOUNT_NAME_MAX_LENGTH);
 }
 

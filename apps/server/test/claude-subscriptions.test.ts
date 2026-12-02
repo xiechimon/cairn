@@ -386,6 +386,9 @@ describe('Claude subscription connections', () => {
     const tested = await req(s.app, 'POST', `${path}/${id}/test`, { model: 'claude-opus-5-5' });
     expect(tested.status).toBe(200);
     expect(await tested.json()).toMatchObject({ status: 'failed', failure: 'upstream' });
+    expect((await req(s.app, 'POST', `${path}/${id}/disable`)).status).toBe(200);
+    const enabled = await req(s.app, 'POST', `${path}/${id}/enable`);
+    expect(enabled.status).toBe(409);
   });
 });
 

@@ -20,6 +20,11 @@ describe('account-name helpers', () => {
     expect(sanitizeAccountName('sk-ant-oat01-secret')).toBeNull();
     expect(sanitizeAccountName('AIzaSyFakeSecret')).toBeNull();
     expect(sanitizeAccountName('eyJhbGciOiJIUzI1NiJ9')).toBeNull();
+    expect(sanitizeAccountName('ya29.a0AfH6SMBxFakeGoogleAccessToken')).toBeNull();
+    expect(sanitizeAccountName('1//04FakeGoogleRefreshToken123456')).toBeNull();
+    expect(sanitizeAccountName('v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBeNull();
+    expect(sanitizeAccountName('cairn-sb1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')).toBeNull();
+    expect(sanitizeAccountName('user sk-ant-oat01-1234567890abcdefghij')).toBeNull();
     expect(sanitizeAccountName(`a${'x'.repeat(250)}`)).toHaveLength(ACCOUNT_NAME_MAX_LENGTH);
   });
 
