@@ -117,6 +117,18 @@ test('builds official snapshot with per-kind counts', (t) => {
     failed: 0,
     incomplete: 0,
   });
+  assert.deepEqual(payload.summary.realTasks, {
+    total: 1,
+    passed: 1,
+    failed: 0,
+    incomplete: 0,
+  });
+  assert.deepEqual(payload.summary.deterministicChecks, {
+    total: 3,
+    passed: 1,
+    failed: 1,
+    incomplete: 1,
+  });
   const runtime = payload.cases.find((row) => row.caseId === 'runtime-one');
   assert.deepEqual(runtime, {
     caseId: 'runtime-one',

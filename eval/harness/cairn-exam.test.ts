@@ -11,9 +11,11 @@ import {
   familyDigest,
   holdoutFamilies,
   materializeCase,
+  nonTrivialRepoFamilies,
   preregisteredPower,
   publicFamilies,
   type RepoFamily,
+  repoFamilyProdDiffStats,
   screenFamilies,
   staticIssues,
   validateExam,
@@ -129,6 +131,23 @@ describe('real-work exam', () => {
     expect(manifest.digest).toBe(examDigest(EXAM));
     expect(manifest.power).toBeCloseTo(preregisteredPower(EXAM), 10);
     expect(manifest.pools).toEqual(EXAM_POOLS);
+  });
+
+  test('nonTrivialRepoFamilies excludes <= 10-line single-file fixes while keeping real multi-file work', () => {
+    const filtered = nonTrivialRepoFamilies(EXAM);
+    expect(filtered.length).toBeGreaterThan(40);
+    expect(filtered.length).toBeLessThan(repos.length);
+    const trivialSample = repos.find(
+      (f) => f.id === 'web-keep-full-screen-settings-inside-the-viewport-25a37b',
+    );
+    if (trivialSample !== undefined) {
+      expect(repoFamilyProdDiffStats(trivialSample).trivial).toBe(true);
+      expect(filtered.some((f) => f.id === trivialSample.id)).toBe(false);
+    }
+    for (const family of filtered) {
+      const stats = repoFamilyProdDiffStats(family);
+      expect(stats.prodFiles > 1 || stats.prodLines > 10).toBe(true);
+    }
   });
 
   test('the cheapest real family is still red on its parent and green on its oracle', async () => {

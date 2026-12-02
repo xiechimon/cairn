@@ -408,6 +408,21 @@ export function summarizeRun({
     else bucket.failed += 1;
   }
 
+  const realTasks = { ...(byKind.lane ?? { total: 0, passed: 0, failed: 0, incomplete: 0 }) };
+  const deterministicChecks = ['runtime', 'canary'].reduce(
+    (acc, kind) => {
+      const b = byKind[kind];
+      if (!b) return acc;
+      return {
+        total: acc.total + b.total,
+        passed: acc.passed + b.passed,
+        failed: acc.failed + b.failed,
+        incomplete: acc.incomplete + b.incomplete,
+      };
+    },
+    { total: 0, passed: 0, failed: 0, incomplete: 0 },
+  );
+
   let status;
   let exitCode;
   if (forceStatus === 'incomplete') {
@@ -448,7 +463,7 @@ export function summarizeRun({
     evalExitCode,
     ...(failureReason ? { reason: failureReason } : {}),
     ...(outJson?.langfuse ? { langfuse: outJson.langfuse } : {}),
-    summary: { total, passed, failed, incomplete, byKind },
+    summary: { total, passed, failed, incomplete, realTasks, deterministicChecks, byKind },
     items,
   };
 }
@@ -516,6 +531,17 @@ export function renderSummaryHtml(history) {
     const k = byKind?.[kind];
     return k ? `${k.passed}/${k.total}` : '—';
   };
+  const fmtBucket = (bucket) => (bucket ? `${bucket.passed}/${bucket.total}` : '—');
+  const latestRealTasks = latest?.summary?.realTasks ??
+    latest?.summary?.byKind?.lane ?? { passed: 0, total: 0 };
+  const latestDeterministic = latest?.summary?.deterministicChecks ?? {
+    passed:
+      (latest?.summary?.byKind?.runtime?.passed ?? 0) +
+      (latest?.summary?.byKind?.canary?.passed ?? 0),
+    total:
+      (latest?.summary?.byKind?.runtime?.total ?? 0) +
+      (latest?.summary?.byKind?.canary?.total ?? 0),
+  };
 
   const historyRows = runs
     .map((r) => {
@@ -536,6 +562,7 @@ export function renderSummaryHtml(history) {
         <td>${escapeHtml(fmtKind(r.summary?.byKind, 'lane'))}</td>
         <td>${escapeHtml(fmtKind(r.summary?.byKind, 'runtime'))}</td>
         <td>${escapeHtml(fmtKind(r.summary?.byKind, 'canary'))}</td>
+        <td>${escapeHtml(fmtBucket(r.summary?.realTasks ?? r.summary?.byKind?.lane))}</td>
         <td>${escapeHtml(durSec)}s</td>
         <td>${expLink}</td>
         <td>${escapeHtml(publicResults)}</td>
@@ -607,11 +634,13 @@ export function renderSummaryHtml(history) {
   最新运行：<code>${escapeHtml(latest?.runId ?? 'none')}</code> ·
   SHA <code>${escapeHtml(String(latest?.sha ?? '').slice(0, 8))}</code> ·
   状态 <span class="badge badge-${escapeHtml(latest?.status ?? 'failed')}">${escapeHtml(latest?.status ?? 'none')}</span> ·
+  真实 LLM 任务：<strong>${latestRealTasks.passed}/${latestRealTasks.total}</strong> ·
+  确定性回放 / 哨兵：<strong>${latestDeterministic.passed}/${latestDeterministic.total}</strong> ·
   连续非零 Lane 达标天数：<strong>${streak}</strong>${expBanner}
 </p>
 <h2>最近运行记录（最多保留 60 次）</h2>
 <table>
-  <thead><tr><th>开始时间</th><th>SHA</th><th>状态</th><th>Lane</th><th>Runtime</th><th>Canary</th><th>耗时</th><th>Langfuse</th><th>公开结果</th><th>说明</th></tr></thead>
+  <thead><tr><th>开始时间</th><th>SHA</th><th>状态</th><th>Lane</th><th>Runtime</th><th>Canary</th><th>Real LLM</th><th>耗时</th><th>Langfuse</th><th>公开结果</th><th>说明</th></tr></thead>
   <tbody>${historyRows}</tbody>
 </table>
 <h2>最新一轮逐题明细</h2>

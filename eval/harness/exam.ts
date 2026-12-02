@@ -493,3 +493,40 @@ export function materializeCase(family: ExamFamily): MaterializedCase {
 export function examFromFamilies(families: ExamFamily[]): Exam {
   return { version: 1, families, preregistration: { ...preregistration } };
 }
+
+export const TRIVIAL_PROD_LINES_MAX = 10;
+
+export function repoFamilyProdDiffStats(
+  family: RepoFamily,
+  repoRoot = REPO_ROOT,
+): { prodFiles: number; prodLines: number; trivial: boolean } {
+  const raw = execFileSync('git', ['diff', '--numstat', family.parentCommit, family.fixCommit], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 8 * 1024 * 1024,
+  }).trim();
+  let prodFiles = 0;
+  let prodLines = 0;
+  for (const line of raw.split('\n')) {
+    if (!line) continue;
+    const [addedRaw, deletedRaw, filePath = ''] = line.split('\t');
+    if (/(?:^|\/)(?:test|tests|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(filePath)) {
+      continue;
+    }
+    prodFiles += 1;
+    prodLines +=
+      (Number.parseInt(addedRaw ?? '0', 10) || 0) + (Number.parseInt(deletedRaw ?? '0', 10) || 0);
+  }
+  return {
+    prodFiles,
+    prodLines,
+    trivial: prodFiles <= 1 && prodLines <= TRIVIAL_PROD_LINES_MAX,
+  };
+}
+
+export function nonTrivialRepoFamilies(exam: Exam, repoRoot = REPO_ROOT): RepoFamily[] {
+  return exam.families.filter(
+    (family): family is RepoFamily =>
+      family.kind === 'repo' && !repoFamilyProdDiffStats(family, repoRoot).trivial,
+  );
+}

@@ -20,6 +20,8 @@ import { scrubDiagnostics } from '../../eval/harness/devin-env.mjs';
 export const PUBLIC_RESULTS_BRANCH = 'eval-results';
 
 const KIND_ORDER = ['lane', 'runtime', 'canary'];
+const REAL_TASK_KINDS = new Set(['lane']);
+const DETERMINISTIC_CHECK_KINDS = new Set(['runtime', 'canary']);
 const RUN_STATUSES = new Set(['ok', 'degraded', 'incomplete', 'failed']);
 const CASE_STATUSES = new Set(['pass', 'partial', 'fail', 'incomplete']);
 const GIT_TIMEOUT_MS = 20_000;
@@ -124,8 +126,22 @@ function assertSafePayload(payload) {
   }
   if (!RUN_STATUSES.has(payload.status))
     throw new Error('unsafe public payload: status is invalid');
-  exactKeys(payload.summary, ['total', 'passed', 'failed', 'incomplete', 'byKind'], 'summary');
+  exactKeys(
+    payload.summary,
+    ['total', 'passed', 'failed', 'incomplete', 'realTasks', 'deterministicChecks', 'byKind'],
+    'summary',
+  );
   assertCountObject(payload.summary, 'summary', false);
+  assertCountObject(payload.summary.realTasks, 'summary.realTasks');
+  assertCountObject(payload.summary.deterministicChecks, 'summary.deterministicChecks');
+  for (const key of ['total', 'passed', 'failed', 'incomplete']) {
+    if (
+      payload.summary.realTasks[key] + payload.summary.deterministicChecks[key] !==
+      payload.summary[key]
+    ) {
+      throw new Error(`unsafe public payload: summary.${key} split does not match total`);
+    }
+  }
   exactKeys(payload.summary.byKind, KIND_ORDER, 'summary.byKind');
   for (const kind of KIND_ORDER) assertCountObject(payload.summary.byKind[kind], `byKind.${kind}`);
   if (!Array.isArray(payload.cases) || payload.cases.length === 0 || payload.cases.length > 200) {
@@ -272,11 +288,19 @@ export function buildPublicResults(record, { repoDir, env = process.env } = {}) 
       trials: row.trials,
       model: modelForCase(row.kind, row.models, env),
     }));
+  const sumKinds = (kinds) => ({
+    total: [...kinds].reduce((sum, kind) => sum + byKind[kind].total, 0),
+    passed: [...kinds].reduce((sum, kind) => sum + byKind[kind].passed, 0),
+    failed: [...kinds].reduce((sum, kind) => sum + byKind[kind].failed, 0),
+    incomplete: [...kinds].reduce((sum, kind) => sum + byKind[kind].incomplete, 0),
+  });
   const summary = {
     total: items.length,
     passed: KIND_ORDER.reduce((sum, kind) => sum + byKind[kind].passed, 0),
     failed: KIND_ORDER.reduce((sum, kind) => sum + byKind[kind].failed, 0),
     incomplete: KIND_ORDER.reduce((sum, kind) => sum + byKind[kind].incomplete, 0),
+    realTasks: sumKinds(REAL_TASK_KINDS),
+    deterministicChecks: sumKinds(DETERMINISTIC_CHECK_KINDS),
     byKind,
   };
   const payload = {
