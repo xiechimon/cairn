@@ -7,6 +7,7 @@ import {
   OWN_BROWSER_TOOL,
   OWN_COMPUTER_NO_MAC,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   chief as chiefTable,
@@ -14,6 +15,8 @@ import {
   machine as machineTable,
   step as stepTable,
 } from '../src/db/schema.js';
+import { COORDINATOR_SYSTEM_PROMPT } from '../src/services/chief/prompts.js';
+import { chiefTurnContext } from '../src/services/coordinator-steps.js';
 import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import {
   dropComputerWaiters,
@@ -125,9 +128,30 @@ describe("the user's own Chrome", () => {
     expect(ownBrowserOffered(w.deps, THREAD)).toBe(true);
     const names = coordinatorToolDefs({ ownComputer: true, ownBrowser: true }).map((d) => d.name);
     expect(names).toContain(OWN_BROWSER_TOOL);
+    expect(names.filter((n) => n === OWN_BROWSER_TOOL)).toHaveLength(1);
+    const browserOnlyNames = coordinatorToolDefs({ ownBrowser: true }).map((d) => d.name);
+    expect(browserOnlyNames).toContain(OWN_BROWSER_TOOL);
     expect(coordinatorToolDefs({ ownComputer: true }).map((d) => d.name)).not.toContain(
       OWN_BROWSER_TOOL,
     );
+    expect(COORDINATOR_SYSTEM_PROMPT).toContain(OWN_BROWSER_TOOL);
+  });
+
+  test('surfaces offline owner-browser machines in turn state only when none is online', () => {
+    const w = world({ mcpServers: [], skills: [], ownBrowser: true });
+    const stepRow = w.s.db.select().from(stepTable).where(eq(stepTable.id, 'step-1')).get()!;
+    const threadRow = w.s.db
+      .select()
+      .from(chiefThreadTable)
+      .where(eq(chiefThreadTable.id, THREAD))
+      .get()!;
+    const onlineCtx = chiefTurnContext(w.deps, stepRow, threadRow, null);
+    expect(onlineCtx.instruction).not.toContain('Owner browser (user_computer_browser): offline');
+
+    w.s.machineHub.revokeMachine('users-mac');
+    const offlineCtx = chiefTurnContext(w.deps, stepRow, threadRow, null);
+    expect(offlineCtx.instruction).toContain('Owner browser (user_computer_browser): offline');
+    expect(offlineCtx.instruction).toContain('users-mac');
   });
 
   test('an older runner without the capability is not offered and is never sent the tool', async () => {

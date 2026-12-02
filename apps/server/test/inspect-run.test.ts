@@ -1,10 +1,11 @@
-import { automaticRetryRowContent, buildFailureRowContent } from '@cairn/shared';
+import { automaticRetryRowContent, buildFailureRowContent, OWN_BROWSER_TOOL } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import {
   build,
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
+  machine,
   message,
   project,
   step,
@@ -863,5 +864,105 @@ describe('inspect_run', () => {
     const thread = (await relay('inspect_run', { id: H.threadId })) as Record<string, unknown>;
     expect(thread.kind).toBe('coordinator');
     expect(thread.trace).toBeUndefined();
+  });
+
+  test('reports browserPath for coordinator turns across direct_web fallback and own_browser usage', async () => {
+    const now = nowMs();
+    H.s.db
+      .insert(machine)
+      .values({
+        id: 'users-mac',
+        teamId: H.teamId,
+        name: 'users-mac',
+        kind: 'remote',
+        online: true,
+        apiKeyId: null,
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          ownBrowser: true,
+        },
+      })
+      .run();
+    H.s.db
+      .insert(step)
+      .values([
+        {
+          id: 'turn-web-fallback',
+          buildId: H.threadId,
+          kind: 'chief',
+          status: 'done',
+          createdAt: now - 120_000,
+          claimedAt: now - 120_000,
+          finishedAt: now - 110_000,
+        },
+        {
+          id: 'turn-own-browser',
+          buildId: H.threadId,
+          kind: 'chief',
+          status: 'done',
+          createdAt: now - 60_000,
+          claimedAt: now - 60_000,
+          finishedAt: now - 50_000,
+        },
+      ])
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values([
+        {
+          id: 'tc-web-fallback',
+          threadId: H.threadId,
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: {
+              name: 'webfetch',
+              arguments: { url: 'https://x.com/i/status/1' },
+              isError: false,
+              startedAt: now - 115_000,
+              endedAt: now - 114_000,
+            },
+          },
+          createdAt: now - 115_000,
+        },
+        {
+          id: 'tc-own-browser',
+          threadId: H.threadId,
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: {
+              name: OWN_BROWSER_TOOL,
+              arguments: { commands: 'goto https://x.com' },
+              isError: false,
+              startedAt: now - 55_000,
+              endedAt: now - 54_000,
+            },
+          },
+          createdAt: now - 55_000,
+        },
+      ])
+      .run();
+
+    const inspected = (await relay('inspect_run', { id: H.threadId })) as {
+      turns: { id: string; browserPath?: Record<string, unknown> }[];
+    };
+    const fallbackTurn = inspected.turns.find((t) => t.id === 'turn-web-fallback');
+    const ownTurn = inspected.turns.find((t) => t.id === 'turn-own-browser');
+    expect(fallbackTurn?.browserPath).toMatchObject({
+      used: 'direct_web',
+      directWebFallback: true,
+      tools: ['webfetch'],
+      onlineOwnBrowserMachines: ['users-mac'],
+      offlineOwnBrowserMachines: [],
+    });
+    expect(ownTurn?.browserPath).toMatchObject({
+      used: 'own_browser',
+      directWebFallback: false,
+      tools: [OWN_BROWSER_TOOL],
+      onlineOwnBrowserMachines: ['users-mac'],
+      offlineOwnBrowserMachines: [],
+    });
   });
 });

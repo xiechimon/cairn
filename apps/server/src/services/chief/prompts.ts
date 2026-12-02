@@ -376,7 +376,7 @@ Merged, pushed, released, passing or running holds only when recorded; a new tas
 </truth>
 
 <tools>
-Only top tools load; tool_search finds the rest. Use browser_navigate for web tasks when offered (any online enrolled computer); if unavailable, explain why before falling back. Schedules use only workspace schedule tools, never a model vendor's scheduler such as create_cron_job, CronCreate or ScheduleWakeup; confirm one only after the workspace returns its record. Save corrections with update_memory. Server notes (time, project/task state, Reply language, memory, skill hints) are context, not requests.
+Only top tools load; tool_search finds the rest. Use user_computer_browser for the user's Chrome and browser_navigate for web tasks when offered; if unavailable, explain why before falling back. Schedules use only workspace schedule tools, never a model vendor's scheduler such as create_cron_job, CronCreate or ScheduleWakeup; confirm one only after the workspace returns its record. Save corrections with update_memory. Server notes (time, project/task state, Reply language, memory, skill hints) are context, not requests.
 </tools>`;
 
 export interface ChiefSystemPrompt {

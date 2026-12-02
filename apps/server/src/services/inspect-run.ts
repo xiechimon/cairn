@@ -2,11 +2,14 @@ import {
   AUTOMATIC_RETRY_ROW_KIND,
   BUILD_FAILURE_ROW_KIND,
   chiefTurnErrorContentSchema,
+  isComputerBrowserTool,
+  OWN_BROWSER_TOOL,
   type RunTrace,
   type RunUsage,
   redactSecrets,
   type StepFailureDetail,
   systemRowOf,
+  unwrapCairnToolCall,
 } from '@cairn/shared';
 import {
   otelConfigEnv,
@@ -14,12 +17,14 @@ import {
   otlpTraceIdOfTurn,
   parseOtlpTarget,
 } from '@cairn/shared/otel';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   chiefMessage,
+  chiefThread,
   chiefTurnUsage,
   coordinatorTurnSnapshot,
+  machine,
   message,
   step,
   stepUsage,
@@ -33,6 +38,9 @@ import {
   failedStepResidualText,
 } from '../reliability-report.js';
 import { messageText } from './conversation-page.js';
+import { agentBrowserCandidates } from './coordinator-browser.js';
+import { isOwner } from './instance-owner.js';
+import { machineServesOwnComputer } from './own-computer.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
 import { listCoordinatorRuns, readRunTrace } from './run-trace.js';
 import { readManyQuota, type StepQuota } from './step-groups/quota.js';
@@ -609,6 +617,84 @@ function turnError(db: Db, stepId: string): string | null {
   }
 }
 
+function isDirectWebTool(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === 'webfetch' || lower === 'web_search' || lower === 'websearch';
+}
+
+function unwrappedToolName(content: unknown): string | null {
+  try {
+    const parsed = typeof content === 'string' ? JSON.parse(content) : content;
+    if (typeof parsed !== 'object' || parsed === null || parsed.kind !== 'toolcall') return null;
+    const call = (parsed as { call?: unknown }).call;
+    if (typeof call !== 'object' || call === null) return null;
+    const rec = call as { name?: unknown; arguments?: unknown };
+    if (typeof rec.name !== 'string') return null;
+    return unwrapCairnToolCall({ name: rec.name, arguments: rec.arguments ?? {} }).name;
+  } catch {
+    return null;
+  }
+}
+
+function turnBrowserPath(
+  db: Db,
+  thread: TeamThread,
+  turn: typeof step.$inferSelect,
+  claimTimes: readonly number[],
+  ownBrowserHosts: { online: string[]; offline: string[] },
+  onlineAgentBrowserMachines: string[],
+) {
+  const claimedAt = turn.claimedAt;
+  const end =
+    claimedAt === null ? 0 : (claimTimes.find((at) => at > claimedAt) ?? Number.MAX_SAFE_INTEGER);
+  const windowMatch =
+    claimedAt === null
+      ? sql`instr(${chiefMessage.id}, ${turn.id}) > 0`
+      : or(
+          and(gt(chiefMessage.createdAt, claimedAt), lte(chiefMessage.createdAt, end)),
+          sql`instr(${chiefMessage.id}, ${turn.id}) > 0`,
+        );
+  const rows = db
+    .select({ content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(eq(chiefMessage.threadId, thread.id), eq(chiefMessage.role, 'assistant'), windowMatch),
+    )
+    .orderBy(asc(chiefMessage.createdAt), asc(sql`rowid`))
+    .all();
+  const seen: string[] = [];
+  let hasOwnBrowser = false;
+  let hasAgentBrowser = false;
+  let hasDirectWeb = false;
+  for (const row of rows) {
+    const name = unwrappedToolName(row.content);
+    if (name === null) continue;
+    const own = name === OWN_BROWSER_TOOL;
+    const agent = isComputerBrowserTool(name);
+    const direct = isDirectWebTool(name);
+    if (!own && !agent && !direct) continue;
+    if (!seen.includes(name)) seen.push(name);
+    if (own) hasOwnBrowser = true;
+    else if (agent) hasAgentBrowser = true;
+    else if (direct) hasDirectWeb = true;
+  }
+  const used = hasOwnBrowser
+    ? ('own_browser' as const)
+    : hasAgentBrowser
+      ? ('agent_browser' as const)
+      : hasDirectWeb
+        ? ('direct_web' as const)
+        : ('none' as const);
+  return {
+    used,
+    directWebFallback: used === 'direct_web',
+    tools: seen,
+    onlineOwnBrowserMachines: ownBrowserHosts.online,
+    offlineOwnBrowserMachines: ownBrowserHosts.offline,
+    onlineAgentBrowserMachines,
+  };
+}
+
 function inspectTurns(
   db: Db,
   thread: TeamThread,
@@ -617,6 +703,45 @@ function inspectTurns(
 ) {
   const now = nowMs();
   const exporting = traceExportConfigured(env);
+  const meta = db
+    .select({ teamId: chiefThread.teamId, userId: chiefThread.userId })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, thread.id))
+    .get();
+  const ownerThread = meta !== undefined && isOwner(db, meta.userId);
+  const ownHosts =
+    meta !== undefined && ownerThread
+      ? db
+          .select({
+            name: machine.name,
+            online: machine.online,
+            retiredAt: machine.retiredAt,
+            apiKeyId: machine.apiKeyId,
+            capabilities: machine.capabilities,
+          })
+          .from(machine)
+          .where(eq(machine.teamId, meta.teamId))
+          .all()
+          .filter((row) => machineServesOwnComputer(row, OWN_BROWSER_TOOL))
+      : [];
+  const ownBrowserHosts = {
+    online: ownHosts.filter((row) => row.online).map((row) => row.name),
+    offline: ownHosts.filter((row) => !row.online).map((row) => row.name),
+  };
+  const onlineAgentBrowserMachines =
+    meta === undefined
+      ? []
+      : agentBrowserCandidates(db, meta)
+          .filter((row) => row.online)
+          .map((row) => row.name);
+  const claimTimes = db
+    .select({ claimedAt: step.claimedAt })
+    .from(step)
+    .where(and(eq(step.buildId, thread.id), eq(step.kind, 'chief')))
+    .orderBy(asc(step.claimedAt))
+    .all()
+    .map((row) => row.claimedAt)
+    .filter((at): at is number => at !== null);
   const turns = withQuota(
     db,
     focusStepId === null
@@ -686,6 +811,14 @@ function inspectTurns(
               outcome: snapshot.outcome,
               reason: snapshot.reason,
             },
+      browserPath: turnBrowserPath(
+        db,
+        thread,
+        t,
+        claimTimes,
+        ownBrowserHosts,
+        onlineAgentBrowserMachines,
+      ),
       langfuseTraceId: exporting ? otlpTraceIdOfTurn(t.id) : null,
     };
   });

@@ -12,6 +12,7 @@ import {
   formatSkillRouteSection,
   isInfoOutput,
   nextIndexFinder,
+  OWN_BROWSER_TOOL,
   stripTurnContext,
   suggestSkillsForMessage,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
@@ -39,6 +40,7 @@ import {
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
+  machine,
   provider,
   type StepFallbackRow,
   type StepRanModel,
@@ -76,6 +78,7 @@ import {
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { imTurnFinished } from './im/runtime.js';
+import { isOwner } from './instance-owner.js';
 import {
   isChiefConversation,
   type MachineDeps,
@@ -87,6 +90,7 @@ import { injectMemoryDocuments } from './memory.js';
 import { settleMemoryEditTurn } from './memory-edit-turns.js';
 import { recallMemorySection } from './memory-recall.js';
 import { ranModel } from './model-fallback.js';
+import { machineServesOwnComputer } from './own-computer.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { convertProviderSchedules } from './provider-schedule-conversion.js';
@@ -520,6 +524,25 @@ function replyLanguageWords(db: Db, stepRow: StepRow, threadRow: ThreadRow): str
   return stripTurnContext(prompt);
 }
 
+function offlineOwnBrowserNote(deps: MachineDeps, threadRow: ThreadRow): string | null {
+  if (!isOwner(deps.db, threadRow.userId)) return null;
+  const hosts = deps.db
+    .select({
+      id: machine.id,
+      name: machine.name,
+      retiredAt: machine.retiredAt,
+      apiKeyId: machine.apiKeyId,
+      capabilities: machine.capabilities,
+    })
+    .from(machine)
+    .where(eq(machine.teamId, threadRow.teamId))
+    .all()
+    .filter((row) => machineServesOwnComputer(row, OWN_BROWSER_TOOL));
+  if (hosts.length === 0) return null;
+  if (hosts.some((row) => deps.machineHub.isConnected(row.id))) return null;
+  return `Owner browser (${OWN_BROWSER_TOOL}): offline (${hosts.map((row) => row.name).join(', ')})`;
+}
+
 export function chiefTurnContext(
   deps: MachineDeps,
   stepRow: StepRow,
@@ -584,10 +607,16 @@ export function chiefTurnContext(
       : null;
   const scheduleZone = ctx ? scheduleZoneOfStep(deps, stepRow) : null;
   const teamState = ctx ? coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId) : null;
+  const extraNotes = [
+    scheduleZone === null ? null : `Schedule time zone: ${scheduleZone}`,
+    ctx ? offlineOwnBrowserNote(deps, threadRow) : null,
+  ].filter((note): note is string => note !== null);
   const turnState =
-    teamState === null || scheduleZone === null
-      ? teamState
-      : `Schedule time zone: ${scheduleZone}\n${teamState}`;
+    teamState === null
+      ? null
+      : extraNotes.length === 0
+        ? teamState
+        : `${extraNotes.join('\n')}\n${teamState}`;
   const state =
     turnState === null
       ? ''

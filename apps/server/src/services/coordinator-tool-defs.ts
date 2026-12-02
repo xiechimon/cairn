@@ -8,6 +8,7 @@ import {
   type ComputerTool,
   computerRemoteTools,
   isComputerBrowserTool,
+  OWN_BROWSER_TOOL_DEF,
   ownComputerTools,
   READ_RESULT_TOOL_DEF,
   REQUEST_SECRET_TOOL_DEF,
@@ -150,11 +151,12 @@ export function coordinatorToolDefs(
       ? [
           ...ownComputerTools({
             workspaceCwd: options.ownComputerWorkspace === true,
-            browser: options.ownBrowser === true,
+            browser: false,
           }),
           COORDINATOR_ATTACH_FILE_TOOL,
         ]
       : []),
+    ...(options.ownBrowser === true ? [OWN_BROWSER_TOOL_DEF] : []),
     ...(options.workspaceTools === true ? COORDINATOR_WORKSPACE_TOOLS : []),
     ...actionToolDefs(),
     ...(options.includeSubagent === false ? [] : [SUBAGENT_TOOL_DEF]),
