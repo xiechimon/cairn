@@ -13,6 +13,7 @@ import {
   isInfoOutput,
   nextIndexFinder,
   OWN_BROWSER_TOOL,
+  orchestratedTodoIdOf,
   stripTurnContext,
   suggestSkillsForMessage,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
@@ -101,7 +102,7 @@ import { readMemoryTrace, writeMemoryTrace } from './step-groups/memory-trace.js
 import { readQuota } from './step-groups/quota.js';
 import { readSchedule } from './step-groups/schedule.js';
 import { acquireChiefStepLease, nextClaimGeneration } from './step-lease.js';
-import { setTodoPhase } from './todos.js';
+import { getTodo, setTodoPhase } from './todos.js';
 import { costFromRates, ratesForModel } from './token-usage-cost.js';
 import { insertGateAnnouncement } from './transcript.js';
 import { turnProvenance } from './turn-provenance.js';
@@ -757,6 +758,13 @@ export function finishCoordinatorTurn(
     { ...outcome, sessionId: switchedProvider ? '' : reportedSessionId },
     runtime,
   );
+  const orchestratedTodoId = orchestratedTodoIdOf(stepRow.prompt);
+  if (orchestratedTodoId !== null) {
+    const orchestratedTodo = getTodo({ db }, orchestratedTodoId);
+    if (orchestratedTodo?.phase === 'todo') {
+      deps.hub.publishTodoDoc(orchestratedTodo.teamId, orchestratedTodo);
+    }
+  }
   if (scheduleId !== null) {
     finishScheduledStep(
       { db: deps.db, hub: deps.hub, user: deps.user, vapidKeys: deps.vapidKeys },

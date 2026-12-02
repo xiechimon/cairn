@@ -131,9 +131,15 @@ export function registerTodoRoutes(app: Hono, ctx: AppContext): void {
       createdBy: ctx.user.id,
       ownerId: ctx.user.id,
       userSpecAttachmentIds: attachmentIdsInUserText(body.spec, row.teamId),
+      ...(body.start === true ? { publish: false } : {}),
     });
     if (body.start === true) {
-      orchestrateTodo(svc, record.id);
+      try {
+        orchestrateTodo(svc, record.id);
+      } catch (error) {
+        svc.hub.publishTodoDoc(row.teamId, record);
+        throw error;
+      }
       return c.json(getTodo(svc, record.id) ?? record, 201);
     }
     return c.json(record, 201);

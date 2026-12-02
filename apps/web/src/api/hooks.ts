@@ -160,7 +160,7 @@ import {
 } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
-import { cachedTodo, optimisticTodo } from './team-stream-cache.js';
+import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js';
 import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.js';
 
 const CHIEF_THREADS_INFLIGHT_POLL_MS = 3000;
@@ -1585,7 +1585,20 @@ export function useApiMutations(teamId: string | undefined) {
           ...(input.machineId != null ? { machineId: input.machineId } : {}),
           ...(input.start !== undefined ? { start: input.start } : {}),
         }),
-      onSuccess: () => {
+      onSuccess: (created, input) => {
+        if (
+          teamId !== undefined &&
+          created !== undefined &&
+          typeof created.id === 'string' &&
+          typeof created.phase === 'string' &&
+          typeof created.v === 'number'
+        ) {
+          const section =
+            input.start === true && created.phase === 'todo'
+              ? 'working'
+              : (created.section ?? (created.phase === 'todo' ? 'up_next' : null));
+          applyTodoDoc(qc, teamId, { ...created, section });
+        }
         invalidateKeys(qc, [
           ['todos', teamId],
           ['tasks', teamId],
@@ -1717,6 +1730,12 @@ export function useApiMutations(teamId: string | undefined) {
           message: { id: string; role: 'user'; content: string; createdAt: number };
         }>(`/api/todos/${id}/orchestrate`, {}),
       onSuccess: (result, id) => {
+        if (teamId !== undefined) {
+          const cached = cachedTodo(qc, teamId, id);
+          if (cached?.phase === 'todo' && cached.section !== 'working') {
+            applyTodoDoc(qc, teamId, { ...cached, section: 'working' });
+          }
+        }
         invalidateTodoScope(id);
         void qc.invalidateQueries({ queryKey: ['messages', result.thread.id] });
       },

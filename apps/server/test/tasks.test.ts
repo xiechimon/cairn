@@ -8,9 +8,18 @@ import type {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
-import { chiefMessage, chiefThread, project, schedule, team, todo } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  chiefThread,
+  project,
+  schedule,
+  step,
+  team,
+  todo,
+} from '../src/db/schema.js';
 import { cancelQuestion } from '../src/services/chief-question-store.js';
 import { answerQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
+import { stopChiefTurn } from '../src/services/chief-turns.js';
 import * as ownership from '../src/services/owner.js';
 import { createTodo, getTodo } from '../src/services/todos.js';
 import { bootServer, postProject, req, seedRoute } from './helpers.js';
@@ -331,4 +340,88 @@ test('Tasks scopes both sources to the team and lists parked pending standalone 
     .where(eq(chiefThread.id, thread.id))
     .run();
   expect(await read(s.team.id)).toMatchObject({ questions: [] });
+});
+
+test('start: true classifies a todo with active orchestration as working until the orchestration ends', async () => {
+  const s = bootServer();
+  seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model' });
+  const projectId = await postProject(s.app);
+
+  const deferredRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: '',
+    spec: 'Deferred task',
+    start: false,
+  });
+  expect(deferredRes.status).toBe(201);
+  expect(await deferredRes.json()).toMatchObject({ phase: 'todo', section: 'up_next' });
+
+  const startedRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: '',
+    spec: 'Immediate task',
+    start: true,
+  });
+  expect(startedRes.status).toBe(201);
+  const started = (await startedRes.json()) as {
+    id: string;
+    phase: string;
+    section: string | null;
+  };
+  expect(started.phase).toBe('todo');
+  expect(started.section).toBe('working');
+
+  const tasksRes = await req(s.app, 'GET', `/api/tasks?teamId=${s.team.id}&sectioned=1`);
+  expect(tasksRes.status).toBe(200);
+  const tasksBody = (await tasksRes.json()) as TasksQuery;
+  expect(
+    tasksBody.entries
+      .filter((entry) => entry.kind === 'todo')
+      .map((entry) => [entry.spec, entry.section])
+      .sort(),
+  ).toEqual([
+    ['Deferred task', 'up_next'],
+    ['Immediate task', 'working'],
+  ]);
+
+  expect(
+    ownership.sectionOf({ phase: 'todo', phaseAt: NOW, archivedAt: null }, null, NOW, true, true),
+  ).toBe('up_next');
+
+  const chiefStep = s.db
+    .select()
+    .from(step)
+    .all()
+    .find((row) => row.kind === 'chief' && row.prompt?.includes(started.id));
+  expect(chiefStep).toBeDefined();
+  s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, chiefStep!.id)).run();
+  expect(getTodo(s.svc, started.id)?.section).toBe('working');
+  s.db.update(step).set({ status: 'failed' }).where(eq(step.id, chiefStep!.id)).run();
+  expect(getTodo(s.svc, started.id)?.section).toBe('up_next');
+
+  const stoppedRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
+    title: '',
+    spec: 'Stopped orchestration task',
+    start: true,
+  });
+  expect(stoppedRes.status).toBe(201);
+  const stoppedTodo = (await stoppedRes.json()) as { id: string; section: string | null };
+  expect(stoppedTodo.section).toBe('working');
+  const stoppedStep = s.db
+    .select()
+    .from(step)
+    .all()
+    .find((row) => row.kind === 'chief' && row.prompt?.includes(stoppedTodo.id));
+  expect(stoppedStep).toBeDefined();
+  s.db
+    .update(step)
+    .set({ status: 'waiting_quota', claimedAt: NOW })
+    .where(eq(step.id, stoppedStep!.id))
+    .run();
+  const published = vi.spyOn(s.svc.hub, 'publishTodoDoc');
+  stopChiefTurn(s.svc, s.team.id, stoppedStep!.buildId);
+  expect(getTodo(s.svc, stoppedTodo.id)?.section).toBe('up_next');
+  expect(published).toHaveBeenCalledWith(
+    s.team.id,
+    expect.objectContaining({ id: stoppedTodo.id, section: 'up_next' }),
+  );
+  published.mockRestore();
 });

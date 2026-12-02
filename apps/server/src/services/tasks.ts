@@ -2,7 +2,13 @@ import type { TasksQuery } from '@cairn/shared';
 import { and, asc, eq, gte, isNull, or } from 'drizzle-orm';
 import { chiefMessage, chiefThread, todo } from '../db/schema.js';
 import { askQuestionContentOf } from './chief-question-store.js';
-import { heldByBlockers, ownershipOf, sectionOf, TASKS_RECENT_MS } from './owner.js';
+import {
+  activeOrchestrationTodoIds,
+  heldByBlockers,
+  ownershipOf,
+  sectionOf,
+  TASKS_RECENT_MS,
+} from './owner.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import { type TodoDeps, toTodoRecords } from './todos.js';
 
@@ -11,7 +17,7 @@ export function listTasks(
   teamId: string,
   { sectionedOnly = false, now = Date.now() }: { sectionedOnly?: boolean; now?: number } = {},
 ): TasksQuery {
-  const rows = deps.db
+  const candidates = deps.db
     .select()
     .from(todo)
     .where(
@@ -22,12 +28,22 @@ export function listTasks(
       ),
     )
     .orderBy(asc(todo.seqNum), asc(todo.id))
-    .all()
-    .filter(
-      (row) =>
-        !sectionedOnly ||
-        sectionOf(row, ownershipOf(deps.db, row, now), now, heldByBlockers(deps.db, row)) !== null,
-    );
+    .all();
+  const orchestrating =
+    sectionedOnly && candidates.some((row) => row.phase === 'todo')
+      ? activeOrchestrationTodoIds(deps.db, teamId)
+      : new Set<string>();
+  const rows = candidates.filter(
+    (row) =>
+      !sectionedOnly ||
+      sectionOf(
+        row,
+        ownershipOf(deps.db, row, now),
+        now,
+        heldByBlockers(deps.db, row),
+        orchestrating.has(row.id),
+      ) !== null,
+  );
   const todos = toTodoRecords(deps, rows, now).map((record) => ({
     kind: 'todo' as const,
     ...record,

@@ -401,3 +401,89 @@ test.describe('A1: touch targets on the add-task row', () => {
     expect(overflow, 'R1: no horizontal scroll at 390px').toBe(false);
   });
 });
+
+test('starting a task immediately never flashes "接下来有 1 个任务在排队" while orchestration is in flight', async ({
+  page,
+}) => {
+  const queuedTask = taskEntry({
+    id: 'todo-queued-1',
+    title: 'Existing backlog item',
+    spec: 'Existing backlog item',
+    phase: 'todo',
+    phaseAt: Date.now() - 60_000,
+    seqNum: 5,
+    latestBuildId: null,
+    section: 'up_next',
+  });
+  const w = world({
+    todos: [queuedTask],
+    tasks: [queuedTask],
+  });
+  let delayTasksFetch!: () => void;
+  const tasksGate = new Promise<void>((resolve) => {
+    delayTasksFetch = resolve;
+  });
+  let postCount = 0;
+  let flashedQueuedBanner = false;
+
+  await mockLive(page, w.state, (path: string, route: Route, json: Json) => {
+    const request = route.request();
+    const match = /^\/api\/projects\/([^/]+)\/todos$/.exec(path);
+    if (match !== null && request.method() === 'POST') {
+      postCount += 1;
+      const body = request.postDataJSON() as { title: string; spec: string; start?: boolean };
+      const record = taskEntry({
+        id: 'todo-starting-1',
+        projectId: match[1],
+        title: body.spec,
+        spec: body.spec,
+        phase: 'todo',
+        phaseAt: Date.now(),
+        seqNum: 21,
+        latestBuildId: null,
+        section: body.start ? 'working' : 'up_next',
+      });
+      w.state.tasks = [record, ...(w.state.tasks ?? [])];
+      w.state.todos = [record, ...(w.state.todos ?? [])];
+      w.state.threads = [
+        {
+          ...THREAD,
+          activeRun: { phase: 'chief' },
+          orchestration: { todoId: record.id, state: 'queued', error: null },
+        } as typeof THREAD,
+      ];
+      return json(record, 201);
+    }
+    if (path === '/api/tasks' && postCount > 0) {
+      return (async () => {
+        await tasksGate;
+        await json({ entries: w.state.tasks ?? [] });
+      })();
+    }
+    return undefined;
+  });
+
+  await page.goto('/app?pane=tasks');
+  await expect(panel(page)).toBeVisible();
+  await plus(page).click();
+  await input(page).fill('Run node -v check');
+  await input(page).press('Enter');
+
+  await expect(panel(page).getByRole('tab', { name: '进行中' })).toHaveAttribute('aria-selected', 'true');
+  for (let i = 0; i < 6; i += 1) {
+    if ((await panel(page).getByText(/接下来有 \d+ 个任务在排队/).count()) > 0) {
+      flashedQueuedBanner = true;
+    }
+    await page.waitForTimeout(30);
+  }
+  expect(flashedQueuedBanner).toBe(false);
+  await expect(panel(page).locator('[data-section="working"] [data-slot="task-row-title"]')).toHaveText([
+    'Run node -v check',
+  ]);
+
+  delayTasksFetch();
+  await expect(panel(page).locator('[data-section="working"] [data-slot="task-row-title"]')).toHaveText([
+    'Run node -v check',
+  ]);
+  await expect(panel(page).getByText(/接下来有 \d+ 个任务在排队/)).toHaveCount(0);
+});

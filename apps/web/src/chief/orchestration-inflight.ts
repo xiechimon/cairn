@@ -14,7 +14,7 @@ export interface ThreadOrchestration {
   error: string | null;
 }
 
-type OrchestratedThread = ChiefThread & { orchestration?: ThreadOrchestration | null };
+export type OrchestratedThread = ChiefThread & { orchestration?: ThreadOrchestration | null };
 
 interface OrchestrationTarget {
   id: string;

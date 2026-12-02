@@ -41,7 +41,12 @@ test('context length failure ends orchestration and exposes its reason on the th
     { status: 'failed', errorMessage },
   );
   unsubscribe();
-  expect(events).toEqual([]);
+  expect(events).toEqual([
+    expect.objectContaining({
+      type: 'todo',
+      doc: expect.objectContaining({ id: todo.id, section: 'up_next' }),
+    }),
+  ]);
   expect(H.s.db.select().from(notification).all()).toEqual([]);
   const response = await req(H.s.app, 'GET', `/api/teams/${H.teamId}/chief/threads`);
   expect(response.status).toBe(200);

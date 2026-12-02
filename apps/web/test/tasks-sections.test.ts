@@ -6,6 +6,7 @@ import {
   bySection,
   deadEndBlockers,
   needsYouBadge,
+  promoteStartingTasks,
   questionRowCopy,
   scopeTasks,
   tasksFromQuery,
@@ -395,5 +396,79 @@ describe('unfinishableLead', () => {
       glyph: 'todo',
       why: '已归档，不能标记完成',
     });
+  });
+});
+
+describe('starting tasks with active orchestration promote from up_next to working', () => {
+  const thread = (todoId: string, state: 'queued' | 'running' | 'failed') => ({
+    id: 'chief-1',
+    chiefId: 'c1',
+    userId: 'u1',
+    teamId: 't1',
+    projectId: null,
+    title: 'Coordinator',
+    createdAt: 1,
+    updatedAt: 1,
+    lastTurnAt: null,
+    session: { runtime: 'pi' as const, id: 's1', openedAt: 1 },
+    pendingSessionResumeAt: null,
+    toolDefHashes: {},
+    toolResultHashes: {},
+    activeRun: state === 'failed' ? null : { phase: 'chief' },
+    orchestration: { todoId, state, error: state === 'failed' ? 'boom' : null },
+  });
+
+  test('promotes phase=todo with queued or running orchestration into working and copies as 正在启动', () => {
+    const view = promoteStartingTasks(
+      {
+        entries: [
+          entry(1, 'todo', 'up_next', { id: 'todo-starting' }),
+          entry(2, 'todo', 'up_next', { id: 'todo-deferred' }),
+        ],
+        questions: [],
+      },
+      [thread('todo-starting', 'queued')],
+    );
+    expect(view.entries.map((item) => [item.todo.id, item.section])).toEqual([
+      ['todo-starting', 'working'],
+      ['todo-deferred', 'up_next'],
+    ]);
+    expect(taskRowCopy(view.entries[0]!)).toMatchObject({
+      word: '进行中',
+      what: { key: '正在启动' },
+      waiting: false,
+      running: false,
+    });
+  });
+
+  test('leaves failed orchestration and blocker-held todos in up_next', () => {
+    const view = promoteStartingTasks(
+      {
+        entries: [
+          entry(1, 'todo', 'up_next', { id: 'todo-failed-orch' }),
+          entry(2, 'todo', 'up_next', { id: 'todo-blocked', blockedBy: ['todo-blocker'] }),
+          entry(3, 'building', 'working', { id: 'todo-blocker' }),
+        ],
+        questions: [],
+      },
+      [thread('todo-failed-orch', 'failed'), thread('todo-blocked', 'running')],
+    );
+    expect(view.entries.map((item) => [item.todo.id, item.section])).toEqual([
+      ['todo-failed-orch', 'up_next'],
+      ['todo-blocked', 'up_next'],
+      ['todo-blocker', 'working'],
+    ]);
+  });
+
+  test('demotes a phase=todo working row back to up_next when its orchestration fails or stops', () => {
+    const view = promoteStartingTasks(
+      {
+        entries: [entry(1, 'todo', 'working', { id: 'todo-stopped-orch' })],
+        questions: [],
+      },
+      [thread('todo-stopped-orch', 'failed')],
+    );
+    expect(view.entries[0]?.section).toBe('up_next');
+    expect(view.entries[0]?.todo.section).toBe('up_next');
   });
 });

@@ -52,7 +52,7 @@ function patchTaskEntries(data: TasksQuery | undefined, doc: TodoRecord): TasksQ
   };
 }
 
-function applyTodoDoc(qc: QueryClient, teamId: string, doc: TodoRecord): void {
+export function applyTodoDoc(qc: QueryClient, teamId: string, doc: TodoRecord): void {
   const visible = withPendingTodoPatch(doc);
   patchQueryData<TodoRecord>(qc, ['todo', doc.id], (current) =>
     current !== undefined && current.v > doc.v ? current : visible,

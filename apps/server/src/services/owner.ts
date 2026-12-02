@@ -21,6 +21,7 @@ import { publishStepRow } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
 
 export {
+  activeOrchestrationTodoIds,
   COORDINATOR_TURN_DEADLINE_MS,
   type CoordinatorReason,
   heldByBlockers,

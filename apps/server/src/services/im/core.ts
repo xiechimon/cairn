@@ -1032,12 +1032,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       return;
     }
     try {
-      stopChiefTurn(
-        { db: deps.db, convHub: deps.convHub, machineHub: deps.machineHub },
-        row.teamId,
-        active.threadId,
-        active.ownerMessageIds?.[0],
-      );
+      stopChiefTurn(deps, row.teamId, active.threadId, active.ownerMessageIds?.[0]);
     } catch (err) {
       if (!(err instanceof HttpError && err.status === 409)) throw err;
     }

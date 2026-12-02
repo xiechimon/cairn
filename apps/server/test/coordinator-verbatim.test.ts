@@ -15,7 +15,10 @@ import { REPLY_TASK_172 } from '../../../packages/shared/test/fixtures/reply-tod
 import { chiefMessage, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { wakeFacts } from '../src/services/chief.js';
-import { createRequestTodo } from '../src/services/coordinator-request.js';
+import {
+  createRequestTodo,
+  stripLeadingDispatchClause,
+} from '../src/services/coordinator-request.js';
 import { createTodo, getTodo, updateAutonomousTodo } from '../src/services/todos.js';
 import { ctx, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
@@ -572,5 +575,123 @@ describe('owner answers and appended words', () => {
     expect(codeCreated.spec).not.toContain('](attachment:team/secret.png)');
     expect(row(codeCreated.id).request?.segments[0]?.text).toBe(codeWords);
     expect(row(codeCreated.id).userSpecAttachmentIds).toEqual([]);
+  });
+});
+
+describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () => {
+  test('strips model/subscription dispatch wrappers from todo.spec and worker prompt while keeping read-only qualifiers', async () => {
+    const fullMessage =
+      '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，执行 node -v && df -h / 并汇报输出，不要改文件';
+    const msgId = ownerMessage(fullMessage);
+    const created = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [msgId],
+      quotes: [fullMessage],
+    })) as Created;
+    expect(created.spec).toBe('> 执行 node -v && df -h / 并汇报输出，不要改文件');
+    expect(created.title).toBe('执行 node -v && df -h / 并汇报输出，不要改文件');
+    expect(created.uncovered).toEqual([]);
+    const stored = row(created.id);
+    const prompt = buildTaskPromptText(stored.title, stored.spec, stored);
+    expect(prompt).not.toContain('用 Devin 订阅里的 swe-2-flash');
+    expect(prompt).toContain('执行 node -v && df -h / 并汇报输出，不要改文件');
+
+    await expect(
+      relay('create_todo', {
+        projectId: H.projectId,
+        messageIds: [msgId],
+        quotes: [fullMessage],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  test('preserves 只读： when stripped clause says 只读 and suffix omits read-only constraint', async () => {
+    const wholeId = ownerMessage(
+      '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v 并汇报磁盘空间',
+    );
+    const created = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [wholeId],
+    })) as Created;
+    expect(created.spec).toBe('只读：检查 node -v 并汇报磁盘空间');
+
+    await expect(
+      relay('create_todo', {
+        projectId: H.projectId,
+        messageIds: [wholeId],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  test('preserves duplicate 409 for short <24-char stripped 只读 tasks and split siblings uncovered: []', async () => {
+    const shortId = ownerMessage('用 Devin 订阅里的 swe-2-flash 跑个只读小任务，node -v');
+    const shortCreated = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [shortId],
+    })) as Created;
+    expect(shortCreated.spec).toBe('只读：node -v');
+    await expect(
+      relay('create_todo', {
+        projectId: H.projectId,
+        messageIds: [shortId],
+        quotes: ['node -v'],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const splitId = ownerMessage(
+      '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v；然后检查 df -h',
+    );
+    const first = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [splitId],
+      quotes: ['用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v'],
+    })) as Created;
+    expect(first.spec).toBe('> 只读：检查 node -v');
+    const second = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [splitId],
+      quotes: ['然后检查 df -h'],
+    })) as Created;
+    expect(second.uncovered).toEqual([]);
+    await expect(
+      relay('create_todo', {
+        projectId: H.projectId,
+        messageIds: [splitId],
+        quotes: ['检查 node -v'],
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  test('strips machine+model and English dispatch wrappers when actionable suffix >= 4 chars', () => {
+    expect(stripLeadingDispatchClause('在 tw-dev 上用 swe-2-flash 跑个任务，检查磁盘占用')).toBe(
+      '检查磁盘占用',
+    );
+    expect(
+      stripLeadingDispatchClause(
+        'Use swe-2-flash in Devin subscription to run a read-only task: check node -v',
+      ),
+    ).toBe('Read-only: check node -v');
+    expect(
+      stripLeadingDispatchClause(
+        'Use swe-2-flash to run a task: check node -v and do not modify files',
+        {
+          hasModelOverride: true,
+        },
+      ),
+    ).toBe('check node -v and do not modify files');
+  });
+
+  test('never strips when model/machine is the work subject or suffix is under 4 chars', () => {
+    for (const sample of [
+      'Fix swe-2-flash timeout in devin-acp.ts',
+      '给 swe-2-flash 加上超时重试',
+      '测试 tw-dev 上的 node 版本',
+      '用 Vitest 跑个单元测试，检查覆盖率',
+      '用 swe-2-flash 跑个任务，修',
+    ]) {
+      expect(
+        stripLeadingDispatchClause(sample, { hasModelOverride: true, hasMachineOverride: true }),
+      ).toBe(sample);
+    }
   });
 });

@@ -1,5 +1,9 @@
 import type { PrPanelRow, TasksQuery, TodoSection } from '@cairn/shared';
 import { toDisplayTodo } from '../api/mappers.js';
+import {
+  inflightOrchestrationFor,
+  type OrchestratedThread,
+} from '../chief/orchestration-inflight.js';
 import type { GlyphKind } from '../components/status-glyph.js';
 import type { ChiefStreamItem, TodoRecord } from '../fixtures/records.js';
 import { pendingQuestions } from './needs-you.js';
@@ -141,7 +145,9 @@ export function taskRowCopy(
                     ? todo.missingCommand != null && todo.missingCommand !== ''
                       ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
                       : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                    : { key: threadCopy(todo).reason };
+                    : todo.phase === 'todo'
+                      ? { key: '正在启动' }
+                      : { key: threadCopy(todo).reason };
       return {
         ...base,
         waiting: base.waiting || dead.length > 0,
@@ -283,6 +289,47 @@ export function tasksFromFixture(
       projectId: null,
     })),
   };
+}
+
+export function promoteStartingTasks(
+  view: TasksView,
+  threads: readonly OrchestratedThread[] | undefined,
+): TasksView {
+  if (threads === undefined || threads.length === 0) return view;
+  const byId = new Map(view.entries.map((entry) => [entry.todo.id, entry.todo]));
+  let changed = false;
+  const entries = view.entries.map((entry) => {
+    if (entry.todo.phase !== 'todo' || entry.todo.archivedAt != null) return entry;
+    if (entry.section === 'up_next') {
+      const waitsOnBlocker = (entry.todo.blockedBy ?? []).some(
+        (id) => byId.get(id)?.phase !== 'done',
+      );
+      if (waitsOnBlocker || inflightOrchestrationFor(threads, entry.todo) === null) return entry;
+      changed = true;
+      return {
+        ...entry,
+        section: 'working' as const,
+        todo: { ...entry.todo, section: 'working' as const },
+      };
+    }
+    if (
+      entry.section === 'working' &&
+      inflightOrchestrationFor(threads, entry.todo) === null &&
+      threads.some(
+        (thread) =>
+          thread.orchestration?.todoId === entry.todo.id && thread.orchestration.state === 'failed',
+      )
+    ) {
+      changed = true;
+      return {
+        ...entry,
+        section: 'up_next' as const,
+        todo: { ...entry.todo, section: 'up_next' as const },
+      };
+    }
+    return entry;
+  });
+  return changed ? { ...view, entries } : view;
 }
 
 export function scopeTasks(view: TasksView, projectId: string | null): TasksView {

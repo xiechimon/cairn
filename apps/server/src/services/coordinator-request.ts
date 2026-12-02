@@ -18,7 +18,6 @@ import {
   type TodoRecord,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TurnOrigin,
-  uncoveredText,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -227,26 +226,50 @@ function coverOf(segments: readonly TaskSegment[]): RequestCover {
   return { whole, quote, texts };
 }
 
+function stripReadOnlyPrefix(text: string): string {
+  if (text.startsWith('只读：')) return text.slice('只读：'.length);
+  if (text.startsWith('Read-only: ')) return text.slice('Read-only: '.length);
+  return text;
+}
+
 function unionCovers(source: string | null, outers: readonly string[], inner: string): boolean {
-  if (source === null) return outers.some((outer) => outer.includes(inner));
-  const at = source.indexOf(inner);
-  if (at === -1) return outers.some((outer) => outer.includes(inner));
+  if (source === null) {
+    const innerCore = stripReadOnlyPrefix(inner);
+    return outers.some(
+      (outer) => outer.includes(inner) || stripReadOnlyPrefix(outer).includes(innerCore),
+    );
+  }
+  const targets = innerTargetSpans(source, inner);
+  if (targets.length === 0) {
+    const innerCore = stripReadOnlyPrefix(inner);
+    return outers.some(
+      (outer) => outer.includes(inner) || stripReadOnlyPrefix(outer).includes(innerCore),
+    );
+  }
   const covered = new Array<boolean>(source.length).fill(false);
   for (const outer of outers) {
-    let from = source.indexOf(outer);
-    while (from !== -1) {
-      covered.fill(true, from, from + outer.length);
-      from = source.indexOf(outer, from + 1);
+    for (const [start, end] of outerCoverSpans(source, outer)) {
+      covered.fill(true, start, end);
     }
   }
-  for (let i = at; i < at + inner.length; i += 1) if (covered[i] !== true) return false;
-  return true;
+  return targets.some(([start, end]) => {
+    for (let i = start; i < end; i += 1) if (covered[i] !== true) return false;
+    return true;
+  });
 }
 
 function dupCovered(inner: TaskSegment, cover: RequestCover, source: string | null): boolean {
   const key = segmentKey(inner.source);
   const text = normText(inner.text);
-  if ((cover.whole.get(key) ?? new Set<string>()).has(text)) return true;
+  const whole = cover.whole.get(key);
+  if (whole !== undefined) {
+    for (const outer of whole) {
+      if (outer === text) return true;
+      if (outer !== stripReadOnlyPrefix(outer) && stripReadOnlyPrefix(outer) === text) {
+        return true;
+      }
+    }
+  }
   if (text.length >= TWIN_TEXT_MIN_CHARS && cover.texts.has(text)) return true;
   const quotes = cover.quote.get(key) ?? [];
   return quotes.length > 0 && unionCovers(source, quotes, text);
@@ -255,9 +278,12 @@ function dupCovered(inner: TaskSegment, cover: RequestCover, source: string | nu
 function continuedCovered(inner: TaskSegment, cover: RequestCover): boolean {
   const key = segmentKey(inner.source);
   const text = normText(inner.text);
+  const core = stripReadOnlyPrefix(text);
   if ((cover.whole.get(key)?.size ?? 0) > 0) return true;
   if (text.length >= TWIN_TEXT_MIN_CHARS && cover.texts.has(text)) return true;
-  return (cover.quote.get(key) ?? []).some((outer) => outer.includes(text));
+  return (cover.quote.get(key) ?? []).some(
+    (outer) => outer.includes(text) || (core !== '' && stripReadOnlyPrefix(outer).includes(core)),
+  );
 }
 
 function requestTwins(db: Db, teamId: string): { row: TodoRow; segments: TaskSegment[] }[] {
@@ -365,6 +391,119 @@ function defaultQuoteIds(db: Db, ctx: RequestCtx): string[] {
   );
 }
 
+const DISPATCH_PREFIX_SCAN_CHARS = 180;
+const MIN_DISPATCH_SUFFIX_CHARS = 4;
+const EXPLICIT_DISPATCH_WRAPPER_RE =
+  /(?:订阅里|跑(?:一?[个条])?[^，,:：\n]{0,20}?(?:小)?任务|建(?:一?[个条])?[^，,:：\n]{0,20}?(?:小)?任务|run a (?:read[- ]?only |small |quick )?task|dispatch a (?:read[- ]?only |small |quick )?task)/i;
+const ZH_DISPATCH_CLAUSE_RE =
+  /^(?:(?:请|帮我|麻烦)?(?:在\s*[^，,:：\n]{1,40}\s*上\s*[，,]?\s*)?用\s*[^，,:：\n]{1,80}?(?:跑|做|建|开|起|派|执行|安排|拉起)(?:一?[个条])?[^，,:：\n]{0,20}?(?:小)?任务|(?:请|帮我|麻烦)?在\s*[^，,:：\n]{1,40}\s*上(?:用\s*[^，,:：\n]{1,60}?)?(?:跑|做|建|开|起|派|执行|安排|拉起)(?:一?[个条])?[^，,:：\n]{0,20}?(?:小)?任务)\s*[，,:：]\s*/;
+const EN_DISPATCH_CLAUSE_RE =
+  /^(?:(?:(?:on|using)\s+[^,:\n]{1,40},\s*)?(?:please\s+)?(?:use|using)\s+[^,:\n]{1,80}?\s+to\s+(?:run|create|start|dispatch|execute)\s+a\s+(?:read[- ]?only\s+|small\s+|quick\s+)?task(?:\s+on\s+[^,:\n]{1,40})?|(?:please\s+)?(?:run|create|start|dispatch)\s+a\s+(?:read[- ]?only\s+|small\s+|quick\s+)?task\s+(?:on|using|with)\s+[^,:\n]{1,80}?)\s*[,:]\s*/i;
+const SUFFIX_HAS_READ_ONLY_RE =
+  /只读|不要改|不改(?:动)?(?:任何)?(?:文件|代码)|勿改|read[- ]?only|readonly|do not modify|don't modify/i;
+
+export function stripLeadingDispatchClause(
+  text: string,
+  opts: { hasModelOverride?: boolean; hasMachineOverride?: boolean } = {},
+): string {
+  const trimmed = text.trimStart();
+  const head = trimmed.slice(0, DISPATCH_PREFIX_SCAN_CHARS);
+  const zhMatch = ZH_DISPATCH_CLAUSE_RE.exec(head);
+  const enMatch = zhMatch === null ? EN_DISPATCH_CLAUSE_RE.exec(head) : null;
+  const match = zhMatch ?? enMatch;
+  if (match === null) return text;
+  const prefix = match[0];
+  const hasRouteOverride = opts.hasModelOverride === true || opts.hasMachineOverride === true;
+  if (!hasRouteOverride && !EXPLICIT_DISPATCH_WRAPPER_RE.test(prefix)) return text;
+  const suffix = trimmed.slice(prefix.length).trimStart();
+  if (suffix.replace(/\s+/g, '').length < MIN_DISPATCH_SUFFIX_CHARS) return text;
+  if (SUFFIX_HAS_READ_ONLY_RE.test(suffix)) return suffix;
+  if (prefix.includes('只读')) return `只读：${suffix}`;
+  if (/\bread[- ]?only\b|\breadonly\b/i.test(prefix)) return `Read-only: ${suffix}`;
+  return suffix;
+}
+
+function leadingDispatchBodyStart(source: string): number | null {
+  const leadWs = source.length - source.trimStart().length;
+  const trimmed = source.slice(leadWs);
+  const head = trimmed.slice(0, DISPATCH_PREFIX_SCAN_CHARS);
+  const match = ZH_DISPATCH_CLAUSE_RE.exec(head) ?? EN_DISPATCH_CLAUSE_RE.exec(head);
+  if (match === null) return null;
+  return leadWs + match[0].length;
+}
+
+function outerCoverSpans(source: string, outer: string): [number, number][] {
+  const spans: [number, number][] = [];
+  if (outer !== '') {
+    let from = source.indexOf(outer);
+    while (from !== -1) {
+      spans.push([from, from + outer.length]);
+      from = source.indexOf(outer, from + 1);
+    }
+  }
+  const bodyStart = leadingDispatchBodyStart(source);
+  const core = stripReadOnlyPrefix(outer);
+  if (bodyStart !== null && core !== '' && source.slice(bodyStart).startsWith(core)) {
+    spans.push([0, bodyStart + core.length]);
+  } else if (spans.length === 0 && core !== outer && core !== '') {
+    let from = source.indexOf(core);
+    while (from !== -1) {
+      spans.push([from, from + core.length]);
+      from = source.indexOf(core, from + 1);
+    }
+  }
+  return spans;
+}
+
+function innerTargetSpans(source: string, inner: string): [number, number][] {
+  const spans: [number, number][] = [];
+  if (inner !== '') {
+    let from = source.indexOf(inner);
+    while (from !== -1) {
+      spans.push([from, from + inner.length]);
+      from = source.indexOf(inner, from + 1);
+    }
+  }
+  if (spans.length > 0) return spans;
+  const bodyStart = leadingDispatchBodyStart(source);
+  const core = stripReadOnlyPrefix(inner);
+  if (bodyStart !== null && core !== '' && source.slice(bodyStart).startsWith(core)) {
+    return [[bodyStart, bodyStart + core.length]];
+  }
+  if (core !== inner && core !== '') {
+    let from = source.indexOf(core);
+    while (from !== -1) {
+      spans.push([from, from + core.length]);
+      from = source.indexOf(core, from + 1);
+    }
+  }
+  return spans;
+}
+
+function uncoveredCitedText(
+  cited: readonly CitedSegment[],
+  quoted: readonly TaskSegment[],
+): string[] {
+  return cited.flatMap((c) => {
+    const text = c.segment.text.normalize('NFC');
+    const key = segmentKey(c.quoteSource);
+    const covered = new Array<boolean>(text.length).fill(false);
+    for (const q of quoted) {
+      if (segmentKey(q.source) !== key) continue;
+      for (const [start, end] of outerCoverSpans(text, normText(q.text))) {
+        covered.fill(true, start, end);
+      }
+    }
+    return text
+      .split('')
+      .map((unit, i) => (covered[i] ? '\n' : unit))
+      .join('')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => /[\p{L}\p{N}]/u.test(line));
+  });
+}
+
 export interface ContinuedRequest {
   predecessors: { id: string; title: string; phase: Phase }[];
 }
@@ -406,8 +545,27 @@ export function createRequestTodo(
     params.sourceTodoId !== undefined
       ? citedTodo(db, ctx, params.sourceTodoId)
       : citedMessages(db, ctx, messageIds);
-  const segments =
+  const rawSegments =
     params.quotes === undefined ? cited.map((c) => c.segment) : quoted(cited, params.quotes);
+  const routeOverride: RouteOverride | undefined =
+    params.machine !== undefined || params.platform !== undefined || model !== undefined
+      ? {
+          ...(model !== undefined ? { model } : {}),
+          ...(params.machine !== undefined ? { machineId: params.machine } : {}),
+          ...(params.platform !== undefined
+            ? { requiredCapabilities: { os: params.platform } }
+            : {}),
+        }
+      : undefined;
+  const stripOpts = {
+    hasModelOverride: routeOverride?.model !== undefined,
+    hasMachineOverride: routeOverride?.machineId !== undefined,
+  };
+  const segments = rawSegments.map((segment, index) =>
+    index === 0 && segment.author === 'owner'
+      ? { ...segment, text: stripLeadingDispatchClause(segment.text, stripOpts) }
+      : segment,
+  );
   const { predecessors } = requireUncoveredRequest(db, ctx, params, cited, segments);
   requireTeamTodos(db, ctx.teamId, params.dependsOn ?? []);
   const keys = new Set(cited.map((c) => segmentKey(c.quoteSource)));
@@ -421,16 +579,6 @@ export function createRequestTodo(
     titleSourceRef: summaryTitle !== '' ? null : (segments[0]?.sourceRef ?? null),
     ...(params.briefing !== undefined ? { briefing: params.briefing } : {}),
   };
-  const routeOverride: RouteOverride | undefined =
-    params.machine !== undefined || params.platform !== undefined || model !== undefined
-      ? {
-          ...(model !== undefined ? { model } : {}),
-          ...(params.machine !== undefined ? { machineId: params.machine } : {}),
-          ...(params.platform !== undefined
-            ? { requiredCapabilities: { os: params.platform } }
-            : {}),
-        }
-      : undefined;
   const record = createAutonomousTodo(deps, {
     teamId: ctx.teamId,
     projectId: params.projectId,
@@ -517,8 +665,8 @@ export function createRequestTodo(
           },
         };
   if (params.quotes === undefined) return enriched;
-  const allQuoted = [...siblings.flatMap((row) => row.request?.segments ?? []), ...segments];
-  return { ...enriched, uncovered: uncoveredText(cited, allQuoted) };
+  const allQuoted = [...siblings.flatMap((row) => row.request?.segments ?? []), ...rawSegments];
+  return { ...enriched, uncovered: uncoveredCitedText(cited, allQuoted) };
 }
 
 function appendableRow(

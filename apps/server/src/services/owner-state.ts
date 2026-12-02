@@ -1,16 +1,20 @@
 import {
+  ACTIVE_STEP_STATUSES,
   ASK_USER_QUESTION_KIND,
   isEndedPhase,
   type NeedsYouReason,
+  orchestratedTodoIdOf,
   type TodoOwner,
   type TodoSection,
   UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, dueEvent, message, step, todo } from '../db/schema.js';
+import { build, chiefThread, dueEvent, message, step, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { activeThreadScope } from './active-records.js';
 import { BLOCKED_BY_HOLD, deadEndBlocker } from './blockers.js';
+import { ORCHESTRATE_REQUEST_MARK } from './chief/status.js';
 import { parseChiefTrigger, watchProvenance } from './chief-store.js';
 import { automaticRetryOwed } from './retry-policy.js';
 import { reportProvenance, turnProvenance } from './turn-provenance.js';
@@ -181,11 +185,35 @@ export function ownerOf(db: Db, row: TodoRow): TodoOwner {
 
 export const TASKS_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 
+export function activeOrchestrationTodoIds(db: Db, teamId?: string): Set<string> {
+  const rows = db
+    .select({ prompt: step.prompt })
+    .from(step)
+    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
+    .where(
+      and(
+        eq(step.kind, 'chief'),
+        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
+        like(step.prompt, `%${ORCHESTRATE_REQUEST_MARK}%`),
+        activeThreadScope(db),
+        ...(teamId === undefined ? [] : [eq(chiefThread.teamId, teamId)]),
+      ),
+    )
+    .all();
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const todoId = orchestratedTodoIdOf(row.prompt);
+    if (todoId !== null) ids.add(todoId);
+  }
+  return ids;
+}
+
 export function sectionOf(
   row: Pick<TodoRow, 'phase' | 'phaseAt' | 'archivedAt'>,
   ownership: Ownership | null,
   now = Date.now(),
   waitsOnBlockers = false,
+  starting = false,
 ): TodoSection | null {
   if (isEndedPhase(row.phase)) {
     return row.phaseAt >= now - TASKS_RECENT_MS ? 'resolved' : null;
@@ -195,7 +223,7 @@ export function sectionOf(
     return 'needs_input';
   }
   if (ownership === null && waitsOnBlockers) return 'up_next';
-  return row.phase === 'todo' ? 'up_next' : 'working';
+  return row.phase === 'todo' && !starting ? 'up_next' : 'working';
 }
 
 export function rescheduleOwnershipHandoff(db: Db, fromStepId: string, toStepId: string): void {

@@ -9,6 +9,7 @@ import {
   isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
+  orchestratedTodoIdOf,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   toolResultValue,
   unwrapCairnToolCall,
@@ -40,7 +41,7 @@ import {
 import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { signalCoordinator } from './coordinator-signal.js';
 import { claimIsDead, isClaimedStepDead } from './dispatch-timeouts.js';
-import type { ConversationStreamHub } from './events.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { imTurnFinished } from './im/runtime.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { settleMemoryEditTurn } from './memory-edit-turns.js';
@@ -53,6 +54,7 @@ import { writeMemoryTrace, writeMemoryTraceGuarded } from './step-groups/memory-
 import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { readSchedule } from './step-groups/schedule.js';
 import { readSkillInjection, type StepSkillInjection } from './step-groups/skill-injection.js';
+import { getTodo } from './todo-read.js';
 
 type StepRow = typeof step.$inferSelect;
 
@@ -67,6 +69,7 @@ export const CHIEF_TURN_STOP_GRACE_MS = 120_000;
 
 export interface ChiefTurnDeps extends CommitEffects {
   db: Db;
+  hub?: TeamStreamHub;
   machineHub?: MachineWakeHub;
   convHub?: ConversationStreamHub;
 }
@@ -913,6 +916,16 @@ export function endChiefStepAsStopped(
   }
   recordChiefStop(deps, head);
   cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, { includeParked: true });
+  const orchestratedTodoId = orchestratedTodoIdOf(head.prompt);
+  if (orchestratedTodoId !== null && deps.hub !== undefined) {
+    const hub = deps.hub;
+    runAfterCommit(deps, 'publishOrchestratedTodoDoc', () => {
+      const orchestratedTodo = getTodo({ db: deps.db }, orchestratedTodoId);
+      if (orchestratedTodo?.phase === 'todo') {
+        hub.publishTodoDoc(orchestratedTodo.teamId, orchestratedTodo);
+      }
+    });
+  }
   if (stopped) {
     runAfterCommit(deps, 'imTurnFinished', () => imTurnFinished(stopped, deps.db));
   }

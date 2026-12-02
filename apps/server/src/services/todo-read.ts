@@ -55,7 +55,12 @@ import {
   teamDefaultMachineId,
 } from './machine-routing.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { heldByBlockers, ownershipOf, sectionOf } from './owner-state.js';
+import {
+  activeOrchestrationTodoIds,
+  heldByBlockers,
+  ownershipOf,
+  sectionOf,
+} from './owner-state.js';
 import type { VapidKeys } from './push.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 import { profileForStep } from './routing-rules.js';
@@ -317,6 +322,10 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
           .all()
           .map((row) => [row.id, row]),
   );
+  const teamIds = new Set(rows.map((row) => row.teamId));
+  const orchestratingIds = rows.some((row) => row.phase === 'todo')
+    ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
+    : new Set<string>();
   return (row: TodoRow) => ({
     deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
     githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
@@ -326,6 +335,7 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
     usage: usage.get(row.id),
     context: contextByTodo.get(row.id),
+    orchestrating: orchestratingIds.has(row.id),
   });
 }
 
@@ -423,6 +433,7 @@ function todoRecordOf(
     missingCommand,
     usage,
     context,
+    orchestrating,
   }: ReturnType<ReturnType<typeof todoRelations>>,
   now: number,
 ): TodoRecord & { section: TodoSection | null } {
@@ -458,7 +469,7 @@ function todoRecordOf(
     sourceRef: row.sourceRef,
     output: row.output,
     owner: ownership?.owner ?? null,
-    section: sectionOf(row, ownership, now, heldByBlockers(deps.db, row)),
+    section: sectionOf(row, ownership, now, heldByBlockers(deps.db, row), orchestrating),
     ...(waitingOn !== undefined ? { waitingOn } : {}),
     quotaWait,
     ...(retry !== null ? { retry } : {}),

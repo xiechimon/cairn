@@ -80,6 +80,8 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'closed':
       return { state: STATUS_WORDS.archived, reason: '任务已归档' };
     case 'todo':
-      return { state: STATUS_WORDS.idle, reason: '尚未开始' };
+      return todo.section === 'working'
+        ? { state: STATUS_WORDS.running, reason: '正在启动' }
+        : { state: STATUS_WORDS.idle, reason: '尚未开始' };
   }
 }

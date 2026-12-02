@@ -190,6 +190,7 @@ export function createAutonomousTodo(
     blockedBy?: string[];
     orderFirst?: boolean;
     routeOverride?: RouteOverride;
+    publish?: boolean;
   },
 ): TodoRecord {
   const { db, hub } = deps;
@@ -268,7 +269,7 @@ export function createAutonomousTodo(
   });
   const record = getTodo(deps, id);
   if (!record) throw new Error('todo missing after insert');
-  hub.publishTodoDoc(input.teamId, record);
+  if (input.publish !== false) hub.publishTodoDoc(input.teamId, record);
   return record;
 }
 

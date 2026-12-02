@@ -380,7 +380,7 @@ export function retryableGreetingStep(
 type OrchestrationStepRow = Pick<typeof step.$inferSelect, 'id' | 'status' | 'prompt'>;
 
 const ORCHESTRATION_SCAN_BATCH = 8;
-const ORCHESTRATE_REQUEST_MARK = '\n\n编排请求：[';
+export const ORCHESTRATE_REQUEST_MARK = '\n\n编排请求：[';
 
 function latestOrchestrationStep(db: Db, threadId: string): OrchestrationStepRow | undefined {
   const candidates = db

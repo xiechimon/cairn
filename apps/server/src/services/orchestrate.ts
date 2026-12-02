@@ -44,5 +44,7 @@ export function orchestrateTodo(deps: OrchestrateDeps, todoId: string) {
     { ownerWords: false },
   );
   deps.convHub?.publishMessage(result.thread.id, { ...result.message });
+  const updated = getTodo(deps, todoId);
+  if (updated) deps.hub.publishTodoDoc(record.teamId, updated);
   return result;
 }
