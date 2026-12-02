@@ -62,6 +62,7 @@ export interface UpdateState {
   notice: UpdateNotice | null;
   knownVersion: string | null;
   repair?: RepairHold | null;
+  lastAutoAppliedAt?: number | null;
 }
 
 export function updateStatePath(userData: string): string {
@@ -184,6 +185,11 @@ export function parseUpdateState(text: string): UpdateState {
         }
       : null,
   );
+  const lastAutoAppliedAt = isTime(rows.lastAutoAppliedAt)
+    ? rows.lastAutoAppliedAt
+    : rows.lastAutoAppliedAt === null
+      ? null
+      : undefined;
   return {
     staged,
     installed,
@@ -191,6 +197,7 @@ export function parseUpdateState(text: string): UpdateState {
     notice,
     knownVersion,
     ...(repair === null ? {} : { repair }),
+    ...(lastAutoAppliedAt === undefined ? {} : { lastAutoAppliedAt }),
   };
 }
 

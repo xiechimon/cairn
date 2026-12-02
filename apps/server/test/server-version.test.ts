@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  AUTO_UPDATE_COOLDOWN_MS,
   HOST_UPDATE_REQUEST_FILE,
   HOST_UPDATE_STATUS_FILE,
   type HostUpdateStatus,
@@ -8,12 +9,25 @@ import {
   serverVersionResponseSchema,
   serverVersionV2ResponseSchema,
 } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { chief, chiefThread, step } from '../src/db/schema.js';
 import {
+  build,
+  chief,
+  chiefMessage,
+  chiefThread,
+  computerCall,
+  coordinatorInput,
+  project,
+  step,
+  todo,
+} from '../src/db/schema.js';
+import {
+  isServerBusy,
   maybeRetriggerIdleHostUpdate,
   readServerVersionInfo,
+  requestHostUpdate,
 } from '../src/services/server-version.js';
 import { bootServer, issueApiKey, redeemTestPairing, req, type TestServer } from './helpers.js';
 
@@ -661,5 +675,301 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       })
     ).json()) as { update?: { targetVersion: string } };
     expect(unsupportedUnknownRelease.update).toBeUndefined();
+  });
+
+  test('isServerBusy covers pending coordinator inputs, pending steps, active computer calls, and 5m conversation quiet buffer', async () => {
+    const s = bootServer({ authToken: null });
+    servers.push(s);
+    const now = 1_700_000_000_000;
+    const oldAt = now - 10 * 60_000;
+
+    expect(isServerBusy(s.db, now)).toBe(false);
+
+    s.db
+      .insert(chief)
+      .values({ id: 'chief-q', userId: s.user.id, teamId: s.team.id, createdAt: oldAt })
+      .run();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: 'thread-q',
+        chiefId: 'chief-q',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Quiet thread',
+        activeRun: null,
+        lastTurnAt: oldAt,
+        createdAt: oldAt,
+        updatedAt: oldAt,
+        sessionId: 'thread-q',
+        sessionOpenedAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(false);
+
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'inp-1',
+        threadId: 'thread-q',
+        stepId: 'step-q1',
+        kind: 'steer',
+        ownerMessageIds: ['msg-1'],
+        content: 'wait up',
+        state: 'pending',
+        createdAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(true);
+    s.db.delete(coordinatorInput).run();
+    expect(isServerBusy(s.db, now)).toBe(false);
+
+    s.db
+      .insert(step)
+      .values({
+        id: 'step-chief-pending',
+        buildId: 'thread-q',
+        kind: 'chief',
+        status: 'pending',
+        createdAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(true);
+    s.db.delete(step).run();
+
+    s.db.insert(project).values({ id: 'proj-q', name: 'Quiet Project', teamId: s.team.id }).run();
+    s.db
+      .insert(todo)
+      .values({
+        id: 'todo-q',
+        teamId: s.team.id,
+        projectId: 'proj-q',
+        title: 'Task',
+        phase: 'todo',
+        phaseAt: oldAt,
+        seqNum: 1,
+      })
+      .run();
+    s.db
+      .insert(build)
+      .values({
+        id: 'build-q',
+        todoId: 'todo-q',
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: oldAt,
+      })
+      .run();
+    s.db
+      .insert(step)
+      .values({
+        id: 'step-build-pending',
+        buildId: 'build-q',
+        kind: 'build',
+        status: 'pending',
+        createdAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(true);
+
+    s.db.update(todo).set({ archivedAt: oldAt }).where(eq(todo.id, 'todo-q')).run();
+    expect(isServerBusy(s.db, now)).toBe(false);
+
+    s.db.update(todo).set({ archivedAt: null }).where(eq(todo.id, 'todo-q')).run();
+    s.db.update(project).set({ archivedAt: oldAt }).where(eq(project.id, 'proj-q')).run();
+    expect(isServerBusy(s.db, now)).toBe(false);
+
+    s.db.delete(step).run();
+    s.db.delete(build).run();
+    s.db.delete(todo).run();
+    s.db.delete(project).run();
+
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: 'thread-archived',
+        chiefId: 'chief-q',
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Archived thread',
+        activeRun: null,
+        archivedAt: oldAt,
+        lastTurnAt: oldAt,
+        createdAt: oldAt,
+        updatedAt: oldAt,
+        sessionId: 'thread-archived',
+        sessionOpenedAt: oldAt,
+      })
+      .run();
+    s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'inp-archived',
+        threadId: 'thread-archived',
+        stepId: 'step-arch-1',
+        kind: 'steer',
+        ownerMessageIds: ['msg-arch-1'],
+        content: 'archived wait',
+        state: 'pending',
+        createdAt: oldAt,
+      })
+      .run();
+    s.db
+      .insert(step)
+      .values({
+        id: 'step-arch-pending',
+        buildId: 'thread-archived',
+        kind: 'chief',
+        status: 'pending',
+        createdAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(false);
+    s.db.delete(coordinatorInput).run();
+    s.db.delete(step).run();
+    s.db.delete(chiefThread).where(eq(chiefThread.id, 'thread-archived')).run();
+
+    const apiKey = await issueApiKey(s);
+    const enrollRes = await reqWith(
+      s,
+      'POST',
+      '/api/machine/enroll',
+      { authorization: `Bearer ${apiKey}` },
+      { teamId: s.team.id, name: 'runner-1', cliVersion: '0.2.3' },
+    );
+    expect(enrollRes.status).toBe(200);
+    const { machineId } = (await enrollRes.json()) as { machineId: string };
+    s.db
+      .insert(computerCall)
+      .values({
+        id: 'cc-1',
+        teamId: s.team.id,
+        stepId: 'step-1',
+        toolCallId: 'tc-1',
+        machineId,
+        tool: 'bash',
+        replaySafe: true,
+        params: {},
+        state: 'running',
+        deadlineAt: now + 60_000,
+        createdAt: oldAt,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(true);
+    s.db.delete(computerCall).run();
+
+    s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'msg-recent',
+        threadId: 'thread-q',
+        role: 'user',
+        content: 'hello',
+        createdAt: now - 120_000,
+      })
+      .run();
+    expect(isServerBusy(s.db, now)).toBe(true);
+    expect(isServerBusy(s.db, now + 5 * 60_000)).toBe(false);
+  });
+
+  test('requestHostUpdate enforces 12h auto cooldown while letting manual clicks upgrade waiting-idle auto requests', async () => {
+    const homeDir = makeTestTempDir('cairn-ver-auto-manual-');
+    cleanupDirs.push(homeDir);
+    const plistPath = join(homeDir, 'app.cairn.updater.plist');
+    writeFileSync(plistPath, '<plist/>');
+    chmodSync(plistPath, 0o600);
+    vi.stubEnv('CAIRN_MANAGED_BY', 'launchd');
+    vi.stubEnv('CAIRN_UPDATER_PLIST', plistPath);
+
+    let now = 1_700_000_000_000;
+    const triggers: Array<{ origin?: string; version: string | null }> = [];
+    const trigger = async (request: { origin?: string; requestedVersion: string | null }) => {
+      triggers.push({ origin: request.origin, version: request.requestedVersion });
+    };
+
+    writeStatus(homeDir, {
+      pid: process.pid,
+      kind: 'desktop',
+      supported: true,
+      blocker: null,
+      state: 'idle',
+      targetVersion: null,
+      percent: null,
+      reason: null,
+      handledRequestId: null,
+      updatedAt: now,
+      lastAutoAppliedAt: now - AUTO_UPDATE_COOLDOWN_MS + 60_000,
+    });
+
+    const autoBlocked = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.730',
+      origin: 'auto',
+      hostUpdate: { trigger, now: () => now },
+    });
+    expect(autoBlocked.accepted).toBe(false);
+    expect(triggers).toHaveLength(0);
+
+    const manualDuringCooldown = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.730',
+      origin: 'manual',
+      hostUpdate: { trigger, now: () => now },
+    });
+    expect(manualDuringCooldown.accepted).toBe(true);
+    expect(triggers).toEqual([{ origin: 'manual', version: '0.1.730' }]);
+
+    triggers.length = 0;
+    now += 120_000;
+    writeStatus(homeDir, {
+      pid: process.pid,
+      kind: 'desktop',
+      supported: true,
+      blocker: null,
+      state: 'idle',
+      targetVersion: null,
+      percent: null,
+      reason: null,
+      handledRequestId: null,
+      updatedAt: now,
+      lastAutoAppliedAt: now - AUTO_UPDATE_COOLDOWN_MS - 1_000,
+    });
+
+    const autoAllowed = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.731',
+      origin: 'auto',
+      hostUpdate: { trigger, now: () => now },
+    });
+    expect(autoAllowed.accepted).toBe(true);
+    expect(triggers).toEqual([{ origin: 'auto', version: '0.1.731' }]);
+
+    writeStatus(homeDir, {
+      pid: process.pid,
+      kind: 'desktop',
+      supported: true,
+      blocker: null,
+      state: 'waiting-idle',
+      targetVersion: '0.1.731',
+      percent: 100,
+      reason: null,
+      handledRequestId: 'auto-1',
+      updatedAt: now,
+    });
+
+    now += 5_000;
+    const upgraded = await requestHostUpdate({
+      homeDir,
+      targetVersion: '0.1.731',
+      origin: 'manual',
+      hostUpdate: { trigger, now: () => now },
+    });
+    expect(upgraded.accepted).toBe(true);
+    expect(triggers).toHaveLength(2);
+    expect(triggers[1]).toEqual({ origin: 'manual', version: '0.1.731' });
+    const persisted = JSON.parse(readFileSync(join(homeDir, HOST_UPDATE_REQUEST_FILE), 'utf8')) as {
+      origin?: string;
+    };
+    expect(persisted.origin).toBe('manual');
   });
 });

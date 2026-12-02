@@ -527,6 +527,7 @@ export function registerCoreRoutes(app: Hono, ctx: AppContext): void {
       homeDir: ctx.homeDir,
       targetVersion: body.targetVersion,
       force: body.force,
+      origin: 'manual',
       hostUpdate: ctx.hostUpdate,
     });
     return c.json(result, result.accepted ? 202 : 200);

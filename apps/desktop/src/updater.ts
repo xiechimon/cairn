@@ -237,11 +237,11 @@ export function createUpdater(
         if (!existsSync(staged.app)) {
           throw new Error('the staged installer is missing');
         }
-        set({ status: 'restarting', version: staged.version });
-        writeUpdateState(statePath(), { ...state, staged: null });
         const child = spawn(staged.app, ['/S'], { detached: true, stdio: 'ignore' });
         child.unref();
         if (when === 'none') return;
+        set({ status: 'restarting', version: staged.version });
+        hooks.beforeRelaunch();
         setTimeout(() => app.exit(0), QUIT_FALLBACK_MS).unref();
         app.quit();
       } catch (error) {

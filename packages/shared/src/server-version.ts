@@ -5,6 +5,8 @@ import type { DesktopUpdateBlocker } from './desktop-shell.js';
 export const HOST_UPDATE_REQUEST_FILE = 'host-update-request.json';
 export const HOST_UPDATE_STATUS_FILE = 'host-update-status.json';
 export const HOST_UPDATE_REQUEST_MESSAGE = 'cairn:host-update-request';
+export const AUTO_UPDATE_COOLDOWN_MS = 12 * 60 * 60_000;
+export const QUIET_AFTER_ACTIVITY_MS = 5 * 60_000;
 
 export const serverUpdateStateSchema = z.enum([
   'idle',
@@ -85,6 +87,7 @@ export const hostUpdateRequestSchema = z.strictObject({
   requestedVersion: z.string().min(1).nullable(),
   requestedAt: z.number().int().nonnegative(),
   force: z.boolean().optional(),
+  origin: z.enum(['auto', 'manual']).optional(),
 });
 export type HostUpdateRequest = z.infer<typeof hostUpdateRequestSchema>;
 
@@ -102,6 +105,7 @@ export const hostUpdateStatusSchema = z.strictObject({
   handledRequestId: z.string().min(1).nullable(),
   updatedAt: z.number().int().nonnegative(),
   rollback: hostRollbackNoticeSchema.nullable().optional(),
+  lastAutoAppliedAt: z.number().int().nonnegative().nullable().optional(),
 });
 export type HostUpdateStatus = z.infer<typeof hostUpdateStatusSchema> & {
   blocker: DesktopUpdateBlocker | null;

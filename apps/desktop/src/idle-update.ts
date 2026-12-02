@@ -1,3 +1,5 @@
+import { AUTO_UPDATE_COOLDOWN_MS } from '@cairn/shared';
+
 export const LOCKED_FOR_MS = 60_000;
 export const NO_INPUT_FOR_MS = 15 * 60_000;
 export const AWAY_FROM_CAIRN_MS = 10 * 60_000;
@@ -16,10 +18,12 @@ export interface IdleSample {
   stepsInFlight: number;
   remoteRequested?: boolean;
   serverBusy?: boolean;
+  lastAutoAppliedAt?: number | null;
+  cooldownMs?: number;
 }
 
 export type IdleTrigger = 'locked' | 'no-input' | 'away' | 'remote-request';
-export type IdleHold = 'not-ready' | 'guard' | 'turn' | 'dialog' | 'steps' | 'in-use';
+export type IdleHold = 'not-ready' | 'guard' | 'turn' | 'dialog' | 'steps' | 'in-use' | 'cooldown';
 export type IdleVerdict = { apply: true; trigger: IdleTrigger } | { apply: false; hold: IdleHold };
 
 export interface IdleWatch {
@@ -55,6 +59,13 @@ export function createIdleWatch(): IdleWatch {
       if (sample.dialogOpen) return { apply: false, hold: 'dialog' };
       const trigger = triggerOf(sample);
       if (trigger === null) return { apply: false, hold: 'in-use' };
+      if (
+        trigger !== 'remote-request' &&
+        sample.lastAutoAppliedAt != null &&
+        sample.now - sample.lastAutoAppliedAt < (sample.cooldownMs ?? AUTO_UPDATE_COOLDOWN_MS)
+      ) {
+        return { apply: false, hold: 'cooldown' };
+      }
       if (stepsSince !== null) {
         const waitedOut = sample.now - stepsSince >= STEP_WAIT_CAP_MS;
         if (!(waitedOut && trigger === 'locked')) return { apply: false, hold: 'steps' };

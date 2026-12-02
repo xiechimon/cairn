@@ -37,7 +37,12 @@ describe('createReleaseWatcher', () => {
     vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.720');
 
     const db = openMemoryDb();
-    const triggers: Array<{ id: string; requestedVersion: string | null; force?: boolean }> = [];
+    const triggers: Array<{
+      id: string;
+      requestedVersion: string | null;
+      force?: boolean;
+      origin?: 'auto' | 'manual';
+    }> = [];
     let manifestVersion = '0.1.725';
 
     const watcher = createReleaseWatcher({
@@ -49,6 +54,7 @@ describe('createReleaseWatcher', () => {
             id: request.id,
             requestedVersion: request.requestedVersion,
             force: request.force,
+            origin: request.origin,
           });
         },
       },
@@ -71,7 +77,7 @@ describe('createReleaseWatcher', () => {
     expect(await watcher.checkNow()).toBe('0.1.725');
     expect(watcher.latestRelease()).toBe('0.1.725');
     expect(triggers).toHaveLength(1);
-    expect(triggers[0]).toMatchObject({ requestedVersion: '0.1.725' });
+    expect(triggers[0]).toMatchObject({ requestedVersion: '0.1.725', origin: 'auto' });
     expect(triggers[0]?.force).not.toBe(true);
 
     writeStatus(homeDir, {
@@ -144,7 +150,7 @@ describe('createReleaseWatcher', () => {
     watcher.stop();
   });
 
-  test('polls every 2 minutes by default and preserves latest release on ETag 304', async () => {
+  test('polls hourly by default and preserves latest release on ETag 304', async () => {
     vi.useFakeTimers();
     const homeDir = makeTestTempDir('cairn-watcher-etag-');
     cleanupDirs.push(homeDir);
@@ -182,11 +188,70 @@ describe('createReleaseWatcher', () => {
       expect(watcher.latestRelease()).toBe('0.1.725');
 
       await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(seenIfNoneMatch).toEqual([null]);
+
+      await vi.advanceTimersByTimeAsync(58 * 60_000);
       expect(seenIfNoneMatch).toEqual([null, '"etag-725"']);
       expect(watcher.latestRelease()).toBe('0.1.725');
     } finally {
       watcher.stop();
       vi.useRealTimers();
     }
+  });
+
+  test('skips auto-trigger during 12h cooldown and resumes once elapsed', async () => {
+    const homeDir = makeTestTempDir('cairn-watcher-cooldown-');
+    cleanupDirs.push(homeDir);
+    writePlist(homeDir);
+    vi.stubEnv('CAIRN_MANAGED_BY', 'launchd');
+    vi.stubEnv('CAIRN_UPDATER_PLIST', join(homeDir, 'app.cairn.updater.plist'));
+    vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.720');
+
+    const db = openMemoryDb();
+    const baseNow = 1_700_000_000_000;
+    let currentNow = baseNow;
+    writeStatus(homeDir, {
+      pid: process.pid,
+      kind: 'desktop',
+      supported: true,
+      blocker: null,
+      state: 'idle',
+      targetVersion: null,
+      percent: null,
+      reason: null,
+      handledRequestId: null,
+      updatedAt: baseNow,
+      lastAutoAppliedAt: baseNow - 6 * 60 * 60_000,
+    });
+
+    const triggers: string[] = [];
+    const watcher = createReleaseWatcher({
+      db,
+      homeDir,
+      hostUpdate: {
+        now: () => currentNow,
+        trigger: async (request) => {
+          triggers.push(request.id);
+        },
+      },
+      fetchImpl: async () =>
+        new Response(
+          JSON.stringify({
+            version: '0.1.725',
+            files: {
+              arm64: { name: 'Cairn-0.1.725-mac-arm64.zip', size: 100, sha256: 'a'.repeat(64) },
+            },
+          }),
+          { status: 200 },
+        ),
+    });
+
+    expect(await watcher.checkNow()).toBe('0.1.725');
+    expect(triggers).toHaveLength(0);
+
+    currentNow = baseNow + 7 * 60 * 60_000;
+    expect(await watcher.checkNow()).toBe('0.1.725');
+    expect(triggers).toHaveLength(1);
+    watcher.stop();
   });
 });

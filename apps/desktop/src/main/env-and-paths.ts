@@ -115,7 +115,7 @@ export const desktopRuntime = {
   remoteVersionState: null as RemoteVersionState | null,
   publishRemoteState: null as ((state: RemoteVersionState) => void) | null,
   hostUpdateRequestHandler: null as (() => void) | null,
-  hostIdleState: { remoteRequested: false, serverBusy: false },
+  hostIdleState: { remoteRequested: false, serverBusy: false, pendingAutoApply: false },
   pageActivity: null as DesktopActivity | null,
   openMessageBoxes: 0,
   launchActivationPending: BACKGROUND_LAUNCH,

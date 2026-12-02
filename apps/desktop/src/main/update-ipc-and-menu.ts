@@ -19,8 +19,11 @@ import { devinCancelLogin, devinLocalStatus } from '../devin-auth.js';
 import {
   desktopStateToHostStatus,
   initialHandledHostRequestId,
+  isManualHostUpdateRequest,
+  readHostLastAutoAppliedAt,
   readHostRollbackNotice,
   readHostUpdateRequest,
+  recordHostLastAutoAppliedAt,
   shouldHandleHostUpdateRequest,
   writeHostUpdateStatus,
 } from '../host-update.js';
@@ -39,7 +42,12 @@ import {
   upToDateCopy,
 } from '../update-copy.js';
 import { installDesktopUpdate } from '../update-ipc.js';
-import { readUpdateState, type UpdateNotice, updateStatePath } from '../update-state.js';
+import {
+  readUpdateState,
+  type UpdateNotice,
+  updateStatePath,
+  writeUpdateState,
+} from '../update-state.js';
 import { createUpdater, messageOf } from '../updater.js';
 import {
   cairnHome,
@@ -130,11 +138,13 @@ export function serveUpdates(
         forcedRetryActive || state.status === 'installing' || state.status === 'restarting'
           ? null
           : (readHostRollbackNotice(cairnHome()) ?? undefined);
+      const lastAutoAppliedAt = readHostLastAutoAppliedAt(cairnHome());
       writeHostUpdateStatus(
         cairnHome(),
         desktopStateToHostStatus(state, {
           handledRequestId: handledHostRequestId,
           ...(rollback !== undefined ? { rollback } : {}),
+          ...(lastAutoAppliedAt !== null ? { lastAutoAppliedAt } : {}),
         }),
       );
     } catch (error) {
@@ -159,7 +169,15 @@ export function serveUpdates(
     writeHostStatus(state);
   };
   const created = createUpdater(publishLocalState, {
-    beforeRelaunch: rememberWindowForRelaunch,
+    beforeRelaunch: () => {
+      rememberWindowForRelaunch();
+      if (!desktopRuntime.hostIdleState.pendingAutoApply) return;
+      desktopRuntime.hostIdleState.pendingAutoApply = false;
+      const appliedAt = Date.now();
+      const stateFile = updateStatePath(app.getPath('userData'));
+      writeUpdateState(stateFile, { ...readUpdateState(stateFile), lastAutoAppliedAt: appliedAt });
+      recordHostLastAutoAppliedAt(cairnHome(), appliedAt);
+    },
     relaunch: (args) => deps.restartApp(args, () => {}),
   });
   desktopRuntime.updater = created;
@@ -184,7 +202,9 @@ export function serveUpdates(
       return;
     }
     handledHostRequestId = request.id;
-    desktopRuntime.hostIdleState.remoteRequested = true;
+    if (isManualHostUpdateRequest(request)) {
+      desktopRuntime.hostIdleState.remoteRequested = true;
+    }
     if (request.force === true) forcedRetryActive = true;
     writeHostStatus(created.state());
     if (allowLocalCredentials) {

@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AUTO_UPDATE_COOLDOWN_MS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { StepJournal } from '../../daemon/src/journal.js';
 import { LOCAL_CONNECTION_ID, runnerHomeForConnection } from '../src/connections.js';
@@ -151,6 +152,49 @@ describe('when a downloaded update applies by itself', () => {
     expect(watch.sample(sample(LOCKED_FOR_MS, { locked: true, ready: false }))).toEqual({
       apply: false,
       hold: 'not-ready',
+    });
+  });
+
+  test('automatic background apply respects 12h cooldown while manual remoteRequested bypasses cooldown', () => {
+    const watch = createIdleWatch();
+    const recentAuto = START - AUTO_UPDATE_COOLDOWN_MS / 2;
+    watch.sample(sample(0, { locked: true, lastAutoAppliedAt: recentAuto }));
+    expect(
+      watch.sample(sample(LOCKED_FOR_MS, { locked: true, lastAutoAppliedAt: recentAuto })),
+    ).toEqual({
+      apply: false,
+      hold: 'cooldown',
+    });
+
+    expect(
+      watch.sample(
+        sample(LOCKED_FOR_MS, {
+          cairnFocused: false,
+          lastAutoAppliedAt: recentAuto,
+          remoteRequested: true,
+        }),
+      ),
+    ).toEqual({
+      apply: true,
+      trigger: 'remote-request',
+    });
+
+    watch.sample(
+      sample(2 * LOCKED_FOR_MS, {
+        locked: true,
+        lastAutoAppliedAt: START - AUTO_UPDATE_COOLDOWN_MS,
+      }),
+    );
+    expect(
+      watch.sample(
+        sample(3 * LOCKED_FOR_MS, {
+          locked: true,
+          lastAutoAppliedAt: START - AUTO_UPDATE_COOLDOWN_MS,
+        }),
+      ),
+    ).toEqual({
+      apply: true,
+      trigger: 'locked',
     });
   });
 });

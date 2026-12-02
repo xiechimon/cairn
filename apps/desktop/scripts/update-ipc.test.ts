@@ -3,6 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DesktopUpdateState } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
+import {
+  isManualHostUpdateRequest,
+  readHostLastAutoAppliedAt,
+  recordHostLastAutoAppliedAt,
+  writeHostUpdateStatus,
+} from '../src/host-update.js';
 import { resolveWindowLocale } from '../src/locale.js';
 import {
   markPermissionsStepDone,
@@ -11,6 +17,7 @@ import {
   seedPermissionsStep,
 } from '../src/own-computer.js';
 import { installDesktopUpdate, type UpdateInstallMessages } from '../src/update-ipc.js';
+import { emptyUpdateState, parseUpdateState } from '../src/update-state.js';
 
 const MESSAGES: UpdateInstallMessages = {
   notMainWindow: 'Update installation can only be started from the main Cairn window.',
@@ -216,5 +223,74 @@ describe('desktop update install IPC', () => {
       20,
     );
     expect(fallback).toBe('zh');
+  });
+
+  test('isManualHostUpdateRequest distinguishes background auto polls from explicit manual requests', () => {
+    expect(
+      isManualHostUpdateRequest({
+        id: 'req-auto',
+        requestedVersion: '0.1.730',
+        requestedAt: 1_000,
+        origin: 'auto',
+      }),
+    ).toBe(false);
+    expect(
+      isManualHostUpdateRequest({
+        id: 'req-manual',
+        requestedVersion: '0.1.730',
+        requestedAt: 1_000,
+        origin: 'manual',
+      }),
+    ).toBe(true);
+    expect(
+      isManualHostUpdateRequest({
+        id: 'req-legacy',
+        requestedVersion: '0.1.730',
+        requestedAt: 1_000,
+      }),
+    ).toBe(true);
+  });
+
+  test('parseUpdateState round-trips valid lastAutoAppliedAt and rejects invalid values', () => {
+    const base = emptyUpdateState();
+    expect(
+      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: 1_700_000_000_000 }))
+        .lastAutoAppliedAt,
+    ).toBe(1_700_000_000_000);
+    expect(
+      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: null })).lastAutoAppliedAt,
+    ).toBeNull();
+    expect(
+      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: -10 })).lastAutoAppliedAt,
+    ).toBeUndefined();
+    expect(
+      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: 'bad' })).lastAutoAppliedAt,
+    ).toBeUndefined();
+  });
+
+  test('recordHostLastAutoAppliedAt updates existing host status and no-ops cleanly when absent', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-host-last-auto-'));
+    try {
+      expect(readHostLastAutoAppliedAt(dir)).toBeNull();
+      recordHostLastAutoAppliedAt(dir, 1_700_000_100_000);
+      expect(readHostLastAutoAppliedAt(dir)).toBeNull();
+
+      writeHostUpdateStatus(dir, {
+        pid: 1234,
+        kind: 'desktop',
+        supported: true,
+        blocker: null,
+        state: 'waiting-idle',
+        targetVersion: '0.1.731',
+        percent: 100,
+        reason: null,
+        handledRequestId: 'req-1',
+        updatedAt: 1_700_000_000_000,
+      });
+      recordHostLastAutoAppliedAt(dir, 1_700_000_123_000);
+      expect(readHostLastAutoAppliedAt(dir)).toBe(1_700_000_123_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

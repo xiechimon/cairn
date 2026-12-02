@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
+  AUTO_UPDATE_COOLDOWN_MS,
   HOST_UPDATE_REQUEST_FILE,
   HOST_UPDATE_REQUEST_MESSAGE,
   HOST_UPDATE_STATUS_FILE,
@@ -14,6 +15,7 @@ import {
   type HostUpdateStatus,
   hostUpdateRequestSchema,
   hostUpdateStatusSchema,
+  QUIET_AFTER_ACTIVITY_MS,
   type ServerUpdateResponse,
   type ServerUpdateState,
   type ServerUpdateStatus,
@@ -21,12 +23,21 @@ import {
   type ServerVersionV2Response,
 } from '@cairn/shared';
 import { pidAlive } from '@cairn/shared/parent-watch';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../build-info.js';
 import type { Db } from '../db/client.js';
-import { chiefThread, step } from '../db/schema.js';
+import {
+  build,
+  chiefMessage,
+  chiefThread,
+  computerCall,
+  coordinatorInput,
+  step,
+  todo,
+} from '../db/schema.js';
 import { isLaunchdManaged } from '../server-owner.js';
 import { readDeployStatus } from './deploy-status.js';
+import { outsideArchivedProject } from './project-visibility.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -111,7 +122,7 @@ export function readServerVersionInfo(opts: {
   return { version, commit };
 }
 
-export function isServerBusy(db: Db): boolean {
+export function isServerBusy(db: Db, now: number = Date.now()): boolean {
   const activeTurn = db
     .select({ id: chiefThread.id })
     .from(chiefThread)
@@ -119,13 +130,104 @@ export function isServerBusy(db: Db): boolean {
     .limit(1)
     .get();
   if (activeTurn !== undefined) return true;
+
   const claimedStep = db
     .select({ id: step.id })
     .from(step)
     .where(eq(step.status, 'claimed'))
     .limit(1)
     .get();
-  return claimedStep !== undefined;
+  if (claimedStep !== undefined) return true;
+
+  const queuedInput = db
+    .select({ id: coordinatorInput.id })
+    .from(coordinatorInput)
+    .innerJoin(chiefThread, eq(coordinatorInput.threadId, chiefThread.id))
+    .where(
+      and(
+        eq(coordinatorInput.state, 'pending'),
+        isNull(chiefThread.archivedAt),
+        outsideArchivedProject(db, chiefThread.projectId),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (queuedInput !== undefined) return true;
+
+  const unheldPending = and(
+    eq(step.status, 'pending'),
+    isNull(step.holdReason),
+    or(isNull(step.holdUntil), lte(step.holdUntil, now)),
+  );
+  const readyBuildStep = db
+    .select({ id: step.id })
+    .from(step)
+    .innerJoin(build, eq(step.buildId, build.id))
+    .innerJoin(todo, eq(build.todoId, todo.id))
+    .where(
+      and(
+        unheldPending,
+        isNull(todo.archivedAt),
+        outsideArchivedProject(db, todo.projectId),
+        sql`coalesce(${todo.sourceKind}, '') NOT IN ('research-intake', 'research-citation-check')`,
+      ),
+    )
+    .limit(1)
+    .get();
+  if (readyBuildStep !== undefined) return true;
+
+  const readyChiefStep = db
+    .select({ id: step.id })
+    .from(step)
+    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
+    .where(
+      and(
+        unheldPending,
+        eq(step.kind, 'chief'),
+        isNull(chiefThread.archivedAt),
+        outsideArchivedProject(db, chiefThread.projectId),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (readyChiefStep !== undefined) return true;
+
+  const activeComputerCall = db
+    .select({ id: computerCall.id })
+    .from(computerCall)
+    .where(
+      and(
+        inArray(computerCall.state, ['dispatched', 'running']),
+        ne(computerCall.tool, 'request_takeover'),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (activeComputerCall !== undefined) return true;
+
+  const cutoff = now - QUIET_AFTER_ACTIVITY_MS;
+  const recentTurn = db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(
+      and(
+        isNull(chiefThread.archivedAt),
+        isNotNull(chiefThread.lastTurnAt),
+        gt(chiefThread.lastTurnAt, cutoff),
+      ),
+    )
+    .limit(1)
+    .get();
+  if (recentTurn !== undefined) return true;
+
+  const recentMessage = db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .innerJoin(chiefThread, eq(chiefMessage.threadId, chiefThread.id))
+    .where(and(isNull(chiefThread.archivedAt), gt(chiefMessage.createdAt, cutoff)))
+    .limit(1)
+    .get();
+  return recentMessage !== undefined;
 }
 
 function updaterPlistPath(env: NodeJS.ProcessEnv): string {
@@ -151,6 +253,10 @@ function readRawHostUpdateStatus(homeDir: string): HostUpdateStatus | null {
 
 export function readHostRollbackNotice(homeDir: string): HostRollbackNotice | null {
   return readRawHostUpdateStatus(homeDir)?.rollback ?? null;
+}
+
+export function readHostLastAutoAppliedAt(homeDir: string): number | null {
+  return readRawHostUpdateStatus(homeDir)?.lastAutoAppliedAt ?? null;
 }
 
 export function readHostUpdateRequest(homeDir: string): HostUpdateRequest | null {
@@ -275,7 +381,7 @@ export function buildServerVersionResponse(opts: {
   const base: ServerVersionResponse = {
     version,
     commit,
-    busy: isServerBusy(opts.db),
+    busy: isServerBusy(opts.db, opts.now),
     updater: readHostUpdateStatus(opts.homeDir, opts.env, opts.now),
   };
   if (opts.schemaVersion !== 2) return base;
@@ -310,6 +416,7 @@ export async function requestHostUpdate(opts: {
   homeDir: string;
   targetVersion?: string;
   force?: boolean;
+  origin?: 'auto' | 'manual';
   env?: NodeJS.ProcessEnv;
   hostUpdate?: HostUpdateContext;
 }): Promise<ServerUpdateResponse> {
@@ -327,15 +434,27 @@ export async function requestHostUpdate(opts: {
     ) {
       return { accepted: false, updater };
     }
-  }
-  if (ACTIVE_UPDATE_STATES.has(updater.state)) {
-    return { accepted: true, updater };
+    if (opts.origin === 'auto') {
+      const lastAutoAppliedAt = readHostLastAutoAppliedAt(opts.homeDir);
+      if (lastAutoAppliedAt !== null && now - lastAutoAppliedAt < AUTO_UPDATE_COOLDOWN_MS) {
+        return { accepted: false, updater };
+      }
+    }
   }
   const existingRequest = readHostUpdateRequest(opts.homeDir);
+  const upgradingAutoWaiting =
+    opts.origin !== 'auto' &&
+    updater.state === 'waiting-idle' &&
+    existingRequest?.origin === 'auto';
+  if (ACTIVE_UPDATE_STATES.has(updater.state) && !upgradingAutoWaiting) {
+    return { accepted: true, updater };
+  }
   const requestedTarget = opts.targetVersion ?? null;
   if (
     opts.force !== true &&
+    !upgradingAutoWaiting &&
     existingRequest !== null &&
+    (opts.origin === 'auto' || existingRequest.origin !== 'auto') &&
     existingRequest.requestedVersion === requestedTarget &&
     now - existingRequest.requestedAt < HOST_UPDATE_COOLDOWN_MS &&
     updater.state !== 'failed' &&
@@ -349,6 +468,7 @@ export async function requestHostUpdate(opts: {
     requestedVersion: opts.targetVersion ?? null,
     requestedAt: now,
     ...(opts.force === true ? { force: true } : {}),
+    ...(opts.origin !== undefined ? { origin: opts.origin } : {}),
   };
   writeHostUpdateRequest(opts.homeDir, request);
   const trigger =
@@ -379,7 +499,7 @@ export async function maybeRetriggerIdleHostUpdate(opts: {
   if (now - lastIdleRetriggerAt < HOST_UPDATE_COOLDOWN_MS) return false;
   const status = readHostUpdateStatus(opts.homeDir, env, now);
   if (!status.supported || status.state !== 'waiting-idle') return false;
-  if (isServerBusy(opts.db)) return false;
+  if (isServerBusy(opts.db, now)) return false;
   const existing = readHostUpdateRequest(opts.homeDir);
   if (existing === null) return false;
   lastIdleRetriggerAt = now;
