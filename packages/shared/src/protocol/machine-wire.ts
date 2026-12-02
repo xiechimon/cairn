@@ -173,7 +173,9 @@ export const machineOkResponseSchema = z.object({ ok: z.literal(true) });
 export const machinePresenceResponseSchema = machineOkResponseSchema.extend({
   installDevin: z.boolean().optional(),
   githubRepos: z.array(z.string().min(3).max(200)).max(GITHUB_PUSH_MAX_REPOS).optional(),
-  update: z.object({ targetVersion: z.string().min(1).max(64) }).optional(),
+  update: z
+    .object({ targetVersion: z.string().min(1).max(64), required: z.boolean().optional() })
+    .optional(),
 });
 export type MachinePresenceResponse = z.infer<typeof machinePresenceResponseSchema>;
 

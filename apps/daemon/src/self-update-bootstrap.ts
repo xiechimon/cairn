@@ -126,6 +126,7 @@ export async function runSelfUpdateBootstrap(opts: {
                   activeVersion: launchedVersion,
                   pending: null,
                   notice: null,
+                  lastAutoUpdatedAt: healthy.at,
                 };
                 writeSelfUpdateState(opts.cairnHome, updated);
                 const keep = new Set<string>([launchedVersion]);

@@ -41,6 +41,7 @@ import {
   PLAN_FILE_NAME,
   parseReportedCapabilities,
   parseStoredCapabilities,
+  runnerNeedsUpdate,
   runnerNeedsVersionUpdate,
   runnerOutOfWindow,
   SESSION_FILE_NAME,
@@ -168,7 +169,7 @@ function presenceUpdateFor(
   ctx: AppContext,
   row: typeof machineTable.$inferSelect,
   reportedCapabilities: unknown,
-): { targetVersion: string } | undefined {
+): { targetVersion: string; required?: boolean } | undefined {
   const effectiveCaps =
     (reportedCapabilities !== undefined
       ? parseReportedCapabilities(reportedCapabilities)
@@ -187,7 +188,7 @@ function presenceUpdateFor(
   }
   if (effectiveCaps.runnerReleaseVersion === targetVersion) return undefined;
   if (!runnerNeedsVersionUpdate(effectiveCaps, targetVersion)) return undefined;
-  return { targetVersion };
+  return runnerNeedsUpdate(effectiveCaps) ? { targetVersion, required: true } : { targetVersion };
 }
 
 function isComputerRelayBody(raw: unknown): boolean {

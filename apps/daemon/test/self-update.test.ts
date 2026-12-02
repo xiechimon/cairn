@@ -668,4 +668,166 @@ describe('standalone runner self-update', () => {
     ).toBe(true);
     updater.stop();
   });
+
+  test('enforces 12h auto-update cooldown, bypasses when required, and stamps lastAutoUpdatedAt only on confirmed probation', async () => {
+    const su = await import('../src/self-update.js');
+    const boot = await import('../src/self-update-bootstrap.js');
+    expect(su.RUNNER_AUTO_UPDATE_COOLDOWN_MS).toBe(12 * 60 * 60_000);
+
+    const home = makeTestTempDir('cairn-su-cooldown-');
+    tempDirs.push(home);
+    const pkgSrc = makeTestTempDir('cairn-su-cooldown-pkg-');
+    tempDirs.push(pkgSrc);
+    mkdirSync(join(pkgSrc, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkgSrc, 'dist', 'cli.mjs'),
+      'if (process.argv.includes("--version")) { console.log("0.2.1"); process.exit(0); }\n',
+    );
+    const tar = join(home, 'runner-cooldown.tar.gz');
+    const meta = createTarGz(pkgSrc, tar);
+
+    let fetchCount = 0;
+    const fakeNow = 1_700_000_000_000;
+    const baseState = su.emptySelfUpdateState();
+    su.writeSelfUpdateState(home, {
+      ...baseState,
+      activeVersion: '0.1.9',
+      lastAutoUpdatedAt: fakeNow - 2 * 60 * 60_000,
+    });
+
+    const updater = su.createRunnerSelfUpdater({
+      cairnHome: home,
+      currentVersion: '0.1.9',
+      scriptPath: join(home, 'base', 'cli.mjs'),
+      install: { supported: true, reason: null },
+      attemptId: 'att-cooldown',
+      now: () => fakeNow,
+      probationMs: 30_000,
+      isIdle: () => true,
+      pauseClaims: () => {},
+      resumeClaims: () => {},
+      exitForSwap: () => {},
+      fetchImpl: async (input) => {
+        fetchCount += 1;
+        const url = String(input);
+        const key = runnerPlatformKey(process.platform, process.arch);
+        if (url.endsWith('/runner-latest.json')) {
+          return new Response(
+            JSON.stringify({
+              version: '0.2.1',
+              files: {
+                [key]: {
+                  name: 'cairn-runner-0.2.1.tar.gz',
+                  size: meta.size,
+                  sha256: meta.sha256,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(readFileSync(tar), { status: 200 });
+      },
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+    });
+
+    await updater.notifyUpdateAvailable('0.2.1');
+    expect(fetchCount).toBe(0);
+    expect(updater.report().state).toBe('idle');
+
+    await updater.notifyUpdateAvailable('0.2.1', { required: true });
+    expect(fetchCount).toBeGreaterThan(0);
+    expect(updater.report().state).toBe('waiting-idle');
+    updater.stop();
+
+    const home2 = makeTestTempDir('cairn-su-cooldown-expiry-');
+    tempDirs.push(home2);
+    let fetchCount2 = 0;
+    let now2 = 1_700_000_000_000;
+    const paths2 = su.selfUpdatePaths(home2);
+    const updater2 = su.createRunnerSelfUpdater({
+      cairnHome: home2,
+      currentVersion: '0.1.9',
+      scriptPath: join(paths2.versionsDir, '0.1.9', 'dist', 'cli.mjs'),
+      install: { supported: true, reason: null },
+      attemptId: 'att-confirm',
+      now: () => now2,
+      probationMs: 30_000,
+      isIdle: () => true,
+      pauseClaims: () => {},
+      resumeClaims: () => {},
+      exitForSwap: () => {},
+      fetchImpl: async (input) => {
+        fetchCount2 += 1;
+        const url = String(input);
+        const key = runnerPlatformKey(process.platform, process.arch);
+        if (url.endsWith('/runner-latest.json')) {
+          return new Response(
+            JSON.stringify({
+              version: '0.2.1',
+              files: {
+                [key]: {
+                  name: 'cairn-runner-0.2.1.tar.gz',
+                  size: meta.size,
+                  sha256: meta.sha256,
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(readFileSync(tar), { status: 200 });
+      },
+      env: { CAIRN_UPDATE_FEED_URL: 'https://feed.example.test' },
+    });
+    updater2.markBooted();
+    updater2.recordPresenceResult(true);
+    now2 += 31_000;
+    updater2.recordPresenceResult(true);
+    expect(su.readHealthyRecord(home2)?.status).toBe('confirmed');
+    expect(su.readSelfUpdateState(home2).lastAutoUpdatedAt).toBe(now2);
+
+    await updater2.notifyUpdateAvailable('0.2.1');
+    expect(fetchCount2).toBe(0);
+    expect(updater2.report().state).toBe('idle');
+
+    now2 += su.RUNNER_AUTO_UPDATE_COOLDOWN_MS;
+    await updater2.notifyUpdateAvailable('0.2.1');
+    expect(fetchCount2).toBeGreaterThan(0);
+    expect(updater2.report().state).toBe('waiting-idle');
+    updater2.stop();
+
+    const bootHome = makeTestTempDir('cairn-su-boot-cooldown-');
+    tempDirs.push(bootHome);
+    const bootPaths = su.selfUpdatePaths(bootHome);
+    const baseEntry = join(bootHome, 'base-cli.mjs');
+    writeFileSync(
+      baseEntry,
+      `import { writeFileSync } from 'node:fs';
+      import { join } from 'node:path';
+      const attempt = process.env.CAIRN_SELF_UPDATE_ATTEMPT || '';
+      if (attempt) {
+        const hPath = join(process.env.CAIRN_HOME, 'self-update', 'healthy.json');
+        writeFileSync(hPath, JSON.stringify({ attemptId: attempt, version: '0.1.9', status: 'confirmed', at: Date.now() }));
+      }
+      process.exit(0);
+      `,
+    );
+    mkdirSync(join(bootPaths.versionsDir, '0.2.0', 'dist'), { recursive: true });
+    writeFileSync(join(bootPaths.versionsDir, '0.2.0', 'dist', 'cli.mjs'), 'process.exit(1);\n');
+    su.writeSelfUpdateState(bootHome, {
+      ...su.emptySelfUpdateState(),
+      pending: '0.2.0',
+    });
+    const rollbackExit = await boot.runSelfUpdateBootstrap({
+      cairnHome: bootHome,
+      baseEntryPath: baseEntry,
+      baseReleaseVersion: '0.1.9',
+      argv: ['start'],
+      env: { ...process.env, CAIRN_HOME: bootHome },
+    });
+    expect(rollbackExit).toBe(0);
+    expect(su.readSelfUpdateState(bootHome).blocked['0.2.0']).toBeDefined();
+    expect(su.readSelfUpdateState(bootHome).lastAutoUpdatedAt).toBeNull();
+  });
 });

@@ -673,8 +673,25 @@ describe('GET /api/server/version and POST /api/server/update', () => {
           runnerAutoUpdate: { supported: false, state: 'unsupported', reason: 'development' },
         },
       })
-    ).json()) as { update?: { targetVersion: string } };
+    ).json()) as { update?: { targetVersion: string; required?: boolean } };
     expect(unsupportedUnknownRelease.update).toBeUndefined();
+
+    const protocolOutdatedPresence = (await (
+      await reqWith(s, 'POST', '/api/machine/presence', mHeaders, {
+        cliVersion: '0.2.3',
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          runnerProtocolVersion: 0,
+          runnerReleaseVersion: '0.1.720',
+          runnerAutoUpdate: { supported: true, state: 'idle' },
+        },
+      })
+    ).json()) as { update?: { targetVersion: string; required?: boolean } };
+    expect(protocolOutdatedPresence.update).toEqual({
+      targetVersion: '0.1.726',
+      required: true,
+    });
   });
 
   test('isServerBusy covers pending coordinator inputs, pending steps, active computer calls, and 5m conversation quiet buffer', async () => {
