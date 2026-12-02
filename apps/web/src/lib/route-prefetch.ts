@@ -88,6 +88,9 @@ export function prefetchSettingsSection(section: string, qc?: QueryClient, teamI
     case 'im':
       warmupChunk('settings-im', () => import('../routes/im-page.js'));
       return;
+    case 'backup':
+      warmupChunk('settings-backup', () => import('../routes/backup-page.js'));
+      return;
     default:
       return;
   }

@@ -1463,6 +1463,13 @@ export const EN: Record<string, string> = {
   '最近一次自动备份失败（{detail}），上次成功备份在 {hours} 小时前。请打开设置查看或重试。':
     'The latest automatic backup failed ({detail}); the last successful backup was {hours## hour|# hours} ago. Open Settings to inspect or retry.',
   数据与备份: 'Data and backups',
+  模型与执行: 'Models & Execution',
+  安全与数据: 'Security & Data',
+  导出数据: 'Export data',
+  下载备份: 'Download backup',
+  选择文件: 'Choose file',
+  连接服务端后可管理自动备份与数据导入导出:
+    'Connect to a live server to manage automatic backups, exports, and restores.',
   自动备份: 'Automatic backups',
   尚未完成首次备份: 'No backup completed yet',
   状态无法读取: 'Status unavailable',
@@ -1498,7 +1505,6 @@ export const EN: Record<string, string> = {
   '已保存当前状态并完成恢复准备，重启服务后生效':
     'Current state saved and restore staged. Restart the server to apply.',
   导入数据: 'Import data',
-  选择备份文件: 'Choose backup file',
   '正在导入…': 'Importing…',
   '正在上传备份文件 ({percent}%)…': 'Uploading backup archive ({percent}%)…',
   '正在校验并导入数据…': 'Verifying and importing data…',
@@ -2107,7 +2113,6 @@ export const EN: Record<string, string> = {
   会话: 'Session',
   摘要: 'Digest',
   压缩: 'Compaction',
-  执行环境: 'Execution',
   安全: 'Security',
   关闭设置: 'Close settings',
   颜色主题: 'Color theme',
@@ -2574,7 +2579,6 @@ export const EN: Record<string, string> = {
   未知版本: 'Unknown version',
   '开发版 · {commit}': 'Dev · {commit}',
   当前版本: 'Version',
-  关于: 'About',
   当前主机版本: 'Current host version',
   '远程主机正忙，空闲后会自动更新到 {version}。':
     'The remote host is busy; it will update to {version} when idle.',
@@ -3022,7 +3026,6 @@ export const EN: Record<string, string> = {
   生成链接: 'Create link',
   该服务商: 'the provider',
   更新: 'Update',
-  应用更新: 'App updates',
   立即更新: 'Update now',
   '更新中…': 'Updating…',
   '有新版本 v{version} 可用': 'Version v{version} is available',

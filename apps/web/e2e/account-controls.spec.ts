@@ -319,7 +319,7 @@ test('settings account: section titles align with rows below and account name us
   await page.goto('/app/settings/account');
   await expect(page.getByTestId('account-appearance')).toBeVisible();
   await expect(page.getByTestId('account-about')).toBeVisible();
-  await expect(page.getByTestId('account-backup')).toBeVisible();
+  await expect(page.getByTestId('account-backup')).toHaveCount(0);
 
   const metrics = await page.evaluate(() => {
     const xOf = (selector: string) =>
@@ -329,14 +329,10 @@ test('settings account: section titles align with rows below and account name us
     const headStyle = head ? getComputedStyle(head) : null;
     const nameStyle = accountName ? getComputedStyle(accountName) : null;
     return {
-      headX: xOf('[data-testid="settings-head"]'),
+      accountCardX: xOf('.account-card'),
       languageLabelX: xOf('[data-settings-label="语言"] span[id]'),
       appearanceTitleX: xOf('[data-testid="account-appearance"] h2'),
       appearanceRowX: xOf('[data-testid="account-appearance"] [data-settings-label] span[id]'),
-      aboutTitleX: xOf('[data-testid="account-about"] h2'),
-      aboutRowX: xOf('[data-testid="account-about"] [data-settings-label] span[id]'),
-      backupTitleX: xOf('[data-testid="account-backup"] h2'),
-      backupRowX: xOf('[data-testid="account-backup"] [data-settings-label] span[id]'),
       headFont: headStyle?.fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? null,
       nameFont: nameStyle?.fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? null,
       nameSize: nameStyle?.fontSize ?? null,
@@ -346,15 +342,11 @@ test('settings account: section titles align with rows below and account name us
 
   expect(metrics.appearanceTitleX).not.toBeNull();
   expect(metrics.appearanceRowX).not.toBeNull();
-  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.aboutTitleX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.appearanceTitleX ?? 0) - (metrics.backupTitleX ?? 0))).toBeLessThan(1);
   expect(Math.abs((metrics.languageLabelX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.aboutRowX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
-  expect(Math.abs((metrics.backupRowX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
   const cardInset = (metrics.appearanceRowX ?? 0) - (metrics.appearanceTitleX ?? 0);
   expect(cardInset).toBeGreaterThanOrEqual(11);
   expect(cardInset).toBeLessThanOrEqual(13);
-  const titleInset = (metrics.appearanceTitleX ?? 0) - (metrics.headX ?? 0);
+  const titleInset = (metrics.appearanceTitleX ?? 0) - (metrics.accountCardX ?? 0);
   expect(titleInset).toBeGreaterThanOrEqual(3);
   expect(titleInset).toBeLessThanOrEqual(5);
 
@@ -362,4 +354,19 @@ test('settings account: section titles align with rows below and account name us
   expect(metrics.nameFont).not.toMatch(/sourceSerif4/i);
   expect(metrics.nameSize).toBe('18px');
   expect(metrics.nameWeight).toBe('600');
+
+  await page.locator('[data-settings-section="backup"]').click();
+  await expect(page.getByTestId('settings-head')).toHaveText('数据与备份');
+  const backup = page.getByTestId('account-backup');
+  await backup.waitFor();
+  await expect(backup.locator('[data-settings-label="导出数据"] span[id]')).toHaveText('导出数据');
+  await expect(backup.getByTestId('backup-export-all')).toHaveText('下载备份');
+  await expect(backup.getByTestId('backup-import-trigger')).toHaveText('选择文件');
+  const backupWidths = await backup.evaluate(() => ({
+    runNow: document.querySelector('[data-testid="backup-run-now"]')?.getBoundingClientRect().width ?? 0,
+    exportAll: document.querySelector('[data-testid="backup-export-all"]')?.getBoundingClientRect().width ?? 0,
+    importBtn: document.querySelector('[data-testid="backup-import-trigger"]')?.getBoundingClientRect().width ?? 0,
+  }));
+  expect(Math.abs(backupWidths.runNow - backupWidths.exportAll)).toBeLessThanOrEqual(1);
+  expect(Math.abs(backupWidths.exportAll - backupWidths.importBtn)).toBeLessThanOrEqual(1);
 });

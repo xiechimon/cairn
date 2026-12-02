@@ -10,13 +10,14 @@ Routes, settings paths, keyboard shortcuts and test ids below are extracted from
 
 | Section | Path in the settings window | Feature |
 |---|---|---|
-| `account` | `设置` (Settings) › `账号` (Account) | [Account and team](#account-and-team) |
-| `routing` | `设置` (Settings) › `模型` (Model) › `模型` (Model) | [Model and work routing](#routing) |
-| `machines` | `设置` (Settings) › `执行环境` (Execution) › `执行机` (Runners) | [Machines](#machines) |
-| `skills` | `设置` (Settings) › `执行环境` (Execution) › `技能` (Skills) | [Skills](#skills) |
-| `mcp` | `设置` (Settings) › `执行环境` (Execution) › `应用` (Apps) | [MCP servers](#mcp-servers) |
-| `secrets` | `设置` (Settings) › `安全` (Security) › `密钥与环境变量` (Secrets & env vars) | [Secrets](#secrets) |
-| `remote` | `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access) | [Remote access over the tailnet](#remote-access) |
+| `account` | `设置` (Settings) › `通用` (General) › `账号` (Account) | [Account and team](#account-and-team) |
+| `routing` | `设置` (Settings) › `模型与执行` (Models & Execution) › `模型` (Model) | [Model and work routing](#routing) |
+| `machines` | `设置` (Settings) › `模型与执行` (Models & Execution) › `执行机` (Runners) | [Machines](#machines) |
+| `skills` | `设置` (Settings) › `模型与执行` (Models & Execution) › `技能` (Skills) | [Skills](#skills) |
+| `mcp` | `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps) | [MCP servers](#mcp-servers) |
+| `secrets` | `设置` (Settings) › `安全与数据` (Security & Data) › `密钥与环境变量` (Secrets & env vars) | [Secrets](#secrets) |
+| `remote` | `设置` (Settings) › `安全与数据` (Security & Data) › `远程访问` (Remote access) | [Remote access over the tailnet](#remote-access) |
+| `backup` | `设置` (Settings) › `安全与数据` (Security & Data) › `数据与备份` (Data and backups) | [Server backup and deploy status](#server-status) |
 | `im` | `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps) | [IM connections](#im-connections) |
 
 ## Features
@@ -274,7 +275,7 @@ Reach:
 2. `click testid:routing-section`
 
 - Web routes: `/app/resources/model-routing`, `/app/resources/routing-settings`, `/app/settings/team`, `/app/team`
-- Settings: `设置` (Settings) › `模型` (Model) › `模型` (Model)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `模型` (Model)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `frequent-model-drag-grip`, `frequent-model-mark`, `frequent-model-row`, `frequent-models`, `frequent-models-empty`, `project-override-reset`, `route-override-dialog`, `route-override-machine`, `route-override-mcp-*`, `route-override-platform`, `route-override-save`, `routing-add-provider`, `routing-coordinator-default`, `routing-project-overrides`, `routing-rule-*`, `routing-rule-new-*`, `routing-section`
 - Research: [docs/research/capability-routing-2026-11-06.md](../../../docs/research/capability-routing-2026-11-06.md), [docs/research/agent-machine-routing.md](../../../docs/research/agent-machine-routing.md) (not on main)
@@ -487,7 +488,7 @@ Reach:
 4. `click testid:tailnet-start`
 
 - Web routes: `/app/resources/machines`, `/app/resources/machines/:id`
-- Settings: `设置` (Settings) › `执行环境` (Execution) › `执行机` (Runners)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `执行机` (Runners)
 - Keyboard shortcuts in its code: `D`, `F`, `U`
 - Test ids in its code: `add-machine-mode-tabs`, `desktop-connect-hint`, `enrolling`, `enrollment-code-hint`, `installing`, `machine-default`, `machine-hostname`, `machine-item`, `machine-item-name`, `machine-item-status`, `machine-list`, `machine-menu`, `machine-menu-check-updates`, `machine-menu-default`, `machine-menu-delete`, `machine-os`, `machine-specs`, `machines-scroll`, `resource-empty`, `starting`, `tailnet-check`, `tailnet-failed`, `tailnet-online`, `tailnet-peer-*`, `tailnet-peer-empty`, `tailnet-peer-list`, `tailnet-peer-loading`, `tailnet-progress`, `tailnet-start`, `tailscale-ready`
 - Verify recipes: [.claude/skills/verify-cairn/features/machines-local-row.md](features/machines-local-row.md)
@@ -546,7 +547,7 @@ Reach:
 3. `click testid:subscription-verify`
 
 - Web routes: `/app/resources/providers`
-- Settings: `设置` (Settings) › `模型` (Model) › `模型` (Model)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `模型` (Model)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `antigravity-detail-login`, `antigravity-local-hint`, `antigravity-local-import`, `antigravity-local-login`, `antigravity-local-row`, `antigravity-local-skeleton`, `antigravity-relogin`, `antigravity-relogin-state`, `antigravity-remote-code-input`, `antigravity-remote-login`, `antigravity-remote-login-*`, `devin-local-import`, `devin-local-login`, `providers-empty`, `providers-partial-error`, `subscription-quota`, `subscription-quota-balance`, `subscription-quota-mini`, `subscription-quota-name`, `subscription-quota-remaining`, `subscription-quota-reset`, `subscription-quota-window`
 - Verify recipes: [.claude/skills/verify-cairn/features/providers-tabs.md](features/providers-tabs.md), [.claude/skills/verify-cairn/features/provider-picker.md](features/provider-picker.md)
@@ -569,7 +570,7 @@ Reach:
 4. `click testid:webrtc-toggle-host`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access)
+- Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `connect-remote-host-name`, `connect-remote-host-submit`, `connect-remote-host-url`, `connect-remote-webrtc-status`, `copy-route-*`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-devices-section`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `remote-routes-section`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`, `webrtc-remote-section`, `webrtc-status-label`, `webrtc-status-row`, `webrtc-toggle-host`
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
@@ -644,9 +645,9 @@ Reach:
 1. `settings account`
 
 - Web routes: `/app/account`
-- Settings: `设置` (Settings) › `账号` (Account)
+- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `account-about`, `account-appearance`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`, `server-version`
+- Test ids in its code: `account-appearance`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`
 - Verify recipes: [.claude/skills/verify-cairn/features/avatars.md](features/avatars.md)
 - Research: [docs/research/bot-identity-and-coauthorship-2026-11-07.md](../../../docs/research/bot-identity-and-coauthorship-2026-11-07.md)
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
@@ -666,7 +667,7 @@ Reach:
 
 - Web routes: `/app/settings/:section?`
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `settings-body`, `settings-content`, `settings-head`, `settings-title`
+- Test ids in its code: `account-about`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `server-version`, `settings-body`, `settings-content`, `settings-head`, `settings-title`, `settings-version-footer`
 - Verify recipes: [.claude/skills/verify-cairn/features/hotkeys.md](features/hotkeys.md), [.claude/skills/verify-cairn/features/persona-verify.md](features/persona-verify.md)
 - Research: [docs/research/ai-frontend-quality-2026-11-06.md](../../../docs/research/ai-frontend-quality-2026-11-06.md) (not on main), [docs/research/ui-ux-audit-2026-11-06.md](../../../docs/research/ui-ux-audit-2026-11-06.md) (not on main)
 - Frontend design: [docs/design/claude-ai-spec.md](../../../docs/design/claude-ai-spec.md), [docs/design/references/settings](../../../docs/design/references/settings)
@@ -684,7 +685,7 @@ Reach:
 1. `settings account`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `账号` (Account)
+- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: none
 - Verify recipes: [.claude/skills/verify-cairn/features/theme.md](features/theme.md)
@@ -828,9 +829,9 @@ Reach:
 2. `click testid:local-api-toggle`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `账号` (Account)
+- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `account-about`, `account-appearance`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`, `server-version`
+- Test ids in its code: `account-appearance`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`
 - Research: n/a: aligned with OpenBot docs/automation.md local scripts API contract
 - Frontend design: [docs/design/references/settings](../../../docs/design/references/settings)
 - Backend design: [docs/design/p1-1-local-scripts-api.md](../../../docs/design/p1-1-local-scripts-api.md)
@@ -847,7 +848,7 @@ Reach:
 1. `settings mcp`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `执行环境` (Execution) › `应用` (Apps)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `mail-account-*`, `mail-add`, `mail-address-input`, `mail-connect-submit`, `mail-imap-host-input`, `mail-imap-port-input`, `mail-password-input`, `mail-remove-*`, `mail-retry-*`, `mail-rule-*`, `mail-rule-add`, `mail-rule-pattern-input`, `mail-rule-remove-*`, `mail-rules-*`, `mail-smtp-host-input`, `mail-smtp-port-input`
 - Research: n/a: the binding contract is docs/design/mail-connector.md; no reference product is copied
@@ -867,7 +868,7 @@ Reach:
 2. `click testid:resource-row`
 
 - Web routes: `/app/resources/mcp-servers`
-- Settings: `设置` (Settings) › `执行环境` (Execution) › `应用` (Apps)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `mcp-add-server`, `mcp-catalog`, `mcp-connected`, `mcp-local`, `mcp-oauth-error`
 - Verify recipes: [.claude/skills/verify-cairn/features/mcp-servers.md](features/mcp-servers.md)
@@ -988,7 +989,7 @@ Reach:
 3. `click label:机密`
 
 - Web routes: `/app/resources/secrets`
-- Settings: `设置` (Settings) › `安全` (Security) › `密钥与环境变量` (Secrets & env vars)
+- Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `密钥与环境变量` (Secrets & env vars)
 - Keyboard shortcuts in its code: `D`, `E`, `S`
 - Test ids in its code: `bulk-secret-preview`, `chief-secret-request`, `chief-secret-request-input`, `resource-empty`, `secret-bulk`, `secret-convert-confirm`, `secret-kind`, `secret-menu`, `secret-menu-convert`, `secret-menu-delete`, `secret-menu-edit`, `secret-scope`, `secret-value`
 - Research: [docs/research/1775-gateway-prior-art.md](../../../docs/research/1775-gateway-prior-art.md)
@@ -1008,6 +1009,7 @@ Reach:
 2. `click testid:backup-warning`
 
 - Web routes: none
+- Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `数据与备份` (Data and backups)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `account-backup`, `backup-export-all`, `backup-history-list`, `backup-history-toggle`, `backup-import-confirm`, `backup-import-progress`, `backup-import-trigger`, `backup-restore-confirm`, `backup-run-now`, `backup-snapshot-row`, `backup-status-text`, `backup-warning`, `new-deploy-dismiss`, `remote-update-action`, `remote-update-bar`
 - Research: [docs/research/deploy-drain-2026-11-09.md](../../../docs/research/deploy-drain-2026-11-09.md)
@@ -1049,7 +1051,7 @@ Reach:
 2. `click testid:resource-import`
 
 - Web routes: `/app/resources/skills`
-- Settings: `设置` (Settings) › `执行环境` (Execution) › `技能` (Skills)
+- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `技能` (Skills)
 - Keyboard shortcuts in its code: `D`
 - Test ids in its code: `chief-skill-learning-notice`, `resource-empty`, `resource-import`, `skill-candidate`, `skill-candidate-all`, `skill-candidates`, `skill-candidates-empty`, `skill-dialog-loading`, `skill-github-connect`, `skill-github-loading`, `skill-github-repo-picker`, `skill-import-source`, `skill-learning-undo`, `skill-learning-view`, `skill-row-menu`, `skill-row-menu-delete`, `skill-search-empty`
 - Verify recipes: [.claude/skills/verify-cairn/features/skills-page.md](features/skills-page.md), [.claude/skills/verify-cairn/features/skill-import.md](features/skill-import.md), [.claude/skills/verify-cairn/features/skills-injection.md](features/skills-injection.md)

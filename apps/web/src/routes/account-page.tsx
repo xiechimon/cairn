@@ -1,17 +1,10 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import {
-  useApiMutations,
-  useLocalApi,
-  useServerVersion,
-  useSetLocalApiEnabled,
-} from '../api/hooks.js';
+import { useApiMutations, useLocalApi, useSetLocalApiEnabled } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { useDesktopUpdateControl } from '../board/desktop-update.js';
 import { useNotificationPermission } from '../board/notify-banner.js';
 import { type NotifyPref, persistNotifyPref, readNotifyPref } from '../board/notify-pref.js';
-import { formatServerVersion } from '../board/remote-update-bar.js';
 import { ProfileHeader } from '../components/profile-card.js';
 import {
   SETTINGS_SELECT_TRIGGER_CLS,
@@ -44,7 +37,6 @@ import {
   subscribeDevicePush,
   unsubscribeDevicePush,
 } from '../pwa/push-device.js';
-import { BackupSettingsSection } from '../resources/backup-settings-section.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { applyTheme, readStoredTheme, type ThemePreference } from '../theme.js';
 
@@ -80,17 +72,8 @@ export function AccountPage() {
     notifyPref === null ? desktopShell || notifyPermission === 'granted' : notifyPref === 'on';
   const notifyBlocked = !desktopShell && notifyPrefOn && notifyPermission === 'denied';
   const devicePushLive = live && teamId !== undefined && !desktopShell && pushDeviceSupported();
-  const serverVersion = useServerVersion(live);
   const localApi = useLocalApi(live);
   const setLocalApi = useSetLocalApiEnabled();
-  const desktopUpdate = useDesktopUpdateControl();
-  const showDesktopUpdate = desktopUpdate.bridge !== null;
-  const desktopActionLabel =
-    desktopUpdate.state.status === 'available' || desktopUpdate.state.status === 'ready'
-      ? t('立即更新')
-      : desktopUpdate.state.status === 'error' || desktopUpdate.state.status === 'offline'
-        ? t('重试')
-        : t('检查更新');
   const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme(safeLocalStorage()));
   const [deviceSubscribed, setDeviceSubscribed] = useState<boolean | null>(null);
   const deviceActual = useRef<boolean | null>(null);
@@ -235,62 +218,6 @@ export function AccountPage() {
             </SettingsRow>
           </SettingsCard>
         </SettingsSection>
-        {(live || showDesktopUpdate) && (
-          <SettingsSection title={t('关于')} testId="account-about">
-            <SettingsCard>
-              {live && (
-                <SettingsRow label={t('当前版本')}>
-                  <span
-                    className="text-ui text-content-secondary tabular-nums"
-                    data-testid="server-version"
-                    aria-busy={serverVersion.isPending ? 'true' : 'false'}
-                  >
-                    {serverVersion.isPending ? (
-                      <span aria-hidden="true" className="inline-block h-5" />
-                    ) : (
-                      formatServerVersion(
-                        serverVersion.data?.version ?? null,
-                        serverVersion.data?.commit ?? null,
-                        t,
-                      )
-                    )}
-                  </span>
-                </SettingsRow>
-              )}
-              {showDesktopUpdate && (
-                <SettingsRow
-                  label={t('应用更新')}
-                  testId="account-desktop-update-row"
-                  dataStatus={desktopUpdate.state.status}
-                >
-                  <span
-                    className="text-ui text-content-secondary tabular-nums"
-                    data-testid="account-desktop-update-status"
-                  >
-                    {desktopUpdate.view.label}
-                  </span>
-                  {desktopUpdate.state.status !== 'unsupported' && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="flex-none pointer-coarse:min-h-11"
-                      data-testid="account-desktop-update-action"
-                      disabled={desktopUpdate.view.busy}
-                      title={
-                        desktopUpdate.state.status === 'error'
-                          ? desktopUpdate.state.message
-                          : undefined
-                      }
-                      onClick={() => void desktopUpdate.triggerUpdate()}
-                    >
-                      {desktopActionLabel}
-                    </Button>
-                  )}
-                </SettingsRow>
-              )}
-            </SettingsCard>
-          </SettingsSection>
-        )}
         {live && localApi.data !== undefined && (
           <SettingsSection title={t('本地脚本')} testId="account-local-api">
             <SettingsCard>
@@ -324,7 +251,6 @@ export function AccountPage() {
             </SettingsCard>
           </SettingsSection>
         )}
-        <BackupSettingsSection />
       </div>
     </PageShell>
   );

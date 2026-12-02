@@ -40,7 +40,7 @@ describe('settings-trim', () => {
         /id:\s*'([^']+)'[\s\S]*?label:\s*'([^']+)'[\s\S]*?element:\s*\(\)\s*=>\s*<([A-Za-z0-9_]+)\s*\/>/g,
       ),
     ];
-    expect(sections.length).toBe(8);
+    expect(sections.length).toBe(9);
 
     for (const [, id, label, component] of sections) {
       const filePath = component ? importMap.get(component) : undefined;

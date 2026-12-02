@@ -1,12 +1,13 @@
 import type { BackupHealth, BackupSnapshotSummary } from '@cairn/shared';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Database } from 'lucide-react';
 import { useState } from 'react';
 import { fetchWithSession } from '../api/auth.js';
 import { useBackupMutations, useServerBackup } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
+import { SettingsCard, SettingsRow } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '../components/ui/empty.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 
@@ -89,10 +90,45 @@ export function BackupSettingsSection() {
   const [reasonOpen, setReasonOpen] = useState(false);
   const [confirmSnapshot, setConfirmSnapshot] = useState<BackupSnapshotSummary | null>(null);
 
-  if (!live) return null;
+  if (live && backupQ.isPending) {
+    return (
+      <div data-testid="account-backup" className="flex flex-col gap-6" aria-busy="true">
+        <SettingsCard>
+          <SettingsRow label={t('自动备份')}>
+            <span aria-hidden="true" className="inline-block h-7 w-20" />
+          </SettingsRow>
+          <SettingsRow label={t('导出数据')}>
+            <span aria-hidden="true" className="inline-block h-7 w-20" />
+          </SettingsRow>
+          <SettingsRow label={t('导入数据')}>
+            <span aria-hidden="true" className="inline-block h-7 w-20" />
+          </SettingsRow>
+          <SettingsRow label={t('历史备份')}>
+            <span aria-hidden="true" className="inline-block h-7 w-24" />
+          </SettingsRow>
+        </SettingsCard>
+      </div>
+    );
+  }
+
   const health = backupQ.data;
   const managed = health?.managed;
-  if (managed === undefined || !managed.enabled) return null;
+  if (!live || managed === undefined || !managed.enabled) {
+    return (
+      <div data-testid="account-backup" className="flex flex-col gap-6">
+        <SettingsCard className="py-10">
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Database />
+              </EmptyMedia>
+              <EmptyDescription>{t('连接服务端后可管理自动备份与数据导入导出')}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        </SettingsCard>
+      </div>
+    );
+  }
 
   const statusLine = backupStatusLine(health, locale, t);
   const snapshots = managed.snapshots;
@@ -216,7 +252,7 @@ export function BackupSettingsSection() {
   };
 
   return (
-    <SettingsSection title={t('数据与备份')} testId="account-backup">
+    <div data-testid="account-backup" className="flex flex-col gap-6">
       <SettingsCard>
         <SettingsRow
           label={t('自动备份')}
@@ -251,7 +287,7 @@ export function BackupSettingsSection() {
           <Button
             variant="outline"
             size="sm"
-            className="min-w-28 pointer-coarse:h-11"
+            className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
             data-testid="backup-run-now"
             onClick={() =>
@@ -266,18 +302,18 @@ export function BackupSettingsSection() {
         </SettingsRow>
 
         <SettingsRow
-          label={t('下载全部数据')}
-          status={t('导出所有对话、任务、附件和配置到本地文件（不含密钥文件）')}
+          label={t('导出数据')}
+          info={t('导出所有对话、任务、附件和配置到本地文件（不含密钥文件）')}
         >
           <Button
             variant="outline"
             size="sm"
-            className="pointer-coarse:h-11"
+            className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
             data-testid="backup-export-all"
             onClick={() => void handleExport()}
           >
-            {exporting ? t('正在打包…') : t('下载全部数据')}
+            {exporting ? t('正在打包…') : t('下载备份')}
           </Button>
         </SettingsRow>
 
@@ -285,12 +321,12 @@ export function BackupSettingsSection() {
           <Button
             variant="outline"
             size="sm"
-            className="pointer-coarse:h-11"
+            className="min-w-24 pointer-coarse:h-11"
             disabled={busy}
             data-testid="backup-import-trigger"
             onClick={handlePickImportFile}
           >
-            {isImporting ? t('正在导入…') : t('选择备份文件')}
+            {isImporting ? t('正在导入…') : t('选择文件')}
           </Button>
         </SettingsRow>
 
@@ -433,6 +469,6 @@ export function BackupSettingsSection() {
           </div>
         </DialogShell>
       )}
-    </SettingsSection>
+    </div>
   );
 }

@@ -1,5 +1,6 @@
 import { QueryClientContext } from '@tanstack/react-query';
 import {
+  Database,
   type LucideIcon,
   MessageCircle,
   Plug,
@@ -55,6 +56,7 @@ import {
   type SettingsSectionId,
   storedSettingsSection,
 } from './settings-href.js';
+import { SettingsVersionFooter } from './settings-version-footer.js';
 
 const MachinesPage = retryableLazy(() =>
   import('../resources/machines-page.js').then((m) => ({ default: m.MachinesPage })),
@@ -73,6 +75,9 @@ const SkillsPage = retryableLazy(() =>
 );
 const AccountPage = retryableLazy(() =>
   import('../routes/account-page.js').then((m) => ({ default: m.AccountPage })),
+);
+const BackupPage = retryableLazy(() =>
+  import('../routes/backup-page.js').then((m) => ({ default: m.BackupPage })),
 );
 const ImConnectionsPage = retryableLazy(() =>
   import('../routes/im-page.js').then((m) => ({ default: m.ImConnectionsPage })),
@@ -108,19 +113,18 @@ interface Group {
 
 const GROUPS: Group[] = [
   {
-    heading: null,
+    heading: '通用',
     sections: [
       {
         id: 'account',
         label: '账号',
         Icon: User,
-        keywords: ['backup', 'restore', 'export', '自动备份', '历史备份', '数据与备份', '导出'],
         element: () => <AccountPage />,
       },
     ],
   },
   {
-    heading: '模型',
+    heading: '模型与执行',
     sections: [
       {
         id: 'routing',
@@ -153,11 +157,6 @@ const GROUPS: Group[] = [
         ],
         element: () => <ModelRoutingPage />,
       },
-    ],
-  },
-  {
-    heading: '执行环境',
-    sections: [
       {
         id: 'machines',
         label: '执行机',
@@ -193,7 +192,7 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    heading: '安全',
+    heading: '安全与数据',
     sections: [
       {
         id: 'secrets',
@@ -208,6 +207,13 @@ const GROUPS: Group[] = [
         Icon: Smartphone,
         keywords: ['remote', 'tailscale', 'pair', 'qr', '配对', '二维码', '远程'],
         element: () => <RemoteAccessPage />,
+      },
+      {
+        id: 'backup',
+        label: '数据与备份',
+        Icon: Database,
+        keywords: ['backup', 'restore', 'export', '自动备份', '历史备份', '数据与备份', '导出'],
+        element: () => <BackupPage />,
       },
     ],
   },
@@ -427,6 +433,59 @@ export function SettingsDialog({
   );
   const orderedPanelIds =
     shown === undefined ? [] : planVisitedSettingsPanels(visitedSections, shown.id);
+  const closeButton = (
+    <IconTooltip
+      label={t('关闭设置')}
+      side="bottom"
+      trigger={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="pointer-coarse:-mr-2 pointer-coarse:size-11"
+          onClick={onClose}
+        />
+      }
+    >
+      <X />
+    </IconTooltip>
+  );
+  const panelsBody = (
+    <SettingsMatchProvider value={matchLabel}>
+      {orderedPanelIds.map((panelId) => {
+        const entry = SECTION_BY_ID.get(panelId);
+        if (entry === undefined) return null;
+        const active = shown !== undefined && entry.id === shown.id;
+        return (
+          <div
+            key={entry.id}
+            data-settings-panel={entry.id}
+            hidden={!active}
+            aria-hidden={!active || undefined}
+            ref={(node) => {
+              panelRefs.current.set(entry.id, node);
+            }}
+            onScrollCapture={(event) => {
+              if (!active) return;
+              if (
+                event.target instanceof Element &&
+                !event.target.classList.contains('overflow-y-auto')
+              ) {
+                return;
+              }
+              captureSectionScrollTop(scrollOffsetsRef.current, entry.id, event.currentTarget);
+            }}
+            className={active ? 'contents' : 'hidden'}
+          >
+            <EmbeddedShell.Provider
+              value={active ? { toolbarSlot, titleMetaSlot } : HIDDEN_EMBEDDED_SHELL}
+            >
+              <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
+            </EmbeddedShell.Provider>
+          </div>
+        );
+      })}
+    </SettingsMatchProvider>
+  );
   return (
     <DialogShell
       bare
@@ -468,55 +527,47 @@ export function SettingsDialog({
         onClose();
       }}
     >
-      <div ref={setFocusRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
-        <header
-          data-testid="settings-title"
-          className={
-            tabs
-              ? 'desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 border-b border-border pr-3 pl-4'
-              : 'flex h-11 flex-none items-center justify-between gap-2 border-b border-border pr-3 pl-4'
-          }
-        >
-          <h1 className="m-0 text-heading font-title text-foreground">{t('设置')}</h1>
-          <IconTooltip
-            label={t('关闭设置')}
-            side="bottom"
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="pointer-coarse:-mr-2 pointer-coarse:size-11"
-                onClick={onClose}
-              />
-            }
+      <div
+        ref={setFocusRef}
+        tabIndex={-1}
+        className={
+          tabs ? 'flex min-h-0 flex-1 flex-col outline-none' : 'flex min-h-0 flex-1 outline-none'
+        }
+      >
+        {tabs && (
+          <header
+            data-testid="settings-title"
+            className="desktop-titlebar-head flex h-11 flex-none items-center justify-between gap-2 border-b border-border pr-3 pl-4"
           >
-            <X />
-          </IconTooltip>
-        </header>
-        <div className="flex min-h-0 flex-auto">
-          {!tabs && (
-            <div
-              onClickCapture={(event) => {
-                setMatchLabel(null);
-                storePickedSection(event.target);
-              }}
-              className="w-(--settings-nav-w) flex-none border-r border-border"
-            >
-              <SettingsNav
-                groups={groups}
-                current={shown?.id ?? null}
-                hrefFor={hrefFor}
-                search={searchField}
-                onPrefetch={handlePrefetchSection}
-              />
-            </div>
-          )}
+            <h1 className="m-0 text-heading font-title text-foreground">{t('设置')}</h1>
+            {closeButton}
+          </header>
+        )}
+        {!tabs && (
           <div
-            data-testid="settings-content"
-            onPointerDownCapture={() => setMatchLabel(null)}
-            className="flex min-w-0 flex-auto flex-col"
+            onClickCapture={(event) => {
+              setMatchLabel(null);
+              storePickedSection(event.target);
+            }}
+            className="w-(--settings-nav-w) flex-none border-r border-border"
           >
-            {tabs && (
+            <SettingsNav
+              groups={groups}
+              current={shown?.id ?? null}
+              hrefFor={hrefFor}
+              search={searchField}
+              onPrefetch={handlePrefetchSection}
+              footer={<SettingsVersionFooter />}
+            />
+          </div>
+        )}
+        <div
+          data-testid="settings-content"
+          onPointerDownCapture={() => setMatchLabel(null)}
+          className="flex min-h-0 min-w-0 flex-auto flex-col"
+        >
+          {tabs ? (
+            <>
               <div
                 onClickCapture={(event) => {
                   setMatchLabel(null);
@@ -532,66 +583,65 @@ export function SettingsDialog({
                   onPrefetch={handlePrefetchSection}
                 />
               </div>
-            )}
-            {shown !== undefined && (
-              <div className="flex flex-none items-center gap-3 px-4 pt-4 pb-3">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <h2
-                    data-testid="settings-head"
-                    className="m-0 min-w-0 truncate text-heading font-title text-foreground"
-                  >
-                    {t(shown.label)}
-                  </h2>
+              {shown !== undefined && (
+                <div className="flex flex-none items-center gap-3 px-4 pt-4 pb-3">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <h2
+                      data-testid="settings-head"
+                      className="m-0 min-w-0 truncate text-heading font-title text-foreground"
+                    >
+                      {t(shown.label)}
+                    </h2>
+                    <div
+                      ref={setTitleMetaSlot}
+                      className="flex flex-none items-center empty:hidden"
+                    />
+                  </div>
                   <div
-                    ref={setTitleMetaSlot}
-                    className="flex flex-none items-center empty:hidden"
+                    ref={setToolbarSlot}
+                    className="-my-1.5 ml-auto flex flex-none items-center"
                   />
                 </div>
-                <div ref={setToolbarSlot} className="-my-1.5 ml-auto flex flex-none items-center" />
+              )}
+            </>
+          ) : (
+            <header
+              data-testid="settings-title"
+              className="flex h-12 flex-none items-center gap-2 border-b border-border pr-3 pl-4"
+            >
+              <span className="flex-none text-ui text-content-secondary">{t('设置')}</span>
+              <span aria-hidden="true" className="flex-none text-ui text-content-secondary">
+                /
+              </span>
+              {shown !== undefined && (
+                <h2
+                  data-testid="settings-head"
+                  className="m-0 min-w-0 truncate text-heading font-title text-foreground"
+                >
+                  {t(shown.label)}
+                </h2>
+              )}
+              <div ref={setTitleMetaSlot} className="flex flex-none items-center empty:hidden" />
+              <div className="ml-auto flex flex-none items-center gap-2">
+                <div ref={setToolbarSlot} className="flex flex-none items-center empty:hidden" />
+                {closeButton}
               </div>
-            )}
-            <div data-testid="settings-body" className="flex min-h-0 flex-auto">
-              <SettingsMatchProvider value={matchLabel}>
-                {orderedPanelIds.map((panelId) => {
-                  const entry = SECTION_BY_ID.get(panelId);
-                  if (entry === undefined) return null;
-                  const active = shown !== undefined && entry.id === shown.id;
-                  return (
-                    <div
-                      key={entry.id}
-                      data-settings-panel={entry.id}
-                      hidden={!active}
-                      aria-hidden={!active || undefined}
-                      ref={(node) => {
-                        panelRefs.current.set(entry.id, node);
-                      }}
-                      onScrollCapture={(event) => {
-                        if (!active) return;
-                        if (
-                          event.target instanceof Element &&
-                          !event.target.classList.contains('overflow-y-auto')
-                        ) {
-                          return;
-                        }
-                        captureSectionScrollTop(
-                          scrollOffsetsRef.current,
-                          entry.id,
-                          event.currentTarget,
-                        );
-                      }}
-                      className={active ? 'contents' : 'hidden'}
-                    >
-                      <EmbeddedShell.Provider
-                        value={active ? { toolbarSlot, titleMetaSlot } : HIDDEN_EMBEDDED_SHELL}
-                      >
-                        <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
-                      </EmbeddedShell.Provider>
-                    </div>
-                  );
-                })}
-              </SettingsMatchProvider>
-            </div>
+            </header>
+          )}
+          <div
+            data-testid="settings-body"
+            className={tabs ? 'flex min-h-0 flex-auto' : 'flex min-h-0 flex-auto pt-3'}
+          >
+            {panelsBody}
           </div>
+          {tabs && shown?.id === 'account' && (
+            <div
+              data-testid="settings-version-footer"
+              className="flex-none border-t border-border px-4 py-3 empty:hidden"
+            >
+              <SettingsVersionFooter />
+            </div>
+          )}
         </div>
       </div>
     </DialogShell>

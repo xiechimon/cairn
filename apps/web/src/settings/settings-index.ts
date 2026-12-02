@@ -24,19 +24,24 @@ export const SETTINGS_ROW_INDEX: SettingsRowEntry[] = [
     keywords: ['local', 'api', 'script', 'cli', 'raycast', 'automation', '本地脚本'],
   },
   {
-    section: 'account',
+    section: 'backup',
     label: '自动备份',
     keywords: ['backup', 'restore', 'export', 'data', '备份', '恢复'],
   },
   {
-    section: 'account',
-    label: '下载全部数据',
-    keywords: ['backup', 'export', 'download', 'data', '导出'],
+    section: 'backup',
+    label: '导出数据',
+    keywords: ['backup', 'export', 'download', 'data', '导出', '下载全部数据', '下载备份'],
   },
   {
-    section: 'account',
+    section: 'backup',
     label: '导入数据',
-    keywords: ['backup', 'import', 'restore', '导入'],
+    keywords: ['backup', 'import', 'restore', '导入', '选择文件'],
+  },
+  {
+    section: 'backup',
+    label: '历史备份',
+    keywords: ['backup', 'history', 'restore', 'snapshot', '历史备份', '恢复'],
   },
   {
     section: 'routing',

@@ -430,16 +430,24 @@ function registerC34Suite(mode: 'desktop' | 'mobile') {
     });
 
     await page.goto('/app/settings/account');
+    await page.getByTestId('account-appearance').waitFor();
+
+    await expectNoLayoutShift(
+      page,
+      page.getByTestId('account-appearance'),
+      'settings footer server version loading -> loaded',
+      async () => {
+        await delay(600);
+        releaseVersion();
+        await expect(page.getByTestId('server-version')).toHaveAttribute('aria-busy', 'false');
+      },
+    );
+
+    await page.locator('[data-settings-section="backup"]').click();
     const backup = page.getByTestId('account-backup');
     await expect(backup).toBeVisible();
 
-    await expectNoLayoutShift(page, backup, 'account server version loading -> loaded', async () => {
-      await delay(600);
-      releaseVersion();
-      await expect(page.getByTestId('server-version')).toHaveAttribute('aria-busy', 'false');
-    });
-
-    const exportRow = page.locator('[data-settings-label="下载全部数据"]');
+    const exportRow = page.locator('[data-settings-label="导出数据"]');
     await expectNoLayoutShift(page, exportRow, 'account backup run-now loading + error toast', async () => {
       await page.getByTestId('backup-run-now').click();
       await expect(page.locator('[data-sonner-toast]').filter({ hasText: '备份失败，请重试。' })).toBeVisible();

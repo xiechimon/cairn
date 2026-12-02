@@ -2593,6 +2593,7 @@
         "web": [
           "apps/web/src/board/backup-banner.tsx",
           "apps/web/src/board/remote-update-bar.tsx",
+          "apps/web/src/routes/backup-page.tsx",
           "apps/web/src/resources/backup-settings-section.tsx"
         ],
         "server": [
@@ -2607,6 +2608,9 @@
         ]
       },
       "routes": {
+        "web": [
+          "settings:backup"
+        ],
         "server": [
           "/api/server/backup",
           "/api/server/backup/run",

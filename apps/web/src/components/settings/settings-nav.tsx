@@ -13,7 +13,6 @@ import { Link, type To } from 'react-router';
 import { useI18n } from '../../i18n/provider.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from '../ui/button.js';
-import { Separator } from '../ui/separator.js';
 
 export interface SettingsNavItem {
   id: string;
@@ -33,23 +32,33 @@ export function SettingsNav({
   hrefFor,
   search,
   onPrefetch,
+  footer,
 }: {
   groups: SettingsNavGroup[];
   current: string | null;
   hrefFor: (id: string) => To;
   search: ReactNode;
   onPrefetch?: (id: string) => void;
+  footer?: ReactNode;
 }) {
   const { t } = useI18n();
   return (
-    <nav aria-label={t('设置分区')} className="flex h-full min-h-0 flex-col gap-3 px-4 py-4">
+    <nav aria-label={t('设置分区')} className="flex h-full min-h-0 flex-col gap-3 px-4 pt-2.5 pb-4">
       {search}
       <div className="flex min-h-0 flex-auto flex-col overflow-y-auto">
         {groups.map((group, index) => (
           <Fragment key={group.heading ?? group.items[0]?.id}>
-            {index > 0 && <Separator aria-hidden className="mx-3 my-3.5 data-horizontal:w-auto" />}
             <div className="flex flex-col gap-0.5">
-              {group.heading !== null && <span className="sr-only">{group.heading}</span>}
+              {group.heading !== null && (
+                <span
+                  className={cn(
+                    'px-2.5 pb-1 text-caption font-medium text-content-secondary',
+                    index > 0 ? 'pt-3.5' : 'pt-0.5',
+                  )}
+                >
+                  {group.heading}
+                </span>
+              )}
               {group.items.map((item) => (
                 <Link
                   key={item.id}
@@ -76,6 +85,14 @@ export function SettingsNav({
           </Fragment>
         ))}
       </div>
+      {footer != null && (
+        <div
+          data-testid="settings-version-footer"
+          className="flex-none border-t border-border px-2.5 pt-3 empty:hidden"
+        >
+          {footer}
+        </div>
+      )}
     </nav>
   );
 }
