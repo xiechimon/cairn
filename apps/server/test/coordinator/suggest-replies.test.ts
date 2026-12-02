@@ -8,6 +8,7 @@ import {
   attachStructuredOutputSchema,
   repliesFromModelText,
   requestSuggestedReplies,
+  SUGGEST_REPLIES_ASK,
   SUGGEST_REPLIES_JSON_SCHEMA,
 } from '../../src/coordinator/runtime/suggest-replies.js';
 
@@ -154,6 +155,14 @@ it.each(['字', '😀', '\u0001'])(
       { role: 'system', content: 'PRIVATE-SYSTEM'.repeat(10_000), timestamp: 1 },
       { role: 'user', content: 'OLD-QUESTION'.repeat(10_000), timestamp: 1 },
       fauxAssistantMessage('OLD-ANSWER'.repeat(10_000)),
+      {
+        role: 'toolResult',
+        toolCallId: 'old-call',
+        toolName: 'private-tool',
+        content: [{ type: 'text', text: 'PRIVATE-RESULT'.repeat(10_000) }],
+        isError: false,
+        timestamp: 1,
+      },
       { role: 'user', content: 'previous question', timestamp: 1 },
       fauxAssistantMessage('previous answer'),
       {
@@ -167,14 +176,6 @@ it.each(['字', '😀', '\u0001'])(
       fauxAssistantMessage([{ type: 'thinking', thinking: 'PRIVATE-THINKING' }], {
         stopReason: 'toolUse',
       }),
-      {
-        role: 'toolResult',
-        toolCallId: 'call',
-        toolName: 'private-tool',
-        content: [{ type: 'text', text: 'PRIVATE-RESULT'.repeat(10_000) }],
-        isError: false,
-        timestamp: 1,
-      },
       fauxAssistantMessage(`LATEST${character.repeat(10_000)}NEXT-STEP`),
     ];
     const original = structuredClone(messages);
@@ -203,9 +204,98 @@ it.each(['字', '😀', '\u0001'])(
       },
     ]);
     expect(conversation.every((message) => [...message.content].length <= 500)).toBe(true);
+    expect(JSON.parse(data as string).recentTools).toBeUndefined();
     expect(JSON.stringify(requests)).not.toMatch(/PRIVATE-|OLD-/);
   },
 );
+
+it('includes up to three bounded recentTools summaries from the latest turn only', async () => {
+  const faux = fauxProvider({ provider: 'stub', models: [{ id: 'm', contextWindow: 200_000 }] });
+  const requests: Message[][] = [];
+  faux.setResponses([
+    (context: { messages: Message[] }) => {
+      requests.push(context.messages);
+      return fauxAssistantMessage('{"replies":["补上测试环境变量","看下第 88 行"]}');
+    },
+  ]);
+  const { models } = createCoordinatorModels([faux.provider]);
+  const longOutput = `FAIL_HEAD ${'😀'.repeat(300)} FAIL_TAIL`;
+  const messages: Message[] = [
+    { role: 'user', content: 'older turn prompt', timestamp: 1 },
+    {
+      role: 'toolResult',
+      toolCallId: 'older-1',
+      toolName: 'old_tool',
+      content: [{ type: 'text', text: 'OLDER-TOOL-MUST-BE-EXCLUDED' }],
+      isError: false,
+      timestamp: 2,
+    },
+    fauxAssistantMessage('older turn reply'),
+    { role: 'user', content: 'Check why build failed', timestamp: 3 },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-1',
+      toolName: 'first_dropped_tool',
+      content: [{ type: 'text', text: 'SHOULD-BE-DROPPED-OVER-LIMIT' }],
+      isError: false,
+      timestamp: 4,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-2',
+      toolName: 'empty_tool',
+      content: [{ type: 'image', data: 'aA==', mimeType: 'image/png' }],
+      isError: false,
+      timestamp: 5,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-3',
+      toolName: 'run_check',
+      content: [{ type: 'text', text: 'line one\n\n   line two   missing SECRET' }],
+      isError: true,
+      timestamp: 6,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'call-4',
+      toolName: 'get_logs',
+      content: [{ type: 'text', text: longOutput }],
+      isError: false,
+      timestamp: 7,
+    },
+    fauxAssistantMessage('Checked, details are on the task page.'),
+  ];
+  const original = structuredClone(messages);
+  const result = await requestSuggestedReplies(
+    models,
+    { provider: 'stub', modelId: 'm' },
+    messages,
+  );
+  expect(result?.replies).toEqual(['补上测试环境变量', '看下第 88 行']);
+  expect(messages).toEqual(original);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.[0]?.content).toBe(SUGGEST_REPLIES_ASK);
+  expect(SUGGEST_REPLIES_ASK).toContain('recentTools');
+  expect(Buffer.byteLength(JSON.stringify(requests[0]))).toBeLessThanOrEqual(16_384);
+  const payloadJson = JSON.parse(requests[0]?.at(-1)?.content as string) as {
+    recentTools?: { tool: string; status: string; summary: string }[];
+    conversation: { role: string; content: string }[];
+  };
+  expect(payloadJson.recentTools).toEqual([
+    { tool: 'empty_tool', status: 'ok', summary: '(empty)' },
+    { tool: 'run_check', status: 'err', summary: 'line one line two missing SECRET' },
+    {
+      tool: 'get_logs',
+      status: 'ok',
+      summary: `FAIL_HEAD ${'😀'.repeat(70)}…${'😀'.repeat(69)} FAIL_TAIL`,
+    },
+  ]);
+  expect(payloadJson.recentTools?.every((item) => [...item.summary].length <= 160)).toBe(true);
+  expect(JSON.stringify(requests)).not.toMatch(
+    /OLDER-TOOL-MUST-BE-EXCLUDED|SHOULD-BE-DROPPED-OVER-LIMIT/,
+  );
+});
 
 it('does not dispatch an image-only context', async () => {
   const faux = fauxProvider({ provider: 'stub', models: [{ id: 'm', contextWindow: 200_000 }] });
