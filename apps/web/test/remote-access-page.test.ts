@@ -2,12 +2,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../src/i18n/provider.js';
+import { WebRtcDirectSection } from '../src/resources/webrtc-remote-section.js';
 import {
+  buildRemotePairingLink,
+  formatDeviceActivity,
   PairedDevicesSection,
   RemoteRoutesSection,
-  formatDeviceActivity,
+  resolveRemoteAccessState,
 } from '../src/routes/remote-access-page.js';
-import { WebRtcDirectSection } from '../src/resources/webrtc-remote-section.js';
 
 describe('remote-access-page clarity', () => {
   it('renders 访问地址 section heading, tailnet label, and copy buttons for routes', () => {
@@ -99,5 +101,85 @@ describe('remote-access-page clarity', () => {
       expect(html).toContain(item.expected);
       expect(html).not.toContain('网络路径');
     }
+  });
+});
+
+describe('zero-LAN RemoteAccessPage pairing and hostOnline status', () => {
+  it('enables 配对新设备 on 127.0.0.1 and displays server hostOnline=true when signalUrl is wss://', () => {
+    const state = resolveRemoteAccessState({
+      live: true,
+      routesData: { environmentId: 'env-zero-lan', routes: [] },
+      origin: 'http://127.0.0.1:8787',
+      webrtcConfig: {
+        enabled: true,
+        environmentId: 'env-zero-lan',
+        routeMode: 'direct',
+        signalUrl: 'wss://signal.example.com',
+        signalToken: 'room-token-secret-1234',
+        iceServers: [],
+        protocolVersion: 1,
+        minProtocolVersion: 1,
+        hostOnline: true,
+        activePeers: 0,
+      },
+      webrtcHostEnabled: false,
+      webrtcStatus: 'offline',
+    });
+
+    expect(state.wsSignalEnabled).toBe(true);
+    expect(state.pairingBlocked).toBe(false);
+    expect(state.candidates).toEqual([{ origin: 'http://127.0.0.1:8787', source: 'page' }]);
+    expect(state.displayStatus).toBe('online');
+    expect(state.allowManualToggle).toBe(false);
+
+    const directHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(WebRtcDirectSection, {
+          status: state.displayStatus,
+          onToggleHost: undefined,
+        }),
+      }),
+    );
+    expect(directHtml).toContain('data-status="online"');
+    expect(directHtml).toContain('在线');
+    expect(directHtml).not.toContain('data-testid="webrtc-toggle-host"');
+
+    const fallbackState = resolveRemoteAccessState({
+      live: true,
+      routesData: { environmentId: 'env-local', routes: [] },
+      origin: 'http://127.0.0.1:8787',
+      webrtcConfig: {
+        enabled: true,
+        environmentId: 'env-local',
+        routeMode: 'private',
+        signalUrl: '/api/remote/signal',
+        iceServers: [],
+        protocolVersion: 1,
+        minProtocolVersion: 1,
+        hostOnline: false,
+        activePeers: 0,
+      },
+      webrtcHostEnabled: false,
+      webrtcStatus: 'offline',
+    });
+    expect(fallbackState.wsSignalEnabled).toBe(false);
+    expect(fallbackState.pairingBlocked).toBe(true);
+    expect(fallbackState.candidates).toEqual([]);
+    expect(fallbackState.displayStatus).toBe('offline');
+    expect(fallbackState.allowManualToggle).toBe(true);
+  });
+
+  it('includes signal and sig in pairing link when wss:// signalUrl is configured', () => {
+    const result = buildRemotePairingLink({
+      origin: 'http://127.0.0.1:8787',
+      code: 'CODE-9',
+      environmentId: 'env-zero-lan',
+      signalUrl: 'wss://signal.example.com',
+      signalToken: 'room-token-secret-1234',
+    });
+    expect(result.link).toContain('signal=wss%3A%2F%2Fsignal.example.com');
+    expect(result.link).toContain('sig=room-token-secret-1234');
+    expect(result.displayTarget).toBe('wss://signal.example.com');
   });
 });

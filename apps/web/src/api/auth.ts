@@ -9,6 +9,11 @@ import {
 } from '@cairn/shared';
 import { useSyncExternalStore } from 'react';
 import { DEMO_MODE } from '../demo/demo-gate.js';
+import {
+  clearWebRtcRemoteProfile,
+  dispatchWebRtcHttpRequest,
+  hasActiveWebRtcRemote,
+} from '../lib/webrtc-remote-bridge.js';
 import { clearPersistedQueryCache } from './query-persist.js';
 
 export const TOKEN_STORAGE_KEY = 'cairn.token';
@@ -162,6 +167,7 @@ export async function signInWithClerkToken(
 }
 
 export async function signOutSession(): Promise<void> {
+  clearWebRtcRemoteProfile();
   try {
     await fetch('/api/auth/signout', {
       method: 'POST',
@@ -374,6 +380,13 @@ export async function fetchWithSession(path: string, init?: RequestInit): Promis
   const page = new URL(globalThis.window?.location.href ?? 'http://localhost');
   const target = new URL(path, page);
   const protectedRequest = target.origin === page.origin && !isBrowserAuthExempt(target.pathname);
+  if (
+    protectedRequest &&
+    !target.pathname.startsWith('/api/remote/signal') &&
+    hasActiveWebRtcRemote()
+  ) {
+    return dispatchWebRtcHttpRequest(`${target.pathname}${target.search}`, init);
+  }
   const options: RequestInit = {
     ...init,
     credentials: 'same-origin',

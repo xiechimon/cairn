@@ -12,6 +12,8 @@ export const OWNER_PASSWORD_PATH = '/api/auth/password';
 export const OWNER_PASSWORD_SETTING_PATH = '/api/remote/sign-in-password';
 export const PAIR_FRAGMENT_KEY = 'pair';
 export const PAIR_FRAGMENT_ENVIRONMENT_KEY = 'env';
+export const PAIR_FRAGMENT_SIGNAL_KEY = 'signal';
+export const PAIR_FRAGMENT_SIGNAL_TOKEN_KEY = 'sig';
 export const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
 export const BROWSER_AUTH_HEADER = 'x-cairn-browser-auth';
 export const BROWSER_SESSION_PATH = '/api/auth/session';
@@ -282,22 +284,44 @@ export function maskDeviceToken(plaintext: string): string {
   return `${plaintext.slice(0, DEVICE_TOKEN_PREFIX.length + 6)}…`;
 }
 
+export interface ParsedPairFragment {
+  code: string;
+  environmentId: string;
+  signal?: string;
+  signalToken?: string;
+}
+
 export function pairingLink(input: {
   origin: string;
   code: string;
   environmentId: string;
+  signal?: string | null;
+  sig?: string | null;
 }): string {
   const fragment = new URLSearchParams({
     [PAIR_FRAGMENT_KEY]: input.code,
     [PAIR_FRAGMENT_ENVIRONMENT_KEY]: input.environmentId,
   });
+  const signal = input.signal?.trim() ?? '';
+  if (signal !== '') {
+    fragment.set(PAIR_FRAGMENT_SIGNAL_KEY, signal);
+    const sig = input.sig?.trim() ?? '';
+    if (sig !== '') fragment.set(PAIR_FRAGMENT_SIGNAL_TOKEN_KEY, sig);
+  }
   return `${input.origin}/app#${fragment.toString()}`;
 }
 
-export function parsePairFragment(hash: string): { code: string; environmentId: string } | null {
+export function parsePairFragment(hash: string): ParsedPairFragment | null {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const code = params.get(PAIR_FRAGMENT_KEY);
   const environmentId = params.get(PAIR_FRAGMENT_ENVIRONMENT_KEY);
   if (code === null || code === '' || environmentId === null || environmentId === '') return null;
-  return { code, environmentId };
+  const rawSignal = params.get(PAIR_FRAGMENT_SIGNAL_KEY)?.trim() ?? '';
+  const rawToken = params.get(PAIR_FRAGMENT_SIGNAL_TOKEN_KEY)?.trim() ?? '';
+  return {
+    code,
+    environmentId,
+    ...(rawSignal !== '' ? { signal: rawSignal } : {}),
+    ...(rawToken !== '' ? { signalToken: rawToken } : {}),
+  };
 }

@@ -1,15 +1,17 @@
 import {
+  isWebSocketSignalUrl,
   OWNER_PASSWORD_MIN_CHARS,
   type PairedDevice,
   type PairingCodeResponse,
   pairingLink,
   type RemoteRoute,
+  type WebRtcConfigResponse,
 } from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
 import type { FormEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { signOutSession } from '../api/auth.js';
+import { fetchWithSession, signOutSession } from '../api/auth.js';
 import {
   useClerkAuthConfig,
   useOwnerPasswordState,
@@ -43,6 +45,7 @@ import type { TFunc } from '../i18n/translate.js';
 import { loadClerkScript } from '../lib/clerk-loader.js';
 import { copyTextWithFeedback } from '../lib/clipboard.js';
 import {
+  isLoopbackOrigin,
   type PairingCandidate,
   pairingCandidateLabel,
   pairingCandidates,
@@ -132,15 +135,38 @@ function selectedCandidateLabel(
   return found === undefined ? origin : pairingCandidateLabel(candidates, found, t);
 }
 
+export function buildRemotePairingLink(input: {
+  origin: string;
+  code: string;
+  environmentId: string;
+  signalUrl?: string | null;
+  signalToken?: string | null;
+}): { link: string; displayTarget: string } {
+  const wsSignal = isWebSocketSignalUrl(input.signalUrl);
+  const link = pairingLink({
+    origin: input.origin,
+    code: input.code,
+    environmentId: input.environmentId,
+    ...(wsSignal ? { signal: input.signalUrl, sig: input.signalToken ?? null } : {}),
+  });
+  const displayTarget =
+    wsSignal && isLoopbackOrigin(input.origin) ? (input.signalUrl ?? input.origin) : input.origin;
+  return { link, displayTarget };
+}
+
 function PairingDialog({
   pairing,
   candidates,
   environmentId,
+  signalUrl,
+  signalToken,
   onClose,
 }: {
   pairing: PairingCodeResponse;
   candidates: PairingCandidate[];
   environmentId: string;
+  signalUrl?: string | null;
+  signalToken?: string | null;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -149,7 +175,13 @@ function PairingDialog({
   const origin = candidates.some((candidate) => candidate.origin === chosen)
     ? chosen
     : (candidates[0]?.origin ?? '');
-  const link = pairingLink({ origin, code: pairing.code, environmentId });
+  const { link, displayTarget } = buildRemotePairingLink({
+    origin,
+    code: pairing.code,
+    environmentId,
+    signalUrl,
+    signalToken,
+  });
   return (
     <DialogShell
       title={t('配对新设备')}
@@ -197,7 +229,7 @@ function PairingDialog({
           </Select>
         )}
         <p className="m-0 max-w-full text-center text-meta break-all text-content-tertiary">
-          {t('手机将连接到 {origin}', { origin })}
+          {t('手机将连接到 {origin}', { origin: displayTarget })}
         </p>
       </div>
     </DialogShell>
@@ -253,6 +285,40 @@ function SignInPasswordDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+export function resolveRemoteAccessState(input: {
+  live: boolean;
+  routesData: { routes: RemoteRoute[]; environmentId: string } | undefined;
+  origin: string;
+  webrtcConfig: WebRtcConfigResponse | undefined;
+  webrtcHostEnabled: boolean;
+  webrtcStatus: WebRtcConnectionStatus;
+}) {
+  const wsSignalEnabled = isWebSocketSignalUrl(input.webrtcConfig?.signalUrl);
+  const routes = input.routesData?.routes ?? [];
+  const baseCandidates =
+    input.routesData === undefined ? [] : pairingCandidates(routes, input.origin);
+  const candidates =
+    input.routesData !== undefined && wsSignalEnabled && baseCandidates.length === 0
+      ? [{ origin: input.origin, source: 'page' as const }]
+      : baseCandidates;
+  const pairingBlocked = input.live && input.routesData !== undefined && candidates.length === 0;
+  const serverHostOnline = !input.webrtcHostEnabled && input.webrtcConfig?.hostOnline === true;
+  const displayStatus: WebRtcConnectionStatus = input.webrtcHostEnabled
+    ? input.webrtcStatus
+    : serverHostOnline
+      ? 'online'
+      : 'offline';
+  const allowManualToggle = !(serverHostOnline && wsSignalEnabled);
+  return {
+    wsSignalEnabled,
+    routes,
+    candidates,
+    pairingBlocked,
+    displayStatus,
+    allowManualToggle,
+  };
+}
+
 export function RemoteAccessPage() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
@@ -292,6 +358,7 @@ export function RemoteAccessPage() {
       environmentId: webrtcConfig.environmentId,
       signalUrl: webrtcConfig.signalUrl,
       signalToken: webrtcConfig.signalToken,
+      fetchFn: fetchWithSession,
       routeMode: webrtcConfig.routeMode,
       iceServers: webrtcConfig.iceServers,
       onStatusChange: (next, detail) => {
@@ -327,10 +394,15 @@ export function RemoteAccessPage() {
     setWebrtcHostEnabled((prev) => !prev);
   };
   const routesFailed = live && routesQ.isError && routesQ.data === undefined;
-  const routes = routesQ.data?.routes ?? [];
-  const candidates =
-    routesQ.data === undefined ? [] : pairingCandidates(routes, window.location.origin);
-  const pairingBlocked = live && routesQ.data !== undefined && candidates.length === 0;
+  const { wsSignalEnabled, routes, candidates, pairingBlocked, displayStatus, allowManualToggle } =
+    resolveRemoteAccessState({
+      live,
+      routesData: routesQ.data,
+      origin: window.location.origin,
+      webrtcConfig,
+      webrtcHostEnabled,
+      webrtcStatus,
+    });
   const devices = devicesQ.data ?? [];
   const grants = grantsQ.data ?? [];
   const [revokingDevice, setRevokingDevice] = useState<{ id: string; name: string } | null>(null);
@@ -456,20 +528,22 @@ export function RemoteAccessPage() {
           </Empty>
         )
       ) : routes.length === 0 ? (
-        <EmptyState
-          testId="remote-routes-empty"
-          className="mt-6"
-          icon={Smartphone}
-          title={t('手机尚无法连接这台电脑')}
-        />
+        wsSignalEnabled ? null : (
+          <EmptyState
+            testId="remote-routes-empty"
+            className="mt-6"
+            icon={Smartphone}
+            title={t('手机尚无法连接这台电脑')}
+          />
+        )
       ) : (
         <RemoteRoutesSection routes={routes} />
       )}
       {live && webrtcConfig !== undefined && (
         <WebRtcDirectSection
-          status={webrtcHostEnabled ? webrtcStatus : 'offline'}
+          status={displayStatus}
           statusDetail={webrtcErrorDetail}
-          onToggleHost={handleToggleWebRtcHost}
+          onToggleHost={allowManualToggle ? handleToggleWebRtcHost : undefined}
         />
       )}
       {grants.length > 0 && (
@@ -515,6 +589,8 @@ export function RemoteAccessPage() {
           pairing={pairing}
           candidates={candidates}
           environmentId={routesQ.data.environmentId}
+          signalUrl={webrtcConfig?.signalUrl}
+          signalToken={webrtcConfig?.signalToken}
           onClose={() => setPairing(null)}
         />
       )}

@@ -3,8 +3,16 @@ import { createRequire } from 'node:module';
 import type { Duplex } from 'node:stream';
 import { WEBRTC_SIGNAL_PROTOCOL_VERSION } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { fetchWithSession, signOutSession } from '../src/api/auth.js';
 import type { DesktopHostBridge, DesktopHostStatus } from '../src/desktop-shell.js';
 import type { WebRtcConnectionStatus } from '../src/lib/webrtc-recovery.js';
+import {
+  clearWebRtcRemoteProfile,
+  hasActiveWebRtcRemote,
+  pairViaWebRtc,
+  readWebRtcRemoteProfile,
+  webRtcStreamTransport,
+} from '../src/lib/webrtc-remote-bridge.js';
 import { startWebRtcSignalSession } from '../src/lib/webrtc-session.js';
 import type { RtcPeerFactory } from '../src/lib/webrtc-transport.js';
 import { connectRemoteHostWithPairing } from '../src/resources/remote-host.js';
@@ -355,10 +363,19 @@ function createFakeWsRelay() {
 
 const originalWebSocket = globalThis.WebSocket;
 const originalFetch = globalThis.fetch;
+const originalRtc = globalThis.RTCPeerConnection;
+const originalWindow = globalThis.window;
 
 afterEach(() => {
+  clearWebRtcRemoteProfile();
   globalThis.WebSocket = originalWebSocket;
   globalThis.fetch = originalFetch;
+  globalThis.RTCPeerConnection = originalRtc;
+  if (originalWindow === undefined) {
+    delete (globalThis as { window?: unknown }).window;
+  } else {
+    globalThis.window = originalWindow;
+  }
 });
 
 describe('WebSocket signaling transport in startWebRtcSignalSession', () => {
@@ -688,6 +705,147 @@ describe('WebSocket signaling transport in startWebRtcSignalSession', () => {
       for (const ws of peers.keys()) ws.terminate();
       wss.close();
       httpServer.close();
+    }
+  });
+
+  test('pairs over DTLS remote.pair, routes fetchWithSession over http.request and TeamStream events, and clears on signOutSession', async () => {
+    const store = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    };
+    globalThis.window = {
+      location: { origin: 'http://localhost:5173', href: 'http://localhost:5173/app' },
+      localStorage: storage,
+      sessionStorage: storage,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as Window & typeof globalThis;
+
+    const relay = createFakeWsRelay();
+    globalThis.WebSocket = relay.WebSocketCtor as unknown as typeof WebSocket;
+
+    const { hostFactory, clientFactory } = createConnectedMockPeers();
+    globalThis.RTCPeerConnection = class {
+      constructor() {
+        return clientFactory({ iceServers: [] }) as unknown as RTCPeerConnection;
+      }
+    } as unknown as typeof RTCPeerConnection;
+
+    const receivedRequests: Array<{
+      method: string;
+      path: string;
+      headers?: Record<string, string>;
+    }> = [];
+    const hostSession = startWebRtcSignalSession({
+      role: 'host',
+      environmentId: 'env-bridge-1',
+      signalUrl: 'wss://signal.example.com',
+      signalToken: 'bridge-room-token-0123456789abcdef',
+      routeMode: 'direct',
+      createPeerConnection: hostFactory,
+      onRpc: async (method, params) => {
+        if (method === 'remote.pair') {
+          const p = params as { code: string; name: string; environmentId: string };
+          return {
+            token: 'cairn_dev_bridge_token',
+            deviceId: 'dev-bridge-1',
+            environmentId: p.environmentId,
+          };
+        }
+        if (method === 'http.request') {
+          const req = params as {
+            method: string;
+            path: string;
+            headers?: Record<string, string>;
+          };
+          receivedRequests.push(req);
+          if (req.path === '/api/teams') {
+            return {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify([{ id: 't-remote', name: 'Remote Home' }]),
+            };
+          }
+          if (req.path === '/api/auth/session') {
+            return { status: 204, headers: {}, body: '' };
+          }
+        }
+        return { ok: true };
+      },
+    });
+    await vi.waitFor(() => expect(hostSession.status()).toBe('online'));
+
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/auth/signout')) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify({ directFetch: true, url }), { status: 200 });
+    });
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    try {
+      const paired = await pairViaWebRtc({
+        signalUrl: 'wss://signal.example.com',
+        signalToken: 'bridge-room-token-0123456789abcdef',
+        environmentId: 'env-bridge-1',
+        code: 'pair-code-xyz',
+        deviceName: 'Travel Laptop',
+      });
+      expect(paired).toEqual({
+        token: 'cairn_dev_bridge_token',
+        deviceId: 'dev-bridge-1',
+        environmentId: 'env-bridge-1',
+      });
+      expect(hasActiveWebRtcRemote()).toBe(true);
+      expect(readWebRtcRemoteProfile()?.deviceToken).toBe('cairn_dev_bridge_token');
+
+      const teamsRes = await fetchWithSession('/api/teams');
+      expect(teamsRes.status).toBe(200);
+      expect(await teamsRes.json()).toEqual([{ id: 't-remote', name: 'Remote Home' }]);
+      expect(receivedRequests[0]).toMatchObject({
+        method: 'GET',
+        path: '/api/teams',
+      });
+      expect(receivedRequests[0]?.headers?.authorization).toBe('Bearer cairn_dev_bridge_token');
+
+      const sessionRes = await fetchWithSession('/api/auth/session');
+      expect(sessionRes.status).toBe(204);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      await fetchWithSession('/api/remote/signal/ticket', { method: 'POST' });
+      await fetchWithSession('/api/remote/descriptor');
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+      const streamEvents: string[] = [];
+      let streamOpened = false;
+      const streamSource = webRtcStreamTransport('/api/teams/t-remote/stream', {
+        open: () => {
+          streamOpened = true;
+        },
+        message: (data) => {
+          streamEvents.push(data);
+        },
+        error: () => {},
+      });
+      await vi.waitFor(() => expect(streamOpened).toBe(true));
+      hostSession.sendEvent('team.stream', { type: 'hello', connectionId: 'conn-1', followRevision: true });
+      await vi.waitFor(() => expect(streamEvents.length).toBe(1));
+      expect(JSON.parse(streamEvents[0] ?? '{}')).toEqual({
+        type: 'hello',
+        connectionId: 'conn-1',
+        followRevision: true,
+      });
+      streamSource.close();
+
+      await signOutSession();
+      expect(hasActiveWebRtcRemote()).toBe(false);
+      expect(readWebRtcRemoteProfile()).toBeNull();
+
+      const afterSignOutRes = await fetchWithSession('/api/teams');
+      expect(await afterSignOutRes.json()).toMatchObject({ directFetch: true });
+    } finally {
+      hostSession.close();
     }
   });
 });

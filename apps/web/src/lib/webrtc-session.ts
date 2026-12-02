@@ -8,7 +8,6 @@ import {
   type SignalTicketResponse,
   WEBRTC_SIGNAL_PROTOCOL_VERSION,
 } from '@cairn/shared';
-import { fetchWithSession } from '../api/auth.js';
 import { type WebRtcConnectionStatus, WebRtcRecoveryController } from './webrtc-recovery.js';
 import { type RtcPeerFactory, WebRtcPeerTransport } from './webrtc-transport.js';
 
@@ -19,6 +18,7 @@ export interface WebRtcSessionOptions {
   signalUrl?: string;
   signalToken?: string | null;
   authToken?: string | null;
+  fetchFn?: (path: string, init?: RequestInit) => Promise<Response>;
   routeMode: NetworkRouteMode;
   iceServers?: readonly IceServerConfig[];
   protocolVersion?: number;
@@ -96,7 +96,7 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
     };
     return options.origin
       ? fetch(`${signalBase}${path}`, init)
-      : fetchWithSession(`${signalBase}${path}`, init);
+      : (options.fetchFn ?? fetch)(`${signalBase}${path}`, init);
   };
 
   const closeSignalStream = () => {

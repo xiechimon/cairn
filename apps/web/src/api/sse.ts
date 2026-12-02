@@ -21,6 +21,7 @@ import { readNotifyPref } from '../board/notify-pref.js';
 import { DEMO_MODE } from '../demo/demo-gate.js';
 import { desktopNotify, desktopPresence } from '../desktop-shell.js';
 import { readStoredLocale } from '../i18n/locale.js';
+import { hasActiveWebRtcRemote, webRtcStreamTransport } from '../lib/webrtc-remote-bridge.js';
 import { resolveCurrentClientId } from '../pwa/thread-presence.js';
 import { safeLocalStorage } from '../safe-storage.js';
 import { activityStore } from './activity.js';
@@ -49,6 +50,9 @@ import { applyTeamStreamEvent } from './team-stream-cache.js';
 
 async function streamUrl(path: string): Promise<string | StreamTarget> {
   if (DEMO_MODE) return path;
+  if (hasActiveWebRtcRemote()) {
+    return { url: path, transport: webRtcStreamTransport };
+  }
   const res = await fetchWithSession('/api/auth/stream-ticket', {
     method: 'POST',
     signal: AbortSignal.timeout(SSE_SILENCE_WATCHDOG_MS),

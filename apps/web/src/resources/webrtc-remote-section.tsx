@@ -50,7 +50,7 @@ export function WebRtcDirectSection({
 }: {
   status: WebRtcConnectionStatus;
   statusDetail?: string;
-  onToggleHost: () => void;
+  onToggleHost?: () => void;
 }) {
   const { t } = useI18n();
   const active = status === 'online' || status === 'connecting';
@@ -70,15 +70,17 @@ export function WebRtcDirectSection({
             />
             {webrtcStatusLabel(status, t)}
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="pointer-coarse:h-11"
-            data-testid="webrtc-toggle-host"
-            onClick={onToggleHost}
-          >
-            {active ? t('断开') : status === 'error' ? t('重试') : t('开启直连')}
-          </Button>
+          {onToggleHost !== undefined && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              data-testid="webrtc-toggle-host"
+              onClick={onToggleHost}
+            >
+              {active ? t('断开') : status === 'error' ? t('重试') : t('开启直连')}
+            </Button>
+          )}
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>

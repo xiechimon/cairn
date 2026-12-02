@@ -1,4 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useState } from 'react';
+import { clearPersistedQueryCache } from '../api/query-persist.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.js';
@@ -17,6 +19,7 @@ interface ConnectRemoteHostDialogProps {
 
 export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemoteHostDialogProps) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const formId = useId();
   const urlId = useId();
   const nameId = useId();
@@ -44,11 +47,20 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     setBusy(true);
     setError(null);
     try {
-      await connectRemoteHostWithPairing(bridge, {
+      const result = await connectRemoteHostWithPairing(bridge, {
         url,
         name,
         onStatusChange: setWebrtcStatus,
       });
+      if (result.mode === 'webrtc') {
+        clearPersistedQueryCache();
+        void queryClient.invalidateQueries();
+        setBusy(false);
+        onClose();
+        if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+          window.location.reload();
+        }
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setError(
