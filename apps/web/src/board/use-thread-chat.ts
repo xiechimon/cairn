@@ -280,13 +280,13 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
 
   const transcript = useMemo<TranscriptItem[]>(() => {
     if (!live) return fixtureTranscript ?? [];
-    if (wire == null || buildId == null) return [];
+    if (todo == null || buildId == null) return [];
     return mapTranscript({
       messages,
       hasEarlier: messagesQ.hasNextPage,
       steps,
       build: buildQ.data ?? null,
-      todo: toDisplayTodo(wire),
+      todo,
       machineName,
       userName,
       liveThinking,
@@ -300,7 +300,7 @@ export function useThreadChat(todoId: string, listed: TodoRecord | undefined): T
   }, [
     live,
     fixtureTranscript,
-    wire,
+    todo,
     buildId,
     messages,
     messagesQ.hasNextPage,

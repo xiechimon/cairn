@@ -19,6 +19,7 @@ import { activeLocale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import { translate } from '../i18n/translate.js';
 import { errorWasSurfaced } from '../lib/mutation-error-report.js';
+import { scheduleIdlePrefetch } from '../lib/route-prefetch.js';
 import { useClientPresence } from '../pwa/thread-presence.js';
 import { settingsSectionOf } from '../settings/settings-href.js';
 import { BOOTSTRAP_QUERY_KEY, hydrateBootstrapCache, isBootstrapPayload } from './bootstrap.js';
@@ -27,6 +28,12 @@ import { useConnectionOutage } from './connection-state.js';
 import { BootstrapGateContext, useMachines, useSession, useTeams } from './hooks.js';
 import { refreshQueriesOnGateClose } from './invalidate.js';
 import { isFixtureMode } from './mode.js';
+import {
+  currentBuildBuster,
+  hydratePersistedQueryClient,
+  installQueryCachePersistence,
+  PERSIST_MAX_AGE_MS,
+} from './query-persist.js';
 import { useTeamStream } from './sse.js';
 
 export interface CurrentUser {
@@ -88,15 +95,25 @@ export function createProductQueryClient(): QueryClient {
         retry: (failureCount, error) =>
           failureCount < 1 && !(error instanceof ApiError && error.status === 401),
         staleTime: 30_000,
+        gcTime: PERSIST_MAX_AGE_MS,
       },
     },
   });
 }
 
 const queryClient = createProductQueryClient();
+hydratePersistedQueryClient(queryClient, { buster: currentBuildBuster() });
 
 export function ApiProvider({ children }: { children: ReactNode }) {
-  useEffect(() => refreshQueriesOnGateClose(queryClient), []);
+  useEffect(() => {
+    const buster = currentBuildBuster();
+    const stopGate = refreshQueriesOnGateClose(queryClient);
+    const stopPersist = installQueryCachePersistence(queryClient, { buster });
+    return () => {
+      stopGate();
+      stopPersist();
+    };
+  }, []);
   return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
 }
 
@@ -134,6 +151,10 @@ export function LiveDataBridge() {
   const machines = useMachines(teamId, live);
   useTeamStream(teamId, live);
   useClientPresence(teamId, live);
+  useEffect(
+    () => (live && teamId !== undefined ? scheduleIdlePrefetch(qc, teamId) : undefined),
+    [live, qc, teamId],
+  );
   const outage = useConnectionOutage();
   const { t } = useI18n();
   const showOverlayBadge =

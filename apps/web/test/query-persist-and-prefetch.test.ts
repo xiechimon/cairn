@@ -1,0 +1,389 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+vi.mock('react', async (original) => {
+  const react = await original<typeof import('react')>();
+  return {
+    ...react,
+    useSyncExternalStore: <T>(
+      subscribe: (onChange: () => void) => () => void,
+      snapshot: () => T,
+      serverSnapshot = snapshot,
+    ) => react.useSyncExternalStore(subscribe, snapshot, serverSnapshot),
+  };
+});
+import { signOutSession } from '../src/api/auth.js';
+import {
+  buildQuery,
+  plansQuery,
+  prefetchThread,
+  stepsQuery,
+  taskModelQuery,
+  useChiefThreadById,
+} from '../src/api/hooks.js';
+import { LiveDataContext } from '../src/api/provider.js';
+import {
+  clearPersistedQueryCache,
+  hydratePersistedQueryClient,
+  installQueryCachePersistence,
+  PERSIST_MAX_AGE_MS,
+  persistQueryClientNow,
+  QUERY_CACHE_STORAGE_KEY,
+} from '../src/api/query-persist.js';
+import { useThreadChat } from '../src/board/use-thread-chat.js';
+import { I18nProvider } from '../src/i18n/provider.js';
+import {
+  prefetchNewProjectRoute,
+  prefetchProjectChannel,
+  prefetchSettingsSection,
+  prefetchSettingsShell,
+  prefetchUsageRoute,
+  scheduleIdlePrefetch,
+} from '../src/lib/route-prefetch.js';
+import {
+  captureSectionScrollTop,
+  planVisitedSettingsPanels,
+  restoreSectionScrollTop,
+} from '../src/settings/settings-page.js';
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    key: (index) => [...map.keys()][index] ?? null,
+    removeItem: (key) => {
+      map.delete(key);
+    },
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+  };
+}
+
+function makeClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('Slice 3: persisted SWR query cache', () => {
+  test('persists allowlisted read queries across reloads and excludes secrets/credentials/errors', () => {
+    const storage = createMemoryStorage();
+    storage.setItem('cairn.settings-section', 'routing');
+    const sourceQc = makeClient();
+    sourceQc.setQueryData(['session'], { id: 'user-1', email: 'ian@example.com' });
+    sourceQc.setQueryData(['teams'], [{ id: 'team-1', name: 'Cairn' }]);
+    sourceQc.setQueryData(['projects', 'team-1'], [{ id: 'proj-1', name: 'Core' }]);
+    sourceQc.setQueryData(['todos', 'team-1'], [{ id: 'todo-1', title: 'Keep speed', latestBuildId: 'b1' }]);
+    sourceQc.setQueryData(['chief', 'team-1', null], { running: false });
+    sourceQc.setQueryData(['skills', 'team-1'], [{ id: 'skill-1', name: 'verify' }]);
+    sourceQc.setQueryData(['usage-daily', 'team-1', 371, 'UTC'], { days: [], models: [], projects: [] });
+    sourceQc.setQueryData(['secrets', 'team-1'], [{ id: 'sec-1', value: 'TOP_SECRET_VALUE' }]);
+    sourceQc.setQueryData(['pairingGrants'], [{ code: 'SECRET_PAIRING_CODE' }]);
+    sourceQc.setQueryData(['remoteDevices'], [{ token: 'SECRET_DEVICE_TOKEN' }]);
+    sourceQc.setQueryData(['ownerPasswordState'], { hasPassword: true });
+
+    persistQueryClientNow(sourceQc, { buster: '/assets/index-aaa.js', storage, now: 1_000_000 });
+    const raw = storage.getItem(QUERY_CACHE_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    expect(raw).not.toContain('TOP_SECRET_VALUE');
+    expect(raw).not.toContain('SECRET_PAIRING_CODE');
+    expect(raw).not.toContain('SECRET_DEVICE_TOKEN');
+    expect(raw).not.toContain('ownerPasswordState');
+
+    const freshQc = makeClient();
+    const hydrated = hydratePersistedQueryClient(freshQc, {
+      buster: '/assets/index-aaa.js',
+      storage,
+      now: 1_000_500,
+    });
+    expect(hydrated).toBe(true);
+    expect(freshQc.getQueryData(['session'])).toEqual({ id: 'user-1', email: 'ian@example.com' });
+    expect(freshQc.getQueryData(['projects', 'team-1'])).toEqual([{ id: 'proj-1', name: 'Core' }]);
+    expect(freshQc.getQueryData(['secrets', 'team-1'])).toBeUndefined();
+    expect(freshQc.getQueryData(['pairingGrants'])).toBeUndefined();
+    expect(storage.getItem('cairn.settings-section')).toBe('routing');
+  });
+
+  test('drops persisted cache when build buster mismatches or TTL expired', () => {
+    const storage = createMemoryStorage();
+    const sourceQc = makeClient();
+    sourceQc.setQueryData(['teams'], [{ id: 'team-1' }]);
+    persistQueryClientNow(sourceQc, { buster: '/assets/index-old.js', storage, now: 10_000 });
+
+    const mismatchQc = makeClient();
+    expect(
+      hydratePersistedQueryClient(mismatchQc, {
+        buster: '/assets/index-new.js',
+        storage,
+        now: 11_000,
+      }),
+    ).toBe(false);
+    expect(mismatchQc.getQueryData(['teams'])).toBeUndefined();
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+
+    persistQueryClientNow(sourceQc, { buster: '/assets/index-new.js', storage, now: 10_000 });
+    const expiredQc = makeClient();
+    expect(
+      hydratePersistedQueryClient(expiredQc, {
+        buster: '/assets/index-new.js',
+        storage,
+        now: 10_000 + PERSIST_MAX_AGE_MS + 1,
+      }),
+    ).toBe(false);
+    expect(expiredQc.getQueryData(['teams'])).toBeUndefined();
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+  });
+
+  test('signOutSession and account switch clear persisted cache while keeping unrelated UI keys', async () => {
+    const storage = createMemoryStorage();
+    storage.setItem('cairn.settings-section', 'machines');
+    vi.stubGlobal('window', { localStorage: storage });
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })));
+
+    const qc = makeClient();
+    qc.setQueryData(['session'], { id: 'user-a' });
+    qc.setQueryData(['todos', 'team-a'], [{ id: 'todo-a' }]);
+    persistQueryClientNow(qc, { buster: 'v1', storage, now: 1_000 });
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).not.toBeNull();
+
+    const stop = installQueryCachePersistence(qc, { buster: 'v1', storage, throttleMs: 0 });
+    qc.setQueryData(['session'], { id: 'user-b' });
+    expect(qc.getQueryData(['todos', 'team-a'])).toBeUndefined();
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toContain('user-b');
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).not.toContain('todo-a');
+    stop();
+
+    await signOutSession();
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+    expect(storage.getItem('cairn.settings-section')).toBe('machines');
+  });
+
+  test('handles storage QuotaExceededError cleanly by dropping large message pages without throwing', () => {
+    const store = new Map<string, string>();
+    let failOnBigWrite = true;
+    const tightStorage: Storage = {
+      get length() {
+        return store.size;
+      },
+      clear: () => store.clear(),
+      getItem: (k) => store.get(k) ?? null,
+      key: (i) => [...store.keys()][i] ?? null,
+      removeItem: (k) => {
+        store.delete(k);
+      },
+      setItem: (k, v) => {
+        if (failOnBigWrite && v.includes('giant-message-body')) {
+          failOnBigWrite = false;
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        }
+        store.set(k, v);
+      },
+    };
+    const qc = makeClient();
+    qc.setQueryData(['teams'], [{ id: 'team-1' }]);
+    qc.setQueryData(['messages', 'b1', 'pages'], {
+      pages: [{ messages: [{ id: 'm1', content: 'giant-message-body' }] }],
+      pageParams: [null],
+    });
+
+    expect(() => persistQueryClientNow(qc, { buster: 'v1', storage: tightStorage, now: 1_000 })).not.toThrow();
+    const freshQc = makeClient();
+    expect(hydratePersistedQueryClient(freshQc, { buster: 'v1', storage: tightStorage, now: 1_500 })).toBe(true);
+    expect(freshQc.getQueryData(['teams'])).toEqual([{ id: 'team-1' }]);
+    expect(freshQc.getQueryData(['messages', 'b1', 'pages'])).toBeUndefined();
+
+    clearPersistedQueryCache(freshQc, tightStorage);
+    expect(store.get(QUERY_CACHE_STORAGE_KEY)).toBeUndefined();
+  });
+});
+
+describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => {
+  test('prefetchThread warms todo, model, build, steps, messages, and plans for active & archived threads', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.endsWith('/messages')) {
+          return Response.json({ messages: [], nextCursor: null });
+        }
+        return Response.json({ id: 'ok' });
+      }),
+    );
+
+    const qc = makeClient();
+    qc.setQueryData(
+      ['todos', 'team-1', 'archived'],
+      [
+        {
+          id: 'todo-arch',
+          seqNum: 9,
+          title: 'Archived plan',
+          phase: 'confirm',
+          phaseAt: 10,
+          latestBuildId: 'build-9',
+          hasPlan: true,
+        },
+      ],
+    );
+
+    prefetchThread(qc, 'team-1', 'todo-arch');
+    await vi.waitFor(() => expect(requested.length).toBeGreaterThanOrEqual(6));
+
+    expect(requested).toContain('/api/todos/todo-arch');
+    expect(requested).toContain('/api/todos/todo-arch/model');
+    expect(requested).toContain('/api/builds/build-9');
+    expect(requested).toContain('/api/builds/build-9/steps');
+    expect(requested).toContain('/api/conversations/build-9/messages');
+    expect(requested).toContain('/api/builds/build-9/plans');
+    expect(taskModelQuery('todo-arch').queryKey).toEqual(['task-model', 'todo-arch']);
+    expect(buildQuery('build-9').queryKey).toEqual(['build', 'build-9']);
+    expect(stepsQuery('build-9').queryKey).toEqual(['steps', 'build-9']);
+    expect(plansQuery('build-9').queryKey).toEqual(['plans', 'build-9']);
+  });
+
+  test('prefetchProjectChannel warms project Coordinator messages & chief state and route prefetchers respect saveData', async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requested.push(url);
+        if (url.endsWith('/messages')) return Response.json({ messages: [], nextCursor: null });
+        return Response.json({ ok: true });
+      }),
+    );
+
+    const qc = makeClient();
+    qc.setQueryData(['chiefThreads', 'team-1'], [{ id: 'ch-p1', projectId: 'proj-1', title: 'Core' }]);
+
+    prefetchProjectChannel(qc, 'team-1', 'proj-1');
+    await vi.waitFor(() => expect(requested).toContain('/api/conversations/ch-p1/messages'));
+    expect(requested).toContain('/api/teams/team-1/chief?threadId=ch-p1');
+
+    prefetchSettingsShell(qc, 'team-1');
+    prefetchSettingsSection('routing', qc, 'team-1');
+    prefetchUsageRoute(qc, 'team-1');
+    prefetchNewProjectRoute();
+    await vi.waitFor(() => expect(requested).toContain('/api/teams/team-1/routing-settings'));
+    expect(requested.some((u) => u.startsWith('/api/teams/team-1/usage/daily'))).toBe(true);
+
+    requested.length = 0;
+    vi.stubGlobal('navigator', { connection: { saveData: true } });
+    const cancel = scheduleIdlePrefetch(qc, 'team-1');
+    cancel();
+    expect(requested).toEqual([]);
+  });
+
+  test('useThreadChat renders cached transcript before /api/todos/:id finishes and useChiefThreadById seeds from list cache', () => {
+    vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => true });
+    const qc = makeClient();
+    const row = {
+      id: 'todo-seed',
+      teamId: 'team-1',
+      projectId: 'proj-1',
+      title: 'Instant thread',
+      spec: 'Render cached messages right away',
+      phase: 'done',
+      phaseAt: 100,
+      archivedAt: null,
+      seqNum: 12,
+      orderIndex: 1,
+      githubLabelIds: [],
+      latestBuildId: 'build-seed',
+      lastRunAt: 100,
+      hasChanges: false,
+      hasPlan: false,
+      buildHistory: [],
+      sourceTodo: null,
+    };
+    qc.setQueryData(['todos', 'team-1'], [row]);
+    qc.setQueryData(['build', 'build-seed'], { id: 'build-seed', status: 'done', startedAt: 50, finishedAt: 100 });
+    qc.setQueryData(['steps', 'build-seed'], []);
+    qc.setQueryData(['messages', 'build-seed', 'pages'], {
+      pages: [
+        {
+          messages: [{ id: 'm1', role: 'user', content: 'Seeded prompt text', createdAt: 60 }],
+          nextCursor: null,
+        },
+      ],
+      pageParams: [null],
+    });
+    qc.setQueryData(['chiefThreads', 'team-1'], [
+      { id: 'ch-42', teamId: 'team-1', projectId: 'proj-1', title: 'Alpha channel', createdAt: 1, lastTurnAt: 2 },
+    ]);
+
+    function Probe() {
+      const chat = useThreadChat('todo-seed', undefined);
+      const channel = useChiefThreadById('team-1', 'ch-42');
+      return createElement('div', {
+        'data-load': chat.load,
+        'data-transcript-len': String(chat.transcript.length),
+        'data-channel': channel.data?.title ?? '',
+      });
+    }
+
+    const html = renderToStaticMarkup(
+      createElement(QueryClientProvider, {
+        client: qc,
+        children: createElement(LiveDataContext.Provider, {
+          value: {
+            live: true,
+            teamId: 'team-1',
+            userName: 'Owner',
+            user: { displayName: 'Owner', avatarUrl: null },
+            teamsQuery: undefined,
+          },
+          children: createElement(MemoryRouter, {
+            children: createElement(I18nProvider, {
+              initialLocale: 'en',
+              children: createElement(Probe),
+            }),
+          }),
+        }),
+      }),
+    );
+
+    expect(html).toContain('data-load="ready"');
+    expect(html).not.toContain('data-transcript-len="0"');
+    expect(html).toContain('data-channel="Alpha channel"');
+  });
+});
+
+describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
+  test('keeps visited panels in state while always placing active section first in DOM order and restores scrollTop', () => {
+    const visit1 = planVisitedSettingsPanels([], 'routing');
+    expect(visit1).toEqual(['routing']);
+
+    const visit2 = planVisitedSettingsPanels(visit1, 'machines');
+    expect(visit2).toEqual(['machines', 'routing']);
+
+    const visit3 = planVisitedSettingsPanels(visit2, 'routing');
+    expect(visit3).toEqual(['routing', 'machines']);
+
+    const offsets = new Map<string, number>();
+    const scroller = { scrollTop: 340 };
+    const panel = {
+      querySelector: (selector: string) => (selector === '.overflow-y-auto' ? scroller : null),
+    };
+    captureSectionScrollTop(offsets, 'routing', panel);
+    expect(offsets.get('routing')).toBe(340);
+
+    scroller.scrollTop = 0;
+    restoreSectionScrollTop(offsets, 'routing', panel);
+    expect(scroller.scrollTop).toBe(340);
+  });
+});

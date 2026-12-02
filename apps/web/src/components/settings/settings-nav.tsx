@@ -32,11 +32,13 @@ export function SettingsNav({
   current,
   hrefFor,
   search,
+  onPrefetch,
 }: {
   groups: SettingsNavGroup[];
   current: string | null;
   hrefFor: (id: string) => To;
   search: ReactNode;
+  onPrefetch?: (id: string) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -57,6 +59,8 @@ export function SettingsNav({
                   title={item.note}
                   aria-description={item.note}
                   aria-current={current === item.id ? 'page' : undefined}
+                  onPointerEnter={() => onPrefetch?.(item.id)}
+                  onFocus={() => onPrefetch?.(item.id)}
                   className={cn(
                     'flex h-7.75 flex-none items-center gap-3 rounded-(--radius-control) px-2.5 text-ui no-underline transition-colors duration-(--dur-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     current === item.id
@@ -80,10 +84,12 @@ export function SettingsTabStrip({
   groups,
   current,
   hrefFor,
+  onPrefetch,
 }: {
   groups: SettingsNavGroup[];
   current: string | null;
   hrefFor: (id: string) => To;
+  onPrefetch?: (id: string) => void;
 }) {
   const { t } = useI18n();
   const scroller = useRef<HTMLDivElement>(null);
@@ -161,6 +167,8 @@ export function SettingsTabStrip({
             title={item.note}
             aria-description={item.note}
             aria-current={current === item.id ? 'page' : undefined}
+            onPointerEnter={() => onPrefetch?.(item.id)}
+            onFocus={() => onPrefetch?.(item.id)}
             className={cn(
               'flex min-h-11 flex-none items-center gap-1.5 rounded-(--radius-control) px-3 text-ui whitespace-nowrap text-foreground no-underline outline-none transition-colors duration-(--dur-fast) ease-(--ease-standard) motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring',
               current === item.id ? 'bg-(--sidebar-active)' : 'hover:bg-sidebar-hover',

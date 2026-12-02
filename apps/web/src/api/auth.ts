@@ -9,6 +9,7 @@ import {
 } from '@cairn/shared';
 import { useSyncExternalStore } from 'react';
 import { DEMO_MODE } from '../demo/demo-gate.js';
+import { clearPersistedQueryCache } from './query-persist.js';
 
 export const TOKEN_STORAGE_KEY = 'cairn.token';
 
@@ -174,6 +175,7 @@ export async function signOutSession(): Promise<void> {
     console.debug('cairn: recoverable operation failed', error);
   }
   clearLegacyBrowserToken();
+  clearPersistedQueryCache();
 }
 
 export type PasswordSignInOutcome =
@@ -309,6 +311,7 @@ function applyVerdict(
   } else if (verdict === 'signed-out' && (gate === 'hidden' || signedOutGate === 'rejected')) {
     gate = signedOutGate;
     clearLegacyBrowserToken();
+    clearPersistedQueryCache();
   }
   publish(authenticated && replacement);
   return authenticated;

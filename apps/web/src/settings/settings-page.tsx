@@ -1,3 +1,4 @@
+import { QueryClientContext } from '@tanstack/react-query';
 import {
   type LucideIcon,
   MessageCircle,
@@ -10,7 +11,16 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { type To, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -30,6 +40,7 @@ import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useDelayedLoading } from '../hooks/use-delayed-loading.js';
 import { useI18n } from '../i18n/provider.js';
+import { prefetchSettingsSection } from '../lib/route-prefetch.js';
 import {
   cancelDialogEscape,
   isDraggingSortable,
@@ -271,6 +282,42 @@ function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => b
   }
 }
 
+const HIDDEN_EMBEDDED_SHELL = { toolbarSlot: null, titleMetaSlot: null };
+
+interface ScrollPanelContainer {
+  querySelector: (selector: string) => { scrollTop: number } | null;
+}
+
+export function planVisitedSettingsPanels(
+  visited: readonly SettingsSectionId[],
+  current: SettingsSectionId,
+): SettingsSectionId[] {
+  return [current, ...visited.filter((id) => id !== current)];
+}
+
+export function captureSectionScrollTop(
+  offsets: Map<string, number>,
+  sectionId: string,
+  container: ScrollPanelContainer | null,
+): void {
+  const scroller = container?.querySelector('.overflow-y-auto') ?? null;
+  if (scroller === null) return;
+  offsets.set(sectionId, scroller.scrollTop);
+}
+
+export function restoreSectionScrollTop(
+  offsets: Map<string, number>,
+  sectionId: string,
+  container: ScrollPanelContainer | null,
+): void {
+  const scroller = container?.querySelector('.overflow-y-auto') ?? null;
+  if (scroller === null) return;
+  const saved = offsets.get(sectionId);
+  if (saved !== undefined) scroller.scrollTop = saved;
+}
+
+const SECTION_BY_ID = new Map(SECTIONS.map((entry) => [entry.id, entry]));
+
 export function SettingsDialog({
   section: sectionParam,
   onClose,
@@ -298,9 +345,31 @@ export function SettingsDialog({
           : null;
   const section = SECTIONS.find((s) => s.id === (movedTo ?? sectionParam)) ?? null;
   const shown = section ?? SECTIONS[0];
+  const qc = useContext(QueryClientContext) ?? undefined;
+  const { live, teamId } = useLiveData();
+  const [visitedSections, setVisitedSections] = useState<SettingsSectionId[]>(() =>
+    shown === undefined ? [] : [shown.id],
+  );
+  const panelRefs = useRef<Map<SettingsSectionId, HTMLDivElement | null>>(new Map());
+  const scrollOffsetsRef = useRef<Map<string, number>>(new Map());
+  const shownId = shown?.id;
   useEffect(() => {
-    lastShown.current = shown?.id ?? null;
-  }, [shown]);
+    lastShown.current = shownId ?? null;
+    if (shownId === undefined) return;
+    setVisitedSections((prev) => (prev.includes(shownId) ? prev : [...prev, shownId]));
+  }, [shownId]);
+  useLayoutEffect(() => {
+    if (shownId === undefined) return;
+    restoreSectionScrollTop(
+      scrollOffsetsRef.current,
+      shownId,
+      panelRefs.current.get(shownId) ?? null,
+    );
+  }, [shownId]);
+  const handlePrefetchSection = useCallback(
+    (id: string) => prefetchSettingsSection(id, qc, live ? teamId : undefined),
+    [qc, live, teamId],
+  );
   const [opener] = useState<HTMLElement | undefined>(() =>
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
@@ -360,7 +429,8 @@ export function SettingsDialog({
       }}
     />
   );
-  const body = shown === undefined ? null : shown.element();
+  const orderedPanelIds =
+    shown === undefined ? [] : planVisitedSettingsPanels(visitedSections, shown.id);
   return (
     <DialogShell
       bare
@@ -439,6 +509,7 @@ export function SettingsDialog({
                 current={shown?.id ?? null}
                 hrefFor={hrefFor}
                 search={searchField}
+                onPrefetch={handlePrefetchSection}
               />
             </div>
           )}
@@ -456,7 +527,12 @@ export function SettingsDialog({
                 className="flex flex-none flex-col gap-2 pt-3"
               >
                 <div className="px-4">{searchField}</div>
-                <SettingsTabStrip groups={groups} current={shown?.id ?? null} hrefFor={hrefFor} />
+                <SettingsTabStrip
+                  groups={groups}
+                  current={shown?.id ?? null}
+                  hrefFor={hrefFor}
+                  onPrefetch={handlePrefetchSection}
+                />
               </div>
             )}
             {shown !== undefined && (
@@ -478,9 +554,45 @@ export function SettingsDialog({
             )}
             <div data-testid="settings-body" className="flex min-h-0 flex-auto">
               <SettingsMatchProvider value={matchLabel}>
-                <EmbeddedShell.Provider value={{ toolbarSlot, titleMetaSlot }}>
-                  <Suspense fallback={<SettingsPanelFallback />}>{body}</Suspense>
-                </EmbeddedShell.Provider>
+                {orderedPanelIds.map((panelId) => {
+                  const entry = SECTION_BY_ID.get(panelId);
+                  if (entry === undefined) return null;
+                  const active = shown !== undefined && entry.id === shown.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      data-settings-panel={entry.id}
+                      hidden={!active}
+                      aria-hidden={!active || undefined}
+                      ref={(node) => {
+                        panelRefs.current.set(entry.id, node);
+                      }}
+                      onScrollCapture={(event) => {
+                        if (!active) return;
+                        if (
+                          event.target instanceof Element &&
+                          !event.target.classList.contains('overflow-y-auto')
+                        ) {
+                          return;
+                        }
+                        captureSectionScrollTop(
+                          scrollOffsetsRef.current,
+                          entry.id,
+                          event.currentTarget,
+                        );
+                      }}
+                      className={active ? 'contents' : 'hidden'}
+                    >
+                      <EmbeddedShell.Provider
+                        value={active ? { toolbarSlot, titleMetaSlot } : HIDDEN_EMBEDDED_SHELL}
+                      >
+                        <Suspense fallback={<SettingsPanelFallback />}>
+                          {entry.element()}
+                        </Suspense>
+                      </EmbeddedShell.Provider>
+                    </div>
+                  );
+                })}
               </SettingsMatchProvider>
             </div>
           </div>

@@ -7,7 +7,7 @@ import { RESOURCES } from '../fixtures/resources.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { api } from './client.js';
 import { useFrequentModels } from './frequent-models.js';
-import { useChief, useModelSources } from './hooks.js';
+import { taskModelQuery, useChief, useModelSources } from './hooks.js';
 import { toModelOptions } from './mappers.js';
 import { useLiveData } from './provider.js';
 
@@ -130,10 +130,10 @@ export function useTaskModelControl(todoId: string, running: boolean): ModelCont
   const { live } = useLiveData();
   const qc = useQueryClient();
   const fixture = useFixtureModel(!live);
-  const key = ['task-model', todoId];
+  const { queryKey: key, queryFn } = taskModelQuery(todoId);
   const query = useQuery({
     queryKey: key,
-    queryFn: () => api.get<ConversationModel>(`/api/todos/${todoId}/model`),
+    queryFn,
     enabled: live,
   });
   const wasRunning = useRef(running);

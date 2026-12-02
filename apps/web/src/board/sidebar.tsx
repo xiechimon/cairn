@@ -1,4 +1,5 @@
 import { BRAND, type ProjectColor, type ProjectIcon } from '@cairn/shared';
+import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
 import {
   Archive,
@@ -18,6 +19,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -31,6 +33,7 @@ import {
   useNavigate,
   useSearchParams,
 } from 'react-router';
+import { useLiveData } from '../api/provider.js';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { ChiefMemoryDialog } from '../chief/memory-dialog.js';
 import { useSidebarActiveFlip } from '../components/continuity-motion.js';
@@ -55,6 +58,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/toolti
 import { PROJECT_ID, PROJECT_NAME } from '../fixtures/core.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
+import {
+  prefetchNewProjectRoute,
+  prefetchProjectChannel,
+  prefetchProjectSettingsRoute,
+  prefetchSettingsShell,
+  prefetchUsageRoute,
+} from '../lib/route-prefetch.js';
 import { USAGE_PATH } from '../resources/hrefs.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { SETTINGS_HREF } from '../settings/settings-href.js';
@@ -191,11 +201,13 @@ function FooterIcon({
   label,
   to,
   testId,
+  onIntent,
   children,
 }: {
   label: string;
   to: To;
   testId?: string;
+  onIntent?: () => void;
   children: ReactNode;
 }) {
   return (
@@ -204,6 +216,8 @@ function FooterIcon({
         to={to}
         aria-label={label}
         data-testid={testId}
+        onPointerEnter={onIntent}
+        onFocus={onIntent}
         className={`grid size-7 flex-none place-items-center rounded-(--cds-radius-md) text-sidebar-ink hover:bg-sidebar-hover hover:text-foreground active:bg-(--sidebar-active) pointer-coarse:size-11 ${FOCUS}`}
       >
         {children}
@@ -283,6 +297,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
   navigate,
   actionsRef,
   grow,
+  onPrefetch,
 }: {
   grow: boolean;
   row: SidebarProject;
@@ -296,6 +311,7 @@ const ProjectRowItem = memo(function ProjectRowItem({
   plain: string;
   navigate: NavigateFunction;
   actionsRef: RefObject<SidebarProjectActions | undefined> | null;
+  onPrefetch?: (projectId: string) => void;
 }) {
   const { t } = useI18n();
   const { rename, pending, start } = useRowRename(t('项目名称'), (next) =>
@@ -341,6 +357,8 @@ const ProjectRowItem = memo(function ProjectRowItem({
       onClick={() =>
         navigate({ pathname: '/app', search: appSearch({ project: row.id, chat: '1' }) })
       }
+      onPointerEnter={() => onPrefetch?.(row.id)}
+      onFocus={() => onPrefetch?.(row.id)}
       menu={menu}
       grow={grow}
     />
@@ -360,6 +378,8 @@ export function BoardSidebar({
   onRetryProjects,
 }: BoardSidebarProps) {
   const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  const qc = useContext(QueryClientContext) ?? undefined;
   const navigate = useNavigate();
   const { search, pathname } = useLocation();
   const [searchParams] = useSearchParams();
@@ -429,6 +449,14 @@ export function BoardSidebar({
         navigate={navigate}
         actionsRef={actions === undefined ? null : actionsRef}
         grow={arrived.has(row.id) && !createdHere(row.id)}
+        onPrefetch={
+          live && qc !== undefined && teamId !== undefined
+            ? (projectId) => {
+                prefetchProjectChannel(qc, teamId, projectId);
+                prefetchProjectSettingsRoute(qc, teamId);
+              }
+            : undefined
+        }
       />
     ));
   const [groupsCollapsed, setGroupsCollapsed] = useState(() =>
@@ -646,6 +674,8 @@ export function BoardSidebar({
               data-slot="sidebar-new-project"
               className={SIDEBAR_FOOT_ROW}
               to={newProjectTarget}
+              onPointerEnter={prefetchNewProjectRoute}
+              onFocus={prefetchNewProjectRoute}
             >
               <Plus className={ICON} strokeWidth={STROKE} />
               {t('新建项目')}
@@ -686,10 +716,20 @@ export function BoardSidebar({
               <Flag className={ICON} strokeWidth={STROKE} />
             </Button>
           </SidebarTip>
-          <FooterIcon label={t('用量')} testId="sidebar-usage" to={usageTarget}>
+          <FooterIcon
+            label={t('用量')}
+            testId="sidebar-usage"
+            to={usageTarget}
+            onIntent={() => prefetchUsageRoute(qc, live ? teamId : undefined)}
+          >
             <ChartNoAxesColumn className={ICON} strokeWidth={STROKE} />
           </FooterIcon>
-          <FooterIcon label={t('设置')} testId="sidebar-settings" to={settingsTarget}>
+          <FooterIcon
+            label={t('设置')}
+            testId="sidebar-settings"
+            to={settingsTarget}
+            onIntent={() => prefetchSettingsShell(qc, live ? teamId : undefined)}
+          >
             <Settings className={ICON} strokeWidth={STROKE} />
           </FooterIcon>
         </div>

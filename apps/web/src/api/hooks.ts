@@ -14,6 +14,7 @@ import type {
   ComputerRecord,
   ComputerStep,
   ConversationMessagesResponse,
+  ConversationModel,
   CreateMcpConnectorBody,
   CreateProjectBody,
   CreateProviderBody,
@@ -165,7 +166,7 @@ import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.
 const CHIEF_THREADS_INFLIGHT_POLL_MS = 3000;
 const BACKUP_HEALTH_POLL_MS = 5 * 60 * 1000;
 const STREAM_KEPT_FRESH_MS = 60_000;
-const PREFETCH_FRESH_MS = 10_000;
+export const PREFETCH_FRESH_MS = 10_000;
 const COMPUTER_STEPS_REFRESH_MS = 2_000;
 
 export type { PlanRow };
@@ -194,12 +195,16 @@ function invalidateKeys(qc: QueryClient, keys: readonly (readonly unknown[])[]):
   });
 }
 
+export const sessionQuery = () => ({
+  queryKey: ['session'] as const,
+  queryFn: () => api.get<UserRecord>('/api/user/me'),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useSession = (enabled: boolean) =>
   useQuery({
-    queryKey: ['session'],
-    queryFn: () => api.get<UserRecord>('/api/user/me'),
+    ...sessionQuery(),
     enabled,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export const BootstrapGateContext = createContext(false);
@@ -302,19 +307,46 @@ export const useTasks = (teamId: string | undefined, enabled: boolean) =>
     staleTime: STREAM_KEPT_FRESH_MS,
   });
 
+export function findCachedTodo(qc: QueryClient, id: string | undefined): TodoRecord | undefined {
+  if (id === undefined) return undefined;
+  for (const [, rows] of qc.getQueriesData<TodoRecord[]>({ queryKey: ['todos'] })) {
+    if (!Array.isArray(rows)) continue;
+    const match = rows.find((todo) => todo.id === id);
+    if (match !== undefined) return match;
+  }
+  return undefined;
+}
+
+export const taskModelQuery = (todoId: string) => ({
+  queryKey: ['task-model', todoId] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api.get<ConversationModel>(`/api/todos/${todoId}/model`, signal),
+});
+
 export const todoQuery = (id: string | undefined) => ({
   queryKey: ['todo', id],
   queryFn: ({ signal }: { signal: AbortSignal }) => api.get<TodoRecord>(`/api/todos/${id}`, signal),
   structuralSharing: keepNewerTodo,
 });
 
-export const useTodo = (id: string | undefined, enabled: boolean) =>
-  useQuery({ ...todoQuery(id), enabled: enabled && id !== undefined });
+export const useTodo = (id: string | undefined, enabled: boolean) => {
+  const qc = useQueryClient();
+  return useQuery({
+    ...todoQuery(id),
+    enabled: enabled && id !== undefined,
+    placeholderData: () => findCachedTodo(qc, id),
+  });
+};
+
+export const buildQuery = (id: string | null | undefined) => ({
+  queryKey: ['build', id] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api.get<BuildRecord>(`/api/builds/${id}`, signal),
+});
 
 export const useBuild = (id: string | null | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['build', id],
-    queryFn: ({ signal }) => api.get<BuildRecord>(`/api/builds/${id}`, signal),
+    ...buildQuery(id),
     enabled: enabled && id != null,
   });
 
@@ -336,14 +368,19 @@ export const usePrs = (
     refetchInterval: PR_POLL_MS,
   });
 
+export const stepsQuery = (buildId: string | null | undefined) => ({
+  queryKey: ['steps', buildId] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api.get<StepRow[]>(`/api/builds/${buildId}/steps`, signal),
+});
+
 export const useSteps = (buildId: string | null | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['steps', buildId],
-    queryFn: ({ signal }) => api.get<StepRow[]>(`/api/builds/${buildId}/steps`, signal),
+    ...stepsQuery(buildId),
     enabled: enabled && buildId != null,
   });
 
-const conversationMessagesQuery = (conversationId: string | null | undefined) =>
+export const conversationMessagesQuery = (conversationId: string | null | undefined) =>
   infiniteQueryOptions({
     queryKey: ['messages', conversationId, 'pages'],
     queryFn: ({ pageParam, signal }) =>
@@ -386,14 +423,21 @@ export function useWarmConversationMessages(
 
 export function prefetchThread(qc: QueryClient, teamId: string, todoId: string): void {
   void qc.prefetchQuery({ ...todoQuery(todoId), staleTime: PREFETCH_FRESH_MS });
-  const buildId = qc
-    .getQueryData<TodoRecord[]>(['todos', teamId])
-    ?.find((todo) => todo.id === todoId)?.latestBuildId;
+  void qc.prefetchQuery({ ...taskModelQuery(todoId), staleTime: PREFETCH_FRESH_MS });
+  const todo =
+    qc.getQueryData<TodoRecord[]>(['todos', teamId])?.find((row) => row.id === todoId) ??
+    qc.getQueryData<TodoRecord[]>(['todos', teamId, 'archived'])?.find((row) => row.id === todoId);
+  const buildId = todo?.latestBuildId;
   if (buildId == null) return;
+  void qc.prefetchQuery({ ...buildQuery(buildId), staleTime: PREFETCH_FRESH_MS });
+  void qc.prefetchQuery({ ...stepsQuery(buildId), staleTime: PREFETCH_FRESH_MS });
   void qc.prefetchInfiniteQuery({
     ...conversationMessagesQuery(buildId),
     staleTime: PREFETCH_FRESH_MS,
   });
+  if (todo?.hasPlan === true || todo?.phase === 'confirm') {
+    void qc.prefetchQuery({ ...plansQuery(buildId), staleTime: PREFETCH_FRESH_MS });
+  }
 }
 
 export function useConversationMessages(
@@ -427,10 +471,15 @@ export async function keepNewestMessagesPage(
   );
 }
 
+export const plansQuery = (buildId: string | null | undefined) => ({
+  queryKey: ['plans', buildId] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api.get<PlanRow[]>(`/api/builds/${buildId}/plans`, signal),
+});
+
 export const usePlans = (buildId: string | null | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['plans', buildId],
-    queryFn: ({ signal }) => api.get<PlanRow[]>(`/api/builds/${buildId}/plans`, signal),
+    ...plansQuery(buildId),
     enabled: enabled && buildId != null,
   });
 
@@ -472,13 +521,17 @@ export function registeredMachines(machines: MachineRecord[]): MachineRecord[] {
   return machines.filter(isRegisteredMachine);
 }
 
+export const machinesQuery = (teamId: string | undefined) => ({
+  queryKey: ['machines', teamId] as const,
+  queryFn: () => api.get<MachineRecord[]>(`/api/teams/${teamId}/machines`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useMachines = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['machines', teamId],
-    queryFn: () => api.get<MachineRecord[]>(`/api/teams/${teamId}/machines`),
+    ...machinesQuery(teamId),
     select: registeredMachines,
     enabled: enabled && teamId !== undefined,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useComputerSteps(teamId: string | undefined, enabled: boolean) {
@@ -650,13 +703,17 @@ export function useSetLocalApiEnabled() {
   });
 }
 
+export const providersQuery = (teamId: string | undefined) => ({
+  queryKey: ['providers', teamId] as const,
+  queryFn: () => api.get<ProvidersEnvelope>(`/api/teams/${teamId}/providers`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useProviders = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['providers', teamId],
-    queryFn: () => api.get<ProvidersEnvelope>(`/api/teams/${teamId}/providers`),
+    ...providersQuery(teamId),
     structuralSharing: keepNewerProviders,
     enabled: enabled && teamId !== undefined,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useSaveProviderOrder(teamId: string | undefined) {
@@ -744,12 +801,16 @@ export const useChiefMemoryUsage = (teamId: string | undefined, enabled: boolean
     enabled: enabled && teamId !== undefined,
   });
 
+export const modelSourcesQuery = (teamId: string | undefined) => ({
+  queryKey: ['model-sources', teamId] as const,
+  queryFn: () => api.get<ModelSourcesEnvelope>(`/api/teams/${teamId}/model-sources`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useModelSources = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['model-sources', teamId],
-    queryFn: () => api.get<ModelSourcesEnvelope>(`/api/teams/${teamId}/model-sources`),
+    ...modelSourcesQuery(teamId),
     enabled: enabled && teamId !== undefined,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export function useUpdateRuntime(teamId: string | undefined) {
@@ -1132,10 +1193,15 @@ export function useMailMutations(teamId: string | undefined) {
   };
 }
 
+export const mcpServersQuery = (teamId: string | undefined) => ({
+  queryKey: ['mcpServers', teamId] as const,
+  queryFn: () => api.get<McpServerRecord[]>(`/api/teams/${teamId}/mcp-servers`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useMcpServers = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['mcpServers', teamId],
-    queryFn: () => api.get<McpServerRecord[]>(`/api/teams/${teamId}/mcp-servers`),
+    ...mcpServersQuery(teamId),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1154,12 +1220,16 @@ export const useGithubConnector = (teamId: string | undefined, enabled: boolean)
     enabled: enabled && teamId !== undefined,
   });
 
+export const skillsQuery = (teamId: string | undefined) => ({
+  queryKey: ['skills', teamId] as const,
+  queryFn: () => api.get<SkillRecord[]>(`/api/skills?teamId=${teamId}`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export const useSkills = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
-    queryKey: ['skills', teamId],
-    queryFn: () => api.get<SkillRecord[]>(`/api/skills?teamId=${teamId}`),
+    ...skillsQuery(teamId),
     enabled: enabled && teamId !== undefined,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
 
 export const useSkillGithubCandidates = (
@@ -1192,17 +1262,21 @@ export const useSkillFile = (
     retry: false,
   });
 
+export const chiefQuery = (teamId: string | undefined, threadId?: string | null) => ({
+  queryKey: ['chief', teamId, threadId ?? null] as const,
+  queryFn: () => {
+    const q =
+      threadId != null && threadId !== '' ? `?threadId=${encodeURIComponent(threadId)}` : '';
+    return api.get<ChiefGetResponse>(`/api/teams/${teamId}/chief${q}`);
+  },
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
 export function useChief(teamId: string | undefined, enabled: boolean, threadId?: string | null) {
   const qc = useQueryClient();
   const query = useQuery({
-    queryKey: ['chief', teamId, threadId ?? null],
-    queryFn: () => {
-      const q =
-        threadId != null && threadId !== '' ? `?threadId=${encodeURIComponent(threadId)}` : '';
-      return api.get<ChiefGetResponse>(`/api/teams/${teamId}/chief${q}`);
-    },
+    ...chiefQuery(teamId, threadId),
     enabled: enabled && teamId !== undefined,
-    staleTime: STREAM_KEPT_FRESH_MS,
   });
   const resumeExpiresInMs = query.data?.context?.resumeExpiresInMs;
   const dataUpdatedAt = query.dataUpdatedAt;
@@ -1229,13 +1303,19 @@ export const useChiefThreads = (teamId: string | undefined, enabled: boolean) =>
 export const useChiefThreadById = (
   teamId: string | undefined,
   threadId: string | null | undefined,
-) =>
-  useQuery({
+) => {
+  const qc = useQueryClient();
+  return useQuery({
     queryKey: ['chiefThread', teamId, threadId ?? null],
     queryFn: () => api.get<ChiefThread>(`/api/teams/${teamId}/chief/threads/${threadId}`),
     enabled: teamId !== undefined && threadId != null,
     retry: false,
+    placeholderData: () =>
+      qc
+        .getQueryData<ChiefThread[]>(['chiefThreads', teamId])
+        ?.find((thread) => thread.id === threadId),
   });
+};
 
 function withThreadUnread(
   data: NotificationsResponse | undefined,

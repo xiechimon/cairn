@@ -28,6 +28,8 @@ export interface SidebarProjectRowProps {
   archived?: string | null;
   flat?: boolean;
   onClick?: () => void;
+  onPointerEnter?: () => void;
+  onFocus?: () => void;
   menu?: ReactNode;
   rename?: SidebarRename | null;
 }
@@ -182,6 +184,8 @@ export function SidebarProjectRow({
   archived = null,
   flat = false,
   onClick,
+  onPointerEnter,
+  onFocus,
   menu,
   rename = null,
   grow = false,
@@ -204,6 +208,8 @@ export function SidebarProjectRow({
     <Button
       variant="ghost"
       onClick={onClick}
+      onPointerEnter={onPointerEnter}
+      onFocus={onFocus}
       aria-current={active ? 'page' : undefined}
       aria-description={status ?? archived ?? undefined}
       data-slot="sidebar-project-row"

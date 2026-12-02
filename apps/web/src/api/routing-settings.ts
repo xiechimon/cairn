@@ -22,12 +22,16 @@ export function routingRuleInvalidateKeys(
   return keys;
 }
 
+export const routingSettingsQuery = (teamId: string | undefined) => ({
+  queryKey: [ROUTING_SETTINGS_KEY, teamId] as const,
+  queryFn: () => api.get<TeamRoutingSettings>(`/api/teams/${teamId}/routing-settings`),
+  staleTime: 60_000,
+});
+
 export function useRoutingSettings(teamId: string | undefined, live: boolean) {
   return useQuery({
-    queryKey: [ROUTING_SETTINGS_KEY, teamId],
-    queryFn: () => api.get<TeamRoutingSettings>(`/api/teams/${teamId}/routing-settings`),
+    ...routingSettingsQuery(teamId),
     enabled: live && teamId !== undefined,
-    staleTime: 60_000,
   });
 }
 
