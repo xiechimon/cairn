@@ -1,6 +1,11 @@
 import { createServer } from 'node:http';
 import { zstdDecompressSync } from 'node:zlib';
-import { fauxAssistantMessage, fauxProvider, type Message } from '@earendil-works/pi-ai';
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type Message,
+} from '@earendil-works/pi-ai';
 import { googleProvider } from '@earendil-works/pi-ai/providers/google';
 import { describe, expect, it, vi } from 'vitest';
 import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
@@ -295,6 +300,96 @@ it('includes up to three bounded recentTools summaries from the latest turn only
   expect(JSON.stringify(requests)).not.toMatch(
     /OLDER-TOOL-MUST-BE-EXCLUDED|SHOULD-BE-DROPPED-OVER-LIMIT/,
   );
+});
+
+it('filters plumbing tools and resolves underlying call_tool names in recentTools', async () => {
+  const faux = fauxProvider({ provider: 'stub', models: [{ id: 'm', contextWindow: 200_000 }] });
+  const requests: Message[][] = [];
+  faux.setResponses([
+    (context: { messages: Message[] }) => {
+      requests.push(context.messages);
+      return fauxAssistantMessage('{"replies":["看下 Cairn 任务数","检查离线机器"]}');
+    },
+  ]);
+  const { models } = createCoordinatorModels([faux.provider]);
+  const messages: Message[] = [
+    { role: 'user', content: '查下项目和机器状态', timestamp: 1 },
+    fauxAssistantMessage(
+      [
+        fauxToolCall('tool_search', { query: 'projects' }, { id: 'tc-search' }),
+        fauxToolCall('notify_user', { message: '正在查' }, { id: 'tc-notify' }),
+        fauxToolCall('call_tool', { name: 'projects', arguments: {} }, { id: 'tc-projects' }),
+        fauxToolCall('call_tool', { name: 'machines', arguments: {} }, { id: 'tc-machines' }),
+        fauxToolCall('suggest_replies', { replies: ['ignored'] }, { id: 'tc-suggest' }),
+        fauxToolCall('call_tool', { name: '   ' }, { id: 'tc-blank' }),
+      ],
+      { stopReason: 'toolUse' },
+    ),
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-search',
+      toolName: 'tool_search',
+      content: [{ type: 'text', text: 'NOISE-TOOL-SEARCH-SCHEMA' }],
+      isError: false,
+      timestamp: 2,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-notify',
+      toolName: 'notify_user',
+      content: [{ type: 'text', text: '{"notified":true}' }],
+      isError: false,
+      timestamp: 3,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-projects',
+      toolName: 'call_tool',
+      content: [{ type: 'text', text: '[{"name":"Cairn","todoCount":25}]' }],
+      isError: false,
+      timestamp: 4,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-machines',
+      toolName: 'call_tool',
+      content: [{ type: 'text', text: '[{"name":"Ians-Mac-mini","online":false}]' }],
+      isError: false,
+      timestamp: 5,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-suggest',
+      toolName: 'suggest_replies',
+      content: [{ type: 'text', text: 'NOISE-SUGGEST-PLUMBING' }],
+      isError: false,
+      timestamp: 6,
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 'tc-blank',
+      toolName: 'call_tool',
+      content: [{ type: 'text', text: 'fallback tool result' }],
+      isError: false,
+      timestamp: 7,
+    },
+    fauxAssistantMessage('查完了，详情看面板。'),
+  ];
+  const result = await requestSuggestedReplies(
+    models,
+    { provider: 'stub', modelId: 'm' },
+    messages,
+  );
+  expect(result?.replies).toEqual(['看下 Cairn 任务数', '检查离线机器']);
+  const payloadJson = JSON.parse(requests[0]?.at(-1)?.content as string) as {
+    recentTools?: { tool: string; status: string; summary: string }[];
+  };
+  expect(payloadJson.recentTools).toEqual([
+    { tool: 'projects', status: 'ok', summary: '[{"name":"Cairn","todoCount":25}]' },
+    { tool: 'machines', status: 'ok', summary: '[{"name":"Ians-Mac-mini","online":false}]' },
+    { tool: 'call_tool', status: 'ok', summary: 'fallback tool result' },
+  ]);
+  expect(JSON.stringify(requests)).not.toMatch(/NOISE-TOOL-SEARCH-SCHEMA|NOISE-SUGGEST-PLUMBING/);
 });
 
 it('does not dispatch an image-only context', async () => {
