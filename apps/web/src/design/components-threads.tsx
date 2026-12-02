@@ -6,6 +6,7 @@ import { SegmentedRadio } from '../components/segmented.js';
 import { PrCard } from '../components/thread/pr-card.js';
 import type { PrCardModel } from '../components/thread/pr-card-model.js';
 import { TaskPrLine } from '../components/thread/task-pr-line.js';
+import { TaskRelationLine } from '../components/thread/task-relation-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
 import { toastSuccess } from '../components/ui/toaster.js';
@@ -552,6 +553,36 @@ export function TaskRowSection() {
             age="2 h ago"
             waiting={false}
             muted
+          />
+        </div>
+      </Specimen>
+      <Specimen
+        id="task-relation-line"
+        title="Task relation line"
+        stage="canvas"
+        code="<TaskRelationLine links={links} onOpenThread={(id) => ...} />"
+      >
+        <div className="w-full max-w-110 pt-3">
+          <TaskRelationLine
+            links={[
+              {
+                kind: 'blocked_by',
+                todoId: 'todo-schema',
+                label: {
+                  key: 'Waits for “{title}”',
+                  params: { title: 'Migrate auth schema' },
+                },
+              },
+              {
+                kind: 'blocks',
+                todoId: 'todo-tests',
+                label: {
+                  key: 'Blocks “{title}”',
+                  params: { title: 'Add auth integration tests' },
+                },
+              },
+            ]}
+            onOpenThread={(id) => toastSuccess(`Opened ${id}`)}
           />
         </div>
       </Specimen>

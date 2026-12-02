@@ -9,6 +9,7 @@ import {
   promoteStartingTasks,
   questionRowCopy,
   scopeTasks,
+  taskRelationLinks,
   tasksFromQuery,
   type TaskEntry,
   type TaskSection,
@@ -470,5 +471,104 @@ describe('starting tasks with active orchestration promote from up_next to worki
     );
     expect(view.entries[0]?.section).toBe('up_next');
     expect(view.entries[0]?.todo.section).toBe('up_next');
+  });
+});
+
+describe('read-only DAG clustering and relation links', () => {
+  test('clusters blockedBy and sourceTodo children directly below their same-section parent', () => {
+    const parent = entry(1, 'todo', 'up_next', {
+      id: 'todo-schema',
+      title: 'Migrate auth schema',
+      phaseAt: 100,
+    });
+    const middleUnrelated = entry(2, 'todo', 'up_next', {
+      id: 'todo-docs',
+      title: 'Update API docs',
+      phaseAt: 200,
+    });
+    const dependentChild = entry(3, 'todo', 'up_next', {
+      id: 'todo-middleware',
+      title: 'Wire login middleware',
+      blockedBy: ['todo-schema'],
+      phaseAt: 300,
+    });
+    const splitChild = entry(4, 'todo', 'up_next', {
+      id: 'todo-tests',
+      title: 'Add auth integration tests',
+      sourceTodo: 'todo-schema',
+      phaseAt: 250,
+    });
+    const groups = bySection([parent, middleUnrelated, dependentChild, splitChild]);
+    expect(groups.up_next.map((item) => item.todo.id)).toEqual([
+      'todo-docs',
+      'todo-schema',
+      'todo-middleware',
+      'todo-tests',
+    ]);
+  });
+
+  test('terminates safely on cyclic dependencies without dropping any entry', () => {
+    const first = entry(1, 'todo', 'up_next', {
+      id: 'todo-a',
+      title: 'First cycle step',
+      blockedBy: ['todo-b'],
+      phaseAt: 200,
+    });
+    const second = entry(2, 'todo', 'up_next', {
+      id: 'todo-b',
+      title: 'Second cycle step',
+      blockedBy: ['todo-a'],
+      phaseAt: 100,
+    });
+    const groups = bySection([first, second]);
+    expect(groups.up_next.map((item) => item.todo.id)).toEqual(['todo-a', 'todo-b']);
+  });
+
+  test('derives deduplicated title-only relation links and counts multiple blocked dependents', () => {
+    const root = entry(1, 'building', 'working', {
+      id: 'todo-root',
+      title: 'Refactor webhook signer',
+    });
+    const blockedAndSameSource = entry(2, 'queued', 'up_next', {
+      id: 'todo-child-one',
+      title: 'Update Stripe webhook verify',
+      blockedBy: ['todo-root'],
+      sourceTodo: 'todo-root',
+    });
+    const secondBlocked = entry(3, 'todo', 'up_next', {
+      id: 'todo-child-two',
+      title: 'Update GitHub webhook verify',
+      blockedBy: ['todo-root'],
+    });
+    const all = [root, blockedAndSameSource, secondBlocked];
+
+    expect(taskRelationLinks(blockedAndSameSource.todo, all)).toEqual([
+      {
+        kind: 'blocked_by',
+        todoId: 'todo-root',
+        label: { key: '等「{title}」', params: { title: 'Refactor webhook signer' } },
+      },
+    ]);
+    expect(taskRelationLinks(root.todo, all)).toEqual([
+      {
+        kind: 'blocks',
+        todoId: null,
+        label: { key: '阻塞 {n} 个后续任务', params: { n: 2 } },
+      },
+    ]);
+    expect(taskRelationLinks(secondBlocked.todo, [root, secondBlocked])).toEqual([
+      {
+        kind: 'blocked_by',
+        todoId: 'todo-root',
+        label: { key: '等「{title}」', params: { title: 'Refactor webhook signer' } },
+      },
+    ]);
+    expect(taskRelationLinks(root.todo, [root, secondBlocked])).toEqual([
+      {
+        kind: 'blocks',
+        todoId: 'todo-child-two',
+        label: { key: '阻塞「{title}」', params: { title: 'Update GitHub webhook verify' } },
+      },
+    ]);
   });
 });

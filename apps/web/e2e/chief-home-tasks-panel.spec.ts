@@ -1132,3 +1132,67 @@ test('a question row that no longer resolves says so instead of doing nothing', 
   await expect(page).not.toHaveURL(/msg=/);
 });
 
+test('related DAG tasks cluster below their parent and clicking a relation link opens the related task thread', async ({
+  page,
+}) => {
+  const now = Date.now();
+  const parent = taskEntry({
+    id: 'todo-schema',
+    seqNum: 101,
+    title: 'Migrate auth schema',
+    phase: 'todo',
+    phaseAt: now - 300_000,
+    section: 'up_next',
+  });
+  const unrelated = taskEntry({
+    id: 'todo-docs',
+    seqNum: 102,
+    title: 'Update API docs',
+    phase: 'todo',
+    phaseAt: now - 200_000,
+    section: 'up_next',
+  });
+  const child = taskEntry({
+    id: 'todo-middleware',
+    seqNum: 103,
+    title: 'Wire login middleware',
+    phase: 'todo',
+    phaseAt: now - 100_000,
+    section: 'up_next',
+    blockedBy: ['todo-schema'],
+    sourceTodo: 'todo-schema',
+  });
+  const tasks = [parent, unrelated, child];
+  await mockLive(page, { threads: [THREAD], messages: [], tasks, todos: tasks });
+  await page.goto('/app?pane=tasks');
+
+  const titles = panel(page).locator('[data-section="up_next"] [data-slot="task-row-title"]');
+  await expect(titles).toHaveText([
+    'Update API docs',
+    'Migrate auth schema',
+    'Wire login middleware',
+  ]);
+
+  const frames = panel(page).locator('[data-section="up_next"] [data-slot="task-row-frame"]');
+  await expect(frames.nth(1).locator('[data-slot="task-relation-link"]')).toHaveText(
+    '阻塞「Wire login middleware」',
+  );
+  const childLink = frames.nth(2).locator('[data-slot="task-relation-link"]');
+  await expect(childLink).toHaveText('等「Migrate auth schema」');
+  await expect(panel(page)).not.toContainText('#101');
+  await expect(panel(page)).not.toContainText('#103');
+
+  const linkHeight = await childLink.evaluate((el) => el.getBoundingClientRect().height);
+  expect(linkHeight).toBeGreaterThanOrEqual(24);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth <= window.innerWidth,
+  );
+  expect(overflow).toBe(true);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await childLink.click();
+  await expect(page).toHaveURL(/[?&]thread=todo-schema/);
+});
+

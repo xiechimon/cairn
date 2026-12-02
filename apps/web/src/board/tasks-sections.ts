@@ -229,6 +229,126 @@ export function questionRowCopy(): QuestionRowCopy {
   return { word: '待回答', what: { key: '问你一个问题' }, where: '在对话里回答', waiting: true };
 }
 
+function clusterSection(sectionEntries: readonly TaskEntry[]): TaskEntry[] {
+  if (sectionEntries.length <= 1) return [...sectionEntries];
+  const sorted = [...sectionEntries].sort((a, b) => b.todo.phaseAt - a.todo.phaseAt);
+  const inSection = new Map(sorted.map((entry) => [entry.todo.id, entry] as const));
+  const parentOf = new Map<string, string>();
+  const childrenOf = new Map<string, TaskEntry[]>();
+
+  for (const entry of sorted) {
+    const candidates = [
+      ...(entry.todo.blockedBy ?? []),
+      ...(entry.todo.sourceTodo ? [entry.todo.sourceTodo] : []),
+    ];
+    const parentId = candidates.find((id) => id !== entry.todo.id && inSection.has(id));
+    if (parentId === undefined) continue;
+    parentOf.set(entry.todo.id, parentId);
+    const list = childrenOf.get(parentId);
+    if (list === undefined) childrenOf.set(parentId, [entry]);
+    else list.push(entry);
+  }
+
+  const ordered: TaskEntry[] = [];
+  const visited = new Set<string>();
+  const visit = (entry: TaskEntry) => {
+    if (visited.has(entry.todo.id)) return;
+    visited.add(entry.todo.id);
+    ordered.push(entry);
+    for (const child of childrenOf.get(entry.todo.id) ?? []) visit(child);
+  };
+
+  for (const entry of sorted) {
+    if (!parentOf.has(entry.todo.id)) visit(entry);
+  }
+  for (const entry of sorted) visit(entry);
+  return ordered;
+}
+
+export interface TaskRelationLink {
+  kind: 'blocked_by' | 'source' | 'blocks';
+  todoId: string | null;
+  label: Phrase;
+}
+
+export function taskRelationLinks(
+  todo: TodoRecord,
+  entries: readonly TaskEntry[],
+): TaskRelationLink[] {
+  const byId = new Map(entries.map((entry) => [entry.todo.id, entry.todo] as const));
+  const lookup = (id: string) => byId.get(id);
+  const links: TaskRelationLink[] = [];
+  let singleBlockedById: string | null = null;
+  const resolvedSelf = todo.phase === 'done' || todo.phase === 'closed';
+
+  if (!resolvedSelf) {
+    const dead = deadEndBlockers(todo, lookup);
+    if (dead.length > 0) {
+      const only = dead.length === 1 ? lookup(dead[0] ?? '') : lookup(dead[0] ?? '');
+      singleBlockedById = dead.length === 1 ? (only?.id ?? null) : null;
+      links.push({
+        kind: 'blocked_by',
+        todoId: singleBlockedById,
+        label:
+          only === undefined
+            ? { key: '前置任务失败：{n} 个任务', params: { n: dead.length } }
+            : { key: '前置任务失败：{title}', params: { title: only.title } },
+      });
+    } else {
+      const open = (todo.blockedBy ?? []).filter((id) => lookup(id)?.phase !== 'done');
+      if (open.length > 0) {
+        const only = open.length === 1 ? lookup(open[0] ?? '') : undefined;
+        singleBlockedById = only?.id ?? null;
+        links.push({
+          kind: 'blocked_by',
+          todoId: singleBlockedById,
+          label:
+            only === undefined
+              ? { key: '等 {n} 个任务', params: { n: open.length } }
+              : { key: '等「{title}」', params: { title: only.title } },
+        });
+      }
+    }
+  }
+
+  if (todo.sourceTodo) {
+    const source = lookup(todo.sourceTodo);
+    if (source !== undefined && source.id !== todo.id && source.id !== singleBlockedById) {
+      links.push({
+        kind: 'source',
+        todoId: source.id,
+        label: { key: '来自「{title}」', params: { title: source.title } },
+      });
+    }
+  }
+
+  if (!resolvedSelf) {
+    const dependents = entries.filter(
+      (entry) =>
+        entry.todo.id !== todo.id &&
+        entry.section !== 'resolved' &&
+        entry.todo.phase !== 'done' &&
+        entry.todo.phase !== 'closed' &&
+        (entry.todo.blockedBy ?? []).includes(todo.id),
+    );
+    if (dependents.length === 1 && dependents[0] !== undefined) {
+      links.push({
+        kind: 'blocks',
+        todoId: dependents[0].todo.id,
+        label: { key: '阻塞「{title}」', params: { title: dependents[0].todo.title } },
+      });
+    } else if (dependents.length > 1) {
+      links.push({
+        kind: 'blocks',
+        todoId: null,
+        label: { key: '阻塞 {n} 个后续任务', params: { n: dependents.length } },
+      });
+    }
+  }
+
+  return links.slice(0, 2);
+}
+
 export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, TaskEntry[]> {
   const out: Record<TaskSection, TaskEntry[]> = {
     needs_input: [],
@@ -237,7 +357,7 @@ export function bySection(entries: readonly TaskEntry[]): Record<TaskSection, Ta
     up_next: [],
   };
   for (const entry of entries) out[entry.section].push(entry);
-  for (const section of TASK_SECTIONS) out[section].sort((a, b) => b.todo.phaseAt - a.todo.phaseAt);
+  for (const section of TASK_SECTIONS) out[section] = clusterSection(out[section]);
   return out;
 }
 

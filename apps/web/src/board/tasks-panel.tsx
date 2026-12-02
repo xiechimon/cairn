@@ -12,6 +12,7 @@ import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { TaskPrLine } from '../components/thread/task-pr-line.js';
+import { TaskRelationLine } from '../components/thread/task-relation-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -44,6 +45,7 @@ import {
   type TaskEntry,
   type TaskRowCopy,
   type TaskSection,
+  taskRelationLinks,
   taskRowCopy,
   titlesNeedingProject,
   unfinishableLead,
@@ -267,6 +269,7 @@ function SelectionBar({
 
 function PanelTaskRow({
   entry,
+  entries,
   lookup,
   place,
   prs,
@@ -282,6 +285,7 @@ function PanelTaskRow({
   open: boolean;
   onToggle: () => void;
   entry: TaskEntry;
+  entries: readonly TaskEntry[];
   lookup: (id: string) => TaskEntry['todo'] | undefined;
   place: { name: string; shown: boolean } | undefined;
   prs: readonly PrPanelRow[];
@@ -298,6 +302,16 @@ function PanelTaskRow({
     prs.find((pr) => pr.state !== 'merged') ?? prs[0],
     lookup,
   );
+  const relationLinks = taskRelationLinks(entry.todo, entries);
+  const below =
+    relationLinks.length === 0 && prs.length === 0 ? null : (
+      <>
+        {relationLinks.length > 0 && (
+          <TaskRelationLine links={relationLinks} onOpenThread={onOpenThread} />
+        )}
+        {prs.length > 0 && <TaskPrLine prs={prs} now={now} arrived={prsArrived} />}
+      </>
+    );
   const showWorkingRetry =
     entry.section === 'working' &&
     (entry.todo.retry != null ||
@@ -338,7 +352,7 @@ function PanelTaskRow({
             onMarkDone={markDone}
           />
         }
-        below={prs.length > 0 ? <TaskPrLine prs={prs} now={now} arrived={prsArrived} /> : null}
+        below={below}
         onOpen={open}
         open={expanded}
         onIntent={() => prefetch(entry.todo.id)}
@@ -475,6 +489,7 @@ export function TasksPanel({
     <div key={entry.todo.id} data-flip-id={entry.todo.id}>
       <PanelTaskRow
         entry={entry}
+        entries={entries}
         lookup={(id) => listed.get(id)}
         place={rowPlace(entry)}
         prs={prsOf.get(entry.todo.id) ?? []}
