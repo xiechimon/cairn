@@ -141,6 +141,39 @@ function jpegBlob(base64: string): Blob {
   return new Blob([bytes], { type: 'image/jpeg' });
 }
 
+const activeStreams = new Map<string, WebSocket>();
+const streamGenerations = new Map<string, number>();
+
+function closeSocket(ws: WebSocket): void {
+  try {
+    ws.close();
+  } catch (error) {
+    console.debug('cairn: recoverable operation failed', error);
+  }
+}
+
+export function registerBrowserStream(computerId: string, ws: WebSocket): void {
+  const prev = activeStreams.get(computerId);
+  if (prev !== undefined && prev !== ws) closeSocket(prev);
+  activeStreams.set(computerId, ws);
+}
+
+export function releaseBrowserStream(computerId?: string): void {
+  if (computerId === undefined) {
+    for (const [id, ws] of activeStreams.entries()) {
+      streamGenerations.set(id, (streamGenerations.get(id) ?? 0) + 1);
+      activeStreams.delete(id);
+      closeSocket(ws);
+    }
+    return;
+  }
+  streamGenerations.set(computerId, (streamGenerations.get(computerId) ?? 0) + 1);
+  const ws = activeStreams.get(computerId);
+  if (ws === undefined) return;
+  activeStreams.delete(computerId);
+  closeSocket(ws);
+}
+
 export function BrowserLiveView({
   teamId,
   computer,
@@ -181,6 +214,7 @@ export function BrowserLiveView({
     let ws: WebSocket | null = null;
     let retry: number | undefined;
     let closedLine = false;
+    const generationAtStart = streamGenerations.get(computer.id) ?? 0;
     const again = (delay: number) => {
       if (cancelled) return;
       retry = window.setTimeout(() => setAttempt((n) => n + 1), delay);
@@ -210,10 +244,11 @@ export function BrowserLiveView({
           computer.id,
           leaseId !== null ? { kind: 'control', leaseId } : { kind: 'view' },
         );
-        if (cancelled) return;
+        if (cancelled || (streamGenerations.get(computer.id) ?? 0) !== generationAtStart) return;
         ws = new WebSocket(computerScreenWsUrl(opened.path), opened.wsProtocols);
         ws.binaryType = 'arraybuffer';
         socket.current = ws;
+        registerBrowserStream(computer.id, ws);
         const read = createLineReader();
         ws.addEventListener('message', (event) => {
           const chunk =
@@ -246,6 +281,7 @@ export function BrowserLiveView({
           }
         });
         ws.addEventListener('close', () => {
+          if (activeStreams.get(computer.id) === ws) activeStreams.delete(computer.id);
           if (cancelled) return;
           socket.current = null;
           again(closedLine ? CLOSED_RETRY_MS : RETRY_MS);
@@ -265,6 +301,9 @@ export function BrowserLiveView({
       cancelled = true;
       window.clearTimeout(retry);
       socket.current = null;
+      if (ws !== null && activeStreams.get(computer.id) === ws) {
+        activeStreams.delete(computer.id);
+      }
       ws?.close();
     };
   }, [teamId, computer.id, leaseId, online, attempt]);

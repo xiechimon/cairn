@@ -21,7 +21,11 @@ import type { ChiefStreamItem } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
-import { type BrowserLiveStatus, BrowserLiveView } from './browser-live-view.js';
+import {
+  type BrowserLiveStatus,
+  BrowserLiveView,
+  releaseBrowserStream,
+} from './browser-live-view.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { useMediaQuery, useNarrow } from './use-narrow.js';
@@ -36,8 +40,21 @@ const TAKE_OVER_STATE = 'browserTakeOver';
 const SEEN_KEY = 'cairn.browser-entry-seen';
 
 const heldLeases = new Map<string, { leaseId: string; expiresAt: number }>();
+const leaseListeners = new Set<() => void>();
 
-function cachedLease(computerId: string | null): string | null {
+function notifyLeaseListeners(): void {
+  for (const listener of leaseListeners) listener();
+}
+
+export function registerBrowserLease(
+  computerId: string,
+  lease: { leaseId: string; expiresAt: number },
+): void {
+  heldLeases.set(computerId, lease);
+  notifyLeaseListeners();
+}
+
+export function getHeldLease(computerId: string | null): string | null {
   if (computerId === null) return null;
   const entry = heldLeases.get(computerId);
   if (!entry) return null;
@@ -46,6 +63,31 @@ function cachedLease(computerId: string | null): string | null {
     return null;
   }
   return entry.leaseId;
+}
+
+export function releaseBrowserPaneResources(
+  teamId?: string,
+  computerId?: string | null,
+  onReleaseLease?: (teamId: string, computerId: string, leaseId: string) => void,
+): void {
+  releaseBrowserStream(computerId ?? undefined);
+  const targets =
+    computerId !== undefined && computerId !== null
+      ? (() => {
+          const entry = heldLeases.get(computerId);
+          return entry ? [[computerId, entry] as const] : [];
+        })()
+      : [...heldLeases.entries()];
+  let changed = false;
+  for (const [id, entry] of targets) {
+    heldLeases.delete(id);
+    changed = true;
+    if (teamId !== undefined) {
+      if (onReleaseLease !== undefined) onReleaseLease(teamId, id, entry.leaseId);
+      else void releaseComputerControl(teamId, id, entry.leaseId).catch(() => undefined);
+    }
+  }
+  if (changed) notifyLeaseListeners();
 }
 
 export function useBrowserDot(
@@ -103,7 +145,7 @@ function takeOverRequested(state: unknown): boolean {
 export function useBrowserControl(teamId: string | undefined, computer: ComputerRecord | null) {
   const qc = useQueryClient();
   const computerId = computer?.id ?? null;
-  const [leaseId, setLeaseIdState] = useState<string | null>(() => cachedLease(computerId));
+  const [leaseId, setLeaseIdState] = useState<string | null>(() => getHeldLease(computerId));
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [handedBack, setHandedBack] = useState(false);
@@ -113,12 +155,18 @@ export function useBrowserControl(teamId: string | undefined, computer: Computer
     if (computerId !== null) {
       if (next === null) heldLeases.delete(computerId);
       else heldLeases.set(computerId, next);
+      notifyLeaseListeners();
     }
     setLeaseIdState(next?.leaseId ?? null);
   };
 
   useEffect(() => {
-    setLeaseIdState(cachedLease(computerId));
+    const sync = () => setLeaseIdState(getHeldLease(computerId));
+    sync();
+    leaseListeners.add(sync);
+    return () => {
+      leaseListeners.delete(sync);
+    };
   }, [computerId]);
 
   const holder = computer?.controlHolder ?? null;
@@ -213,9 +261,11 @@ function hostOf(url: string | null): string | null {
 export function BrowserPane({
   onClose,
   onShowChat,
+  hosted = false,
 }: {
   onClose: () => void;
   onShowChat: () => void;
+  hosted?: boolean;
 }) {
   const { t } = useI18n();
   const { teamId } = useLiveData();
@@ -258,6 +308,81 @@ export function BrowserPane({
   const host = hostOf(url);
 
   const title = t('Coordinator 的浏览器');
+  const body =
+    computer === null ? (
+      <p data-testid="browser-pane-empty" className="m-0 px-4 pt-8 text-ui text-content-tertiary">
+        {t('Coordinator 尚未打开浏览器')}
+      </p>
+    ) : (
+      <>
+        <div className="flex h-8 flex-none items-center gap-2 px-4">
+          <span
+            data-testid="browser-pane-url"
+            title={url ?? undefined}
+            className="min-w-0 truncate rounded-(--radius-compact) bg-muted px-2 py-0.5 text-meta text-content-secondary"
+          >
+            {host === null ? t('空白页') : truncateMiddle(host, 60)}
+          </span>
+          {hosted && (
+            <span className="ml-auto truncate text-meta text-content-tertiary">
+              {computer.machine.name}
+            </span>
+          )}
+        </div>
+        {teamId !== undefined && (
+          <BrowserLiveView
+            key={computer.id}
+            teamId={teamId}
+            computer={computer}
+            leaseId={online ? control.leaseId : null}
+            onStatus={setStatus}
+            onUrl={setUrl}
+            onInput={control.touched}
+          />
+        )}
+        <div
+          data-testid="browser-pane-strip"
+          data-held={held ? 'true' : 'false'}
+          className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        >
+          {waiting && online && (
+            <span
+              aria-hidden="true"
+              data-slot="needs-you-dot"
+              className="size-1.5 flex-none rounded-full bg-(--card-button)"
+            />
+          )}
+          <span
+            data-testid="browser-pane-status"
+            className="min-w-0 flex-1 truncate text-meta text-content-secondary"
+          >
+            {statusLine}
+          </span>
+          {!canTakeOver && online && !held && !closed && (
+            <span className="text-meta text-content-tertiary">
+              {t('在桌面端或更宽的窗口里接管')}
+            </span>
+          )}
+          {(held || !closed || !online) && (
+            <Button
+              type="button"
+              size="sm"
+              variant={held || waiting ? 'default' : 'outline'}
+              data-testid="browser-pane-control"
+              data-held={held ? 'true' : 'false'}
+              disabled={!online || control.busy || (!held && !canTakeOver)}
+              className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
+              onClick={held ? control.giveBack : control.take}
+            >
+              {held ? t('交还') : t('接管')}
+            </Button>
+          )}
+        </div>
+      </>
+    );
+
+  if (hosted) return body;
+
   return (
     <SidePanel label={title} onDismiss={onClose} testId="browser-pane">
       <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
@@ -286,72 +411,7 @@ export function BrowserPane({
           </SidePanelTitle>
         )}
       </SidePanelHead>
-      {computer === null ? (
-        <p data-testid="browser-pane-empty" className="m-0 px-4 pt-8 text-ui text-content-tertiary">
-          {t('Coordinator 尚未打开浏览器')}
-        </p>
-      ) : (
-        <>
-          <div className="flex h-8 flex-none items-center px-4">
-            <span
-              data-testid="browser-pane-url"
-              title={url ?? undefined}
-              className="min-w-0 truncate rounded-(--radius-compact) bg-muted px-2 py-0.5 text-meta text-content-secondary"
-            >
-              {host === null ? t('空白页') : truncateMiddle(host, 60)}
-            </span>
-          </div>
-          {teamId !== undefined && (
-            <BrowserLiveView
-              key={computer.id}
-              teamId={teamId}
-              computer={computer}
-              leaseId={online ? control.leaseId : null}
-              onStatus={setStatus}
-              onUrl={setUrl}
-              onInput={control.touched}
-            />
-          )}
-          <div
-            data-testid="browser-pane-strip"
-            data-held={held ? 'true' : 'false'}
-            className="flex min-h-12 flex-none flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-          >
-            {waiting && online && (
-              <span
-                aria-hidden="true"
-                data-slot="needs-you-dot"
-                className="size-1.5 flex-none rounded-full bg-(--card-button)"
-              />
-            )}
-            <span
-              data-testid="browser-pane-status"
-              className="min-w-0 flex-1 truncate text-meta text-content-secondary"
-            >
-              {statusLine}
-            </span>
-            {!canTakeOver && online && !held && !closed && (
-              <span className="text-meta text-content-tertiary">
-                {t('在桌面端或更宽的窗口里接管')}
-              </span>
-            )}
-            {(held || !closed || !online) && (
-              <Button
-                type="button"
-                size="sm"
-                variant={held || waiting ? 'default' : 'outline'}
-                data-testid="browser-pane-control"
-                data-held={held ? 'true' : 'false'}
-                disabled={!online || control.busy || (!held && !canTakeOver)}
-                className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-                onClick={held ? control.giveBack : control.take}
-              >
-                {held ? t('交还') : t('接管')}
-              </Button>
-            )}
-          </div>
-        </>
-      )}
+      {body}
     </SidePanel>
   );
 }

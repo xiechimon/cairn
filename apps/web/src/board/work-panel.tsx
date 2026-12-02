@@ -25,17 +25,16 @@ import { groupMade, MADE_GROUP_LABEL, madeGroupOf, matchesMadeQuery } from './ma
 import { MadeSearch } from './made-search.js';
 import { useArchivedProjectIds } from './project-archive.js';
 import { joinMeta, relativeTime } from './rel-time.js';
+import { isSidePanelPane, type SidePanelPane } from './side-panel-panes.js';
 import { threadStatus } from './thread-copy.js';
 
-export type WorkPane = 'tasks' | 'made' | 'machines' | 'browser';
+export type WorkPane = SidePanelPane;
 
 export const PANE_PARAM = 'pane';
 export const TASKS_TAB_PARAM = 'tab';
 
 export function paneOf(value: string | null): WorkPane | null {
-  return value === 'tasks' || value === 'made' || value === 'machines' || value === 'browser'
-    ? value
-    : null;
+  return value !== null && isSidePanelPane(value) ? value : null;
 }
 
 type MadeTab = 'all' | 'archived';
@@ -47,6 +46,7 @@ interface WorkPanelProps {
   onClose: () => void;
   onOpenThread: (id: string) => void;
   todosQuery?: QueryLike;
+  hosted?: boolean;
 }
 
 export function useProjectNames(): ReadonlyMap<string, string> {
@@ -122,6 +122,7 @@ export function WorkPanel({
   onClose,
   onOpenThread,
   todosQuery,
+  hosted = false,
 }: WorkPanelProps) {
   const { t } = useI18n();
   const title = t('成果');
@@ -242,8 +243,26 @@ export function WorkPanel({
     </>
   );
   const body = made.length === 0 ? emptyView : listView;
-  return (
-    <SidePanel label={title} onDismiss={onClose} phoneTab>
+  const searchButton = (source.length > 0 || searching) && (
+    <IconTooltip
+      label={t('搜索成果')}
+      side="bottom"
+      trigger={
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          data-testid="made-search-toggle"
+          aria-pressed={searching}
+          onClick={toggleSearch}
+          className="text-content-secondary hover:text-foreground pointer-coarse:size-11 aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
+        />
+      }
+    >
+      <Search aria-hidden className="size-5.5" strokeWidth={1.75} />
+    </IconTooltip>
+  );
+  const content = (
+    <>
       {reportTodo !== null && (
         <MadeReportOpener
           todo={reportTodo}
@@ -252,41 +271,43 @@ export function WorkPanel({
           onOpenThread={onOpenThread}
         />
       )}
-      <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
-        <SidePanelTitle>{title}</SidePanelTitle>
-        {(source.length > 0 || searching) && (
-          <IconTooltip
-            label={t('搜索成果')}
-            side="bottom"
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                data-testid="made-search-toggle"
-                aria-pressed={searching}
-                onClick={toggleSearch}
-                className="text-content-secondary hover:text-foreground pointer-coarse:size-11 aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
-              />
-            }
-          >
-            <Search aria-hidden className="size-5.5" strokeWidth={1.75} />
-          </IconTooltip>
-        )}
-      </SidePanelHead>
+      {hosted ? (
+        <div className="flex flex-none items-center justify-between gap-2 px-4 py-2">
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            label={title}
+            className="h-7 p-0.5 group-data-horizontal/tabs:h-7"
+            optionHandle="h-6 px-2.5 text-foreground data-active:font-normal dark:text-foreground"
+            options={[
+              { value: 'all', label: t('全部'), testId: 'made-tab-all' },
+              { value: 'archived', label: t('已归档'), testId: 'made-tab-archived' },
+            ]}
+          />
+          {searchButton}
+        </div>
+      ) : (
+        <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
+          <SidePanelTitle>{title}</SidePanelTitle>
+          {searchButton}
+        </SidePanelHead>
+      )}
       {searching && <MadeSearch value={query} onChange={setQuery} onClose={closeSearch} />}
-      <div className="flex flex-none px-4">
-        <SegmentedTabs
-          value={tab}
-          onChange={setTab}
-          label={title}
-          className="h-7 p-0.5 group-data-horizontal/tabs:h-7"
-          optionHandle="h-6 px-2.5 text-foreground data-active:font-normal dark:text-foreground"
-          options={[
-            { value: 'all', label: t('全部'), testId: 'made-tab-all' },
-            { value: 'archived', label: t('已归档'), testId: 'made-tab-archived' },
-          ]}
-        />
-      </div>
+      {!hosted && (
+        <div className="flex flex-none px-4">
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            label={title}
+            className="h-7 p-0.5 group-data-horizontal/tabs:h-7"
+            optionHandle="h-6 px-2.5 text-foreground data-active:font-normal dark:text-foreground"
+            options={[
+              { value: 'all', label: t('全部'), testId: 'made-tab-all' },
+              { value: 'archived', label: t('已归档'), testId: 'made-tab-archived' },
+            ]}
+          />
+        </div>
+      )}
       <div data-testid="made-tabs" className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-6">
         {tab === 'archived' && (
           <p
@@ -307,6 +328,12 @@ export function WorkPanel({
           {body}
         </QueryBoundary>
       </div>
+    </>
+  );
+  if (hosted) return content;
+  return (
+    <SidePanel label={title} onDismiss={onClose} phoneTab>
+      {content}
     </SidePanel>
   );
 }

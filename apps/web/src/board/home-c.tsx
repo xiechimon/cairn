@@ -1,5 +1,13 @@
 import { ListChecks, MessageSquareWarning, PackageCheck, Plus } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -13,12 +21,15 @@ import { ChiefStatusMark, CoordinatorGlyph } from '../chief/chief-status-mark.js
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
+import { MemoryPanel } from '../chief/memory-panel.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import type { QueryLike } from '../components/query-state.js';
+import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
+import { resolveSidePanelLayout } from '../components/side-panel-width.js';
 import { SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -26,17 +37,23 @@ import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/record
 import { useI18n } from '../i18n/provider.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
-import { RunTraceDialog } from '../runs/run-trace.js';
+import { RunTraceDialog, RunTraceView } from '../runs/run-trace.js';
 import { useTraceNav } from '../runs/trace-nav.js';
 import {
   ARCHIVED_PROJECT_WRITE_REASON,
   ArchivedProjectBar,
   type ArchivedProjectState,
 } from './archived-project-bar.js';
-import { useActiveArtifact, useArtifactSplit } from './artifact/artifact-panel.js';
+import { ArtifactBody, ArtifactFocusSwitch, useActiveArtifact } from './artifact/artifact-panel.js';
+import {
+  ARTIFACT_FROM_PARAM,
+  artifactFromOf,
+  artifactTargetOf,
+  withArtifact,
+} from './artifact/artifact-route.js';
 import { BrowserGlobeButton, BrowserPane, useAgentBrowser, useBrowserDot } from './browser-pane.js';
 import { useDesignComposer } from './design/design-composer.js';
-import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
+import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { MachineChip, MachinesPanel } from './machines-panel.js';
 import {
@@ -51,6 +68,14 @@ import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
+import {
+  availableSidePanelPanes,
+  SIDE_PANEL_PANES,
+  type SidePanelLifecycleContext,
+  type SidePanelPane,
+} from './side-panel-panes.js';
+import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
+import { SidePanelLauncher, SidePanelTabBar } from './side-panel-tab-bar.js';
 import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
 import { resolveTargetProjectId } from './tasks-add-model.js';
 import { TasksPanel } from './tasks-panel.js';
@@ -63,7 +88,7 @@ import {
 import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
 import { useCloseThread, useOpenThread } from './thread-link.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
-import { useNarrow } from './use-narrow.js';
+import { useNarrow, usePanelDocked } from './use-narrow.js';
 import { PANE_PARAM, paneOf, TASKS_TAB_PARAM, type WorkPane, WorkPanel } from './work-panel.js';
 
 const GREETINGS: [number, string][] = [
@@ -199,7 +224,19 @@ export function HomeC({
   const location = useLocation();
   const composeAt = composeRequest(location.state);
   const [searchParams, setSearchParams] = useSearchParams();
-  const pane = paneOf(searchParams.get(PANE_PARAM));
+  const urlPane = paneOf(searchParams.get(PANE_PARAM));
+  const urlArtifact = artifactTargetOf(searchParams);
+  const convKey = conversationPanelKey(projectId);
+  const convPanel = useSyncExternalStore(
+    sidePanelStore.subscribe,
+    () => sidePanelStore.stateOf(convKey),
+    () => sidePanelStore.stateOf(convKey),
+  );
+  const panelShownStore = useSyncExternalStore(
+    sidePanelStore.subscribe,
+    sidePanelStore.isShown,
+    () => false,
+  );
   const computers = useMemo(
     () =>
       (machines ?? []).map((machine) =>
@@ -216,19 +253,30 @@ export function HomeC({
       ? (ids: readonly string[]) =>
           Promise.resolve(surface.onSend?.(t('按下面的批注改。'), projectId, ids))
       : undefined;
-  const designSplit = useArtifactSplit(sendDesignComments, thread != null);
   const designComposer = useDesignComposer(useActiveArtifact());
-  const threadBesidePane =
-    thread != null && designSplit?.threadClass != null ? (
-      <div
-        data-testid="artifact-thread-column"
-        className={`flex min-h-0 min-w-0 flex-none ${designSplit.threadClass}`}
-      >
-        {thread}
-      </div>
-    ) : null;
   const paneShown = threadId === null || docked;
   const narrow = useNarrow();
+  const wide = usePanelDocked();
+  const [artifactFocus, setArtifactFocus] = useState<'chat' | 'panel'>('panel');
+  const artifactOpened =
+    typeof location.state === 'object' &&
+    location.state !== null &&
+    'artifactOpened' in location.state &&
+    typeof location.state.artifactOpened === 'number'
+      ? location.state.artifactOpened
+      : 0;
+  const [shownArtifactOpened, setShownArtifactOpened] = useState(artifactOpened);
+  if (artifactOpened !== shownArtifactOpened) {
+    setShownArtifactOpened(artifactOpened);
+    if (artifactFocus !== 'panel') setArtifactFocus('panel');
+  }
+  const prevArtifactKeyRef = useRef<string | null>(urlArtifact?.key ?? null);
+  if (urlArtifact !== null && prevArtifactKeyRef.current !== urlArtifact.key) {
+    prevArtifactKeyRef.current = urlArtifact.key;
+    if (artifactFocus !== 'panel') setArtifactFocus('panel');
+  } else if (urlArtifact === null && prevArtifactKeyRef.current !== null) {
+    prevArtifactKeyRef.current = null;
+  }
   const trace = useTraceNav();
   const { createTodo } = useApiMutations(teamId);
   const projectsQuery = useProjects(teamId, live);
@@ -241,20 +289,43 @@ export function HomeC({
   const shownProjects = fixtureProjects ?? activeProjects;
   const saveProjectId =
     projectId ?? (activeProjects.length === 1 ? (activeProjects[0]?.id ?? null) : null);
-  const showPane = (next: WorkPane | null, state: unknown = location.state) => {
-    const params = new URLSearchParams(searchParams);
-    params.delete(THREAD_PARAM);
-    params.delete(VIEW_PARAM);
-    params.delete(TASKS_TAB_PARAM);
-    params.delete(ARTIFACT_PARAM);
-    params.delete(ARTIFACT_NAME_PARAM);
-    if (next === null) params.delete(PANE_PARAM);
-    else params.set(PANE_PARAM, next);
-    setSearchParams(params, { replace: true, state });
-  };
-  const togglePane = (next: WorkPane) => {
-    showPane(pane === next && paneShown ? null : next);
-  };
+  const activePane: SidePanelPane | null =
+    urlArtifact !== null
+      ? 'artifact'
+      : urlPane !== null
+        ? urlPane
+        : panelShownStore
+          ? convPanel.selected
+          : null;
+  const sidePanelVisible =
+    paneShown && (urlArtifact !== null || urlPane !== null || panelShownStore);
+  const pane = sidePanelVisible ? activePane : null;
+  const activeFile: FileTarget | null =
+    urlArtifact ??
+    (activePane === 'artifact'
+      ? (convPanel.files.find((item) => item.key === convPanel.file) ??
+        convPanel.files.at(-1) ??
+        null)
+      : null);
+  const threadBesideArtifact =
+    docked && activePane === 'artifact' && artifactFromOf(searchParams) === threadId;
+  const layout = resolveSidePanelLayout({
+    pane: sidePanelVisible ? (activePane ?? 'launcher') : null,
+    width: 420,
+    wide,
+    maximized: !narrow && convPanel.maximized,
+    focus: activePane === 'artifact' ? artifactFocus : 'panel',
+    threadBeside: threadBesideArtifact,
+  });
+  const threadBesidePane =
+    thread != null && layout.threadClass !== null ? (
+      <div
+        data-testid="artifact-thread-column"
+        className={`flex min-h-0 min-w-0 flex-1 ${layout.threadClass}`}
+      >
+        {thread}
+      </div>
+    ) : null;
   const openThread = useOpenThread();
   const closeThread = useCloseThread();
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
@@ -262,6 +333,193 @@ export function HomeC({
   );
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
+  const chiefThreadId = chiefData.threadId ?? null;
+  const agentBrowser = useAgentBrowser();
+  const availabilityCtx = useMemo(
+    () => ({
+      hasBrowser: agentBrowser !== null,
+      hasTrace: chiefThreadId !== null || !live,
+      hasFiles: convPanel.files.length > 0 || urlArtifact !== null,
+    }),
+    [agentBrowser, chiefThreadId, live, convPanel.files.length, urlArtifact],
+  );
+  const launchablePanes = useMemo(
+    () => availableSidePanelPanes(availabilityCtx),
+    [availabilityCtx],
+  );
+  const lifecycleCtx = useMemo<SidePanelLifecycleContext>(
+    () => ({
+      teamId,
+      browserId: agentBrowser?.id ?? null,
+      fileKeys: convPanel.files.map((item) => item.key),
+      onReleaseTrace: () => {
+        if (trace.tracing) trace.close();
+      },
+    }),
+    [teamId, agentBrowser?.id, convPanel.files, trace],
+  );
+  const navigateToPanelState = useCallback(
+    (
+      next: { pane: SidePanelPane | null; file: FileTarget | null },
+      options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
+    ) => {
+      const params = new URLSearchParams(searchParams);
+      if (!options.keepThread) {
+        params.delete(THREAD_PARAM);
+        params.delete(VIEW_PARAM);
+      }
+      params.delete(TASKS_TAB_PARAM);
+      params.delete(ARTIFACT_PARAM);
+      params.delete(ARTIFACT_NAME_PARAM);
+      params.delete(ARTIFACT_FROM_PARAM);
+      params.delete(PANE_PARAM);
+      if (next.pane === 'artifact' && next.file !== null) {
+        const withFile = withArtifact(params, next.file);
+        setSearchParams(withFile, { replace: options.replace ?? true, state: options.state });
+        return;
+      }
+      if (next.pane !== null && next.pane !== 'artifact') {
+        params.set(PANE_PARAM, next.pane);
+      }
+      setSearchParams(params, { replace: options.replace ?? true, state: options.state });
+    },
+    [searchParams, setSearchParams],
+  );
+  const lastSyncRef = useRef<{ convKey: string; search: string } | null>(null);
+  useEffect(() => {
+    const prev = lastSyncRef.current;
+    const sameRoute = prev !== null && prev.convKey === convKey && prev.search === location.search;
+    lastSyncRef.current = { convKey, search: location.search };
+    if (sameRoute) return;
+    if (urlArtifact !== null) {
+      const cur = sidePanelStore.stateOf(convKey);
+      if (
+        !sidePanelStore.isShown() ||
+        cur.selected !== 'artifact' ||
+        cur.file !== urlArtifact.key ||
+        !cur.files.some((item) => item.key === urlArtifact.key)
+      ) {
+        sidePanelStore.openFile(convKey, urlArtifact);
+      }
+      return;
+    }
+    if (urlPane !== null) {
+      const cur = sidePanelStore.stateOf(convKey);
+      if (!sidePanelStore.isShown() || cur.selected !== urlPane || !cur.panes.includes(urlPane)) {
+        sidePanelStore.openPane(convKey, urlPane, lifecycleCtx);
+      }
+      return;
+    }
+    if (prev === null) {
+      if (sidePanelStore.isShown()) sidePanelStore.collapse();
+      return;
+    }
+    if (prev.convKey !== convKey) {
+      const synced = sidePanelStore.syncForConversation(convKey);
+      if (!synced.shown) return;
+      if (synced.state.selected === 'artifact') {
+        const nextFile =
+          synced.state.files.find((item) => item.key === synced.state.file) ??
+          synced.state.files.at(-1) ??
+          null;
+        if (nextFile !== null) {
+          navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
+        }
+      } else if (synced.state.selected !== null) {
+        navigateToPanelState({ pane: synced.state.selected, file: null }, { replace: true });
+      }
+      return;
+    }
+    if (prev.search !== location.search && sidePanelStore.isShown()) {
+      sidePanelStore.collapse();
+    }
+  }, [convKey, location.search, urlArtifact, urlPane, lifecycleCtx, navigateToPanelState]);
+  const collapsePanel = useCallback(() => {
+    const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
+    sidePanelStore.collapse();
+    navigateToPanelState({ pane: null, file: null }, { replace: true, keepThread });
+  }, [activePane, searchParams, navigateToPanelState]);
+  const openSidePane = useCallback(
+    (next: WorkPane, state: unknown = location.state) => {
+      const updated = sidePanelStore.openPane(convKey, next, lifecycleCtx);
+      const nextFile =
+        next === 'artifact'
+          ? (updated.files.find((item) => item.key === updated.file) ??
+            updated.files.at(-1) ??
+            null)
+          : null;
+      navigateToPanelState({ pane: next, file: nextFile }, { replace: true, state });
+    },
+    [convKey, lifecycleCtx, location.state, navigateToPanelState],
+  );
+  const showPane = useCallback(
+    (next: WorkPane | null, state: unknown = location.state) => {
+      if (next === null) collapsePanel();
+      else openSidePane(next, state);
+    },
+    [collapsePanel, openSidePane, location.state],
+  );
+  const togglePane = (next: WorkPane) => {
+    showPane(activePane === next && sidePanelVisible && paneShown ? null : next);
+  };
+  const closeSidePane = useCallback(
+    (targetPane: SidePanelPane) => {
+      const updated = sidePanelStore.closePane(convKey, targetPane, { lifecycle: lifecycleCtx });
+      if (updated.selected === null) {
+        navigateToPanelState({ pane: null, file: null }, { replace: true });
+        return;
+      }
+      if (updated.selected === 'artifact') {
+        const nextFile =
+          updated.files.find((item) => item.key === updated.file) ?? updated.files.at(-1) ?? null;
+        navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
+        return;
+      }
+      navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
+    },
+    [convKey, lifecycleCtx, navigateToPanelState],
+  );
+  const selectSideFile = useCallback(
+    (target: FileTarget) => {
+      sidePanelStore.selectFile(convKey, target);
+      setArtifactFocus('panel');
+      navigateToPanelState({ pane: 'artifact', file: target }, { replace: true });
+    },
+    [convKey, navigateToPanelState],
+  );
+  const closeSideFile = useCallback(
+    (key: string) => {
+      const updated = sidePanelStore.closeFile(convKey, key, { lifecycle: lifecycleCtx });
+      if (updated.selected === null) {
+        navigateToPanelState({ pane: null, file: null }, { replace: true });
+        return;
+      }
+      if (updated.selected === 'artifact') {
+        const nextFile =
+          updated.files.find((item) => item.key === updated.file) ?? updated.files.at(-1) ?? null;
+        navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
+        return;
+      }
+      navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
+    },
+    [convKey, lifecycleCtx, navigateToPanelState],
+  );
+  const closeOtherTabs = useCallback(
+    (keep: { kind: 'pane'; pane: SidePanelPane } | { kind: 'file'; key: string }) => {
+      const updated = sidePanelStore.closeOtherTabs(convKey, keep, { lifecycle: lifecycleCtx });
+      if (updated.selected === 'artifact') {
+        const nextFile =
+          updated.files.find((item) => item.key === updated.file) ?? updated.files.at(-1) ?? null;
+        navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
+        return;
+      }
+      navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
+    },
+    [convKey, lifecycleCtx, navigateToPanelState],
+  );
+  const toggleMaximized = useCallback(() => {
+    sidePanelStore.setMaximized(convKey, !convPanel.maximized);
+  }, [convKey, convPanel.maximized]);
   const activeChiefThreadId =
     live && threadId === null ? (chiefData.threadId ?? undefined) : undefined;
   useThreadPresence(teamId, activeChiefThreadId, activeChiefThreadId !== undefined);
@@ -311,7 +569,6 @@ export function HomeC({
           ),
     [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
   );
-  const agentBrowser = useAgentBrowser();
   const browserDot = useBrowserDot(stream, agentBrowser, pane === 'browser');
   const [only, ...rest] = stream;
   const fallbackOnly =
@@ -378,7 +635,6 @@ export function HomeC({
     threadId: null,
     pagesLoaded: 0,
   });
-  const chiefThreadId = chiefData.threadId ?? null;
   if (jumpRef.current.target !== jumpMessageId || jumpRef.current.threadId !== chiefThreadId) {
     jumpRef.current = { target: jumpMessageId, threadId: chiefThreadId, pagesLoaded: 0 };
   }
@@ -550,17 +806,55 @@ export function HomeC({
     />
   );
 
-  const panelBody = !paneShown ? null : pane === 'browser' ? (
-    <BrowserPane onClose={() => showPane(null)} onShowChat={() => showPane(null)} />
-  ) : pane === 'machines' ? (
-    <MachinesPanel machines={computers} onClose={() => showPane(null)} query={machinesQuery} />
-  ) : pane === 'tasks' ? (
+  const memoryProject =
+    projectId === null
+      ? null
+      : ((projectsQuery.data ?? []).find((item) => item.id === projectId) ?? null);
+  const focusSwitcher =
+    !wide && activePane === 'artifact' ? (
+      <ArtifactFocusSwitch
+        value={artifactFocus === 'panel' ? 'artifact' : 'chat'}
+        onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
+      />
+    ) : narrow && activePane === 'browser' ? (
+      <div className="flex min-w-0 flex-1">
+        <SegmentedTabs
+          value="browser"
+          label={t('对话或浏览器')}
+          onChange={(next) => {
+            if (next === 'chat') collapsePanel();
+          }}
+          options={[
+            { value: 'chat', label: t('对话'), testId: 'browser-focus-chat' },
+            { value: 'browser', label: t('浏览器'), testId: 'browser-focus-browser' },
+          ]}
+        />
+      </div>
+    ) : null;
+  const artifactChatBar =
+    !wide && activePane === 'artifact' && artifactFocus === 'chat' ? (
+      <div
+        data-testid="artifact-chat-bar"
+        className="flex h-12 flex-none items-center border-b border-border px-3"
+      >
+        <ArtifactFocusSwitch
+          value="chat"
+          onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
+        />
+      </div>
+    ) : null;
+  const panelBody = !sidePanelVisible ? null : activePane === 'browser' ? (
+    <BrowserPane hosted onClose={collapsePanel} onShowChat={collapsePanel} />
+  ) : activePane === 'machines' ? (
+    <MachinesPanel hosted machines={computers} onClose={collapsePanel} query={machinesQuery} />
+  ) : activePane === 'tasks' ? (
     <TasksPanel
+      hosted
       entries={scopedTasks.entries}
       questions={scopedTasks.questions}
       projectId={projectId}
       now={now}
-      onClose={() => showPane(null)}
+      onClose={collapsePanel}
       openThreadId={docked ? threadId : null}
       onOpenThread={(id) => (docked && id === threadId ? closeThread() : openThread(id))}
       onOpenQuestion={openQuestion}
@@ -573,7 +867,7 @@ export function HomeC({
         }
         if (surface.onSend == null) setPrefill({ text, key: Date.now() });
         else await surface.onSend(text, targetProjectId ?? projectId);
-        if (narrow) showPane(null);
+        if (narrow) collapsePanel();
         return 'sent';
       }}
       machines={live && (saveProjectId !== null || activeProjects.length > 1) ? computers : []}
@@ -583,34 +877,85 @@ export function HomeC({
       defaultProjectId={saveProjectId}
       query={tasksQuery}
     />
-  ) : (
-    pane !== null && (
-      <WorkPanel
-        todos={scoped}
-        projectId={projectId}
-        now={now}
-        onClose={() => showPane(null)}
-        onOpenThread={openThread}
-        todosQuery={todosQuery}
-      />
-    )
-  );
-  const workPanel = paneShown && pane !== null && (
-    <PanelBoundary
-      title={
-        pane === 'machines'
-          ? t('执行机')
-          : pane === 'tasks'
-            ? t('任务')
-            : pane === 'browser'
-              ? t('Coordinator 的浏览器')
-              : t('成果')
-      }
-      phoneTab={pane === 'tasks' || pane === 'made'}
-      resetKey={`${pane}:${projectId ?? ''}`}
-      onClose={() => showPane(null)}
+  ) : activePane === 'made' ? (
+    <WorkPanel
+      hosted
+      todos={scoped}
+      projectId={projectId}
+      now={now}
+      onClose={collapsePanel}
+      onOpenThread={openThread}
+      todosQuery={todosQuery}
+    />
+  ) : activePane === 'trace' ? (
+    <RunTraceView
+      scope={{ kind: 'coordinator', threadId: chiefThreadId }}
+      runId={trace.runId}
+      stepId={trace.stepId}
+      onSelect={trace.select}
+      onOpenConversation={openConversation}
+      compact={!convPanel.maximized}
+    />
+  ) : activePane === 'memory' ? (
+    <div
+      data-testid="memory-side-panel"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3"
     >
-      {panelBody}
+      <MemoryPanel live={live} teamId={teamId} project={memoryProject} />
+    </div>
+  ) : activePane === 'artifact' && activeFile !== null ? (
+    <ArtifactBody
+      target={activeFile}
+      active={!layout.panelHidden}
+      closePanel={collapsePanel}
+      sendComments={sendDesignComments}
+    />
+  ) : (
+    <SidePanelLauncher availablePanes={launchablePanes} onOpen={(next) => openSidePane(next)} />
+  );
+  const panelTitle = activePane === null ? t('侧边面板') : t(SIDE_PANEL_PANES[activePane].label);
+  const workPanel = sidePanelVisible && (
+    <PanelBoundary
+      title={panelTitle}
+      phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
+      resetKey={`${activePane ?? 'launcher'}:${activeFile?.key ?? ''}:${projectId ?? ''}`}
+      onClose={collapsePanel}
+    >
+      <SidePanel
+        label={panelTitle}
+        onDismiss={collapsePanel}
+        phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
+        maximized={!narrow && convPanel.maximized}
+        fullWidth={layout.fullWidth}
+        hidden={layout.panelHidden}
+        preferredWidth={activePane === 'artifact' ? 560 : undefined}
+        testId={
+          activePane === 'artifact'
+            ? 'artifact-panel'
+            : activePane === 'browser'
+              ? 'browser-pane'
+              : undefined
+        }
+      >
+        <SidePanelTabBar
+          panes={convPanel.panes}
+          files={convPanel.files}
+          activePane={activePane}
+          activeFileKey={activeFile?.key ?? null}
+          availablePanes={launchablePanes}
+          maximized={convPanel.maximized}
+          narrow={narrow}
+          focusSwitcher={layout.panelHidden ? null : focusSwitcher}
+          onSelectPane={(next) => openSidePane(next)}
+          onClosePane={closeSidePane}
+          onSelectFile={selectSideFile}
+          onCloseFile={closeSideFile}
+          onCloseOtherTabs={closeOtherTabs}
+          onToggleMaximized={toggleMaximized}
+          onCollapse={collapsePanel}
+        />
+        {panelBody}
+      </SidePanel>
     </PanelBoundary>
   );
 
@@ -644,9 +989,9 @@ export function HomeC({
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <section
             data-testid="home-c"
-            className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${designSplit?.sectionClass ?? ''}`}
+            className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
-            {designSplit?.chatBar}
+            {artifactChatBar}
             {paneButtons}
             {channelMissing ? (
               <EmptyState
@@ -690,7 +1035,7 @@ export function HomeC({
             )}
           </section>
           {threadBesidePane}
-          {designSplit?.pane ?? thread}
+          {!threadBesideArtifact && !(sidePanelVisible && convPanel.maximized && !narrow) && thread}
           {workPanel}
         </div>
         {phoneChrome}
@@ -705,9 +1050,9 @@ export function HomeC({
           data-testid="home-c"
           data-chat-top={!narrow && banner == null ? 'under-header' : undefined}
           aria-label={t('与 Coordinator 的对话')}
-          className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${designSplit?.sectionClass ?? ''}`}
+          className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
         >
-          {designSplit?.chatBar}
+          {artifactChatBar}
           {paneButtons}
           {!narrow && banner == null && (
             <ChiefStatusMark
@@ -810,7 +1155,7 @@ export function HomeC({
           </ConversationBoundary>
         </section>
         {threadBesidePane}
-        {designSplit?.pane ?? thread}
+        {!threadBesideArtifact && !(sidePanelVisible && convPanel.maximized && !narrow) && thread}
         {workPanel}
       </div>
       {phoneChrome}

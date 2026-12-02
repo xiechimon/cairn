@@ -349,6 +349,7 @@ interface TasksPanelProps {
   defaultProjectId?: string | null;
   addBlocked?: string | null;
   query?: QueryLike;
+  hosted?: boolean;
 }
 
 export function TasksPanel({
@@ -366,6 +367,7 @@ export function TasksPanel({
   defaultProjectId = null,
   addBlocked = null,
   query,
+  hosted = false,
 }: TasksPanelProps) {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -552,63 +554,76 @@ export function TasksPanel({
       : tab === 'next'
         ? listOf('up_next', <TasksEmpty title={t('接下来没有安排')} action={addAction} />)
         : listOf('resolved', <TasksEmpty title={t('暂无已完成的任务')} action={null} />);
-  return (
-    <SidePanel label={t('任务')} onDismiss={onClose} phoneTab>
-      <SidePanelHead
-        closeLabel={t('关闭')}
-        onClose={onClose}
-        className={PANEL_HEAD}
-        closeClassName={PANEL_HEAD_BUTTON}
-      >
-        <SidePanelTitle className={PANEL_TITLE}>{t('任务')}</SidePanelTitle>
-        <IconTooltip
-          label={addBlocked ?? t('新任务')}
-          side="bottom"
-          trigger={
-            <Button
-              ref={newTaskRef}
-              variant="ghost"
-              size="icon"
-              data-testid="tasks-new"
-              aria-pressed={adding}
-              aria-disabled={addBlocked !== null || undefined}
-              onClick={() => {
-                if (addBlocked === null) setAdding((v) => !v);
-              }}
-              className={`${PANEL_HEAD_BUTTON} aria-pressed:bg-(--hover-1) aria-pressed:text-foreground`}
-            />
-          }
-        >
-          <Plus aria-hidden className="size-5.5" strokeWidth={1.75} />
-        </IconTooltip>
-      </SidePanelHead>
-      <div className="flex flex-none px-2 pb-2">
-        <SegmentedTabs
-          quiet
-          className={PANEL_TABS}
-          optionHandle={PANEL_TAB}
-          value={tab}
-          onPick={chooseTab}
-          onChange={(next) => {
-            chooseTab(next);
-            clearPicked();
-            if (linkedToScheduled)
-              setSearchParams(
-                (params) => {
-                  params.delete(TASKS_TAB_PARAM);
-                  return params;
-                },
-                { replace: true },
-              );
+  const newTaskButton = (
+    <IconTooltip
+      label={addBlocked ?? t('新任务')}
+      side="bottom"
+      trigger={
+        <Button
+          ref={newTaskRef}
+          variant="ghost"
+          size="icon"
+          data-testid="tasks-new"
+          aria-pressed={adding}
+          aria-disabled={addBlocked !== null || undefined}
+          onClick={() => {
+            if (addBlocked === null) setAdding((v) => !v);
           }}
-          options={[
-            { value: 'active', label: t('进行中') },
-            { value: 'next', label: t('接下来') },
-            { value: 'scheduled', label: t('定时') },
-            { value: 'resolved', label: t('已完成') },
-          ]}
+          className={`${PANEL_HEAD_BUTTON} aria-pressed:bg-(--hover-1) aria-pressed:text-foreground`}
         />
-      </div>
+      }
+    >
+      <Plus aria-hidden className="size-5.5" strokeWidth={1.75} />
+    </IconTooltip>
+  );
+  const tabsControl = (
+    <SegmentedTabs
+      quiet
+      className={PANEL_TABS}
+      optionHandle={PANEL_TAB}
+      value={tab}
+      onPick={chooseTab}
+      onChange={(next) => {
+        chooseTab(next);
+        clearPicked();
+        if (linkedToScheduled)
+          setSearchParams(
+            (params) => {
+              params.delete(TASKS_TAB_PARAM);
+              return params;
+            },
+            { replace: true },
+          );
+      }}
+      options={[
+        { value: 'active', label: t('进行中') },
+        { value: 'next', label: t('接下来') },
+        { value: 'scheduled', label: t('定时') },
+        { value: 'resolved', label: t('已完成') },
+      ]}
+    />
+  );
+  const content = (
+    <>
+      {hosted ? (
+        <div className="flex flex-none items-end justify-between gap-2 px-2 pt-1 pb-2">
+          {tabsControl}
+          {newTaskButton}
+        </div>
+      ) : (
+        <>
+          <SidePanelHead
+            closeLabel={t('关闭')}
+            onClose={onClose}
+            className={PANEL_HEAD}
+            closeClassName={PANEL_HEAD_BUTTON}
+          >
+            <SidePanelTitle className={PANEL_TITLE}>{t('任务')}</SidePanelTitle>
+            {newTaskButton}
+          </SidePanelHead>
+          <div className="flex flex-none px-2 pb-2">{tabsControl}</div>
+        </>
+      )}
       {adding && addBlocked === null && (
         <TasksAddInput
           machines={machines}
@@ -669,6 +684,12 @@ export function TasksPanel({
           />
         )}
       </div>
+    </>
+  );
+  if (hosted) return content;
+  return (
+    <SidePanel label={t('任务')} onDismiss={onClose} phoneTab>
+      {content}
     </SidePanel>
   );
 }

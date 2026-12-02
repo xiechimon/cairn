@@ -401,10 +401,12 @@ export function MachinesPanel({
   machines,
   onClose,
   query,
+  hosted = false,
 }: {
   machines: readonly MachineRow[];
   onClose: () => void;
   query?: QueryLike;
+  hosted?: boolean;
 }) {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
@@ -436,39 +438,48 @@ export function MachinesPanel({
     </div>
   );
 
+  const listBody = (
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-6',
+        hosted ? 'pt-3' : 'pt-1',
+      )}
+    >
+      <QueryBoundary
+        query={query}
+        isEmpty={machines.length === 0}
+        loadingLabel={t('正在加载执行机')}
+        errorTitle={t('执行机未能加载')}
+        empty={
+          <ListCard outlined className="flex-none">
+            {addRow}
+          </ListCard>
+        }
+      >
+        <ListCard outlined className="flex-none">
+          {ordered.map((machine) => (
+            <MachineCard
+              key={keyOf(machine)}
+              machine={machine}
+              computer={computerFor(machine)}
+              step={stepFor(machine)}
+              stepsSettled={stepsSettled.current}
+              teamId={teamId}
+              openScreen={linkedMachine !== null && keyOf(machine) === linkedMachine}
+            />
+          ))}
+          {addRow}
+        </ListCard>
+      </QueryBoundary>
+    </div>
+  );
+  if (hosted) return listBody;
   return (
     <SidePanel label={t('执行机')} onDismiss={onClose}>
       <SidePanelHead closeLabel={t('关闭')} onClose={onClose}>
         <SidePanelTitle>{t('执行机')}</SidePanelTitle>
       </SidePanelHead>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-6">
-        <QueryBoundary
-          query={query}
-          isEmpty={machines.length === 0}
-          loadingLabel={t('正在加载执行机')}
-          errorTitle={t('执行机未能加载')}
-          empty={
-            <ListCard outlined className="flex-none">
-              {addRow}
-            </ListCard>
-          }
-        >
-          <ListCard outlined className="flex-none">
-            {ordered.map((machine) => (
-              <MachineCard
-                key={keyOf(machine)}
-                machine={machine}
-                computer={computerFor(machine)}
-                step={stepFor(machine)}
-                stepsSettled={stepsSettled.current}
-                teamId={teamId}
-                openScreen={linkedMachine !== null && keyOf(machine) === linkedMachine}
-              />
-            ))}
-            {addRow}
-          </ListCard>
-        </QueryBoundary>
-      </div>
+      {listBody}
     </SidePanel>
   );
 }

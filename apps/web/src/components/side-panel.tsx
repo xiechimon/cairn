@@ -30,6 +30,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip.js';
 
 const listeners = new Set<() => void>();
 let widthNow: number | null = null;
+let widthCommitted = false;
 
 interface Drag {
   pointerId: number;
@@ -54,6 +55,7 @@ function notify(): void {
 
 function commitWidth(next: number): void {
   widthNow = next;
+  widthCommitted = true;
   safeSetItem(PANEL_WIDTH_STORAGE_KEY, String(widthNow));
   notify();
 }
@@ -262,6 +264,10 @@ export function SidePanel({
   phoneTab = false,
   docked = false,
   column = false,
+  maximized = false,
+  fullWidth = false,
+  hidden = false,
+  preferredWidth,
   testId,
   children,
 }: {
@@ -272,12 +278,22 @@ export function SidePanel({
   phoneTab?: boolean;
   docked?: boolean;
   column?: boolean;
+  maximized?: boolean;
+  fullWidth?: boolean;
+  hidden?: boolean;
+  preferredWidth?: number;
   testId?: string;
   children: ReactNode;
 }) {
   const committedWidth = useSidePanelWidth();
   const viewport = useViewportWidth();
-  const width = clampPanelWidth(committedWidth, viewport);
+  const hasSavedWidth =
+    widthCommitted || (safeLocalStorage()?.getItem(PANEL_WIDTH_STORAGE_KEY) ?? null) !== null;
+  const baseWidth =
+    hasSavedWidth || preferredWidth === undefined
+      ? committedWidth
+      : Math.max(committedWidth, preferredWidth);
+  const width = clampPanelWidth(baseWidth, viewport);
   const [node, setNode] = useState<HTMLElement | null>(null);
   const asideRef = useRef<HTMLElement | null>(null);
   const dockRow = useDockRow(docked && !column ? node : null);
@@ -296,6 +312,7 @@ export function SidePanel({
         aria-label={label}
         data-testid={testId}
         data-docked={layout?.floating === true ? 'floating' : ''}
+        hidden={hidden}
         style={
           {
             '--side-panel-w': `${layout?.width ?? width}px`,
@@ -306,29 +323,41 @@ export function SidePanel({
           'side-panel relative flex w-(--side-panel-w) min-w-0 flex-none flex-col border-l border-border bg-background',
           layout?.floating === true &&
             'absolute inset-y-0 right-(--side-panel-right) z-(--z-panel-low) shadow-(--floating-shadow)',
+          hidden && 'hidden',
         )}
       >
         {children}
       </aside>
     );
   }
+  const expanded = maximized || fullWidth;
   return (
     <>
-      <div
-        data-testid={scrimTestId}
-        aria-hidden
-        className="side-panel-scrim absolute inset-0 z-(--z-backdrop-low) hidden bg-(--dialog-backdrop) max-[1100px]:block"
-        onClick={onDismiss}
-      />
+      {!expanded && !hidden && (
+        <div
+          data-testid={scrimTestId}
+          aria-hidden
+          className="side-panel-scrim absolute inset-0 z-(--z-backdrop-low) hidden bg-(--dialog-backdrop) max-[1100px]:block"
+          onClick={onDismiss}
+        />
+      )}
       <aside
         ref={setRef}
         aria-label={label}
         data-testid={testId}
         data-phone-tab={phoneTab || undefined}
-        style={{ '--side-panel-w': `${width}px` } as CSSProperties}
-        className="side-panel relative flex w-(--side-panel-w) min-w-0 flex-none flex-col border-l border-border bg-background max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:border-l-0 max-[1100px]:shadow-(--floating-shadow) max-[640px]:w-full"
+        data-maximized={maximized ? 'true' : undefined}
+        hidden={hidden}
+        style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
+        className={cn(
+          'side-panel relative flex min-h-0 min-w-0 flex-col bg-background',
+          expanded
+            ? 'flex-1 border-l-0'
+            : 'w-(--side-panel-w) flex-none border-l border-border max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:border-l-0 max-[1100px]:shadow-(--floating-shadow) max-[640px]:w-full',
+          hidden && 'hidden',
+        )}
       >
-        <ResizeHandle width={width} panelRef={asideRef} />
+        {!expanded && <ResizeHandle width={width} panelRef={asideRef} />}
         {children}
       </aside>
     </>

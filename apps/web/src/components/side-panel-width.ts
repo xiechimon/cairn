@@ -30,3 +30,56 @@ export function dockedThreadLayout(
   const width = Math.min(DOCKED_THREAD_MAX, Math.max(DOCKED_THREAD_MIN, Math.round(room * 0.55)));
   return { width, floating: room - width < CONVERSATION_MIN };
 }
+
+export interface SidePanelLayoutResult {
+  panelWidth: number;
+  fullWidth: boolean;
+  chatClass: string;
+  threadClass: string | null;
+  panelHidden: boolean;
+}
+
+export function resolveSidePanelLayout(input: {
+  pane: string | null;
+  width: number;
+  wide: boolean;
+  maximized: boolean;
+  focus: 'chat' | 'panel';
+  threadBeside: boolean;
+}): SidePanelLayoutResult {
+  if (input.pane === null) {
+    return {
+      panelWidth: input.width,
+      fullWidth: false,
+      chatClass: '',
+      threadClass: null,
+      panelHidden: true,
+    };
+  }
+  const thread = input.threadBeside && input.wide;
+  if (input.maximized) {
+    return {
+      panelWidth: input.width,
+      fullWidth: true,
+      chatClass: 'hidden',
+      threadClass: thread ? 'hidden' : null,
+      panelHidden: false,
+    };
+  }
+  if (!input.wide && input.pane === 'artifact') {
+    return {
+      panelWidth: input.width,
+      fullWidth: input.focus === 'panel',
+      chatClass: input.focus === 'panel' ? 'hidden' : '',
+      threadClass: null,
+      panelHidden: input.focus === 'chat',
+    };
+  }
+  return {
+    panelWidth: input.width,
+    fullWidth: false,
+    chatClass: thread ? 'hidden' : '',
+    threadClass: thread ? '' : null,
+    panelHidden: false,
+  };
+}

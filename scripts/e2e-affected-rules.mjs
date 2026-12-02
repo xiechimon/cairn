@@ -43,6 +43,7 @@ const BOARD = [
   'usage-popover-icons',
   'no-layout-shift',
   'web-vitals-perf',
+  'unified-side-panel',
 ];
 const SIDEBAR = [
   'usage-page',
@@ -146,6 +147,7 @@ const CHIEF = [
   'usage-popover-icons',
   'no-layout-shift',
   'web-vitals-perf',
+  'unified-side-panel',
 ];
 const AGENT = [
   'menu-keys',
@@ -291,6 +293,11 @@ export const FILE_RULES = new Map([
   ['apps/web/src/overlay/plan-dropdown.tsx', OVERLAYS],
   ['apps/web/src/overlay/search-panel.tsx', OVERLAYS],
   ['apps/web/src/board/sidebar.tsx', SIDEBAR],
+  ['apps/web/src/components/side-panel.tsx', ['unified-side-panel', 'chief-home-tasks-panel']],
+  [
+    'apps/web/src/components/side-panel-width.ts',
+    ['unified-side-panel', 'chief-home-tasks-panel', 'chief-home-side-chat'],
+  ],
   ['apps/web/src/board/desktop-update.tsx', SIDEBAR],
   ['apps/web/src/routes/usage-page.tsx', ['usage-page', 'usage-popover-icons']],
   ['apps/web/src/board/app-sidebar.tsx', SIDEBAR],

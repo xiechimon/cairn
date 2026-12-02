@@ -3091,10 +3091,8 @@ export const EN: Record<string, string> = {
   '暂时无法加载 GitHub 仓库列表，请稍后重试。':
     'Could not load your GitHub repositories. Try again later.',
   对话或文件: 'Chat or file',
-  打开的文件: 'Open files',
   退出全屏: 'Exit full screen',
   全屏: 'Full screen',
-  关闭文件面板: 'Close file panel',
   '关闭 {name}': 'Close {name}',
   版本历史: 'Version history',
   '从第 {n} 版恢复': 'Restored from version {n}',
@@ -3558,4 +3556,10 @@ export const EN: Record<string, string> = {
   推荐快速开始: 'Recommended quick start',
   'Coordinator 可直接用': 'Coordinator-ready',
   '需先装 Claude Code CLI': 'Requires Claude Code CLI',
+  打开面板: 'Open panel',
+  打开的标签页: 'Open tabs',
+  关闭标签页: 'Close tab',
+  关闭其他标签页: 'Close other tabs',
+  选择一个面板开始: 'Choose a panel to open',
+  侧边面板: 'Side panel',
 };

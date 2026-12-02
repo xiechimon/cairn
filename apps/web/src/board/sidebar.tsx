@@ -302,6 +302,10 @@ const ProjectRowItem = memo(function ProjectRowItem({
   );
   const appSearch = (set: Record<string, string>) => {
     const next = new URLSearchParams(plain);
+    next.delete(PANE_PARAM);
+    next.delete('artifact');
+    next.delete('artifactName');
+    next.delete('artifactFrom');
     for (const [key, value] of Object.entries(set)) next.set(key, value);
     return `?${next}`;
   };

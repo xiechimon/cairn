@@ -1,14 +1,12 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { safeSessionStorage } from '../../safe-storage.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from '../file-pane.js';
+import { conversationPanelKey, sidePanelStore, tabsWithFile } from '../side-panel-store.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from '../work-panel.js';
 
 export const ARTIFACT_FROM_PARAM = 'artifactFrom';
 
-const TABS_KEY = 'cairn.artifact-tabs';
-const MAX_TABS = 12;
 let openCount = 0;
 
 function openedOf(state: unknown): number {
@@ -53,62 +51,6 @@ export function withArtifact(
   return params;
 }
 
-const listeners = new Set<() => void>();
-let cachedRaw: string | null = null;
-let cachedTabs: readonly FileTarget[] = [];
-let memoryOnly = false;
-
-function readTabs(): readonly FileTarget[] {
-  const storage = safeSessionStorage();
-  if (storage === null || memoryOnly) return cachedTabs;
-  const raw = storage.getItem(TABS_KEY);
-  if (raw === cachedRaw) return cachedTabs;
-  cachedRaw = raw;
-  try {
-    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-    cachedTabs = Array.isArray(parsed)
-      ? parsed.filter(
-          (tab): tab is FileTarget =>
-            typeof tab === 'object' &&
-            tab !== null &&
-            typeof (tab as FileTarget).key === 'string' &&
-            typeof (tab as FileTarget).name === 'string',
-        )
-      : [];
-  } catch {
-    cachedTabs = [];
-  }
-  return cachedTabs;
-}
-
-function writeTabs(tabs: readonly FileTarget[]): void {
-  cachedTabs = tabs.slice(-MAX_TABS);
-  cachedRaw = JSON.stringify(cachedTabs);
-  try {
-    safeSessionStorage()?.setItem(TABS_KEY, cachedRaw);
-  } catch {
-    memoryOnly = true;
-  }
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function tabsWith(
-  tabs: readonly FileTarget[],
-  target: FileTarget,
-  replaces: string | null,
-): FileTarget[] {
-  if (tabs.some((tab) => tab.key === target.key))
-    return tabs.map((tab) => (tab.key === target.key ? target : tab));
-  if (replaces !== null && tabs.some((tab) => tab.key === replaces))
-    return tabs.map((tab) => (tab.key === replaces ? target : tab));
-  return [...tabs, target];
-}
-
 export interface ArtifactPanelState {
   target: FileTarget | null;
   fromThread: string | null;
@@ -120,16 +62,22 @@ export interface ArtifactPanelState {
   closePanel: () => void;
 }
 
-export function useArtifactPanel(): ArtifactPanelState {
+export function useArtifactPanel(projectId?: string | null): ArtifactPanelState {
   const location = useLocation();
   const navigate = useNavigate();
-  const stored = useSyncExternalStore(subscribe, readTabs);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const resolvedProjectId = projectId !== undefined ? projectId : params.get('project');
+  const convKey = conversationPanelKey(resolvedProjectId);
+  const convState = useSyncExternalStore(
+    sidePanelStore.subscribe,
+    () => sidePanelStore.stateOf(convKey),
+    () => sidePanelStore.stateOf(convKey),
+  );
   const target = artifactTargetOf(params);
   const fromThread = artifactFromOf(params);
   const tabs = useMemo(
-    () => (target === null ? stored : tabsWith(stored, target, null)),
-    [stored, target?.key, target?.name],
+    () => (target === null ? convState.files : tabsWithFile(convState.files, target, null)),
+    [convState.files, target],
   );
   const go = useCallback(
     (
@@ -137,12 +85,13 @@ export function useArtifactPanel(): ArtifactPanelState {
       replace: boolean,
       state?: { artifactOpened: number },
       fromThreadId?: string | null,
+      fallbackPane?: string | null,
     ) => {
-      const search = withArtifact(
-        new URLSearchParams(location.search),
-        next,
-        fromThreadId,
-      ).toString();
+      const nextParams = withArtifact(new URLSearchParams(location.search), next, fromThreadId);
+      if (next === null && fallbackPane != null) {
+        nextParams.set(PANE_PARAM, fallbackPane);
+      }
+      const search = nextParams.toString();
       navigate(
         { pathname: location.pathname, search: search === '' ? '' : `?${search}` },
         { replace, state },
@@ -152,25 +101,39 @@ export function useArtifactPanel(): ArtifactPanelState {
   );
   const open = useCallback(
     (next: FileTarget, replaces: string | null = null, fromThreadId: string | null = null) => {
-      writeTabs(tabsWith(readTabs(), next, replaces));
+      sidePanelStore.openFile(convKey, next, replaces);
       openCount += 1;
       go(next, target !== null, { artifactOpened: openCount }, fromThreadId);
     },
-    [go, target],
+    [convKey, go, target],
   );
-  const select = useCallback((next: FileTarget) => go(next, true), [go]);
-  const closePanel = useCallback(() => go(null, true), [go]);
+  const select = useCallback(
+    (next: FileTarget) => {
+      sidePanelStore.selectFile(convKey, next);
+      go(next, true);
+    },
+    [convKey, go],
+  );
+  const closePanel = useCallback(() => {
+    sidePanelStore.collapse();
+    go(null, true);
+  }, [go]);
   const closeTab = useCallback(
     (key: string) => {
-      const current = tabsWith(readTabs(), target ?? { key, name: key }, null);
-      const at = current.findIndex((tab) => tab.key === key);
-      const rest = current.filter((tab) => tab.key !== key);
-      writeTabs(rest);
+      const nextState = sidePanelStore.closeFile(convKey, key);
       if (target?.key !== key) return;
-      const neighbour = rest[Math.min(Math.max(at, 0), rest.length - 1)];
-      go(neighbour ?? null, true);
+      if (nextState.selected === 'artifact' && nextState.file !== null) {
+        const nextFile = nextState.files.find((item) => item.key === nextState.file) ?? null;
+        go(nextFile, true);
+        return;
+      }
+      if (nextState.selected !== null && nextState.selected !== 'artifact') {
+        go(null, true, undefined, undefined, nextState.selected);
+        return;
+      }
+      go(null, true);
     },
-    [go, target],
+    [convKey, go, target],
   );
   return {
     target,

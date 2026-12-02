@@ -39,6 +39,14 @@ export function registerInlineArtifact(key: string, meta: InlineArtifactMeta): v
   for (const listener of listeners) listener();
 }
 
+export function releaseInlineArtifact(key: string): boolean {
+  const removed = entries.delete(key);
+  if (removed) {
+    for (const listener of listeners) listener();
+  }
+  return removed;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);

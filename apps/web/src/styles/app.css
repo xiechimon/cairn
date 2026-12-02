@@ -1099,6 +1099,7 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     padding-bottom: env(safe-area-inset-bottom);
   }
 
+  html[data-narrow-chrome] .board-sheet .side-panel[data-testid="artifact-panel"],
   html[data-narrow-chrome] [data-testid="artifact-panel"] {
     position: fixed;
     inset: 0;
@@ -1655,6 +1656,10 @@ html:not(.light)
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .page-shell:not(:has(> .board-sidebar))
     [data-testid="page-topbar"],
+  :root[data-shell="mac-desktop"]:not([data-fullscreen])
+    .board-shell:not(:has(> .board-sidebar))
+    .side-panel[data-maximized="true"]
+    [data-panel-head],
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     [data-testid="artifact-panel-head"] {

@@ -827,16 +827,18 @@ export function RunTraceView({
   stepId,
   onSelect,
   onOpenConversation,
+  compact = false,
 }: {
   scope: TraceScope;
   runId: string | null;
   stepId: string | null;
   onSelect: (runId: string | null, stepId: string | null) => void;
   onOpenConversation?: ((projectId: string | null) => void) | undefined;
+  compact?: boolean;
 }) {
   const { t, locale } = useI18n();
   const { live, teamId } = useLiveData();
-  const narrow = useNarrow();
+  const narrow = useNarrow() || compact;
   const [trigger, setTrigger] = useState<TriggerFilter>('all');
   const [problems, setProblems] = useState(false);
   const [search, setSearch] = useState('');
