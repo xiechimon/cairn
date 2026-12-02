@@ -585,13 +585,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes message-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.97);
+    transform: translateY(18px) scale(0.93);
   }
 }
 
 @utility message-enter {
   transform-origin: bottom right;
-  animation: message-enter 160ms var(--ease-out-strong) both;
+  animation: message-enter 160ms var(--ease-out-expo) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -600,13 +600,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes reply-enter {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.985);
+    transform: translateY(12px) scale(0.96);
   }
 }
 
 @utility reply-enter {
   transform-origin: top left;
-  animation: reply-enter 200ms var(--ease-out-strong) both;
+  animation: reply-enter 240ms var(--ease-out-expo) both;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
@@ -615,13 +615,13 @@ html:has([data-slot="demo-banner"]) .app-drawer {
 @keyframes chip-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
   }
 }
 
 @utility chip-enter {
-  animation: chip-enter 180ms var(--ease-out-strong) both;
-  animation-delay: calc(min(var(--chip-i, 0), 4) * 35ms);
+  animation: chip-enter 220ms var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--chip-i, 0), 4) * 36ms);
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }

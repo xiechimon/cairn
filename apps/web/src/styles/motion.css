@@ -256,7 +256,7 @@
 @keyframes jump-enter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(14px) scale(0.86);
   }
 }
 
@@ -303,8 +303,19 @@
     animation: check-pop-in 160ms var(--ease-out-strong) both;
   }
 
+  [data-slot="message-scroller-jump"] {
+    transition:
+      opacity var(--dur-fast) var(--ease-out-expo),
+      transform var(--dur-fast) var(--ease-out-expo);
+  }
+
   [data-slot="message-scroller-jump"][data-active="true"] {
-    animation: jump-enter 160ms var(--ease-out-expo) both;
+    animation: jump-enter 200ms var(--ease-out-expo) both;
+  }
+
+  [data-slot="message-scroller-jump"][data-active="false"] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
   }
 
   .artifact-panel-enter:not([hidden]) {
