@@ -1,4 +1,9 @@
-import { type ArtifactOfAttachment, artifactKindOf, type DesignCommentRecord } from '@cairn/shared';
+import {
+  type ArtifactOfAttachment,
+  artifactKindOf,
+  type DesignCommentRecord,
+  PAGE_PREVIEW_CSP,
+} from '@cairn/shared';
 import { Check, ChevronDown, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
 import {
   type ReactNode,
@@ -277,6 +282,21 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
   );
 }
 
+const UNVERSIONED_HTML_CSP = `${PAGE_PREVIEW_CSP}; script-src 'unsafe-inline'`;
+const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${UNVERSIONED_HTML_CSP}">`;
+const HEAD_OPEN = /<head(?=[\s>])[^>]*>/i;
+const HTML_OPEN = /<html(?=[\s>])[^>]*>/i;
+const DOCTYPE_DECL = /^\s*<!doctype[^>]*>/i;
+
+function withPreviewCsp(html: string): string {
+  if (HEAD_OPEN.test(html)) return html.replace(HEAD_OPEN, (tag) => `${tag}${PREVIEW_CSP_META}`);
+  if (HTML_OPEN.test(html))
+    return html.replace(HTML_OPEN, (tag) => `${tag}<head>${PREVIEW_CSP_META}</head>`);
+  if (DOCTYPE_DECL.test(html))
+    return html.replace(DOCTYPE_DECL, (tag) => `${tag}<head>${PREVIEW_CSP_META}</head>`);
+  return `<head>${PREVIEW_CSP_META}</head>${html}`;
+}
+
 function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
   const { t } = useI18n();
   const deck = isSlideDeck(html);
@@ -284,7 +304,10 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
   const [deckShell, setDeckShell] = useState<HTMLDivElement | null>(null);
   const slides = useSlideDeck(frameRef, name);
   const presenting = useFullscreen(deckShell);
-  const srcdoc = useMemo(() => (deck ? deckSrcdoc(html) : designSrcdoc(html)), [deck, html]);
+  const srcdoc = useMemo(() => {
+    const guarded = withPreviewCsp(html);
+    return deck ? deckSrcdoc(guarded) : designSrcdoc(guarded);
+  }, [deck, html]);
   if (html.trim() === '') {
     return (
       <EmptyState

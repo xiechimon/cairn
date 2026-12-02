@@ -200,11 +200,15 @@ const matrix: {
     } })),
   { event: 'task message with rollover → source and destination transcripts, plans and todo',
     base: ['transcript', 'target', ...plans, 'detail'],
+    now: ['transcript', 'target', ...plans, 'detail', 'design'],
+    better: 'Refresh task artifact metadata when a task message arrives.',
     fire: () => conversation(buildId, { type: 'message', conversationId: 'build-next', message: reply }) },
   { event: 'Coordinator message → transcript, plans and Tasks',
     base: ['chiefTranscript', ...plans, 'tasks', 'otherTasks'],
     fire: () => conversation(chief, { type: 'message', message: reply }, false) },
   { event: 'task step → build, steps, changes, plans, usage and todo', base: [...work, 'usage', 'detail'],
+    now: [...work, 'usage', 'detail', 'design'],
+    better: 'Refresh task artifact metadata when a task step updates.',
     fire: () => conversation(buildId, { type: 'step', step: { status: 'claimed' } }) },
   ...(['pending', 'claimed', 'done', 'failed', 'stopped'] as const).flatMap((status) => [true, false].map((modern) => {
     const base: Key[] = [...plans, 'chiefThreads', 'otherChiefThreads'];
