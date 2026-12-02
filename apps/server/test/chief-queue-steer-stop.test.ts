@@ -244,10 +244,10 @@ async function setupWorld(providerIds: readonly string[] = ['relay-a', 'relay-b'
         ? body
         : { ...body, content: stripInterjectionReminder(body.content) };
     },
-    async ackBatch(stepId: string, messageIds: string[]) {
+    async ackBatch(stepId: string, messageIds: string[], steerSentAt?: number) {
       const res = await call(s.app, 'POST', `/api/machine/steer/ack?stepId=${stepId}`, {
         cred: token,
-        body: { messageIds },
+        body: steerSentAt === undefined ? { messageIds } : { messageIds, steerSentAt },
       });
       expect(res.status).toBe(200);
     },
@@ -416,6 +416,117 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
     const c = w.queue('第三句');
     expect((await w.thread()).pending?.map((p) => p.messageId)).toEqual([b, c]);
     expect((await w.thread()).pending?.map((p) => p.messageId)).toEqual([b, c]);
+  });
+
+  test('acknowledged mid-turn steer stays above a merged reply streamed before steerAck with steerSentAt', async () => {
+    const w = await setupWorld();
+    const first = await w.send('先查一下项目数');
+    const turn = await w.claim();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.reportTool(turn!.step.id, {
+      kind: 'transcript_row',
+      row: {
+        id: `${turn!.step.id}-pre`,
+        role: 'assistant',
+        content: [{ type: 'text', text: '我去查一下。' }],
+        createdAt: Date.now(),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const steer = await w.send('顺便先说在线机器名');
+    const typedAt = w.messages().find((m) => m.id === steer)!.createdAt;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const batch = await w.fetchBatch(turn!.step.id);
+    expect(batch.steerSentAt).toEqual(expect.any(Number));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.reportTool(turn!.step.id, {
+      kind: 'transcript_row',
+      row: {
+        id: `${turn!.step.id}-merged`,
+        role: 'assistant',
+        content: [{ type: 'text', text: '在线机器是 tw-dev。' }],
+        createdAt: Date.now(),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.ackBatch(turn!.step.id, batch.messageIds!, batch.steerSentAt);
+    await w.done(turn!.step.id, { status: 'success' });
+
+    const res = await call(w.s.app, 'GET', `/api/conversations/${w.threadId}/messages`);
+    const ids = ((await res.json()) as { messages: { id: string }[] }).messages
+      .filter((m) =>
+        [first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`].includes(m.id),
+      )
+      .map((m) => m.id);
+    expect(ids).toEqual([first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`]);
+    expect(w.messages().find((m) => m.id === steer)!.typedAt).toBe(typedAt);
+  });
+
+  test('acknowledged mid-turn steer without steerSentAt in body still uses steerPending.sentAt ordering', async () => {
+    const w = await setupWorld();
+    const first = await w.send('先查一下技能数');
+    const turn = await w.claim();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.reportTool(turn!.step.id, {
+      kind: 'transcript_row',
+      row: {
+        id: `${turn!.step.id}-pre`,
+        role: 'assistant',
+        content: [{ type: 'text', text: '这就查。' }],
+        createdAt: Date.now(),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const steer = await w.send('再补查设备名');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const batch = await w.fetchBatch(turn!.step.id);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.reportTool(turn!.step.id, {
+      kind: 'transcript_row',
+      row: {
+        id: `${turn!.step.id}-merged`,
+        role: 'assistant',
+        content: [{ type: 'text', text: '都查好了。' }],
+        createdAt: Date.now(),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await w.ackBatch(turn!.step.id, batch.messageIds!);
+    await w.done(turn!.step.id, { status: 'success' });
+
+    const res = await call(w.s.app, 'GET', `/api/conversations/${w.threadId}/messages`);
+    const ids = ((await res.json()) as { messages: { id: string }[] }).messages
+      .filter((m) =>
+        [first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`].includes(m.id),
+      )
+      .map((m) => m.id);
+    expect(ids).toEqual([first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`]);
+  });
+
+  test('stale or future steerSentAt clamps within current.createdAt and ack now', async () => {
+    const w = await setupWorld();
+    const first = await w.send('先查构建状态');
+    const turn = await w.claim();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const earlySteer = await w.send('再补查构建耗时');
+    const typedAt = w.messages().find((m) => m.id === earlySteer)!.createdAt;
+    const stepCreatedAt = w.stepRow(earlySteer)!.createdAt;
+    const earlyBatch = await w.fetchBatch(turn!.step.id);
+    await w.ackBatch(turn!.step.id, earlyBatch.messageIds!, typedAt - 60_000);
+    const clampedEarly = w.messages().find((m) => m.id === earlySteer)!;
+    expect(clampedEarly.createdAt).toBe(stepCreatedAt);
+    expect(clampedEarly.createdAt).toBeGreaterThanOrEqual(typedAt);
+    expect(clampedEarly.typedAt).toBe(typedAt);
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const futureSteer = await w.send('顺便列失败原因');
+    const futureBatch = await w.fetchBatch(turn!.step.id);
+    const ackAt = Date.now();
+    await w.ackBatch(turn!.step.id, futureBatch.messageIds!, ackAt + 60_000);
+    const clampedFuture = w.messages().find((m) => m.id === futureSteer)!;
+    expect(clampedFuture.createdAt).toBeGreaterThanOrEqual(ackAt);
+    expect(clampedFuture.createdAt).toBeLessThanOrEqual(Date.now());
+    expect([first, earlySteer, futureSteer]).toHaveLength(3);
   });
 });
 

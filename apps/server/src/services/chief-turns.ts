@@ -604,6 +604,7 @@ export function ackChiefSteer(
   teamId: string,
   running: StepRow,
   messageIds?: readonly string[],
+  steerSentAt?: number,
 ): void {
   const threadId = running.buildId;
   const native = new Set(
@@ -636,6 +637,8 @@ export function ackChiefSteer(
         )
         .get();
       if (current === undefined) return [];
+      const placedAt =
+        steerSentAt !== undefined ? Math.min(now, Math.max(current.createdAt, steerSentAt)) : now;
       const snapshot = snapshotRetiredStep(deps.db, current);
       traceDeliveredSteer(deps.db, running.id, current);
       deps.db.delete(step).where(eq(step.id, current.id)).run();
@@ -643,7 +646,7 @@ export function ackChiefSteer(
       deps.db
         .update(chiefMessage)
         .set({
-          createdAt: now,
+          createdAt: placedAt,
           typedAt: sql`coalesce(${chiefMessage.typedAt}, ${chiefMessage.createdAt})`,
         })
         .where(eq(chiefMessage.id, current.id))

@@ -192,20 +192,24 @@ export function ackSteer(
       : body.answerIds === undefined && body.messageIds === undefined
         ? isNotNull(steerPending.sentAt)
         : undefined;
+  const pendingMatches = and(
+    eq(steerPending.conversationId, stepRow.buildId),
+    eq(steerPending.stepId, stepId),
+    ...(servedFence !== undefined ? [servedFence] : []),
+  );
+  const servedSentAt = deps.db
+    .select({ sentAt: steerPending.sentAt })
+    .from(steerPending)
+    .where(pendingMatches)
+    .get()?.sentAt;
   if (servedFence !== undefined) {
-    deps.db
-      .delete(steerPending)
-      .where(
-        and(
-          eq(steerPending.conversationId, stepRow.buildId),
-          eq(steerPending.stepId, stepId),
-          servedFence,
-        ),
-      )
-      .run();
+    deps.db.delete(steerPending).where(pendingMatches).run();
   }
+  const steerSentAt = body.steerSentAt ?? servedSentAt ?? undefined;
   if (isChiefConversation(stepRow.buildId)) {
-    if (stepRow.status === 'claimed') ackChiefSteer(deps, machine.teamId, stepRow, body.messageIds);
+    if (stepRow.status === 'claimed') {
+      ackChiefSteer(deps, machine.teamId, stepRow, body.messageIds, steerSentAt);
+    }
   } else if (body.answerIds !== undefined && body.answerIds.length > 0) {
     markDelivered(deps, stepRow.buildId, body.answerIds, body.via ?? 'steer', stepId);
   }
