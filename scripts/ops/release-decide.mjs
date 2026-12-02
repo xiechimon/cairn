@@ -42,7 +42,50 @@ export function shippedSourcesChanged({ lastTag, sha, git }) {
   };
 }
 
-export function decideRelease({ plan, verdict, changed }) {
+export const RELEASE_PROMOTE_INTERVAL_MS = 12 * 60 * 60 * 1000;
+
+export function decidePromotionCadence({
+  eventName,
+  releases,
+  nowMs = Date.now(),
+  intervalMs = RELEASE_PROMOTE_INTERVAL_MS,
+}) {
+  if (eventName === 'workflow_dispatch') {
+    return {
+      allowed: true,
+      reason: 'manual workflow_dispatch bypasses automatic release cadence',
+    };
+  }
+  let latestPublishedAt = -1;
+  for (const release of releases ?? []) {
+    if (!release?.tag_name?.startsWith('desktop-v') || release.draft || release.prerelease) {
+      continue;
+    }
+    const ts = Date.parse(release.published_at ?? release.created_at ?? '');
+    if (Number.isFinite(ts) && ts > latestPublishedAt) latestPublishedAt = ts;
+  }
+  if (latestPublishedAt < 0 || nowMs - latestPublishedAt >= intervalMs) {
+    return {
+      allowed: true,
+      reason: 'automatic release cadence window elapsed',
+    };
+  }
+  return {
+    allowed: false,
+    reason:
+      'latest published desktop-v* release is within 12h cadence window; dispatch workflow_dispatch for an urgent hotfix',
+  };
+}
+
+export function decideRelease({
+  plan,
+  verdict,
+  changed,
+  eventName,
+  releases,
+  nowMs = Date.now(),
+  promoteIntervalMs = RELEASE_PROMOTE_INTERVAL_MS,
+}) {
   if (plan?.released === true) {
     return {
       release: false,
@@ -60,6 +103,20 @@ export function decideRelease({ plan, verdict, changed }) {
       release: false,
       reason: 'nothing the app ships changed since the highest published stable desktop-v* release',
     };
+  }
+  if (releases !== undefined) {
+    const cadence = decidePromotionCadence({
+      eventName,
+      releases,
+      nowMs,
+      intervalMs: promoteIntervalMs,
+    });
+    if (!cadence.allowed) {
+      return {
+        release: false,
+        reason: cadence.reason,
+      };
+    }
   }
   return {
     release: true,
@@ -105,31 +162,42 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     const gh = (args) =>
       execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
     const releases = fetchDesktopReleases({ repo, gh });
-    const targets = fetchDesktopTagTargets({ repo, gh });
-    const lastTag = highestBaselineRelease(releases);
-    const candidates = function* () {
-      yield sha;
-      const args = ['rev-list', '--topo-order', '--skip=1', sha];
-      if (lastTag !== null) args.push('--not', lastTag);
-      yield* git(args).trim().split('\n').filter(Boolean);
-    };
+    const cadence = decidePromotionCadence({ eventName: process.env.EVENT_NAME, releases });
     let version = null;
     let selected = null;
-    for (const candidate of candidates()) {
-      const plan = planRelease({ sha: candidate, targets, releases });
-      version = plan.version;
-      if (plan.released) break;
-      const evidence = fetchGateEvidence({ repo, sha: candidate, gh });
-      const verdict = evaluate({ ...evidence, sha: candidate, repo });
-      const sources =
-        verdict.action === 'release'
-          ? shippedSourcesChanged({ lastTag, sha: candidate, git })
-          : null;
-      const decision = decideRelease({ plan, verdict, changed: sources?.changed });
-      console.error(`[release-decide] ${candidate.slice(0, 9)}: ${decision.reason}`);
-      if (decision.release) {
-        selected = candidate;
-        break;
+    if (!cadence.allowed) {
+      console.error(`[release-decide] ${sha.slice(0, 9)}: ${cadence.reason}`);
+    } else {
+      const targets = fetchDesktopTagTargets({ repo, gh });
+      const lastTag = highestBaselineRelease(releases);
+      const candidates = function* () {
+        yield sha;
+        const args = ['rev-list', '--topo-order', '--skip=1', sha];
+        if (lastTag !== null) args.push('--not', lastTag);
+        yield* git(args).trim().split('\n').filter(Boolean);
+      };
+      for (const candidate of candidates()) {
+        const plan = planRelease({ sha: candidate, targets, releases });
+        version = plan.version;
+        if (plan.released) break;
+        const evidence = fetchGateEvidence({ repo, sha: candidate, gh });
+        const verdict = evaluate({ ...evidence, sha: candidate, repo });
+        const sources =
+          verdict.action === 'release'
+            ? shippedSourcesChanged({ lastTag, sha: candidate, git })
+            : null;
+        const decision = decideRelease({
+          plan,
+          verdict,
+          changed: sources?.changed,
+          eventName: process.env.EVENT_NAME,
+          releases,
+        });
+        console.error(`[release-decide] ${candidate.slice(0, 9)}: ${decision.reason}`);
+        if (decision.release) {
+          selected = candidate;
+          break;
+        }
       }
     }
     const fullPlatforms = decideFullPlatforms({

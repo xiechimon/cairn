@@ -2038,3 +2038,224 @@ test('publish uploads only arm64/linux/manifest assets when FULL_PLATFORMS is fa
     'runner-latest.json',
   ]);
 });
+
+test('automatic desktop-release promotion cadence throttles to 12h while workflow_dispatch stays immediate', async () => {
+  const { RELEASE_PROMOTE_INTERVAL_MS, decidePromotionCadence, decideRelease } = await import(
+    './ops/release-decide.mjs'
+  );
+  assert.equal(RELEASE_PROMOTE_INTERVAL_MS, 12 * 60 * 60 * 1000);
+  const nowMs = Date.parse('2026-12-02T12:00:00Z');
+  const greenPlan = { released: false, version: '0.1.1200' };
+  const greenVerdict = { action: 'release', reason: 'green' };
+  const recentAndIgnored = [
+    {
+      tag_name: 'desktop-v0.1.1201',
+      draft: true,
+      prerelease: false,
+      published_at: '2026-12-02T11:55:00Z',
+    },
+    {
+      tag_name: 'desktop-v0.1.1200',
+      draft: false,
+      prerelease: true,
+      published_at: '2026-12-02T11:50:00Z',
+    },
+    {
+      tag_name: 'desktop-v0.1.1199',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-02T06:00:00Z',
+    },
+  ];
+  const draftOnly = [
+    {
+      tag_name: 'desktop-v0.1.1201',
+      draft: true,
+      prerelease: false,
+      published_at: '2026-12-02T11:55:00Z',
+    },
+    {
+      tag_name: 'web-v0.1.9999',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-02T11:59:00Z',
+    },
+  ];
+  assert.equal(
+    decidePromotionCadence({ eventName: 'workflow_run', releases: draftOnly, nowMs }).allowed,
+    true,
+  );
+  assert.equal(
+    decidePromotionCadence({
+      eventName: 'workflow_run',
+      releases: [
+        {
+          tag_name: 'desktop-v0.1.1199',
+          draft: false,
+          prerelease: false,
+          created_at: '2026-12-02T11:00:00Z',
+        },
+      ],
+      nowMs,
+    }).allowed,
+    false,
+  );
+
+  for (const eventName of ['workflow_run', 'schedule']) {
+    const throttled = decidePromotionCadence({
+      eventName,
+      releases: recentAndIgnored,
+      nowMs,
+    });
+    assert.equal(throttled.allowed, false);
+    assert.equal(
+      decideRelease({
+        plan: greenPlan,
+        verdict: greenVerdict,
+        changed: true,
+        eventName,
+        releases: recentAndIgnored,
+        nowMs,
+      }).release,
+      false,
+    );
+  }
+
+  assert.equal(
+    decideRelease({
+      plan: greenPlan,
+      verdict: greenVerdict,
+      changed: true,
+      eventName: 'workflow_dispatch',
+      releases: recentAndIgnored,
+      nowMs,
+    }).release,
+    true,
+  );
+
+  const elapsed = [
+    {
+      tag_name: 'desktop-v0.1.1199',
+      draft: false,
+      prerelease: false,
+      published_at: '2026-12-01T23:59:59Z',
+    },
+  ];
+  assert.equal(
+    decideRelease({
+      plan: greenPlan,
+      verdict: greenVerdict,
+      changed: true,
+      eventName: 'schedule',
+      releases: elapsed,
+      nowMs,
+    }).release,
+    true,
+  );
+});
+
+test('release-decide CLI short-circuits on EVENT_NAME within 12h cadence before querying tags or CI', (t) => {
+  const root = makeTestTempDir('desktop-release-cli-cadence-');
+  t.after(() => releaseTestTempDir(root));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  git('init', '--quiet');
+  git('config', 'user.name', 'Release Test');
+  git('config', 'user.email', 'release@example.com');
+  mkdirSync(join(root, 'apps/desktop'), { recursive: true });
+  writeFileSync(join(root, 'apps/desktop/main.js'), 'v1');
+  git('add', 'apps/desktop/main.js');
+  git('commit', '--quiet', '-m', 'Initial');
+  const prevSha = git('rev-parse', 'HEAD').trim();
+  git('tag', 'desktop-v0.1.1');
+  writeFileSync(join(root, 'apps/desktop/main.js'), 'v2');
+  git('add', 'apps/desktop/main.js');
+  git('commit', '--quiet', '-m', 'Ship');
+  const tipSha = git('rev-parse', 'HEAD').trim();
+
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  const callsFile = join(root, 'gh-calls.log');
+  const recentRelease = JSON.stringify([
+    {
+      tag_name: 'desktop-v0.1.1',
+      draft: false,
+      prerelease: false,
+      published_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    },
+  ]);
+  const tags = JSON.stringify([
+    { ref: 'refs/tags/desktop-v0.1.1', object: { sha: prevSha, type: 'commit' } },
+  ]);
+  const ciRun = {
+    id: 77,
+    run_attempt: 1,
+    status: 'completed',
+    conclusion: 'success',
+    head_sha: tipSha,
+    event: 'push',
+    head_branch: 'main',
+  };
+  writeFileSync(
+    join(bin, 'gh'),
+    [
+      '#!/bin/sh',
+      'printf \'%s\\n\' "$*" >> "$GH_CALLS"',
+      'case "$2" in',
+      '  *"releases?per_page=100&page=1") printf \'%s\\n\' "$RELEASES_PAGE1" ;;',
+      '  *"releases?per_page=100&page="*) printf \'[]\\n\' ;;',
+      '  *page=2*|*page=3*) printf \'{"jobs":[],"workflow_runs":[]}\\n\' ;;',
+      '  *matching-refs*) printf \'%s\\n\' "$TAGS_READ" ;;',
+      '  *workflows/ci.yml/runs*) printf \'%s\\n\' "$RUNS_PAGE" ;;',
+      '  *attempts/*/jobs*) printf \'%s\\n\' "$JOBS_PAGE" ;;',
+      '  *actions/runs/*) printf \'%s\\n\' "$RUN_READ" ;;',
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+
+  const runCli = (eventName) => {
+    writeFileSync(callsFile, '');
+    const stdout = execFileSync(
+      process.execPath,
+      [resolve(repoRoot, 'scripts/ops/release-decide.mjs'), tipSha],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GATE_REPO: 'o/r',
+          GH_TOKEN: 'fixture-token',
+          EVENT_NAME: eventName,
+          GH_CALLS: callsFile,
+          RELEASES_PAGE1: recentRelease,
+          TAGS_READ: tags,
+          RUNS_PAGE: JSON.stringify({ workflow_runs: [ciRun] }),
+          RUN_READ: JSON.stringify(ciRun),
+          JOBS_PAGE: JSON.stringify({
+            jobs: [
+              { name: 'check', status: 'completed', conclusion: 'success' },
+              { name: 'pack-smoke', status: 'completed', conclusion: 'success' },
+              { name: 'e2e-gate', status: 'completed', conclusion: 'success' },
+            ],
+          }),
+        },
+      },
+    );
+    return { stdout, calls: readFileSync(callsFile, 'utf8') };
+  };
+
+  const throttled = runCli('workflow_run');
+  assert.match(throttled.stdout, /^release=false$/m);
+  assert.match(throttled.stdout, /^sha=$/m);
+  assert.doesNotMatch(throttled.calls, /workflows\/ci\.yml/);
+  assert.doesNotMatch(throttled.calls, /matching-refs/);
+
+  const dispatched = runCli('workflow_dispatch');
+  assert.match(dispatched.stdout, /^release=true$/m);
+  assert.match(dispatched.stdout, new RegExp(`^sha=${tipSha}$`, 'm'));
+  assert.match(dispatched.stdout, /^version=0\.1\.2$/m);
+  assert.match(dispatched.calls, /workflows\/ci\.yml/);
+});
