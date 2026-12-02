@@ -79,7 +79,7 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
   return (
     <div data-quota-banner="" className={NOTICE_WRAP_CLS}>
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="waiting"
         waiting
         contentClassName={NOTICE_ROW_TEXT_CLS}

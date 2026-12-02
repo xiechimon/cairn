@@ -73,7 +73,7 @@ export function ChiefOutageBanner({
   return (
     <div className={className ?? NOTICE_WRAP_CLS}>
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="waiting"
         icon={null}
         live
@@ -106,7 +106,7 @@ export function ChiefConnectionBanner({ onRetry }: { onRetry?: (() => void) | un
   return (
     <div className={`${NOTICE_WRAP_CLS} pointer-events-auto`}>
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="waiting"
         live
         icon={WifiOff}

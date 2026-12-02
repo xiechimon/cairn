@@ -524,11 +524,12 @@ for (const width of [1440, 390]) {
     ]);
     const card = page.getByTestId('chief-turn-error-card');
     await expect(card).toBeVisible();
+    await expect(card.locator('[data-slot="marker"]')).toHaveAttribute('data-variant', 'separator');
     const label = card.getByTestId('failure-marker-label');
     expect(
       await label.evaluate((el) => getComputedStyle(el).textAlign),
-      'C32: card text is not centred',
-    ).toMatch(/^(left|start)$/);
+      'C32: separator notice is centred',
+    ).toBe('center');
     const controls = [
       card.getByTestId('chief-turn-retry'),
       card.getByRole('link', { name: '换 Coordinator 模型' }),

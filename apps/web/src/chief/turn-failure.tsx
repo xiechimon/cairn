@@ -122,7 +122,7 @@ export function TurnFailureCard({
       }}
     >
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="danger"
         className="flex-wrap gap-y-1"
         contentClassName="flex-none"
@@ -230,7 +230,7 @@ export function QueueWaitCard({
       }}
     >
       <NoticeLine
-        layout="plain"
+        layout="separator"
         tone="waiting"
         icon={null}
         contentClassName={NOTICE_ROW_TEXT_CLS}
