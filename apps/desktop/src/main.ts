@@ -6,7 +6,7 @@ import {
   discoverShellEnvironment,
   SHELL_ENV_RESOLVED_VAR,
 } from '@cairn/shared/shell-env';
-import { app, BrowserWindow, dialog, globalShortcut, shell } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, shell } from 'electron';
 import { stopAntigravityLogin } from './antigravity-auth.js';
 import { BOOT_SPLASH_ACTIONS, bootSplashHtml } from './boot-splash-page.js';
 import {
@@ -147,8 +147,9 @@ function ensureBootSplashWindow(userData: string): BrowserWindow {
     return desktopRuntime.bootSplashWindow;
   }
   const splash = new BrowserWindow({
-    width: 520,
-    height: 380,
+    width: 400,
+    height: 230,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1b1c1b' : '#e7e6e1',
     resizable: false,
     maximizable: false,
     minimizable: false,
@@ -210,6 +211,8 @@ function showBootRecovery(userData: string, reason: string): boolean {
   try {
     desktopRuntime.bootFailed = true;
     const splash = ensureBootSplashWindow(userData);
+    splash.setSize(460, 340);
+    splash.center();
     const html = bootSplashHtml({
       locale: desktopUiLocale(),
       stage: 'error',
@@ -389,6 +392,18 @@ if (!app.requestSingleInstanceLock()) {
     desktopRuntime.quitting = true;
     globalShortcut.unregisterAll();
     event.preventDefault();
+    if (desktopRuntime.mainWindow !== null && !desktopRuntime.mainWindow.isDestroyed()) {
+      desktopRuntime.mainWindow.hide();
+    }
+    if (
+      desktopRuntime.bootSplashWindow !== null &&
+      !desktopRuntime.bootSplashWindow.isDestroyed()
+    ) {
+      desktopRuntime.bootSplashWindow.hide();
+    }
+    desktopRuntime.tray?.destroy();
+    desktopRuntime.tray = null;
+    app.dock?.hide?.();
     const running = desktopRuntime.server;
     void finishQuit({
       stopHelpers: () =>

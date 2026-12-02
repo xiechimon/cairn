@@ -13,6 +13,7 @@ describe('bootSplashHtml', () => {
     expect(zh).toContain('--canvas: #1b1c1b');
     expect(zh).toContain('prefers-reduced-motion: reduce');
     expect(zh).not.toContain('Error:');
+    expect(zh).not.toMatch(/\.starting,\s*\.recovery\s*\{[^}]*border:/);
 
     const en = bootSplashHtml({ locale: 'en', stage: 'starting' });
     expect(en).toContain('lang="en"');
@@ -54,5 +55,8 @@ describe('desktop main cold-boot splash integration', () => {
     expect(src).toContain('BOOT_SPLASH_ACTIONS.openLogs');
     expect(src).toContain('BOOT_SPLASH_ACTIONS.retry');
     expect(src).toContain('showBootRecovery');
+    expect(src).toContain('width: 400');
+    expect(src).toContain('height: 230');
+    expect(src).toContain('app.dock?.hide?.()');
   });
 });

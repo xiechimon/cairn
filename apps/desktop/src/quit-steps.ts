@@ -6,7 +6,9 @@ export interface QuitSteps {
 }
 
 export async function finishQuit(steps: QuitSteps): Promise<void> {
-  await steps.stopHelpers();
-  if (steps.stopOwnServer !== null) await steps.stopOwnServer();
+  await Promise.all([
+    steps.stopHelpers(),
+    steps.stopOwnServer !== null ? steps.stopOwnServer() : Promise.resolve(),
+  ]);
   if (!steps.rollingBack()) await steps.applyUpdate();
 }

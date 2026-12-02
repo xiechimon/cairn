@@ -109,7 +109,7 @@ export function bootSplashHtml(input: BootSplashInput): string {
     min-height: 100dvh;
     display: grid;
     place-items: center;
-    padding: 24px;
+    padding: 20px 26px;
     background: var(--canvas);
     color: var(--ink);
     font: 14px/1.5 "Instrument Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
@@ -117,11 +117,6 @@ export function bootSplashHtml(input: BootSplashInput): string {
   }
   .starting, .recovery {
     width: 100%;
-    max-width: 420px;
-    padding: 24px;
-    border-radius: 12px;
-    background: var(--card);
-    border: 1px solid var(--line);
     display: flex;
     flex-direction: column;
     gap: 10px;
