@@ -7,10 +7,12 @@ const PROVIDER_ERROR = 'Failed to fetch team settings';
 async function assertFailureCard(window, provider) {
   const card = window.getByTestId('chief-turn-error-card');
   await card.waitFor({ timeout: 60_000 });
+  const variant = await card.locator('[data-slot="marker"]').getAttribute('data-variant');
+  assert.equal(variant, 'separator', 'the failure card uses separator notice layout');
   const align = await card
     .getByTestId('failure-marker-label')
     .evaluate((node) => getComputedStyle(node).textAlign);
-  assert.match(align, /^(left|start)$/, 'the failure card centres its text');
+  assert.equal(align, 'center', 'the failure card is not centred');
   const retry = card.getByTestId('chief-turn-retry');
   const middles = [];
   for (const control of [retry, card.getByRole('link').first()]) {

@@ -129,3 +129,138 @@ test('coordinatorTurnFailure walks the trace tab in place and waits for persiste
     if (timer) clearTimeout(timer);
   }
 });
+
+test('coordinatorTurnFailure verifies centered separator failure card in local-server mode', async () => {
+  let stubUrl = '';
+  let href = 'http://127.0.0.1:4321/app';
+  let postResolveTimer = null;
+  let retryTimer = null;
+  let postWaiter = null;
+  const variantReads = [];
+  const alignReads = [];
+
+  const mockCard = {
+    waitFor: async () => {},
+    locator: (selector) => {
+      assert.equal(selector, '[data-slot="marker"]');
+      return {
+        getAttribute: async (attr) => {
+          variantReads.push(attr);
+          return attr === 'data-variant' ? 'separator' : null;
+        },
+      };
+    },
+    getByTestId: (id) => {
+      if (id === 'failure-marker-label') {
+        return {
+          evaluate: async (fn) => {
+            const orig = globalThis.getComputedStyle;
+            globalThis.getComputedStyle = () => ({ textAlign: 'center' });
+            try {
+              const value = fn({});
+              alignReads.push(value);
+              return value;
+            } finally {
+              if (orig === undefined) delete globalThis.getComputedStyle;
+              else globalThis.getComputedStyle = orig;
+            }
+          },
+        };
+      }
+      if (id === 'chief-turn-retry') {
+        return {
+          boundingBox: async () => ({ x: 100, y: 200, width: 48, height: 24 }),
+          click: async () => {
+            retryTimer = setTimeout(() => {
+              void fetch(`${stubUrl}/chat/completions`, {
+                method: 'POST',
+                body: '{}',
+              }).catch(() => {});
+            }, 10);
+          },
+        };
+      }
+      throw new Error(`unexpected card testId: ${id}`);
+    },
+    getByRole: () => ({
+      first: () => ({
+        boundingBox: async () => ({ x: 160, y: 200, width: 80, height: 24 }),
+      }),
+    }),
+  };
+
+  const control = (testId) => {
+    if (testId === 'chief-turn-error-card') return mockCard;
+    const node = {
+      waitFor: async () => {},
+      innerText: async () =>
+        testId === 'run-trace-inspector' ? 'Error model_error "Failed to fetch team settings"' : '',
+      getAttribute: async () => 'true',
+      getByText: () => ({ first: () => ({ waitFor: async () => {} }) }),
+      click: async () => {
+        if (testId === 'run-trace-link') href = 'http://127.0.0.1:4321/app?trace=1&run=turn-1';
+        else if (testId === 'chief-status-mark-button') href = 'http://127.0.0.1:4321/app?trace=1';
+      },
+      first: () => node,
+    };
+    return node;
+  };
+
+  const window = {
+    url: () => href,
+    evaluate: async (_fn, arg) => {
+      if (typeof arg === 'string') stubUrl = arg;
+      return null;
+    },
+    goto: async () => {},
+    getByTestId: (testId) => control(testId),
+    getByText: () => ({ first: () => ({ waitFor: async () => {} }) }),
+    locator: () => ({
+      last: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
+    }),
+    waitForURL: async (pattern) => {
+      assert.match(href, pattern);
+    },
+    waitForTimeout: (ms) => new Promise((done) => setTimeout(done, ms)),
+    keyboard: {
+      type: async () => {},
+      press: async (key) => {
+        if (key === 'Escape') {
+          href = 'http://127.0.0.1:4321/app';
+          return;
+        }
+        assert.equal(key, 'Enter');
+        postResolveTimer = setTimeout(() => {
+          if (postWaiter) {
+            const resolve = postWaiter;
+            postWaiter = null;
+            resolve({
+              request: () => ({ method: () => 'POST' }),
+              url: () => 'http://127.0.0.1:4321/api/teams/t1/chief/threads',
+              ok: () => true,
+            });
+          }
+        }, 10);
+      },
+    },
+    waitForResponse: () =>
+      new Promise((resolve) => {
+        postWaiter = resolve;
+      }),
+    reload: async () => {},
+    screenshot: async () => {},
+  };
+
+  try {
+    await coordinatorTurnFailure({
+      window,
+      mode: 'local-server',
+      evidenceDir: '.',
+    });
+    assert.deepEqual(variantReads, ['data-variant']);
+    assert.deepEqual(alignReads, ['center']);
+  } finally {
+    if (postResolveTimer) clearTimeout(postResolveTimer);
+    if (retryTimer) clearTimeout(retryTimer);
+  }
+});
