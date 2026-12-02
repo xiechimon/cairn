@@ -19,6 +19,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNotNull, isNull, max, min } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import { withCommitEffects } from '../db/commit-effects.js';
 import {
   build,
   machine,
@@ -509,16 +510,17 @@ export function setTodoPhase(
   assertPhaseTransition(row.phase, to, options.cause);
   if (to === 'done' && !options.landedMerge && options.cause !== 'stop')
     assertCorrectionDone(db, row);
-  return db.transaction(() => {
+  return withCommitEffects(deps, (txDeps) => {
     if (abandonsQuestions(to) && row.latestBuildId !== null) {
       cancelPendingWorkerQuestions(
-        deps,
+        txDeps,
         row.latestBuildId,
         'The thread moved on before an answer.',
       );
     }
     const at = nowMs();
-    db.update(todo)
+    txDeps.db
+      .update(todo)
       .set({
         ...extra,
         phase: to,
@@ -528,15 +530,15 @@ export function setTodoPhase(
       })
       .where(eq(todo.id, id))
       .run();
-    recordTransition(db, id, row.phase, to, options.cause ?? null, at);
-    if (to === 'closed') pauseTodoSchedule(deps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
-    const record = getTodo(deps, id);
+    recordTransition(txDeps.db, id, row.phase, to, options.cause ?? null, at);
+    if (to === 'closed') pauseTodoSchedule(txDeps, id, ARCHIVED_SCHEDULE_PAUSE_REASON);
+    const record = getTodo(txDeps, id);
     if (!record) return null;
-    deps.hub.publishTodoDoc(record.teamId, record);
-    if (options.cause === 'stop') reconcileOwners(deps, [record.id]);
+    txDeps.hub.publishTodoDoc(record.teamId, record);
+    if (options.cause === 'stop') reconcileOwners(txDeps, [record.id]);
     else
       notifyPhaseEntry(
-        deps,
+        txDeps,
         record,
         row.phase,
         to,
@@ -544,8 +546,8 @@ export function setTodoPhase(
           ? { silentSettleThreadId: options.silentSettleThreadId }
           : {},
       );
-    if (to === 'done') settleSplitOnDone(deps, id);
-    if (to === 'done') releaseBlockedSteps(deps);
+    if (to === 'done') settleSplitOnDone(txDeps, id);
+    if (to === 'done') releaseBlockedSteps(txDeps);
     return record;
   });
 }

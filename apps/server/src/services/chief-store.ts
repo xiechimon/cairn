@@ -8,6 +8,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
+import type { CommitEffects } from '../db/commit-effects.js';
 import { chief, chiefMessage, chiefThread, type MessageFileSource, step } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
@@ -20,7 +21,7 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { chiefRemoteTools } from './routing-rules.js';
 
-export interface ChiefDeps {
+export interface ChiefDeps extends CommitEffects {
   sentByAgent?: boolean;
   db: Db;
   hub: TeamStreamHub;

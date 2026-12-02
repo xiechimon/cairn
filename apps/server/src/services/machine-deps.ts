@@ -64,15 +64,19 @@ export interface MachineDeps extends CommitEffects {
   mcpOAuthState?: McpOAuthState;
 }
 
-const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
+export const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
 
-function deferSignals<T extends object>(hub: T, schedule: ScheduleEffect): T {
+export function deferSignals<T extends object>(
+  hub: T,
+  schedule: ScheduleEffect,
+  signals: ReadonlySet<string> = DEFERRED_SIGNALS,
+): T {
   return new Proxy(hub, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key, target);
       if (typeof value !== 'function') return value;
       const call = value as (...args: unknown[]) => unknown;
-      if (typeof key === 'string' && (key.startsWith('publish') || DEFERRED_SIGNALS.has(key))) {
+      if (typeof key === 'string' && (key.startsWith('publish') || signals.has(key))) {
         return (...args: unknown[]) => {
           schedule(key, () => call.apply(target, args));
         };

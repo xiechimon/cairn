@@ -8,6 +8,7 @@ import {
   TASK_ARCHIVED,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { withCommitEffects } from '../db/commit-effects.js';
 import {
   autonomousMergeAdmission,
   build,
@@ -38,6 +39,7 @@ import {
   replayAfterConflict,
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
+import { deferSignals } from './machine-deps.js';
 import { externalClientMessageId, moveQueuedMessages, refuseRemovedSend } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import { nextRetryAttempt } from './retry-policy.js';
@@ -201,230 +203,214 @@ export async function sendBuildSteer(
       'Scheduled continuation would require a new build after the previous delivery. Create a new task.',
     );
   }
-  const afterCommit: (() => void)[] = [];
-  const transcriptDeps = { ...deps, afterCommit };
   let sent: BuildSteerResult;
   try {
-    sent = db.transaction((): BuildSteerResult => {
-      continuationOptions.replacing?.commit();
-      if (automatic) assertAutomaticRetryAllowed(deps, buildRow.todoId);
-      claimClientMessage(db, conversationId, body.clientMessageId);
-      if (continuationOptions.schedule) {
-        const wake = continuationOptions.schedule;
-        const current = db.select().from(schedule).where(eq(schedule.id, wake.id)).get();
-        if (!current?.enabled || current.nextRunAt === null || current.nextRunAt > wake.at) {
-          throw new HttpError(409, 'Scheduled wake is no longer enabled or due');
+    sent = withCommitEffects(
+      deps,
+      (fencedDeps): BuildSteerResult => {
+        continuationOptions.replacing?.commit();
+        if (automatic) assertAutomaticRetryAllowed(fencedDeps, buildRow.todoId);
+        claimClientMessage(fencedDeps.db, conversationId, body.clientMessageId);
+        if (continuationOptions.schedule) {
+          const wake = continuationOptions.schedule;
+          const current = fencedDeps.db
+            .select()
+            .from(schedule)
+            .where(eq(schedule.id, wake.id))
+            .get();
+          if (!current?.enabled || current.nextRunAt === null || current.nextRunAt > wake.at) {
+            throw new HttpError(409, 'Scheduled wake is no longer enabled or due');
+          }
+          if (wake.createdBy.startsWith('worker:') && isWaitingPhase(todoRow?.phase ?? '')) {
+            throw new HttpError(409, 'Worker schedule is waiting at a confirmation or review gate');
+          }
         }
-        if (wake.createdBy.startsWith('worker:') && isWaitingPhase(todoRow?.phase ?? '')) {
-          throw new HttpError(409, 'Worker schedule is waiting at a confirmation or review gate');
-        }
-      }
-      const queued =
-        body.queuedMessageId === undefined
-          ? undefined
-          : db
-              .select()
-              .from(queuedMessage)
-              .where(
-                and(
-                  eq(queuedMessage.id, body.queuedMessageId),
-                  eq(queuedMessage.conversationId, conversationId),
-                ),
-              )
-              .get();
-      if (body.queuedMessageId !== undefined && queued === undefined)
-        throw new HttpError(409, 'Queued message was already delivered');
-      const now = running ? Math.max(nowMs(), running.createdAt + 1) : nowMs();
-      const human =
-        continuationOptions.human ?? deps.steerOptions?.human ?? body.queuedMessageId !== undefined;
-      if (continuationOptions.answer !== undefined)
-        settleQuestionAnswers(deps, conversationId, [continuationOptions.answer]);
-      const answered =
-        continuationOptions.answer !== undefined ||
-        (human && settleWorkerReply(deps, conversationId, body.content) > 0);
-      const messageRow = {
-        id: running
-          ? human
-            ? `human-steer-${newRecordId()}`
-            : `steer-${newRecordId()}`
-          : human
-            ? `human-${newRecordId()}`
-            : newRecordId(),
-        actor: human ? deps.user.displayName : (continuationOptions.actor ?? null),
-        role: 'user' as const,
-        content: body.content,
-        createdAt: now,
-        origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
-      };
-      const keepRetryEpisode = human !== true && todoRow?.phase === 'failed';
-      const retryAttempt = nextRetryAttempt(buildRow.retryAttempt, keepRetryEpisode);
-      if (targetBuildId !== conversationId) {
-        db.insert(build)
-          .values({
-            id: targetBuildId,
-            todoId: buildRow.todoId,
-            withPlan: false,
-            prevPhase: todoRow?.phase ?? 'done',
-            triggerSource: 'user',
-            retryAttempt,
-            retryClass: null,
-            retryNextAt: null,
-            retryParkReason: null,
-            failureCode: null,
-            failureDetail: null,
-            createdAt: now,
-          })
-          .run();
-        insertMessageRow(transcriptDeps, targetBuildId, {
-          id: newRecordId(),
-          role: 'system',
-          content:
-            prClosed === 'closed'
-              ? buildReworkNewBranchNote({
-                  prNumber: buildRow.prNumber,
-                  prUrl: buildRow.prUrl,
-                  branch: conversationBranch(targetBuildId),
-                  outcome: 'closed',
-                })
-              : `The previous build was merged locally. Continuing this task on a new branch: ${conversationBranch(targetBuildId)}.`,
-          createdAt: now,
-        });
-      }
-      if (!continuationOptions.schedule)
-        insertMessageRow(
-          transcriptDeps,
-          targetBuildId,
-          {
-            ...messageRow,
-            ...(queued === undefined
-              ? {}
-              : { typedAt: queued.createdAt, sentByAgent: queued.sentByAgent ?? false }),
-          },
+        const queued =
           body.queuedMessageId === undefined
             ? undefined
-            : { conversationId, messageId: body.queuedMessageId },
-          externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
-        );
-      if (running && !answered) {
-        const prior = db
-          .select()
-          .from(steerPending)
-          .where(eq(steerPending.conversationId, conversationId))
-          .get();
-        const merged =
-          prior?.stepId === running.id && prior.sentAt === null
-            ? `${prior.content}\n\n${body.content}`
-            : body.content;
-        db.insert(steerPending)
-          .values({ conversationId, stepId: running.id, content: merged, createdAt: now })
-          .onConflictDoUpdate({
-            target: steerPending.conversationId,
-            set: { stepId: running.id, content: merged, createdAt: now, sentAt: null },
-          })
-          .run();
-      }
-      const result = {
-        conversationId: targetBuildId,
-        message: messageRow,
-        delivered: running ? ('steer' as const) : ('new-turn' as const),
-      };
-      completeClientMessage(db, conversationId, body.clientMessageId, result);
-      continuationOptions.beforeCommit?.();
-      if (todoRow) {
-        if (
-          !continuationOptions.schedule &&
-          (continuationOptions.human ?? deps.steerOptions?.human) !== false
-        )
-          addUserMessageAttachmentGrants(db, todoRow.id, todoRow.teamId, body.content);
-        if (running) {
-          deps.machineHub?.steerSignal(todoRow.teamId, running.id);
-        } else {
-          db.update(build)
-            .set({
-              errorMessage: null,
-              failureCode: null,
-              failureDetail: null,
+            : fencedDeps.db
+                .select()
+                .from(queuedMessage)
+                .where(
+                  and(
+                    eq(queuedMessage.id, body.queuedMessageId),
+                    eq(queuedMessage.conversationId, conversationId),
+                  ),
+                )
+                .get();
+        if (body.queuedMessageId !== undefined && queued === undefined)
+          throw new HttpError(409, 'Queued message was already delivered');
+        const now = running ? Math.max(nowMs(), running.createdAt + 1) : nowMs();
+        const human =
+          continuationOptions.human ??
+          deps.steerOptions?.human ??
+          body.queuedMessageId !== undefined;
+        if (continuationOptions.answer !== undefined)
+          settleQuestionAnswers(fencedDeps, conversationId, [continuationOptions.answer]);
+        const answered =
+          continuationOptions.answer !== undefined ||
+          (human && settleWorkerReply(fencedDeps, conversationId, body.content) > 0);
+        const messageRow = {
+          id: running
+            ? human
+              ? `human-steer-${newRecordId()}`
+              : `steer-${newRecordId()}`
+            : human
+              ? `human-${newRecordId()}`
+              : newRecordId(),
+          actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
+          role: 'user' as const,
+          content: body.content,
+          createdAt: now,
+          origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
+        };
+        const keepRetryEpisode = human !== true && todoRow?.phase === 'failed';
+        const retryAttempt = nextRetryAttempt(buildRow.retryAttempt, keepRetryEpisode);
+        if (targetBuildId !== conversationId) {
+          fencedDeps.db
+            .insert(build)
+            .values({
+              id: targetBuildId,
+              todoId: buildRow.todoId,
+              withPlan: false,
               prevPhase: todoRow?.phase ?? 'done',
+              triggerSource: 'user',
               retryAttempt,
               retryClass: null,
               retryNextAt: null,
               retryParkReason: null,
+              failureCode: null,
+              failureDetail: null,
+              createdAt: now,
             })
-            .where(eq(build.id, targetBuildId))
             .run();
-          const nextPhase =
-            todoRow.phase === 'building' || todoRow.phase === 'planning' ? todoRow.phase : 'queued';
-          if (!continuationOptions.schedule) {
-            setTodoPhase(deps, todoRow.id, nextPhase, {
-              lastRunAt: now,
-              latestBuildId: targetBuildId,
-            });
-          }
-          const previousWork = db
-            .select({ kind: step.kind })
-            .from(step)
-            .where(
-              and(
-                eq(step.buildId, conversationId),
-                inArray(step.kind, ['plan', 'build', 'session']),
-              ),
-            )
-            .orderBy(desc(step.createdAt))
-            .get();
-          const continuedStep = enqueueStep(
-            deps,
+          insertMessageRow(fencedDeps, targetBuildId, {
+            id: newRecordId(),
+            role: 'system',
+            content:
+              prClosed === 'closed'
+                ? buildReworkNewBranchNote({
+                    prNumber: buildRow.prNumber,
+                    prUrl: buildRow.prUrl,
+                    branch: conversationBranch(targetBuildId),
+                    outcome: 'closed',
+                  })
+                : `The previous build was merged locally. Continuing this task on a new branch: ${conversationBranch(targetBuildId)}.`,
+            createdAt: now,
+          });
+        }
+        if (!continuationOptions.schedule)
+          insertMessageRow(
+            fencedDeps,
             targetBuildId,
-            continuationOptions.afterTurn && previousWork?.kind === 'plan'
-              ? 'plan'
-              : previousWork?.kind === 'session'
-                ? 'session'
-                : 'build',
-            todoRow.teamId,
-            answered ? ANSWERS_CONTINUE_PROMPT : body.content,
-            false,
-            human && !continuationOptions.schedule,
-            answered ? { kind: 'continue' } : undefined,
-            continuationOptions.schedule === undefined
+            {
+              ...messageRow,
+              ...(queued === undefined
+                ? {}
+                : { typedAt: queued.createdAt, sentByAgent: queued.sentByAgent ?? false }),
+            },
+            body.queuedMessageId === undefined
               ? undefined
-              : {
-                  scheduleId: continuationOptions.schedule.id,
-                  scheduledBy: continuationOptions.schedule.createdBy,
-                },
-            continuationOptions.schedule === undefined ? undefined : afterCommit,
+              : { conversationId, messageId: body.queuedMessageId },
+            externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
           );
-          if (continuationOptions.schedule) {
-            const wake = continuationOptions.schedule;
-            insertMessageRow(transcriptDeps, targetBuildId, {
-              id: `schedule-wake-${continuedStep.id}`,
-              role: 'system',
-              content: JSON.stringify({ kind: 'schedule-wake', stepId: continuedStep.id }),
-              createdAt: wake.at,
-            });
-            const marked = db
-              .update(schedule)
+        if (running && !answered) {
+          const prior = fencedDeps.db
+            .select()
+            .from(steerPending)
+            .where(eq(steerPending.conversationId, conversationId))
+            .get();
+          const merged =
+            prior?.stepId === running.id && prior.sentAt === null
+              ? `${prior.content}\n\n${body.content}`
+              : body.content;
+          fencedDeps.db
+            .insert(steerPending)
+            .values({ conversationId, stepId: running.id, content: merged, createdAt: now })
+            .onConflictDoUpdate({
+              target: steerPending.conversationId,
+              set: { stepId: running.id, content: merged, createdAt: now, sentAt: null },
+            })
+            .run();
+        }
+        const result = {
+          conversationId: targetBuildId,
+          message: messageRow,
+          delivered: running ? ('steer' as const) : ('new-turn' as const),
+        };
+        completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
+        continuationOptions.beforeCommit?.();
+        if (todoRow) {
+          if (
+            !continuationOptions.schedule &&
+            (continuationOptions.human ?? deps.steerOptions?.human) !== false
+          )
+            addUserMessageAttachmentGrants(fencedDeps.db, todoRow.id, todoRow.teamId, body.content);
+          if (!running) {
+            fencedDeps.db
+              .update(build)
               .set({
-                lastRunAt: wake.at,
-                lastRunStatus: 'started',
-                lastRunError: null,
-                retryNotBefore: null,
-                lastRunStepId: continuedStep.id,
-                nextRunAt: wake.next,
+                errorMessage: null,
+                failureCode: null,
+                failureDetail: null,
+                prevPhase: todoRow?.phase ?? 'done',
+                retryAttempt,
+                retryClass: null,
+                retryNextAt: null,
+                retryParkReason: null,
               })
+              .where(eq(build.id, targetBuildId))
+              .run();
+            const nextPhase =
+              todoRow.phase === 'building' || todoRow.phase === 'planning'
+                ? todoRow.phase
+                : 'queued';
+            if (!continuationOptions.schedule) {
+              setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
+                lastRunAt: now,
+                latestBuildId: targetBuildId,
+              });
+            }
+            const previousWork = fencedDeps.db
+              .select({ kind: step.kind })
+              .from(step)
               .where(
                 and(
-                  eq(schedule.id, wake.id),
-                  eq(schedule.enabled, true),
-                  wake.expected === null
-                    ? isNull(schedule.nextRunAt)
-                    : eq(schedule.nextRunAt, wake.expected),
+                  eq(step.buildId, conversationId),
+                  inArray(step.kind, ['plan', 'build', 'session']),
                 ),
               )
-              .run().changes;
-            if (marked === 0) {
-              if (!wake.triggered) {
-                throw new HttpError(409, 'Scheduled wake is no longer due');
-              }
-              const queued = db
+              .orderBy(desc(step.createdAt))
+              .get();
+            const continuedStep = enqueueStep(
+              fencedDeps,
+              targetBuildId,
+              continuationOptions.afterTurn && previousWork?.kind === 'plan'
+                ? 'plan'
+                : previousWork?.kind === 'session'
+                  ? 'session'
+                  : 'build',
+              todoRow.teamId,
+              answered ? ANSWERS_CONTINUE_PROMPT : body.content,
+              false,
+              human && !continuationOptions.schedule,
+              answered ? { kind: 'continue' } : undefined,
+              continuationOptions.schedule === undefined
+                ? undefined
+                : {
+                    scheduleId: continuationOptions.schedule.id,
+                    scheduledBy: continuationOptions.schedule.createdBy,
+                  },
+            );
+            if (continuationOptions.schedule) {
+              const wake = continuationOptions.schedule;
+              insertMessageRow(fencedDeps, targetBuildId, {
+                id: `schedule-wake-${continuedStep.id}`,
+                role: 'system',
+                content: JSON.stringify({ kind: 'schedule-wake', stepId: continuedStep.id }),
+                createdAt: wake.at,
+              });
+              const marked = fencedDeps.db
                 .update(schedule)
                 .set({
                   lastRunAt: wake.at,
@@ -432,37 +418,86 @@ export async function sendBuildSteer(
                   lastRunError: null,
                   retryNotBefore: null,
                   lastRunStepId: continuedStep.id,
+                  nextRunAt: wake.next,
                 })
-                .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
+                .where(
+                  and(
+                    eq(schedule.id, wake.id),
+                    eq(schedule.enabled, true),
+                    wake.expected === null
+                      ? isNull(schedule.nextRunAt)
+                      : eq(schedule.nextRunAt, wake.expected),
+                  ),
+                )
                 .run().changes;
-              if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
+              if (marked === 0) {
+                if (!wake.triggered) {
+                  throw new HttpError(409, 'Scheduled wake is no longer due');
+                }
+                const queued = fencedDeps.db
+                  .update(schedule)
+                  .set({
+                    lastRunAt: wake.at,
+                    lastRunStatus: 'started',
+                    lastRunError: null,
+                    retryNotBefore: null,
+                    lastRunStepId: continuedStep.id,
+                  })
+                  .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
+                  .run().changes;
+                if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
+              }
+              cancelPendingWorkerQuestions(
+                fencedDeps,
+                conversationId,
+                'A new scheduled run started before an answer.',
+              );
+              setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
+                lastRunAt: now,
+                latestBuildId: targetBuildId,
+              });
             }
-            cancelPendingWorkerQuestions(
-              deps,
-              conversationId,
-              'A new scheduled run started before an answer.',
-            );
-            setTodoPhase(deps, todoRow.id, nextPhase, {
-              lastRunAt: now,
-              latestBuildId: targetBuildId,
-            });
+            const continued = fencedDeps.db
+              .select()
+              .from(build)
+              .where(eq(build.id, targetBuildId))
+              .get();
+            if (continued) publishBuild(fencedDeps, continued);
           }
-          const continued = db.select().from(build).where(eq(build.id, targetBuildId)).get();
-          if (continued) publishBuild(deps, continued);
         }
-      }
-      if (body.queuedMessageId !== undefined)
-        db.delete(queuedMessage).where(eq(queuedMessage.id, body.queuedMessageId)).run();
-      moveQueuedMessages(db, conversationId, targetBuildId);
-      return {
-        conversationId: targetBuildId,
-        message: messageRow,
-        delivered: running ? ('steer' as const) : ('new-turn' as const),
-      };
-    });
+        if (body.queuedMessageId !== undefined)
+          fencedDeps.db
+            .delete(queuedMessage)
+            .where(eq(queuedMessage.id, body.queuedMessageId))
+            .run();
+        moveQueuedMessages(fencedDeps.db, conversationId, targetBuildId);
+        if (todoRow && running) {
+          fencedDeps.machineHub?.steerSignal(todoRow.teamId, running.id);
+        }
+        return {
+          conversationId: targetBuildId,
+          message: messageRow,
+          delivered: running ? ('steer' as const) : ('new-turn' as const),
+        };
+      },
+      (hubs, scheduleEffect) => ({
+        hub: deferSignals(hubs.hub, scheduleEffect),
+        ...(hubs.machineHub !== undefined
+          ? {
+              machineHub: deferSignals(
+                hubs.machineHub,
+                scheduleEffect,
+                new Set(['wake', 'stopSignal']),
+              ),
+            }
+          : {}),
+        ...(hubs.convHub !== undefined
+          ? { convHub: deferSignals(hubs.convHub, scheduleEffect) }
+          : {}),
+      }),
+    );
   } catch (error) {
     return replayAfterConflict<BuildSteerResult>(db, conversationId, body.clientMessageId, error);
   }
-  for (const publish of afterCommit) publish();
   return sent;
 }

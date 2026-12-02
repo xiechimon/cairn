@@ -71,6 +71,7 @@ import {
 } from 'drizzle-orm';
 import { rewindWatermark } from '../coordinator/watermark.js';
 import type { Db } from '../db/client.js';
+import { runAfterCommit } from '../db/commit-effects.js';
 import {
   antigravitySubscription,
   build,
@@ -1474,7 +1475,7 @@ export function enqueueChiefStep(
   });
   if (opts.deferWake !== true) {
     deps.machineHub?.wake(threadRow.teamId);
-    wakeCoordinator(threadId);
+    runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
   }
   return id;
 }

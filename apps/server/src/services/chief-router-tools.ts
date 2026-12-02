@@ -15,6 +15,7 @@ import { tidyText } from '../lib/tidy-text.js';
 import { cancelBuild } from './builds.js';
 import { taskLink } from './chief.js';
 import type { ChiefToolCtx, ChiefToolDeps } from './chief-tools.js';
+import { effectDedupeKey } from './external-effects.js';
 import { OWNED_CANDIDATE, ownershipOf } from './owner.js';
 import { isPersonalSpace } from './personal-space.js';
 import { PhaseTransitionError } from './phase.js';
@@ -93,13 +94,22 @@ async function messageThread(
   ctx: ChiefToolCtx,
   params: Params,
 ): Promise<string> {
+  const todoId = str(params, 'todoId');
+  const explicitClientMessageId = optStr(params, 'clientMessageId');
+  const contentKey = typeof params.content === 'string' ? params.content : '';
+  const clientMessageId =
+    explicitClientMessageId !== undefined && explicitClientMessageId !== ''
+      ? explicitClientMessageId
+      : ctx.toolCallId !== undefined && ctx.toolCallId !== ''
+        ? `tool-${effectDedupeKey(ctx.threadId, ctx.toolCallId, todoId, contentKey)}`
+        : newRecordId();
   const body = parseWith(
     threadMessageBodySchema,
-    { content: params.content, clientMessageId: newRecordId() },
+    { content: params.content, clientMessageId },
     'params',
   );
   return json(
-    await messageThreadAsUser(deps, ctx.teamId, str(params, 'todoId'), body, {
+    await messageThreadAsUser(deps, ctx.teamId, todoId, body, {
       origin: 'coordinator',
       actor: 'Coordinator',
     }),

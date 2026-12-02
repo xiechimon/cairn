@@ -20,6 +20,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, like, sql } from 'drizzle-orm';
 import { cacheTtlMsFor, resolveCacheRetentionTier } from '../coordinator/runtime/cold-slim.js';
 import type { Db } from '../db/client.js';
+import type { CommitEffects } from '../db/commit-effects.js';
 import {
   build,
   machine,
@@ -67,7 +68,7 @@ export function abandonsQuestions(to: Phase): boolean {
   return QUESTION_ABANDONING_PHASES.includes(to);
 }
 
-export interface TodoDeps {
+export interface TodoDeps extends CommitEffects {
   githubAppTokenSocket?: string | null | undefined;
   githubAppIdentity?: GitIdentity | null | undefined;
   githubWriteTokenForRepo?: (

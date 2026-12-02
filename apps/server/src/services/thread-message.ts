@@ -29,6 +29,7 @@ import {
   removedFromQueue,
   replayAfterConflict,
 } from './client-message.js';
+import { effectDedupeKey } from './external-effects.js';
 import { assertProjectWritable } from './project-writable.js';
 import {
   nestedLedgerId,
@@ -444,7 +445,7 @@ export async function answerTaskQuestion(
     buildId,
     {
       content: `Answer to your question ${input.requestId}:\n${input.answer}`,
-      clientMessageId: newRecordId(),
+      clientMessageId: `answer-${input.requestId}-${effectDedupeKey(input.answer)}`,
     },
     by === 'person'
       ? { human: true, afterTurn: true, answer }
