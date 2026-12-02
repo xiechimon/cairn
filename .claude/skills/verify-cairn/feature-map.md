@@ -566,15 +566,16 @@ Reach:
 1. `settings remote`
 2. `click testid:pair-new-device`
 3. `click testid:pairing-route-select`
+4. `click testid:webrtc-toggle-host`
 
 - Web routes: none
 - Settings: `设置` (Settings) › `安全` (Security) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `copy-route-*`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-devices-section`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `remote-routes-section`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`
+- Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `connect-remote-host-name`, `connect-remote-host-submit`, `connect-remote-host-url`, `connect-remote-webrtc-status`, `copy-route-*`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-devices-section`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `remote-routes-section`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`, `webrtc-remote-section`, `webrtc-status-label`, `webrtc-status-row`, `webrtc-toggle-host`
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
-- Backend design: [docs/deploy/tailscale-mobile.md](../../../docs/deploy/tailscale-mobile.md)
-- Evidence: `apps/server/test/remote-access.test.ts`, `apps/web/test/pairing-origin.test.ts`
+- Backend design: [docs/deploy/tailscale-mobile.md](../../../docs/deploy/tailscale-mobile.md), [docs/design/p1-5-webrtc-signal-remote.md](../../../docs/design/p1-5-webrtc-signal-remote.md)
+- Evidence: `apps/server/test/remote-access.test.ts`, `apps/server/test/webrtc-signal.test.ts`, `apps/web/test/webrtc-transport.test.ts`, `apps/web/test/pairing-origin.test.ts`, `apps/web/e2e/remote-webrtc.spec.ts`
 
 ### run-log
 

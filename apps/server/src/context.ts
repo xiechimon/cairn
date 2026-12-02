@@ -1,5 +1,5 @@
 import type { NetworkInterfaceInfo } from 'node:os';
-import type { GitIdentity, TeamRecord, UserRecord } from '@cairn/shared';
+import type { GitIdentity, IceServerConfig, TeamRecord, UserRecord } from '@cairn/shared';
 import type { Logger } from 'pino';
 import type { Db } from './db/client.js';
 import type { ClerkVerifier } from './lib/clerk-auth.js';
@@ -40,6 +40,8 @@ export interface RemoteAccessContext {
   environmentId: string;
   listenHost: string;
   listenPort: number;
+  signalUrl?: string | null;
+  webrtcIceServers?: IceServerConfig[];
   tailscale?: TailscaleServe;
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;

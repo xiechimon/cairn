@@ -114,6 +114,7 @@ import type {
   UpdateSkillBody,
   UpstreamModelsResult,
   UserRecord,
+  WebRtcConfigResponse,
   XaiDevicePollResponse,
   XaiDeviceStartResponse,
 } from '@cairn/shared';
@@ -914,6 +915,15 @@ export const useRemoteRoutes = (enabled: boolean) =>
   useQuery({
     queryKey: ['remoteRoutes'],
     queryFn: () => api.get<RemoteRoutesResponse>('/api/remote/routes'),
+    enabled,
+    retry: false,
+    refetchInterval: REMOTE_POLL_MS,
+  });
+
+export const useWebRtcConfig = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['webrtcConfig'],
+    queryFn: () => api.get<WebRtcConfigResponse>('/api/remote/webrtc'),
     enabled,
     retry: false,
     refetchInterval: REMOTE_POLL_MS,

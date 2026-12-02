@@ -21,6 +21,7 @@ import {
   pairedDeviceIdOfToken,
 } from './services/paired-devices.js';
 import { PhaseTransitionError } from './services/phase.js';
+import { webrtcSignalOf } from './services/webrtc-signal.js';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -124,6 +125,13 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
         return null;
       }
       return session;
+    },
+    resolveSignalTicket: (ticket) => {
+      const peer = webrtcSignalOf(ctx).resolveTicket(ticket);
+      if (peer === null) return null;
+      return peer.deviceId === null
+        ? { kind: 'owner', deviceId: null }
+        : { kind: 'device', deviceId: peer.deviceId };
     },
   });
   const deviceStreams = deviceStreamsOf(ctx.db);

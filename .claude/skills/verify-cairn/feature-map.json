@@ -1400,10 +1400,17 @@
       "status": "partial",
       "code": {
         "web": [
-          "apps/web/src/routes/remote-access-page.tsx"
+          "apps/web/src/routes/remote-access-page.tsx",
+          "apps/web/src/resources/webrtc-remote-section.tsx",
+          "apps/web/src/resources/connect-remote-host-dialog.tsx",
+          "apps/web/src/resources/remote-host.ts",
+          "apps/web/src/lib/webrtc-transport.ts",
+          "apps/web/src/lib/webrtc-recovery.ts",
+          "apps/web/src/lib/webrtc-session.ts"
         ],
         "server": [
           "apps/server/src/routes-remote.ts",
+          "apps/server/src/services/webrtc-signal.ts",
           "apps/server/src/lib/clerk-auth.ts",
           "apps/server/src/services/tailscale-serve.ts",
           "apps/server/src/services/paired-devices.ts"
@@ -1426,7 +1433,8 @@
       "reach": [
         "settings remote",
         "click testid:pair-new-device",
-        "click testid:pairing-route-select"
+        "click testid:pairing-route-select",
+        "click testid:webrtc-toggle-host"
       ],
       "research": [
         "docs/research/seamless-device-auth-2026-11-08.md"
@@ -1435,11 +1443,15 @@
         "gap": "the remote access page, route list and pairing flow have no design"
       },
       "backendDesign": [
-        "docs/deploy/tailscale-mobile.md"
+        "docs/deploy/tailscale-mobile.md",
+        "docs/design/p1-5-webrtc-signal-remote.md"
       ],
       "evidence": [
         "apps/server/test/remote-access.test.ts",
-        "apps/web/test/pairing-origin.test.ts"
+        "apps/server/test/webrtc-signal.test.ts",
+        "apps/web/test/webrtc-transport.test.ts",
+        "apps/web/test/pairing-origin.test.ts",
+        "apps/web/e2e/remote-webrtc.spec.ts"
       ],
       "batch": "B5"
     },

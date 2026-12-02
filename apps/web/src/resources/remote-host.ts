@@ -1,8 +1,17 @@
+import {
+  BROWSER_AUTH_HEADER,
+  type PairResponse,
+  parsePairFragment,
+  type WebRtcConfigResponse,
+} from '@cairn/shared';
 import type { DesktopHostBridge, DesktopHostStatus } from '../desktop-shell.js';
+import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
+import { startWebRtcSignalSession } from '../lib/webrtc-session.js';
 
 export interface ParsedRemoteHost {
   origin: string;
   defaultName: string;
+  pairing?: { code: string; environmentId: string } | null;
 }
 
 const IPV4_HOST = /^\d+(?:\.\d+){3}$/;
@@ -21,7 +30,12 @@ export function parseRemoteHostOrigin(raw: string): ParsedRemoteHost | null {
   if (host === '') return null;
   const defaultName =
     IPV4_HOST.test(host) || host.includes(':') ? host : host.split('.')[0] || host;
-  return { origin: parsed.origin, defaultName };
+  const pairing = parsePairFragment(parsed.hash);
+  return {
+    origin: parsed.origin,
+    defaultName,
+    ...(pairing !== null ? { pairing } : {}),
+  };
 }
 
 export async function addAndSwitchRemoteHost(
@@ -38,4 +52,74 @@ export async function addAndSwitchRemoteHost(
   );
   if (target === undefined) return status;
   return bridge.switch(target.id);
+}
+
+export async function connectRemoteHostWithPairing(
+  bridge: DesktopHostBridge,
+  input: {
+    url: string;
+    name?: string;
+    onStatusChange?: (status: WebRtcConnectionStatus) => void;
+  },
+): Promise<DesktopHostStatus | null> {
+  const parsed = parseRemoteHostOrigin(input.url);
+  if (parsed === null) throw new Error('Invalid remote host URL');
+  const trimmedName = input.name?.trim() ?? '';
+  const deviceName = trimmedName === '' ? parsed.defaultName : trimmedName;
+  if (!parsed.pairing) {
+    return addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
+  }
+  input.onStatusChange?.('connecting');
+  const pairRes = await fetch(`${parsed.origin}/api/remote/pair`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      [BROWSER_AUTH_HEADER]: '1',
+    },
+    body: JSON.stringify({
+      code: parsed.pairing.code,
+      name: deviceName,
+      environmentId: parsed.pairing.environmentId,
+    }),
+  });
+  if (!pairRes.ok) {
+    input.onStatusChange?.('error');
+    throw new Error(`pairing failed: ${pairRes.status}`);
+  }
+  const paired = (await pairRes.json()) as PairResponse;
+  const configRes = await fetch(`${parsed.origin}/api/remote/webrtc`, {
+    headers: { authorization: `Bearer ${paired.token}` },
+  });
+  if (configRes.ok) {
+    const config = (await configRes.json()) as WebRtcConfigResponse;
+    if (config.hostOnline) {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          session.close();
+          resolve();
+        }, 4_000);
+        const session = startWebRtcSignalSession({
+          role: 'client',
+          origin: parsed.origin,
+          signalUrl: config.signalUrl,
+          authToken: paired.token,
+          routeMode: config.routeMode,
+          iceServers: config.iceServers,
+          onStatusChange: (status, detail) => {
+            input.onStatusChange?.(status);
+            if (status === 'online') {
+              clearTimeout(timeout);
+              session.close();
+              resolve();
+            } else if (status === 'error') {
+              clearTimeout(timeout);
+              session.close();
+              reject(new Error(detail?.message ?? 'update required'));
+            }
+          },
+        });
+      });
+    }
+  }
+  return addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
 }

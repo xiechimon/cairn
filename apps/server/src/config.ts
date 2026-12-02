@@ -12,6 +12,8 @@ import {
   CLAUDE_CONFIG_FILE_NAME,
   ENV_VARS,
   formatAccessTokenFile,
+  type IceServerConfig,
+  iceServerConfigSchema,
   parseAccessTokenFile,
   TEAM_STREAM_PING_INTERVAL_MS,
 } from '@cairn/shared';
@@ -91,6 +93,19 @@ export const serverConfigSchema = z.object({
   authOff: z.boolean(),
   host: z.string().min(1),
   trustedProxies: z.array(z.string().min(1)).default([]),
+  signalUrl: z
+    .string()
+    .refine((value) => {
+      try {
+        const parsed = new URL(value);
+        return ['http:', 'https:', 'ws:', 'wss:'].includes(parsed.protocol);
+      } catch {
+        return false;
+      }
+    })
+    .nullable()
+    .default(null),
+  webrtcIceServers: z.array(iceServerConfigSchema).default([]),
   mcpConfigPath: z.string(),
   pushDigestTimes: z
     .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
@@ -151,6 +166,20 @@ function envTrustedProxies(): string[] {
     normalized.push(ip);
   }
   return normalized;
+}
+
+function envSignalUrl(): string | null {
+  const raw = envStr('CAIRN_SIGNAL_URL');
+  return raw === null ? null : raw.trim().replace(/\/+$/, '');
+}
+
+function envWebRtcIceServers(): IceServerConfig[] {
+  const raw = envStr('CAIRN_WEBRTC_ICE_SERVERS');
+  if (raw === null) return [];
+  if (raw.trim().startsWith('[')) {
+    return z.array(iceServerConfigSchema).parse(JSON.parse(raw.trim()));
+  }
+  return splitCsv(raw).map((urls) => ({ urls }));
 }
 
 function envClerkAuth(explicitWebOrigin: string | null): {
@@ -321,6 +350,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     authOff,
     host: envStr('HOST') ?? DEFAULT_HOST,
     trustedProxies: envTrustedProxies(),
+    signalUrl: envSignalUrl(),
+    webrtcIceServers: envWebRtcIceServers(),
     mcpConfigPath: resolve(
       process.env[ENV_VARS.mcpConfig] || join(homedir(), CLAUDE_CONFIG_FILE_NAME),
     ),

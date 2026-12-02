@@ -7,6 +7,7 @@ import {
   RemoteRoutesSection,
   formatDeviceActivity,
 } from '../src/routes/remote-access-page.js';
+import { WebRtcDirectSection } from '../src/resources/webrtc-remote-section.js';
 
 describe('remote-access-page clarity', () => {
   it('renders 访问地址 section heading, tailnet label, and copy buttons for routes', () => {
@@ -74,5 +75,29 @@ describe('remote-access-page clarity', () => {
         (s, vars) => (vars ? s.replace('{time}', String(vars.time ?? vars.n ?? '')) : s),
       ),
     ).toContain('最近活跃');
+  });
+
+  it('renders WebRTC direct status words without redundant route-mode toggle', () => {
+    const cases: Array<{ status: 'offline' | 'connecting' | 'online' | 'error'; expected: string }> = [
+      { status: 'offline', expected: '离线' },
+      { status: 'connecting', expected: '正在连接' },
+      { status: 'online', expected: '在线' },
+      { status: 'error', expected: '无法连接' },
+    ];
+
+    for (const item of cases) {
+      const html = renderToStaticMarkup(
+        createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(WebRtcDirectSection, {
+            status: item.status,
+            onToggleHost: vi.fn(),
+          }),
+        }),
+      );
+      expect(html).toContain('点对点直连');
+      expect(html).toContain(item.expected);
+      expect(html).not.toContain('网络路径');
+    }
   });
 });

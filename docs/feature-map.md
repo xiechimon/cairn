@@ -403,7 +403,7 @@ Small surfaces that work today without research or design: the Coordinator MCP f
 
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](research/seamless-device-auth-2026-11-08.md) (not on main)
 - Frontend design: **gap**: the remote access page, route list and pairing flow have no design
-- Backend design: [docs/deploy/tailscale-mobile.md](deploy/tailscale-mobile.md)
+- Backend design: [docs/deploy/tailscale-mobile.md](deploy/tailscale-mobile.md), [docs/design/p1-5-webrtc-signal-remote.md](design/p1-5-webrtc-signal-remote.md)
 
 ### run-log
 

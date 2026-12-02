@@ -8,6 +8,8 @@ import {
   pairBodySchema,
   REMOTE_DESCRIPTOR_VERSION,
   type RemoteDescriptor,
+  signalSendBodySchema,
+  signalTicketRequestBodySchema,
   tailnetBootstrapRetryBodySchema,
   tailnetBootstrapStartBodySchema,
 } from '@cairn/shared';
@@ -17,6 +19,7 @@ import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { buildRemoteRoutes } from './lib/remote-routes.js';
 import { hasProxyForwardingHeaders } from './lib/request-origin.js';
+import { openSseStream } from './lib/sse-headers.js';
 import { matchesAuthToken, pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody } from './routes-helpers.js';
 import { requestIsSecure, setAuthCookie } from './services/browser-session.js';
@@ -29,6 +32,7 @@ import {
   revokePairedDevice,
   revokePairingGrant,
 } from './services/paired-devices.js';
+import { webrtcSignalOf } from './services/webrtc-signal.js';
 
 function bearerToken(c: Context): string | null {
   const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
@@ -226,8 +230,140 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
 
   app.delete('/api/remote/devices/:id', (c) => {
     requireOwner(c);
-    if (!revokePairedDevice(ctx.db, ctx.team.id, c.req.param('id'))) {
+    const deviceId = c.req.param('id');
+    if (!revokePairedDevice(ctx.db, ctx.team.id, deviceId)) {
       throw new HttpError(404, 'device not found');
+    }
+    webrtcSignalOf(ctx).disconnectDevice(deviceId);
+    return c.body(null, 204);
+  });
+
+  app.get('/api/remote/webrtc', (c) => {
+    c.header('cache-control', 'no-store');
+    return c.json(webrtcSignalOf(ctx).getConfig());
+  });
+
+  app.post('/api/remote/signal/ticket', async (c) => {
+    c.header('cache-control', 'no-store');
+    const body = parseWith(signalTicketRequestBodySchema, (await jsonBody(c)) ?? {}, 'body');
+    const issued = webrtcSignalOf(ctx).issueTicket({
+      role: body.role,
+      protocolVersion: body.protocolVersion,
+      deviceId: pairedDeviceIdOf(c),
+    });
+    if (!issued.ok) {
+      return c.json(issued.compatibility, 426);
+    }
+    return c.json(issued.ticket, 201);
+  });
+
+  app.get('/api/remote/signal/events', (c) => {
+    const ticket = c.req.query('ticket') ?? c.req.header('x-cairn-signal-ticket') ?? '';
+    const signal = webrtcSignalOf(ctx);
+    const session = ticket === '' ? null : signal.resolveTicket(ticket);
+    if (session === null) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    const afterParam = Number(c.req.query('after') ?? '0');
+    const afterSeq = Number.isFinite(afterParam) && afterParam >= 0 ? afterParam : 0;
+    return openSseStream(c, async (stream) => {
+      let closed = false;
+      let lastWrite: Promise<unknown> = Promise.resolve();
+      const held = new Promise<void>((resolve) => {
+        stream.onAbort(() => {
+          closed = true;
+          resolve();
+        });
+      });
+      const unsubscribe = signal.subscribe(
+        ticket,
+        (envelope) => {
+          if (closed) return;
+          lastWrite = stream
+            .writeSSE({ event: 'signal', id: String(envelope.seq), data: JSON.stringify(envelope) })
+            .catch(() => {});
+        },
+        () => {
+          closed = true;
+          void lastWrite.then(() => stream.abort());
+        },
+      );
+      if (unsubscribe === null) {
+        stream.abort();
+        return;
+      }
+      lastWrite = stream
+        .writeSSE({
+          event: 'ready',
+          data: JSON.stringify({ peerId: session.peerId, role: session.role }),
+        })
+        .catch(() => {});
+      const backlog = signal.pollMessages(ticket, afterSeq);
+      for (const envelope of backlog?.messages ?? []) {
+        lastWrite = stream
+          .writeSSE({ event: 'signal', id: String(envelope.seq), data: JSON.stringify(envelope) })
+          .catch(() => {});
+      }
+      const pingTimer = setInterval(() => {
+        if (closed) return;
+        if (signal.resolveTicket(ticket) === null) {
+          closed = true;
+          void lastWrite.then(() => stream.abort());
+          return;
+        }
+        lastWrite = stream.writeSSE({ event: 'ping', data: '{}' }).catch(() => {});
+      }, ctx.pingIntervalMs);
+      await held.finally(() => {
+        clearInterval(pingTimer);
+        unsubscribe();
+      });
+    });
+  });
+
+  app.get('/api/remote/signal/messages', (c) => {
+    c.header('cache-control', 'no-store');
+    const ticket = c.req.query('ticket') ?? c.req.header('x-cairn-signal-ticket') ?? '';
+    const afterParam = Number(c.req.query('after') ?? '0');
+    const afterSeq = Number.isFinite(afterParam) && afterParam >= 0 ? afterParam : 0;
+    const polled = ticket === '' ? null : webrtcSignalOf(ctx).pollMessages(ticket, afterSeq);
+    if (polled === null) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+    return c.json(polled);
+  });
+
+  app.post('/api/remote/signal/send', async (c) => {
+    if (
+      c.req.header('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json'
+    ) {
+      return c.json({ error: 'application/json required' }, 415);
+    }
+    c.header('cache-control', 'no-store');
+    const body = parseWith(signalSendBodySchema, await jsonBody(c), 'body');
+    const result = webrtcSignalOf(ctx).relay(body);
+    if (!result.ok) {
+      return c.json(result.body, result.status);
+    }
+    return c.json(
+      {
+        ok: true,
+        accepted: result.accepted,
+        filtered: result.filtered,
+        toPeerId: result.toPeerId,
+      },
+      202,
+    );
+  });
+
+  app.delete('/api/remote/signal/peer', async (c) => {
+    c.header('cache-control', 'no-store');
+    const ticket =
+      c.req.query('ticket') ??
+      c.req.header('x-cairn-signal-ticket') ??
+      ((await jsonBody(c).catch(() => null)) as { ticket?: string } | null)?.ticket ??
+      '';
+    if (ticket === '' || !webrtcSignalOf(ctx).disconnectTicket(ticket)) {
+      return c.json({ error: 'Unauthorized' }, 401);
     }
     return c.body(null, 204);
   });

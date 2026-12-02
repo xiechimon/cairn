@@ -5,7 +5,9 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '../components/ui/fiel
 import { Input } from '../components/ui/input.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import { addAndSwitchRemoteHost, parseRemoteHostOrigin } from './remote-host.js';
+import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
+import { connectRemoteHostWithPairing, parseRemoteHostOrigin } from './remote-host.js';
+import { webrtcStatusLabel } from './webrtc-remote-section.js';
 
 interface ConnectRemoteHostDialogProps {
   open: boolean;
@@ -20,6 +22,7 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
   const nameId = useId();
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
+  const [webrtcStatus, setWebrtcStatus] = useState<WebRtcConnectionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -27,6 +30,7 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     if (!open) {
       setError(null);
       setBusy(false);
+      setWebrtcStatus(null);
     }
   }, [open]);
 
@@ -40,9 +44,18 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     setBusy(true);
     setError(null);
     try {
-      await addAndSwitchRemoteHost(bridge, { url, name });
-    } catch {
-      setError(t('连接远程主机失败，请检查地址后重试。'));
+      await connectRemoteHostWithPairing(bridge, {
+        url,
+        name,
+        onStatusChange: setWebrtcStatus,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(
+        msg.toLowerCase().includes('update required')
+          ? t('版本不兼容，请先更新后重试。')
+          : t('连接远程主机失败，请检查地址后重试。'),
+      );
       setBusy(false);
     }
   };
@@ -120,6 +133,14 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
             />
           </Field>
         </FieldGroup>
+        {webrtcStatus !== null && (
+          <p
+            data-testid="connect-remote-webrtc-status"
+            className="m-0 text-meta text-content-secondary"
+          >
+            {webrtcStatusLabel(webrtcStatus, t)}
+          </p>
+        )}
       </form>
     </DialogShell>
   );

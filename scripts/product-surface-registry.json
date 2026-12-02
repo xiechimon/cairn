@@ -565,6 +565,18 @@
       "type": "setting",
       "key": "localApiApprovalRespondBodySchema.decision",
       "userScenario": "Nothing to set in UI: running cairn local-api respond <id> accept|decline records your approval choice on safe local proposals while blocking host escalations."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_SIGNAL_URL",
+      "scope": "product",
+      "userScenario": "Optional self-hosted WebRTC signaling endpoint URL override when routing peer handshakes through an external Signal relay instead of the Cairn server's built-in /api/remote/signal endpoint; leave unset to use Cairn's own server."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_WEBRTC_ICE_SERVERS",
+      "scope": "product",
+      "userScenario": "Optional JSON array or comma-separated list of STUN/TURN server URLs; when set, Cairn automatically switches from private-only host candidates to direct mode using those ICE servers."
     }
   ]
 }

@@ -7,7 +7,7 @@ import {
 } from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
 import type { FormEvent } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { signOutSession } from '../api/auth.js';
 import {
@@ -17,6 +17,7 @@ import {
   useRemoteDevices,
   useRemoteMutations,
   useRemoteRoutes,
+  useWebRtcConfig,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -46,9 +47,12 @@ import {
   pairingCandidateLabel,
   pairingCandidates,
 } from '../lib/pairing-origin.js';
+import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
+import { startWebRtcSignalSession, type WebRtcSignalSession } from '../lib/webrtc-session.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import { ResourceList, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
+import { WebRtcDirectSection } from '../resources/webrtc-remote-section.js';
 
 export const REMOTE_ACCESS_ROUTE = 'remote-access';
 
@@ -255,6 +259,7 @@ export function RemoteAccessPage() {
   const fixture = resolveScenario(searchParams);
   const { live } = useLiveData();
   const routesQ = useRemoteRoutes(live);
+  const webrtcQ = useWebRtcConfig(live);
   const clerkConfigQ = useClerkAuthConfig(live);
   const devicesQ = useRemoteDevices(live);
   const grantsQ = usePairingGrants(live);
@@ -263,6 +268,55 @@ export function RemoteAccessPage() {
   const mutations = useRemoteMutations();
   const [pairing, setPairing] = useState<PairingCodeResponse | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [webrtcHostEnabled, setWebrtcHostEnabled] = useState(false);
+  const [webrtcStatus, setWebrtcStatus] = useState<WebRtcConnectionStatus>('offline');
+  const [webrtcErrorDetail, setWebrtcErrorDetail] = useState<string | undefined>(undefined);
+  const webrtcSessionRef = useRef<WebRtcSignalSession | null>(null);
+  const webrtcConfig = webrtcQ.data;
+  const routesSnapshotRef = useRef(routesQ.data?.routes ?? []);
+  routesSnapshotRef.current = routesQ.data?.routes ?? [];
+
+  useEffect(() => {
+    if (!live || !webrtcHostEnabled || webrtcConfig === undefined) {
+      webrtcSessionRef.current?.close();
+      webrtcSessionRef.current = null;
+      if (!webrtcHostEnabled) {
+        setWebrtcStatus('offline');
+        setWebrtcErrorDetail(undefined);
+      }
+      return;
+    }
+    setWebrtcErrorDetail(undefined);
+    const session = startWebRtcSignalSession({
+      role: 'host',
+      signalUrl: webrtcConfig.signalUrl,
+      routeMode: webrtcConfig.routeMode,
+      iceServers: webrtcConfig.iceServers,
+      onStatusChange: (next, detail) => {
+        setWebrtcStatus(next);
+        setWebrtcErrorDetail(detail?.message);
+      },
+      onRpc: async (method, params) => {
+        if (method === 'ping') return { ok: true, ts: Date.now() };
+        if (method === 'remote.routes') return { routes: routesSnapshotRef.current };
+        if (method === 'echo') return params ?? null;
+        throw new Error(`unknown method: ${method}`);
+      },
+    });
+    webrtcSessionRef.current = session;
+    return () => {
+      session.close();
+      if (webrtcSessionRef.current === session) webrtcSessionRef.current = null;
+    };
+  }, [live, webrtcHostEnabled, webrtcConfig?.routeMode, webrtcConfig?.signalUrl]);
+
+  const handleToggleWebRtcHost = () => {
+    if (webrtcHostEnabled && webrtcStatus === 'error') {
+      void webrtcSessionRef.current?.retry();
+      return;
+    }
+    setWebrtcHostEnabled((prev) => !prev);
+  };
   const routesFailed = live && routesQ.isError && routesQ.data === undefined;
   const routes = routesQ.data?.routes ?? [];
   const candidates =
@@ -401,6 +455,13 @@ export function RemoteAccessPage() {
         />
       ) : (
         <RemoteRoutesSection routes={routes} />
+      )}
+      {live && webrtcConfig !== undefined && (
+        <WebRtcDirectSection
+          status={webrtcHostEnabled ? webrtcStatus : 'offline'}
+          statusDetail={webrtcErrorDetail}
+          onToggleHost={handleToggleWebRtcHost}
+        />
       )}
       {grants.length > 0 && (
         <ResourceList>

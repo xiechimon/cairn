@@ -3575,4 +3575,9 @@ export const EN: Record<string, string> = {
   '已撤销技能学习「{name}」': 'Undid learned skill "{name}"',
   '已自动创建技能「{name}」：{summary}': 'Auto-learned skill "{name}": {summary}',
   '已自动更新技能「{name}」：{summary}': 'Auto-updated skill "{name}": {summary}',
+  点对点直连: 'WebRTC direct',
+  正在连接: 'Connecting',
+  连接状态: 'Connection status',
+  开启直连: 'Enable direct',
+  '版本不兼容，请先更新后重试。': 'Version mismatch; update and try again.',
 };

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DesktopHostBridge, DesktopHostStatus } from '../src/desktop-shell.js';
-import { addAndSwitchRemoteHost, parseRemoteHostOrigin } from '../src/resources/remote-host.js';
+import {
+  addAndSwitchRemoteHost,
+  connectRemoteHostWithPairing,
+  parseRemoteHostOrigin,
+} from '../src/resources/remote-host.js';
 
 describe('parseRemoteHostOrigin', () => {
   it('normalizes origin and derives the default host name from hostname', () => {
@@ -90,5 +94,67 @@ describe('addAndSwitchRemoteHost', () => {
       url: 'http://mac-mini.local:8787',
     });
     expect(switchHost).toHaveBeenCalledWith('remote-9');
+  });
+
+  it('extracts pairing fragment and redeems grant before adding host', async () => {
+    const parsed = parseRemoteHostOrigin('https://host.example/app#pair=code123&env=env-9');
+    expect(parsed).toEqual({
+      origin: 'https://host.example',
+      defaultName: 'host',
+      pairing: { code: 'code123', environmentId: 'env-9' },
+    });
+
+    const remoteStatus: DesktopHostStatus = {
+      activeId: 'local',
+      connections: [
+        { id: 'local', kind: 'local', name: 'This computer', url: null },
+        { id: 'remote-7', kind: 'remote', name: 'host', url: 'https://host.example' },
+      ],
+      residentSupported: false,
+      residentInstalled: false,
+      attachedToResident: false,
+    };
+    const bridge: DesktopHostBridge = {
+      status: vi.fn(),
+      addRemote: vi.fn().mockResolvedValue(remoteStatus),
+      removeRemote: vi.fn(),
+      switch: vi.fn().mockResolvedValue(remoteStatus),
+      setResident: vi.fn(),
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ token: 'cairn_dev_abc', deviceId: 'dev-1', environmentId: 'env-9' }),
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            enabled: true,
+            environmentId: 'env-9',
+            routeMode: 'private',
+            signalUrl: '/api/remote/signal',
+            iceServers: [],
+            protocolVersion: 1,
+            minProtocolVersion: 1,
+            hostOnline: false,
+            activePeers: 0,
+          }),
+          { status: 200 },
+        ),
+      ) as typeof fetch;
+
+    try {
+      await connectRemoteHostWithPairing(bridge, {
+        url: 'https://host.example/app#pair=code123&env=env-9',
+      });
+      expect(bridge.addRemote).toHaveBeenCalledWith({ name: 'host', url: 'https://host.example' });
+      expect(bridge.switch).toHaveBeenCalledWith('remote-7');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

@@ -340,6 +340,8 @@ const ctx: AppContext = {
     environmentId,
     listenHost: config.host,
     listenPort: config.port,
+    signalUrl: config.signalUrl,
+    webrtcIceServers: config.webrtcIceServers,
     tailscale,
   },
   db,

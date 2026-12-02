@@ -21,5 +21,6 @@ export * from './sse.js';
 export * from './subagent.js';
 export * from './tool-parameters.js';
 export * from './tool-result.js';
+export * from './webrtc-signal.js';
 export * from './workspace-file.js';
 export * from './workspace-sync.js';

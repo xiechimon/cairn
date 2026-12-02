@@ -24,6 +24,13 @@ const STREAM_PATH_PATTERNS = [
   /^\/api\/conversations\/[^/]+\/stream$/,
 ];
 
+const SIGNAL_TICKET_PATHS: readonly string[] = [
+  '/api/remote/signal/events',
+  '/api/remote/signal/messages',
+  '/api/remote/signal/peer',
+];
+const SIGNAL_SEND_PATH = '/api/remote/signal/send';
+
 const SIGN_IN_CONFIG_PATH = '/api/auth/clerk/config';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -44,6 +51,7 @@ export interface TokenAuthOptions extends AmbientOwnerOptions {
   resolveDeviceId?: (provided: string) => string | null;
   resolveSession?: (cookie: string) => ResolvedBrowserSession | null;
   redeemTicket?: (ticket: string) => ResolvedBrowserSession | null;
+  resolveSignalTicket?: (ticket: string) => ResolvedBrowserSession | null;
   ownerChannel?: OwnerChannel;
   accessExchange?: () => boolean;
   webOrigin?: string;
@@ -209,6 +217,28 @@ export function registerTokenAuth(
         if (denied !== null) return denied;
         return admit();
       }
+    }
+    if (SIGNAL_TICKET_PATHS.includes(pathname)) {
+      const ticket =
+        url.searchParams.get('ticket') ?? c.req.header('x-cairn-signal-ticket') ?? null;
+      const session = ticket === null ? null : (options.resolveSignalTicket?.(ticket) ?? null);
+      if (session !== null) {
+        const denied = applySession(c, session);
+        if (denied !== null) return denied;
+        return admit();
+      }
+    }
+    if (pathname === SIGNAL_SEND_PATH && c.req.method.toUpperCase() === 'POST') {
+      const headerTicket = c.req.header('x-cairn-signal-ticket') ?? null;
+      if (headerTicket !== null) {
+        const session = options.resolveSignalTicket?.(headerTicket) ?? null;
+        if (session !== null) {
+          const denied = applySession(c, session);
+          if (denied !== null) return denied;
+          return admit();
+        }
+      }
+      return next();
     }
     const ambient = ambientFetchSiteAllowed(c) ? await ambientOwnerOf(c, options) : null;
     if (ambient !== null) {
