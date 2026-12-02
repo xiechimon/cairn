@@ -124,7 +124,7 @@ export function I18nProvider({
         void qc
           .ensureQueryData({
             queryKey: ['session'],
-            queryFn: () => api.get<UserRecord>('/api/user/me'),
+            queryFn: (): Promise<UserRecord> => api.get('/api/user/me'),
             staleTime: 60_000,
           })
           .then((me) => syncMe(me))

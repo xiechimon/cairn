@@ -1441,7 +1441,12 @@ export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
   const invalidateTodoScope = (todoId?: string) => {
     invalidateKeys(qc, [
-      ...(todoId === undefined ? [['todo']] : [['todo', todoId]]),
+      ...(todoId === undefined
+        ? [['todo'], ['task-model']]
+        : [
+            ['todo', todoId],
+            ['task-model', todoId],
+          ]),
       ['todos', teamId],
       ['todos', teamId, 'archived'],
       ['tasks', teamId],
@@ -1483,6 +1488,7 @@ export function useApiMutations(teamId: string | undefined) {
     invalidateKeys(qc, [
       ['providers', teamId],
       ['model-sources', teamId],
+      ['model-choices'],
       ['model-routing', teamId],
       ['routing-settings', teamId],
       ['chief', teamId],
@@ -1832,12 +1838,10 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '移除电脑' },
       mutationFn: (id: string) => api.del<void>(`/api/machines/${encodeURIComponent(id)}`),
       onSuccess: () => {
-        invalidateKeys(qc, [
-          ['machines', teamId],
-          ['routing-settings', teamId],
-          ['model-routing', teamId],
-          ['teams'],
-        ]);
+        void qc.invalidateQueries({ queryKey: ['machines', teamId] });
+        void qc.invalidateQueries({ queryKey: ['routing-settings', teamId] });
+        void qc.invalidateQueries({ queryKey: ['model-routing', teamId] });
+        void qc.invalidateQueries({ queryKey: ['teams'] });
       },
     }),
     createProject: useMutation({

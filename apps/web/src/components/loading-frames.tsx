@@ -201,7 +201,7 @@ export function DelayedRouteFrame() {
       </span>
       {shown && (
         <>
-          <aside className="hidden flex-none flex-col gap-2.5 border-r border-border bg-sidebar p-3 lg:flex lg:w-64">
+          <aside className="hidden flex-none flex-col gap-2 border-r border-border bg-sidebar p-3 lg:flex lg:w-64">
             <Skeleton className="h-8 w-3/4" />
             <Skeleton className="h-8 w-full" />
             <Skeleton className="h-8 w-full" />

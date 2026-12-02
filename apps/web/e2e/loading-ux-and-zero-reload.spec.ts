@@ -56,7 +56,7 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
       },
     );
 
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 520 });
     await page.goto('/app');
     const navBefore = await page.evaluate(() => performance.getEntriesByType('navigation').length);
     expect(navBefore).toBe(1);
@@ -64,25 +64,22 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
     await page.getByTestId('sidebar-settings').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('link', { name: /模型/ }).first().click();
-    await expect(page.getByTestId('settings-body')).toBeVisible();
-
-    const scroller = page.getByTestId('settings-body').locator('.overflow-y-auto').first();
-    await scroller.evaluate((el) => {
-      el.scrollTop = 180;
+    const routingScroller = page
+      .locator('[data-settings-panel="routing"] .overflow-y-auto')
+      .first();
+    await routingScroller.waitFor({ state: 'visible' });
+    expect(await routingScroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await routingScroller.evaluate((el) => {
+      el.scrollTop = 120;
     });
-    const beforeReturnScroll = await scroller.evaluate((el) => el.scrollTop);
+    const beforeReturnScroll = await routingScroller.evaluate((el) => el.scrollTop);
+    expect(beforeReturnScroll).toBeGreaterThan(0);
     await page.getByRole('link', { name: /执行机/ }).first().click();
     await expect(page.locator('[data-settings-panel="machines"]')).toBeVisible();
     await page.getByRole('link', { name: /模型/ }).first().click();
-    await expect(page.locator('[data-settings-panel="routing"]')).toBeVisible();
-    if (beforeReturnScroll > 0) {
-      const restored = await page
-        .getByTestId('settings-body')
-        .locator('.overflow-y-auto')
-        .first()
-        .evaluate((el) => el.scrollTop);
-      expect(restored).toBe(beforeReturnScroll);
-    }
+    await routingScroller.waitFor({ state: 'visible' });
+    const restored = await routingScroller.evaluate((el) => el.scrollTop);
+    expect(restored).toBe(beforeReturnScroll);
 
     await page.keyboard.press('Escape');
     await page.getByTestId('sidebar-usage').click();

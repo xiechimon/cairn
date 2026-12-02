@@ -2405,6 +2405,7 @@
           "settings:account"
         ],
         "server": [
+          "/api/bootstrap",
           "/api/user/me",
           "/api/teams",
           "/api/teams/:id/members"

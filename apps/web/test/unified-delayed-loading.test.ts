@@ -43,10 +43,11 @@ describe('Slice 4: unified 200ms delayed loading frames & static invariants', ()
     expect(skillsPage).not.toMatch(/fallback=\{\s*null\s*\}/);
   });
 
-  test('Skeleton uses subtle living pulse with reduced-motion guard; ConversationSkeleton & QueryBoundary never freeze skeletons', () => {
+  test('Skeleton uses subtle living pulse with reduced-motion CSS guard; ConversationSkeleton & QueryBoundary never freeze skeletons', () => {
     const skeletonHtml = render(createElement(Skeleton, { className: 'h-4 w-24' }));
     expect(skeletonHtml).toContain('animate-pulse');
-    expect(skeletonHtml).toContain('motion-reduce:animate-none');
+    const motionCss = readFileSync(join(WEB, 'src/styles/motion.css'), 'utf8');
+    expect(motionCss).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*animation-duration:\s*0\.01ms/);
 
     delayHolder.ready = true;
     const convHtml = render(createElement(ConversationSkeleton));

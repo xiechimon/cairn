@@ -42,6 +42,7 @@ const BOARD = [
   'card-corner-clipping',
   'usage-popover-icons',
   'no-layout-shift',
+  'loading-ux-and-zero-reload',
   'web-vitals-perf',
   'unified-side-panel',
 ];
@@ -123,6 +124,7 @@ const DETAIL = [
   'card-corner-clipping',
   'usage-popover-icons',
   'no-layout-shift',
+  'loading-ux-and-zero-reload',
   'web-vitals-perf',
 ];
 const CHIEF = [
@@ -146,6 +148,7 @@ const CHIEF = [
   'card-corner-clipping',
   'usage-popover-icons',
   'no-layout-shift',
+  'loading-ux-and-zero-reload',
   'web-vitals-perf',
   'unified-side-panel',
 ];
@@ -218,6 +221,7 @@ const PAGES = [
   'mobile-narrow',
   'task-panel',
   'no-layout-shift',
+  'loading-ux-and-zero-reload',
   'web-vitals-perf',
 ];
 const RESOURCES = [
@@ -241,6 +245,7 @@ const RESOURCES = [
   'task-panel',
   'rapid-input-',
   'no-layout-shift',
+  'loading-ux-and-zero-reload',
   'web-vitals-perf',
 ];
 export const SHARED_SURFACE_ONLY = [

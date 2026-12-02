@@ -1,7 +1,7 @@
 export function safeLocalStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage;
+    return window.localStorage ?? null;
   } catch {
     return null;
   }
@@ -10,7 +10,7 @@ export function safeLocalStorage(): Storage | null {
 export function safeSessionStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
   try {
-    return window.sessionStorage;
+    return window.sessionStorage ?? null;
   } catch {
     return null;
   }

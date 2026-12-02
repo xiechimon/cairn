@@ -139,7 +139,8 @@ function buildDehydratedState(
   return includeMessages ? trimMessagePagesState(state) : state;
 }
 
-function safeRemoveItem(storage: Storage): void {
+function safeRemoveItem(storage: Storage | null | undefined): void {
+  if (typeof storage?.removeItem !== 'function') return;
   try {
     storage.removeItem(QUERY_CACHE_STORAGE_KEY);
   } catch (error) {
@@ -210,7 +211,7 @@ export function clearPersistedQueryCache(
   storage?: Storage | null,
 ): void {
   const target = resolveStorage(storage);
-  if (target !== null) safeRemoveItem(target);
+  if (target != null) safeRemoveItem(target);
   if (queryClient !== undefined) queryClient.clear();
 }
 

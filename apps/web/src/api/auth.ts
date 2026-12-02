@@ -410,6 +410,7 @@ export function redeemPairingCode(code: string, environmentId?: string): Promise
       })) === true;
     if (signal.aborted) return false;
     if (matchesEnvironment) {
+      clearPersistedQueryCache();
       operation.phase = 'redeeming';
       retrying = false;
       publish();
@@ -433,6 +434,7 @@ export function redeemPairingCode(code: string, environmentId?: string): Promise
     return verdict !== null && !signal.aborted && applyVerdict(verdict, 'rejected');
   });
   clearLegacyBrowserToken();
+  clearPersistedQueryCache();
   gate = 'waiting';
   retrying = phase === 'looking-up';
   publish();

@@ -15,7 +15,7 @@ vi.mock('react', async (original) => {
     ) => react.useSyncExternalStore(subscribe, snapshot, serverSnapshot),
   };
 });
-import { signOutSession } from '../src/api/auth.js';
+import { redeemPairingCode, signOutSession } from '../src/api/auth.js';
 import {
   buildQuery,
   plansQuery,
@@ -168,6 +168,15 @@ describe('Slice 3: persisted SWR query cache', () => {
     await signOutSession();
     expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
     expect(storage.getItem('cairn.settings-section')).toBe('machines');
+
+    persistQueryClientNow(qc, { buster: 'v1', storage, now: 2_000 });
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).not.toBeNull();
+    const pairResult = await redeemPairingCode('ABCD1234');
+    expect(pairResult).toBe(true);
+    expect(storage.getItem(QUERY_CACHE_STORAGE_KEY)).toBeNull();
+
+    vi.stubGlobal('window', {});
+    expect(() => clearPersistedQueryCache(qc)).not.toThrow();
   });
 
   test('handles storage QuotaExceededError cleanly by dropping large message pages without throwing', () => {
