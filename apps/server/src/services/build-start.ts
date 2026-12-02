@@ -6,6 +6,7 @@ import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { enqueueStep } from './build-step-enqueue.js';
+import { recordEffectKindOutcome } from './external-effects.js';
 import { withFencedTransaction } from './machine-deps.js';
 import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
@@ -286,9 +287,17 @@ export function dispatchSplitChildren(deps: BuildDeps, parentId: string): number
         todoIds: [child.id],
         triggerSource: 'chief',
       });
+      recordEffectKindOutcome(deps.db, 'split-child-dispatch', true);
       dispatched += 1;
     } catch (error) {
-      console.warn('Split child not dispatched', { parentId, childId: child.id, error });
+      const failures = recordEffectKindOutcome(deps.db, 'split-child-dispatch', false);
+      console.warn('Split child not dispatched', {
+        kind: 'split-child-dispatch',
+        parentId,
+        childId: child.id,
+        failures,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
   return dispatched;

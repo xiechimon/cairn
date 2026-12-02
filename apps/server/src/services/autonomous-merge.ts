@@ -6,6 +6,7 @@ import { type FetchLike, githubPull } from '../lib/github.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import type { BuildDeps } from './build-core.js';
+import { recordEffectKindOutcome } from './external-effects.js';
 import { githubRepoOfProject } from './git.js';
 import { userTokenOrNull } from './github-connection.js';
 
@@ -114,12 +115,18 @@ export function settleAutonomousMerge(
   });
 }
 
+export interface RecoveredMergedAdmission {
+  buildId: string;
+  todoId: string;
+  phase: string;
+}
+
 export async function recoverAutonomousMerges(
   deps: BuildDeps,
   githubFetch: FetchLike,
   now: number,
   windowMs: number,
-): Promise<void> {
+): Promise<RecoveredMergedAdmission[]> {
   const pending = deps.db
     .select()
     .from(autonomousMergeAdmission)
@@ -130,10 +137,11 @@ export async function recoverAutonomousMerges(
       ),
     )
     .all();
+  const settledMerged: RecoveredMergedAdmission[] = [];
   for (const admission of pending) {
     try {
       const context = deps.db
-        .select({ build, project })
+        .select({ build, todo, project })
         .from(build)
         .innerJoin(todo, eq(build.todoId, todo.id))
         .innerJoin(project, eq(todo.projectId, project.id))
@@ -152,10 +160,37 @@ export async function recoverAutonomousMerges(
           target.repo,
           context.build.prNumber,
         );
-        if (page?.pull && !page.pull.merged) {
-          settleAutonomousMerge(deps.db, admission.buildId, 'refused');
+        if (page === null) {
+          const failures = recordEffectKindOutcome(deps.db, 'autonomous-merge-recover', false);
+          console.warn('Autonomous merge recovery probe returned null', {
+            kind: 'autonomous-merge-recover',
+            buildId: admission.buildId,
+            prNumber: context.build.prNumber,
+            failures,
+          });
+        } else if (page.pull) {
+          if (page.pull.merged) {
+            settleAutonomousMerge(deps.db, admission.buildId, 'merged');
+            settledMerged.push({
+              buildId: admission.buildId,
+              todoId: context.todo.id,
+              phase: context.todo.phase,
+            });
+          } else {
+            settleAutonomousMerge(deps.db, admission.buildId, 'refused');
+          }
+          recordEffectKindOutcome(deps.db, 'autonomous-merge-recover', true);
         }
       }
-    } catch {}
+    } catch (error) {
+      const failures = recordEffectKindOutcome(deps.db, 'autonomous-merge-recover', false);
+      console.warn('Autonomous merge recovery failed', {
+        kind: 'autonomous-merge-recover',
+        buildId: admission.buildId,
+        failures,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
+  return settledMerged;
 }

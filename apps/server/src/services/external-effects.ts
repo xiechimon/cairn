@@ -237,7 +237,11 @@ export const EFFECT_KIND_FAILURE_REPORT_AFTER = 3;
 
 const kindFailures = new WeakMap<Db, Map<string, number>>();
 
-function noteEffectHealth(db: Db, kind: string, ok: boolean) {
+export function effectKindFailureCount(db: Db, kind: string): number {
+  return kindFailures.get(db)?.get(kind) ?? 0;
+}
+
+export function recordEffectKindOutcome(db: Db, kind: string, ok: boolean): number {
   let counts = kindFailures.get(db);
   if (counts === undefined) {
     counts = new Map();
@@ -245,7 +249,7 @@ function noteEffectHealth(db: Db, kind: string, ok: boolean) {
   }
   if (ok) {
     counts.delete(kind);
-    return;
+    return 0;
   }
   const failures = (counts.get(kind) ?? 0) + 1;
   counts.set(kind, failures);
@@ -254,6 +258,11 @@ function noteEffectHealth(db: Db, kind: string, ok: boolean) {
       `EXTERNAL EFFECT KIND FAILING ${kind}: ${failures} consecutive failures\n`,
     );
   }
+  return failures;
+}
+
+function noteEffectHealth(db: Db, kind: string, ok: boolean) {
+  recordEffectKindOutcome(db, kind, ok);
 }
 
 export async function drainEffects(
