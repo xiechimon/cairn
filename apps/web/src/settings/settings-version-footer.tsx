@@ -1,9 +1,46 @@
+import type { ReactNode } from 'react';
 import { useServerVersion } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useDesktopUpdateControl } from '../board/desktop-update.js';
 import { formatServerVersion } from '../board/remote-update-bar.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
+
+export function ServerVersionLabel({
+  pending,
+  version,
+  commit,
+}: {
+  pending: boolean;
+  version: string | null;
+  commit: string | null;
+}) {
+  const { t } = useI18n();
+  const shortCommit = commit === null ? null : commit.slice(0, 7);
+  const formatted = pending ? '\u00A0' : formatServerVersion(version, commit, t);
+  let body: ReactNode = formatted;
+  if (!pending) {
+    if (version !== null) {
+      body = <span className="font-mono">{formatted}</span>;
+    } else if (shortCommit !== null && formatted.endsWith(shortCommit)) {
+      body = (
+        <>
+          {formatted.slice(0, -shortCommit.length)}
+          <span className="font-mono">{shortCommit}</span>
+        </>
+      );
+    }
+  }
+  return (
+    <span
+      className="min-w-0 truncate text-caption text-content-secondary tabular-nums"
+      data-testid="server-version"
+      aria-busy={pending ? 'true' : 'false'}
+    >
+      {body}
+    </span>
+  );
+}
 
 export function SettingsVersionFooter() {
   const { t } = useI18n();
@@ -24,19 +61,11 @@ export function SettingsVersionFooter() {
   return (
     <div data-testid="account-about" className="flex flex-col gap-1.5">
       {live && (
-        <span
-          className="min-w-0 truncate font-mono text-caption text-content-secondary tabular-nums"
-          data-testid="server-version"
-          aria-busy={serverVersion.isPending ? 'true' : 'false'}
-        >
-          {serverVersion.isPending
-            ? '\u00A0'
-            : formatServerVersion(
-                serverVersion.data?.version ?? null,
-                serverVersion.data?.commit ?? null,
-                t,
-              )}
-        </span>
+        <ServerVersionLabel
+          pending={serverVersion.isPending}
+          version={serverVersion.data?.version ?? null}
+          commit={serverVersion.data?.commit ?? null}
+        />
       )}
       {showDesktopUpdate && (
         <div

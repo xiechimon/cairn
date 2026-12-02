@@ -80,7 +80,7 @@ export function ProfileHeader({
           )}
           onClick={() => setDraft(name)}
         >
-          <SquarePen className="size-5" />
+          <SquarePen className="size-4" />
           <span className="max-[640px]:sr-only">{t('编辑名称')}</span>
         </Button>
       }

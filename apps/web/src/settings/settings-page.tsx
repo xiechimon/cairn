@@ -38,6 +38,7 @@ import { SettingsMatchProvider } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
+import { Separator } from '../components/ui/separator.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
@@ -113,7 +114,7 @@ interface Group {
 
 const GROUPS: Group[] = [
   {
-    heading: '通用',
+    heading: null,
     sections: [
       {
         id: 'account',
@@ -171,6 +172,11 @@ const GROUPS: Group[] = [
         keywords: ['skill', 'import', 'github', 'local', '技能', '导入'],
         element: () => <SkillsPage />,
       },
+    ],
+  },
+  {
+    heading: '连接',
+    sections: [
       {
         id: 'mcp',
         label: '应用',
@@ -189,6 +195,20 @@ const GROUPS: Group[] = [
         ],
         element: () => <McpServersPage />,
       },
+      {
+        id: 'im',
+        label: '聊天应用',
+        Icon: MessageCircle,
+        keywords: ['slack', 'im', 'message', '聊天', '微信', 'wechat', 'bot', '机器人'],
+        element: () => <ImConnectionsPage />,
+      },
+      {
+        id: 'remote',
+        label: '远程访问',
+        Icon: Smartphone,
+        keywords: ['remote', 'tailscale', 'pair', 'qr', '配对', '二维码', '远程'],
+        element: () => <RemoteAccessPage />,
+      },
     ],
   },
   {
@@ -202,30 +222,11 @@ const GROUPS: Group[] = [
         element: () => <SecretsPage />,
       },
       {
-        id: 'remote',
-        label: '远程访问',
-        Icon: Smartphone,
-        keywords: ['remote', 'tailscale', 'pair', 'qr', '配对', '二维码', '远程'],
-        element: () => <RemoteAccessPage />,
-      },
-      {
         id: 'backup',
         label: '数据与备份',
         Icon: Database,
         keywords: ['backup', 'restore', 'export', '自动备份', '历史备份', '数据与备份', '导出'],
         element: () => <BackupPage />,
-      },
-    ],
-  },
-  {
-    heading: '消息',
-    sections: [
-      {
-        id: 'im',
-        label: '聊天应用',
-        Icon: MessageCircle,
-        keywords: ['slack', 'im', 'message', '聊天', '微信', 'wechat', 'bot', '机器人'],
-        element: () => <ImConnectionsPage />,
       },
     ],
   },
@@ -609,10 +610,6 @@ export function SettingsDialog({
               data-testid="settings-title"
               className="flex h-12 flex-none items-center gap-2 border-b border-border pr-3 pl-4"
             >
-              <span className="flex-none text-ui text-content-secondary">{t('设置')}</span>
-              <span aria-hidden="true" className="flex-none text-ui text-content-secondary">
-                /
-              </span>
               {shown !== undefined && (
                 <h2
                   data-testid="settings-head"
@@ -623,7 +620,14 @@ export function SettingsDialog({
               )}
               <div ref={setTitleMetaSlot} className="flex flex-none items-center empty:hidden" />
               <div className="ml-auto flex flex-none items-center gap-2">
-                <div ref={setToolbarSlot} className="flex flex-none items-center empty:hidden" />
+                <div
+                  ref={setToolbarSlot}
+                  className="peer flex flex-none items-center empty:hidden"
+                />
+                <Separator
+                  orientation="vertical"
+                  className="hidden h-4 data-vertical:self-center peer-has-[button,a,[role=tablist]]:block"
+                />
                 {closeButton}
               </div>
             </header>

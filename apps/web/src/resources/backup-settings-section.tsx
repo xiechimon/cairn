@@ -92,7 +92,7 @@ export function BackupSettingsSection() {
 
   if (live && backupQ.isPending) {
     return (
-      <div data-testid="account-backup" className="flex flex-col gap-6" aria-busy="true">
+      <div data-testid="account-backup" className="flex flex-col gap-4" aria-busy="true">
         <SettingsCard>
           <SettingsRow label={t('自动备份')}>
             <span aria-hidden="true" className="inline-block h-7 w-20" />
@@ -115,7 +115,7 @@ export function BackupSettingsSection() {
   const managed = health?.managed;
   if (!live || managed === undefined || !managed.enabled) {
     return (
-      <div data-testid="account-backup" className="flex flex-col gap-6">
+      <div data-testid="account-backup" className="flex flex-col gap-4">
         <SettingsCard className="py-10">
           <Empty>
             <EmptyHeader>
@@ -252,7 +252,7 @@ export function BackupSettingsSection() {
   };
 
   return (
-    <div data-testid="account-backup" className="flex flex-col gap-6">
+    <div data-testid="account-backup" className="flex flex-col gap-4">
       <SettingsCard>
         <SettingsRow
           label={t('自动备份')}
@@ -334,7 +334,7 @@ export function BackupSettingsSection() {
           <Button
             variant="ghost"
             size="sm"
-            className="gap-1 pointer-coarse:h-11"
+            className="gap-1 text-content-secondary hover:text-foreground pointer-coarse:h-11"
             disabled={snapshots.length === 0}
             data-testid="backup-history-toggle"
             onClick={() => setHistoryOpen((open) => !open)}
@@ -347,8 +347,10 @@ export function BackupSettingsSection() {
                 : t('查看历史备份 ({count})', { count: snapshots.length })}
           </Button>
         </SettingsRow>
+      </SettingsCard>
 
-        {historyOpen && snapshots.length > 0 && (
+      {historyOpen && snapshots.length > 0 && (
+        <SettingsCard>
           <div
             className="flex flex-col divide-y divide-border px-4 py-1"
             data-testid="backup-history-list"
@@ -368,19 +370,20 @@ export function BackupSettingsSection() {
                   </span>
                 </div>
                 <Button
-                  variant="outline"
+                  variant="ghost"
                   size="sm"
-                  className="pointer-coarse:h-11"
+                  className="text-content-secondary hover:text-foreground pointer-coarse:h-11"
                   disabled={busy}
+                  aria-label={t('恢复到这份备份')}
                   onClick={() => setConfirmSnapshot(snapshot)}
                 >
-                  {t('恢复到这份备份')}
+                  {t('恢复')}
                 </Button>
               </div>
             ))}
           </div>
-        )}
-      </SettingsCard>
+        </SettingsCard>
+      )}
 
       {confirmSnapshot !== null && (
         <DialogShell

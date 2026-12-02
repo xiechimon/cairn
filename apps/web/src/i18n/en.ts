@@ -754,7 +754,6 @@ export const EN: Record<string, string> = {
 
   账号: 'Account',
   'API 密钥': 'API keys',
-  外观: 'Appearance',
   浅色: 'Light',
   深色: 'Dark',
 

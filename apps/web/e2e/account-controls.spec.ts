@@ -325,14 +325,28 @@ test('settings account: section titles align with rows below and account name us
     const xOf = (selector: string) =>
       document.querySelector(selector)?.getBoundingClientRect().x ?? null;
     const head = document.querySelector('[data-testid="settings-head"]');
+    const titleBar = document.querySelector('[data-testid="settings-title"]');
+    const searchBar = document
+      .querySelector('[data-testid="settings-search"]')
+      ?.closest('nav')?.firstElementChild;
     const accountName = document.querySelector('.account-header h2');
+    const editIcon = document.querySelector('.account-header button svg');
     const headStyle = head ? getComputedStyle(head) : null;
     const nameStyle = accountName ? getComputedStyle(accountName) : null;
+    const editIconBox = editIcon?.getBoundingClientRect() ?? null;
     return {
       accountCardX: xOf('.account-card'),
       languageLabelX: xOf('[data-settings-label="语言"] span[id]'),
-      appearanceTitleX: xOf('[data-testid="account-appearance"] h2'),
-      appearanceRowX: xOf('[data-testid="account-appearance"] [data-settings-label] span[id]'),
+      notifyLabelX: xOf('[data-settings-label="推送通知"] span[id]'),
+      appearanceInCard:
+        document.querySelector('.account-card [data-testid="account-appearance"]') !== null,
+      appearanceRowX: xOf('[data-testid="account-appearance"] span[id]'),
+      titleBarHeight: titleBar?.getBoundingClientRect().height ?? null,
+      searchBarHeight: searchBar?.getBoundingClientRect().height ?? null,
+      titlePrefixCount:
+        titleBar?.querySelectorAll(':scope > span').length ?? 0,
+      editIconWidth: editIconBox?.width ?? null,
+      editIconHeight: editIconBox?.height ?? null,
       headFont: headStyle?.fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? null,
       nameFont: nameStyle?.fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? null,
       nameSize: nameStyle?.fontSize ?? null,
@@ -340,15 +354,18 @@ test('settings account: section titles align with rows below and account name us
     };
   });
 
-  expect(metrics.appearanceTitleX).not.toBeNull();
+  expect(metrics.appearanceInCard).toBe(true);
   expect(metrics.appearanceRowX).not.toBeNull();
   expect(Math.abs((metrics.languageLabelX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
-  const cardInset = (metrics.appearanceRowX ?? 0) - (metrics.appearanceTitleX ?? 0);
-  expect(cardInset).toBeGreaterThanOrEqual(11);
-  expect(cardInset).toBeLessThanOrEqual(13);
-  const titleInset = (metrics.appearanceTitleX ?? 0) - (metrics.accountCardX ?? 0);
-  expect(titleInset).toBeGreaterThanOrEqual(3);
-  expect(titleInset).toBeLessThanOrEqual(5);
+  expect(Math.abs((metrics.notifyLabelX ?? 0) - (metrics.appearanceRowX ?? 0))).toBeLessThan(1);
+  const cardInset = (metrics.appearanceRowX ?? 0) - (metrics.accountCardX ?? 0);
+  expect(cardInset).toBeGreaterThanOrEqual(15);
+  expect(cardInset).toBeLessThanOrEqual(17);
+  expect(metrics.titlePrefixCount).toBe(0);
+  expect(metrics.titleBarHeight).toBe(48);
+  expect(Math.abs((metrics.titleBarHeight ?? 0) - (metrics.searchBarHeight ?? 0))).toBeLessThan(1);
+  expect(metrics.editIconWidth).toBe(16);
+  expect(metrics.editIconHeight).toBe(16);
 
   expect(metrics.nameFont).toBe(metrics.headFont);
   expect(metrics.nameFont).not.toMatch(/sourceSerif4/i);

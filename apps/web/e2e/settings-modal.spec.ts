@@ -94,15 +94,16 @@ test('the dialog is labelled by its title', async ({ page }) => {
   await expect(settings(page)).toHaveAccessibleName('设置');
 });
 
-test('groups follow the design: general, models & execution, security & data, messages', async ({
+test('groups follow the design: top account, models & execution, connections, security & data', async ({
   page,
 }) => {
   await page.goto(`/app/settings/appearance?${FLEET}`);
   const nav = settings(page).getByRole('navigation', { name: '设置分区' });
-  await expect(nav).toContainText('通用');
+  await expect(nav).not.toContainText('通用');
   await expect(nav).toContainText('模型与执行');
+  await expect(nav).toContainText('连接');
   await expect(nav).toContainText('安全与数据');
-  await expect(nav).toContainText('消息');
+  await expect(nav).not.toContainText('消息');
   await expect(nav.locator('[data-slot="separator"]')).toHaveCount(0);
   const order = await nav.locator('[data-settings-section]').evaluateAll((els) =>
     els.map((el) => el.getAttribute('data-settings-section')),

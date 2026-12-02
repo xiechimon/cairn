@@ -43,9 +43,13 @@ export function SettingsNav({
 }) {
   const { t } = useI18n();
   return (
-    <nav aria-label={t('设置分区')} className="flex h-full min-h-0 flex-col gap-3 px-4 pt-2.5 pb-4">
-      {search}
-      <div className="flex min-h-0 flex-auto flex-col overflow-y-auto">
+    <nav aria-label={t('设置分区')} className="flex h-full min-h-0 flex-col">
+      {search != null && (
+        <div className="flex h-12 flex-none items-center border-b border-border px-3">
+          <div className="w-full">{search}</div>
+        </div>
+      )}
+      <div className="flex min-h-0 flex-auto flex-col overflow-y-auto px-3 py-3">
         {groups.map((group, index) => (
           <Fragment key={group.heading ?? group.items[0]?.id}>
             <div className="flex flex-col gap-0.5">
@@ -88,7 +92,7 @@ export function SettingsNav({
       {footer != null && (
         <div
           data-testid="settings-version-footer"
-          className="flex-none border-t border-border px-2.5 pt-3 empty:hidden"
+          className="flex-none border-t border-border px-4 py-3 empty:hidden"
         >
           {footer}
         </div>

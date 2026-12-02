@@ -10,15 +10,15 @@ Routes, settings paths, keyboard shortcuts and test ids below are extracted from
 
 | Section | Path in the settings window | Feature |
 |---|---|---|
-| `account` | `设置` (Settings) › `通用` (General) › `账号` (Account) | [Account and team](#account-and-team) |
+| `account` | `设置` (Settings) › `账号` (Account) | [Account and team](#account-and-team) |
 | `routing` | `设置` (Settings) › `模型与执行` (Models & Execution) › `模型` (Model) | [Model and work routing](#routing) |
 | `machines` | `设置` (Settings) › `模型与执行` (Models & Execution) › `执行机` (Runners) | [Machines](#machines) |
 | `skills` | `设置` (Settings) › `模型与执行` (Models & Execution) › `技能` (Skills) | [Skills](#skills) |
-| `mcp` | `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps) | [MCP servers](#mcp-servers) |
+| `mcp` | `设置` (Settings) › `连接` (Connections) › `应用` (Apps) | [MCP servers](#mcp-servers) |
+| `im` | `设置` (Settings) › `连接` (Connections) › `聊天应用` (Chat apps) | [IM connections](#im-connections) |
+| `remote` | `设置` (Settings) › `连接` (Connections) › `远程访问` (Remote access) | [Remote access over the tailnet](#remote-access) |
 | `secrets` | `设置` (Settings) › `安全与数据` (Security & Data) › `密钥与环境变量` (Secrets & env vars) | [Secrets](#secrets) |
-| `remote` | `设置` (Settings) › `安全与数据` (Security & Data) › `远程访问` (Remote access) | [Remote access over the tailnet](#remote-access) |
 | `backup` | `设置` (Settings) › `安全与数据` (Security & Data) › `数据与备份` (Data and backups) | [Server backup and deploy status](#server-status) |
-| `im` | `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps) | [IM connections](#im-connections) |
 
 ## Features
 
@@ -570,7 +570,7 @@ Reach:
 4. `click testid:webrtc-toggle-host`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `远程访问` (Remote access)
+- Settings: `设置` (Settings) › `连接` (Connections) › `远程访问` (Remote access)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `clerk-account-card`, `clerk-signout-btn`, `connect-remote-host-name`, `connect-remote-host-submit`, `connect-remote-host-url`, `connect-remote-webrtc-status`, `copy-route-*`, `pair-new-device`, `pairing-blocked`, `pairing-route-select`, `remote-devices-section`, `remote-routes-empty`, `remote-routes-error`, `remote-routes-retry`, `remote-routes-section`, `sign-in-password-input`, `sign-in-password-open`, `sign-in-password-row`, `sign-in-password-save`, `webrtc-remote-section`, `webrtc-status-label`, `webrtc-status-row`, `webrtc-toggle-host`
 - Research: [docs/research/seamless-device-auth-2026-11-08.md](../../../docs/research/seamless-device-auth-2026-11-08.md) (not on main)
@@ -645,7 +645,7 @@ Reach:
 1. `settings account`
 
 - Web routes: `/app/account`
-- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
+- Settings: `设置` (Settings) › `账号` (Account)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `account-appearance`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`
 - Verify recipes: [.claude/skills/verify-cairn/features/avatars.md](features/avatars.md)
@@ -685,7 +685,7 @@ Reach:
 1. `settings account`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
+- Settings: `设置` (Settings) › `账号` (Account)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: none
 - Verify recipes: [.claude/skills/verify-cairn/features/theme.md](features/theme.md)
@@ -809,7 +809,7 @@ Reach:
 3. `click testid:im-connect-slack`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `消息` (Messages) › `聊天应用` (Chat apps)
+- Settings: `设置` (Settings) › `连接` (Connections) › `聊天应用` (Chat apps)
 - Keyboard shortcuts in its code: `C`, `D`, `R`
 - Test ids in its code: `im-app-token-error`, `im-app-token-input`, `im-approve-*`, `im-bot-token-error`, `im-bot-token-input`, `im-connect-*`, `im-connect-another-*`, `im-connection-*`, `im-delete-*`, `im-menu-*`, `im-pairing-*`, `im-platform-*`, `im-platforms`, `im-reconnect-*`, `im-reconnect-menu-*`, `im-reject-*`, `im-rescan-*`, `im-wechat-expired`, `im-wechat-retry`
 - Research: n/a: the binding contract is docs/design/im-connections.md; no reference product is copied
@@ -829,7 +829,7 @@ Reach:
 2. `click testid:local-api-toggle`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `通用` (General) › `账号` (Account)
+- Settings: `设置` (Settings) › `账号` (Account)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `account-appearance`, `account-local-api`, `local-api-env-note`, `local-api-row`, `local-api-toggle`, `local-api-url`
 - Research: n/a: aligned with OpenBot docs/automation.md local scripts API contract
@@ -848,7 +848,7 @@ Reach:
 1. `settings mcp`
 
 - Web routes: none
-- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps)
+- Settings: `设置` (Settings) › `连接` (Connections) › `应用` (Apps)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `mail-account-*`, `mail-add`, `mail-address-input`, `mail-connect-submit`, `mail-imap-host-input`, `mail-imap-port-input`, `mail-password-input`, `mail-remove-*`, `mail-retry-*`, `mail-rule-*`, `mail-rule-add`, `mail-rule-pattern-input`, `mail-rule-remove-*`, `mail-rules-*`, `mail-smtp-host-input`, `mail-smtp-port-input`
 - Research: n/a: the binding contract is docs/design/mail-connector.md; no reference product is copied
@@ -868,7 +868,7 @@ Reach:
 2. `click testid:resource-row`
 
 - Web routes: `/app/resources/mcp-servers`
-- Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `应用` (Apps)
+- Settings: `设置` (Settings) › `连接` (Connections) › `应用` (Apps)
 - Keyboard shortcuts in its code: none
 - Test ids in its code: `mcp-add-server`, `mcp-catalog`, `mcp-connected`, `mcp-local`, `mcp-oauth-error`
 - Verify recipes: [.claude/skills/verify-cairn/features/mcp-servers.md](features/mcp-servers.md)

@@ -286,7 +286,6 @@ for (const theme of ['light', 'dark'] as const) {
         }
         return {
           title: style(document.querySelector('[data-testid=settings-head]')),
-          section: style(document.querySelector('[data-testid=account-appearance] h2')),
           label: style(document.querySelector('[data-settings-label] span[id]')),
           inks: [...inks].sort(),
         };
@@ -296,13 +295,20 @@ for (const theme of ['light', 'dark'] as const) {
         weight: '600',
         color: INKS[theme].ink,
       });
-      expect(measured.section, 'V32: a section title is 18px at weight 600 in the primary ink').toMatchObject({
-        size: '18px',
-        weight: '600',
-        color: INKS[theme].ink,
-      });
       expect(measured.label, 'V32: a row label is 14px in the primary ink').toMatchObject({
         size: '14px',
+        color: INKS[theme].ink,
+      });
+      await open(page, '/app/settings/mcp?scenario=06');
+      const catalogHeading = page.locator('[data-testid=mcp-catalog] h2');
+      await catalogHeading.waitFor();
+      const section = await catalogHeading.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { size: s.fontSize, weight: s.fontWeight, color: s.color };
+      });
+      expect(section, 'V32: a section title is 18px at weight 600 in the primary ink').toMatchObject({
+        size: '18px',
+        weight: '600',
         color: INKS[theme].ink,
       });
       await open(page, '/app/settings/routing?scenario=model-routing-empty&tab=routing');

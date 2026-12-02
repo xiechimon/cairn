@@ -157,16 +157,17 @@ test('typing opens the search, Escape clears it first and a second Escape closes
   await expect(settings(page)).toHaveCount(0);
 });
 
-test('the old appearance link lands on the account page, whose 外观 section switches the theme', async ({
+test('the old appearance link lands on the account page, whose 颜色主题 row switches the theme', async ({
   page,
 }) => {
   await page.goto(`/app/settings/appearance?${FLEET}`);
   await expect(page).toHaveURL(/\/app\/settings\/account\?/);
   await expect(navItem(page, 'account')).toHaveAttribute('aria-current', 'page');
   await expect(navItem(page, 'appearance')).toHaveCount(0);
-  const section = settings(page).getByTestId('account-appearance');
-  await expect(section.getByRole('heading', { name: '外观' })).toBeVisible();
-  await expect(section.locator('[data-settings-label="颜色主题"]')).toBeVisible();
+  const appearanceRow = settings(page).getByTestId('account-appearance');
+  await expect(settings(page).getByTestId('settings-head')).toHaveText('账号');
+  await expect(appearanceRow).toBeVisible();
+  await expect(appearanceRow).toHaveAttribute('data-settings-label', '颜色主题');
   await expect(settings(page).getByRole('radio', { name: '跟随系统' })).toHaveAttribute(
     'aria-checked',
     'true',

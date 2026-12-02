@@ -6,11 +6,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
+import { ProfileHeader } from '../src/components/profile-card.js';
 import { SettingsNav } from '../src/components/settings/settings-nav.js';
+import { SeededAvatar } from '../src/components/ui/seeded-avatar.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { BackupSettingsSection } from '../src/resources/backup-settings-section.js';
 import { SETTINGS_SECTION_IDS } from '../src/settings/settings-href.js';
 import { SETTINGS_ROW_INDEX } from '../src/settings/settings-index.js';
+import { ServerVersionLabel } from '../src/settings/settings-version-footer.js';
 
 const WEB_SRC = resolve(import.meta.dirname, '../src');
 
@@ -105,5 +108,109 @@ describe('settings-account-layout Direction 1', () => {
     );
     expect(backupSection).toContain("t('下载备份')");
     expect(backupSection).toContain("t('选择文件')");
+    expect(backupSection).toMatch(/>\s*\{t\('恢复'\)\}\s*<\/Button>/);
+    expect(backupSection).not.toMatch(/>\s*\{t\('恢复到这份备份'\)\}\s*<\/Button>/);
+    expect(backupSection).toMatch(
+      /<SettingsCard>[\s\S]*data-testid="backup-history-toggle"[\s\S]*<\/SettingsCard>[\s\S]*historyOpen && snapshots\.length > 0 && \(\s*<SettingsCard>/,
+    );
+  });
+
+  it('aligns sidebar top/footer dividers, drops mismatched 设置 prefix, and groups nav cleanly', () => {
+    const navHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          I18nProvider,
+          {
+            initialLocale: 'zh',
+            children: createElement(SettingsNav, {
+              groups: [
+                {
+                  heading: null,
+                  items: [{ id: 'account', label: '账号', Icon: User }],
+                },
+              ],
+              current: 'account',
+              hrefFor: (id) => `/app/settings/${id}`,
+              search: createElement('div', { 'data-testid': 'search-probe' }, 'search'),
+              footer: createElement('div', { 'data-testid': 'account-about' }, '开发版 · 1234567'),
+            }),
+          },
+        ),
+      ),
+    );
+    expect(navHtml).toMatch(/<div class="flex h-12 flex-none items-center border-b border-border/);
+    expect(navHtml).toContain('data-testid="settings-version-footer"');
+    expect(navHtml).not.toMatch(/nav[^>]*class="[^"]*\bpx-4\b/);
+
+    const navNoSearchHtml = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          I18nProvider,
+          {
+            initialLocale: 'zh',
+            children: createElement(SettingsNav, {
+              groups: [{ heading: null, items: [{ id: 'general', label: '通用', Icon: User }] }],
+              current: 'general',
+              hrefFor: (id) => `/app/project/p1/settings/${id}`,
+              search: null,
+            }),
+          },
+        ),
+      ),
+    );
+    expect(navNoSearchHtml).not.toContain('border-b border-border');
+
+    const settingsPage = readSrc('settings/settings-page.tsx');
+    expect(settingsPage).not.toContain("{t('设置')}</span>");
+    expect(settingsPage).toContain('orientation="vertical"');
+    expect(settingsPage).toContain('data-vertical:self-center');
+    expect(settingsPage).not.toContain('h-4 self-center');
+    expect(settingsPage).toContain('peer-has-[button,a,[role=tablist]]:block');
+    expect(settingsPage).toContain("heading: null");
+    expect(settingsPage).toContain("heading: '连接'");
+    expect(settingsPage).not.toContain("heading: '通用'");
+    expect(settingsPage).not.toContain("heading: '消息'");
+  });
+
+  it('keeps font-mono on commit hash only in ServerVersionLabel, uses size-4 edit icon, and merges theme into account card', () => {
+    const footerHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(ServerVersionLabel, {
+          pending: false,
+          version: null,
+          commit: '6eda1efbf689',
+        }),
+      }),
+    );
+    expect(footerHtml).toContain('开发版 · <span class="font-mono">6eda1ef</span>');
+    expect(footerHtml).not.toMatch(/class="[^"]*\bfont-mono\b[^"]*" data-testid="server-version"/);
+
+    const headerHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(ProfileHeader, {
+          avatar: createElement(SeededAvatar, {
+            className: 'size-14',
+            name: 'xmon',
+            fallback: '/avatar-user.png',
+          }),
+          name: 'xmon',
+          onRename: () => {},
+        }),
+      }),
+    );
+    expect(headerHtml).toContain('size-4');
+    expect(headerHtml).not.toContain('lucide-square-pen size-5');
+
+    const accountPage = readSrc('routes/account-page.tsx');
+    expect(accountPage).not.toContain("title={t('外观')}");
+    expect(accountPage).toMatch(
+      /className="account-card"[\s\S]*?testId="account-appearance"[\s\S]*?<\/SettingsCard>/,
+    );
   });
 });

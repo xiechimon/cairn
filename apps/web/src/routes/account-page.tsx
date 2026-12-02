@@ -197,27 +197,23 @@ export function AccountPage() {
               }}
             />
           </SettingsRow>
+          <SettingsRow label={t('颜色主题')} testId="account-appearance">
+            <SettingsSegmented
+              label={t('颜色主题')}
+              value={theme}
+              className="h-7 pointer-coarse:h-12 [&_[data-segmented=option]]:size-6 [&_[data-segmented=option]]:px-0 pointer-coarse:[&_[data-segmented=option]]:size-11"
+              onChange={(next) => {
+                applyTheme(next);
+                setTheme(next);
+              }}
+              options={[
+                { value: 'system', icon: <Monitor />, ariaLabel: t('跟随系统') },
+                { value: 'light', icon: <Sun />, ariaLabel: t('浅色') },
+                { value: 'dark', icon: <Moon />, ariaLabel: t('深色') },
+              ]}
+            />
+          </SettingsRow>
         </SettingsCard>
-        <SettingsSection title={t('外观')} testId="account-appearance">
-          <SettingsCard>
-            <SettingsRow label={t('颜色主题')}>
-              <SettingsSegmented
-                label={t('颜色主题')}
-                value={theme}
-                className="h-7 pointer-coarse:h-12 [&_[data-segmented=option]]:size-6 [&_[data-segmented=option]]:px-0 pointer-coarse:[&_[data-segmented=option]]:size-11"
-                onChange={(next) => {
-                  applyTheme(next);
-                  setTheme(next);
-                }}
-                options={[
-                  { value: 'system', icon: <Monitor />, ariaLabel: t('跟随系统') },
-                  { value: 'light', icon: <Sun />, ariaLabel: t('浅色') },
-                  { value: 'dark', icon: <Moon />, ariaLabel: t('深色') },
-                ]}
-              />
-            </SettingsRow>
-          </SettingsCard>
-        </SettingsSection>
         {live && localApi.data !== undefined && (
           <SettingsSection title={t('本地脚本')} testId="account-local-api">
             <SettingsCard>
