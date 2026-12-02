@@ -39,6 +39,7 @@ export function startMachineEventStream(opts: {
   startAntigravityRemoteLogin?: (loginId: string) => Promise<void>;
   submitAntigravityRemoteLoginCode?: (loginId: string, code: string) => void;
   cancelAntigravityRemoteLogin?: (loginId: string) => void;
+  onStreamDisconnect?: () => void;
   deliverWorkspaceFile: (
     event: WorkspaceFileReadEvent,
     connectionId: string,
@@ -136,6 +137,7 @@ export function startMachineEventStream(opts: {
         }
       } finally {
         streamSession.abort();
+        opts.onStreamDisconnect?.();
       }
       if (streamSignal.aborted) return;
       await sleep(backoff);

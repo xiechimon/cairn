@@ -23,6 +23,7 @@ function isValidBareAuthCode(candidate: string): boolean {
     return false;
   }
   if (hasDisallowedWhitespaceOrControl(candidate)) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return false;
   return !candidate.includes('://');
 }
 
@@ -52,10 +53,22 @@ export function validateAntigravityAuthUrl(raw: unknown): string | null {
   ) {
     return null;
   }
-  if (parsed.searchParams.get('response_type') !== 'code') return null;
-  if (parsed.searchParams.get('redirect_uri') !== ANTIGRAVITY_CALLBACK_REDIRECT) return null;
-  if ((parsed.searchParams.get('client_id') ?? '').trim() === '') return null;
-  if ((parsed.searchParams.get('state') ?? '').trim() === '') return null;
+  if (
+    parsed.searchParams.getAll('response_type').length !== 1 ||
+    parsed.searchParams.get('response_type') !== 'code'
+  ) {
+    return null;
+  }
+  if (
+    parsed.searchParams.getAll('redirect_uri').length !== 1 ||
+    parsed.searchParams.get('redirect_uri') !== ANTIGRAVITY_CALLBACK_REDIRECT
+  ) {
+    return null;
+  }
+  const clientIds = parsed.searchParams.getAll('client_id');
+  if (clientIds.length !== 1 || (clientIds[0] ?? '').trim() === '') return null;
+  const states = parsed.searchParams.getAll('state');
+  if (states.length !== 1 || (states[0] ?? '').trim() === '') return null;
   return parsed.toString();
 }
 

@@ -12,6 +12,7 @@ const DEFAULT_LOGIN_TTL_MS = 300_000;
 const KILL_ESCALATION_MS = 2_000;
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const OAUTH_CANDIDATE_PATTERN = /https?:\/\/[^\s"'<>]+/i;
+const TERMINATED_OAUTH_URL_PATTERN = /https?:\/\/[^\s"'<>]*\/o\/oauth2\/[^\s"'<>]*(?=[\s"'<>])/gi;
 
 export interface AntigravityRemoteLoginManager {
   start(loginId: string): Promise<void>;
@@ -62,6 +63,8 @@ export function createAntigravityRemoteLoginManager(deps: {
   }
 
   let active: ActiveSession | null = null;
+  let pendingLoginId: string | null = null;
+  const cancelledPendingIds = new Set<string>();
 
   const safeReport = async (body: MachineAntigravityLoginEventBody) => {
     await deps.reportEvent(body).catch((error: unknown) => {
@@ -101,16 +104,23 @@ export function createAntigravityRemoteLoginManager(deps: {
   };
 
   const start = async (loginId: string) => {
-    if (active !== null) {
+    if (active !== null || pendingLoginId !== null) {
       await safeReport({ loginId, status: 'failed', reason: 'busy' });
       return;
     }
+    pendingLoginId = loginId;
     const install = await deps.resolveInstall().catch(() => null);
+    const wasCancelledBeforeSpawn = cancelledPendingIds.delete(loginId);
+    if (pendingLoginId === loginId) pendingLoginId = null;
+    if (wasCancelledBeforeSpawn) {
+      await safeReport({ loginId, status: 'failed', reason: 'cancelled' });
+      return;
+    }
     if (install === null) {
       await safeReport({ loginId, status: 'failed', reason: 'not_installed' });
       return;
     }
-    if (active !== null) {
+    if (active !== null || pendingLoginId !== null) {
       await safeReport({ loginId, status: 'failed', reason: 'busy' });
       return;
     }
@@ -168,7 +178,8 @@ export function createAntigravityRemoteLoginManager(deps: {
         void safeReport({ loginId: session.loginId, status: 'awaiting_code', authUrl: validUrl });
         return;
       }
-      if (/\/o\/oauth2\//i.test(outputBuffer)) {
+      const terminated = outputBuffer.match(TERMINATED_OAUTH_URL_PATTERN) ?? [];
+      if (terminated.length > 0) {
         failSession(session, 'invalid_url');
       }
     };
@@ -221,12 +232,20 @@ export function createAntigravityRemoteLoginManager(deps: {
   };
 
   const cancel = (loginId: string) => {
+    if (pendingLoginId === loginId) {
+      cancelledPendingIds.add(loginId);
+      return;
+    }
     const session = active;
     if (session === null || session.loginId !== loginId) return;
     failSession(session, 'cancelled');
   };
 
   const dispose = () => {
+    if (pendingLoginId !== null) {
+      cancelledPendingIds.add(pendingLoginId);
+      pendingLoginId = null;
+    }
     const session = active;
     if (session === null) return;
     session.settled = true;

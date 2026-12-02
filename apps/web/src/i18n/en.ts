@@ -252,8 +252,8 @@ export const EN: Record<string, string> = {
   '粘贴 Google 回调页面链接或授权码': 'Paste Google callback URL or authorization code',
   完成登录: 'Complete sign-in',
   '提交中…': 'Submitting…',
-  '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。':
-    'Paste the full callback URL (https://antigravity.google/oauth-callback?...) or a valid authorization code.',
+  '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?…）或有效授权码。':
+    'Paste the full callback URL (https://antigravity.google/oauth-callback?…) or a valid authorization code.',
   '这台执行机尚未安装 Antigravity，请确认执行机在线后再试。':
     'Antigravity is not installed on this Runner yet; verify it is online and retry.',
   '这台执行机正在进行另一项 Antigravity 登录，请稍后重试。':

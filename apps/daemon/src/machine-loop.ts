@@ -495,6 +495,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     startAntigravityRemoteLogin: streamProbes.startAntigravityRemoteLogin,
     submitAntigravityRemoteLoginCode: streamProbes.submitAntigravityRemoteLoginCode,
     cancelAntigravityRemoteLogin: streamProbes.cancelAntigravityRemoteLogin,
+    onStreamDisconnect: streamProbes.disposeAntigravityRemoteLogin,
     deliverWorkspaceFile: streamProbes.deliverWorkspaceFile,
     trackInstall: runtimes.trackInstall,
   });

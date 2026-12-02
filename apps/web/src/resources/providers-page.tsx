@@ -670,7 +670,10 @@ export function ProvidersSection() {
     if (account.state === 'expired' || account.hasToken !== false) return undefined;
     const hasDesktopBridge = antigravityBridge() !== null;
     const hasRemoteSignedOut = (account.runnerLogins ?? []).some(
-      (runner) => runner.online && runner.status === 'missing_local_login',
+      (runner) =>
+        runner.online &&
+        runner.status === 'missing_local_login' &&
+        (account.runnerId == null || runner.runnerId === account.runnerId),
     );
     if (!hasDesktopBridge && !hasRemoteSignedOut) return undefined;
     const refreshAfterLogin = (bindRunnerId?: string, runnerNameOverride?: string) => {

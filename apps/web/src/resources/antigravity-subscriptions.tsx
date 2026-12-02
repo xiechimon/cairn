@@ -739,14 +739,34 @@ export function AntigravityRemoteLoginDialog({
       ? { loginId: initialSession.loginId, completed: false }
       : null,
   );
+  const inflightAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
+  const abortAndCancelPending = () => {
+    inflightAbortRef.current?.abort();
+    inflightAbortRef.current = null;
+    const pending = activeLoginRef.current;
+    if (pending !== null && !pending.completed) {
+      activeLoginRef.current = null;
+      cancelPendingRemoteLogin(teamId, runner.runnerId, pending.loginId);
+    }
+  };
+
   const beginStart = async () => {
+    inflightAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    inflightAbortRef.current = ctrl;
     setPhase('starting');
     setSubmitError(null);
     try {
-      const res = await startRemoteAntigravityLogin(teamId, runner.runnerId);
-      if (!mountedRef.current) return;
+      const res = await startRemoteAntigravityLogin(teamId, runner.runnerId, ctrl.signal);
+      if (inflightAbortRef.current === ctrl) inflightAbortRef.current = null;
+      if (!mountedRef.current || ctrl.signal.aborted) {
+        if (res.status === 'awaiting_code') {
+          cancelPendingRemoteLogin(teamId, runner.runnerId, res.loginId);
+        }
+        return;
+      }
       if (res.status === 'awaiting_code') {
         const safeUrl = validateAntigravityAuthUrl(res.authUrl);
         if (safeUrl === null) {
@@ -764,7 +784,8 @@ export function AntigravityRemoteLoginDialog({
       setFailReason(res.reason);
       setPhase('failed');
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (inflightAbortRef.current === ctrl) inflightAbortRef.current = null;
+      if (!mountedRef.current || ctrl.signal.aborted) return;
       if (error instanceof ApiError && error.status === 429) {
         setFailReason('rate_limited');
       } else if (error instanceof ApiError && error.status === 409) {
@@ -783,20 +804,12 @@ export function AntigravityRemoteLoginDialog({
     }
     return () => {
       mountedRef.current = false;
-      const pending = activeLoginRef.current;
-      if (pending !== null && !pending.completed) {
-        activeLoginRef.current = null;
-        cancelPendingRemoteLogin(teamId, runner.runnerId, pending.loginId);
-      }
+      abortAndCancelPending();
     };
   }, [teamId, runner.runnerId]);
 
   const handleClose = () => {
-    const pending = activeLoginRef.current;
-    if (pending !== null && !pending.completed) {
-      activeLoginRef.current = null;
-      cancelPendingRemoteLogin(teamId, runner.runnerId, pending.loginId);
-    }
+    abortAndCancelPending();
     onClose();
   };
 
@@ -805,12 +818,13 @@ export function AntigravityRemoteLoginDialog({
     const cleanedCode = extractAntigravityAuthCode(codeInput);
     if (cleanedCode === null) {
       setSubmitError(
-        t(
-          '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。',
-        ),
+        t('请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?…）或有效授权码。'),
       );
       return;
     }
+    inflightAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    inflightAbortRef.current = ctrl;
     setSubmitError(null);
     setPhase('submitting');
     try {
@@ -819,8 +833,10 @@ export function AntigravityRemoteLoginDialog({
         runner.runnerId,
         loginId,
         codeInput,
+        ctrl.signal,
       );
-      if (!mountedRef.current) return;
+      if (inflightAbortRef.current === ctrl) inflightAbortRef.current = null;
+      if (!mountedRef.current || ctrl.signal.aborted) return;
       if (outcome.ok) {
         if (activeLoginRef.current !== null) activeLoginRef.current.completed = true;
         onSignedIn();
@@ -829,11 +845,12 @@ export function AntigravityRemoteLoginDialog({
       setFailReason(outcome.reason);
       setPhase('failed');
     } catch (error) {
-      if (!mountedRef.current) return;
+      if (inflightAbortRef.current === ctrl) inflightAbortRef.current = null;
+      if (!mountedRef.current || ctrl.signal.aborted) return;
       if (error instanceof ApiError && error.status === 400) {
         setSubmitError(
           t(
-            '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?...）或有效授权码。',
+            '请粘贴完整的回调页面链接（https://antigravity.google/oauth-callback?…）或有效授权码。',
           ),
         );
         setPhase('awaiting_code');
@@ -845,6 +862,19 @@ export function AntigravityRemoteLoginDialog({
   };
 
   const validCodeReady = extractAntigravityAuthCode(codeInput) !== null;
+  const primaryAction =
+    phase === 'awaiting_code' || phase === 'submitting'
+      ? {
+          label: phase === 'submitting' ? t('提交中…') : t('完成登录'),
+          disabled: phase === 'submitting' || !validCodeReady,
+          onClick: () => void handleSubmit(),
+        }
+      : phase === 'failed'
+        ? {
+            label: t('重试'),
+            onClick: () => void beginStart(),
+          }
+        : undefined;
 
   return (
     <DialogShell
@@ -855,22 +885,7 @@ export function AntigravityRemoteLoginDialog({
       footer={
         <FormActions
           className="pt-0"
-          {...(phase === 'awaiting_code' || phase === 'submitting'
-            ? {
-                primary: {
-                  label: phase === 'submitting' ? t('提交中…') : t('完成登录'),
-                  disabled: phase === 'submitting' || !validCodeReady,
-                  onClick: () => void handleSubmit(),
-                },
-              }
-            : phase === 'failed'
-              ? {
-                  primary: {
-                    label: t('重试'),
-                    onClick: () => void beginStart(),
-                  },
-                }
-              : {})}
+          {...(primaryAction !== undefined ? { primary: primaryAction } : {})}
           secondary={{ label: t('取消'), onClick: handleClose }}
         />
       }
@@ -906,6 +921,8 @@ export function AntigravityRemoteLogin({
   const [bridge] = useState(antigravityBridge);
   const { local } = useAntigravityLocalStatus(bridge);
   const [activeRunner, setActiveRunner] = useState<AntigravityRunnerLogin | null>(null);
+
+  if (bridge !== null && local === null) return null;
 
   const targets = (runnerLogins ?? []).filter(
     (entry) =>

@@ -152,4 +152,61 @@ describe('antigravity-remote-login manager', () => {
     disposeMgr.dispose();
     expect(disposeChild.killedSignals).toContain('SIGTERM');
   });
+
+  it('handles chunk-split auth URLs and locks concurrent start/cancel during resolveInstall', async () => {
+    const events: MachineAntigravityLoginEventBody[] = [];
+    const splitChild = new FakeChildProcess();
+    let releaseResolve: ((value: { binPath: string } | null) => void) | undefined;
+    const spawnFn = vi.fn(() => splitChild as never);
+
+    const raceMgr = createAntigravityRemoteLoginManager({
+      resolveInstall: () =>
+        new Promise((resolve) => {
+          releaseResolve = resolve;
+        }),
+      reportEvent: async (ev) => {
+        events.push(ev);
+      },
+      spawnFn: spawnFn as never,
+      killProcess: (proc, sig) => proc.kill(sig),
+    });
+
+    const firstStart = raceMgr.start('login-first');
+    await raceMgr.start('login-concurrent');
+    expect(events).toContainEqual({
+      loginId: 'login-concurrent',
+      status: 'failed',
+      reason: 'busy',
+    });
+    raceMgr.cancel('login-first');
+    releaseResolve?.({ binPath: '/bin/agy' });
+    await firstStart;
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(events).toContainEqual({
+      loginId: 'login-first',
+      status: 'failed',
+      reason: 'cancelled',
+    });
+
+    const splitMgr = createAntigravityRemoteLoginManager({
+      resolveInstall: async () => ({ binPath: '/bin/agy' }),
+      reportEvent: async (ev) => {
+        events.push(ev);
+      },
+      spawnFn: spawnFn as never,
+      killProcess: (proc, sig) => proc.kill(sig),
+    });
+    await splitMgr.start('login-split');
+    const midpoint = VALID_URL.indexOf('&redirect_uri=');
+    splitChild.stdout.write(`Open link: ${VALID_URL.slice(0, midpoint)}`);
+    splitChild.stdout.write(`${VALID_URL.slice(midpoint)}\n`);
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({
+        loginId: 'login-split',
+        status: 'awaiting_code',
+        authUrl: VALID_URL,
+      }),
+    );
+    splitMgr.dispose();
+  });
 });

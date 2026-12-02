@@ -49,10 +49,7 @@ interface HubLoginBook {
 
 const booksByHub = new WeakMap<MachineWakeHub, HubLoginBook>();
 
-function bookOf(
-  hub: MachineWakeHub,
-  onDisconnectCancel?: (machineId: string) => void,
-): HubLoginBook {
+function bookOf(hub: MachineWakeHub): HubLoginBook {
   let book = booksByHub.get(hub);
   if (book === undefined) {
     const created: HubLoginBook = {
@@ -66,7 +63,6 @@ function bookOf(
       const active = created.activeByMachine.get(disconnectedMachineId);
       if (active === undefined) return;
       clearSession(created, active);
-      onDisconnectCancel?.(disconnectedMachineId);
       const failure: MachineAntigravityLoginEventBody = {
         loginId: active.loginId,
         status: 'failed',

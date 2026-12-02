@@ -332,10 +332,12 @@ export function defaultRunnerTarget(
 export function startRemoteAntigravityLogin(
   teamId: string,
   machineId: string,
+  signal?: AbortSignal,
 ): Promise<AntigravityMachineLoginStartResponse> {
   return api.post<AntigravityMachineLoginStartResponse>(
     `/api/teams/${teamId}/machines/${machineId}/antigravity/login/start`,
     {},
+    signal,
   );
 }
 
@@ -344,10 +346,12 @@ export function submitRemoteAntigravityLogin(
   machineId: string,
   loginId: string,
   code: string,
+  signal?: AbortSignal,
 ): Promise<AntigravityMachineLoginOutcome> {
   return api.post<AntigravityMachineLoginOutcome>(
     `/api/teams/${teamId}/machines/${machineId}/antigravity/login/submit`,
     { loginId, code },
+    signal,
   );
 }
 

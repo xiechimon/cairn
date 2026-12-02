@@ -36,6 +36,11 @@ describe('antigravity-login-url', () => {
         'https://accounts.google.com/o/oauth2/auth?client_id=1&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=token&state=s',
       ),
     ).toBeNull();
+    expect(
+      validateAntigravityAuthUrl(
+        'https://accounts.google.com/o/oauth2/auth?client_id=1&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&redirect_uri=https%3A%2F%2Fevil.example%2Fcb&response_type=code&state=s',
+      ),
+    ).toBeNull();
     expect(validateAntigravityAuthUrl('javascript:alert(1)')).toBeNull();
   });
 
@@ -62,5 +67,6 @@ describe('antigravity-login-url', () => {
     expect(extractAntigravityAuthCode('4/0AeanS0Bad\ncode-injection')).toBeNull();
     expect(extractAntigravityAuthCode('short')).toBeNull();
     expect(extractAntigravityAuthCode('has spaces in code string')).toBeNull();
+    expect(extractAntigravityAuthCode('javascript:alert(1)')).toBeNull();
   });
 });

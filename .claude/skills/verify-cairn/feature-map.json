@@ -1209,6 +1209,7 @@
           "/api/teams/:id/claude-subscriptions**",
           "/api/teams/:id/devin-subscriptions**",
           "/api/teams/:id/antigravity-subscriptions**",
+          "/api/teams/:id/machines/:mid/antigravity/login/**",
           "/api/teams/:id/models",
           "/api/teams/:id/model-sources",
           "/api/oauth/callback"
