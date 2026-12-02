@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import type { AgentSessionHandle, ClaimedStep } from '@cairn/shared';
 import { ENV_VARS, RUNNER_PROTOCOL_VERSION, sleep } from '@cairn/shared';
 import { reapCredentialProfiles } from '@cairn/shared/credential-profile';
+import { MemoryHold } from './backend/memory-hold.js';
 import { type DaemonOtel, daemonOtelFromEnv } from './backend/otel.js';
 import { finishAgentBrowserSessions } from './computer/agent-browser.js';
 import { connectAgentBrowserScreen } from './computer/agent-browser-stream.js';
@@ -505,6 +506,17 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
   }, opts.presenceIntervalMs ?? 30_000);
   presenceTimer.unref?.();
 
+  const memoryHold = new MemoryHold({
+    env: process.env,
+    releaseIdleSessions: () => runtimes.releaseIdleSessions(),
+    onPressure: (outcome) => {
+      logger.machine(
+        `memory-hold pressure (${outcome.level}): released ${outcome.released} idle provider session(s) at ${Math.round(outcome.availableBytes / (1024 * 1024))} MiB free`,
+      );
+    },
+  });
+  memoryHold.start();
+
   const claimCtrl = new AbortController();
   const strandedReplay = startStrandedUploadReplay({
     journal,
@@ -563,6 +575,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     selfUpdater.stop();
     logger.machine(`Shutting down…${cause ? ` (${cause})` : ''}`);
     clearInterval(presenceTimer);
+    memoryHold.stop();
     clearInterval(sleepPreventionTimer);
     strandedReplay.stop();
     maintenance.stop();

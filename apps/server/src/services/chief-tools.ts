@@ -182,11 +182,24 @@ function strArr(params: Params, key: string): string[] {
   }
   return v as string[];
 }
+function optStrArr(params: Params, key: string): string[] | undefined {
+  const v = params[key];
+  if (v === undefined || v === null) return undefined;
+  return strArr(params, key);
+}
 function num(params: Params, key: string): number | undefined {
   const v = params[key];
   if (v === undefined || v === null) return undefined;
   if (typeof v !== 'number' || !Number.isFinite(v)) {
     throw new HttpError(400, `invalid params.${key}: expected number`);
+  }
+  return v;
+}
+function optBool(params: Params, key: string): boolean | undefined {
+  const v = params[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'boolean') {
+    throw new HttpError(400, `invalid params.${key}: expected boolean`);
   }
   return v;
 }
@@ -840,13 +853,19 @@ export async function executeChiefTool(
           query: str(params, 'query'),
           limit: num(params, 'limit'),
           before: optStr(params, 'before'),
+          cursor: optStr(params, 'cursor'),
         }),
       );
     case 'read_history':
       return json(
-        readHistory(db, ctx, strArr(params, 'ids'), {
+        readHistory(db, ctx, optStrArr(params, 'ids'), {
           offset: num(params, 'offset'),
           maxChars: num(params, 'maxChars'),
+          before: optStr(params, 'before'),
+          limit: num(params, 'limit'),
+          includeWorkSteps: optBool(params, 'includeWorkSteps'),
+          workStepsOffset: num(params, 'workStepsOffset'),
+          attachmentsDir: deps.attachmentsDir,
         }),
       );
     case 'inspect_run':

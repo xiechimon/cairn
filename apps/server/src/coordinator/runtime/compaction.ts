@@ -28,6 +28,7 @@ import {
   reportCompactionFailure,
   startSummaryCall,
 } from './failure-report.js';
+import { HANDOFF_MAX_CHARS, historyExcerpt } from './handoff.js';
 
 export const COMPACTION_RESERVE_TOKENS = 16_384;
 export const KEEP_RECENT_TOKENS = 8_000;
@@ -171,9 +172,26 @@ export function stripCompactionState(summary: string): string {
 export function appendCompactionState(summary: string, block: string | null): string {
   const body = stripCompactionState(summary);
   const text = block?.trim() ?? '';
-  if (text === '') return body;
-  const wrapped = `${COMPACTION_STATE_OPEN}\n${text}\n${COMPACTION_STATE_CLOSE}`;
-  return body === '' ? wrapped : `${body}\n\n${wrapped}`;
+  if (text === '') {
+    return body.length <= HANDOFF_MAX_CHARS
+      ? body
+      : historyExcerpt(body, HANDOFF_MAX_CHARS, 'read_history');
+  }
+  const wrappedFull = `${COMPACTION_STATE_OPEN}\n${text}\n${COMPACTION_STATE_CLOSE}`;
+  const stateCap = Math.min(wrappedFull.length, HANDOFF_MAX_CHARS - 256);
+  const wrapped =
+    wrappedFull.length <= stateCap
+      ? wrappedFull
+      : `${COMPACTION_STATE_OPEN}\n${historyExcerpt(
+          text,
+          Math.max(32, stateCap - COMPACTION_STATE_OPEN.length - COMPACTION_STATE_CLOSE.length - 2),
+          'read_history',
+        )}\n${COMPACTION_STATE_CLOSE}`;
+  if (body === '') return wrapped;
+  const maxBodyChars = Math.max(0, HANDOFF_MAX_CHARS - wrapped.length - 2);
+  const boundedBody =
+    body.length <= maxBodyChars ? body : historyExcerpt(body, maxBodyChars, 'read_history');
+  return boundedBody === '' ? wrapped : `${boundedBody}\n\n${wrapped}`;
 }
 
 export function splitPreviousSummary(messages: readonly Message[]): {

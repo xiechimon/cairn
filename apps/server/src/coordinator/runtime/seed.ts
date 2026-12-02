@@ -2,6 +2,7 @@ import { CHIEF_TURN_STOPPED_KIND, dropMailFence, shortEvent, zeroPiUsage } from 
 import type { Context } from '@earendil-works/chord/context';
 import type { Message } from '@earendil-works/pi-ai';
 import { AssistantEntry, type Harness, UserEntry } from '@earendil-works/pi-durable';
+import { boundedSeedMessages, HANDOFF_MAX_CHARS } from './handoff.js';
 import { STOPPED_NOTE } from './stopped-turn.js';
 
 export const SEED_MAX_ROWS = 100;
@@ -67,16 +68,7 @@ export function seedMessageText(row: SeedRow): { role: 'user' | 'assistant'; tex
 export function seedMessages(
   rows: readonly SeedRow[],
 ): { role: 'user' | 'assistant'; text: string }[] {
-  const out: { role: 'user' | 'assistant'; text: string }[] = [];
-  for (const row of rows) {
-    const message = seedMessageText(row);
-    if (message === null) continue;
-    const last = out.at(-1);
-    if (last?.role === message.role) last.text = `${last.text}\n\n${message.text}`;
-    else out.push({ ...message });
-  }
-  while (out[0]?.role === 'assistant') out.shift();
-  return out;
+  return boundedSeedMessages(rows, seedMessageText, HANDOFF_MAX_CHARS);
 }
 
 const usage = zeroPiUsage();

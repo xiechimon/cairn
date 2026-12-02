@@ -489,6 +489,18 @@
       "type": "runner-device-field",
       "key": "machine.capabilities.agentBrowserStream",
       "userScenario": "Press 查看 on a browser row in the Coordinator chat to watch the agent browser live from any device and take it over for a sign-in. A Runner from before this relay shows that it needs an update instead of an empty view."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_MEMORY_HOLD_MIN_FREE_MB",
+      "scope": "product",
+      "userScenario": "Optional free host memory floor in MiB before the Runner releases idle parked provider processes; when unset, Cairn automatically derives a threshold from total RAM without any user configuration."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_MEMORY_HOLD_POLL_MS",
+      "scope": "product",
+      "userScenario": "Optional interval in milliseconds for daemon host memory pressure polling; when unset, Cairn polls automatically in the background."
     }
   ]
 }

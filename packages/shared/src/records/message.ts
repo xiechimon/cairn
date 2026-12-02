@@ -93,6 +93,7 @@ export const researchTimeoutMessageSchema = z.object({
 export type ResearchTimeoutMessage = z.infer<typeof researchTimeoutMessageSchema>;
 
 export const COMPACTION_ROW_KIND = 'compaction';
+export const CONTEXT_RESET_ROW_KIND = 'context-reset';
 export const compactionRowContentSchema = z.object({
   kind: z.literal(COMPACTION_ROW_KIND),
   firstKept: z.string().max(200),

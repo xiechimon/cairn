@@ -37,6 +37,7 @@ import type {
   ToolCallRecord,
 } from '@cairn/shared';
 import {
+  COORDINATOR_COMPACT_AT,
   contextTokensOf,
   failureEndsStepNow,
   subscriptionKeyOf,
@@ -679,7 +680,7 @@ class ClaudeSessionHandle implements AgentSessionHandle {
   readonly sessionId: string;
   readonly sessionFile: string;
   readonly events: AsyncIterable<StepEvent>;
-  private readonly queue = new AsyncQueue<StepEvent>();
+  private queue = new AsyncQueue<StepEvent>();
   private readonly input: AsyncQueue<SDKUserMessage>;
   private readonly state: ClaudeMapState;
   private readonly q: Query;
@@ -697,6 +698,11 @@ class ClaudeSessionHandle implements AgentSessionHandle {
   private closed = false;
   private stopping = false;
   private inputEnded = false;
+  private queryClosed = false;
+  private parked = false;
+  private readonly canParkWarm: boolean;
+  private readonly onParkWarm: (() => void) | undefined;
+  private readonly onRelayUpdate: ((relay: SessionOpts['executeRemoteTool']) => void) | undefined;
   private readonly background = new BackgroundSubagents();
   private readonly rows = new BackgroundTaskRows();
   private heldDone: StepEvent | null = null;
@@ -723,6 +729,9 @@ class ClaudeSessionHandle implements AgentSessionHandle {
       input: AsyncQueue<SDKUserMessage>;
       process: SessionProcess;
       timeouts: SettleTimeouts;
+      canParkWarm?: boolean;
+      onParkWarm?: () => void;
+      onRelayUpdate?: (relay: SessionOpts['executeRemoteTool']) => void;
       onClaudeRateLimit?: (notice: ClaudeRateLimitNotice) => void;
       onRelease?: () => void;
     },
@@ -735,6 +744,9 @@ class ClaudeSessionHandle implements AgentSessionHandle {
     this.state = opts.state;
     this.abort = opts.abort;
     this.input = opts.input;
+    this.canParkWarm = opts.canParkWarm === true;
+    this.onParkWarm = opts.onParkWarm;
+    this.onRelayUpdate = opts.onRelayUpdate;
     this.onClaudeRateLimit = opts.onClaudeRateLimit;
     this.onRelease = opts.onRelease;
     this.process = opts.process;
@@ -801,6 +813,19 @@ class ClaudeSessionHandle implements AgentSessionHandle {
           }
           if (ev.type === 'done') {
             if (this.holdForBackground(ev)) continue;
+            if (this.canParkWarm && this.onParkWarm && !this.stopping && !this.closed) {
+              this.parked = true;
+              this.settleRows();
+              this.queue.push(ev);
+              this.queue.end();
+              finished = undefined;
+              turnAfterFinish = false;
+              this.admissionClosed = false;
+              this.receiptSupport = null;
+              this.continuations = 0;
+              this.onParkWarm();
+              continue;
+            }
             finished = ev;
             await this.processTree()?.snapshot();
             this.inputEnded = true;
@@ -1072,6 +1097,8 @@ class ClaudeSessionHandle implements AgentSessionHandle {
   }
 
   private closeQuery(): void {
+    if (this.queryClosed) return;
+    this.queryClosed = true;
     try {
       this.q.close();
     } catch {}
@@ -1084,6 +1111,47 @@ class ClaudeSessionHandle implements AgentSessionHandle {
 
   usage(): AgentTokenUsage {
     return this.state.usage;
+  }
+
+  isParkedIdle(): boolean {
+    return (
+      this.parked &&
+      !this.closed &&
+      !this.stopping &&
+      this.heldDone === null &&
+      this.pendingBackground().length === 0
+    );
+  }
+
+  resumeTurn(
+    prompt: string | undefined,
+    promptImages: readonly DeliveredImage[] | undefined,
+    relay: SessionOpts['executeRemoteTool'],
+  ): AgentSessionHandle | null {
+    if (!this.isParkedIdle() || this.inputEnded) return null;
+    this.parked = false;
+    this.onRelayUpdate?.(relay);
+    const nextQueue = new AsyncQueue<StepEvent>();
+    this.queue = nextQueue;
+    if (prompt !== undefined) {
+      this.input.push({ ...buildUserMessage(prompt, promptImages), uuid: randomUUID() });
+    }
+    return {
+      sessionId: this.sessionId,
+      sessionFile: this.sessionFile,
+      events: nextQueue.iterable(),
+      steer: (text, images) => this.steer(text, images),
+      stop: () => this.stop(),
+      stopTask: (taskId) => this.stopTask(taskId),
+      usage: () => this.usage(),
+    };
+  }
+
+  async terminateParked(): Promise<void> {
+    this.stopping = true;
+    this.parked = false;
+    this.closeQuery();
+    await this.release(false);
   }
 }
 
@@ -1632,6 +1700,33 @@ export interface ClaudeCodeBackendOpts {
     release?: () => void;
   } | null;
   settleTimeouts?: Partial<SettleTimeouts>;
+  warmSessionIdleMs?: number;
+}
+
+const MAX_WARM_CLAUDE_SESSIONS = 2;
+
+function isClaudeCoordinatorTurn(opts: SessionOpts): boolean {
+  return (
+    opts.compactAt === COORDINATOR_COMPACT_AT ||
+    (opts.compactAt !== undefined &&
+      (opts.hostMcp === true || opts.systemPromptOnNewSession === true))
+  );
+}
+
+function claudeCompatKey(opts: SessionOpts): string {
+  return JSON.stringify([
+    opts.cwd,
+    opts.modelId,
+    opts.thinkingLevel ?? null,
+    opts.lockedDown === true,
+    opts.hostMcp === true,
+    opts.remoteToolsOnly === true,
+    opts.systemPrompt ?? '',
+    opts.env?.CLAUDE_CONFIG_DIR ?? '',
+    opts.env?.CLAUDE_CODE_PROJECT_DIR_NAME ?? '',
+    (opts.remoteTools ?? []).map((t) => t.name),
+    (opts.mcpServers ?? []).map((m) => m.slug),
+  ]);
 }
 
 export class ClaudeCodeBackend implements AgentBackend {
@@ -1643,6 +1738,13 @@ export class ClaudeCodeBackend implements AgentBackend {
     onSkillsLog: () => this.opts.onSkillsLog,
   });
 
+  private closed = false;
+  private readonly activeHandles = new Set<ClaudeSessionHandle>();
+  private readonly warmPool = new Map<
+    string,
+    { handle: ClaudeSessionHandle; compatKey: string; idleTimer: NodeJS.Timeout | undefined }
+  >();
+
   constructor(private readonly opts: ClaudeCodeBackendOpts) {}
 
   async createSession(opts: SessionOpts): Promise<AgentSessionHandle> {
@@ -1650,10 +1752,95 @@ export class ClaudeCodeBackend implements AgentBackend {
   }
 
   async continueSession(id: string, opts: SessionOpts): Promise<AgentSessionHandle> {
+    const warmIdleMs = this.opts.warmSessionIdleMs ?? 0;
+    if (warmIdleMs > 0 && isClaudeCoordinatorTurn(opts) && !this.closed) {
+      const parked = this.takeWarm(id, claudeCompatKey(opts), opts);
+      if (parked !== null) return parked;
+    }
     if (!existsSync(sdkTranscriptPath(opts.cwd, id, claudeSessionConfigEnv(opts.env)))) {
       throw new SessionNotResumableError(id);
     }
     return this.open(opts, id);
+  }
+
+  idleSessionCount(): number {
+    let count = 0;
+    for (const entry of this.warmPool.values()) {
+      if (entry.handle.isParkedIdle()) count += 1;
+    }
+    return count;
+  }
+
+  async releaseIdle(): Promise<number> {
+    const entries = [...this.warmPool.entries()];
+    this.warmPool.clear();
+    let released = 0;
+    for (const [, entry] of entries) {
+      if (entry.idleTimer !== undefined) clearTimeout(entry.idleTimer);
+      if (entry.handle.isParkedIdle()) released += 1;
+      await entry.handle.terminateParked();
+    }
+    return released;
+  }
+
+  close(): void {
+    this.closed = true;
+    for (const entry of [...this.warmPool.values()]) {
+      if (entry.idleTimer !== undefined) clearTimeout(entry.idleTimer);
+      void entry.handle.terminateParked();
+    }
+    this.warmPool.clear();
+    for (const handle of [...this.activeHandles]) {
+      void handle.stop();
+    }
+    this.activeHandles.clear();
+  }
+
+  private parkWarm(handle: ClaudeSessionHandle, compatKey: string, idleMs: number): void {
+    if (this.closed || !handle.isParkedIdle()) {
+      void handle.terminateParked();
+      return;
+    }
+    this.activeHandles.delete(handle);
+    while (this.warmPool.size >= MAX_WARM_CLAUDE_SESSIONS) {
+      const oldestKey = this.warmPool.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldest = this.warmPool.get(oldestKey);
+      this.warmPool.delete(oldestKey);
+      if (oldest?.idleTimer !== undefined) clearTimeout(oldest.idleTimer);
+      void oldest?.handle.terminateParked();
+    }
+    const idleTimer = setTimeout(() => {
+      const entry = this.warmPool.get(handle.sessionId);
+      if (entry?.handle === handle) {
+        this.warmPool.delete(handle.sessionId);
+        void handle.terminateParked();
+      }
+    }, idleMs);
+    idleTimer.unref?.();
+    this.warmPool.set(handle.sessionId, { handle, compatKey, idleTimer });
+  }
+
+  private takeWarm(
+    resumeId: string,
+    compatKey: string,
+    opts: SessionOpts,
+  ): AgentSessionHandle | null {
+    const entry = this.warmPool.get(resumeId);
+    if (!entry) return null;
+    this.warmPool.delete(resumeId);
+    if (entry.idleTimer !== undefined) clearTimeout(entry.idleTimer);
+    if (entry.compatKey !== compatKey || !entry.handle.isParkedIdle()) {
+      void entry.handle.terminateParked();
+      return null;
+    }
+    const resumed = entry.handle.resumeTurn(opts.prompt, opts.promptImages, opts.executeRemoteTool);
+    if (resumed === null) {
+      void entry.handle.terminateParked();
+      return null;
+    }
+    this.activeHandles.add(entry.handle);
+    return resumed;
   }
 
   async modelSupportsImages(provider: ProviderConfig, modelId: string): Promise<boolean | null> {
@@ -1686,9 +1873,21 @@ export class ClaudeCodeBackend implements AgentBackend {
       const executableVersion =
         resolvedExecutable !== null ? resolvedExecutable.version : this.opts.executableVersion;
       const managedMcp = opts.mcpServers !== undefined;
+      const relayHolder: { current: SessionOpts['executeRemoteTool'] } = {
+        current: opts.executeRemoteTool,
+      };
       const hostTools = buildHostTools({
         remoteTools: opts.remoteTools ?? [],
-        ...(opts.executeRemoteTool ? { relay: opts.executeRemoteTool } : {}),
+        ...(opts.executeRemoteTool
+          ? {
+              relay: async (...args) => {
+                if (!relayHolder.current) {
+                  throw new Error('claude-code backend: missing executeRemoteTool handler');
+                }
+                return relayHolder.current(...args);
+              },
+            }
+          : {}),
         localTools: opts.localTools ?? [],
       });
       const mcpServers: Record<string, McpServerConfig> = {};
@@ -1820,7 +2019,11 @@ export class ClaudeCodeBackend implements AgentBackend {
         throw error;
       }
       handoffLease = true;
-      return new ClaudeSessionHandle(
+      const warmIdleMs = this.opts.warmSessionIdleMs ?? 0;
+      const warmEligible = warmIdleMs > 0 && isClaudeCoordinatorTurn(opts) && !this.closed;
+      const compatKey = warmEligible ? claudeCompatKey(opts) : '';
+      let createdHandle!: ClaudeSessionHandle;
+      createdHandle = new ClaudeSessionHandle(
         q,
         {
           sessionId,
@@ -1831,14 +2034,29 @@ export class ClaudeCodeBackend implements AgentBackend {
           input,
           process: sessionProcess,
           timeouts: { ...SETTLE_TIMEOUTS, ...this.opts.settleTimeouts },
+          canParkWarm: warmEligible,
+          onParkWarm: () => this.parkWarm(createdHandle, compatKey, warmIdleMs),
+          onRelayUpdate: (relay) => {
+            relayHolder.current = relay;
+          },
           ...(opts.onClaudeRateLimit !== undefined
             ? { onClaudeRateLimit: opts.onClaudeRateLimit }
             : {}),
-          onRelease: releaseAll,
+          onRelease: () => {
+            this.activeHandles.delete(createdHandle);
+            const warmEntry = this.warmPool.get(sessionId);
+            if (warmEntry?.handle === createdHandle) {
+              this.warmPool.delete(sessionId);
+              if (warmEntry.idleTimer !== undefined) clearTimeout(warmEntry.idleTimer);
+            }
+            releaseAll();
+          },
         },
         spans,
         capture,
       );
+      this.activeHandles.add(createdHandle);
+      return createdHandle;
     } finally {
       if (!handoffLease) releaseAll();
     }

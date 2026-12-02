@@ -204,7 +204,7 @@ describe('the earlier conversation carried to a Runner claim', () => {
   test('the newest lines win under the cap, an oversized line is cut and does not empty the rest', async () => {
     const { s, machineId } = world();
     message(s, 'big', 'user', 'B'.repeat(CHIEF_HISTORY_LINE_MAX_CHARS * 3), 9);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 100; i++) {
       message(
         s,
         `h${i}`,
@@ -216,10 +216,10 @@ describe('the earlier conversation carried to a Runner claim', () => {
     chiefStep(s, 's1', 1000);
     const { history } = await historyOf(s, machineId);
     expect((history ?? '').length).toBeLessThanOrEqual(CHIEF_HISTORY_MAX_CHARS + 1200);
-    expect(history).toContain('line 59 ');
+    expect(history).toContain('line 99 ');
     expect(history).not.toContain('line 0 ');
     expect(history).not.toContain('B'.repeat(CHIEF_HISTORY_LINE_MAX_CHARS + 1));
-    expect(history).toMatch(/> 用户：line 58|> Coordinator：line 59/);
+    expect(history).toMatch(/> 用户：line 98|> Coordinator：line 99/);
   });
 
   test('a secret that straddles the per-line cut is redacted whole, not cut into a surviving fragment', async () => {

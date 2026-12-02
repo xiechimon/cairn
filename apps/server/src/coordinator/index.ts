@@ -76,6 +76,7 @@ import { providerBinding } from './provider-binding.js';
 import { cacheTtlMsFor, isColdResume, resolveCacheRetentionTier } from './runtime/cold-slim.js';
 import { thrownErrorText } from './runtime/error-text.js';
 import { setFailureSink } from './runtime/failure-report.js';
+import { isContextResetContent } from './runtime/handoff.js';
 import type { MachineApi } from './runtime/machine-api.js';
 import type { ReconcileFacts } from './runtime/reconcile.js';
 import type { SeedRow } from './runtime/seed.js';
@@ -264,7 +265,9 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           .all()
           .filter(
             ({ message: m }) =>
-              (m.role !== 'system' || m.id.startsWith(CHIEF_STOP_ROW_ID_PREFIX)) &&
+              (m.role !== 'system' ||
+                m.id.startsWith(CHIEF_STOP_ROW_ID_PREFIX) ||
+                isContextResetContent(m.content)) &&
               !pendingUsers.has(m.id) &&
               !m.id.startsWith('chief-digest-') &&
               !m.id.startsWith('chief-report-'),

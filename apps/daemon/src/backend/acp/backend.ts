@@ -110,8 +110,44 @@ export class AcpBackend implements AgentBackend {
 
   close(): void {
     this.closed = true;
-    for (const entry of [...this.warmPool.values()]) entry.terminate();
+    for (const entry of [...this.warmPool.values()]) {
+      if (entry.idleTimer !== undefined) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
+      entry.terminate();
+    }
+    this.warmPool.clear();
     for (const entry of [...this.activeWarm]) entry.terminate();
+  }
+
+  idleSessionCount(): number {
+    let count = 0;
+    for (const entry of this.warmPool.values()) {
+      if (
+        entry.state === 'parked' &&
+        entry.isAlive() &&
+        entry.hostTools?.hasInFlightCalls?.() !== true
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async releaseIdle(): Promise<number> {
+    let released = 0;
+    for (const [sid, entry] of [...this.warmPool.entries()]) {
+      if (entry.state !== 'parked' || entry.hostTools?.hasInFlightCalls?.() === true) continue;
+      this.warmPool.delete(sid);
+      if (entry.idleTimer !== undefined) {
+        clearTimeout(entry.idleTimer);
+        entry.idleTimer = undefined;
+      }
+      entry.terminate();
+      released += 1;
+    }
+    return released;
   }
 
   private parkWarm(entry: WarmAcpEntry, idleMs: number): void {

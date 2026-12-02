@@ -112,6 +112,7 @@ export interface MachineRuntimeContext {
   tickPresenceMaintenance: (stopping: boolean) => void;
   ensureBrowserRuntimes: () => void;
   abortAndWaitBackground: () => Promise<void>;
+  releaseIdleSessions: () => Promise<number>;
   close: () => void;
 }
 
@@ -623,6 +624,7 @@ export async function setupMachineRuntimes(opts: {
               };
         },
         teamSkillsCacheDir: paths.teamSkillsCacheDir,
+        warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
       });
     }
     return claudeBackend;
@@ -786,9 +788,19 @@ export async function setupMachineRuntimes(opts: {
       installStop.abort();
       await Promise.allSettled([...pendingInstalls]);
     },
+    releaseIdleSessions: async () => {
+      const backends = [antigravityBackend?.backend, devinBackend, claudeBackend];
+      let total = 0;
+      for (const candidate of backends) {
+        if (candidate?.releaseIdle) total += await candidate.releaseIdle();
+      }
+      return total;
+    },
     close: () => {
       realScreen?.close();
       antigravityBackend?.backend.close?.();
+      devinBackend?.close?.();
+      claudeBackend?.close?.();
     },
   };
 }
