@@ -8,6 +8,7 @@ import {
   extractAntigravityAuthCode,
   validateAntigravityAuthUrl,
 } from '@cairn/shared';
+import { cn } from 'cn';
 import { useEffect, useRef, useState } from 'react';
 import type { CreateAntigravitySubscription } from '../api/antigravity-subscriptions.js';
 import {
@@ -29,6 +30,7 @@ import { SignInView } from '../components/sign-in-view.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import {
@@ -906,6 +908,10 @@ export function AntigravityRemoteLoginDialog({
   );
 }
 
+export function remoteLoginPresentation(targetCount: number): 'inline' | 'popover' {
+  return targetCount >= 3 ? 'popover' : 'inline';
+}
+
 export function AntigravityRemoteLogin({
   teamId,
   runnerLogins,
@@ -921,6 +927,8 @@ export function AntigravityRemoteLogin({
   const [bridge] = useState(antigravityBridge);
   const { local } = useAntigravityLocalStatus(bridge);
   const [activeRunner, setActiveRunner] = useState<AntigravityRunnerLogin | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const [query, setQuery] = useState('');
 
   if (bridge !== null && local === null) return null;
 
@@ -934,19 +942,92 @@ export function AntigravityRemoteLogin({
 
   if (targets.length === 0) return null;
 
+  const trimmed = query.trim().toLowerCase();
+  const filtered =
+    trimmed === ''
+      ? targets
+      : targets.filter((runner) => runner.name.toLowerCase().includes(trimmed));
+
   return (
     <div data-testid="antigravity-remote-login" className="-mt-3 flex flex-wrap items-center gap-2">
-      {targets.map((runner) => (
-        <Button
-          key={runner.runnerId}
-          variant="outline"
-          size="sm"
-          data-testid={`antigravity-remote-login-${runner.runnerId}`}
-          onClick={() => setActiveRunner(runner)}
-        >
-          {t('在 {machine} 登录', { machine: runner.name })}
-        </Button>
-      ))}
+      {remoteLoginPresentation(targets.length) === 'inline' ? (
+        targets.map((runner) => (
+          <Button
+            key={runner.runnerId}
+            variant="outline"
+            size="sm"
+            data-testid={`antigravity-remote-login-${runner.runnerId}`}
+            onClick={() => setActiveRunner(runner)}
+          >
+            {t('在 {machine} 登录', { machine: runner.name })}
+          </Button>
+        ))
+      ) : (
+        <div className="flex w-full items-center justify-between gap-2 rounded-(--radius-card) border border-border bg-card px-3 py-2">
+          <span className="text-meta text-content-secondary tabular-nums">
+            {t('{n} 台执行机未登录', { n: targets.length })}
+          </span>
+          <Popover
+            open={listOpen}
+            onOpenChange={(open) => {
+              setListOpen(open);
+              if (!open) setQuery('');
+            }}
+          >
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="antigravity-remote-login-list-trigger"
+                />
+              }
+            >
+              {t('查看并登录 ({n})', { n: targets.length })}
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-80 gap-0 overflow-hidden p-0">
+              <div className="border-b border-border p-2.5">
+                <Input
+                  aria-label={t('搜索执行机…')}
+                  placeholder={t('搜索执行机…')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  className={cn(FORM_CONTROL_CLS, 'w-full')}
+                />
+              </div>
+              <div className="max-h-60 divide-y divide-border overflow-y-auto">
+                {filtered.length === 0 ? (
+                  <p className="m-0 px-3 py-4 text-center text-meta text-content-tertiary">
+                    {t('没有匹配的执行机')}
+                  </p>
+                ) : (
+                  filtered.map((runner) => (
+                    <div
+                      key={runner.runnerId}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <span className="min-w-0 truncate font-mono text-meta text-foreground">
+                        {runner.name}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        data-testid={`antigravity-remote-login-${runner.runnerId}`}
+                        onClick={() => {
+                          setListOpen(false);
+                          setActiveRunner(runner);
+                        }}
+                      >
+                        {t('登录')}
+                      </Button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      )}
       {activeRunner !== null && (
         <AntigravityRemoteLoginDialog
           teamId={teamId}

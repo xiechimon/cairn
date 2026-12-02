@@ -11,7 +11,7 @@ export interface EmptyStateProps {
   media?: ReactNode;
   title: string;
   description?: string;
-  action?: { label: string; onClick?: () => void; disabled?: boolean };
+  action?: { label: string; onClick?: () => void; disabled?: boolean; testId?: string };
   hint?: { icon?: EmptyStateIcon; text: ReactNode };
   className?: string;
   testId?: string;
@@ -44,6 +44,7 @@ export function EmptyState({
           {action != null && (
             <Button
               className={cn(DIALOG_PRIMARY_BUTTON, 'pointer-coarse:h-11')}
+              data-testid={action.testId}
               disabled={action.disabled}
               onClick={action.onClick}
             >

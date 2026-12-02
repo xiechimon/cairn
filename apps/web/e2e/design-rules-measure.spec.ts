@@ -305,7 +305,7 @@ for (const theme of ['light', 'dark'] as const) {
         size: '14px',
         color: INKS[theme].ink,
       });
-      await open(page, '/app/settings/routing?scenario=model-routing-empty');
+      await open(page, '/app/settings/routing?scenario=model-routing-empty&tab=routing');
       const status = page.locator('[data-settings-status]').first();
       await expect(status).toBeVisible();
       const secondary = await status.evaluate((el) => {

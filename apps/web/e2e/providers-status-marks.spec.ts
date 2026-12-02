@@ -79,18 +79,24 @@ for (const width of [1440, 390]) {
       await page.keyboard.press('Escape');
       await row('subscription:weekly').getByRole('button').first().click();
       const marks = list.getByTestId('provider-status-mark');
-      await expect(marks).toHaveCount(9);
-      const expectedStatuses = ['cooling', 'exhausted', 'expired', 'fail', 'off', 'ok', 'warn'];
+      await expect(marks).toHaveCount(5);
+      const expectedStatuses = ['cooling', 'exhausted', 'expired', 'fail', 'warn'];
       expect(await marks.evaluateAll((elements) => [...new Set(elements.map((element) => element.getAttribute('data-status')))].sort())).toEqual(expectedStatuses);
       const glyphs = await marks.evaluateAll((elements) => elements.map((element) => ({
         status: element.getAttribute('data-status'),
         glyph: [...element.querySelector('svg')!.classList].find((name) => name.startsWith('lucide-')),
         name: element.getAttribute('aria-label'),
       })));
-      expect(new Set(glyphs.map(({ glyph }) => glyph)).size, 'A3: seven statuses have seven glyphs').toBe(7);
+      expect(new Set(glyphs.map(({ glyph }) => glyph)).size, 'A3: five actionable statuses have five glyphs').toBe(5);
       expect(glyphs.every(({ glyph, name }) => glyph !== undefined && Boolean(name))).toBe(true);
       for (const instance of await list.getByTestId('provider-instance').all()) {
         await expect(instance.getByTestId('provider-subtitle')).not.toContainText(/更新|新版|最近使用|尚未使用/);
+        const markCount = await instance.getByTestId('provider-status-mark').count();
+        const tone = await instance.getAttribute('data-tone');
+        if (markCount === 0) {
+          expect(tone === 'ok' || tone === 'off').toBe(true);
+          continue;
+        }
         const box = await instance.boundingBox();
         const mark = await instance.getByTestId('provider-status-mark').boundingBox();
         if (box === null || mark === null) throw new Error('V29: row and status need measurable geometry');
@@ -105,8 +111,9 @@ for (const width of [1440, 390]) {
           await available.getByRole('button').first().click();
           await row('subscription:weekly').hover();
         }
-        await expect(available.getByTestId('provider-status-mark')).toHaveAttribute('data-status', 'ok');
-        expect(await findLowContrast(page, '[data-instance-id="subscription:low"]'), `A3: Available glyph reaches 3:1 on ${state} rows (${theme})`).toEqual([]);
+        await expect(available).toHaveAttribute('data-tone', 'ok');
+        await expect(available.getByTestId('provider-status-mark')).toHaveCount(0);
+        expect(await findLowContrast(page, '[data-instance-id="subscription:low"]'), `A3: Available row contrast (${theme})`).toEqual([]);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth), 'R1: no horizontal overflow').toBeLessThanOrEqual(width);
       const prefix = `/tmp/tidy-r17-shots/statuses-${width}-${theme}`;

@@ -71,7 +71,7 @@ test('C7: disabled controls sit beside clear explanatory context', async ({ page
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     return undefined;
   });
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   await expect(page.getByTestId('frequent-models-add')).toBeDisabled();
   await expect(page.getByTestId('frequent-models-empty')).toHaveText(
     '暂无可添加的模型。',

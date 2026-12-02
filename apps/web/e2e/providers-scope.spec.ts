@@ -43,19 +43,23 @@ test('provider rows open an editor; the selection lives in the URL and survives 
 
   await page.reload();
   await expect(instance(page, 'provider:prov-relay')).toHaveAttribute('aria-current', 'true');
-  await expect(editor(page).getByLabel('名称')).toHaveValue('R3 网关');
+  await expect(editor(page).getByTestId('provider-rename')).toHaveText('R3 网关');
 });
 
-test('OAuth providers show no API key row; key providers show a write-only key row', async ({
+test('OAuth providers show no API key action; key providers show replace credential in overflow menu', async ({
   page,
 }) => {
   await page.goto(`${FLEET}&item=provider%3Aprov-copilot`);
   await expect(editor(page)).toContainText('OAuth');
-  await expect(editor(page).getByRole('button', { name: '更换', exact: true })).toHaveCount(0);
+  await editor(page).getByTestId('provider-more-actions').click();
+  await expect(page.getByTestId('key-replace-button')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(editor(page).getByTestId('provider-test-all')).toBeVisible();
   await page.goto(`${FLEET}&item=provider%3Aprov-anthropic`);
   await expect(editor(page)).toContainText('Anthropic Messages');
-  await expect(editor(page).getByRole('button', { name: '更换', exact: true })).toBeVisible();
+  await editor(page).getByTestId('provider-more-actions').click();
+  await expect(page.getByRole('menu')).toContainText('更换凭据');
+  await expect(page.getByTestId('key-replace-button')).toHaveCount(1);
 });
 
 test('an unknown item and a leftover scope param fall back to the first row', async ({ page }) => {
@@ -162,7 +166,8 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
   });
   await page.goto('/app/resources/providers');
 
-  const name = editor(page).getByLabel('名称');
+  await editor(page).getByTestId('provider-rename').click();
+  const name = editor(page).getByTestId('provider-rename-input');
   await name.fill('Anthropic 主账号');
   await name.press('Enter');
   await expect.poll(() => calls).toContain('PATCH p1 {"label":"Anthropic 主账号"}');
@@ -172,9 +177,10 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
   await baseUrl.blur();
   await expect.poll(() => calls).toContain('PATCH p1 {"baseUrl":"https://proxy.example.invalid"}');
 
-  await editor(page).getByRole('button', { name: '更换', exact: true }).click();
-  await editor(page).getByLabel('新的 API key').fill('sk-test-new');
-  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await editor(page).getByTestId('provider-more-actions').click();
+  await page.getByTestId('key-replace-button').click();
+  await page.getByTestId('key-replace-input').fill('sk-test-new');
+  await page.getByTestId('key-replace-save').click();
   await expect.poll(() => calls).toContain('PATCH p1 {"apiKey":"sk-test-new"}');
 
   await editor(page).getByRole('button', { name: '从上游选择' }).click();
@@ -187,13 +193,15 @@ test('live: provider edits send the agreed requests and touch no Runner', async 
       'PATCH p1 {"models":[{"id":"claude-haiku-5-5","name":"Claude Haiku 5.5"},{"id":"claude-opus-5-5","name":"Claude Opus 5.5"}]}',
     );
   await expect.poll(() => calls).toContain('TEST p1 claude-opus-5-5');
+  await page.keyboard.press('Escape');
 
   await editor(page).getByRole('button', { name: '移除 claude-haiku-5-5' }).click();
   await expect
     .poll(() => calls)
     .toContain('PATCH p1 {"models":[{"id":"claude-opus-5-5","name":"Claude Opus 5.5"}]}');
 
-  await editor(page).getByRole('button', { name: '移除', exact: true }).click();
+  await editor(page).getByTestId('provider-more-actions').click();
+  await page.getByRole('menuitem', { name: '移除', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '移除', exact: true }).click();
   await expect.poll(() => calls).toContain('DELETE p1');
 
@@ -284,7 +292,8 @@ test('live: a finished save does not wipe a draft typed into another field', asy
   });
   await page.goto('/app/resources/providers');
 
-  const name = editor(page).getByLabel('名称');
+  await editor(page).getByTestId('provider-rename').click();
+  const name = editor(page).getByTestId('provider-rename-input');
   await name.fill('Anthropic 主账号');
   await name.press('Enter');
   const baseUrl = editor(page).getByLabel('地址');
@@ -322,7 +331,8 @@ test('a subscription shows no standing sentences: the test cost sits on Test all
   await expect(page.getByTestId('subscription-test-cost')).toHaveText(
     '每个模型测试会发一次很短的请求，算在订阅额度里。',
   );
-  await detail.getByRole('button', { name: '移除', exact: true }).click();
+  await detail.getByTestId('provider-more-actions').click();
+  await page.getByRole('menuitem', { name: '移除', exact: true }).click();
   await expect(page.getByRole('alertdialog')).toContainText('移除后，后续步骤不再使用这个订阅。');
   await page.keyboard.press('Escape');
   await page.locator('[data-instance-id="subscription:sub-old-laptop"]').click();

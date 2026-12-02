@@ -34,12 +34,6 @@ import {
   SignInAgainButton,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
-import {
-  SettingsCard,
-  SettingsDangerZone,
-  SettingsRow,
-  SettingsSection,
-} from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import { useI18n } from '../i18n/provider.js';
@@ -50,9 +44,9 @@ import {
   CheckResultPopover,
   FAILURE_SENTENCE,
   FAILURE_SHORT,
-  KeyField,
   ModelChip,
   ModelTestReport,
+  ProviderMoreActionsMenu,
   useModelTests,
 } from './provider-editors.js';
 import { QuotaSection } from './subscription-quota.js';
@@ -216,6 +210,7 @@ function hostRunnerStatusLabel(account: SubscriptionAccount, t: TFunc): string |
   const logins = account.runnerLogins ?? [];
   const signedIn = logins.filter((entry) => entry.status === 'ok').map((entry) => entry.name);
   const notSignedIn = logins.filter((entry) => entry.status !== 'ok').map((entry) => entry.name);
+  const onlineNotSignedIn = logins.filter((entry) => entry.online && entry.status !== 'ok');
   const boundName = account.runnerName ?? null;
   const summary = hostAvailabilitySummary(signedIn, logins.length, t);
 
@@ -236,8 +231,8 @@ function hostRunnerStatusLabel(account: SubscriptionAccount, t: TFunc): string |
     return t(FAILED_LABEL.unavailable);
   }
   if (account.runnerLogin === 'ok') {
+    if (onlineNotSignedIn.length === 0) return null;
     if (summary !== null) return summary;
-    if (boundName !== null) return t('已在 {machine} 登录', { machine: boundName });
     return null;
   }
   return null;
@@ -741,46 +736,47 @@ export function SubscriptionDetail({
         ].join(' · ')}
         {...(actions.onRename === undefined ? {} : { onRename: actions.onRename })}
         aside={
-          (actions.onSignInAgain !== undefined ||
-            showRuntimeUpdate ||
-            actions.onVerify !== undefined) && (
-            <span className="flex items-center gap-2">
-              {actions.onSignInAgain !== undefined && (
-                <SignInAgainButton
-                  onClick={actions.onSignInAgain}
-                  pending={actions.signingInAgain === true}
-                />
-              )}
-              {showRuntimeUpdate && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="runtime-update"
-                  disabled={runtimeUpdating}
-                  aria-label={
-                    runtimeUpdate.availableVersion !== null
-                      ? t('更新到 {version}', { version: `v${runtimeUpdate.availableVersion}` })
-                      : t('更新')
-                  }
-                  onClick={actions.onUpdateRuntime}
-                >
-                  {runtimeUpdating ? t('更新中…') : t('更新')}
-                </Button>
-              )}
-              {actions.onVerify !== undefined && (
-                <Button
-                  ref={setVerifyEl}
-                  variant="outline"
-                  size="sm"
-                  data-testid="subscription-verify"
-                  disabled={verifying}
-                  onClick={actions.onVerify}
-                >
-                  {t('验证')}
-                </Button>
-              )}
-            </span>
-          )
+          <span className="flex items-center gap-2">
+            {actions.onSignInAgain !== undefined && (
+              <SignInAgainButton
+                onClick={actions.onSignInAgain}
+                pending={actions.signingInAgain === true}
+              />
+            )}
+            {showRuntimeUpdate && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="runtime-update"
+                disabled={runtimeUpdating}
+                aria-label={
+                  runtimeUpdate.availableVersion !== null
+                    ? t('更新到 {version}', { version: `v${runtimeUpdate.availableVersion}` })
+                    : t('更新')
+                }
+                onClick={actions.onUpdateRuntime}
+              >
+                {runtimeUpdating ? t('更新中…') : t('更新')}
+              </Button>
+            )}
+            {actions.onVerify !== undefined && (
+              <Button
+                ref={setVerifyEl}
+                variant="outline"
+                size="sm"
+                data-testid="subscription-verify"
+                disabled={verifying}
+                onClick={actions.onVerify}
+              >
+                {t('验证')}
+              </Button>
+            )}
+            <ProviderMoreActionsMenu
+              onReplaceCredential={actions.onReplaceToken}
+              credentialAriaLabel={t('新的 Token')}
+              onRemove={actions.onRemove}
+            />
+          </span>
         }
       />
       {showRuntimeUpdate && (
@@ -814,17 +810,6 @@ export function SubscriptionDetail({
         </div>
       )}
       {relogin}
-      {actions.onReplaceToken !== undefined && (
-        <div data-testid="subscription-credential-card">
-          <SettingsCard>
-            <SettingsRow label={t('凭据')}>
-              <div className="w-full sm:w-72">
-                <KeyField ariaLabel={t('新的 Token')} onReplace={actions.onReplaceToken} />
-              </div>
-            </SettingsRow>
-          </SettingsCard>
-        </div>
-      )}
       <QuotaSection
         id={account.id}
         kind={account.vendor}
@@ -903,7 +888,7 @@ export function SubscriptionDetail({
               : t('尚未勾选模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="divide-y divide-border overflow-hidden rounded-(--radius-card) border border-border bg-card">
             {models.map((model) => (
               <ModelChip
                 key={model.id}
@@ -940,13 +925,6 @@ export function SubscriptionDetail({
           onClose={tests.close}
         />
       </section>
-      <SettingsSection title={t('管理')}>
-        <SettingsDangerZone
-          label={t('移除订阅')}
-          actionLabel={t('移除')}
-          onAction={actions.onRemove}
-        />
-      </SettingsSection>
     </div>
   );
 }

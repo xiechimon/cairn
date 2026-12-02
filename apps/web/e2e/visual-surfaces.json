@@ -149,7 +149,7 @@
     {
       "id": "model-routing",
       "url": "/app/settings/routing?scenario=model-routing",
-      "ready": "[data-testid=\"routing-section\"]",
+      "ready": "[data-testid=\"provider-editor\"]",
       "sources": [
         "apps/web/src/resources/model-routing-page.tsx",
         "apps/web/src/resources/routing-settings-page.tsx"

@@ -272,10 +272,7 @@ function QuotaReadings({
     </>
   );
   return (
-    <SettingsSection title={t('额度')} testId="subscription-quota">
-      <span className="text-meta text-content-secondary">
-        {quotaSourceLabel(ordered, balances, t)}
-      </span>
+    <SettingsSection title={quotaSourceLabel(ordered, balances, t)} testId="subscription-quota">
       {ordered.length ? (
         <SettingsCard className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_max-content_max-content] gap-x-2">
           {ordered.map((window) => {

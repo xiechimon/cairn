@@ -10,13 +10,14 @@ import {
   type UpstreamModelsResult,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Download, Play, Server, X } from 'lucide-react';
+import { Download, MoreHorizontal, Play, Server, X } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { keepNewerProvider } from '../api/provider-freshness.js';
 import { relativeTime } from '../board/rel-time.js';
 import { AnthropicMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { ModelMark } from '../components/model-identity.js';
 import { withCodeSpans } from '../components/notice-banner.js';
 import {
@@ -26,9 +27,14 @@ import {
   SignInAgainButton,
   TONE_DOT,
 } from '../components/providers/provider-panel.js';
-import { SettingsDangerZone, SettingsSection } from '../components/settings-list.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
+import { DialogFootRow, DialogShell } from '../components/ui/dialog-shell.js';
+import {
+  DropdownMenu,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent } from '../components/ui/popover.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
@@ -119,72 +125,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span className="text-meta text-content-tertiary">{label}</span>
       {children}
     </div>
-  );
-}
-
-export function KeyField({
-  onReplace,
-  ariaLabel,
-}: {
-  onReplace?: (key: string) => unknown;
-  ariaLabel?: string;
-}) {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState<string | null>(null);
-  const submit = (next: string) => {
-    Promise.resolve(onReplace?.(next)).then(
-      (ok) => {
-        if (ok !== false) setDraft(null);
-      },
-      () => {},
-    );
-  };
-  if (draft === null) {
-    return (
-      <span className="flex h-8 min-w-0 items-center justify-between gap-2 rounded-md px-2.5 ring-1 ring-input ring-inset">
-        <span className="truncate text-meta text-content-tertiary">{t('已加密保存')}</span>
-        <Button
-          variant="ghost"
-          size="xs"
-          data-testid="key-replace-button"
-          onClick={() => setDraft('')}
-        >
-          {t('更换')}
-        </Button>
-      </span>
-    );
-  }
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <Input
-        aria-label={ariaLabel ?? t('新的 API key')}
-        data-testid="key-replace-input"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        autoFocus
-        className={cn(FORM_CONTROL_CLS, 'min-w-0 flex-auto')}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setDraft(null);
-          if (event.key === 'Enter' && draft.trim() !== '') {
-            submit(draft.trim());
-          }
-        }}
-      />
-      <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
-        {t('取消')}
-      </Button>
-      <Button
-        size="sm"
-        data-testid="key-replace-save"
-        disabled={draft.trim() === ''}
-        onClick={() => submit(draft.trim())}
-      >
-        {t('保存')}
-      </Button>
-    </span>
   );
 }
 
@@ -546,6 +486,130 @@ export function ModelTestReport({
   );
 }
 
+export function ProviderMoreActionsMenu({
+  onReplaceCredential,
+  credentialAriaLabel,
+  onRemove,
+}: {
+  onReplaceCredential?: ((next: string) => unknown) | undefined;
+  credentialAriaLabel?: string;
+  onRemove: () => void;
+}) {
+  const { t } = useI18n();
+  const [replacing, setReplacing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const submit = () => {
+    const next = draft.trim();
+    if (next === '' || onReplaceCredential === undefined || saving) return;
+    setSaving(true);
+    Promise.resolve(onReplaceCredential(next))
+      .then(
+        (ok) => {
+          if (ok !== false) {
+            setReplacing(false);
+            setDraft('');
+          }
+        },
+        () => {},
+      )
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <>
+      <DropdownMenu>
+        <IconTooltip
+          label={t('更多操作')}
+          trigger={
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  data-testid="provider-more-actions"
+                  aria-label={t('更多操作')}
+                />
+              }
+            />
+          }
+        >
+          <MoreHorizontal aria-hidden className="size-4" />
+        </IconTooltip>
+        <KeyedMenuContent align="end">
+          {onReplaceCredential !== undefined && (
+            <>
+              <KeyedMenuItem
+                shortcut="R"
+                data-testid="key-replace-button"
+                onClick={() => {
+                  setDraft('');
+                  setReplacing(true);
+                }}
+              >
+                {t('更换凭据')}
+              </KeyedMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <KeyedMenuItem shortcut="D" variant="destructive" onClick={onRemove}>
+            {t('移除')}
+          </KeyedMenuItem>
+        </KeyedMenuContent>
+      </DropdownMenu>
+      {replacing && (
+        <DialogShell
+          title={t('更换凭据')}
+          size="s"
+          open={replacing}
+          onClose={() => {
+            setReplacing(false);
+            setDraft('');
+          }}
+          footer={
+            <DialogFootRow>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setReplacing(false);
+                  setDraft('');
+                }}
+              >
+                {t('取消')}
+              </Button>
+              <Button
+                size="sm"
+                data-testid="key-replace-save"
+                disabled={draft.trim() === '' || saving}
+                onClick={submit}
+              >
+                {t('保存')}
+              </Button>
+            </DialogFootRow>
+          }
+        >
+          <Input
+            aria-label={credentialAriaLabel ?? t('新的 API key')}
+            data-testid="key-replace-input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+            className={cn(FORM_CONTROL_CLS, 'w-full')}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && draft.trim() !== '') submit();
+            }}
+          />
+        </DialogShell>
+      )}
+    </>
+  );
+}
+
 export function ModelChip({
   id,
   label = id,
@@ -571,28 +635,41 @@ export function ModelChip({
   const failure = failureOf(check);
   const running = check?.phase === 'running';
   return (
-    <span
+    <div
       data-testid={testId}
       data-model-id={id}
       data-liveness={dead ? 'dead' : 'alive'}
       data-check={
         check === undefined ? 'none' : running ? check.phase : failure === null ? 'ok' : 'failed'
       }
-      className="inline-flex min-h-7 max-w-full items-center gap-1.5 rounded-md bg-secondary py-0.5 pr-0.5 pl-2.5 text-ui text-foreground ring-1 ring-border pointer-coarse:min-h-9"
+      className="flex min-h-10 w-full min-w-0 items-center gap-2 bg-card px-3 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
     >
       <ModelMark modelId={id} />
-      <span
-        className={cn(
-          'min-w-0 [overflow-wrap:anywhere]',
-          dead && 'text-content-tertiary line-through',
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        {label === id ? (
+          <code
+            className={cn(
+              'min-w-0 truncate font-mono text-caption text-foreground',
+              dead && 'text-content-tertiary line-through',
+            )}
+          >
+            {id}
+          </code>
+        ) : (
+          <span
+            className={cn(
+              'min-w-0 truncate [overflow-wrap:anywhere]',
+              dead && 'text-content-tertiary line-through',
+            )}
+          >
+            {label}
+          </span>
         )}
-      >
-        {label}
       </span>
       {meta}
       {dead && <span className="flex-none text-meta text-content-tertiary">{t('已下架')}</span>}
       {(onTest !== undefined || onRemove !== undefined) && (
-        <span className="inline-flex flex-none items-center">
+        <span className="ml-auto inline-flex flex-none items-center gap-0.5">
           {onTest !== undefined && (
             <IconTooltip
               label={t('测试 {name}', { name: id })}
@@ -627,7 +704,7 @@ export function ModelChip({
           )}
         </span>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -751,34 +828,40 @@ export function TeamProviderEditor({
         name={record.label}
         version={runtimeUpdate?.installedVersion ?? null}
         kind={[...(accountMeta === null ? [] : [accountMeta]), t(providerKind(record))].join(' · ')}
+        {...(actions.patch === undefined ? {} : { onRename: (label: string) => fire({ label }) })}
         aside={
-          (actions.onSignInAgain !== undefined || showRuntimeUpdate) && (
-            <span className="flex items-center gap-2">
-              {actions.onSignInAgain !== undefined && (
-                <SignInAgainButton
-                  onClick={actions.onSignInAgain}
-                  pending={actions.signingInAgain === true}
-                  testId="provider-sign-in-again"
-                />
-              )}
-              {showRuntimeUpdate && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="runtime-update"
-                  disabled={runtimeUpdating}
-                  aria-label={
-                    runtimeUpdate.availableVersion !== null
-                      ? t('更新到 {version}', { version: `v${runtimeUpdate.availableVersion}` })
-                      : t('更新')
-                  }
-                  onClick={actions.onUpdateRuntime}
-                >
-                  {runtimeUpdating ? t('更新中…') : t('更新')}
-                </Button>
-              )}
-            </span>
-          )
+          <span className="flex items-center gap-2">
+            {actions.onSignInAgain !== undefined && (
+              <SignInAgainButton
+                onClick={actions.onSignInAgain}
+                pending={actions.signingInAgain === true}
+                testId="provider-sign-in-again"
+              />
+            )}
+            {showRuntimeUpdate && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="runtime-update"
+                disabled={runtimeUpdating}
+                aria-label={
+                  runtimeUpdate.availableVersion !== null
+                    ? t('更新到 {version}', { version: `v${runtimeUpdate.availableVersion}` })
+                    : t('更新')
+                }
+                onClick={actions.onUpdateRuntime}
+              >
+                {runtimeUpdating ? t('更新中…') : t('更新')}
+              </Button>
+            )}
+            <ProviderMoreActionsMenu
+              onReplaceCredential={
+                oauth || actions.patch === undefined ? undefined : (apiKey) => fire({ apiKey })
+              }
+              credentialAriaLabel={t('新的 API key')}
+              onRemove={() => setConfirming(true)}
+            />
+          </span>
         }
       />
       {showRuntimeUpdate && (
@@ -805,17 +888,8 @@ export function TeamProviderEditor({
       <div className="@container">
         <div
           data-testid="provider-connection"
-          className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1fr)]"
+          className="grid grid-cols-1 gap-3 @sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]"
         >
-          <Field label={t('名称')}>
-            <CommitInput
-              key={`label:${record.label}`}
-              label={t('名称')}
-              value={record.label}
-              className="sm:w-full"
-              onCommit={(label) => fire({ label })}
-            />
-          </Field>
           <Field label={t('协议')}>
             <span
               data-testid="provider-protocol"
@@ -833,11 +907,6 @@ export function TeamProviderEditor({
               onCommit={(baseUrl) => fire({ baseUrl })}
             />
           </Field>
-          {!oauth && (
-            <Field label="API key">
-              <KeyField onReplace={(apiKey) => fire({ apiKey })} />
-            </Field>
-          )}
         </div>
       </div>
       <section data-testid="provider-models" className="flex min-w-0 flex-col gap-2">
@@ -880,7 +949,7 @@ export function TeamProviderEditor({
             {t('尚未选择模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="divide-y divide-border overflow-hidden rounded-(--radius-card) border border-border bg-card">
             {models.map((model) => (
               <ModelChip
                 key={model.id}
@@ -903,13 +972,6 @@ export function TeamProviderEditor({
           onClose={tests.close}
         />
       </section>
-      <SettingsSection title={t('管理')}>
-        <SettingsDangerZone
-          label={t('移除服务商')}
-          actionLabel={t('移除')}
-          onAction={() => setConfirming(true)}
-        />
-      </SettingsSection>
       {actions.listUpstream !== undefined && picker !== null && (
         <UpstreamModelPicker
           endpoint={modelsEndpoint(record)}

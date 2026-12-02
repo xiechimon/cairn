@@ -5,11 +5,12 @@ import { mockLive } from './chief-home-mock';
 const NOW = Date.now();
 const HOUR = 3_600_000;
 
-test('fixture: the routing page holds the provider list above the rule graph', async ({
+test('fixture: the routing page separates providers from the rule graph tab', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=model-routing');
-  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByTestId('routing-tab-providers')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('routing-tab-routing')).toHaveAttribute('aria-checked', 'false');
   const rows = page.getByTestId('provider-instance');
   await expect(rows.filter({ hasText: '订阅' })).toHaveCount(4);
   const work = page.locator('[data-instance-id="subscription:sub-work"]');
@@ -22,6 +23,7 @@ test('fixture: the routing page holds the provider list above the rule graph', a
   await expect(detail.locator('[data-window]')).toHaveCount(0);
   await expect(detail.getByRole('progressbar')).toHaveCount(2);
 
+  await page.getByTestId('routing-tab-routing').click();
   const graph = page.getByTestId('routing-section');
   await expect(graph.locator('[data-routing-source]')).toHaveCount(3);
   await expect(graph.locator('[data-routing-source="claude-models"]')).toHaveCount(0);
@@ -170,7 +172,8 @@ test('live: rename, verify and remove hit the agreed routes', async ({
   await page.locator('[data-instance-id="subscription:s2"]').click();
   await expect(detail).toHaveAttribute('data-account-id', 's2');
   await expect(detail.getByTestId('provider-rename')).toHaveText('Legacy');
-  await detail.getByRole('button', { name: '移除', exact: true }).click();
+  await detail.getByTestId('provider-more-actions').click();
+  await page.getByRole('menuitem', { name: '移除', exact: true }).click();
   const confirm = page.getByRole('alertdialog');
   await expect(confirm).toContainText('Legacy');
   await confirm.getByRole('button', { name: '移除', exact: true }).click();

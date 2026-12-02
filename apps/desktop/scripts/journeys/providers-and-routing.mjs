@@ -83,7 +83,6 @@ export default async function providersAndRouting({ window, mode, evidenceDir })
 
   await window.goto(new URL('/app/settings/routing', window.url()).toString());
   await window.getByTestId('routing-add-provider').waitFor({ timeout: 15_000 });
-  await window.getByTestId('routing-section').waitFor({ timeout: 15_000 });
 
   const row = window
     .locator('[data-testid="provider-instance"]:not([aria-current="true"])')
@@ -96,6 +95,9 @@ export default async function providersAndRouting({ window, mode, evidenceDir })
       `[data-testid="provider-instance"][data-instance-id="${targetId}"][aria-current="true"]`,
     )
     .waitFor({ timeout: 15_000 });
+
+  await window.getByTestId('routing-tab-routing').click();
+  await window.getByTestId('routing-section').waitFor({ timeout: 15_000 });
 
   await window.screenshot({ path: join(evidenceDir, `${mode}-providers-and-routing.png`) });
 }

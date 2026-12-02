@@ -264,7 +264,7 @@ describe('expired and invalid subscription re-sign-in', () => {
         { runnerId: 'm-mini', name: 'Mini', online: false, status: 'unavailable' },
       ],
     });
-    expect(subscriptionStatusView(twoMachines, NOW, t, clock).label).toBe('2 台执行机可用');
+    expect(subscriptionStatusView(twoMachines, NOW, t, clock).label).toBeNull();
 
     const soleMachine = makeAccount('antigravity', {
       state: 'ok',
@@ -275,7 +275,7 @@ describe('expired and invalid subscription re-sign-in', () => {
       runnerLogin: 'ok',
       runnerLogins: [{ runnerId: 'm-mac', name: 'studioMac', online: true, status: 'ok' }],
     });
-    expect(subscriptionStatusView(soleMachine, NOW, t, clock).label).toBe('已在 studioMac 登录');
+    expect(subscriptionStatusView(soleMachine, NOW, t, clock).label).toBeNull();
   });
 
   it('displays accountName cleanly beside label in list, detail header, and warning banner without duplicating', () => {
@@ -284,7 +284,8 @@ describe('expired and invalid subscription re-sign-in', () => {
       accountName: 'ian@anthropic.test',
     });
     const html = renderProviders({ subscriptions: [account] });
-    expect(html).toContain('Claude 订阅 (ian@anthropic.test)');
+    expect(html).toContain('data-testid="provider-secondary"');
+    expect(html).toContain('ian@anthropic.test');
     expect(html.match(/ian@anthropic\.test/g)?.length).toBeGreaterThanOrEqual(2);
 
     const dedupAccount = makeAccount('claude', {
@@ -292,6 +293,7 @@ describe('expired and invalid subscription re-sign-in', () => {
       accountName: 'ian@anthropic.test',
     });
     const dedupHtml = renderProviders({ subscriptions: [dedupAccount] });
+    expect(dedupHtml).not.toContain('data-testid="provider-secondary"');
     expect(dedupHtml).not.toContain('ian@anthropic.test (ian@anthropic.test)');
 
     const warningText = subscriptionLoginWarning(

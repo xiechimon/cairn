@@ -247,7 +247,8 @@ test('provider removal shows an error on refusal and success after confirmation'
   await page.goto('/app/settings/routing');
   await page.locator('[data-instance-id="provider:prov-signed-in"]').click();
   const remove = async () => {
-    await page.getByTestId('provider-editor').getByRole('button', { name: '移除', exact: true }).click();
+    await page.getByTestId('provider-editor').getByTestId('provider-more-actions').click();
+    await page.getByRole('menuitem', { name: '移除', exact: true }).click();
     const dialog = page.getByRole('alertdialog');
     await dialog.getByRole('button', { name: '移除', exact: true }).click();
     await expect(dialog).toBeHidden();

@@ -4,7 +4,7 @@ import { mockLive } from './chief-home-mock';
 test('model selector with no rules offers the Coordinator picker, no task row, and no Runner or policy controls', async ({
   page,
 }) => {
-  await page.goto('/app/settings/routing?scenario=01');
+  await page.goto('/app/settings/routing?scenario=01&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await expect(settings.locator('[data-settings-section="routing"]')).toHaveAttribute(
     'aria-current',
@@ -28,7 +28,7 @@ test('model selector with no rules offers the Coordinator picker, no task row, a
 test('model selector lists the frequently used models in place of the task row, never review or policies', async ({
   page,
 }) => {
-  await page.goto('/app/settings/routing?scenario=routing-settings');
+  await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await expect(settings.getByTestId('routing-rule-session')).toHaveCount(0);
   await expect(settings.getByTestId('routing-rule-new-session')).toHaveCount(0);
@@ -43,15 +43,16 @@ test('model selector lists the frequently used models in place of the task row, 
   await expect(settings.getByText('不可用时，依次使用')).toHaveCount(0);
 });
 
-test('V6: the two add actions on the Model page are the same outline tier, and a set Coordinator row carries no subtitle', async ({
+test('V6: add actions match their region tier, and a set Coordinator row carries no subtitle', async ({
   page,
 }) => {
   await page.goto('/app/settings/routing?scenario=model-routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await expect(settings.getByTestId('routing-add-provider')).toHaveAttribute(
     'data-variant',
-    'outline',
+    'ghost',
   );
+  await settings.getByTestId('routing-tab-routing').click();
   await expect(settings.getByTestId('frequent-models-add')).toHaveAttribute(
     'data-variant',
     'outline',
@@ -65,7 +66,7 @@ test('V6: the two add actions on the Model page are the same outline tier, and a
 test('the model menu groups by runtime and greys nothing, not for the Coordinator and not for a runtime no Runner has turned on', async ({
   page,
 }) => {
-  await page.goto('/app/settings/routing?scenario=routing-settings');
+  await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await settings
     .getByTestId('routing-rule-new-coordinator')
@@ -85,7 +86,7 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
   );
   await page.keyboard.press('Escape');
 
-  await page.goto('/app/settings/routing?scenario=routing-settings-pi-only');
+  await page.goto('/app/settings/routing?scenario=routing-settings-pi-only&tab=routing');
   await page
     .getByRole('dialog', { name: '设置' })
     .locator('#route-coordinator .routing-rule-model-select')
@@ -103,7 +104,7 @@ test('the model menu groups by runtime and greys nothing, not for the Coordinato
 test('rules that cannot run say why, preview what the fix changes, and offer no fix without a default', async ({
   page,
 }) => {
-  await page.goto('/app/settings/routing?scenario=routing-rule-issues');
+  await page.goto('/app/settings/routing?scenario=routing-rule-issues&tab=routing');
   const issues = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issues');
   const session = issues.getByTestId('routing-rule-issue-session');
   await expect(session).toContainText('任务：没有执行机启用 Claude Code');
@@ -170,7 +171,7 @@ test('the fix sends the suggested change as is and the warning leaves once the r
   page,
 }) => {
   const seen = await mockIssue(page, () => ({ status: 200, body: {} }));
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-session');
   await expect(row).toContainText('任务：服务商 domestic-proxy 没有 API key');
   await expect(row).toContainText('修复后改用 GLM-5.3 · domestic-proxy，并清空首选执行机、思考强度。');
@@ -184,7 +185,7 @@ test('a rule changed since it was read reloads the settings and says so', async 
     status: 409,
     body: { error: 'routing rule changed since it was read' },
   }));
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const row = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-issue-session');
   await row.getByTestId('routing-rule-fix-session').click();
   await expect(page.locator('[data-sonner-toast]').first()).toContainText(
@@ -223,7 +224,7 @@ test('adding, tuning and removing a frequently used model saves the whole list',
       });
     return undefined;
   });
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
   await expect(card.getByTestId('frequent-models-empty')).toBeVisible();
   await expect(card.locator('h2 + p')).toHaveCount(0);
@@ -291,7 +292,7 @@ test('a stored Devin model shows available and the picker offers the Devin group
       });
     return undefined;
   });
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
   const row = card.getByTestId('frequent-model-row');
   await expect(row).toHaveCount(1);
@@ -316,7 +317,7 @@ test('a stored Devin model shows available and the picker offers the Devin group
 test('the Model page renders no thinking selector without a real choice and no cannot-do label (C25)', async ({
   page,
 }) => {
-  await page.goto('/app/settings/routing?scenario=routing-settings');
+  await page.goto('/app/settings/routing?scenario=routing-settings&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   await expect(settings.getByTestId('frequent-model-row').first()).toBeVisible();
   await expect(settings.getByText(/不可调|Fixed/)).toHaveCount(0);
@@ -371,7 +372,7 @@ test('frequently used models support mouse drag and keyboard reordering with per
     return undefined;
   });
 
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const card = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-models');
   const rows = card.getByTestId('frequent-model-row');
   const rowIds = () =>
@@ -612,7 +613,7 @@ test('project override rows reset coordinator overrides via PATCH, disable while
     return undefined;
   });
 
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   const overrides = settings.getByTestId('routing-project-overrides');
   await expect(overrides).toBeVisible();
@@ -682,7 +683,7 @@ test('project override reset keeps row and shows toast when PATCH fails', async 
     return undefined;
   });
 
-  await page.goto('/app/settings/routing');
+  await page.goto('/app/settings/routing?tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   const overrides = settings.getByTestId('routing-project-overrides');
   await overrides.getByRole('button', { name: /1 个项目单独设置了模型/ }).click();
@@ -710,7 +711,7 @@ test('S6: narrow 390px Model routing wraps cleanly without clipping and empty Fr
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/app/settings/routing?scenario=01');
+  await page.goto('/app/settings/routing?scenario=01&tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
   const empty = settings.getByTestId('frequent-models-empty');
   await expect(empty).toBeVisible();
@@ -718,7 +719,7 @@ test('S6: narrow 390px Model routing wraps cleanly without clipping and empty Fr
     await empty.evaluate((el) => el.closest('[data-slot="card"]') !== null),
   ).toBe(false);
 
-  await page.goto('/app/settings/routing?scenario=model-routing');
+  await page.goto('/app/settings/routing?scenario=model-routing&tab=routing');
   const coordinator = page.getByRole('dialog', { name: '设置' }).getByTestId('routing-rule-coordinator');
   await expect(coordinator).toBeVisible();
   const box = await coordinator.boundingBox();
