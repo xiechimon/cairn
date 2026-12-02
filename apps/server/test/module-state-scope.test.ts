@@ -32,6 +32,8 @@ const ALLOWED: Record<string, string> = {
     'call order for each thread session of this runner process; entries leave when idle',
   'apps/daemon/src/computer/agent-browser.ts:openedSessions':
     'thread sessions this process opened, closed at shutdown',
+  'apps/daemon/src/computer/agent-browser.ts:sessionSecrets':
+    'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
   'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
   'apps/daemon/src/step-env.ts:AMBIENT_GOOGLE_AUTH':
     'constant environment-variable name lookup; never mutated or populated from an instance',
@@ -59,6 +61,10 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/lib/remote-routes.ts:WILDCARD_HOSTS': 'constant lookup table',
   'apps/server/src/lib/token-auth.ts:READ_METHODS': 'constant lookup table',
   'apps/server/src/services/blockers.ts:DEAD_ENDS': 'constant lookup table',
+  'apps/server/src/services/browser-vault.ts:dispatchSecretGrants':
+    'in-flight single-use secret dispatch grants keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
+  'apps/server/src/services/browser-vault.ts:callRedactionValues':
+    'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
   'apps/server/src/services/computer-call-store.ts:pendingCalls':
     'in-flight computer calls keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',

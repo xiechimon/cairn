@@ -238,3 +238,15 @@ export type ComputerBrowserTool = (typeof COMPUTER_BROWSER_TOOLS)[number];
 export function isComputerBrowserTool(name: string): name is ComputerBrowserTool {
   return (COMPUTER_BROWSER_TOOLS as readonly string[]).includes(name);
 }
+
+export const browserSecretGrantItemSchema = z.strictObject({
+  secretName: z.string().min(1),
+  approvedOrigin: z.string().min(1),
+  value: z.string().min(1),
+});
+export type BrowserSecretGrantItem = z.infer<typeof browserSecretGrantItemSchema>;
+
+export const machineBrowserSecretsResponseSchema = z.strictObject({
+  secrets: z.array(browserSecretGrantItemSchema),
+});
+export type MachineBrowserSecretsResponse = z.infer<typeof machineBrowserSecretsResponseSchema>;

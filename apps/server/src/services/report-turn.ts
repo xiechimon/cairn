@@ -58,6 +58,15 @@ const ACTION_WAKE_PROVENANCE_PREFIX = 'action-proposal:';
 function mailTurnAllows(name: string, params: Record<string, unknown>): boolean {
   if (name === 'user_computer_shell')
     return params.escalate === true && params.cancelCallId === undefined;
+  if (name === 'browser_act' && Array.isArray(params.actions)) {
+    const usesSecret = params.actions.some(
+      (item) =>
+        item !== null &&
+        typeof item === 'object' &&
+        (item as Record<string, unknown>).kind === 'submit_secret',
+    );
+    if (usesSecret) return false;
+  }
   return MAIL_TURN_OPEN_TOOLS.has(name) || name.startsWith(CONNECTOR_TOOL_PREFIX);
 }
 

@@ -69,6 +69,7 @@ import {
   claimAntigravityUsageProbe,
   finishAntigravityUsageProbe,
 } from './services/antigravity-usage-probes.js';
+import { redeemBrowserSecretGrant } from './services/browser-vault.js';
 import { recordBuildProvenance } from './services/build-provenance.js';
 import { ASK_PARK_MS } from './services/chief-questions.js';
 import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
@@ -1091,6 +1092,14 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
           201,
         ),
     );
+  });
+
+  app.get('/api/machine/computer/:callId/secrets', (c) => {
+    const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
+    const row = me(c);
+    const payload = redeemBrowserSecretGrant({ db: deps.db, box: deps.box }, row.id, callId);
+    c.header('cache-control', 'no-store');
+    return c.json(payload);
   });
 
   app.post('/api/machine/credential/bind', async (c) => {

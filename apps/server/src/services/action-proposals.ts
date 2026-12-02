@@ -34,6 +34,12 @@ import {
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import {
+  BROWSER_SECRET_AUTHORIZE_ACTION,
+  browserSecretWakePrompt,
+  parseBrowserSecretBinding,
+  validateBrowserSecretApproval,
+} from './browser-vault.js';
 import { type ChiefDeps, enqueueChiefStep } from './chief.js';
 import {
   ACTION_PROPOSAL_CARD_MARKER,
@@ -114,7 +120,11 @@ function sendsOutside(deps: AnswerDeps, actionId: string): boolean {
 }
 
 function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean {
-  return sendsOutside(deps, actionId) || actionId === HOST_SHELL_ESCALATION_ACTION;
+  return (
+    sendsOutside(deps, actionId) ||
+    actionId === HOST_SHELL_ESCALATION_ACTION ||
+    actionId === BROWSER_SECRET_AUTHORIZE_ACTION
+  );
 }
 
 export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX}${proposalId}`;
@@ -514,6 +524,10 @@ function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: numb
     journal(tx, row, 'run', now);
     return;
   }
+  if (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) {
+    validateBrowserSecretApproval(tx, row.teamId, JSON.parse(row.inputJson));
+    return;
+  }
   if (sendsOutside(deps, row.actionId)) return;
   if (row.actionId === 'todo.delete') {
     runTodoDelete(deps, tx, row, now);
@@ -552,12 +566,15 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         throw new HttpError(409, `proposal ${input.proposalId} is not pending`);
       }
       if (
-        row.actionId === HOST_SHELL_ESCALATION_ACTION &&
+        (row.actionId === HOST_SHELL_ESCALATION_ACTION ||
+          row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) &&
         !isOwnerDecider(tx, input.decidedBy, input.teamId)
       ) {
         throw new HttpError(
           403,
-          'only the owner can approve running a command without the sandbox',
+          row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION
+            ? 'only the owner can approve filling a secret into a browser page'
+            : 'only the owner can approve running a command without the sandbox',
         );
       }
       const digest = storedCardDigest(row);
@@ -582,7 +599,9 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         );
       }
       const standing =
-        input.decision === 'always' && entryOf(deps, row.actionId)?.standingGrant === true;
+        input.decision === 'always' &&
+        (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION ||
+          entryOf(deps, row.actionId)?.standingGrant === true);
       if (input.decision === 'always' && !standing)
         throw new HttpError(409, 'standing grant not offered');
       if (input.decision === 'refuse') {
@@ -706,6 +725,12 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       } else {
         prompt = hostShellEscalationWakePrompt(row.outcome, binding);
       }
+    } else if (actionId === BROWSER_SECRET_AUTHORIZE_ACTION && proposal !== undefined) {
+      let binding = null;
+      try {
+        binding = parseBrowserSecretBinding(JSON.parse(proposal.inputJson));
+      } catch {}
+      prompt = browserSecretWakePrompt(row.outcome, binding, row.proposalId);
     } else {
       const entry =
         actionId === undefined

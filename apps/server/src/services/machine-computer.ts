@@ -22,6 +22,8 @@ import {
   OWN_BROWSER_COMMANDS_MAX_CHARS,
   OWN_BROWSER_TOOL,
   redactSecrets,
+  repairBrowserToolInput,
+  repairOwnBrowserToolParams,
   STAGE_ATTACHMENT_TIMEOUT_MS,
   serverText,
   TAKEOVER_HANDED_BACK,
@@ -52,6 +54,14 @@ import {
   pinAgentBrowserComputer,
 } from './agent-browser-computer.js';
 import { requireAttachmentRow } from './attachments.js';
+import {
+  browserSecretsForRedaction,
+  clearBrowserSecretRedaction,
+  commitBrowserSecretDispatch,
+  dropBrowserSecretGrants,
+  prepareBrowserSecretDispatch,
+  revokeDispatchBrowserSecretGrant,
+} from './browser-vault.js';
 import { NotFoundError } from './builds.js';
 import { enqueueChiefStep, parseChiefTrigger } from './chief.js';
 import { announceQuestion } from './chief-questions.js';
@@ -73,7 +83,7 @@ import {
   cancelSingleComputerCall,
   computerCallId,
   computerDeadlineMs,
-  dropComputerWaiters,
+  dropComputerWaiters as dropPendingComputerWaiters,
   getPendingComputerCall,
   isBackgroundedComputerCall,
   isFinalComputerCallState,
@@ -143,11 +153,16 @@ export {
   COMPUTER_STORED_PARAM_CHARS,
   computerCallId,
   computerDeadlineMs,
-  dropComputerWaiters,
+  dropBrowserSecretGrants,
   settleComputerCall,
   stopThreadBackgroundComputerCalls,
   sweepExpiredBackgroundComputerCalls,
 };
+
+export function dropComputerWaiters(): void {
+  dropBrowserSecretGrants();
+  for (const drop of [dropPendingComputerWaiters]) drop();
+}
 
 export const COMPUTER_OUTPUT_PENDING_CHARS = 64 * 1024;
 
@@ -437,7 +452,8 @@ export function receiveComputerFrames(
       throw new HttpError(409, `computer call already ${row.state}`);
     }
     const now = nowMs();
-    const { patch, pending } = applyFrames(row, fresh, now);
+    const secrets = browserSecretsForRedaction(callId, now);
+    const { patch, pending } = applyFrames(row, fresh, now, secrets);
     tx.update(computerCall).set(patch).where(eq(computerCall.id, callId)).run();
     return {
       response: { ok: true as const, cancelled },
@@ -973,6 +989,7 @@ export async function forwardComputerCall(
   let own: { machineId: string } | null = null;
   let workspaceTarget: Extract<CoordinatorWorkspaceTarget, { kind: 'ready' }> | null = null;
   let escalatedTurn = false;
+  let effectiveParams = body.params;
   if (isCoordinatorWorkspaceTool(tool)) {
     if (machineId !== null || stepRow.kind !== 'chief') {
       throw new HttpError(400, `${tool} runs only for the Coordinator inside the server`);
@@ -1012,7 +1029,8 @@ export async function forwardComputerCall(
     }
     own = { machineId: target.machineId };
     if (tool === OWN_BROWSER_TOOL) {
-      const commands = body.params.commands;
+      effectiveParams = repairOwnBrowserToolParams(body.params) ?? body.params;
+      const commands = effectiveParams.commands;
       if (
         typeof commands !== 'string' ||
         commands.trim() === '' ||
@@ -1187,7 +1205,7 @@ export async function forwardComputerCall(
     stepRow,
     toolCallId: body.toolCallId,
     tool,
-    params: body.params,
+    params: effectiveParams,
     replaySafe: safe,
     signal: opts.signal,
     detachSignal: opts.detachSignal,
@@ -1337,11 +1355,16 @@ function neutralizePageBrowserFacts(text: string): string {
 
 function namingBrowserResult(
   db: Db,
-  row: Pick<CallRow, 'machineId' | 'params' | 'tool' | 'state' | 'errorDelivery' | 'computerId'>,
+  row: Pick<
+    CallRow,
+    'id' | 'machineId' | 'params' | 'tool' | 'state' | 'errorDelivery' | 'computerId'
+  >,
   result: ComputerRelayResult,
 ): ComputerRelayResult {
   if (!isComputerBrowserTool(row.tool)) return result;
-  const text = neutralizePageBrowserFacts(result.text);
+  const redacted = redact(result.text, browserSecretsForRedaction(row.id));
+  const text = neutralizePageBrowserFacts(redacted);
+  clearBrowserSecretRedaction(row.id);
   if (row.state === 'error' && row.errorDelivery === 'not_delivered') {
     return { ...result, text: noBrowserRun(text) };
   }
@@ -1418,6 +1441,30 @@ async function dispatchComputerCall(
     db.select().from(computer).where(eq(computer.id, target.computerId)).get()?.state !== 'running';
   const deadlineAt = now + computerDeadlineMs(tool, params, computerStarting);
   const browserTool = isComputerBrowserTool(tool);
+  const repairedBrowserParams = browserTool
+    ? (() => {
+        const repaired = repairBrowserToolInput(tool, params).value;
+        return repaired !== null && typeof repaired === 'object' && !Array.isArray(repaired)
+          ? (repaired as Record<string, unknown>)
+          : params;
+      })()
+    : params;
+  const secretCheck = browserTool
+    ? prepareBrowserSecretDispatch(deps, {
+        thread,
+        stepRow,
+        machineId: target.machineId,
+        tool,
+        params: repairedBrowserParams,
+        now,
+      })
+    : ({ kind: 'none' } as const);
+  if (secretCheck.kind === 'pending') {
+    return {
+      callId: computerCallId(stepId, toolCallId, 1),
+      result: { text: noBrowserRun(secretCheck.text) },
+    };
+  }
   if (target.computerId !== null) {
     acquireExecutionLease(db, target.computerId, stepId, replaySafe, deadlineAt);
   }
@@ -1425,7 +1472,7 @@ async function dispatchComputerCall(
   const sanitizedParams =
     tool === 'user_computer_shell'
       ? (({ escalate: _escalate, sandboxDeniedReason: _denied, ...rest }) => rest)(params)
-      : params;
+      : repairedBrowserParams;
   const fresh = {
     machineId: target.machineId,
     computerId: target.computerId,
@@ -1495,10 +1542,23 @@ async function dispatchComputerCall(
       ? { computerGrant: browserTool ? ('browser' as const) : ('desktop' as const) }
       : {}),
   };
+  const secretGrants = secretCheck.kind === 'ready' ? secretCheck.grants : [];
+  if (secretGrants.length > 0) {
+    commitBrowserSecretDispatch(db, {
+      callId: dispatchId,
+      machineId: target.machineId,
+      teamId: thread.teamId,
+      stepId,
+      grants: secretGrants,
+      expiresAt: deadlineAt,
+      now,
+    });
+  }
   try {
     if (!deps.machineHub.pushComputer(target.machineId, call))
       throw new HttpError(409, COMPUTER_NOT_CONNECTED);
   } catch {
+    revokeDispatchBrowserSecretGrant(dispatchId);
     db.delete(computerCall).where(eq(computerCall.id, dispatchId)).run();
     releaseExecutionLease(db, stepId);
     throw new HttpError(409, COMPUTER_NOT_CONNECTED);

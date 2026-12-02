@@ -17,6 +17,7 @@ export * from './blocker-handoff.js';
 export * from './blocker-handoff-record.js';
 export * from './brand.js';
 export * from './brief-file.js';
+export * from './browser-tool-input.js';
 export * from './capability-routing.js';
 export * from './chief-event.js';
 export * from './chief-message-text.js';

@@ -44,17 +44,23 @@ export function computerRemoteTools(
     },
     {
       name: 'browser_act',
-      description: `Act on the current page using fresh snapshot refs. Never send a plaintext password or one-time code; the agent browser starts with no sign-ins, so a site that asks for a password, a CAPTCHA or a second factor goes to the owner: ${signIn} When a step fails (the action did not run, the ref is not in the latest snapshot, the element is covered, or the page is not the target), take a fresh snapshot and try another element, scroll first, or browser_navigate to the link's URL; at most 3 retries in a turn, then report what you tried, where it stuck and which page is open. Ask the owner first with ask_user before sending messages or mail, paying, ordering, changing account settings or deleting.${browserFactsAdvice()}`,
+      description: `Act on the current page using fresh snapshot refs. Never send a plaintext password or one-time code; to fill a stored team secret into a password or secret input without seeing its value, list secret names with secrets and pass kind="submit_secret" with ref, secret, and origin (or hand the sign-in to the owner: ${signIn}) When a step fails (the action did not run, the ref is not in the latest snapshot, the element is covered, or the page is not the target), take a fresh snapshot and try another element, scroll first, or browser_navigate to the link's URL; at most 3 retries in a turn, then report what you tried, where it stuck and which page is open. Ask the owner first with ask_user before sending messages or mail, paying, ordering, changing account settings or deleting.${browserFactsAdvice()}`,
       parameters: obj(
         {
           actions: arr(
             obj(
               {
                 kind: str(
-                  'One of click, fill, type, press, hover, select, check, uncheck, scrollintoview.',
+                  'One of click, fill, type, press, hover, select, check, uncheck, scrollintoview, submit_secret.',
                 ),
                 ref: str('Interactive ref from browser_snapshot, for example @e1.'),
                 text: str('Text for fill, type, press or select.'),
+                secret: str(
+                  'Team secret name (from secrets) for submit_secret; resolved on the server without exposing the plaintext value.',
+                ),
+                origin: str(
+                  'Optional expected page origin (https://host or loopback http://host:port) for submit_secret.',
+                ),
                 paths: arr({ type: 'string' }, 'File paths for upload actions when supported.'),
               },
               ['kind'],

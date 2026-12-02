@@ -1,4 +1,4 @@
-import type { OwnBrowserSetup } from '@cairn/shared';
+import { type OwnBrowserSetup, repairOwnBrowserCommands } from '@cairn/shared';
 import type {
   BrowserMcpAnswer,
   BrowserMcpClient,
@@ -111,7 +111,7 @@ export function createOwnBrowser(open: BrowserMcpOpener): OwnBrowser {
       }
       let answer: BrowserMcpAnswer;
       try {
-        answer = await client.browser(commands, options);
+        answer = await client.browser(repairOwnBrowserCommands(commands), options);
       } catch (error) {
         await drop(session, client);
         throw error;

@@ -14,6 +14,7 @@ import {
   type MachineAskBody,
   type MachineAskResponse,
   type MachineAttachmentResponse,
+  type MachineBrowserSecretsResponse,
   type MachineCapabilities,
   type MachineClaimBody,
   type MachineComputerFramesBody,
@@ -44,6 +45,7 @@ import {
   machineAntigravityUsageProbeClaimSchema,
   machineAskResponseSchema,
   machineAttachmentResponseSchema,
+  machineBrowserSecretsResponseSchema,
   machineClaimResponseSchema,
   machineComputerFramesResponseSchema,
   machineComputerSkillsReportResponseSchema,
@@ -318,6 +320,10 @@ export interface MachineApi {
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse>;
   downloadComputerAttachment?(callId: string, signal?: AbortSignal): Promise<Buffer>;
+  downloadBrowserSecrets?(
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<MachineBrowserSecretsResponse>;
   uploadComputerAttachment?(
     callId: string,
     input: { fileName: string; caption?: string; bytes: Buffer },
@@ -1188,6 +1194,16 @@ export class MachineClient implements MachineApi {
       throw new MachineApiError(413, 'attachment exceeds the 10 MiB limit');
     }
     return bytes;
+  }
+
+  async downloadBrowserSecrets(
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<MachineBrowserSecretsResponse> {
+    return this.request('GET', `/api/machine/computer/${callId}/secrets`, {
+      ...(signal ? { signal } : {}),
+      parse: (raw) => machineBrowserSecretsResponseSchema.parse(raw),
+    });
   }
 
   async uploadComputerAttachment(

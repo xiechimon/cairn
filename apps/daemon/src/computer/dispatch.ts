@@ -1,5 +1,6 @@
 import {
   AGENT_BROWSER_UNAVAILABLE_PREFIX,
+  type BrowserSecretGrantItem,
   COMPUTER_BROWSER_TOOLS,
   COMPUTER_FRAME_TEXT_MAX_CHARS,
   COMPUTER_IMAGES_MAX,
@@ -14,6 +15,9 @@ import {
   OWN_BROWSER_TOOL,
   OWN_COMPUTER_TOOL_NAMES,
   ownComputerHardlineRefusal,
+  redactSecrets,
+  repairBrowserToolInput,
+  repairOwnBrowserToolParams,
   sleep,
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
@@ -25,6 +29,7 @@ import { type MachineApi, MachineApiError } from '../machine-client.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
 import type { WorkspaceFileService } from '../workspace-file-read.js';
 import {
+  type AgentBrowserExec,
   type AgentBrowserInstall,
   AgentBrowserUnavailable,
   type BrowserToolName,
@@ -105,7 +110,12 @@ interface Route {
 }
 
 type ComputerClient = Pick<MachineApi, 'computerFrames'> &
-  Partial<Pick<MachineApi, 'downloadComputerAttachment' | 'uploadComputerAttachment'>>;
+  Partial<
+    Pick<
+      MachineApi,
+      'downloadComputerAttachment' | 'uploadComputerAttachment' | 'downloadBrowserSecrets'
+    >
+  >;
 
 export async function rejectComputerCall(
   client: ComputerClient,
@@ -136,6 +146,7 @@ export interface ComputerDispatcherOptions {
   retryMaxMs?: number;
   cairnOrigins: readonly string[];
   agentBrowser?: () => AgentBrowserInstall | null;
+  agentBrowserExec?: AgentBrowserExec;
   userIdle?: UserIdleGate;
   stepTreeMarkers?: ReadonlyMap<string, string>;
   coordinatorWorkspace?: CoordinatorWorkspaceRunner;
@@ -442,6 +453,22 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     );
   }
 
+  function callNeedsBrowserSecrets(tool: string, rawParams: Record<string, unknown>): boolean {
+    if (tool !== 'browser_act') return false;
+    const repaired = repairBrowserToolInput(tool, rawParams).value;
+    if (repaired === null || typeof repaired !== 'object' || Array.isArray(repaired)) return false;
+    const actions = (repaired as Record<string, unknown>).actions;
+    return (
+      Array.isArray(actions) &&
+      actions.some(
+        (item) =>
+          item !== null &&
+          typeof item === 'object' &&
+          (item as Record<string, unknown>).kind === 'submit_secret',
+      )
+    );
+  }
+
   async function handleBrowser(call: ComputerCall, controller: AbortController): Promise<void> {
     if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
       await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
@@ -457,6 +484,32 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       });
       return;
     }
+    let browserSecrets: readonly BrowserSecretGrantItem[] = [];
+    if (callNeedsBrowserSecrets(call.tool, call.params)) {
+      if (!options.client.downloadBrowserSecrets) {
+        await poster.finish({
+          kind: 'error',
+          message: 'submit_secret requires a machine client that supports downloadBrowserSecrets',
+          delivery: 'not_delivered',
+        });
+        return;
+      }
+      try {
+        browserSecrets = (
+          await options.client.downloadBrowserSecrets(call.callId, controller.signal)
+        ).secrets;
+      } catch (error) {
+        await poster.finish({
+          kind: 'error',
+          message: boundBrowserError(apiErrorMessage(error, 'Fetching browser secrets failed')),
+          delivery: 'not_delivered',
+        });
+        return;
+      }
+    }
+    const secretValues = browserSecrets.map((item) => item.value);
+    const redactOutput = (text: string): string =>
+      secretValues.length === 0 ? text : String(redactSecrets(text, secretValues).value);
     let result: BrowserToolResult;
     try {
       result = await runAgentBrowserTool(call.tool as BrowserToolName, call.params, {
@@ -466,12 +519,16 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         signal: controller.signal,
         session: call.scopeKey ?? call.stepId,
         cairnOrigins: options.cairnOrigins,
+        ...(options.agentBrowserExec !== undefined ? { exec: options.agentBrowserExec } : {}),
+        ...(browserSecrets.length > 0 ? { browserSecrets } : {}),
       });
     } catch (error) {
       if (error instanceof AgentBrowserUnavailable) {
         await poster.finish({
           kind: 'error',
-          message: boundBrowserError(`${AGENT_BROWSER_UNAVAILABLE_PREFIX}${error.message}`),
+          message: boundBrowserError(
+            redactOutput(`${AGENT_BROWSER_UNAVAILABLE_PREFIX}${error.message}`),
+          ),
           delivery: 'not_delivered',
         });
         return;
@@ -480,7 +537,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
         error instanceof ComputerRefusal
           ? {
               kind: 'error',
-              message: boundBrowserError(error.message),
+              message: boundBrowserError(redactOutput(error.message)),
               delivery: error.delivery,
             }
           : {
@@ -494,7 +551,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     if (poster.abandoned) return;
     await poster.finish({
       kind: 'done',
-      text: boundBrowserText(result.text),
+      text: boundBrowserText(redactOutput(result.text)),
       ...(result.loginForm ? { loginForm: result.loginForm } : {}),
     });
   }
@@ -505,7 +562,8 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
       return;
     }
-    const params = ownBrowserParams.safeParse(call.params);
+    const repairedParams = repairOwnBrowserToolParams(call.params) ?? call.params;
+    const params = ownBrowserParams.safeParse(repairedParams);
     if (!params.success) {
       await refuse(call, 'commands must be a non-empty string of browser command lines');
       return;

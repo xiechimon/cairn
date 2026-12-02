@@ -1,7 +1,14 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { LOGIN_SIGNALS, type LoginForm, type LoginSignal } from '@cairn/shared';
+import {
+  type BrowserSecretGrantItem,
+  LOGIN_SIGNALS,
+  type LoginForm,
+  type LoginSignal,
+  redactSecrets,
+  repairBrowserToolInput,
+} from '@cairn/shared';
 import { childEnv } from '../child-env.js';
 import { isCairnPage } from './host-screen-self.js';
 import { ComputerRefusal } from './provider.js';
@@ -43,7 +50,7 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const PAGE_TEXT_SCRIPT = "document.body ? document.body.innerText : ''";
 const WHERE_SCRIPT = '({ title: document.title, url: location.href })';
 const FOCUSED_SCRIPT =
-  '({ type: document.activeElement.type || "", autocomplete: document.activeElement.autocomplete || "" })';
+  '({ tagName: document.activeElement?.tagName || "", type: document.activeElement?.type || "", autocomplete: document.activeElement?.autocomplete || "", disabled: Boolean(document.activeElement?.disabled), readOnly: Boolean(document.activeElement?.readOnly) })';
 const PAGE_TEXT_TRUNCATED =
   '\n[page text truncated here; the rest of the page is not shown. Call browser_snapshot with selector (a CSS selector or an @ref) to read one section in full]';
 const ELEMENT_TEXT_TRUNCATED = '\n[element text truncated]';
@@ -118,25 +125,120 @@ const ACT_KINDS = new Set([
   'scrollintoview',
 ]);
 
-interface PlannedAction {
+export interface PlannedAction {
   kind: string;
   ref?: string;
   text?: string;
+  secret?: string;
+  argv?: string[];
+}
+
+function normalizeBrowserRef(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const ab = /^@?(e\d+)$/.exec(trimmed)?.[1];
+  if (ab !== undefined) return `@${ab}`;
+  return trimmed === '' ? undefined : trimmed;
+}
+
+function normalizeExactRef(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const ab = /^@?(e\d+)$/.exec(raw.trim())?.[1];
+  return ab === undefined ? undefined : `@${ab}`;
+}
+
+function waitArgvFor(action: Record<string, unknown>): string[] {
+  if (typeof action.text === 'string' && action.text !== '') return ['wait', '--text', action.text];
+  if (typeof action.url === 'string' && action.url !== '') return ['wait', '--url', action.url];
+  if (typeof action.state === 'string' && action.state !== '') {
+    const loadState = action.state === 'dom-quiet' ? 'networkidle' : action.state;
+    if (loadState === 'load' || loadState === 'domcontentloaded' || loadState === 'networkidle') {
+      return ['wait', '--load', loadState];
+    }
+  }
+  const ref = normalizeBrowserRef(action.ref);
+  if (ref !== undefined) return ['wait', ref];
+  const ms = typeof action.ms === 'number' ? action.ms : action.timeout;
+  if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) {
+    return ['wait', String(Math.min(30_000, Math.trunc(ms)))];
+  }
+  throw new ComputerRefusal('browser_act wait_for needs text, url, state, ref, or ms');
 }
 
 export function agentBrowserActionPlan(raw: unknown): PlannedAction[] {
   const actions = Array.isArray(raw) ? raw : [];
   if (actions.length === 0) throw new ComputerRefusal('browser_act needs a non-empty actions list');
-  return actions.map((item) => {
+  const planned: PlannedAction[] = [];
+  for (const item of actions) {
     const action =
       item !== null && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-    const kind = typeof action.kind === 'string' ? action.kind : '';
-    if (!ACT_KINDS.has(kind))
+    const rawKind = typeof action.kind === 'string' ? action.kind : '';
+    if (rawKind === 'submit_secret') {
+      if (action.text !== undefined || action.value !== undefined) {
+        throw new ComputerRefusal(
+          'browser_act submit_secret takes secret name, never plaintext text or value',
+        );
+      }
+      const ref = normalizeExactRef(action.ref);
+      const secret = typeof action.secret === 'string' ? action.secret.trim() : '';
+      if (ref === undefined) {
+        throw new ComputerRefusal('browser_act submit_secret needs a snapshot @ref');
+      }
+      if (secret === '') {
+        throw new ComputerRefusal('browser_act submit_secret needs secret');
+      }
+      planned.push({ kind: 'submit_secret', ref, secret });
+      continue;
+    }
+    if (rawKind === 'fill_fields') {
+      const fields = Array.isArray(action.fields) ? action.fields : [];
+      if (fields.length === 0) {
+        throw new ComputerRefusal('browser_act fill_fields needs a non-empty fields list');
+      }
+      for (const field of fields) {
+        const entry =
+          field !== null && typeof field === 'object' ? (field as Record<string, unknown>) : {};
+        const ref = normalizeBrowserRef(entry.ref);
+        const text = typeof entry.text === 'string' ? entry.text : undefined;
+        if (ref === undefined) {
+          throw new ComputerRefusal(
+            'browser_act fill_fields entry needs a ref from browser_snapshot',
+          );
+        }
+        if (text === undefined) {
+          throw new ComputerRefusal('browser_act fill_fields entry needs text');
+        }
+        planned.push({ kind: 'fill', ref, text });
+      }
+      continue;
+    }
+    if (rawKind === 'wait_for' || rawKind === 'wait') {
+      planned.push({ kind: 'wait', argv: waitArgvFor(action) });
+      continue;
+    }
+    if (rawKind === 'open') {
+      const url = cleanAddress(action.url);
+      if (url === null) {
+        throw new ComputerRefusal(
+          'browser_act open only accepts well-formed http(s) URLs without spaces or control characters',
+        );
+      }
+      planned.push({ kind: 'open', text: url });
+      continue;
+    }
+    const mode = typeof action.mode === 'string' ? action.mode : undefined;
+    const kind =
+      rawKind === 'type' && mode === 'replace'
+        ? 'fill'
+        : rawKind === 'fill' && mode === 'append'
+          ? 'type'
+          : rawKind;
+    if (!ACT_KINDS.has(kind)) {
       throw new ComputerRefusal(
-        `browser_act does not support ${kind === '' ? 'this action' : kind}`,
+        `browser_act does not support ${rawKind === '' ? 'this action' : rawKind}`,
       );
-    const ref =
-      typeof action.ref === 'string' ? /^@?(e\d+)$/.exec(action.ref.trim())?.[1] : undefined;
+    }
+    const ref = normalizeBrowserRef(action.ref);
     const text = typeof action.text === 'string' ? action.text : undefined;
     if (kind !== 'press' && ref === undefined)
       throw new ComputerRefusal(`browser_act ${kind} needs a ref from browser_snapshot`);
@@ -146,12 +248,13 @@ export function agentBrowserActionPlan(raw: unknown): PlannedAction[] {
           ? 'browser_act press needs text (the key name)'
           : `browser_act ${kind} needs text`,
       );
-    return {
+    planned.push({
       kind,
-      ...(ref === undefined ? {} : { ref: `@${ref}` }),
+      ...(ref === undefined ? {} : { ref }),
       ...(text === undefined ? {} : { text }),
-    };
-  });
+    });
+  }
+  return planned;
 }
 
 const NAVIGATE_ADDRESS = /^(https?):\/\/([^\s/?#]+)([/?#].*)?$/i;
@@ -213,6 +316,7 @@ export interface AgentBrowserRunOptions {
   session: string;
   cairnOrigins: readonly string[];
   exec?: AgentBrowserExec;
+  browserSecrets?: readonly BrowserSecretGrantItem[];
 }
 
 interface CliAnswer {
@@ -256,6 +360,38 @@ function locationOf(value: unknown): { title: string; url: string } | null {
 
 const turns = new Map<string, Promise<unknown>>();
 const openedSessions = new Map<string, AgentBrowserInstall>();
+const sessionSecrets = new Map<string, { values: Set<string>; expiresAt: number }>();
+const SESSION_SECRET_TTL_MS = 10 * 60_000;
+
+function rememberSessionSecret(session: string, value: string, now: number): void {
+  if (value === '') return;
+  for (const [key, entry] of sessionSecrets) {
+    if (entry.expiresAt <= now) sessionSecrets.delete(key);
+  }
+  const existing = sessionSecrets.get(session);
+  if (existing !== undefined) {
+    existing.values.add(value);
+    existing.expiresAt = now + SESSION_SECRET_TTL_MS;
+    return;
+  }
+  sessionSecrets.set(session, { values: new Set([value]), expiresAt: now + SESSION_SECRET_TTL_MS });
+}
+
+function knownSessionSecrets(session: string, options: AgentBrowserRunOptions): string[] {
+  const now = (options.now ?? Date.now)();
+  const values = new Set<string>();
+  const stored = sessionSecrets.get(session);
+  if (stored !== undefined) {
+    if (stored.expiresAt <= now) sessionSecrets.delete(session);
+    else for (const val of stored.values) values.add(val);
+  }
+  for (const item of options.browserSecrets ?? []) values.add(item.value);
+  return [...values];
+}
+
+function scrubBrowserText(text: string, secrets: readonly string[]): string {
+  return String(redactSecrets(text, secrets).value);
+}
 
 class Session {
   readonly name: string;
@@ -368,10 +504,38 @@ export function runAgentBrowserTool(
 
 async function runTool(
   tool: BrowserToolName,
-  params: Record<string, unknown>,
+  rawParams: Record<string, unknown>,
   options: AgentBrowserRunOptions,
 ): Promise<BrowserToolResult> {
+  const repaired = repairBrowserToolInput(tool, rawParams).value;
+  const params =
+    repaired !== null && typeof repaired === 'object' && !Array.isArray(repaired)
+      ? (repaired as Record<string, unknown>)
+      : rawParams;
   const session = new Session(options);
+  const secretsForScrub = () => knownSessionSecrets(options.session, options);
+  try {
+    return await executeBrowserTool(tool, params, options, session);
+  } catch (error) {
+    const activeSecrets = secretsForScrub();
+    if (activeSecrets.length > 0 && error instanceof ComputerRefusal) {
+      throw new ComputerRefusal(scrubBrowserText(error.message, activeSecrets), error.delivery);
+    }
+    throw error;
+  }
+}
+
+async function executeBrowserTool(
+  tool: BrowserToolName,
+  params: Record<string, unknown>,
+  options: AgentBrowserRunOptions,
+  session: Session,
+): Promise<BrowserToolResult> {
+  const scrubResult = (result: BrowserToolResult): BrowserToolResult => {
+    const activeSecrets = knownSessionSecrets(options.session, options);
+    if (activeSecrets.length === 0) return result;
+    return { ...result, text: scrubBrowserText(result.text, activeSecrets) };
+  };
 
   if (tool === 'browser_navigate') {
     const url = cleanAddress(params.url);
@@ -391,9 +555,11 @@ async function runTool(
       'browser_navigate',
     );
     const login = await session.evaluate(LOGIN_DETECTION_SCRIPT);
-    return withLogin(
-      `✓ ${page.title === '' ? page.url : page.title}\n  ${page.url}`,
-      loginSignals(login),
+    return scrubResult(
+      withLogin(
+        `✓ ${page.title === '' ? page.url : page.title}\n  ${page.url}`,
+        loginSignals(login),
+      ),
     );
   }
 
@@ -404,12 +570,12 @@ async function runTool(
       const answer = await session.call(['get', 'text', selector], false);
       if (!answer.ok) throw failure(answer.error, false);
       const element = tidy(typeof answer.data.text === 'string' ? answer.data.text : '');
-      return {
+      return scrubResult({
         text:
           element === ''
             ? '(element has no text)'
             : capText(clearInputValues(element), ELEMENT_TEXT_TRUNCATED),
-      };
+      });
     }
     const tree = await session.call(['snapshot', '-i'], false);
     if (!tree.ok) throw failure(tree.error, false);
@@ -421,20 +587,96 @@ async function runTool(
       loginSignals(login),
     );
     const text = typeof pageText === 'string' ? tidy(pageText) : '';
-    return {
+    return scrubResult({
       ...detected,
       text:
         detected.text +
         (text === ''
           ? ''
           : `\n\n[page text]\n${capText(clearInputValues(text), PAGE_TEXT_TRUNCATED)}`),
-    };
+    });
   }
 
   const actions = agentBrowserActionPlan(params.actions);
   await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
   let ran = 0;
   for (const action of actions) {
+    if (action.kind === 'submit_secret') {
+      const grant = (options.browserSecrets ?? []).find(
+        (item) => item.secretName === action.secret,
+      );
+      if (grant === undefined) {
+        throw new ComputerRefusal(
+          `submit_secret refused: no server secret grant for ${action.secret}`,
+          ran > 0 ? 'unknown' : 'not_delivered',
+        );
+      }
+      const current = await refuseIfCairn(
+        await session.evaluate(WHERE_SCRIPT),
+        options,
+        'browser_act',
+      );
+      let actualOrigin: string;
+      try {
+        actualOrigin = new URL(current.url).origin;
+      } catch {
+        throw new ComputerRefusal(
+          'submit_secret refused: current page origin could not be verified',
+          ran > 0 ? 'unknown' : 'not_delivered',
+        );
+      }
+      if (actualOrigin !== grant.approvedOrigin) {
+        throw new ComputerRefusal(
+          `submit_secret refused: page origin ${actualOrigin} does not match approved origin ${grant.approvedOrigin}`,
+          ran > 0 ? 'unknown' : 'not_delivered',
+        );
+      }
+      const targetRef = action.ref ?? '';
+      const focused = await session.call(['focus', targetRef], ran > 0);
+      if (!focused.ok) throw failure(focused.error, ran > 0);
+      const targetInfo = (await session.evaluate(FOCUSED_SCRIPT)) as {
+        tagName?: string;
+        type?: string;
+        autocomplete?: string;
+        disabled?: boolean;
+        readOnly?: boolean;
+      };
+      const tag = (targetInfo?.tagName ?? '').toUpperCase();
+      if ((tag !== 'INPUT' && tag !== 'TEXTAREA') || targetInfo?.disabled || targetInfo?.readOnly) {
+        throw new ComputerRefusal(
+          `submit_secret refused: ${targetRef} is not an editable input field`,
+          ran > 0 ? 'unknown' : 'not_delivered',
+        );
+      }
+      rememberSessionSecret(options.session, grant.value, (options.now ?? Date.now)());
+      const done = await session.call(['fill', targetRef, grant.value], ran > 0);
+      if (!done.ok) throw failure(done.error, ran > 0);
+      ran += 1;
+      continue;
+    }
+    if (action.kind === 'open') {
+      const targetUrl = action.text ?? '';
+      if (
+        targetUrl !== '' &&
+        options.cairnOrigins.length > 0 &&
+        (await isCairnPage(targetUrl, options.cairnOrigins))
+      ) {
+        throw new ComputerRefusal(
+          `browser_act open refused: ${targetUrl} is Cairn itself; the agent browser never opens or operates Cairn, so approvals stay with the owner`,
+          ran > 0 ? 'unknown' : 'not_delivered',
+        );
+      }
+      const done = await session.call(['open', targetUrl], ran > 0);
+      if (!done.ok) throw failure(done.error, ran > 0);
+      ran += 1;
+      continue;
+    }
+    if (action.kind === 'wait') {
+      const done = await session.call(action.argv ?? [], ran > 0);
+      if (!done.ok) throw failure(done.error, ran > 0);
+      ran += 1;
+      continue;
+    }
     if ((action.kind === 'fill' || action.kind === 'type') && action.ref !== undefined) {
       const focused = await session.call(['focus', action.ref], ran > 0);
       if (!focused.ok) throw failure(focused.error, ran > 0);
@@ -458,7 +700,7 @@ async function runTool(
     ran += 1;
   }
   const page = await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_act');
-  return { text: `✓ ${ran} action${ran === 1 ? '' : 's'} done\n  ${page.url}` };
+  return scrubResult({ text: `✓ ${ran} action${ran === 1 ? '' : 's'} done\n  ${page.url}` });
 }
 
 export async function finishAgentBrowserSessions(

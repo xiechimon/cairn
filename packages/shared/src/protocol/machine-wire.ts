@@ -936,6 +936,12 @@ export const MACHINE_WIRE_EXTENSIONS = [
       '[design] Single-use binary upload of a host file produced for a live Coordinator attach_file computer call (docs/design/coordinator-inline-files.md)',
   },
   {
+    method: 'GET',
+    path: '/api/machine/computer/{callId}/secrets',
+    reason:
+      '[design] Single-use short-lived secret grant fetch for a live browser_act submit_secret computer call (docs/design/p0-1-browser-repair-vault.md)',
+  },
+  {
     method: 'POST',
     path: '/api/machine/credential/bind',
     reason:
