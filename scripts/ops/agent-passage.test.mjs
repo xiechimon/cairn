@@ -536,6 +536,7 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
   assert.equal(res.status, 200);
   assert.equal(sshCalls[0].cmd, 'ssh');
   assert.equal(sshCalls[0].args.includes('BatchMode=yes'), true);
+  assert.equal(sshCalls[0].args.includes('ClearAllForwardings=yes'), true);
   assert.equal(sshCalls[0].args.includes('tw-dev'), true);
   assert.equal(JSON.parse(sshCalls[0].input).token, undefined);
 

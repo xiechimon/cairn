@@ -312,4 +312,163 @@ describe('Coordinator stream idle timeout and steer abort on hung streams', () =
       );
     }
   });
+
+  it('caps consecutive idle-timeout retries to one retry per stalled turn and resets on success', async () => {
+    const base = fauxProvider({
+      provider: 'stub',
+      models: [{ id: 'm', contextWindow: 200_000 }],
+      tokensPerSecond: 1e9,
+    });
+    let calls = 0;
+    let mode: 'hang' | 'succeed' = 'hang';
+    const provider: Provider = {
+      ...base.provider,
+      streamSimple(model: Model<never>, context: ModelContext) {
+        if (context.messages[0]?.content === SUGGEST_REPLIES_ASK) {
+          const stream = createAssistantMessageEventStream();
+          const msg: AssistantMessage = {
+            ...fauxAssistantMessage('{"replies":[]}'),
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+          };
+          stream.push({ type: 'done', reason: 'stop', message: msg });
+          stream.end(msg);
+          return stream;
+        }
+        calls += 1;
+        if (mode === 'hang') return createAssistantMessageEventStream();
+        const stream = createAssistantMessageEventStream();
+        const msg: AssistantMessage = {
+          ...fauxAssistantMessage('recovered reply'),
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+        };
+        stream.push({ type: 'done', reason: 'stop', message: msg });
+        stream.end(msg);
+        return stream;
+      },
+    };
+    const coordinatorModels = createCoordinatorModels([provider], undefined, {
+      streamIdleTimeoutMs: 50,
+    });
+    const harness = await openCoordinatorHarness(storagePath(), coordinatorModels.models, ctx);
+    try {
+      const api = fakeMachineApi();
+      const t0 = performance.now();
+      const first = await runCoordinatorTurn(
+        {
+          harness,
+          models: coordinatorModels,
+          api,
+          context: ctx,
+          heartbeatMs: 1_000,
+          now: () => Date.now(),
+        },
+        chiefStep('step-hang-1', 'first hung turn'),
+      );
+      const elapsedMs = performance.now() - t0;
+      expect(first.status).toBe('failed');
+      expect(calls).toBe(2);
+      expect(elapsedMs).toBeLessThan(4_500);
+
+      mode = 'succeed';
+      const second = await runCoordinatorTurn(
+        {
+          harness,
+          models: coordinatorModels,
+          api,
+          context: ctx,
+          heartbeatMs: 1_000,
+          now: () => Date.now(),
+        },
+        chiefStep('step-recover', 'healthy turn'),
+      );
+      expect(second.status).toBe('success');
+      expect(calls).toBe(3);
+
+      mode = 'hang';
+      const third = await runCoordinatorTurn(
+        {
+          harness,
+          models: coordinatorModels,
+          api,
+          context: ctx,
+          heartbeatMs: 1_000,
+          now: () => Date.now(),
+        },
+        chiefStep('step-hang-2', 'second hung turn after recovery'),
+      );
+      expect(third.status).toBe('failed');
+      expect(calls).toBe(5);
+    } finally {
+      await harness.close(ctx);
+    }
+  }, 15_000);
+
+  it('isolates consecutive idle-stall counters across different sessionId values on the same models instance', async () => {
+    const base = fauxProvider({
+      provider: 'stub',
+      models: [{ id: 'm', contextWindow: 200_000 }],
+      tokensPerSecond: 1e9,
+    });
+    const provider: Provider = {
+      ...base.provider,
+      streamSimple(model: Model<never>, context: ModelContext) {
+        const last = context.messages.at(-1)?.content;
+        if (last === 'ok') {
+          const stream = createAssistantMessageEventStream();
+          const msg: AssistantMessage = {
+            ...fauxAssistantMessage('done'),
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+          };
+          stream.push({ type: 'done', reason: 'stop', message: msg });
+          stream.end(msg);
+          return stream;
+        }
+        return createAssistantMessageEventStream();
+      },
+    };
+    const coordinatorModels = createCoordinatorModels([provider], undefined, {
+      streamIdleTimeoutMs: 50,
+    });
+    const model = coordinatorModels.models.getModel('stub', 'm')!;
+
+    const sA1 = await coordinatorModels.models
+      .streamSimple(
+        model,
+        { messages: [{ role: 'user', content: 'hang', timestamp: 1 }] },
+        { sessionId: 'sess-a' },
+      )
+      .result();
+    const sBOk = await coordinatorModels.models
+      .streamSimple(
+        model,
+        { messages: [{ role: 'user', content: 'ok', timestamp: 2 }] },
+        { sessionId: 'sess-b' },
+      )
+      .result();
+    const sC1 = await coordinatorModels.models
+      .streamSimple(
+        model,
+        { messages: [{ role: 'user', content: 'hang', timestamp: 3 }] },
+        { sessionId: 'sess-c' },
+      )
+      .result();
+    const sA2 = await coordinatorModels.models
+      .streamSimple(
+        model,
+        { messages: [{ role: 'user', content: 'hang', timestamp: 4 }] },
+        { sessionId: 'sess-a' },
+      )
+      .result();
+
+    expect(sBOk.stopReason).toBe('stop');
+    expect(sA1.errorMessage ?? '').toMatch(/idle timeout/i);
+    expect(sC1.errorMessage ?? '').toMatch(/idle timeout/i);
+    expect(sA2.errorMessage ?? '').toMatch(/consecutive idle watchdogs/i);
+  });
 });

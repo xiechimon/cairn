@@ -1071,6 +1071,8 @@ function runProdCommand(
           '-o',
           'BatchMode=yes',
           '-o',
+          'ClearAllForwardings=yes',
+          '-o',
           'ConnectTimeout=10',
           sshHost,
           formatRemoteSshCommand(cmd, args),

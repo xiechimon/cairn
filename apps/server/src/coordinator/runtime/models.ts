@@ -47,7 +47,7 @@ export function modelResponseTiming(message: AssistantMessage): ResponseTiming {
 
 export type ResponseObserver = (response: ProviderResponse, model: Model<Api>) => void;
 
-export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 180_000;
+export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 90_000;
 export const DEFAULT_STREAM_ABORT_GRACE_MS = 150;
 
 export interface CoordinatorModelsOptions {
@@ -74,6 +74,7 @@ export function createCoordinatorModels(
   const credentials = new InMemoryCredentialStore();
   const models = createModels({ credentials });
   const observers = new Map<string, ResponseObserver>();
+  const consecutiveIdleStalls = new Map<string, number>();
   const baseStream = models.streamSimple.bind(models);
   const markTextOnly = (providerId: string, modelId: string) => {
     const model = models.getModel(providerId, modelId);
@@ -234,6 +235,9 @@ export function createCoordinatorModels(
       out.push({ type: 'error', reason, error: message });
       out.end(message);
     };
+    const baseModelKey = `${model.provider}/${model.id}`;
+    const stallKey =
+      options?.sessionId === undefined ? baseModelKey : `${options.sessionId}\n${baseModelKey}`;
     const armIdleTimer = () => {
       if (
         settled ||
@@ -245,7 +249,15 @@ export function createCoordinatorModels(
       clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
         if (settled) return;
-        const err = new Error(`Model stream idle timeout after ${idleTimeoutMs}ms`);
+        const stalls = (consecutiveIdleStalls.get(stallKey) ?? 0) + 1;
+        const err =
+          stalls === 1
+            ? new Error(`Model stream idle timeout after ${idleTimeoutMs}ms`)
+            : new Error(
+                `Model stream stalled without output after ${stalls} consecutive idle watchdogs (${idleTimeoutMs}ms each)`,
+              );
+        if (stalls === 1) consecutiveIdleStalls.set(stallKey, stalls);
+        else consecutiveIdleStalls.delete(stallKey);
         idleController.abort(err);
         failOut('error', errorMessage(err));
       }, idleTimeoutMs);
@@ -255,6 +267,7 @@ export function createCoordinatorModels(
       if (settled) return;
       clearTimeout(idleTimer);
       idleTimer = undefined;
+      consecutiveIdleStalls.delete(stallKey);
       if (abortGraceMs <= 0) {
         failOut('aborted', abortedMessage());
         return;
@@ -279,6 +292,7 @@ export function createCoordinatorModels(
           if (event.type === 'done') {
             settled = true;
             clearTimers();
+            consecutiveIdleStalls.delete(stallKey);
             upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
             finish(event.message);
             out.push(event);
@@ -288,6 +302,7 @@ export function createCoordinatorModels(
           if (event.type === 'error') {
             settled = true;
             clearTimers();
+            consecutiveIdleStalls.delete(stallKey);
             upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
             finish(event.error);
             out.push(event);
@@ -301,10 +316,13 @@ export function createCoordinatorModels(
         if (settled) return;
         settled = true;
         clearTimers();
+        consecutiveIdleStalls.delete(stallKey);
         upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
         finish(result);
         out.end(result);
       } catch (error) {
+        if (settled) return;
+        consecutiveIdleStalls.delete(stallKey);
         failOut('error', errorMessage(error));
       }
     })();
