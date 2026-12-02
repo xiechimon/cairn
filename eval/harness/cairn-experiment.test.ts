@@ -1,3 +1,4 @@
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   EXPERIMENT_POLICY_ENV,
@@ -20,6 +21,7 @@ import {
   withLock,
 } from './experiment.js';
 import { decide, type Pair } from './paired.js';
+import { writeCampaignScorecard } from './scorecard.js';
 
 const dirs: string[] = [];
 function scratch(): string {
@@ -168,5 +170,25 @@ describe('campaign controller', () => {
 
   test('the policy env name the controller reads is the one the product reads', () => {
     expect(EXPERIMENT_POLICY_ENV).toBe('CAIRN_EXPERIMENT_POLICY');
+  });
+
+  test('scorecard writes owner-only 0600, escapes HTML, and omits exam case IDs and raw policy text', () => {
+    const dir = scratch();
+    open(dir);
+    propose(dir, EXAM, candidate);
+    recordScreen(dir, EXAM, pairs(2, 0, 6), spend(16));
+    recordConfirmation(dir, pairs(8, 0, 32), spend(80));
+    reserveHoldout(dir);
+    recordHoldout(dir, pairs(8, 0, 32), spend(80));
+    const state = readCampaign(dir);
+    state.stopReason = '<script>alert(1)</script>';
+    const path = writeCampaignScorecard(join(dir, 'scorecard.html'), state);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const html = readFileSync(path, 'utf8');
+    expect(html).not.toContain('<script>alert(1)</script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).not.toContain(EXAM.families[0]!.id);
+    expect(html).not.toContain('runnerAppendix');
+    expect(html).not.toContain('Read the failing test before editing');
   });
 });

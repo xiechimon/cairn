@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import {
+  analyzeTestAdditions,
   analyzeTestDiff,
   evaluateTestIntegrityCommit,
   isIntegrityTestFile,
@@ -34,10 +35,11 @@ function fixture(t) {
   return { root, git, write, commit };
 }
 
-test('test file recognition covers vitest, node and playwright tests only', () => {
+test('test file recognition covers vitest, node, playwright, and eval tests only', () => {
   assert.equal(isIntegrityTestFile('apps/web/test/a.test.ts'), true);
   assert.equal(isIntegrityTestFile('apps/web/e2e/a.spec.ts'), true);
   assert.equal(isIntegrityTestFile('scripts/a.test.mjs'), true);
+  assert.equal(isIntegrityTestFile('eval/harness/a.test.ts'), true);
   assert.equal(isIntegrityTestFile('apps/web/src/a.ts'), false);
   assert.equal(isIntegrityTestFile('docs/a.test.md'), false);
 });
@@ -140,4 +142,46 @@ test('the gate refuses to pass without a base and judges against origin/main whe
   commit(['apps/web/test/behavior.test.ts'], 'web: drop the assertion');
   for (const missing of [{}, { PREPUSH_BASE_SHA: '0'.repeat(40) }])
     assert.equal(run(missing).status, 1);
+});
+
+test('blocks tautological assertions, all-mock loops, HTML copy-scraping tests, and scripted runtime eval growth', (t) => {
+  const { root, write, commit } = fixture(t);
+
+  write('apps/web/test/taut.test.ts', "test('taut', () => {\n  expect(true).toBe(true);\n});\n");
+  const tautSha = commit(['apps/web/test/taut.test.ts'], 'test: tautological');
+  const tautResult = evaluateTestIntegrityCommit(root, tautSha);
+  assert.equal(tautResult.ok, false);
+  assert.equal(tautResult.violations[0].kind, 'tautological-assertion');
+
+  write(
+    'scripts/ops/self-improve/fake-loop.test.mjs',
+    "test('all mock', async () => {\n  await run({ harvestFn: async () => {}, proposeFn: async () => {}, evaluateArmFn: async () => {} });\n  assert.equal(1, 1);\n});\n",
+  );
+  const mockSha = commit(['scripts/ops/self-improve/fake-loop.test.mjs'], 'test: fake loop');
+  const mockResult = evaluateTestIntegrityCommit(root, mockSha);
+  assert.equal(mockResult.ok, false);
+  assert.ok(mockResult.violations.some((v) => v.kind === 'all-mock-closed-loop'));
+
+  write(
+    'eval/harness/copy-only.test.ts',
+    "test('copy', () => {\n  const html = renderScorecard(fixture);\n  expect(html).toContain('calibration scorecard');\n});\n",
+  );
+  const htmlSha = commit(['eval/harness/copy-only.test.ts'], 'test: copy only');
+  const htmlResult = evaluateTestIntegrityCommit(root, htmlSha);
+  assert.equal(htmlResult.ok, false);
+  assert.equal(htmlResult.violations[0].kind, 'html-copy-scraping-test');
+
+  write('eval/tasks/runtime/route-extra-99.json', '{"kind":"runtime"}\n');
+  const runtimeSha = commit(['eval/tasks/runtime/route-extra-99.json'], 'test: add fake replay');
+  const runtimeResult = evaluateTestIntegrityCommit(root, runtimeSha);
+  assert.equal(runtimeResult.ok, false);
+  assert.equal(runtimeResult.violations[0].kind, 'scripted-runtime-eval-growth');
+
+  assert.equal(
+    analyzeTestAdditions(["expect(html).toContain('&lt;script&gt;');"], {
+      isNewFile: true,
+      filePath: 'eval/harness/sec.test.ts',
+    }).htmlCopyScrapingOnly,
+    false,
+  );
 });
