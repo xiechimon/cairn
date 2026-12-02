@@ -33,20 +33,44 @@ export interface CliModel {
   provider?: string;
   /** The runner system prompt the arm starts with; a policy candidate replaces it. */
   systemPrompt?: string;
+  /** Optional ceiling on streamed model turns/steps before terminating the arm. */
+  maxSteps?: number;
+  /** Optional ceiling on fresh (input + output) tokens before terminating the arm. */
+  maxFreshTokens?: number;
 }
 
 const DEFAULT_OPENCODE_SYSTEM_PROMPT =
   "You are Cairn's runner. Work only inside this checkout. Fix the reported problem in the source, then stop. Do not ask questions and do not run the repository's full check suite.";
+export const DEFAULT_OPENCODE_TIMEOUT_MS = 300_000;
+export const DEFAULT_OPENCODE_MAX_STEPS = 25;
+export const DEFAULT_OPENCODE_MAX_FRESH_TOKENS = 250_000;
+
+function parseOptionalPositiveInt(raw: string | undefined, name: string): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`eval: ${name} must be a positive integer`);
+  }
+  return parsed;
+}
 
 export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel | null {
   const command = env.EVAL_ARM_CLI?.trim() ?? '';
   const modelId = (env.EVAL_ARM_MODEL_ID ?? env.EVAL_ARM_MODEL)?.trim() ?? '';
   if (command === '' || modelId === '') return null;
-  const timeoutMs = Number(env.EVAL_ARM_TIMEOUT_MS ?? 180_000);
-  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
-    throw new Error('eval: EVAL_ARM_TIMEOUT_MS must be a positive number of milliseconds');
   const rawLauncher = env.EVAL_ARM_LAUNCHER?.trim();
   const launcher = rawLauncher === 'pi' ? 'pi' : rawLauncher === 'opencode' ? 'opencode' : 'doubao';
+  const timeoutMs = Number(
+    env.EVAL_ARM_TIMEOUT_MS ?? (launcher === 'opencode' ? DEFAULT_OPENCODE_TIMEOUT_MS : 180_000),
+  );
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0)
+    throw new Error('eval: EVAL_ARM_TIMEOUT_MS must be a positive number of milliseconds');
+  const maxSteps =
+    parseOptionalPositiveInt(env.EVAL_ARM_MAX_STEPS, 'EVAL_ARM_MAX_STEPS') ??
+    (launcher === 'opencode' ? DEFAULT_OPENCODE_MAX_STEPS : undefined);
+  const maxFreshTokens =
+    parseOptionalPositiveInt(env.EVAL_ARM_MAX_FRESH_TOKENS, 'EVAL_ARM_MAX_FRESH_TOKENS') ??
+    (launcher === 'opencode' ? DEFAULT_OPENCODE_MAX_FRESH_TOKENS : undefined);
   return {
     command,
     modelId,
@@ -60,6 +84,8 @@ export function cliModelFromEnv(env: NodeJS.ProcessEnv = process.env): CliModel 
       (launcher === 'opencode'
         ? DEFAULT_OPENCODE_SYSTEM_PROMPT
         : "You are Cairn's runner. Work in the checkout, fix the reported problem, run the tests, and finish."),
+    ...(maxSteps === undefined ? {} : { maxSteps }),
+    ...(maxFreshTokens === undefined ? {} : { maxFreshTokens }),
   };
 }
 
@@ -113,8 +139,47 @@ export interface CliLaunch {
   exitCode: number | null;
   timedOut: boolean;
   wallMs: number;
+  steps?: number;
+  budgetExceeded?: 'max-steps' | 'max-fresh-tokens';
   detail?: string;
   usage?: { input: number; output: number; cacheRead: number; costUsd: number };
+}
+
+export function billedEquivalentTokens(
+  usage: { input?: number; output?: number; cacheRead?: number } | undefined,
+): number {
+  if (!usage) return 0;
+  return (usage.input ?? 0) + (usage.output ?? 0) + Math.round((usage.cacheRead ?? 0) * 0.1);
+}
+
+function parseStepTokensFromLine(
+  line: string,
+  launcher: CliModel['launcher'],
+): { input: number; output: number } | null {
+  if (!line.startsWith('{')) return null;
+  let event: {
+    type?: string;
+    message?: { usage?: { input?: number; output?: number } };
+    part?: { tokens?: { input?: number; output?: number } };
+  };
+  try {
+    event = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (launcher === 'opencode' && event.type === 'step_finish' && event.part?.tokens !== undefined) {
+    return {
+      input: event.part.tokens.input ?? 0,
+      output: event.part.tokens.output ?? 0,
+    };
+  }
+  if (launcher === 'pi' && event.type === 'turn_end' && event.message?.usage !== undefined) {
+    return {
+      input: event.message.usage.input ?? 0,
+      output: event.message.usage.output ?? 0,
+    };
+  }
+  return null;
 }
 
 /** Sums the usage lines pi writes in `--mode json`; a launcher without them reports none. */
@@ -256,11 +321,36 @@ export function launchCliAgent(
     const child = spawn(model.command, args, { cwd: workDir, stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     let stdout = '';
+    let lineBuf = '';
+    let liveSteps = 0;
+    let liveFreshTokens = 0;
     let timedOut = false;
+    let budgetExceeded: CliLaunch['budgetExceeded'];
+    let terminating = false;
     let settled = false;
     let termTimer: NodeJS.Timeout | undefined;
     let killTimer: NodeJS.Timeout | undefined;
     let giveUpTimer: NodeJS.Timeout | undefined;
+    const terminateChild = () => {
+      if (terminating) return;
+      terminating = true;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+    };
+    const processLine = (line: string) => {
+      const stepTokens = parseStepTokensFromLine(line, model.launcher);
+      if (stepTokens === null) return;
+      liveSteps += 1;
+      liveFreshTokens += stepTokens.input + stepTokens.output;
+      if (budgetExceeded !== undefined || timedOut) return;
+      if (model.maxSteps !== undefined && liveSteps >= model.maxSteps) {
+        budgetExceeded = 'max-steps';
+        terminateChild();
+      } else if (model.maxFreshTokens !== undefined && liveFreshTokens >= model.maxFreshTokens) {
+        budgetExceeded = 'max-fresh-tokens';
+        terminateChild();
+      }
+    };
     const settle = (launch: CliLaunch) => {
       if (settled) return;
       settled = true;
@@ -270,21 +360,27 @@ export function launchCliAgent(
       resolve(launch);
     };
     child.stdout.on('data', (chunk: Buffer) => {
-      stdout = `${stdout}${chunk.toString()}`.slice(-4_000_000);
+      const text = chunk.toString();
+      stdout = `${stdout}${text}`.slice(-4_000_000);
+      lineBuf += text;
+      const lines = lineBuf.split('\n');
+      lineBuf = lines.pop() ?? '';
+      for (const line of lines) processLine(line);
     });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = `${stderr}${chunk.toString()}`.slice(-4000);
     });
     termTimer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGTERM');
-      killTimer = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      terminateChild();
     }, model.timeoutMs);
     giveUpTimer = setTimeout(() => {
       settle({
         exitCode: null,
         timedOut: true,
         wallMs: Date.now() - started,
+        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
+        ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
         detail: 'launcher did not exit after SIGKILL',
       });
     }, model.timeoutMs + 15_000);
@@ -293,10 +389,12 @@ export function launchCliAgent(
         exitCode: null,
         timedOut: false,
         wallMs: Date.now() - started,
+        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
         detail: error.message,
       });
     });
     child.on('close', (code) => {
+      if (lineBuf.trim() !== '') processLine(lineBuf.trim());
       const usage =
         (model.launcher ?? 'doubao') === 'pi'
           ? piUsage(stdout)
@@ -307,6 +405,8 @@ export function launchCliAgent(
         exitCode: code,
         timedOut,
         wallMs: Date.now() - started,
+        ...(liveSteps > 0 ? { steps: liveSteps } : {}),
+        ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
         ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
         ...(usage === undefined ? {} : { usage }),
       });
@@ -361,7 +461,9 @@ export async function runCliCase(
         (check.contains === undefined || readFileSync(path, 'utf8').includes(check.contains));
       return { path: check.path, ok };
     });
-    let detail = launch?.detail;
+    let detail = launch?.budgetExceeded
+      ? `budget exceeded: ${launch.budgetExceeded} (steps=${launch.steps ?? 0})`
+      : launch?.detail;
     const commandChecks: { command: string; ok: boolean }[] = [];
     try {
       materializeCommitTree(options.repoRoot, task.source.parentCommit, scorerDir);
@@ -407,6 +509,7 @@ export async function runCliCase(
         launch !== undefined &&
         launch.exitCode === 0 &&
         !launch.timedOut &&
+        launch.budgetExceeded === undefined &&
         fileChecks.every((check) => check.ok) &&
         commandChecks.length > 0 &&
         commandChecks.every((check) => check.ok),

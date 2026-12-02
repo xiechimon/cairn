@@ -208,6 +208,41 @@ writeFileSync(join(process.cwd(), 'src', 'sum.mjs'), 'export const add = (a, b) 
     expect(defaultArgs[1]).toContain(task.request);
   });
 
+  test('opencode launcher aborts cleanly on maxSteps ceiling and marks case failed', async () => {
+    const { repoRoot, task } = fixture();
+    const cappedFake = fakeCli(`
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const args = process.argv.slice(2);
+if (args[0] === 'run' && args.includes('--help')) {
+  console.log('run --model --format --auto');
+  process.exit(0);
+}
+writeFileSync(join(process.cwd(), 'src', 'sum.mjs'), 'export const add = (a, b) => a + b;\\n');
+console.log(JSON.stringify({ type: 'step_finish', part: { cost: 0.001, tokens: { input: 100, output: 50, cache: { read: 200 } } } }));
+console.log(JSON.stringify({ type: 'step_finish', part: { cost: 0.001, tokens: { input: 120, output: 60, cache: { read: 300 } } } }));
+setTimeout(() => {}, 60_000);
+`);
+    const res = await runCliCase(task, {
+      repoRoot,
+      model: {
+        command: cappedFake.command,
+        args: cappedFake.args,
+        launcher: 'opencode',
+        provider: 'opencode-go',
+        modelId: 'deepseek-v4.1-flash',
+        effort: 'low',
+        permissionMode: 'always_allow',
+        timeoutMs: 30_000,
+        maxSteps: 2,
+      },
+    });
+    expect(res.passed).toBe(false);
+    expect(res.launch?.budgetExceeded).toBe('max-steps');
+    expect(res.launch?.steps).toBe(2);
+    expect(res.detail).toContain('budget exceeded: max-steps');
+  });
+
   test('the pilot counts each model launch and keeps the no-patch control free', async () => {
     const fake = fakeCli(fixScript);
     const result = await runPilot({

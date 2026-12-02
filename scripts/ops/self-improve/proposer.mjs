@@ -60,7 +60,15 @@ export function parseOpencodeJsonOutput(stdout) {
       costUsd += Number(event.part.cost ?? 0);
     }
   }
-  return { text: text.trim(), tokens: input + output + cacheRead, costUsd };
+  const freshTokens = input + output;
+  const billedEquivalent = freshTokens + Math.round(cacheRead * 0.1);
+  return {
+    text: text.trim(),
+    freshTokens,
+    cacheReadTokens: cacheRead,
+    tokens: billedEquivalent,
+    costUsd,
+  };
 }
 
 export function extractReflectionJson(rawText) {

@@ -100,7 +100,7 @@ test('opencode reflector parses step_finish usage, retries malformed output once
 
   assert.equal(calls, 2);
   assert.equal(res.candidates.length, 2);
-  assert.equal(res.tokens, 1850);
+  assert.equal(res.tokens, 1400);
   assert.ok(Math.abs(res.costUsd - 0.005) < 1e-9);
   assert.equal(
     parseOpencodeJsonOutput(

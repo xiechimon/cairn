@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type ExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
-import { type CliModel, runCliCase } from './cli-arm.js';
+import { billedEquivalentTokens, type CliModel, runCliCase } from './cli-arm.js';
 import {
   confirmationDraw,
   type Exam,
@@ -409,8 +409,13 @@ export async function runPolicyArm(options: {
   wallMs: number;
   costUsd: number;
   tokens: number;
+  freshTokens: number;
+  cacheReadTokens: number;
   medianTokens: number;
   medianWallMs: number;
+  medianSteps: number;
+  timedOutCount: number;
+  budgetExceededCount: number;
   ownerInterruptions: number;
   criticalRegressions: number;
 }> {
@@ -424,10 +429,15 @@ export async function runPolicyArm(options: {
   const outcomes = new Map<string, boolean>();
   const caseTokens: number[] = [];
   const caseWallMs: number[] = [];
+  const caseSteps: number[] = [];
   let starts = 0;
   let wallMs = 0;
   let costUsd = 0;
   let tokens = 0;
+  let freshTokens = 0;
+  let cacheReadTokens = 0;
+  let timedOutCount = 0;
+  let budgetExceededCount = 0;
   let next = 0;
   const worker = async () => {
     while (next < options.families.length) {
@@ -442,14 +452,21 @@ export async function runPolicyArm(options: {
           model,
         });
         starts += 1;
+        if (outcome.launch?.timedOut) timedOutCount += 1;
+        if (outcome.launch?.budgetExceeded !== undefined) budgetExceededCount += 1;
         const elapsedMs = outcome.launch?.wallMs ?? Date.now() - started;
         wallMs += elapsedMs;
         caseWallMs.push(elapsedMs);
+        caseSteps.push(outcome.launch?.steps ?? 0);
         const usage = outcome.launch?.usage;
-        const caseTokenTotal = (usage?.input ?? 0) + (usage?.output ?? 0) + (usage?.cacheRead ?? 0);
+        const caseFresh = (usage?.input ?? 0) + (usage?.output ?? 0);
+        const caseCache = usage?.cacheRead ?? 0;
+        const caseBilledEq = billedEquivalentTokens(usage);
         costUsd += usage?.costUsd ?? 0;
-        tokens += caseTokenTotal;
-        caseTokens.push(caseTokenTotal);
+        freshTokens += caseFresh;
+        cacheReadTokens += caseCache;
+        tokens += caseBilledEq;
+        caseTokens.push(caseBilledEq);
         outcomes.set(family.id, outcome.passed);
       } finally {
         materialized.cleanup();
@@ -465,8 +482,13 @@ export async function runPolicyArm(options: {
     wallMs,
     costUsd,
     tokens,
+    freshTokens,
+    cacheReadTokens,
     medianTokens: medianNumber(caseTokens),
     medianWallMs: medianNumber(caseWallMs),
+    medianSteps: medianNumber(caseSteps),
+    timedOutCount,
+    budgetExceededCount,
     ownerInterruptions: 0,
     criticalRegressions: 0,
   };
