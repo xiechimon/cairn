@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -82,62 +83,51 @@ async function seedTodo(title, spec, planText) {
   if (!buildId) throw new Error(`build missing id in ${JSON.stringify(build.body)}`);
   const claim = await jpost('/api/machine/tasks/claim', {}, machineTokenRef.token);
   const planStep = claim.body?.step?.step ?? claim.body?.step;
-  if (!planStep || planStep.kind !== 'plan') {
+  if (!planStep || (planStep.kind !== 'plan' && planStep.kind !== 'session')) {
     throw new Error(`plan claim failed body=${JSON.stringify(claim.body)}`);
   }
-  const urls = await fetch(`${SERVER}/api/machine/upload-urls/${planStep.id}`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${machineTokenRef.token}`,
-    },
-    body: JSON.stringify({ files: [{ name: 'plan.md' }] }),
-  });
-  if (urls.status !== 200) throw new Error(`upload-urls status=${urls.status}`);
-  const { uploads } = await urls.json();
-  const put = await fetch(`${SERVER}${uploads[0].url.replace(/^https?:\/\/[^/]+/, '')}`, {
-    method: 'PUT',
-    headers: {
-      authorization: `Bearer ${machineTokenRef.token}`,
-      'content-type': 'text/markdown',
-    },
-    body: planText,
-  });
-  if (put.status !== 200) throw new Error(`put status=${put.status}`);
+  if (planStep.kind === 'plan') {
+    const urls = await fetch(`${SERVER}/api/machine/upload-urls/${planStep.id}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${machineTokenRef.token}`,
+      },
+      body: JSON.stringify({ files: [{ name: 'plan.md' }] }),
+    });
+    if (urls.status !== 200) throw new Error(`upload-urls status=${urls.status}`);
+    const { uploads } = await urls.json();
+    const put = await fetch(`${SERVER}${uploads[0].url.replace(/^https?:\/\/[^/]+/, '')}`, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${machineTokenRef.token}`,
+        'content-type': 'text/markdown',
+      },
+      body: planText,
+    });
+    if (put.status !== 200) throw new Error(`put status=${put.status}`);
+  }
   const done = await jpost(
     `/api/machine/done/${planStep.id}`,
-    { status: 'success', sessionId: `sess-plan-${todoId}` },
+    planStep.kind === 'session'
+      ? { status: 'success', hasChanges: false, sessionId: `sess-plan-${todoId}` }
+      : { status: 'success', sessionId: `sess-plan-${todoId}` },
     machineTokenRef.token,
   );
   if (done.status !== 200) throw new Error(`done status=${done.status}`);
   const todoFace = await jget(`/api/todos/${todoId}`);
-  if (todoFace.body.phase !== 'confirm') {
-    throw new Error(`expected phase=confirm for ${title}, got ${todoFace.body.phase}`);
+  if (todoFace.body.phase !== 'confirm' && todoFace.body.phase !== 'done') {
+    throw new Error(`expected phase=confirm|done for ${title}, got ${todoFace.body.phase}`);
   }
   return { todoId, buildId };
 }
 
-const apiKey = await jpost(`/api/teams/${teamId}/api-keys`, {
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
   name: 'review-700-mbp',
-  gitAccess: false,
-  mcpAccess: false,
-  toolGrants: { read: [], write: [] },
+  cliVersion: '0.1.0',
 });
-if (apiKey.status !== 201 && apiKey.status !== 200) {
-  throw new Error(`api-key status=${apiKey.status} body=${JSON.stringify(apiKey.body)}`);
-}
-const apiKeyPlain =
-  apiKey.body?.plaintext ?? apiKey.body?.record?.plaintext ?? apiKey.body?.token;
-if (!apiKeyPlain) throw new Error(`api-key missing plaintext in ${JSON.stringify(apiKey.body)}`);
-const enroll = await jpost(
-  '/api/machine/enroll',
-  { teamId, name: 'review-700-mbp', cliVersion: '0.1.0' },
-  apiKeyPlain,
-);
-if (enroll.status !== 200)
-  throw new Error(`enroll status=${enroll.status} body=${JSON.stringify(enroll.body)}`);
-const machineTokenRef = { token: enroll.body?.token ?? enroll.body?.machine?.token };
-if (!machineTokenRef.token) throw new Error('enroll missing token');
+const machineTokenRef = { token: enrolled.token };
 
 const PLAN_A = '# plan v1（场景 A：blocking verdict 提取）\n\n## Changes\n- 加 parseInput\n';
 const PLAN_B =
@@ -152,7 +142,7 @@ process.stdout.write(
     todoB: b.todoId,
     buildB: b.buildId,
     machineToken: machineTokenRef.token,
-    apiKeyPlain,
+    machineId: enrolled.machineId,
     teamId,
     agentId: AGENT_ID,
   })}\n`,

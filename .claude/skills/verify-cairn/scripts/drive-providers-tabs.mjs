@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -130,15 +131,7 @@ try {
   let enrollError = '无 teamId';
   if (teamId != null) {
     try {
-      const keyRes = await postJson(`${SERVER}/api/teams/${teamId}/api-keys`, {
-        name: `verify-707-${stamp}`,
-        gitAccess: false,
-        mcpAccess: false,
-        toolGrants: { read: [], write: [] },
-      });
-      const apiKey = keyRes.plaintext;
-      if (typeof apiKey !== 'string' || apiKey === '') throw new Error('api-keys 响应缺 plaintext');
-      await postAuthedJson(`${SERVER}/api/machine/enroll`, apiKey, {
+      await enrollVerifyMachine(SERVER, {
         teamId,
         name: 'verify-exec-1',
         cliVersion: '0.1.0-verify',

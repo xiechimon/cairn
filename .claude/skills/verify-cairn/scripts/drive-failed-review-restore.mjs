@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -173,21 +174,12 @@ try {
   const projectId = project.body?.id;
   const repoName = project.body?.repoName;
   if (!projectId || !repoName) throw new Error(`project: ${JSON.stringify(project.body)}`);
-  const apiKey = await jpost(`/api/teams/${teamId}/api-keys`, {
-    name: 'verify-702-mbp',
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
-  });
-  const apiKeyPlain = apiKey.body?.plaintext ?? apiKey.body?.token;
-  if (!apiKeyPlain) throw new Error(`api-key: ${JSON.stringify(apiKey.body)}`);
-  const enroll = await jpost('/api/machine/enroll', {
+  const enrolled = await enrollVerifyMachine(SERVER, {
     teamId,
     name: 'verify-702-mbp',
     cliVersion: '0.1.0',
-  }, apiKeyPlain);
-  const machineToken = enroll.body?.token;
-  if (!machineToken) throw new Error(`enroll: ${JSON.stringify(enroll.body)}`);
+  });
+  const machineToken = enrolled.token;
   const seed = { teamId, projectId, repoName, machineToken, agentId };
 
   const todoA = await jpost(`/api/projects/${projectId}/todos`, {

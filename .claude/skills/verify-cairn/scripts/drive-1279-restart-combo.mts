@@ -16,6 +16,7 @@ const { chromium } = require('@playwright/test') as typeof import('@playwright/t
 
 const EXPECT = process.argv.includes('--expect=new') ? 'new' : 'old';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -114,34 +115,13 @@ const prov = await sendJson(SERVER + '/api/teams/' + teamId + '/providers', {
 });
 if (![200, 201, 409].includes(prov.status)) throw new Error('provider → ' + prov.status);
 
-const key = await sendJson(SERVER + '/api/teams/' + teamId + '/api-keys', {
-  name: 'probe-1279-' + RUN,
-  gitAccess: false,
-  mcpAccess: false,
-  toolGrants: { read: [], write: [] },
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
+  name: 'probe-1279-machine-' + RUN,
+  cliVersion: '0.1.0',
 });
-const keyPlain =
-  (key.body?.plaintext as string | undefined) ??
-  ((key.body?.record as { plaintext?: string } | undefined)?.plaintext) ??
-  (key.body?.token as string | undefined);
-if (!keyPlain) throw new Error('api-key has no plaintext');
-
-const enroll = await sendJson(
-  SERVER + '/api/machine/enroll',
-  { teamId, name: 'probe-1279-machine-' + RUN, cliVersion: '0.1.0' },
-  'POST',
-  keyPlain,
-);
-const machineToken =
-  (enroll.body?.token as string | undefined) ??
-  ((enroll.body?.machine as { token?: string } | undefined)?.token);
-if (enroll.status !== 200 || !machineToken) throw new Error('enroll → ' + enroll.status);
-const machineRows = (await getJson(SERVER + '/api/teams/' + teamId + '/machines')) as {
-  id: string;
-  name: string;
-}[];
-const machineId = machineRows.find((m) => m.name === 'probe-1279-machine-' + RUN)?.id;
-if (!machineId) throw new Error('enrolled machine row missing');
+const machineToken = enrolled.token;
+const machineId = enrolled.machineId;
 const runtime = await sendJson(
   SERVER + '/api/machines/' + machineId,
   { enabledRuntimes: ['pi', 'claude-code'] },

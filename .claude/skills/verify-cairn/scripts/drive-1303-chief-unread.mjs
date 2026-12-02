@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -109,26 +110,13 @@ try {
   });
   if (![200, 201, 409].includes(prov.status)) throw new Error(`provider → ${prov.status} ${JSON.stringify(prov.body)}`);
 
-  const key = await sendJson(`${SERVER}/api/teams/${teamId}/api-keys`, {
-    name: 'unread-probe',
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
+  const enrolled = await enrollVerifyMachine(SERVER, {
+    teamId,
+    name: 'unread-probe-machine',
+    cliVersion: '0.1.0',
   });
-  const keyPlain = key.body?.plaintext ?? key.body?.token;
-  if (!keyPlain) throw new Error(`api-key 无 plaintext：${JSON.stringify(key.body)}`);
-
-  const enroll = await sendJson(
-    `${SERVER}/api/machine/enroll`,
-    { teamId, name: 'unread-probe-machine', cliVersion: '0.1.0' },
-    'POST',
-    keyPlain,
-  );
-  const machineToken = enroll.body?.token;
-  const machineId = enroll.body?.machineId ?? enroll.body?.id ?? enroll.body?.machine?.id;
-  if (enroll.status !== 200 || !machineToken || !machineId) {
-    throw new Error(`enroll → ${enroll.status} ${JSON.stringify(enroll.body)}`);
-  }
+  const machineToken = enrolled.token;
+  const machineId = enrolled.machineId;
 
   const agent = await sendJson(`${SERVER}/api/teams/${teamId}/routing-rules/coordinator`, {
     provider: 'stub-gw',

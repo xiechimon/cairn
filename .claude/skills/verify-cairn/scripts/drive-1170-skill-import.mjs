@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -183,23 +184,12 @@ try {
   ).json();
   check(helper2.content === 'helper v2 (refreshed)\n', 'C4 覆写语义（列出者覆写——helper.md v2）');
 
-  const keyRes = await j(`/api/teams/${TEAM}/api-keys`, {
-    name: 'probe-machine',
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
-  });
-  const key = (await keyRes.json()).plaintext;
-  const enroll = await j('/api/machine/enroll', {
+  const enrolled = await enrollVerifyMachine(API, {
     teamId: TEAM,
     name: 'import-probe',
     cliVersion: '0.1.0',
-  }, 'POST', key);
-  const enrolled = await enroll.json();
+  });
   const { token, machineId } = enrolled;
-  if (!token || !machineId) {
-    throw new Error(`enroll failed: ${enroll.status} ${JSON.stringify(enrolled).slice(0, 300)}`);
-  }
   const routeRes = await j(`/api/teams/${TEAM}/routing-rules/session`, { provider: 'p', modelId: 'm', machineId }, 'PATCH');
   if (!routeRes.ok) {
     throw new Error(`routing rule failed: ${routeRes.status} ${(await routeRes.text()).slice(0, 300)}`);

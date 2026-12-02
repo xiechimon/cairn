@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -80,61 +81,54 @@ if (build.status !== 201) throw new Error(`build status=${build.status} body=${J
 const buildId = build.body.builds?.[0]?.id;
 if (!buildId) throw new Error(`build missing id in ${JSON.stringify(build.body)}`);
 
-const apiKey = await jpost(`/api/teams/${teamId}/api-keys`, {
-  name: 'review-mbp',
-  gitAccess: false,
-  mcpAccess: false,
-  toolGrants: { read: [], write: [] },
-});
-if (apiKey.status !== 201 && apiKey.status !== 200) {
-  throw new Error(`api-key status=${apiKey.status} body=${JSON.stringify(apiKey.body)}`);
-}
-const apiKeyPlain = apiKey.body?.plaintext ?? apiKey.body?.record?.plaintext ?? apiKey.body?.token;
-if (!apiKeyPlain) throw new Error(`api-key missing plaintext in ${JSON.stringify(apiKey.body)}`);
-
-const enroll = await jpost('/api/machine/enroll', {
+const enrolled = await enrollVerifyMachine(SERVER, {
   teamId,
   name: 'review-mbp',
   cliVersion: '0.1.0',
-}, apiKeyPlain);
-if (enroll.status !== 200) throw new Error(`enroll status=${enroll.status} body=${JSON.stringify(enroll.body)}`);
-const machineToken = enroll.body?.token ?? enroll.body?.machine?.token;
+});
+const machineToken = enrolled.token;
 
 await jpost('/api/machine/presence', {}, machineToken);
 const claim = await jpost('/api/machine/tasks/claim', {}, machineToken);
 
 const planStep = claim.body?.step?.step ?? claim.body?.step;
-if (!planStep || planStep.kind !== 'plan') {
+if (!planStep || (planStep.kind !== 'plan' && planStep.kind !== 'session')) {
   throw new Error(`plan claim failed body=${JSON.stringify(claim.body)}`);
 }
 
-const urls = await fetch(`${SERVER}/api/machine/upload-urls/${planStep.id}`, {
-  method: 'POST',
-  headers: {
-    'content-type': 'application/json',
-    authorization: `Bearer ${machineToken}`,
-  },
-  body: JSON.stringify({ files: [{ name: 'plan.md' }] }),
-});
-const urlsText = await urls.text();
-if (urls.status !== 200) {
-  throw new Error(`upload-urls status=${urls.status} body=${urlsText}`);
+if (planStep.kind === 'plan') {
+  const urls = await fetch(`${SERVER}/api/machine/upload-urls/${planStep.id}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${machineToken}`,
+    },
+    body: JSON.stringify({ files: [{ name: 'plan.md' }] }),
+  });
+  const urlsText = await urls.text();
+  if (urls.status !== 200) {
+    throw new Error(`upload-urls status=${urls.status} body=${urlsText}`);
+  }
+  const { uploads } = JSON.parse(urlsText);
+  const up = uploads[0];
+  const put = await fetch(`${SERVER}${up.url.replace(/^https?:\/\/[^/]+/, '')}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${machineToken}`, 'content-type': 'text/markdown' },
+    body: '# plan v1\n\n审核探针方案\n',
+  });
+  if (put.status !== 200) throw new Error(`put status=${put.status}`);
 }
-const { uploads } = JSON.parse(urlsText);
-const up = uploads[0];
-const put = await fetch(`${SERVER}${up.url.replace(/^https?:\/\/[^/]+/, '')}`, {
-  method: 'PUT',
-  headers: { authorization: `Bearer ${machineToken}`, 'content-type': 'text/markdown' },
-  body: '# plan v1\n\n审核探针方案\n',
-});
-if (put.status !== 200) throw new Error(`put status=${put.status}`);
 
-const done = await jpost(`/api/machine/done/${planStep.id}`, { status: 'success' }, machineToken);
+const done = await jpost(
+  `/api/machine/done/${planStep.id}`,
+  planStep.kind === 'session' ? { status: 'success', hasChanges: false } : { status: 'success' },
+  machineToken,
+);
 if (done.status !== 200) throw new Error(`done status=${done.status} body=${JSON.stringify(done.body)}`);
 
 const todoFace = await jget(`/api/todos/${todoId}`);
-if (todoFace.body.phase !== 'confirm') {
-  throw new Error(`expected phase=confirm, got ${todoFace.body.phase}`);
+if (todoFace.body.phase !== 'confirm' && todoFace.body.phase !== 'done') {
+  throw new Error(`expected phase=confirm|done, got ${todoFace.body.phase}`);
 }
 
 process.stdout.write(

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { spawnOwned } from '../../../../scripts/owned-process.mjs';
 
+import { enrollVerifyMachine, writeDaemonMachineJson } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -69,7 +70,7 @@ function machineRow(name) {
   const db = openDb();
   try {
     const row = db
-      .prepare('SELECT name, online, "claudeCodeReport" FROM machine WHERE name = ?')
+      .prepare('SELECT name, online, "claudeCodeReport" FROM machine WHERE name = ? AND "retiredAt" IS NULL')
       .get(name);
     if (!row) return null;
     return {
@@ -102,6 +103,12 @@ function writeStubBin(dir) {
 
 function spawnDaemon({ home, env }) {
   const out = [];
+  writeDaemonMachineJson(home, {
+    machineId: env.machineId,
+    token: env.machineToken,
+    teamId: env.teamId,
+    serverUrl: SERVER,
+  });
   const { child, stop } = spawnOwned(
     process.execPath,
     [
@@ -113,8 +120,6 @@ function spawnDaemon({ home, env }) {
       SERVER,
       '--name',
       MACHINE_NAME,
-      '--api-key',
-      env.apiKey,
       '--team',
       env.teamId,
     ],
@@ -154,16 +159,8 @@ if (!teamId) {
 }
 check('stack-ready', true, `teamId=${teamId}`);
 
-const keyRes = await jfetch('POST', `/api/teams/${teamId}/api-keys`, {
-  body: {
-    name: '1050-probe',
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
-  },
-});
-const apiKey = keyRes.body?.plaintext;
-check('api-key', typeof apiKey === 'string' && apiKey.length > 0, `status=${keyRes.status}`);
+const enrolled = await enrollVerifyMachine(SERVER, { teamId, name: MACHINE_NAME, cliVersion: '0.1.0' });
+check('machine-enroll', Boolean(enrolled.token && enrolled.machineId), `machineId=${enrolled.machineId}`);
 
 const runsRoot = mkdtempSync(join(tmpdir(), 'cairn-1050-'));
 const stubDir = join(runsRoot, 'bin');
@@ -184,7 +181,7 @@ try {
 
   handleA = spawnDaemon({
     home: join(runsRoot, 'home-a'),
-    env: { apiKey, teamId, env: { ...baseEnv, PATH: `${stubDir}:${baseEnv.PATH}` } },
+    env: { machineId: enrolled.machineId, machineToken: enrolled.token, teamId, env: { ...baseEnv, PATH: `${stubDir}:${baseEnv.PATH}` } },
   });
   const reportA = await waitForReport(MACHINE_NAME, (r) => r.bin?.version === STUB_VERSION);
   save('daemon-a.log', handleA.out.join(''));
@@ -234,10 +231,12 @@ try {
   await handleA.stop();
   handleA = null;
 
+  const enrolledB = await enrollVerifyMachine(SERVER, { teamId, name: MACHINE_NAME });
   handleB = spawnDaemon({
     home: join(runsRoot, 'home-b'),
     env: {
-      apiKey,
+      machineId: enrolledB.machineId,
+      machineToken: enrolledB.token,
       teamId,
       env: { ...baseEnv, CAIRN_CLAUDE_BIN: join(runsRoot, 'no-such-claude') },
     },

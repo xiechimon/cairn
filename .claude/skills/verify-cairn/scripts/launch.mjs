@@ -257,31 +257,24 @@ async function main() {
   await waitReady(`http://127.0.0.1:${WEB_PORT}/app`, 'vite dev', 60_000);
 
   if (REAL_MAC_RUNNER) {
+    const { enrollVerifyMachine, writeDaemonMachineJson } = await import('./enroll-machine.mjs');
     const apiBase = `http://127.0.0.1:${SERVER_PORT}`;
     const teamsRes = await fetch(`${apiBase}/api/teams`, { signal: AbortSignal.timeout(5000) });
     if (!teamsRes.ok) await bail(`real-mac-runner: GET /api/teams failed (${teamsRes.status})`);
     const teams = await teamsRes.json();
     const teamId = teams?.[0]?.id;
     if (!teamId) await bail('real-mac-runner: no team returned by /api/teams');
-    const keyRes = await fetch(`${apiBase}/api/teams/${teamId}/api-keys`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        name: 'VERIFY_REAL_MAC_RUNNER',
-        gitAccess: false,
-        mcpAccess: false,
-        machineAccess: true,
-        toolGrants: { read: [], write: [] },
-      }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!keyRes.ok) await bail(`real-mac-runner: POST api-keys failed (${keyRes.status})`);
-    const keyBody = await keyRes.json();
-    const plaintext = keyBody?.plaintext;
-    if (!plaintext) await bail('real-mac-runner: api-key response missing plaintext');
-
-    mkdirSync(DAEMON_HOME, { recursive: true });
     const machineName = `verify-mac-${stackId.slice(0, 8)}`;
+    const enrolled = await enrollVerifyMachine(apiBase, {
+      teamId,
+      name: machineName,
+    });
+    writeDaemonMachineJson(DAEMON_HOME, {
+      machineId: enrolled.machineId,
+      token: enrolled.token,
+      teamId,
+      serverUrl: apiBase,
+    });
     const daemonLog = openSync(join(RUN_DIR, 'daemon.log'), 'a');
     const daemonEnv = {
       ...process.env,
@@ -303,8 +296,6 @@ async function main() {
         '--foreground',
         '--server',
         apiBase,
-        '--api-key',
-        plaintext,
         '--team',
         teamId,
         '--name',

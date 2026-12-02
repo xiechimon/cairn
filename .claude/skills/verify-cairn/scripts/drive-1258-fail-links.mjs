@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -85,22 +86,13 @@ try {
     models: [{ id: 'stub-model', name: 'stub-model' }],
   });
   if (![200, 201, 409].includes(prov.status)) throw new Error(`provider ${prov.status}`);
-  const apiKey = await jpost(`/api/teams/${teamId}/api-keys`, {
+  const enrolled = await enrollVerifyMachine(SERVER, {
+    teamId,
     name: 'verify-1258-machine',
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
+    cliVersion: '0.1.0',
   });
-  const apiKeyPlain = apiKey.body?.plaintext ?? apiKey.body?.token;
-  if (!apiKeyPlain) throw new Error(`api-key: ${JSON.stringify(apiKey.body)}`);
-  const enroll = await jpost(
-    '/api/machine/enroll',
-    { teamId, name: 'verify-1258-machine', cliVersion: '0.1.0' },
-    apiKeyPlain,
-  );
-  const machineToken = enroll.body?.token;
-  const machineId = enroll.body?.id ?? enroll.body?.machineId;
-  if (!machineToken || !machineId) throw new Error(`enroll: ${JSON.stringify(enroll.body)}`);
+  const machineToken = enrolled.token;
+  const machineId = enrolled.machineId;
   const agent = await jpost(`/api/teams/${teamId}/routing-rules/session`, {
     provider: 'stub-gw',
     modelId: 'stub-model',

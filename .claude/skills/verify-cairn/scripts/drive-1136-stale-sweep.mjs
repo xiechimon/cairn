@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { enrollVerifyMachine, writeDaemonMachineJson } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -131,11 +132,16 @@ console.log(`server   → ${SERVER} (db ${DB_PATH})`);
 const teams = await jfetch('GET', '/api/teams');
 const teamId = teams.body?.[0]?.id ?? teams.body?.teams?.[0]?.id;
 if (!teamId) throw new Error('no team found (stack not fresh?)');
-const keyRes = await jfetch('POST', `/api/teams/${teamId}/api-keys`, {
-  body: { name: `probe-1136-${Date.now()}`, gitAccess: false, mcpAccess: false, toolGrants: { read: [], write: [] } },
+const seedMachine = await enrollVerifyMachine(SERVER, {
+  teamId,
+  name: MACHINE_NAME,
 });
-const apiKey = keyRes.body?.plaintext ?? keyRes.body?.key;
-if (!apiKey) throw new Error(`api-key create failed: ${keyRes.status}`);
+writeDaemonMachineJson(DAEMON_HOME, {
+  machineId: seedMachine.machineId,
+  token: seedMachine.token,
+  teamId,
+  serverUrl: SERVER,
+});
 
 const daemonEnv = { ...process.env };
 for (const k of ['http_proxy', 'https_proxy', 'all_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) delete daemonEnv[k];
@@ -145,7 +151,7 @@ const daemonConsole = join(EVIDENCE, 'daemon-console.log');
 writeFileSync(daemonConsole, '');
 const daemon = spawn(
   'pnpm',
-  ['exec', 'tsx', 'src/cli.ts', 'start', '--foreground', '--server', SERVER, '--api-key', apiKey, '--team', teamId, '--name', MACHINE_NAME],
+  ['exec', 'tsx', 'src/cli.ts', 'start', '--foreground', '--server', SERVER, '--team', teamId, '--name', MACHINE_NAME],
   { cwd: join(SCRIPT_ROOT, 'apps', 'daemon'), env: daemonEnv, stdio: ['ignore', 'pipe', 'pipe'] },
 );
 daemon.stdout.on('data', (d) => appendFileSync(daemonConsole, d));

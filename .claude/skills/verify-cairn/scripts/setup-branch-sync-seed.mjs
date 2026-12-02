@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { registerWriterGeneration } from './writer-generation.mjs';
 
 import { requireStack } from './stack-record.mjs';
@@ -90,15 +91,11 @@ if (build.status !== 201) throw new Error(`build status=${build.status}`);
 const buildId = build.body.builds?.[0]?.id;
 if (!buildId) throw new Error(`build missing id in ${JSON.stringify(build.body)}`);
 
-const apiKey = await jpost(`/api/teams/${teamId}/api-keys`, {
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
   name: 'branch-sync-mbp',
-  gitAccess: false,
-  mcpAccess: false,
-  toolGrants: { read: [], write: [] },
+  cliVersion: '0.1.0',
 });
-if (![201, 200].includes(apiKey.status)) throw new Error(`api-key status=${apiKey.status}`);
-const apiKeyPlain = apiKey.body?.plaintext ?? apiKey.body?.record?.plaintext ?? apiKey.body?.token;
-if (!apiKeyPlain) throw new Error(`api-key missing plaintext in ${JSON.stringify(apiKey.body)}`);
 
 const branch = `cairn/conv-${buildId}`;
 const siteRoot = siteRootOf(buildId);
@@ -149,7 +146,8 @@ process.stdout.write(
     buildId,
     teamId,
     agentId,
-    apiKey: apiKeyPlain,
+    machineId: enrolled.machineId,
+    machineToken: enrolled.token,
     ref: branch,
     commit: c2,
     c1,

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { requireStack } from './stack-record.mjs';
 
 const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -160,23 +161,12 @@ const thread = await sendJson(SERVER + '/api/teams/' + teamId + '/chief/threads'
 const threadId = thread.body?.thread?.id;
 if (thread.status !== 201 || !threadId) throw new Error('chief threads → ' + thread.status);
 
-const key = await sendJson(SERVER + '/api/teams/' + teamId + '/api-keys', {
-  name: 'segments-probe',
-  gitAccess: false,
-  mcpAccess: false,
-  toolGrants: { read: [], write: [] },
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
+  name: 'segments-probe-machine',
+  cliVersion: '0.1.0',
 });
-const keyPlain = key.body?.plaintext ?? key.body?.record?.plaintext ?? key.body?.token;
-if (!keyPlain) throw new Error('api-key 无 plaintext');
-
-const enroll = await sendJson(
-  SERVER + '/api/machine/enroll',
-  { teamId, name: 'segments-probe-machine', cliVersion: '0.1.0' },
-  'POST',
-  keyPlain,
-);
-const machineToken = enroll.body?.token ?? enroll.body?.machine?.token;
-if (enroll.status !== 200 || !machineToken) throw new Error('enroll → ' + enroll.status);
+const machineToken = enrolled.token;
 
 const claim = await sendJson(SERVER + '/api/machine/tasks/claim', {}, 'POST', machineToken);
 const claimed = claim.body?.step?.step ?? claim.body?.step;

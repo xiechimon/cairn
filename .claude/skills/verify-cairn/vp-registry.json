@@ -13,6 +13,10 @@
       "kind": "infra",
       "purpose": "Multi-probe dispatcher for board, new-task, api-key, search and theme; registered per probe under its feature."
     },
+    "enroll-machine.mjs": {
+      "kind": "infra",
+      "purpose": "Shared verify-cairn helper that enrolls a machine via /api/machine/enroll/start and /api/machine/enroll/confirm and writes daemon machine.json."
+    },
     "launch.mjs": {
       "kind": "infra",
       "purpose": "Starts an isolated verify stack: free server and vite ports recorded, with a scratch CAIRN_HOME and skills dir. It writes pid files, ports.json, a stack id and the worktree path."

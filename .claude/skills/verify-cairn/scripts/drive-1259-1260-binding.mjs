@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { enrollVerifyMachine } from './enroll-machine.mjs';
 import { registerWriterGeneration } from './writer-generation.mjs';
 
 import { requireStack } from './stack-record.mjs';
@@ -92,47 +93,22 @@ const prov = await sendJson(SERVER + '/api/teams/' + teamId + '/providers', {
 });
 if (prov.status !== 201 && prov.status !== 200) throw new Error('provider 铺底失败 ' + prov.status);
 
-async function newApiKey(name) {
-  const res = await sendJson(SERVER + '/api/teams/' + teamId + '/api-keys', {
+async function enroll(name, claudeModels) {
+  const enrolled = await enrollVerifyMachine(SERVER, {
+    teamId,
     name,
-    gitAccess: false,
-    mcpAccess: false,
-    toolGrants: { read: [], write: [] },
-  });
-  const plain = res.body?.plaintext ?? res.body?.record?.plaintext ?? res.body?.token;
-  if (!plain) throw new Error('api-key 无 plaintext：' + JSON.stringify(res.body).slice(0, 200));
-  return plain;
-}
-
-async function enroll(name, key, claudeModels) {
-  const res = await sendJson(
-    SERVER + '/api/machine/enroll',
-    {
-      teamId,
-      name,
-      cliVersion: '0.1.0',
-      claudeCode: {
-        installed: true,
-        hostname: name,
-        models: claudeModels.map((m) => ({ id: m, name: m, slot: 'default' })),
-      },
+    cliVersion: '0.1.0',
+    claudeCode: {
+      installed: true,
+      hostname: name,
+      models: claudeModels.map((m) => ({ id: m, name: m, slot: 'default' })),
     },
-    'POST',
-    key,
-  );
-  const token = res.body?.token ?? res.body?.machine?.token;
-  if ((res.status !== 200 && res.status !== 201) || !token)
-    throw new Error('enroll ' + name + ' → ' + res.status);
-  return { token, name };
+  });
+  return { token: enrolled.token, name, id: enrolled.machineId };
 }
 
-const keyA = await newApiKey('verify-a');
-const keyB = await newApiKey('verify-b');
-const home = await enroll(HOME_NAME, keyA, ['stub-cc-model']);
-const other = await enroll(OTHER_NAME, keyB, ['stub-cc-other']);
-const machineRows = await getJson(SERVER + '/api/teams/' + teamId + '/machines');
-home.id = machineRows.find((m) => m.name === HOME_NAME)?.id;
-other.id = machineRows.find((m) => m.name === OTHER_NAME)?.id;
+const home = await enroll(HOME_NAME, ['stub-cc-model']);
+const other = await enroll(OTHER_NAME, ['stub-cc-other']);
 check('铺底：双机 enroll（各持各 key）', home.id != null && other.id != null, `home=${home.id} other=${other.id}`);
 if (!home.id || !other.id) throw new Error('机器行缺失');
 
