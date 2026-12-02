@@ -1,4 +1,5 @@
 import {
+  isDeprecatedPresetModel,
   type ProviderCompat,
   type ProviderModel,
   type ProviderRecord,
@@ -54,7 +55,7 @@ export function toProviderRecord(row: ProviderRow): ProviderRecord {
     authHeader: row.authHeader,
     compat: publicProviderCompat(row.compat),
     configurationFingerprint: providerConfigurationFingerprint(row),
-    models: row.models,
+    models: row.models.filter((m) => !isDeprecatedPresetModel(row.providerId, m.id)),
     id: row.id,
     createdBy: row.createdBy,
     createdAt: row.createdAt,

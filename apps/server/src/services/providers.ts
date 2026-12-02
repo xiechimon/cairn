@@ -8,6 +8,7 @@ import {
   DEFAULT_DEVIN_MODELS,
   devinCatalogFamilies,
   devinInferredThinking,
+  isDeprecatedPresetModel,
   MODEL_SOURCE_RUNTIME_LABELS,
   type ModelSourceModel,
   type ModelSourcesEnvelope,
@@ -330,7 +331,9 @@ type ModelSource = ModelSourcesEnvelope['sources'][number];
 
 export function getModelSources(deps: CatalogDeps, teamId: string): ModelSourcesEnvelope {
   const piSources = listProviders(deps, teamId).map((p): { key: string; source: ModelSource } => {
-    const stored = p.models.filter((m) => m.id !== '');
+    const stored = p.models.filter(
+      (m) => m.id !== '' && !isDeprecatedPresetModel(p.providerId, m.id),
+    );
     const models =
       stored.length > 0
         ? stored.map((m) => ({ id: m.id, name: m.name !== '' ? m.name : m.id }))

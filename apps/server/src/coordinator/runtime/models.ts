@@ -47,6 +47,14 @@ export function modelResponseTiming(message: AssistantMessage): ResponseTiming {
 
 export type ResponseObserver = (response: ProviderResponse, model: Model<Api>) => void;
 
+export const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 180_000;
+export const DEFAULT_STREAM_ABORT_GRACE_MS = 150;
+
+export interface CoordinatorModelsOptions {
+  streamIdleTimeoutMs?: number;
+  abortGraceMs?: number;
+}
+
 export interface CoordinatorModels {
   models: MutableModels;
   setApiKey(providerId: string, key: string): Promise<void>;
@@ -58,7 +66,10 @@ export interface CoordinatorModels {
 export function createCoordinatorModels(
   providers: readonly Provider[] = [],
   onImagesRejected?: (providerId: string, modelId: string) => void,
+  modelOptions: CoordinatorModelsOptions = {},
 ): CoordinatorModels {
+  const idleTimeoutMs = modelOptions.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+  const abortGraceMs = modelOptions.abortGraceMs ?? DEFAULT_STREAM_ABORT_GRACE_MS;
   const fixed = new Set(providers.map((p) => p.id));
   const credentials = new InMemoryCredentialStore();
   const models = createModels({ credentials });
@@ -149,23 +160,30 @@ export function createCoordinatorModels(
     const started = performance.now();
     const observe = observers.get(model.provider);
     const incoming = options?.onResponse;
-    const stream = boundStream(
-      model,
-      context,
-      observe === undefined
-        ? options
+    const upstreamSignal = options?.signal;
+    const idleController = new AbortController();
+    const combinedSignal =
+      upstreamSignal === undefined
+        ? idleController.signal
+        : AbortSignal.any([upstreamSignal, idleController.signal]);
+    const inner = boundStream(model, context, {
+      ...options,
+      signal: combinedSignal,
+      ...(observe === undefined
+        ? {}
         : {
-            ...options,
             onResponse: async (response, responseModel) => {
               await incoming?.(response, responseModel);
               observe(response, responseModel);
             },
-          },
-    );
-    const push = stream.push.bind(stream);
-    const end = stream.end.bind(stream);
+          }),
+    });
+    const out = createAssistantMessageEventStream();
     let firstTokenAt: number | undefined;
     let finished = false;
+    let settled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    let abortTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (message: AssistantMessage) => {
       if (finished) return;
       finished = true;
@@ -175,7 +193,13 @@ export function createCoordinatorModels(
         ...(firstTokenAt === undefined ? {} : { firstTokenAt }),
       });
     };
-    stream.push = (event) => {
+    const clearTimers = () => {
+      clearTimeout(idleTimer);
+      clearTimeout(abortTimer);
+      idleTimer = undefined;
+      abortTimer = undefined;
+    };
+    const recordFirstToken = (event: AssistantMessageEvent) => {
       if (
         !finished &&
         firstTokenAt === undefined &&
@@ -186,15 +210,105 @@ export function createCoordinatorModels(
       ) {
         firstTokenAt = at + Math.max(0, performance.now() - started);
       }
-      if (event.type === 'done') finish(event.message);
-      else if (event.type === 'error') finish(event.error);
-      push(event);
     };
-    stream.end = (message) => {
-      if (message !== undefined) finish(message);
-      end(message);
+    const abortedMessage = (): AssistantMessage => ({
+      ...failedAssistantMessage(
+        model,
+        upstreamSignal?.reason instanceof Error
+          ? upstreamSignal.reason
+          : new Error('Request was aborted'),
+      ),
+      api: model.api,
+      stopReason: 'aborted',
+    });
+    const errorMessage = (error: unknown): AssistantMessage => ({
+      ...failedAssistantMessage(model, error),
+      api: model.api,
+    });
+    const failOut = (reason: 'error' | 'aborted', message: AssistantMessage) => {
+      if (settled) return;
+      settled = true;
+      clearTimers();
+      upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
+      finish(message);
+      out.push({ type: 'error', reason, error: message });
+      out.end(message);
     };
-    return stream;
+    const armIdleTimer = () => {
+      if (
+        settled ||
+        upstreamSignal?.aborted ||
+        idleTimeoutMs <= 0 ||
+        !Number.isFinite(idleTimeoutMs)
+      )
+        return;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        if (settled) return;
+        const err = new Error(`Model stream idle timeout after ${idleTimeoutMs}ms`);
+        idleController.abort(err);
+        failOut('error', errorMessage(err));
+      }, idleTimeoutMs);
+      idleTimer.unref?.();
+    };
+    const onUpstreamAbort = () => {
+      if (settled) return;
+      clearTimeout(idleTimer);
+      idleTimer = undefined;
+      if (abortGraceMs <= 0) {
+        failOut('aborted', abortedMessage());
+        return;
+      }
+      if (abortTimer !== undefined) return;
+      abortTimer = setTimeout(() => {
+        failOut('aborted', abortedMessage());
+      }, abortGraceMs);
+      abortTimer.unref?.();
+    };
+    if (upstreamSignal !== undefined) {
+      if (upstreamSignal.aborted) onUpstreamAbort();
+      else upstreamSignal.addEventListener('abort', onUpstreamAbort, { once: true });
+    }
+    armIdleTimer();
+    void (async () => {
+      try {
+        for await (const event of inner) {
+          if (settled) break;
+          armIdleTimer();
+          recordFirstToken(event);
+          if (event.type === 'done') {
+            settled = true;
+            clearTimers();
+            upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
+            finish(event.message);
+            out.push(event);
+            out.end(event.message);
+            return;
+          }
+          if (event.type === 'error') {
+            settled = true;
+            clearTimers();
+            upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
+            finish(event.error);
+            out.push(event);
+            out.end(event.error);
+            return;
+          }
+          out.push(event);
+        }
+        if (settled) return;
+        const result = await inner.result();
+        if (settled) return;
+        settled = true;
+        clearTimers();
+        upstreamSignal?.removeEventListener('abort', onUpstreamAbort);
+        finish(result);
+        out.end(result);
+      } catch (error) {
+        failOut('error', errorMessage(error));
+      }
+    })();
+    return out;
   };
   for (const provider of providers) models.setProvider(provider);
   return {

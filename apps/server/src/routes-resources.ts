@@ -12,6 +12,7 @@ import {
   createSkillBodySchema,
   githubReposResponseSchema,
   importSkillBodySchema,
+  isDeprecatedPresetModel,
   managedUpdateRuntimeSchema,
   mcpOAuthRelayCancelBodySchema,
   mcpOAuthRelayCompleteBodySchema,
@@ -449,7 +450,9 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, id);
     const rows = ctx.db.select().from(provider).where(eq(provider.teamId, id)).all();
     const models = rows.flatMap((r) =>
-      r.models.map((m) => ({ ...m, providerId: r.providerId, providerLabel: r.label })),
+      r.models
+        .filter((m) => !isDeprecatedPresetModel(r.providerId, m.id))
+        .map((m) => ({ ...m, providerId: r.providerId, providerLabel: r.label })),
     );
     return c.json(models);
   });

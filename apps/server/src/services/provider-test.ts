@@ -1,4 +1,5 @@
 import {
+  isDeprecatedPresetModel,
   PROVIDER_CODEX_PRESET,
   type ProviderFailure,
   redactSecrets,
@@ -94,8 +95,9 @@ export async function testProviderConnection(
   input: { teamId: string; id: string; model?: string },
 ): Promise<TeamProviderTestResult> {
   const row = providerRow(deps, input.teamId, input.id);
+  const activeModels = row.models.filter((m) => !isDeprecatedPresetModel(row.providerId, m.id));
   const credentialId = providerCredentialId(row);
-  const model = testedModel(row.models, input.model);
+  const model = testedModel(activeModels, input.model);
   deps.limiter?.take(`${row.id}\u0000${model ?? ''}`);
   let apiKey: string | null = null;
   let reason: string | null = null;
@@ -136,7 +138,7 @@ export async function testProviderConnection(
           api: row.api,
           authHeader: row.authHeader,
           compat: publicProviderCompat(row.compat),
-          models: row.models,
+          models: activeModels,
         },
         apiKey,
         model,

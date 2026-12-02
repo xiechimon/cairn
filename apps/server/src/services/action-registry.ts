@@ -24,7 +24,10 @@ import { actionJournal, actionProposal, project, todo } from '../db/schema.js';
 import { HttpError, notFound, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposeAction, settlePendingProposal } from './action-proposals.js';
+import { stopProjectChiefTurns } from './chief-turns.js';
+import type { ConversationStreamHub } from './events.js';
 import { isOwnerDecider } from './instance-owner.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
 import { isPersonalSpace } from './personal-space.js';
 import { deleteProject } from './projects.js';
 import { localeOfTeam } from './user-locale.js';
@@ -33,6 +36,8 @@ export interface ExecuteActionDeps {
   db: Db;
   reposDir: string;
   hub?: { publish(teamId: string, frame: () => object): void };
+  machineHub?: MachineWakeHub;
+  convHub?: ConversationStreamHub;
   locale?: Locale;
 }
 
@@ -502,6 +507,13 @@ export function executeAction(
     },
     { behavior: 'immediate' },
   );
+  if (archived) {
+    stopProjectChiefTurns(
+      { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+      request.teamId,
+      targetId,
+    );
+  }
   deps.hub?.publish(request.teamId, () => ({ type: 'project.updated', projectId: targetId }));
   return { status: 'executed', journalId: row.id, output };
 }
@@ -515,12 +527,18 @@ export interface UndoJournalInput {
 }
 
 export function undoJournalEntry(
-  deps: { db: Db; hub?: { publish(teamId: string, frame: () => object): void } },
+  deps: {
+    db: Db;
+    hub?: { publish(teamId: string, frame: () => object): void };
+    machineHub?: MachineWakeHub;
+    convHub?: ConversationStreamHub;
+  },
   input: UndoJournalInput,
 ): { journalId: string } {
   const registry: readonly ActionEntry[] = input.registry ?? SLICE1_ACTIONS;
   let conflictJournalId: string | undefined;
   let undoneProjectId: string | null = null;
+  let undoneArchived = false;
   const undoRowId = deps.db.transaction(
     (tx) => {
       const found = tx
@@ -576,7 +594,8 @@ export function undoJournalEntry(
         return null;
       }
       const inverseInput = parseWith(inverse.inputSchema, { projectId: row.targetId }, 'input');
-      archiveOn(tx, row.targetId, row.teamId, inverse.id === projectArchiveAction.id);
+      undoneArchived = inverse.id === projectArchiveAction.id;
+      archiveOn(tx, row.targetId, row.teamId, undoneArchived);
       undoneProjectId = row.targetId;
       const undoId = newRecordId();
       tx.insert(actionJournal)
@@ -604,10 +623,18 @@ export function undoJournalEntry(
       { conflictJournalId },
     );
   }
-  if (undoneProjectId !== null)
+  if (undoneProjectId !== null) {
+    if (undoneArchived) {
+      stopProjectChiefTurns(
+        { db: deps.db, machineHub: deps.machineHub, convHub: deps.convHub },
+        input.teamId,
+        undoneProjectId,
+      );
+    }
     deps.hub?.publish(input.teamId, () => ({
       type: 'project.updated',
       projectId: undoneProjectId,
     }));
+  }
   return { journalId: undoRowId };
 }

@@ -7,6 +7,7 @@ import {
   devinWireModel,
   devinWireModelAtEffort,
   filterAgentTools,
+  isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   isSessionStepKind,
   type PatchRoutingRuleBody,
@@ -122,8 +123,11 @@ function servingProviders(
     .orderBy(asc(provider.createdAt), asc(provider.id))
     .all()
     .flatMap((row) => {
+      const activeModels = row.models.filter(
+        (m) => m.id !== '' && !isDeprecatedPresetModel(row.providerId, m.id),
+      );
       const stored =
-        modelId === null ? row.models.length > 0 : row.models.some((m) => m.id === modelId);
+        modelId === null ? activeModels.length > 0 : activeModels.some((m) => m.id === modelId);
       const builtin =
         !storedOnly && modelId !== null && builtinModelIds(row.providerId).has(modelId);
       if (!stored && !builtin) return [];
@@ -183,7 +187,7 @@ function providerSessionChoice(
   for (const { providerId, runnable } of servingProviders(db, teamId, null)) {
     if (!runnable) continue;
     const models = rows.find((row) => row.providerId === providerId)?.models ?? [];
-    const model = models.find((m) => m.id !== '');
+    const model = models.find((m) => m.id !== '' && !isDeprecatedPresetModel(providerId, m.id));
     if (model !== undefined) return { provider: providerId, modelId: model.id };
   }
   return null;
@@ -276,7 +280,11 @@ export function anthropicCoordinatorChoice(
     .all();
   for (const source of sources) {
     if (!isAnthropicApi(source.baseUrl)) continue;
-    const ids = source.models.map((m) => m.id).filter((id) => eligible(source.providerId, id));
+    const ids = source.models
+      .map((m) => m.id)
+      .filter(
+        (id) => !isDeprecatedPresetModel(source.providerId, id) && eligible(source.providerId, id),
+      );
     const modelId =
       COORDINATOR_MODEL_PREFERENCE.map((re) => ids.find((id) => re.test(id))).find(
         (id) => id !== undefined,
@@ -305,7 +313,12 @@ export function defaultCoordinatorChoice(
     .all();
   for (const row of rows) {
     if (row.keyed !== 1 && !keylessEndpoint(row.providerId)) continue;
-    const model = row.models.find((m) => m.id !== '' && eligible(row.providerId, m.id));
+    const model = row.models.find(
+      (m) =>
+        m.id !== '' &&
+        !isDeprecatedPresetModel(row.providerId, m.id) &&
+        eligible(row.providerId, m.id),
+    );
     if (model !== undefined) {
       return { reason: 'provider', provider: row.providerId, modelId: model.id };
     }

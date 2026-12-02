@@ -1,6 +1,7 @@
 import {
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_DEVIN_MODELS,
+  isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   ROUTING_USES,
   type RoutingConnection,
@@ -82,10 +83,12 @@ export function getModelRouting(db: Db, teamId: string) {
   for (const row of db.select().from(provider).where(eq(provider.teamId, teamId)).all()) {
     for (const vendor of ['anthropic', 'openai'] as const) {
       const models = row.models
-        .filter((model) =>
-          vendor === 'anthropic'
-            ? isClaudeModel(row.providerId, model.id)
-            : !isClaudeModel(row.providerId, model.id),
+        .filter(
+          (model) =>
+            !isDeprecatedPresetModel(row.providerId, model.id) &&
+            (vendor === 'anthropic'
+              ? isClaudeModel(row.providerId, model.id)
+              : !isClaudeModel(row.providerId, model.id)),
         )
         .map((model) => model.id);
       if (models.length === 0) continue;

@@ -7,6 +7,7 @@ import {
   DEFAULT_DEVIN_MODELS,
   devinInferredThinking,
   devinWireModelAtEffort,
+  isDeprecatedPresetModel,
   isInternalAntigravityModelId,
   orderByKeys,
   PROVIDER_PRESET_IDS,
@@ -210,17 +211,18 @@ export function listConnectedTierSources(
     runtime: CandidateHarness;
     models: CatalogTierModel[];
   }> = apiProviders.map((row) => {
+    const stored = row.models.filter(
+      (m) => m.id !== '' && !isDeprecatedPresetModel(row.providerId, m.id),
+    );
     const baseModels: CatalogTierModel[] =
-      row.models.length > 0
-        ? row.models
-            .filter((m) => m.id !== '')
-            .map((m) => ({
-              id: m.id,
-              name: m.name || m.id,
-              ...(m.cost !== undefined ? { cost: m.cost } : {}),
-              ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
-              ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
-            }))
+      stored.length > 0
+        ? stored.map((m) => ({
+            id: m.id,
+            name: m.name || m.id,
+            ...(m.cost !== undefined ? { cost: m.cost } : {}),
+            ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+            ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
+          }))
         : [...builtinModelIds(row.providerId)].map((id) => ({ id, name: id }));
     return {
       keys: [`provider:${row.id}`],

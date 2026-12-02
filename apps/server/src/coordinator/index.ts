@@ -122,6 +122,8 @@ export interface CoordinatorOptions {
   skillLearningMaxTeamSkills?: number;
   stopPollMs?: number;
   steerYieldGraceMs?: number;
+  streamIdleTimeoutMs?: number;
+  abortGraceMs?: number;
   owner?: string;
 }
 
@@ -336,6 +338,10 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       ...(options.steerYieldGraceMs === undefined
         ? {}
         : { steerYieldGraceMs: options.steerYieldGraceMs }),
+      ...(options.streamIdleTimeoutMs === undefined
+        ? {}
+        : { streamIdleTimeoutMs: options.streamIdleTimeoutMs }),
+      ...(options.abortGraceMs === undefined ? {} : { abortGraceMs: options.abortGraceMs }),
       factsFor,
       desktopTools: (threadId) => {
         const teamId = threadTeam(threadId);

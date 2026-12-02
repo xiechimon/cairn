@@ -212,6 +212,7 @@ export function isServerBusy(db: Db, now: number = Date.now()): boolean {
     .where(
       and(
         isNull(chiefThread.archivedAt),
+        outsideArchivedProject(db, chiefThread.projectId),
         isNotNull(chiefThread.lastTurnAt),
         gt(chiefThread.lastTurnAt, cutoff),
       ),
@@ -224,7 +225,13 @@ export function isServerBusy(db: Db, now: number = Date.now()): boolean {
     .select({ id: chiefMessage.id })
     .from(chiefMessage)
     .innerJoin(chiefThread, eq(chiefMessage.threadId, chiefThread.id))
-    .where(and(isNull(chiefThread.archivedAt), gt(chiefMessage.createdAt, cutoff)))
+    .where(
+      and(
+        isNull(chiefThread.archivedAt),
+        outsideArchivedProject(db, chiefThread.projectId),
+        gt(chiefMessage.createdAt, cutoff),
+      ),
+    )
     .limit(1)
     .get();
   return recentMessage !== undefined;

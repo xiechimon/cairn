@@ -380,7 +380,13 @@ export async function executeChiefTool(
   const action = actionByToolName(name);
   if (action?.surfaces.includes('coordinator') === true) {
     const result = executeAction(
-      { db, reposDir: deps.reposDir, hub: deps.hub },
+      {
+        db,
+        reposDir: deps.reposDir,
+        hub: deps.hub,
+        machineHub: deps.machineHub,
+        convHub: deps.convHub,
+      },
       {
         id: action.id,
         input: params,

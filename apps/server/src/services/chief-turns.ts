@@ -29,6 +29,7 @@ import {
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { stopThreadBackgroundComputerCalls } from './computer-call-store.js';
 import {
@@ -795,6 +796,54 @@ export function stopAbandonedChiefTurn(
   now: number,
 ): void {
   stopClaimedChiefStep(deps, thread, head, now);
+}
+
+export function stopProjectChiefTurns(
+  deps: ChiefTurnDeps,
+  teamId: string,
+  projectId: string,
+  now: number = nowMs(),
+): void {
+  const threads = deps.db
+    .select()
+    .from(chiefThread)
+    .where(
+      and(
+        eq(chiefThread.teamId, teamId),
+        eq(chiefThread.projectId, projectId),
+        includingArchived(),
+      ),
+    )
+    .all();
+  let woke = false;
+  for (const thread of threads) {
+    const live = liveChiefSteps(deps.db, thread.id);
+    const waiting = live.filter((row) => row.status !== 'claimed');
+    const claimed = live.filter((row) => row.status === 'claimed');
+    for (const row of waiting) {
+      endChiefStepAsStopped(deps, thread, row, now);
+      deps.db
+        .update(coordinatorInput)
+        .set({ state: 'released', successorStepId: null })
+        .where(
+          and(
+            eq(coordinatorInput.id, row.id),
+            eq(coordinatorInput.state, 'pending'),
+            isNull(coordinatorInput.conversationId),
+          ),
+        )
+        .run();
+      woke = true;
+    }
+    for (const row of claimed) {
+      const { delegated } = stopClaimedChiefStep(deps, thread, row, now);
+      if (!delegated) woke = true;
+    }
+    if (live.length === 0) {
+      stopThreadBackgroundComputerCalls(deps, thread.id);
+    }
+  }
+  if (woke) deps.machineHub?.wake(teamId);
 }
 
 function stopClaimedChiefStep(

@@ -203,7 +203,13 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
       const row = requireProject(ctx, c.req.param('id'));
       if (row.teamId !== ctx.team.id) throw notFound(`project ${row.id}`);
       executeAction(
-        { db: ctx.db, reposDir: ctx.reposDir, hub: ctx.hub },
+        {
+          db: ctx.db,
+          reposDir: ctx.reposDir,
+          hub: ctx.hub,
+          machineHub: ctx.machineHub,
+          convHub: ctx.convHub,
+        },
         {
           id,
           input: { projectId: row.id },
@@ -227,7 +233,13 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
     const row = requireProject(ctx, id);
     if (row.teamId !== ctx.team.id) throw notFound(`project ${id}`);
     executeAction(
-      { db: ctx.db, reposDir: ctx.reposDir, hub: ctx.hub },
+      {
+        db: ctx.db,
+        reposDir: ctx.reposDir,
+        hub: ctx.hub,
+        machineHub: ctx.machineHub,
+        convHub: ctx.convHub,
+      },
       {
         id: 'project.delete',
         input: { projectId: id },
@@ -292,7 +304,7 @@ export function registerProjectRoutes(app: Hono, ctx: AppContext): void {
     requireOwnerSession(c);
     return c.json(
       undoJournalEntry(
-        { db: ctx.db, hub: ctx.hub },
+        { db: ctx.db, hub: ctx.hub, machineHub: ctx.machineHub, convHub: ctx.convHub },
         {
           journalId: c.req.param('id'),
           teamId: ctx.team.id,

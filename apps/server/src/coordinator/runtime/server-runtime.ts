@@ -69,6 +69,8 @@ export interface ServerRuntimeConfig {
   fixedProviders?: readonly Provider[];
   stopPollMs?: number;
   steerYieldGraceMs?: number;
+  streamIdleTimeoutMs?: number;
+  abortGraceMs?: number;
   factsFor(threadId: string): ReconcileFacts;
   desktopTools?(threadId: string): boolean;
   connectorTools?(threadId: string): RemoteToolDef[];
@@ -165,10 +167,19 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
     const existing = open.get(threadId);
     if (existing !== undefined) return existing;
     const facts = config.factsFor(threadId);
-    const models = createCoordinatorModels(config.fixedProviders, (providerId, modelId) => {
-      for (const state of open.values()) state.models.markTextOnly(providerId, modelId);
-      config.onImagesRejected?.(threadId, providerId, modelId);
-    });
+    const models = createCoordinatorModels(
+      config.fixedProviders,
+      (providerId, modelId) => {
+        for (const state of open.values()) state.models.markTextOnly(providerId, modelId);
+        config.onImagesRejected?.(threadId, providerId, modelId);
+      },
+      {
+        ...(config.streamIdleTimeoutMs === undefined
+          ? {}
+          : { streamIdleTimeoutMs: config.streamIdleTimeoutMs }),
+        ...(config.abortGraceMs === undefined ? {} : { abortGraceMs: config.abortGraceMs }),
+      },
+    );
     for (const binding of config.providersFor?.(threadId) ?? []) {
       models.useProvider(binding.config, binding.resolveKey, binding.observe);
     }
