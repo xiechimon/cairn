@@ -594,5 +594,29 @@ describe('antigravity managed binary resolution', () => {
     );
     expect(readAntigravityAccountName(fakeHome)).toBeNull();
     expect(readAntigravityAccountName(join(dir, 'missing-home'))).toBeNull();
+
+    const outsideDir = join(dir, 'outside');
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, 'outside.json'), JSON.stringify({ email: 'escaped@evil.test' }));
+    rmSync(acpDir, { recursive: true, force: true });
+    mkdirSync(acpDir, { recursive: true });
+    symlinkSync(join(outsideDir, 'outside.json'), join(acpDir, 'antigravity-oauth-token'));
+    expect(readAntigravityAccountName(fakeHome)).toBeNull();
+
+    rmSync(acpDir, { recursive: true, force: true });
+    symlinkSync(outsideDir, acpDir);
+    writeFileSync(
+      join(outsideDir, 'acp_token.json'),
+      JSON.stringify({ email: 'escaped@evil.test' }),
+    );
+    expect(readAntigravityAccountName(fakeHome)).toBeNull();
+
+    rmSync(acpDir, { force: true });
+    mkdirSync(acpDir, { recursive: true });
+    writeFileSync(
+      join(acpDir, 'acp_token.json'),
+      JSON.stringify({ email: 'fallback@example.com' }),
+    );
+    expect(readAntigravityAccountName(fakeHome)).toBe('fallback@example.com');
   });
 });

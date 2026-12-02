@@ -652,9 +652,27 @@ export interface AntigravityInstall {
 
 export function readAntigravityAccountName(homeDir: string): string | null {
   if (homeDir.trim() === '') return null;
-  const acpDir = join(homeDir, '.gemini', 'antigravity-acp');
+  const geminiDir = join(homeDir, '.gemini');
+  const acpDir = join(geminiDir, 'antigravity-acp');
+  let realAcpDir: string;
+  try {
+    const geminiStat = lstatSync(geminiDir);
+    if (!geminiStat.isDirectory() || geminiStat.isSymbolicLink()) return null;
+    const acpStat = lstatSync(acpDir);
+    if (!acpStat.isDirectory() || acpStat.isSymbolicLink()) return null;
+    realAcpDir = realpathSync(acpDir);
+    if (!insidePath(realpathSync(homeDir), realAcpDir)) return null;
+  } catch {
+    return null;
+  }
   for (const filename of ['antigravity-oauth-token', 'acp_token.json']) {
-    const raw = readRegularCredentialFile(join(acpDir, filename), { singleLink: true });
+    const filePath = join(realAcpDir, filename);
+    try {
+      if (realpathSync(filePath) !== filePath) continue;
+    } catch {
+      continue;
+    }
+    const raw = readRegularCredentialFile(filePath, { singleLink: true });
     if (raw === null) continue;
     try {
       const parsed = JSON.parse(raw) as unknown;
