@@ -933,29 +933,31 @@ describe('historical migrations', () => {
             'INSERT INTO build (id, todoId, withPlan, triggerSource, createdAt) VALUES (?, ?, ?, ?, ?)',
           )
           .run('build-old-cost', 'todo-old-cost', 0, 'user', 1);
-        db.insert(schema.provider)
-          .values({
-            id: 'provider-old-cost',
+        sqlite
+          .prepare(
+            'INSERT INTO provider (id, teamId, kind, providerId, label, baseUrl, api, authHeader, compat, models, createdBy, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .run(
+            'provider-old-cost',
             teamId,
-            kind: 'custom',
-            providerId: 'old-gw',
-            label: 'Old',
-            baseUrl: 'http://127.0.0.1:9/v1',
-            api: 'openai-completions',
-            authHeader: true,
-            compat: { supportsDeveloperRole: false },
-            models: [
+            'custom',
+            'old-gw',
+            'Old',
+            'http://127.0.0.1:9/v1',
+            'openai-completions',
+            1,
+            JSON.stringify({ supportsDeveloperRole: false }),
+            JSON.stringify([
               {
                 id: 'priced',
                 name: 'Priced',
                 cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
               },
-            ],
-            createdBy: userId,
-            createdAt: 1,
-            updatedAt: 1,
-          })
-          .run();
+            ]),
+            userId,
+            1,
+            1,
+          );
         sqlite
           .prepare('INSERT INTO token_usage (buildId, model, input, output) VALUES (?, ?, ?, ?)')
           .run('build-old-cost', 'old-gw/priced', 1000, 2000);
