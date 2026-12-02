@@ -7,16 +7,17 @@ import { failedGreenContexts, GREEN_CONTEXTS } from './push-queue.mjs';
 const CI_WORKFLOW = 'ci.yml';
 const MAIN_REF = 'main';
 const PAGE = 100;
+const FALLBACK_MAX_PAGES = 3;
 const GREEN_JOB_CONCLUSIONS = new Map([
   ['check', new Set(['success'])],
   ['pack-smoke', new Set(['success', 'skipped'])],
   ['e2e-gate', new Set(['success'])],
 ]);
 
-const listPages = (gh, endpoint, key) => {
+const listPages = (gh, endpoint, key, maxPages = Infinity) => {
   const separator = endpoint.includes('?') ? '&' : '?';
   const items = [];
-  for (let page = 1; ; page += 1) {
+  for (let page = 1; page <= maxPages; page += 1) {
     const batch =
       JSON.parse(gh(['api', `${endpoint}${separator}per_page=${PAGE}&page=${page}`]))[key] ?? [];
     items.push(...batch);
@@ -36,11 +37,21 @@ export function pickAuthoritativeRun(runs) {
 }
 
 export function fetchGateEvidence({ repo, sha, gh }) {
-  const runs = listPages(
+  let runs = listPages(
     gh,
     `repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs?head_sha=${sha}&event=push&branch=${MAIN_REF}`,
     'workflow_runs',
   );
+  if (runs.length === 0) {
+    runs = listPages(
+      gh,
+      `repos/${repo}/actions/workflows/${CI_WORKFLOW}/runs`,
+      'workflow_runs',
+      FALLBACK_MAX_PAGES,
+    ).filter(
+      (run) => run?.head_sha === sha && run?.event === 'push' && run?.head_branch === MAIN_REF,
+    );
+  }
   const picked = pickAuthoritativeRun(runs);
   if (picked === null) return { run: null, jobs: [] };
   const readRun = () => JSON.parse(gh(['api', `repos/${repo}/actions/runs/${picked.id}`]));

@@ -298,3 +298,141 @@ test('runner-release-decide CLI forces rebuild on workflow_dispatch with blank I
   assert.match(workflowRunOut, /^release=false$/m);
   assert.match(workflowRunOut, /^version=$/m);
 });
+
+test('runner-release-decide falls back along first-parent when tip is in_progress and releases earlier green commit even without runnerManifest', (t) => {
+  const dir = makeTestTempDir('runner-decide-fallback-');
+  t.after(() => releaseTestTempDir(dir));
+  const git = (env, ...args) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, ...env },
+    });
+  git({}, 'init', '--quiet');
+  git({}, 'config', 'user.name', 'Runner Test');
+  git({}, 'config', 'user.email', 'runner@example.com');
+  mkdirSync(join(dir, 'apps/daemon/src'), { recursive: true });
+  writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 1;\n');
+  git({}, 'add', '.');
+  git({}, 'commit', '--quiet', '-m', 'base runner');
+  const baseSha = git({}, 'rev-parse', 'HEAD').trim();
+
+  const staleSec = Math.floor(Date.now() / 1000) - 80 * 3600;
+  const staleEnv = {
+    GIT_AUTHOR_DATE: `${staleSec} +0000`,
+    GIT_COMMITTER_DATE: `${staleSec} +0000`,
+  };
+  writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 2;\n');
+  git(staleEnv, 'add', '.');
+  git(staleEnv, 'commit', '--quiet', '-m', 'stale runner change (>72h)');
+  const staleSha = git({}, 'rev-parse', 'HEAD').trim();
+
+  writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 3;\n');
+  git({}, 'add', '.');
+  git({}, 'commit', '--quiet', '-m', 'fresh green runner change');
+  const olderGreenSha = git({}, 'rev-parse', 'HEAD').trim();
+
+  writeFileSync(join(dir, 'apps/daemon/src/cli.ts'), 'export const v = 4;\n');
+  git({}, 'add', '.');
+  git({}, 'commit', '--quiet', '-m', 'tip still running');
+  const tipSha = git({}, 'rev-parse', 'HEAD').trim();
+
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  const ghScript = [
+    '#!/bin/sh',
+    'case "$*" in',
+    '  *"releases?per_page=100&page=1"*) printf \'[{"tag_name":"desktop-v0.1.1200","draft":false,"prerelease":false}]\\n\' ;;',
+    '  *"releases?per_page=100&page="*) printf \'[]\\n\' ;;',
+    '  *"releases/tags/runner-artifacts"*)',
+    '    if [ -n "$MANIFEST_JSON" ]; then printf \'{"assets":[{"id":42,"name":"runner-latest.json"}]}\\n\'; else printf \'Not Found (HTTP 404)\\n\' >&2; exit 1; fi ;;',
+    '  *"releases/assets/42"*) printf \'%s\\n\' "$MANIFEST_JSON" ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$TIP_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":20,"event":"push","head_branch":"main"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$OLDER_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":19,"event":"push","head_branch":"main"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*"head_sha=$STALE_SHA"*"&page=1") printf \'{"workflow_runs":[{"id":18,"event":"push","head_branch":"main"}]}\\n\' ;;',
+    '  *"workflows/ci.yml/runs"*) printf \'{"workflow_runs":[]}\\n\' ;;',
+    '  *"actions/runs/20"*) printf \'{"id":20,"run_attempt":1,"status":"in_progress","conclusion":null,"head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$TIP_SHA" ;;',
+    '  *"actions/runs/19/attempts/1/jobs"*"&page=1") printf \'{"jobs":[{"name":"check","conclusion":"success"},{"name":"pack-smoke","conclusion":"success"},{"name":"e2e-gate","conclusion":"success"}]}\\n\' ;;',
+    '  *"actions/runs/19/attempts/1/jobs"*) printf \'{"jobs":[]}\\n\' ;;',
+    '  *"actions/runs/19"*) printf \'{"id":19,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$OLDER_SHA" ;;',
+    '  *"actions/runs/18/attempts/1/jobs"*"&page=1") printf \'{"jobs":[{"name":"check","conclusion":"success"},{"name":"pack-smoke","conclusion":"success"},{"name":"e2e-gate","conclusion":"success"}]}\\n\' ;;',
+    '  *"actions/runs/18/attempts/1/jobs"*) printf \'{"jobs":[]}\\n\' ;;',
+    '  *"actions/runs/18"*) printf \'{"id":18,"run_attempt":1,"status":"completed","conclusion":"success","head_sha":"%s","event":"push","head_branch":"main"}\\n\' "$STALE_SHA" ;;',
+    "  *) printf '{}\\n' ;;",
+    'esac',
+  ].join('\n');
+  writeFileSync(join(bin, 'gh'), ghScript, { mode: 0o755 });
+
+  const scriptPath = resolve(repoRoot, 'scripts/ops/runner-release-decide.mjs');
+  const runCli = (eventName, manifest) =>
+    execFileSync(process.execPath, [scriptPath, tipSha], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GATE_REPO: 'o/r',
+        EVENT_NAME: eventName,
+        INPUT_SHA: '',
+        TIP_SHA: tipSha,
+        OLDER_SHA: olderGreenSha,
+        STALE_SHA: staleSha,
+        MANIFEST_JSON: manifest ? JSON.stringify(manifest) : '',
+      },
+    });
+
+  // 1. workflow_run with manifest at baseSha: tip is in_progress, selects olderGreenSha
+  const withManifest = runCli('workflow_run', {
+    version: '0.1.1200',
+    tag: 'runner-artifacts',
+    sha: baseSha,
+    files: {},
+  });
+  assert.match(withManifest, /^release=true$/m);
+  assert.match(withManifest, new RegExp(`^sha=${olderGreenSha}$`, 'm'));
+  assert.match(withManifest, /^version=0\.1\.1201$/m);
+
+  // 2. workflow_run with NO runnerManifest (404) even when desktop-v0.1.1200 tag is absent in git
+  const withoutManifest = runCli('workflow_run', null);
+  assert.match(withoutManifest, /^release=true$/m);
+  assert.match(withoutManifest, new RegExp(`^sha=${olderGreenSha}$`, 'm'));
+
+  // 3. workflow_dispatch with blank INPUT_SHA when tip is in_progress also falls back to olderGreenSha
+  const dispatchFallback = runCli('workflow_dispatch', {
+    version: '0.1.1200',
+    tag: 'runner-artifacts',
+    sha: baseSha,
+    files: {},
+  });
+  assert.match(dispatchFallback, /^release=true$/m);
+  assert.match(dispatchFallback, new RegExp(`^sha=${olderGreenSha}$`, 'm'));
+
+  // 4. When only stale (>72h) commit is green and manifest is at baseSha: workflow_run skips it, workflow_dispatch allows it
+  const runStaleOnly = (eventName) =>
+    execFileSync(process.execPath, [scriptPath, tipSha], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 15_000,
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        GATE_REPO: 'o/r',
+        EVENT_NAME: eventName,
+        INPUT_SHA: '',
+        TIP_SHA: tipSha,
+        OLDER_SHA: '0'.repeat(40),
+        STALE_SHA: staleSha,
+        MANIFEST_JSON: JSON.stringify({
+          version: '0.1.1200',
+          tag: 'runner-artifacts',
+          sha: baseSha,
+          files: {},
+        }),
+      },
+    });
+  assert.match(runStaleOnly('workflow_run'), /^release=false$/m);
+  const dispatchStale = runStaleOnly('workflow_dispatch');
+  assert.match(dispatchStale, /^release=true$/m);
+  assert.match(dispatchStale, new RegExp(`^sha=${staleSha}$`, 'm'));
+});

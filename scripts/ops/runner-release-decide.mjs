@@ -2,12 +2,14 @@
 
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { fetchDesktopReleases, highestBaselineRelease } from './last-desktop-release.mjs';
+import { fetchDesktopReleases } from './last-desktop-release.mjs';
 import { compareVersions, desktopTagVersion } from './next-desktop-version.mjs';
 import { evaluate, fetchGateEvidence } from './release-gate.mjs';
 import { mainDecision } from './release-tip.mjs';
 
 export const RUNNER_ARTIFACTS_TAG = 'runner-artifacts';
+export const MAX_CANDIDATE_AGE_MS = 72 * 60 * 60 * 1000;
+const MAX_BACKTRACK_COMMITS = 50;
 
 export const RUNNER_PATHS = [
   'apps/daemon/',
@@ -99,7 +101,14 @@ export function runnerSourcesChanged({ baseSha, sha, git }) {
   };
 }
 
-export function decideRunnerRelease({ sha, currentRunnerSha, verdict, changed, eventName }) {
+export function decideRunnerRelease({
+  sha,
+  currentRunnerSha,
+  verdict,
+  changed,
+  eventName,
+  withinWindow = true,
+}) {
   if (verdict?.action !== 'release') {
     return {
       release: false,
@@ -110,6 +119,12 @@ export function decideRunnerRelease({ sha, currentRunnerSha, verdict, changed, e
     return {
       release: true,
       reason: `manual workflow_dispatch forces runner build for green main commit ${sha.slice(0, 9)}`,
+    };
+  }
+  if (!withinWindow) {
+    return {
+      release: false,
+      reason: 'candidate commit is older than 72h',
     };
   }
   if (currentRunnerSha !== null && currentRunnerSha !== undefined && sha === currentRunnerSha) {
@@ -145,6 +160,12 @@ function ensureCommitPresent(sha, git) {
   }
 }
 
+function commitTimestampMs(sha, git) {
+  const raw = git(['show', '-s', '--format=%ct', sha]).trim();
+  const sec = Number(raw);
+  return Number.isFinite(sec) && sec > 0 ? sec * 1000 : null;
+}
+
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const repo = process.env.GATE_REPO ?? process.env.GITHUB_REPOSITORY ?? 'xiechimon/cairn';
   const eventName = process.env.EVENT_NAME ?? '';
@@ -167,62 +188,77 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     const currentRunnerSha = ensureCommitPresent(rawRunnerSha, git) ? rawRunnerSha : null;
     let selected = null;
 
-    if (eventName === 'workflow_dispatch') {
-      const targetSha = inputSha !== '' ? inputSha : tipSha;
-      if (!/^[0-9a-f]{40}$/.test(targetSha)) {
-        throw new Error(`invalid sha '${targetSha}'`);
+    if (inputSha !== '') {
+      if (!/^[0-9a-f]{40}$/.test(inputSha)) {
+        throw new Error(`invalid sha '${inputSha}'`);
       }
-      const onMain = mainDecision({ repo, sha: targetSha, gh });
+      const onMain = mainDecision({ repo, sha: inputSha, gh });
       if (!onMain.onMain) {
         throw new Error(onMain.reason);
       }
-      ensureCommitPresent(targetSha, git);
-      const evidence = fetchGateEvidence({ repo, sha: targetSha, gh });
-      const verdict = evaluate({ ...evidence, sha: targetSha, repo });
+      ensureCommitPresent(inputSha, git);
+      const evidence = fetchGateEvidence({ repo, sha: inputSha, gh });
+      const verdict = evaluate({ ...evidence, sha: inputSha, repo });
       const decision = decideRunnerRelease({
-        sha: targetSha,
+        sha: inputSha,
         currentRunnerSha,
         verdict,
         changed: true,
         eventName,
       });
-      console.error(`[runner-release-decide] ${targetSha.slice(0, 9)}: ${decision.reason}`);
-      if (decision.release) selected = targetSha;
+      console.error(`[runner-release-decide] ${inputSha.slice(0, 9)}: ${decision.reason}`);
+      if (decision.release) selected = inputSha;
     } else {
       ensureCommitPresent(tipSha, git);
-      const stopRef = currentRunnerSha ?? highestBaselineRelease(releases);
-      const candidates = function* () {
-        yield tipSha;
-        const args = ['rev-list', '--topo-order', '--skip=1', tipSha];
-        if (stopRef !== null) args.push('--not', stopRef);
-        else args.push('--max-count=29');
-        yield* git(args).trim().split('\n').filter(Boolean);
-      };
-      for (const candidate of candidates()) {
-        if (currentRunnerSha !== null && candidate === currentRunnerSha) {
+      const nowMs = Date.now();
+      const candidates = git([
+        'rev-list',
+        '--first-parent',
+        `--max-count=${MAX_BACKTRACK_COMMITS}`,
+        tipSha,
+      ])
+        .trim()
+        .split('\n')
+        .filter(Boolean);
+      for (const candidate of candidates) {
+        const isCurrentRunner = rawRunnerSha !== null && candidate === rawRunnerSha;
+        if (isCurrentRunner && !(eventName === 'workflow_dispatch' && candidate === tipSha)) {
           console.error(
             `[runner-release-decide] ${candidate.slice(0, 9)}: already at current runner-artifacts SHA`,
           );
           break;
         }
+        const commitMs =
+          eventName === 'workflow_dispatch' ? null : commitTimestampMs(candidate, git);
+        const withinWindow = commitMs === null || nowMs - commitMs <= MAX_CANDIDATE_AGE_MS;
+        if (!withinWindow) {
+          console.error(
+            `[runner-release-decide] ${candidate.slice(0, 9)}: commit is older than 72h; skipping automatic release`,
+          );
+          continue;
+        }
         const evidence = fetchGateEvidence({ repo, sha: candidate, gh });
         const verdict = evaluate({ ...evidence, sha: candidate, repo });
-        const sources =
-          verdict.action === 'release'
-            ? runnerSourcesChanged({ baseSha: currentRunnerSha, sha: candidate, git })
-            : null;
+        const changed =
+          eventName === 'workflow_dispatch'
+            ? true
+            : verdict.action === 'release'
+              ? runnerSourcesChanged({ baseSha: currentRunnerSha, sha: candidate, git }).changed
+              : false;
         const decision = decideRunnerRelease({
           sha: candidate,
           currentRunnerSha,
           verdict,
-          changed: sources?.changed,
+          changed,
           eventName,
+          withinWindow,
         });
         console.error(`[runner-release-decide] ${candidate.slice(0, 9)}: ${decision.reason}`);
         if (decision.release) {
           selected = candidate;
           break;
         }
+        if (isCurrentRunner) break;
       }
     }
 

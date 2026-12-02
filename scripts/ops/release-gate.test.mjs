@@ -379,7 +379,104 @@ test('fetchGateEvidence returns no run and no further calls when the sha has no 
   });
   assert.equal(evidence.run, null);
   assert.deepEqual(evidence.jobs, []);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /workflows\/ci\.yml\/runs\?head_sha=/);
+  assert.doesNotMatch(calls[1], /head_sha=/);
+  assert.equal(
+    calls.some((url) => url.includes('/jobs') || url.includes('/actions/runs/')),
+    false,
+  );
+});
+
+test('fetchGateEvidence falls back to up to 3 pages of unfiltered workflow runs when filtered query lags and filters strictly', () => {
+  const calls = [];
+  const otherSha = 'b'.repeat(40);
+  const matching = listed(42, { head_sha: SHA, event: 'push', head_branch: 'main' });
+  const read = {
+    id: 42,
+    run_attempt: 1,
+    status: 'completed',
+    conclusion: 'success',
+    head_sha: SHA,
+    event: 'push',
+    head_branch: 'main',
+  };
+  const { jobs, run: evidenceRun } = fetchGateEvidence({
+    repo: 'o/r',
+    sha: SHA,
+    gh(args) {
+      const url = args[1];
+      calls.push(url);
+      if (url.includes('/jobs')) {
+        if (pageOf(url) === 1) return JSON.stringify({ jobs: greenJobs });
+        return JSON.stringify({ jobs: [] });
+      }
+      if (url.includes('/workflows/')) {
+        if (url.includes('head_sha=')) return JSON.stringify({ workflow_runs: [] });
+        if (pageOf(url) === 1) {
+          return JSON.stringify({
+            workflow_runs: Array.from({ length: 100 }, (_, i) =>
+              listed(1000 + i, { head_sha: otherSha }),
+            ),
+          });
+        }
+        if (pageOf(url) === 2) {
+          return JSON.stringify({
+            workflow_runs: [
+              listed(99, { head_sha: SHA, event: 'pull_request', head_branch: 'main' }),
+              listed(98, { head_sha: SHA, event: 'push', head_branch: 'preflight/other' }),
+              listed(97, { head_sha: otherSha, event: 'push', head_branch: 'main' }),
+              matching,
+              listed(12, { head_sha: SHA, event: 'push', head_branch: 'main' }),
+            ],
+          });
+        }
+        return JSON.stringify({ workflow_runs: [] });
+      }
+      return JSON.stringify(read);
+    },
+  });
+  assert.equal(evidenceRun?.id, 42);
+  assert.deepEqual(evaluate({ run: evidenceRun, jobs, sha: SHA, repo: 'o/r' }), {
+    action: 'release',
+  });
+  assert.ok(
+    calls.some(
+      (url) =>
+        url.includes('/workflows/ci.yml/runs?') &&
+        !url.includes('head_sha=') &&
+        url.includes('page=2'),
+    ),
+  );
+});
+
+test('fetchGateEvidence caps unfiltered fallback at 3 pages so it never scans full repository history', () => {
+  const calls = [];
+  const otherSha = 'c'.repeat(40);
+  const evidence = fetchGateEvidence({
+    repo: 'o/r',
+    sha: SHA,
+    gh(args) {
+      const url = args[1];
+      calls.push(url);
+      if (url.includes('head_sha=')) return JSON.stringify({ workflow_runs: [] });
+      return JSON.stringify({
+        workflow_runs: Array.from({ length: 100 }, (_, i) =>
+          listed(pageOf(url) * 1000 + i, { head_sha: otherSha }),
+        ),
+      });
+    },
+  });
+  assert.equal(evidence.run, null);
+  assert.deepEqual(evidence.jobs, []);
+  const unfilteredCalls = calls.filter(
+    (url) => url.includes('/workflows/ci.yml/runs?') && !url.includes('head_sha='),
+  );
+  assert.equal(unfilteredCalls.length, 3);
+  assert.equal(
+    unfilteredCalls.some((url) => pageOf(url) > 3),
+    false,
+  );
 });
 
 test('fetchGateEvidence follows pagination until an empty page; a required job on a later page still counts', () => {

@@ -33,7 +33,7 @@ try {
   const cached = JSON.parse(readFileSync(cachePath, 'utf8'));
   if (cached.green === true) process.exit(0);
   const fresh = Date.now() - Date.parse(cached.at) < RED_RECHECK_MS;
-  if (cached.reason === NO_RUN_REASON || (superseded && fresh)) {
+  if ((cached.reason === NO_RUN_REASON || superseded) && fresh) {
     console.error(`main push CI is not successful on ${sha}: ${cached.reason} (cached)`);
     process.exit(NOT_GREEN_EXIT);
   }
@@ -92,7 +92,7 @@ function fail(message, code = NOT_GREEN_EXIT) {
   process.exit(code);
 }
 
-try {
+async function resolveMainPushRun() {
   const runQuery = new URLSearchParams({
     branch: 'main',
     event: 'push',
@@ -100,7 +100,29 @@ try {
     per_page: '1',
   });
   const runs = await fetchJson(`/repos/${repo}/actions/workflows/ci.yml/runs?${runQuery}`);
-  const run = runs.workflow_runs?.[0];
+  const direct = runs.workflow_runs ?? [];
+  if (direct.length > 0) return direct[0];
+
+  let newest = null;
+  for (let page = 1; page <= 3; page++) {
+    const fallbackQuery = new URLSearchParams({ per_page: '100', page: String(page) });
+    const fallback = await fetchJson(
+      `/repos/${repo}/actions/workflows/ci.yml/runs?${fallbackQuery}`,
+    );
+    const rows = fallback.workflow_runs ?? [];
+    for (const row of rows) {
+      if (row?.head_sha !== sha || row?.event !== 'push' || row?.head_branch !== 'main') continue;
+      if (newest === null || (row?.id != null && (newest.id == null || row.id > newest.id))) {
+        newest = row;
+      }
+    }
+    if (rows.length < 100) break;
+  }
+  return newest;
+}
+
+try {
+  const run = await resolveMainPushRun();
   const bound = [run?.head_sha, run?.head_branch, run?.event, run?.status, run?.conclusion];
   if (bound.join('\t') !== [sha, 'main', 'push', 'completed', 'success'].join('\t')) {
     const reason = !run ? NO_RUN_REASON : `run ${run.status}/${run.conclusion ?? 'none'}`;

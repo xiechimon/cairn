@@ -394,7 +394,9 @@ exit 0`,
       url.searchParams.get('head_sha') ??
       url.pathname.match(/commits\/([0-9a-f]{40})\/check-runs/)?.[1];
     if (url.pathname.includes('/actions/workflows/ci.yml/runs')) {
-      const override = evidenceState.get(`ci:${sha}`);
+      const override = url.searchParams.has('head_sha')
+        ? evidenceState.get(`ci:${sha}`)
+        : evidenceState.get(`ci-unfiltered:${url.searchParams.get('page') ?? '1'}`);
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify({
@@ -2113,6 +2115,145 @@ test('deploy-self waits on active chief_thread.activeRun and pending coordinator
     rmSync(join(f.state, 'busy-blockers'), { force: true });
     const cleared = await f.run(DEPLOY, [target]);
     assert.equal(cleared.status, 0, cleared.stderr + cleared.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+test('github-ci-evidence falls back to unfiltered workflow runs when filtered query lags, filters strictly, and picks max id', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'lagging-index-target');
+    const unrelatedSha = 'f'.repeat(40);
+    f.evidenceState.set(`ci:${target}`, []);
+    f.evidenceState.set(
+      'ci-unfiltered:1',
+      Array.from({ length: 100 }, (_, i) => ({
+        id: 1000 + i,
+        head_sha: unrelatedSha,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      })),
+    );
+    f.evidenceState.set('ci-unfiltered:2', [
+      {
+        id: 5000,
+        head_sha: target,
+        head_branch: 'main',
+        event: 'pull_request',
+        status: 'completed',
+        conclusion: 'success',
+      },
+      {
+        id: 5001,
+        head_sha: target,
+        head_branch: 'preflight/other',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      },
+      {
+        id: 5002,
+        head_sha: unrelatedSha,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      },
+      {
+        id: 4100,
+        head_sha: target,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'failure',
+      },
+      {
+        id: 4200,
+        head_sha: target,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      },
+    ]);
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+    assert.ok(f.evidenceRequests.some((line) => line.includes(`head_sha=${target}`)));
+    assert.ok(
+      f.evidenceRequests.some(
+        (line) =>
+          line.includes('/actions/workflows/ci.yml/runs?') &&
+          !line.includes('head_sha=') &&
+          line.includes('page=2'),
+      ),
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test('github-ci-evidence unfiltered fallback rejects runs whose event, branch, or sha do not match', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'unfiltered-strict-reject');
+    f.evidenceState.set(`ci:${target}`, []);
+    f.evidenceState.set('ci-unfiltered:1', [
+      {
+        id: 9001,
+        head_sha: target,
+        head_branch: 'main',
+        event: 'pull_request',
+        status: 'completed',
+        conclusion: 'success',
+      },
+      {
+        id: 9002,
+        head_sha: target,
+        head_branch: 'feature',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      },
+      {
+        id: 9003,
+        head_sha: ZERO,
+        head_branch: 'main',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'success',
+      },
+    ]);
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 2, result.stderr + result.stdout);
+    assert.match(result.stderr, /no push run of its own/);
+    assert.equal(serviceLog(f), '');
+  } finally {
+    f.close();
+  }
+});
+
+test('watcher rechecks a stale cached NO_RUN_REASON verdict after RED_RECHECK_MS instead of sticking forever', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'stale-no-run');
+    const cacheDir = join(f.state, 'github-evidence');
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(
+      join(cacheDir, `${target}.json`),
+      JSON.stringify({
+        green: false,
+        reason: 'no push run of its own',
+        at: new Date(Date.now() - 10 * 60_000).toISOString(),
+        sha: target,
+      }),
+    );
+    const result = await f.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
   } finally {
     f.close();
