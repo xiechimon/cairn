@@ -8,6 +8,7 @@ import {
 import type { Context } from '@earendil-works/chord/context';
 import { type AssistantMessage, getSystemMessageText, type Message } from '@earendil-works/pi-ai';
 import type { Models } from '@earendil-works/pi-ai/models';
+import { z } from 'zod';
 import { emitCoordinatorTurnSpans } from '../../runtime-otel.js';
 import type { ModelRef } from './compaction.js';
 import type { Conversation } from './conversations.js';
@@ -28,20 +29,103 @@ export const SUGGEST_REPLIES_ASK = [
   'Answer with JSON only: {"replies":["…"]} containing 1–3 plain-text strings, or {"replies":[]} when no next message is clear.',
 ].join(' ');
 
-export function repliesFromModelText(text: string): string[] {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return [];
+export const SUGGEST_REPLIES_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    replies: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+  },
+  required: ['replies'],
+  additionalProperties: false,
+} as const;
+
+const suggestedRepliesResponseSchema = z.object({
+  replies: z.array(z.string()),
+});
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function attachStructuredOutputSchema(payload: unknown, api: string): unknown {
+  if (!isRecord(payload)) return payload;
+  if (api === 'anthropic-messages') {
+    return {
+      ...payload,
+      output_config: {
+        ...(isRecord(payload.output_config) ? payload.output_config : {}),
+        format: {
+          type: 'json_schema',
+          schema: SUGGEST_REPLIES_JSON_SCHEMA,
+        },
+      },
+    };
   }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
-  const sanitized = sanitizeQuickReplies((parsed as { replies?: unknown }).replies);
+  if (api === 'openai-responses' || api === 'openai-codex-responses') {
+    return {
+      ...payload,
+      text: {
+        ...(isRecord(payload.text) ? payload.text : {}),
+        format: {
+          type: 'json_schema',
+          name: 'suggested_replies',
+          strict: true,
+          schema: SUGGEST_REPLIES_JSON_SCHEMA,
+        },
+      },
+    };
+  }
+  if (api === 'openai-completions') {
+    return {
+      ...payload,
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'suggested_replies',
+          strict: true,
+          schema: SUGGEST_REPLIES_JSON_SCHEMA,
+        },
+      },
+    };
+  }
+  if (api === 'google-generative-ai' || api === 'google-vertex') {
+    return {
+      ...payload,
+      config: {
+        ...(isRecord(payload.config) ? payload.config : {}),
+        responseMimeType: 'application/json',
+        responseJsonSchema: SUGGEST_REPLIES_JSON_SCHEMA,
+      },
+    };
+  }
+  return payload;
+}
+
+function parseJsonObject(text: string): unknown {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch {
+      return null;
+    }
+  }
+}
+
+export function repliesFromModelText(text: string): string[] {
+  const parsed = parseJsonObject(text);
+  const validated = suggestedRepliesResponseSchema.safeParse(parsed);
+  if (!validated.success) return [];
+  const sanitized = sanitizeQuickReplies(validated.data.replies);
   return sanitized.ok
-    ? sanitized.replies.filter((text) => [...text].length <= SUGGEST_REPLY_MAX_CHARS)
+    ? sanitized.replies.filter((item) => [...item].length <= SUGGEST_REPLY_MAX_CHARS)
     : [];
 }
 
@@ -102,12 +186,18 @@ export async function requestSuggestedReplies(
       maxTokens: SUGGEST_MAX_OUTPUT_TOKENS,
       maxRetries: 0,
       transport: 'sse',
-      onPayload: (payload) => {
-        const body = payload as Record<string, unknown>;
-        const maxOutput = body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens;
+      onPayload: (payload, targetModel) => {
+        const structured = attachStructuredOutputSchema(payload, targetModel.api);
+        const body = structured as Record<string, unknown>;
+        const maxOutput =
+          targetModel.api === 'google-generative-ai' || targetModel.api === 'google-vertex'
+            ? isRecord(body.config)
+              ? body.config.maxOutputTokens
+              : undefined
+            : (body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens);
         if (
-          Buffer.byteLength(JSON.stringify(payload)) > SUGGEST_MAX_REQUEST_BYTES ||
-          (model.api !== 'openai-codex-responses' &&
+          Buffer.byteLength(JSON.stringify(structured)) > SUGGEST_MAX_REQUEST_BYTES ||
+          (targetModel.api !== 'openai-codex-responses' &&
             (typeof maxOutput !== 'number' ||
               !Number.isInteger(maxOutput) ||
               maxOutput <= 0 ||
@@ -116,6 +206,7 @@ export async function requestSuggestedReplies(
           budgetBlocked = true;
           throw new Error('Suggestion request exceeds its input or output budget');
         }
+        return structured;
       },
       timeoutMs: SUGGEST_TIMEOUT_MS,
       signal: AbortSignal.any([

@@ -1,11 +1,14 @@
 import { createServer } from 'node:http';
 import { zstdDecompressSync } from 'node:zlib';
 import { fauxAssistantMessage, fauxProvider, type Message } from '@earendil-works/pi-ai';
+import { googleProvider } from '@earendil-works/pi-ai/providers/google';
 import { describe, expect, it, vi } from 'vitest';
 import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
 import {
+  attachStructuredOutputSchema,
   repliesFromModelText,
   requestSuggestedReplies,
+  SUGGEST_REPLIES_JSON_SCHEMA,
 } from '../../src/coordinator/runtime/suggest-replies.js';
 
 it.each([
@@ -13,6 +16,7 @@ it.each([
   'openai-responses',
   'anthropic-messages',
   'openai-codex-responses',
+  'google-generative-ai',
 ] as const)('sends one small %s request and never retries a provider error', async (api) => {
   const requests: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
@@ -29,36 +33,79 @@ it.each([
   try {
     const address = server.address();
     if (address === null || typeof address === 'string') throw new Error('No test server port');
-    const coordinator = createCoordinatorModels();
-    const subscription = api === 'openai-codex-responses';
-    const providerId = subscription ? 'openai-codex' : 'wire';
     const baseUrl = `http://127.0.0.1:${address.port}`;
-    coordinator.useStepProvider({
-      kind: 'http',
-      providerId,
-      baseUrl: subscription ? undefined : baseUrl,
-      api: subscription ? undefined : api,
-      models: [{ id: 'm', name: 'm' }],
-    });
-    const model = coordinator.models.getModel(providerId, 'm');
-    if (model === undefined) throw new Error('Missing model');
-    model.baseUrl = baseUrl;
-    const claims = Buffer.from(
-      JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test' } }),
-    ).toString('base64url');
-    await coordinator.setApiKey(providerId, `test.${claims}.test`);
+    const subscription = api === 'openai-codex-responses';
+    const google = api === 'google-generative-ai';
+    const coordinator = createCoordinatorModels(google ? [googleProvider()] : []);
+    const providerId = google ? 'google' : subscription ? 'openai-codex' : 'wire';
+    let modelId = 'm';
+    if (google) {
+      const builtIn = coordinator.models.getModels('google')[0];
+      if (builtIn === undefined) throw new Error('Missing google model');
+      builtIn.baseUrl = baseUrl;
+      modelId = builtIn.id;
+      await coordinator.setApiKey(providerId, 'test-google-key');
+    } else {
+      coordinator.useStepProvider({
+        kind: 'http',
+        providerId,
+        baseUrl: subscription ? undefined : baseUrl,
+        api: subscription ? undefined : api,
+        models: [{ id: 'm', name: 'm' }],
+      });
+      const model = coordinator.models.getModel(providerId, 'm');
+      if (model === undefined) throw new Error('Missing model');
+      model.baseUrl = baseUrl;
+      const claims = Buffer.from(
+        JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test' } }),
+      ).toString('base64url');
+      await coordinator.setApiKey(providerId, `test.${claims}.test`);
+    }
     const result = await requestSuggestedReplies(
       coordinator.models,
-      { provider: providerId, modelId: 'm' },
+      { provider: providerId, modelId },
       [{ role: 'user', content: 'Explain caching.', timestamp: 1 }],
     );
     expect(result?.replies).toEqual([]);
     expect(requests).toHaveLength(1);
     const body = requests[0]!;
     expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThanOrEqual(16_384);
-    const maxOutput = body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens;
+    const generationConfig =
+      typeof body.generationConfig === 'object' && body.generationConfig !== null
+        ? (body.generationConfig as Record<string, unknown>)
+        : undefined;
+    const maxOutput =
+      api === 'google-generative-ai'
+        ? generationConfig?.maxOutputTokens
+        : (body.max_output_tokens ?? body.max_completion_tokens ?? body.max_tokens);
     expect(maxOutput).toBe(api === 'openai-codex-responses' ? undefined : 256);
     if (subscription) expect(body.reasoning).toEqual({ effort: 'low', summary: 'auto' });
+    if (api === 'openai-completions') {
+      expect(body.response_format).toEqual({
+        type: 'json_schema',
+        json_schema: {
+          name: 'suggested_replies',
+          strict: true,
+          schema: SUGGEST_REPLIES_JSON_SCHEMA,
+        },
+      });
+    } else if (api === 'openai-responses' || api === 'openai-codex-responses') {
+      expect((body.text as Record<string, unknown>).format).toEqual({
+        type: 'json_schema',
+        name: 'suggested_replies',
+        strict: true,
+        schema: SUGGEST_REPLIES_JSON_SCHEMA,
+      });
+      if (subscription) expect((body.text as Record<string, unknown>).verbosity).toBe('low');
+    } else if (api === 'anthropic-messages') {
+      expect((body.output_config as Record<string, unknown>).format).toEqual({
+        type: 'json_schema',
+        schema: SUGGEST_REPLIES_JSON_SCHEMA,
+      });
+    } else if (api === 'google-generative-ai') {
+      expect(generationConfig?.responseMimeType).toBe('application/json');
+      expect(generationConfig?.responseJsonSchema).toEqual(SUGGEST_REPLIES_JSON_SCHEMA);
+    }
     expect(body.tools ?? []).toEqual([]);
   } finally {
     await new Promise<void>((resolve, reject) =>
@@ -211,5 +258,31 @@ describe('repliesFromModelText', () => {
     expect(repliesFromModelText('{"replies":[]}')).toEqual([]);
     expect(repliesFromModelText('nothing to suggest')).toEqual([]);
     expect(repliesFromModelText('{"replies":')).toEqual([]);
+  });
+});
+
+describe('attachStructuredOutputSchema', () => {
+  it('sets native Google structured output config while preserving existing config and unknown APIs', () => {
+    const google = attachStructuredOutputSchema(
+      { model: 'gemini-2.5-flash', config: { maxOutputTokens: 256 } },
+      'google-generative-ai',
+    ) as Record<string, unknown>;
+    expect(google.config).toEqual({
+      maxOutputTokens: 256,
+      responseMimeType: 'application/json',
+      responseJsonSchema: SUGGEST_REPLIES_JSON_SCHEMA,
+    });
+
+    const anthropic = attachStructuredOutputSchema(
+      { output_config: { effort: 'low' } },
+      'anthropic-messages',
+    ) as Record<string, unknown>;
+    expect(anthropic.output_config).toEqual({
+      effort: 'low',
+      format: { type: 'json_schema', schema: SUGGEST_REPLIES_JSON_SCHEMA },
+    });
+
+    const unknownPayload = { prompt: 'hi' };
+    expect(attachStructuredOutputSchema(unknownPayload, 'custom-api')).toBe(unknownPayload);
   });
 });
