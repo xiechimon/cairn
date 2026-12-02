@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { computePillStretchTransform, prefersReducedMotion } from './continuity-motion.js';
 import { IconTooltip } from './icon-tooltip.js';
 import { Button } from './ui/button.js';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from './ui/tabs.js';
@@ -57,10 +58,13 @@ const OPTION_UNDER_PILL_CLS =
   'z-[1] data-active:bg-transparent data-active:shadow-none dark:data-active:bg-transparent group-data-[variant=default]/tabs-list:data-active:shadow-none';
 
 const PILL_CLS =
-  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--cds-radius-sm) bg-(--seg-active) shadow-xs ring-1 ring-border [transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
+  'pointer-events-none absolute top-(--active-tab-top) left-(--active-tab-left) z-0 h-(--active-tab-height) w-(--active-tab-width) rounded-(--cds-radius-sm) [transition:left_var(--dur-overlay)_var(--ease-out-strong),top_var(--dur-overlay)_var(--ease-out-strong),width_var(--dur-overlay)_var(--ease-out-strong),height_var(--dur-overlay)_var(--ease-out-strong)] motion-reduce:[transition:none]';
 
 const RADIO_PILL_CLS =
-  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--cds-radius-sm) bg-(--seg-active) shadow-xs ring-1 ring-border transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
+  'pointer-events-none absolute top-0 left-0 z-0 rounded-(--cds-radius-sm) transition-[transform,width] duration-(--dur-overlay) ease-(--ease-out-strong) motion-reduce:transition-none';
+
+const PILL_SURFACE_CLS =
+  'block size-full rounded-[inherit] bg-(--seg-active) shadow-xs ring-1 ring-border';
 
 function optionClass(option: SegmentedOption<string>) {
   return cn(OPTION_CLS, option.label === undefined && OPTION_ICON_CLS, OPTION_SELECTED_CLS);
@@ -92,6 +96,33 @@ export function SegmentedTabs<T extends string>({
   onPick?: (picked: T) => void;
 }) {
   const sliding = slide && !quiet;
+  const indicatorRef = useRef<HTMLSpanElement | null>(null);
+  const stretchRef = useRef<HTMLSpanElement | null>(null);
+  const prevSelectionRef = useRef<{ index: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = indicatorRef.current;
+    const stretchEl = stretchRef.current;
+    if (!sliding || el === null || stretchEl === null) return;
+    const index = options.findIndex((option) => option.value === value);
+    const width = el.offsetWidth;
+    const prev = prevSelectionRef.current;
+    if (
+      prev !== null &&
+      index >= 0 &&
+      prev.index >= 0 &&
+      prev.index !== index &&
+      !prefersReducedMotion() &&
+      typeof stretchEl.animate === 'function'
+    ) {
+      const approxStep = Math.max(width, prev.width, 56);
+      const travel = Math.abs(index - prev.index) * approxStep;
+      stretchEl.animate(computePillStretchTransform(0, travel, prev.width, width || approxStep), {
+        duration: 220,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      });
+    }
+    prevSelectionRef.current = { index, width };
+  }, [value, sliding, options]);
   return (
     <Tabs className="contents" value={value} onValueChange={(next: unknown) => onChange(next as T)}>
       <TabsList
@@ -99,7 +130,11 @@ export function SegmentedTabs<T extends string>({
         data-segmented="track"
         className={cn(quiet ? QUIET_TRACK_CLS : TRACK_CLS, sliding && 'relative', className)}
       >
-        {sliding && <TabsIndicator data-segmented="indicator" className={PILL_CLS} />}
+        {sliding && (
+          <TabsIndicator ref={indicatorRef} data-segmented="indicator" className={PILL_CLS}>
+            <span ref={stretchRef} aria-hidden="true" className={PILL_SURFACE_CLS} />
+          </TabsIndicator>
+        )}
         {options.map((option) => (
           <TabsTrigger
             key={option.value}
@@ -135,6 +170,8 @@ export function SegmentedRadio<T extends string>({
   label: string;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const stretchRef = useRef<HTMLSpanElement>(null);
+  const prevPillRef = useRef<{ left: number; width: number } | null>(null);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const mounted = useRef(false);
   const [pill, setPill] = useState<{
@@ -184,6 +221,27 @@ export function SegmentedRadio<T extends string>({
     observer.observe(track);
     return () => observer.disconnect();
   }, [measure]);
+  useLayoutEffect(() => {
+    const stretchEl = stretchRef.current;
+    if (pill === null || stretchEl === null) {
+      prevPillRef.current = null;
+      return;
+    }
+    const prev = prevPillRef.current;
+    if (
+      pill.animate &&
+      prev !== null &&
+      Math.abs(prev.left - pill.left) >= 1 &&
+      !prefersReducedMotion() &&
+      typeof stretchEl.animate === 'function'
+    ) {
+      stretchEl.animate(computePillStretchTransform(prev.left, pill.left, prev.width, pill.width), {
+        duration: 220,
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+      });
+    }
+    prevPillRef.current = { left: pill.left, width: pill.width };
+  }, [pill]);
   const move = (event: KeyboardEvent, index: number) => {
     const last = enabled.length - 1;
     const at = enabled.indexOf(index);
@@ -223,7 +281,9 @@ export function SegmentedRadio<T extends string>({
             ...(pill.animate ? {} : { transition: 'none' }),
           }}
           className={RADIO_PILL_CLS}
-        />
+        >
+          <span ref={stretchRef} aria-hidden="true" className={PILL_SURFACE_CLS} />
+        </span>
       )}
       {options.map((option, index) => {
         const checked = option.value === value;

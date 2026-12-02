@@ -33,6 +33,7 @@ import {
 } from 'react-router';
 import { CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { ChiefMemoryDialog } from '../chief/memory-dialog.js';
+import { useSidebarActiveFlip } from '../components/continuity-motion.js';
 import { Disclosure } from '../components/disclosure.js';
 import { FeedbackDialog } from '../components/feedback-dialog.js';
 import { createdHere, useArrivals } from '../components/growth.js';
@@ -444,6 +445,7 @@ export function BoardSidebar({
   const navRef = useRef<HTMLElement | null>(null);
   useScrollFade(navRef);
   const coordinatorActive = selected === 'board' && activeProject === null && !schedulesActive;
+  useSidebarActiveFlip(navRef, `${pathname}:${activeProject ?? ''}:${schedulesActive ? '1' : '0'}`);
   const schedulesParams = new URLSearchParams(baseParams);
   schedulesParams.set(PANE_PARAM, 'tasks');
   schedulesParams.set(TASKS_TAB_PARAM, 'scheduled');

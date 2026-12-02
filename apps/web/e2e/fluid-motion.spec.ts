@@ -230,7 +230,10 @@ test.describe('fluid motion system', () => {
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.goto('/app?scenario=home-c');
-      await page.evaluate((v) => localStorage.setItem('cairn-theme', v), scheme);
+      await page.evaluate((v) => {
+        sessionStorage.clear();
+        localStorage.setItem('cairn-theme', v);
+      }, scheme);
       await page.reload();
 
       const indicator = page.locator('[data-slot="phone-tabs-indicator"]');

@@ -141,8 +141,10 @@ export function ArtifactBody({
 
   return (
     <ArtifactPanelControlContext.Provider value={{ active, closePanel: closeIfUnblocked }}>
-      <div className="flex min-h-0 flex-1 flex-col">
-        <ArtifactTab key={target.key} target={target} sendComments={sendComments} />
+      <div className="artifact-panel-enter flex min-h-0 flex-1 flex-col">
+        <div key={target.key} className="pane-stage-enter flex min-h-0 flex-1 flex-col">
+          <ArtifactTab target={target} sendComments={sendComments} />
+        </div>
       </div>
     </ArtifactPanelControlContext.Provider>
   );

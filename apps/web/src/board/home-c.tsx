@@ -23,6 +23,7 @@ import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
+import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -537,6 +538,8 @@ export function HomeC({
     chiefThreadId: chiefData.threadId ?? null,
   });
   const composerRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLElement | null>(null);
+  useStageEnterTransition(stageRef, projectId ?? 'coordinator');
   const loaded = surface.load === 'ready';
   useEffect(() => {
     if (composeAt === null || !loaded) return;
@@ -988,6 +991,7 @@ export function HomeC({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <section
+            ref={stageRef}
             data-testid="home-c"
             className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
@@ -1047,6 +1051,7 @@ export function HomeC({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <section
+          ref={stageRef}
           data-testid="home-c"
           data-chat-top={!narrow && banner == null ? 'under-header' : undefined}
           aria-label={t('与 Coordinator 的对话')}

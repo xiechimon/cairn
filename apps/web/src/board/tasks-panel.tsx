@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
+import { useListFlip } from '../components/continuity-motion.js';
 import { RollNumber, useArrivals } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
@@ -452,20 +453,21 @@ export function TasksPanel({
   const received = (section: TaskSection) =>
     groups[section].some((entry) => moved.has(entry.todo.id));
   const row = (entry: TaskEntry) => (
-    <PanelTaskRow
-      key={entry.todo.id}
-      entry={entry}
-      lookup={(id) => listed.get(id)}
-      place={rowPlace(entry)}
-      prs={prsOf.get(entry.todo.id) ?? []}
-      prsArrived={prsArrived}
-      moved={moved.has(entry.todo.id)}
-      selected={picked.has(entry.todo.id)}
-      open={entry.todo.id === openThreadId}
-      onToggle={() => togglePicked(entry.todo.id)}
-      now={now}
-      onOpenThread={onOpenThread}
-    />
+    <div key={entry.todo.id} data-flip-id={entry.todo.id}>
+      <PanelTaskRow
+        entry={entry}
+        lookup={(id) => listed.get(id)}
+        place={rowPlace(entry)}
+        prs={prsOf.get(entry.todo.id) ?? []}
+        prsArrived={prsArrived}
+        moved={moved.has(entry.todo.id)}
+        selected={picked.has(entry.todo.id)}
+        open={entry.todo.id === openThreadId}
+        onToggle={() => togglePicked(entry.todo.id)}
+        now={now}
+        onOpenThread={onOpenThread}
+      />
+    </div>
   );
   const questionCopy = questionRowCopy();
   const questionRows = questions.map((question) => (
@@ -494,6 +496,8 @@ export function TasksPanel({
     if (chosenTab === null && loaded) setChosenTab(openingTab);
   }, [chosenTab, loaded, openingTab]);
   const tab = linkedToScheduled ? 'scheduled' : (chosenTab ?? openingTab);
+  const flipSignature = `${tab}:${entries.map((entry) => `${entry.todo.id}:${entry.section}`).join(',')}`;
+  useListFlip(listRef, flipSignature);
   const addAction = adding ? null : (
     <Button variant="secondary" size="sm" onClick={() => setAdding(true)}>
       {t('添加任务')}

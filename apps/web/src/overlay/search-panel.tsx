@@ -9,7 +9,15 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useMemories, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
@@ -19,6 +27,7 @@ import { ProjectAvatar } from '../board/project-avatar.js';
 import { useProjectMark } from '../board/project-mark.js';
 import { threadHrefFrom } from '../board/thread-copy.js';
 import { BrandGlyph } from '../components/brand-glyph.js';
+import { useListFlip } from '../components/continuity-motion.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import type { QueryLike } from '../components/query-state.js';
 import { ShortcutHint } from '../components/shortcut-hint.js';
@@ -135,9 +144,11 @@ function TodoRow({
       variant="ghost"
       data-row-kind="todo"
       data-row-index={index}
+      data-flip-id={`todo:${todo.id}`}
       data-selected={selected ? '' : undefined}
       onClick={onActivate}
-      className={`${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
+      style={{ '--row-i': index } as CSSProperties}
+      className={`search-row-enter ${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
     >
       <StatusGlyph kind={glyph} label={t(PHASE_UI[todo.phase].chip)} className={ink} />
       <span className="min-w-0 truncate">{todo.title}</span>
@@ -173,9 +184,11 @@ function MessageRow({
       variant="ghost"
       data-row-kind="message"
       data-row-index={index}
+      data-flip-id={`msg:${message.id}`}
       data-selected={selected ? '' : undefined}
       onClick={onActivate}
-      className={`${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
+      style={{ '--row-i': index } as CSSProperties}
+      className={`search-row-enter ${ROW_BASE} ${rowLitClasses(selected, kbd)}`}
     >
       <MessageSquare className="size-4" />
       <span className="min-w-0 truncate">{message.snippet}</span>
@@ -395,6 +408,11 @@ export function SearchPanel({
     setCursor(null);
   }, [query, open, serverQueryText]);
 
+  useListFlip(
+    listRef,
+    `${q}:${commands.length}:${todos.length}:${projects.length}:${messages.length}`,
+  );
+
   useEffect(() => {
     if (cursor == null) return;
     listRef.current
@@ -575,8 +593,10 @@ export function SearchPanel({
                     key={command.id}
                     data-row-kind="command"
                     data-row-index={index}
+                    data-flip-id={`cmd:${command.id}`}
                     data-selected={cursor === index ? '' : undefined}
-                    className={`${ROW_BASE} ${rowLitClasses(cursor === index, kbd)}`}
+                    style={{ '--row-i': index } as CSSProperties}
+                    className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === index, kbd)}`}
                     onClick={() => runCommand(command)}
                   >
                     {command.icon}
@@ -594,8 +614,10 @@ export function SearchPanel({
                     key={label}
                     data-row-kind="nav"
                     data-row-index={base + index}
+                    data-flip-id={`nav:${href}`}
                     data-selected={cursor === base + index ? '' : undefined}
-                    className={`${ROW_BASE} ${rowLitClasses(cursor === base + index, kbd)}`}
+                    style={{ '--row-i': base + index } as CSSProperties}
+                    className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === base + index, kbd)}`}
                     onClick={() => go(href)}
                   >
                     <Icon className="size-4" />
@@ -634,8 +656,10 @@ export function SearchPanel({
                           key={project.id}
                           data-row-kind="project"
                           data-row-index={rowIndex}
+                          data-flip-id={`proj:${project.id}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          className={`${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          style={{ '--row-i': rowIndex } as CSSProperties}
+                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
                           onClick={() => go(`/app/project/${project.id}`)}
                         >
                           <ProjectAvatar name={project.name} {...projectMark(project.id)} bare />
@@ -675,8 +699,10 @@ export function SearchPanel({
                           key={memory.id}
                           data-row-kind="memory"
                           data-row-index={rowIndex}
+                          data-flip-id={`mem:${memory.id}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          className={`${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          style={{ '--row-i': rowIndex } as CSSProperties}
+                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
                           onClick={() =>
                             go(`/app?memories=1&memoryId=${encodeURIComponent(memory.id)}`)
                           }
@@ -708,8 +734,10 @@ export function SearchPanel({
                           key={label}
                           data-row-kind="nav"
                           data-row-index={rowIndex}
+                          data-flip-id={`nav:${label}`}
                           data-selected={cursor === rowIndex ? '' : undefined}
-                          className={`${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
+                          style={{ '--row-i': rowIndex } as CSSProperties}
+                          className={`search-row-enter ${ROW_BASE} ${rowLitClasses(cursor === rowIndex, kbd)}`}
                           onClick={() => go(href)}
                         >
                           <Icon className="size-4" />

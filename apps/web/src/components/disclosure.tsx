@@ -37,7 +37,11 @@ export function Disclosure({
         className,
       )}
     >
-      <div className="min-h-0 overflow-hidden">
+      <div
+        data-slot="disclosure-inner"
+        data-open={open ? 'true' : 'false'}
+        className="min-h-0 overflow-hidden"
+      >
         {mounted ? (
           contentClassName !== undefined ? (
             <div className={contentClassName}>{children}</div>
