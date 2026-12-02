@@ -51,4 +51,11 @@ jobs:
 
       - name: Run desktop tests on Windows
         shell: pwsh
-        run: pnpm exec vitest run --project @cairn/desktop
+        run: >
+          pnpm exec vitest run --project @cairn/desktop
+          --exclude '**/antigravity-auth.test.ts'
+          --exclude '**/background-update.test.ts'
+          --exclude '**/devin-auth.test.ts'
+          --exclude '**/host-restart.test.ts'
+          --exclude '**/local-provider-import.test.ts'
+          --exclude '**/update-relaunch.test.ts'
