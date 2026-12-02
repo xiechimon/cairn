@@ -121,6 +121,15 @@
       ]
     },
     {
+      "id": "backup",
+      "url": "/app/settings/backup?scenario=13",
+      "ready": "[data-testid=\"account-backup\"]",
+      "sources": [
+        "apps/web/src/routes/backup-page.tsx",
+        "apps/web/src/resources/backup-settings-section.tsx"
+      ]
+    },
+    {
       "id": "im",
       "url": "/app/settings/im?scenario=providers-fleet",
       "ready": "[data-testid^=\"im-\"]",
