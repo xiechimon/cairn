@@ -14,6 +14,7 @@ const ALL_PROJECTS = [
   'apps/web',
   'apps/daemon',
   'apps/desktop',
+  'workers/*',
   'integration',
   'eval',
 ];

@@ -1,5 +1,6 @@
 import {
   type IceServerConfig,
+  isWebSocketSignalUrl,
   type NetworkRouteMode,
   type SignalEventEnvelope,
   type SignalPeerRole,
@@ -14,7 +15,9 @@ import { type RtcPeerFactory, WebRtcPeerTransport } from './webrtc-transport.js'
 export interface WebRtcSessionOptions {
   role: SignalPeerRole;
   origin?: string;
+  environmentId?: string;
   signalUrl?: string;
+  signalToken?: string | null;
   authToken?: string | null;
   routeMode: NetworkRouteMode;
   iceServers?: readonly IceServerConfig[];
@@ -37,22 +40,40 @@ export interface WebRtcSignalSession {
   close(): void;
 }
 
+interface WsSignalMessage {
+  type: string;
+  peerId?: string;
+  role?: SignalPeerRole;
+  status?: number;
+  code?: string;
+  message?: string;
+  envelope?: SignalEventEnvelope;
+}
+
+const WS_KEEPALIVE_INTERVAL_MS = 50_000;
+
 function resolveSignalBase(origin: string | undefined, signalUrl: string | undefined): string {
   const raw = signalUrl && signalUrl !== '' ? signalUrl : '/api/remote/signal';
-  if (raw.startsWith('http://') || raw.startsWith('https://')) return raw.replace(/\/+$/, '');
+  if (raw.startsWith('http://') || raw.startsWith('https://') || isWebSocketSignalUrl(raw)) {
+    return raw.replace(/\/+$/, '');
+  }
   const base = origin && origin !== '' ? origin.replace(/\/+$/, '') : '';
   return `${base}${raw.startsWith('/') ? raw : `/${raw}`}`;
 }
 
 export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcSignalSession {
   const signalBase = resolveSignalBase(options.origin, options.signalUrl);
+  const isWsSignal = isWebSocketSignalUrl(signalBase);
   const authHeaders: Record<string, string> =
     options.authToken != null && options.authToken !== ''
       ? { authorization: `Bearer ${options.authToken}` }
       : {};
 
   let ticketInfo: SignalTicketResponse | null = null;
+  let wsPeerId: string | null = null;
   let eventSource: EventSource | null = null;
+  let signalSocket: WebSocket | null = null;
+  let wsKeepaliveTimer: ReturnType<typeof setInterval> | null = null;
   let transport: WebRtcPeerTransport | null = null;
   let activeRemotePeerId: string | undefined;
   let currentStatus: WebRtcConnectionStatus = 'offline';
@@ -79,46 +100,78 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
   };
 
   const closeSignalStream = () => {
+    if (wsKeepaliveTimer !== null) {
+      clearInterval(wsKeepaliveTimer);
+      wsKeepaliveTimer = null;
+    }
     if (eventSource !== null) {
       eventSource.close();
       eventSource = null;
     }
+    if (signalSocket !== null) {
+      const ws = signalSocket;
+      signalSocket = null;
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close(1000, 'signal session closed');
+      }
+    }
+  };
+
+  const sendSignalMessage = async (
+    message: SignalRelayMessage,
+    remotePeerId?: string,
+  ): Promise<void> => {
+    if (closed) return;
+    const target = remotePeerId ?? activeRemotePeerId;
+    if (isWsSignal) {
+      if (signalSocket === null || signalSocket.readyState !== WebSocket.OPEN) return;
+      signalSocket.send(
+        JSON.stringify({
+          type: 'relay',
+          ...(target !== undefined ? { toPeerId: target } : {}),
+          message,
+        }),
+      );
+      return;
+    }
+    if (ticketInfo === null) return;
+    const res = await postJson(
+      '/send',
+      {
+        ticket: ticketInfo.ticket,
+        ...(target !== undefined ? { toPeerId: target } : {}),
+        message,
+      },
+      { 'x-cairn-signal-ticket': ticketInfo.ticket },
+    );
+    if (res.status === 426) {
+      const body = (await res.json().catch(() => null)) as {
+        code?: string;
+        message?: string;
+      } | null;
+      recovery.handleIncompatible(
+        body?.code ?? 'host_update_required',
+        body?.message ?? 'update required',
+      );
+    }
   };
 
   const createTransport = (
-    ticket: SignalTicketResponse,
+    iceServers: readonly IceServerConfig[],
     remotePeerId?: string,
   ): WebRtcPeerTransport => {
     transport?.close();
     const peer = new WebRtcPeerTransport({
       role: options.role,
       routeMode: options.routeMode,
-      iceServers: options.iceServers ?? ticket.iceServers,
+      iceServers,
       protocolVersion: options.protocolVersion ?? WEBRTC_SIGNAL_PROTOCOL_VERSION,
       createPeerConnection: options.createPeerConnection,
-      onSignal: async (message: SignalRelayMessage) => {
-        if (closed) return;
-        const target = remotePeerId ?? activeRemotePeerId;
-        const res = await postJson(
-          '/send',
-          {
-            ticket: ticket.ticket,
-            ...(target !== undefined ? { toPeerId: target } : {}),
-            message,
-          },
-          { 'x-cairn-signal-ticket': ticket.ticket },
-        );
-        if (res.status === 426) {
-          const body = (await res.json().catch(() => null)) as {
-            code?: string;
-            message?: string;
-          } | null;
-          recovery.handleIncompatible(
-            body?.code ?? 'host_update_required',
-            body?.message ?? 'update required',
-          );
-        }
-      },
+      onSignal: (message) => sendSignalMessage(message, remotePeerId),
       onRpc: options.onRpc,
       onEvent: options.onEvent,
       onIncompatible: (err) => {
@@ -144,10 +197,13 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
   };
 
   const handleEnvelope = async (envelope: SignalEventEnvelope) => {
-    if (closed || ticketInfo === null) return;
+    const activeIceServers = options.iceServers ?? ticketInfo?.iceServers ?? [];
+    if (closed || (!isWsSignal && ticketInfo === null) || (isWsSignal && wsPeerId === null)) {
+      return;
+    }
     activeRemotePeerId = envelope.fromPeerId;
     if (options.role === 'host' && envelope.message.kind === 'offer') {
-      const peer = createTransport(ticketInfo, envelope.fromPeerId);
+      const peer = createTransport(activeIceServers, envelope.fromPeerId);
       await peer.handleSignal(envelope.message);
       await peer.waitUntilReady().catch((error) => {
         console.debug('cairn: webrtc host peer closed before ready', error);
@@ -157,13 +213,118 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
       }
       return;
     }
-    if (transport === null) return;
-    await transport.handleSignal(envelope.message);
+    const peer = transport;
+    if (peer === null) return;
+    await peer.handleSignal(envelope.message);
     if (envelope.message.kind === 'answer' && options.role === 'client') {
-      await transport.waitUntilReady().catch((error) => {
+      await peer.waitUntilReady().catch((error) => {
         console.debug('cairn: webrtc client peer closed before ready', error);
       });
     }
+  };
+
+  const connectWebSocketPeer = async (): Promise<boolean> => {
+    const room =
+      options.environmentId && options.environmentId !== '' ? options.environmentId : 'default';
+    const params = new URLSearchParams({
+      room,
+      role: options.role,
+      protocolVersion: String(options.protocolVersion ?? WEBRTC_SIGNAL_PROTOCOL_VERSION),
+    });
+    if (options.signalToken != null && options.signalToken !== '') {
+      params.set('token', options.signalToken);
+    }
+    const wsUrl = `${signalBase}/ws?${params.toString()}`;
+
+    let incompatible = false;
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocket(wsUrl);
+      signalSocket = ws;
+      let opened = false;
+
+      ws.onmessage = (ev) => {
+        let parsed: WsSignalMessage;
+        try {
+          parsed = JSON.parse(String(ev.data)) as WsSignalMessage;
+        } catch (error) {
+          console.debug('cairn: malformed webrtc ws payload', error);
+          return;
+        }
+        if (parsed.type === 'ready') {
+          wsPeerId = parsed.peerId ?? null;
+          opened = true;
+          wsKeepaliveTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send('{"type":"ping"}');
+            }
+          }, WS_KEEPALIVE_INTERVAL_MS);
+          resolve();
+          return;
+        }
+        if (parsed.type === 'signal' && parsed.envelope !== undefined) {
+          const envelope = parsed.envelope;
+          signalQueue = signalQueue
+            .then(() => handleEnvelope(envelope))
+            .catch((error) => {
+              console.debug('cairn: webrtc ws signal envelope failed', error);
+            });
+          return;
+        }
+        if (parsed.type === 'peer.left') {
+          if (parsed.peerId === activeRemotePeerId) {
+            activeRemotePeerId = undefined;
+            if (options.role === 'host') {
+              transport?.close();
+              transport = null;
+            } else {
+              recovery.handleTransientDisconnection();
+            }
+          } else if (options.role === 'client' && parsed.role === 'host') {
+            recovery.handleTransientDisconnection();
+          }
+          return;
+        }
+        if (parsed.type === 'error' && parsed.status === 426) {
+          incompatible = true;
+          recovery.handleIncompatible(
+            parsed.code ?? 'host_update_required',
+            parsed.message ?? 'update required',
+          );
+          if (!opened) {
+            opened = true;
+            resolve();
+          }
+        }
+      };
+
+      ws.onerror = () => {
+        if (!opened) {
+          reject(new Error('signal websocket failed to open'));
+        } else if (!closed && signalSocket === ws) {
+          recovery.handleTransientDisconnection();
+        }
+      };
+
+      ws.onclose = () => {
+        if (wsKeepaliveTimer !== null) {
+          clearInterval(wsKeepaliveTimer);
+          wsKeepaliveTimer = null;
+        }
+        if (!opened) {
+          reject(new Error('signal websocket closed before ready'));
+        } else if (!closed && !incompatible && signalSocket === ws) {
+          recovery.handleTransientDisconnection();
+        }
+      };
+    });
+
+    if (incompatible || closed) return false;
+    if (options.role === 'client') {
+      const peer = createTransport(options.iceServers ?? []);
+      await peer.start();
+      await peer.waitUntilReady();
+    }
+    return true;
   };
 
   const connectPeer = async (): Promise<void> => {
@@ -171,6 +332,12 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
     closeSignalStream();
     transport?.close();
     transport = null;
+    wsPeerId = null;
+
+    if (isWsSignal) {
+      await connectWebSocketPeer();
+      return;
+    }
 
     const ticketRes = await postJson('/ticket', {
       role: options.role,
@@ -225,7 +392,7 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
     });
 
     if (options.role === 'client') {
-      const peer = createTransport(ticket);
+      const peer = createTransport(options.iceServers ?? ticket.iceServers);
       await peer.start();
       await peer.waitUntilReady();
     }
@@ -261,7 +428,7 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
 
   return {
     get peerId() {
-      return ticketInfo?.peerId ?? null;
+      return wsPeerId ?? ticketInfo?.peerId ?? null;
     },
     status: () => currentStatus,
     request: async <T = unknown>(method: string, params?: unknown) => {
@@ -281,7 +448,8 @@ export function startWebRtcSignalSession(options: WebRtcSessionOptions): WebRtcS
       closeSignalStream();
       transport?.close();
       transport = null;
-      if (ticketInfo !== null) {
+      wsPeerId = null;
+      if (!isWsSignal && ticketInfo !== null) {
         const ticket = ticketInfo.ticket;
         ticketInfo = null;
         void fetch(`${signalBase}/peer?ticket=${encodeURIComponent(ticket)}`, {

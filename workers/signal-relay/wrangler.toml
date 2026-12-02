@@ -1,0 +1,12 @@
+name = "cairn-signal-relay"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "SIGNAL_ROOM"
+class_name = "SignalRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SignalRoom"]

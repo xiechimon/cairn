@@ -1,5 +1,6 @@
 import {
   BROWSER_AUTH_HEADER,
+  isWebSocketSignalUrl,
   type PairResponse,
   parsePairFragment,
   type WebRtcConfigResponse,
@@ -92,7 +93,7 @@ export async function connectRemoteHostWithPairing(
   });
   if (configRes.ok) {
     const config = (await configRes.json()) as WebRtcConfigResponse;
-    if (config.hostOnline) {
+    if (config.hostOnline || isWebSocketSignalUrl(config.signalUrl)) {
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => {
           session.close();
@@ -101,7 +102,9 @@ export async function connectRemoteHostWithPairing(
         const session = startWebRtcSignalSession({
           role: 'client',
           origin: parsed.origin,
+          environmentId: config.environmentId,
           signalUrl: config.signalUrl,
+          signalToken: config.signalToken,
           authToken: paired.token,
           routeMode: config.routeMode,
           iceServers: config.iceServers,

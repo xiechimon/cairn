@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import {
   checkWebRtcProtocolCompatibility,
   effectiveIceServers,
   filterIceCandidate,
   filterSdpCandidates,
   type IceServerConfig,
+  isWebSocketSignalUrl,
   type NetworkRouteMode,
   type SignalEventEnvelope,
   type SignalPeerRole,
@@ -53,6 +54,14 @@ export class WebRtcSignalService {
     return configured != null && configured !== '' ? configured : DEFAULT_SIGNAL_ROUTE;
   }
 
+  private signalToken(): string | undefined {
+    if (!isWebSocketSignalUrl(this.signalUrl())) return undefined;
+    const environmentId = this.ctx.remote?.environmentId ?? '';
+    return createHmac('sha256', this.ctx.secretBox.keyBytes)
+      .update(`cairn-webrtc-signal-room:${environmentId}`)
+      .digest('base64url');
+  }
+
   private configuredIceServers(): readonly IceServerConfig[] {
     return this.ctx.remote?.webrtcIceServers ?? [];
   }
@@ -95,11 +104,13 @@ export class WebRtcSignalService {
       (peer) =>
         peer.role === 'host' && (peer.listeners.size > 0 || nowMs() - peer.lastActiveAt < 30_000),
     );
+    const signalToken = this.signalToken();
     return {
       enabled: true,
       environmentId: this.ctx.remote?.environmentId ?? '',
       routeMode,
       signalUrl: this.signalUrl(),
+      ...(signalToken !== undefined ? { signalToken } : {}),
       iceServers: effectiveIceServers(routeMode, this.configuredIceServers()),
       protocolVersion: WEBRTC_SIGNAL_PROTOCOL_VERSION,
       minProtocolVersion: WEBRTC_SIGNAL_MIN_PROTOCOL_VERSION,
@@ -146,6 +157,7 @@ export class WebRtcSignalService {
     });
     this.peerIdByTicketHash.set(ticketHash, peerId);
     const routeMode = this.routeMode();
+    const signalToken = this.signalToken();
     return {
       ok: true,
       ticket: {
@@ -155,6 +167,7 @@ export class WebRtcSignalService {
         expiresAt,
         environmentId: this.ctx.remote?.environmentId ?? '',
         signalUrl: this.signalUrl(),
+        ...(signalToken !== undefined ? { signalToken } : {}),
         routeMode,
         iceServers: effectiveIceServers(routeMode, this.configuredIceServers()),
         protocolVersion: WEBRTC_SIGNAL_PROTOCOL_VERSION,

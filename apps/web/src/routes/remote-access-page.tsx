@@ -289,7 +289,9 @@ export function RemoteAccessPage() {
     setWebrtcErrorDetail(undefined);
     const session = startWebRtcSignalSession({
       role: 'host',
+      environmentId: webrtcConfig.environmentId,
       signalUrl: webrtcConfig.signalUrl,
+      signalToken: webrtcConfig.signalToken,
       routeMode: webrtcConfig.routeMode,
       iceServers: webrtcConfig.iceServers,
       onStatusChange: (next, detail) => {
@@ -308,7 +310,14 @@ export function RemoteAccessPage() {
       session.close();
       if (webrtcSessionRef.current === session) webrtcSessionRef.current = null;
     };
-  }, [live, webrtcHostEnabled, webrtcConfig?.routeMode, webrtcConfig?.signalUrl]);
+  }, [
+    live,
+    webrtcHostEnabled,
+    webrtcConfig?.environmentId,
+    webrtcConfig?.routeMode,
+    webrtcConfig?.signalToken,
+    webrtcConfig?.signalUrl,
+  ]);
 
   const handleToggleWebRtcHost = () => {
     if (webrtcHostEnabled && webrtcStatus === 'error') {

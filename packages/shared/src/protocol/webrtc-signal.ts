@@ -77,6 +77,7 @@ export const webrtcConfigResponseSchema = z.object({
   environmentId: z.string().min(1),
   routeMode: networkRouteModeSchema,
   signalUrl: z.string().min(1),
+  signalToken: z.string().min(1).optional(),
   iceServers: z.array(iceServerConfigSchema),
   protocolVersion: z.number().int().positive(),
   minProtocolVersion: z.number().int().positive(),
@@ -84,6 +85,13 @@ export const webrtcConfigResponseSchema = z.object({
   activePeers: z.number().int().nonnegative(),
 });
 export type WebRtcConfigResponse = z.infer<typeof webrtcConfigResponseSchema>;
+
+export function isWebSocketSignalUrl(signalUrl: string | null | undefined): boolean {
+  return (
+    typeof signalUrl === 'string' &&
+    (signalUrl.startsWith('ws://') || signalUrl.startsWith('wss://'))
+  );
+}
 
 export const signalPeerRoleSchema = z.enum(['host', 'client']);
 export type SignalPeerRole = z.infer<typeof signalPeerRoleSchema>;
@@ -104,6 +112,7 @@ export const signalTicketResponseSchema = z.object({
   expiresAt: epochMs,
   environmentId: z.string().min(1),
   signalUrl: z.string().min(1),
+  signalToken: z.string().min(1).optional(),
   routeMode: networkRouteModeSchema,
   iceServers: z.array(iceServerConfigSchema),
   protocolVersion: z.number().int().positive(),

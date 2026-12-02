@@ -91,6 +91,33 @@ describe('webrtc signal endpoints and route policy', () => {
       signalUrl: 'https://signal.example.com/cairn',
       iceServers: [{ urls: 'stun:stun.example.com:3478' }],
     });
+
+    const wsSignalServer = bootServer({
+      authToken: OWNER,
+      remote: {
+        signalUrl: 'wss://signal.example.com',
+      },
+    });
+    const wsSignalRes = await call(wsSignalServer, 'GET', '/api/remote/webrtc', {
+      headers: ownerHeaders,
+    });
+    expect(wsSignalRes.status).toBe(200);
+    const wsConfig = (await wsSignalRes.json()) as {
+      routeMode: string;
+      signalUrl: string;
+      signalToken?: string;
+    };
+    expect(wsConfig.routeMode).toBe('direct');
+    expect(wsConfig.signalUrl).toBe('wss://signal.example.com');
+    expect(typeof wsConfig.signalToken).toBe('string');
+    expect((wsConfig.signalToken ?? '').length).toBeGreaterThanOrEqual(32);
+
+    const wsSignalRepeat = await call(wsSignalServer, 'GET', '/api/remote/webrtc', {
+      headers: ownerHeaders,
+    });
+    expect(((await wsSignalRepeat.json()) as { signalToken?: string }).signalToken).toBe(
+      wsConfig.signalToken,
+    );
   });
 
   test('rejects incompatible protocol versions with update required', async () => {
