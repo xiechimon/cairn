@@ -34,6 +34,7 @@ import { MachineMenu } from './computer-actions-menu.js';
 import { ComputerScreenDialog } from './computer-screen-dialog.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
+import { machineScreenComputer } from './machine-screen-target.js';
 import { MachineStepPanel } from './machine-step-panel.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { useScreenControl } from './screen-control.js';
@@ -427,11 +428,7 @@ export function MachinesPanel({
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
   const computerFor = (machine: MachineRow): ComputerRecord | null =>
-    computers.find(
-      (computer) => computer.kind === 'machine' && computer.machine.id === machine.id,
-    ) ??
-    computers.find((computer) => computer.machine.id === machine.id) ??
-    null;
+    machineScreenComputer(computers, machine.id);
   const stepFor = (machine: MachineRow): ComputerStep | null =>
     stepsQ.data?.find((step) => step.machineId === machine.id) ?? null;
   const keyOf = (machine: MachineRow) => machine.id ?? machine.name;

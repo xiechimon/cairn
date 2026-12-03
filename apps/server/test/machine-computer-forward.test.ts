@@ -929,6 +929,38 @@ describe('leases', () => {
     expect(obs.text).not.toContain('[Browser:');
     expect(calls).toHaveLength(1);
   });
+
+  test('a person holding the machine screen target pauses the Coordinator on that machine', async () => {
+    const { s, deps, calls } = await twoSteps();
+    const chiefRow = s.db.select().from(computerTable).get();
+    if (!chiefRow) throw new Error('Coordinator computer row missing');
+    s.db.update(computerTable).set({ executionStepId: null, executionLeaseExpiresAt: null }).run();
+    s.db
+      .insert(computerTable)
+      .values({
+        id: 'machine-row',
+        teamId: s.team.id,
+        scopeKey: `machine:${chiefRow.machineId}`,
+        machineId: chiefRow.machineId,
+        kind: 'machine',
+        providerRef: computerMachineName(`machine:${chiefRow.machineId}`),
+        controlHolder: 'user',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .run();
+    await expect(
+      forwardComputerCall(deps, 'sidecar', 'step-a', shell('rm x', 'tc-4')),
+    ).rejects.toThrow(COMPUTER_USER_CONTROL);
+    const obs = await forwardComputerCall(deps, 'sidecar', 'step-a', {
+      computer: true,
+      name: 'computer_observe',
+      toolCallId: 'r2',
+      params: {},
+    });
+    expect(obs.text).toContain('owner');
+    expect(calls).toHaveLength(1);
+  });
 });
 
 describe('private computer events and redaction', () => {

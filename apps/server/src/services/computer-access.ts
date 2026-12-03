@@ -5,6 +5,10 @@ import { chief, chiefThread, computer, type computerCall, step, user } from '../
 
 export type ComputerRow = typeof computer.$inferSelect;
 
+export function machineComputerScopeKey(machineId: string): string {
+  return `machine:${machineId}`;
+}
+
 export function privateComputerWhere(teamId: string, userId: string): SQL {
   const chiefId = chiefIdFormat(userId, teamId);
   return sql`${computer.scope} = 'private'

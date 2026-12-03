@@ -3,24 +3,30 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer, machine } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { privateComputerWhere } from './computer-access.js';
+import { machineComputerScopeKey, privateComputerWhere } from './computer-access.js';
 import { computerActivity } from './computer-activity.js';
 import { computerMachineName } from './machine-computer.js';
 
-export function machineComputerScopeKey(machineId: string): string {
-  return `machine:${machineId}`;
-}
-
 export function ensureMachineComputers(db: Db, teamId: string): void {
-  const rows = db
+  const existing = new Set(
+    db
+      .select({ scopeKey: computer.scopeKey })
+      .from(computer)
+      .where(and(eq(computer.teamId, teamId), eq(computer.kind, 'machine')))
+      .all()
+      .map((row) => row.scopeKey),
+  );
+  const missing = db
     .select()
     .from(machine)
     .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
     .all()
-    .filter((row) => row.capabilities?.computer === true);
-  if (rows.length === 0) return;
+    .filter(
+      (row) =>
+        row.capabilities?.computer === true && !existing.has(machineComputerScopeKey(row.id)),
+    );
   const now = nowMs();
-  for (const row of rows) {
+  for (const row of missing) {
     const scopeKey = machineComputerScopeKey(row.id);
     db.insert(computer)
       .values({

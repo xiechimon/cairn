@@ -102,6 +102,7 @@ import {
   clearHandoff,
   HANDOFF_CLEARED,
   handoffRefusal,
+  machineScreenHeldByOwner,
   markHandoffIfNone,
   ownerHoldsControl,
   pause,
@@ -692,10 +693,7 @@ function acquireExecutionLease(
   const row = db.select().from(computer).where(eq(computer.id, computerId)).get();
   if (!row) return;
   const now = nowMs();
-  const userHolds =
-    row.controlHolder === 'user' &&
-    (row.controlLeaseExpiresAt === null || row.controlLeaseExpiresAt > now);
-  if (userHolds) {
+  if (ownerHoldsControl(row, now) || machineScreenHeldByOwner(db, row.machineId, now)) {
     if (readOnly) return;
     throw new HttpError(409, COMPUTER_USER_CONTROL);
   }
@@ -1236,12 +1234,14 @@ export async function forwardComputerCall(
     .from(computer)
     .where(eq(computer.scopeKey, `chief:${thread.chiefId}`))
     .get();
+  const now = nowMs();
   const refusal = handoffRefusal(
     pinned && !canHandOverScreen(db, pinned.machineId)
       ? { ...pinned, handoffReason: null }
       : pinned,
     tool,
-    nowMs(),
+    pinned !== undefined &&
+      (ownerHoldsControl(pinned, now) || machineScreenHeldByOwner(db, pinned.machineId, now)),
   );
   if (refusal !== null) return { text: refusal };
   const target = selectTarget(deps, thread.teamId, thread.chiefId, tool);

@@ -2,6 +2,7 @@ import { COMPUTER_HANDOFF_TIMEOUT_MS, type ComputerTool } from '@cairn/shared';
 import { and, eq, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer, computerCall } from '../db/schema.js';
+import { machineComputerScopeKey } from './computer-access.js';
 
 export const COMPUTER_HANDOFF_POLL_MS = 500;
 
@@ -58,16 +59,29 @@ export function ownerHoldsControl(row: ComputerRow, now: number): boolean {
   );
 }
 
+export function machineScreenHeldByOwner(
+  db: Pick<Db, 'select'>,
+  machineId: string,
+  now: number,
+): boolean {
+  const row = db
+    .select()
+    .from(computer)
+    .where(eq(computer.scopeKey, machineComputerScopeKey(machineId)))
+    .get();
+  return row !== undefined && ownerHoldsControl(row, now);
+}
+
 export function handoffRefusal(
   row: ComputerRow | undefined,
   tool: ComputerTool,
-  now: number,
+  ownerHolds: boolean,
 ): string | null {
   if (!row) return null;
   if (tool === 'browser_navigate' && row.handoffReason !== null) return HANDOFF_NAVIGATE_REFUSED;
   if (
     (tool === 'browser_snapshot' || tool === 'computer_observe' || tool === 'desktop_snapshot') &&
-    ownerHoldsControl(row, now)
+    ownerHolds
   ) {
     return HANDOFF_OWNER_CONTROL_REFUSED;
   }

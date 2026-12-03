@@ -6,6 +6,7 @@ import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { useCanTakeOverBrowser, useOpenBrowserPane } from '../board/browser-pane.js';
 import { ComputerScreenDialog } from '../board/computer-screen-dialog.js';
+import { takeoverComputer } from '../board/machine-screen-target.js';
 import { useScreenControl } from '../board/screen-control.js';
 import { MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
@@ -25,15 +26,6 @@ type TakeoverItem = Extract<ChiefStreamItem, { kind: 'takeover' }>;
 
 const TICK_MS = 15_000;
 const COMPUTERS_REFRESH_MS = 3_000;
-
-function takeoverComputer(computers: readonly ComputerRecord[]): ComputerRecord | null {
-  return (
-    computers.find((computer) => computer.kind !== 'machine' && computer.handoffReason !== null) ??
-    computers.find((computer) => computer.kind !== 'browser' && computer.kind !== 'machine') ??
-    computers[0] ??
-    null
-  );
-}
 
 function minutesLeft(startedAt: number | null, now: number): number | null {
   if (startedAt === null) return null;
