@@ -294,7 +294,20 @@ export async function runCoordinatorTurn(
             const currentLive = await harness.snapshot(LiveDoc, root.id, context);
             if (toolFree(currentLive)) {
               if (currentLive?.run !== undefined && currentLive.run.afterRun === undefined) {
-                superseded.add(activeRequestId);
+                const runSubmissionIds = new Set(currentLive.run.inputs.map((id) => String(id)));
+                const candidates = new Set([
+                  initialRequestId,
+                  activeRequestId,
+                  ...[...admitted].map((key) => admittedRequests.get(key) ?? key),
+                ]);
+                for (const candidate of candidates) {
+                  const record = await harness.commit(
+                    (tx) => tx.submissionByRequest(root.id, candidate),
+                    context,
+                  );
+                  if (record !== undefined && runSubmissionIds.has(String(record.id)))
+                    superseded.add(candidate);
+                }
                 mirror.suppressTask(currentLive.run.taskId);
                 await mirror.drain();
                 await api.resetLive?.(stepId);

@@ -752,9 +752,18 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       });
       return;
     }
+    if (tool === 'bash' && outcome.isError && outcome.exitCode === undefined) {
+      await poster.finish({
+        kind: 'error',
+        message: boundWorkspaceText(outcome.text),
+        delivery: 'unknown',
+      });
+      return;
+    }
     await poster.finish({
       kind: 'done',
       text: boundWorkspaceText(outcome.text),
+      ...(outcome.exitCode !== undefined ? { exitCode: outcome.exitCode } : {}),
       ...(outcome.images !== undefined ? { images: outcome.images } : {}),
     });
   }

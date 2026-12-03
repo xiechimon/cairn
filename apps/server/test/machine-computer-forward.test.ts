@@ -724,6 +724,58 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
     expect(callRow(s, computerCallId('step-a', 'r1')).state).toBe('error');
   });
 
+  test('a backgrounded workspace bash with no result is interrupted at its in-memory deadline and wakes once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    const { s, deps } = boot();
+    s.db
+      .update(chiefThreadTable)
+      .set({ archivedAt: null })
+      .where(eq(chiefThreadTable.id, THREAD))
+      .run();
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: { mcpServers: [], skills: [], coordinatorWorkspace: true },
+      })
+      .where(eq(machineTable.id, 'sidecar'))
+      .run();
+    s.db.update(stepTable).set({ machineId: null }).where(eq(stepTable.id, 'step-a')).run();
+    connect(s, 'sidecar');
+    const detach = new AbortController();
+    detach.abort();
+    const result = forwardComputerCall(
+      deps,
+      null,
+      'step-a',
+      {
+        computer: true,
+        name: 'bash',
+        toolCallId: 'tc-workspace-timeout',
+        params: { command: 'sleep 60', timeoutMs: 1_000 },
+      },
+      { detachSignal: detach.signal },
+    );
+    const parsed = JSON.parse((await result).text) as {
+      status?: string;
+      backgroundCallId?: string;
+    };
+    expect(parsed.status).toBe('running_in_background');
+    const id = computerCallId('step-a', 'tc-workspace-timeout');
+    expect(callRow(s, id).params.backgroundThreadId).toBe(THREAD);
+
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(callRow(s, id).state).toBe('interrupted');
+    expect(callRow(s, id).finishedAt).not.toBeNull();
+    const wakes = s.db
+      .select()
+      .from(stepTable)
+      .where(eq(stepTable.buildId, THREAD))
+      .all()
+      .filter((row) => (row.prompt ?? '').includes(`provenance=shell:${id}`));
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.prompt).toContain('finished: interrupted');
+  });
+
   test('a Shell call past its wait detaches to the background and wakes the thread when it finishes', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
     const { s, deps } = boot();

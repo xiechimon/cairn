@@ -90,8 +90,12 @@ export function backgroundThreadIdOfParams(params: Record<string, unknown>): str
     : null;
 }
 
+export function isBackgroundShellTool(tool: string): boolean {
+  return tool === 'user_computer_shell' || tool === 'bash';
+}
+
 export function isBackgroundedComputerCall(row: Pick<ComputerCallRow, 'tool' | 'params'>): boolean {
-  return row.tool === 'user_computer_shell' && backgroundThreadIdOfParams(row.params) !== null;
+  return isBackgroundShellTool(row.tool) && backgroundThreadIdOfParams(row.params) !== null;
 }
 
 export function getPendingComputerCall(callId: string): PendingComputerCall | undefined {

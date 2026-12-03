@@ -33,17 +33,17 @@ const WHERE =
 export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   {
     name: 'bash',
-    description: `Run one bash command line and return its output and exit code. ${WHERE}`,
-    parameters: obj(
-      {
-        command: str('The command line to run with bash.'),
-        timeoutMs: {
-          type: 'integer',
-          description: 'Optional timeout in milliseconds; defaults to five minutes.',
-        },
+    description: `Run one bash command line and return its output and exit code, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. ${WHERE}`,
+    parameters: obj({
+      command: str('The command line to run with bash (omit when passing cancelCallId).'),
+      timeoutMs: {
+        type: 'integer',
+        description: 'Optional timeout in milliseconds; defaults to five minutes.',
       },
-      ['command'],
-    ),
+      cancelCallId: str(
+        'Optional backgroundCallId from a running_in_background result to cancel that background command.',
+      ),
+    }),
   },
   {
     name: 'read',

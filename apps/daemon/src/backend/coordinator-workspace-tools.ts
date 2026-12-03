@@ -17,6 +17,7 @@ export interface WorkspaceToolOutcome {
   text: string;
   isError: boolean;
   images?: ComputerImage[];
+  exitCode?: number;
 }
 
 const BASH_TIMEOUT_DEFAULT_MS = 5 * 60_000;
@@ -108,12 +109,26 @@ export async function runCoordinatorWorkspaceTool(
     }
   };
   try {
-    const result = (await run()) as { content: readonly ContentBlock[]; isError?: boolean };
+    const result = (await run()) as {
+      content: readonly ContentBlock[];
+      isError?: boolean;
+      structuredContent?: unknown;
+    };
     const images = imagesOf(result.content);
+    const structured = result.structuredContent;
+    const exitCode =
+      structured !== null &&
+      typeof structured === 'object' &&
+      'exit_code' in structured &&
+      typeof structured.exit_code === 'number' &&
+      Number.isInteger(structured.exit_code)
+        ? structured.exit_code
+        : undefined;
     return {
       text: textOf(result.content, images.length),
       isError: result.isError === true,
       ...(images.length > 0 ? { images } : {}),
+      ...(exitCode !== undefined ? { exitCode } : {}),
     };
   } catch (error) {
     if (error instanceof WorkspaceToolArgumentsError) throw error;

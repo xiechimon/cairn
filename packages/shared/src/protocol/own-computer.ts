@@ -431,11 +431,15 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_shell',
-    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes, fails or times out, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Web pages are never opened or scripted from here (no osascript or open -a on a browser): the agent browser tools are the default, and the user's own signed-in Chrome goes through user_computer_browser. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
+    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes or fails, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Web pages are never opened or scripted from here (no osascript or open -a on a browser): the agent browser tools are the default, and the user's own signed-in Chrome goes through user_computer_browser. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
     parameters: obj({
       command: str('The command line to run with bash -lc (omit when passing cancelCallId).'),
       cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),
-      timeoutMs: { type: 'integer', description: 'Optional timeout in milliseconds.' },
+      timeoutMs: {
+        type: 'integer',
+        description:
+          'Optional foreground wait in milliseconds before the command continues in the background; it does not kill the command.',
+      },
       escalate: {
         type: 'boolean',
         description:

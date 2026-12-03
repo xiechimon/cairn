@@ -57,6 +57,37 @@ describe('Coordinator workspace tools on the runner', () => {
     await dispatcher.close();
   });
 
+  test('bash posts nonzero exits and timeouts as failures instead of exit-code-zero success', async () => {
+    const root = realpathSync(testTempDir('coordinator-workspace-'));
+    const frames: ComputerFrame[] = [];
+    const dispatcher = createComputerDispatcher({
+      client: {
+        computerFrames: async (_callId, body) => {
+          frames.push(...body.frames);
+          return { ok: true, cancelled: false };
+        },
+      },
+      cairnOrigins: [],
+      coordinatorWorkspace: createCoordinatorWorkspaceRunner({
+        workspace: undefined,
+        workspacesRoot: root,
+        machineName: 'test',
+      }),
+    });
+
+    await dispatcher.dispatch(callOf('bash', { command: 'echo NOPE >&2; exit 7' }));
+    const nonzero = frames.find((frame) => frame.kind === 'done');
+    expect(nonzero?.kind === 'done' ? nonzero.exitCode : undefined).toBe(7);
+    expect(nonzero?.kind === 'done' ? nonzero.text : '').toContain('Command exited with code 7');
+
+    frames.length = 0;
+    await dispatcher.dispatch(callOf('bash', { command: 'sleep 2', timeoutMs: 20 }));
+    const timeout = frames.at(-1);
+    expect(timeout?.kind).toBe('error');
+    expect(timeout?.kind === 'error' ? timeout.message : '').toContain('Command timed out');
+    await dispatcher.close();
+  });
+
   test('read returns a picture the Coordinator made as an image, not an omitted block', async () => {
     const root = realpathSync(testTempDir('coordinator-workspace-'));
     const shotDir = realpathSync(testTempDir('coordinator-shot-'));

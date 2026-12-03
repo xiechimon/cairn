@@ -1,4 +1,5 @@
 import {
+  COORDINATOR_WORKSPACE_TOOLS,
   type ComputerCall,
   type MachineCapabilities,
   type MachineStreamEvent,
@@ -138,6 +139,21 @@ function instant(model: Model<never>, message: AssistantMessage) {
   };
   stream.push({ type: 'done', reason: stamped.stopReason as 'stop', message: stamped });
   stream.end(stamped);
+  return stream;
+}
+
+function delayed(model: Model<never>, message: AssistantMessage, delayMs = 150) {
+  const stream = createAssistantMessageEventStream();
+  const stamped: AssistantMessage = {
+    ...message,
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+  };
+  setTimeout(() => {
+    stream.push({ type: 'done', reason: stamped.stopReason as 'stop', message: stamped });
+    stream.end(stamped);
+  }, delayMs).unref?.();
   return stream;
 }
 
@@ -292,6 +308,257 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
         );
       });
     expect(notices).toHaveLength(1);
+  });
+
+  it('detaches slow workspace bash on user interjection and wakes Coordinator when it finishes', async () => {
+    const w = await world('帮我跑一下扫码脚本');
+    w.s.db
+      .insert(machine)
+      .values({
+        id: 'team-runner',
+        teamId: w.teamId,
+        name: 'team-runner',
+        kind: 'local',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], coordinatorWorkspace: true },
+      })
+      .run();
+    const pushed: ComputerCall[] = [];
+    w.s.machineHub.subscribeMachine(w.teamId, 'team-runner', (ev: MachineStreamEvent) => {
+      if (ev.type === 'computer') pushed.push(ev.call);
+    });
+    let backgroundCallId = '';
+
+    const p = makeProvider([
+      (_ctx, model) =>
+        instant(
+          model,
+          fauxAssistantMessage(
+            [
+              { type: 'text', text: '我先启动扫码脚本。' },
+              fauxToolCall(
+                'bash',
+                { command: 'sleep 10 && echo SCAN_OK', timeoutMs: 30_000 },
+                { id: 'tc-workspace-bash' },
+              ),
+            ],
+            { stopReason: 'toolUse' },
+          ),
+        ),
+      (ctx, model) => {
+        const toolResults = ctx.messages.filter((m) => m.role === 'toolResult');
+        const payload = JSON.parse(
+          (toolResults[0]?.content[0] as { text?: string } | undefined)?.text ?? '{}',
+        ) as { status?: string; backgroundCallId?: string };
+        expect(payload.status).toBe('running_in_background');
+        backgroundCallId = payload.backgroundCallId ?? '';
+        return delayed(
+          model,
+          fauxAssistantMessage('脚本转到后台了，三条插话都收到了，先回答你。'),
+          400,
+        );
+      },
+      ...Array.from({ length: 5 }, () => (ctx: ModelContext, model: Model<never>) => {
+        const promptText = JSON.stringify(ctx.messages ?? '');
+        if (!promptText.includes(`provenance=shell:${backgroundCallId}`)) {
+          return delayed(
+            model,
+            fauxAssistantMessage('脚本转到后台了，三条插话都收到了，先回答你。'),
+            400,
+          );
+        }
+        if (!promptText.includes('tc-workspace-wake-notify')) {
+          expect(promptText).toContain('SCAN_OK');
+          return instant(
+            model,
+            fauxAssistantMessage(
+              [
+                fauxToolCall(
+                  'notify_user',
+                  {
+                    message: '后台扫码脚本完成了：SCAN_OK',
+                    provenance: `shell:${backgroundCallId}`,
+                  },
+                  { id: 'tc-workspace-wake-notify' },
+                ),
+              ],
+              { stopReason: 'toolUse' },
+            ),
+          );
+        }
+        return instant(model, fauxAssistantMessage('已通知用户。'));
+      }),
+    ]);
+
+    const c = boot(w, p.base, {
+      fixedProviders: [p.provider],
+      stopPollMs: 25,
+      steerYieldGraceMs: 50,
+    });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+
+    const dispatched = await waitFor(() => pushed[0]);
+    expect(dispatched.tool).toBe('bash');
+    expect(dispatched.coordinatorWorkspace?.conversationId).toBe(w.threadId);
+    receiveComputerFrames(w.s.db, w.s.hub, 'team-runner', dispatched.callId, [
+      { kind: 'output', seq: 1, stream: 'stdout', text: 'scanning...\n' },
+    ]);
+
+    const tInterject = Date.now();
+    const firstSteer = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: '顺序甲：第一条插话',
+    });
+    expect(firstSteer.status).toBe(201);
+    await waitFor(() => {
+      const row = w.s.db
+        .select()
+        .from(computerCall)
+        .where(eq(computerCall.id, dispatched.callId))
+        .get();
+      return row?.params.backgroundThreadId === w.threadId ? true : undefined;
+    });
+    for (const content of ['顺序乙：第二条插话', '顺序丙：先回答我']) {
+      const steerRes = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+        content,
+      });
+      expect(steerRes.status).toBe(201);
+    }
+
+    await idleWithin(c);
+    expect(Date.now() - tInterject).toBeLessThan(1_500);
+    expect(backgroundCallId).toBe(dispatched.callId);
+
+    const rowAfterTurn = w.s.db
+      .select()
+      .from(computerCall)
+      .where(eq(computerCall.id, dispatched.callId))
+      .get();
+    expect(rowAfterTurn?.state).toBe('running');
+    expect(rowAfterTurn?.params.backgroundThreadId).toBe(w.threadId);
+
+    receiveComputerFrames(
+      w.s.db,
+      w.s.hub,
+      'team-runner',
+      dispatched.callId,
+      [
+        { kind: 'output', seq: 2, stream: 'stdout', text: 'SCAN_OK\n' },
+        { kind: 'done', seq: 3, text: '', exitCode: 0 },
+      ],
+      { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
+    );
+
+    await waitFor(() => p.requests[3]);
+    await idleWithin(c);
+    const notices = w.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, w.threadId))
+      .all()
+      .filter((row) => {
+        const raw = JSON.stringify(row.content);
+        return raw.includes('chief_notice') && raw.includes('后台扫码脚本完成了：SCAN_OK');
+      });
+    expect(notices).toHaveLength(1);
+  });
+
+  it('cancels backgrounded workspace bash through bash cancelCallId without firing completion wake', async () => {
+    const bashTool = COORDINATOR_WORKSPACE_TOOLS.find((tool) => tool.name === 'bash');
+    expect(bashTool?.description).toContain('running_in_background');
+    expect(bashTool?.description).toContain('cancelCallId');
+
+    const w = await world('跑一个后台 workspace 命令');
+    w.s.db
+      .insert(machine)
+      .values({
+        id: 'team-runner',
+        teamId: w.teamId,
+        name: 'team-runner',
+        kind: 'local',
+        online: true,
+        capabilities: { mcpServers: [], skills: [], coordinatorWorkspace: true },
+      })
+      .run();
+    const pushed: ComputerCall[] = [];
+    w.s.machineHub.subscribeMachine(w.teamId, 'team-runner', (ev: MachineStreamEvent) => {
+      if (ev.type === 'computer') pushed.push(ev.call);
+    });
+    let backgroundCallId = '';
+
+    const p = makeProvider([
+      (_ctx, model) =>
+        instant(
+          model,
+          fauxAssistantMessage(
+            [
+              fauxToolCall(
+                'bash',
+                { command: 'sleep 30 && echo TOO_LATE', timeoutMs: 60_000 },
+                { id: 'tc-workspace-bg' },
+              ),
+            ],
+            { stopReason: 'toolUse' },
+          ),
+        ),
+      (ctx, model) => {
+        const tr = ctx.messages.findLast((m) => m.role === 'toolResult');
+        const payload = JSON.parse(
+          (tr?.content[0] as { text?: string } | undefined)?.text ?? '{}',
+        ) as { status?: string; backgroundCallId?: string };
+        expect(payload.status).toBe('running_in_background');
+        backgroundCallId = payload.backgroundCallId ?? '';
+        return instant(
+          model,
+          fauxAssistantMessage(
+            [fauxToolCall('bash', { cancelCallId: backgroundCallId }, { id: 'tc-cancel-bash' })],
+            { stopReason: 'toolUse' },
+          ),
+        );
+      },
+      (ctx, model) => {
+        const tr = ctx.messages.findLast((m) => m.role === 'toolResult');
+        const payload = JSON.parse(
+          (tr?.content[0] as { text?: string } | undefined)?.text ?? '{}',
+        ) as { status?: string; cancelledCallId?: string };
+        expect(payload).toMatchObject({ status: 'cancelled', cancelledCallId: backgroundCallId });
+        return instant(model, fauxAssistantMessage('已经停掉后台命令。'));
+      },
+    ]);
+
+    const c = boot(w, p.base, {
+      fixedProviders: [p.provider],
+      stopPollMs: 25,
+      steerYieldGraceMs: 50,
+    });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+
+    const dispatched = await waitFor(() => pushed[0]);
+    const steerRes = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: '别跑了，停掉它',
+    });
+    expect(steerRes.status).toBe(201);
+    await idleWithin(c);
+
+    const row = w.s.db
+      .select()
+      .from(computerCall)
+      .where(eq(computerCall.id, dispatched.callId))
+      .get();
+    expect(row?.state).toBe('cancelled');
+    expect(row?.params.completionWakeStepId).toBeUndefined();
+
+    const late = receiveComputerFrames(
+      w.s.db,
+      w.s.hub,
+      'team-runner',
+      dispatched.callId,
+      [{ kind: 'done', seq: 1, text: 'TOO_LATE\n', exitCode: 0 }],
+      { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
+    );
+    expect(late).toEqual({ ok: true, cancelled: true });
+    expect(p.requests).toHaveLength(3);
   });
 
   it('cancels backgrounded user_computer_shell via cancelCallId or idle-thread POST /stop without firing completion wake', async () => {

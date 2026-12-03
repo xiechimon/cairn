@@ -86,6 +86,7 @@ import {
   dropComputerWaiters as dropPendingComputerWaiters,
   getPendingComputerCall,
   isBackgroundedComputerCall,
+  isBackgroundShellTool,
   isFinalComputerCallState,
   openPendingComputerCall,
   type PendingComputerCall,
@@ -317,13 +318,14 @@ function runningInBackgroundResult(
   const outputSoFar = redact(row.outputHead + row.outputTail).slice(0, 4_096);
   const cause =
     reason === 'wait' ? "because the turn's wait ended" : 'because a new user message arrived';
+  const where = row.tool === 'bash' ? 'on the workspace computer' : 'on the user Mac';
   return {
     text: JSON.stringify({
       status: 'running_in_background',
       backgroundCallId: row.id,
       command,
       ...(outputSoFar !== '' ? { outputSoFar } : {}),
-      note: `The command is still running on the user Mac in the background ${cause}. Cairn will automatically wake you with [wake:wake] provenance=shell:<callId> when it finishes or fails. If the user asks to stop it, call user_computer_shell with cancelCallId set to backgroundCallId.`,
+      note: `The command is still running ${where} in the background ${cause}. Cairn will automatically wake you with [wake:wake] provenance=shell:<callId> when it finishes or fails. If the user asks to stop it, call ${row.tool} with cancelCallId set to backgroundCallId.`,
     }),
   };
 }
@@ -332,8 +334,9 @@ function buildBackgroundShellWakePrompt(row: CallRow): string {
   const command = typeof row.params.command === 'string' ? redact(row.params.command) : '';
   const summary = resultOfComputerCallRow(row).text.trim().slice(0, 4_000);
   const exitLine = row.state === 'done' ? `done (exit code ${row.exitCode ?? 0})` : row.state;
+  const where = row.tool === 'bash' ? 'workspace' : 'Mac';
   return [
-    `Background Mac shell command (${row.id}) finished: ${exitLine}.`,
+    `Background ${where} shell command (${row.id}) finished: ${exitLine}.`,
     command !== '' ? `Command: ${command}` : null,
     summary !== '' ? `Output:\n${summary}` : 'Output: (empty)',
     `If the user needs to know this outcome, report it briefly with notify_user (pass provenance "shell:${row.id}"); if already superseded or no longer relevant, end the turn silently.`,
@@ -342,8 +345,58 @@ function buildBackgroundShellWakePrompt(row: CallRow): string {
     .join('\n');
 }
 
+function backgroundShellCancelResult(
+  db: Db,
+  hub: TeamStreamHub | undefined,
+  thread: ComputerThread,
+  tool: ComputerTool,
+  params: Record<string, unknown>,
+): ComputerRelayResult | null {
+  if (!isBackgroundShellTool(tool)) return null;
+  const hasCommand = typeof params.command === 'string' && params.command.trim() !== '';
+  const hasCancel = typeof params.cancelCallId === 'string' && params.cancelCallId.trim() !== '';
+  if (hasCommand === hasCancel) {
+    throw new HttpError(
+      400,
+      `${tool} requires either a non-empty command or cancelCallId, not both`,
+    );
+  }
+  if (!hasCancel) return null;
+  const targetCallId = (params.cancelCallId as string).trim();
+  const targetRow = db.select().from(computerCall).where(eq(computerCall.id, targetCallId)).get();
+  if (!targetRow || targetRow.teamId !== thread.teamId) {
+    throw new HttpError(404, `background shell call ${targetCallId} not found`);
+  }
+  const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
+  const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
+  const targetThreadId =
+    bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
+  if (targetThreadId !== thread.id) {
+    throw new HttpError(403, 'cannot cancel a computer call belonging to another conversation');
+  }
+  if (targetRow.tool !== tool) {
+    throw new HttpError(400, `cancelCallId can only cancel ${tool} calls`);
+  }
+  if (isFinalState(targetRow.state)) {
+    return {
+      text: JSON.stringify({
+        status: 'already_finished',
+        cancelledCallId: targetCallId,
+        finalState: targetRow.state,
+      }),
+    };
+  }
+  cancelSingleComputerCall(db, targetCallId, hub);
+  return {
+    text: JSON.stringify({
+      status: 'cancelled',
+      cancelledCallId: targetCallId,
+    }),
+  };
+}
+
 function maybeWakeBackgroundShell(db: Db, row: CallRow, wakeDeps: ComputerCallWakeDeps): void {
-  if (row.tool !== 'user_computer_shell') return;
+  if (!isBackgroundShellTool(row.tool)) return;
   if (row.state !== 'done' && row.state !== 'error' && row.state !== 'interrupted') return;
   const threadId = backgroundThreadIdOfParams(row.params);
   if (threadId === null || threadId === NO_CARD_THREAD) return;
@@ -1011,6 +1064,8 @@ async function relayComputerCall(
     if (machineId !== null || stepRow.kind !== 'chief') {
       throw new HttpError(400, `${tool} runs only for the Coordinator inside the server`);
     }
+    const cancelled = backgroundShellCancelResult(db, deps.hub, thread, tool, body.params);
+    if (cancelled !== null) return cancelled;
     const target = coordinatorWorkspaceTarget(deps, stepRow, thread.teamId);
     if (target.kind === 'refused') return { text: target.text };
     workspaceTarget = target;
@@ -1060,56 +1115,8 @@ async function relayComputerCall(
       }
     }
     if (tool === 'user_computer_shell') {
-      const hasCommand =
-        typeof body.params.command === 'string' && body.params.command.trim() !== '';
-      const hasCancel =
-        typeof body.params.cancelCallId === 'string' && body.params.cancelCallId.trim() !== '';
-      if (hasCommand === hasCancel) {
-        throw new HttpError(
-          400,
-          'user_computer_shell requires either a non-empty command or cancelCallId, not both',
-        );
-      }
-      if (hasCancel) {
-        const targetCallId = (body.params.cancelCallId as string).trim();
-        const targetRow = db
-          .select()
-          .from(computerCall)
-          .where(eq(computerCall.id, targetCallId))
-          .get();
-        if (!targetRow || targetRow.teamId !== thread.teamId) {
-          throw new HttpError(404, `background shell call ${targetCallId} not found`);
-        }
-        const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
-        const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
-        const targetThreadId =
-          bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
-        if (targetThreadId !== thread.id) {
-          throw new HttpError(
-            403,
-            'cannot cancel a computer call belonging to another conversation',
-          );
-        }
-        if (targetRow.tool !== 'user_computer_shell') {
-          throw new HttpError(400, 'cancelCallId can only cancel user_computer_shell calls');
-        }
-        if (isFinalState(targetRow.state)) {
-          return {
-            text: JSON.stringify({
-              status: 'already_finished',
-              cancelledCallId: targetCallId,
-              finalState: targetRow.state,
-            }),
-          };
-        }
-        cancelSingleComputerCall(db, targetCallId, deps.hub);
-        return {
-          text: JSON.stringify({
-            status: 'cancelled',
-            cancelledCallId: targetCallId,
-          }),
-        };
-      }
+      const cancelled = backgroundShellCancelResult(db, deps.hub, thread, tool, body.params);
+      if (cancelled !== null) return cancelled;
       const unsupported = workspaceCwdRefusal(db, target.machineId, body.params);
       if (unsupported !== null) return { text: unsupported };
     }
@@ -1180,7 +1187,7 @@ async function relayComputerCall(
     const waitingRow =
       existing ?? db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
     const detach =
-      tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD
+      isBackgroundShellTool(tool) && thread.id !== NO_CARD_THREAD
         ? { signal: opts.detachSignal, threadId: thread.id }
         : undefined;
     const result = waitForCall(deps, live, stepId, callId, opts.signal, detach);
@@ -1583,13 +1590,15 @@ async function dispatchComputerCall(
     throw new HttpError(409, COMPUTER_NOT_CONNECTED);
   }
   const detachThreadId =
+    isBackgroundShellTool(tool) && thread.id !== NO_CARD_THREAD ? thread.id : undefined;
+  const deadlineDetachThreadId =
     tool === 'user_computer_shell' && thread.id !== NO_CARD_THREAD ? thread.id : undefined;
   const pending = openPending(
     deps,
     call,
-    detachThreadId === undefined
+    deadlineDetachThreadId === undefined
       ? undefined
-      : () => detachShellCall(db, dispatchId, detachThreadId, 'wait'),
+      : () => detachShellCall(db, dispatchId, deadlineDetachThreadId, 'wait'),
   );
   const row = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   if (row) publishComputerChanged(db, deps.hub, row);
