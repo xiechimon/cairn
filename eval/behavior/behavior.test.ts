@@ -1,9 +1,14 @@
+import { toolCallRecordSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { seedMessageText } from '../../apps/server/src/coordinator/runtime/seed.js';
 import { compareBehaviorRuns } from './compare.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
+  computerReplyFor,
+  fragmentToolArguments,
   isRateLimitOrQuotaError,
   loadBehaviorSuite,
+  priorMessageRows,
   resolveCreatedTodoWithPlan,
   resolveModelSequence,
 } from './runner.js';
@@ -690,5 +695,107 @@ describe('expectation types for multi-turn, infrastructure, stop and tool-format
       'todo t1 runs on machine ghost, which seed.machines does not list',
       'seed.computerReplies need a connected machine to answer from',
     ]);
+  });
+});
+
+describe('seeding helpers for history, faults and a connected computer', () => {
+  test('prior turns become stored rows the cold start renders, oldest first', () => {
+    const rows = priorMessageRows(
+      [
+        { role: 'user', text: '现在有失败的任务吗？' },
+        { role: 'assistant', toolCall: { name: 'todos', arguments: { phase: 'failed' } } },
+        { role: 'assistant', text: '没有。' },
+        { filler: { exchanges: 2 } },
+      ],
+      10_000_000,
+    );
+    expect(rows.map((row) => row.id)).toEqual([
+      'seed-prior-0',
+      'seed-prior-1',
+      'seed-prior-2',
+      'seed-prior-3',
+      'seed-prior-4',
+      'seed-prior-5',
+      'seed-prior-6',
+    ]);
+    expect(rows.map((row) => row.role)).toEqual([
+      'user',
+      'assistant',
+      'assistant',
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+    const times = rows.map((row) => row.createdAt);
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    expect(new Set(times).size).toBe(times.length);
+    expect(Math.max(...times)).toBeLessThan(10_000_000);
+
+    const toolRow = rows[1];
+    if (toolRow === undefined) throw new Error('missing tool row');
+    expect(
+      toolCallRecordSchema.safeParse((toolRow.content as { call: unknown }).call).success,
+    ).toBe(true);
+    const rendered = rows.map((row) =>
+      seedMessageText({
+        id: row.id,
+        role: row.role,
+        content: typeof row.content === 'string' ? row.content : JSON.stringify(row.content),
+        createdAt: row.createdAt,
+      }),
+    );
+    expect(rendered.slice(0, 3)).toEqual([
+      { role: 'user', text: '现在有失败的任务吗？' },
+      null,
+      { role: 'assistant', text: '没有。' },
+    ]);
+    expect(rendered.filter((entry) => entry !== null).slice(0, 2)).toEqual([
+      { role: 'user', text: '现在有失败的任务吗？' },
+      { role: 'assistant', text: '没有。' },
+    ]);
+  });
+
+  test('a malformed call splits one question object the way the model was seen to', () => {
+    const intact = {
+      questions: [
+        { header: '选择', question: '选A还是选B？', options: [{ label: '选A' }, { label: '选B' }] },
+      ],
+    };
+    expect(fragmentToolArguments(intact)).toEqual({
+      questions: [
+        { header: '选择' },
+        { question: '选A还是选B？' },
+        { options: [{ label: '选A' }, { label: '选B' }] },
+      ],
+    });
+    expect(fragmentToolArguments({ todoId: 't1', content: 'hi' })).toEqual({
+      todoId: 't1',
+      content: 'hi',
+    });
+  });
+
+  test('the connected computer answers by tool and command, and reports a shell exit code', () => {
+    const replies = [
+      { tool: 'desktop_snapshot', text: 'window "htop"', exitCode: 0 },
+      { tool: 'bash', match: '\\bdu\\b', text: '2.3G\t/var/log/app', exitCode: 0 },
+      { tool: 'bash', text: 'cannot open display', exitCode: 1 },
+    ];
+    expect(computerReplyFor(replies, 'desktop_snapshot', {})).toEqual({
+      text: 'window "htop"',
+      exitCode: 0,
+    });
+    expect(computerReplyFor(replies, 'bash', { command: 'du -sh /var/log/app' })).toEqual({
+      text: '2.3G\t/var/log/app\nexit code: 0',
+      exitCode: 0,
+    });
+    expect(computerReplyFor(replies, 'bash', { command: 'scrot /tmp/a.png' })).toEqual({
+      text: 'cannot open display\nexit code: 1',
+      exitCode: 1,
+    });
+    expect(computerReplyFor(replies, 'read', { path: '/etc/hosts' })).toEqual({
+      text: '(no output)',
+      exitCode: 0,
+    });
   });
 });

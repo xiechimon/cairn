@@ -23,6 +23,7 @@ export interface BrokeredModel {
   api: 'openai-completions' | 'openai-responses' | 'anthropic-messages';
   apiKey: string;
   modelId: string;
+  input?: ('text' | 'image')[];
 }
 
 function seedCoordinatorRoute(
@@ -79,7 +80,13 @@ export function seedBrokeredRoute(s: TestServer, teamId: string, model: Brokered
         baseUrl: model.baseUrl,
         api: model.api,
         apiKey: model.apiKey,
-        models: [{ id: model.modelId, name: model.modelId }],
+        models: [
+          {
+            id: model.modelId,
+            name: model.modelId,
+            ...(model.input !== undefined ? { input: model.input } : {}),
+          },
+        ],
       },
       createdBy: s.user.id,
     },
