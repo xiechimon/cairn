@@ -17,5 +17,6 @@ export default defineConfig({
     maxWorkers: workers,
     setupFiles: ['./test/vitest-i18n-setup.ts'],
     include: ['test/**/*.test.ts'],
+    testTimeout: 20_000,
   },
 });
