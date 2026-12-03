@@ -58,7 +58,7 @@ function renderInApp(node: ReturnType<typeof createElement>, route = '/app') {
 }
 
 describe('conversation style convergence onto NoticeLine', () => {
-  test('settled approval, question receipt, and completed takeover render as NoticeLine separators', () => {
+  test('settled approval, skipped question receipt, and completed takeover render as NoticeLine separators; an answered question is the owner bubble', () => {
     const approvalHtml = renderInApp(
       createElement(ApprovalHistoryLine, {
         card: APPROVAL_CARD,
@@ -69,10 +69,16 @@ describe('conversation style convergence onto NoticeLine', () => {
     expect(approvalHtml).toContain('data-slot="marker"');
     expect(approvalHtml).toContain('data-variant="separator"');
 
-    const receiptHtml = renderInApp(createElement(QuestionReceipt, { item: ANSWERED_QUESTION }));
-    expect(receiptHtml).toContain('data-slot="marker"');
-    expect(receiptHtml).toContain('data-variant="separator"');
-    expect(receiptHtml).not.toContain('rounded-xl');
+    const skippedHtml = renderInApp(
+      createElement(QuestionReceipt, { item: { ...ANSWERED_QUESTION, status: 'cancelled', answers: null } }),
+    );
+    expect(skippedHtml).toContain('data-slot="marker"');
+    expect(skippedHtml).toContain('data-variant="separator"');
+    expect(skippedHtml).not.toContain('rounded-xl');
+
+    const answeredHtml = renderInApp(createElement(QuestionReceipt, { item: ANSWERED_QUESTION }));
+    expect(answeredHtml).not.toContain('data-slot="marker"');
+    expect(answeredHtml).toContain('data-side="owner"');
 
     const handedBackHtml = renderInApp(
       createElement(TakeoverCard, {

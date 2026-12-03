@@ -1,6 +1,7 @@
 import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
+import { MESSAGE_COL_MAX_CLS, MessageBubble } from '../components/chat/message-bubble.js';
 import { NoticeLine } from '../components/chat/notice-line.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
@@ -15,6 +16,40 @@ export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
     item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
       ? t('已在对话里回复')
       : t('已跳过');
+  const lines = item.questions.map((question, n) => ({
+    question,
+    answer: answerLineOf(item.answers?.[n]),
+  }));
+  if (lines.some((line) => line.answer !== '')) {
+    return (
+      <div
+        data-testid="chief-question-receipt"
+        data-request-id={item.requestId}
+        data-status={item.status}
+        data-variant="answer"
+        className="flex flex-col items-end gap-1 pe-1.5"
+      >
+        {lines.map(({ question, answer }, n) => (
+          <div key={n} className={cn('flex min-w-0 flex-col items-end gap-1', MESSAGE_COL_MAX_CLS)}>
+            <p className="m-0 flex max-w-full min-w-0 items-baseline gap-1 text-meta text-content-tertiary">
+              <span className="flex-none">{answer === '' ? unanswered : t('回答')} ·</span>
+              <span
+                data-testid="chief-question-receipt-question"
+                className="min-w-0 truncate [&_p]:m-0 [&_p]:inline"
+              >
+                <ChatMarkdown text={question.question} />
+              </span>
+            </p>
+            {answer !== '' && (
+              <MessageBubble side="owner" data-testid="chief-question-receipt-answer">
+                {answer}
+              </MessageBubble>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <NoticeLine
       layout="separator"
@@ -24,28 +59,22 @@ export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
       data-status={item.status}
       label={
         <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-2 gap-y-1 text-ui">
-          {item.questions.map((question, n) => {
-            const answer = answerLineOf(item.answers?.[n]);
-            return (
-              <span key={n} className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5">
-                <span
-                  data-testid="chief-question-receipt-question"
-                  className="text-ui text-content-tertiary [&_p]:m-0 [&_p]:inline"
-                >
-                  <ChatMarkdown text={question.question} />
-                </span>
-                <span
-                  data-testid="chief-question-receipt-answer"
-                  className={cn(
-                    'text-ui',
-                    answer === '' ? 'text-content-tertiary' : 'text-foreground',
-                  )}
-                >
-                  {answer === '' ? unanswered : answer}
-                </span>
+          {lines.map(({ question }, n) => (
+            <span key={n} className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5">
+              <span
+                data-testid="chief-question-receipt-question"
+                className="text-ui text-content-tertiary [&_p]:m-0 [&_p]:inline"
+              >
+                <ChatMarkdown text={question.question} />
               </span>
-            );
-          })}
+              <span
+                data-testid="chief-question-receipt-answer"
+                className="text-ui text-content-tertiary"
+              >
+                {unanswered}
+              </span>
+            </span>
+          ))}
         </span>
       }
     />

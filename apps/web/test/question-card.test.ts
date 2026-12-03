@@ -105,13 +105,16 @@ describe('a question card in the conversation', () => {
 });
 
 describe('an answered question leaves one receipt', () => {
-  test('the question and its answer, multi answers joined', () => {
+  test('the answer is the owner bubble under its question, multi answers joined', () => {
     const html = page(
       createElement(QuestionReceipt, {
         item: { ...ask(), status: 'answered', answers: [{ header: 'Order', choices: ['Alphabetical', 'by date'] }] },
       }),
     );
-    expect(text(html)).toBe('Which order should the export columns use?Alphabetical、by date');
+    expect(text(html)).toBe('回答 ·Which order should the export columns use?Alphabetical、by date');
+    const bubble = html.match(/<div[^>]*data-testid="chief-question-receipt-answer"[^>]*>/)?.[0] ?? '';
+    expect(bubble).toContain('data-slot="message-bubble"');
+    expect(bubble).toContain('data-side="owner"');
   });
 
   test('a card cancelled after the owner answered keeps the answers it recorded', () => {
