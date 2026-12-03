@@ -337,7 +337,7 @@ function MachineCard({
   return (
     <div data-testid="machine-card" className="flex flex-col">
       <div className="flex min-h-14 items-center gap-3 py-2 pr-3 pl-4">
-        {hasScreenTile(machine, computer) ? (
+        {hasScreenTile(machine) ? (
           <MachineScreenTile
             machine={machine}
             name={name}

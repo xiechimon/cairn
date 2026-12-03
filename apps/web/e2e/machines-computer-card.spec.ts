@@ -560,7 +560,10 @@ test('every screen-capable machine row leads with its own screen tile that opens
   const phone = panel.getByTestId('machine-card').filter({ hasText: 'Pixel 9' });
   await expect(phone.getByTestId('machine-screen-tile')).toHaveCount(0);
   await shot(page, 'screen-tiles');
-  await panel.getByRole('button', { name: '查看 omarchy 的屏幕' }).click();
+  const tile = panel.getByRole('button', { name: '查看 omarchy 的屏幕' });
+  await tile.hover();
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('查看 omarchy 的屏幕');
+  await tile.click();
   const enlarged = page.getByTestId('machine-screen-enlarged');
   await expect(enlarged).toBeVisible();
   await expect(enlarged.getByTestId('machine-screen-bar')).toContainText('只看画面，Coordinator 照常工作');
