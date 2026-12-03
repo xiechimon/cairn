@@ -32,7 +32,7 @@ catalog:
   postcss: 8.5.28
   react: 19.3.0
   react-dom: 19.3.0
-  react-router: 8.4.0
+  react-router: 8.5.3
   tailwindcss: 4.3.3
   typescript: 7.0.2
   vite: 8.3.8
@@ -49,6 +49,11 @@ overrides:
   '@chevrotain/cst-dts-gen>lodash-es': 4.18.1
   '@chevrotain/gast>lodash-es': 4.18.1
   'mermaid>katex': 0.19.1
+  'cross-spawn@<7.1.0': 7.1.2
+  'glob@>=13.0.5 <14.0.6': 14.0.7
+  'minimatch@>=7.4.0 <11.0.8': 11.0.10
+  'tar@<7.5.24': 7.5.24
+  'ws@<8.23.0': 8.23.1
 
 minimumReleaseAgeExclude:
   - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.335'
