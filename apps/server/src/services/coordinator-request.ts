@@ -19,7 +19,7 @@ import {
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TurnOrigin,
 } from '@cairn/shared';
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefMessage, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -43,6 +43,85 @@ export interface RequestCtx {
 
 const NO_OWNER_WORDS =
   "create_todo needs the owner's words: cite owner messages of this thread with messageIds, or a todo with sourceTodoId. Ask the owner with ask_user when there is nothing to cite.";
+
+const CANDIDATE_PREVIEW_CHARS = 80;
+const RECENT_OWNER_SCAN_LIMIT = 20;
+const RECENT_OWNER_HINT_LIMIT = 5;
+
+interface CitableCandidate {
+  id: string;
+  preview: string;
+}
+
+function citableCandidate(row: typeof chiefMessage.$inferSelect): CitableCandidate | null {
+  if (row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)) return null;
+  const question = askQuestionContentOf(row.content);
+  if (question !== null && isOwnerAnswered(question)) {
+    const answerText = (question.answers ?? [])
+      .map((answer) => answer.text ?? answer.choices?.join('、') ?? '')
+      .filter((line) => line !== '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      id: row.id,
+      preview: (answerText || '(answer)').slice(0, CANDIDATE_PREVIEW_CHARS),
+    };
+  }
+  if (
+    row.role !== 'user' ||
+    row.origin === 'synthetic' ||
+    row.origin === 'task-prompt' ||
+    typeof row.content !== 'string' ||
+    orchestratedTodoIdOf(row.content) !== null
+  ) {
+    return null;
+  }
+  return {
+    id: row.id,
+    preview: row.content.replace(/\s+/g, ' ').trim().slice(0, CANDIDATE_PREVIEW_CHARS),
+  };
+}
+
+function invalidMessageIdHint(db: Db, ctx: RequestCtx): string {
+  const turn = ctx.turnMessageIds ?? [];
+  if (turn.length > 0) {
+    const turnRows = db
+      .select()
+      .from(chiefMessage)
+      .where(
+        and(eq(chiefMessage.threadId, ctx.threadId), inArray(chiefMessage.id, [...new Set(turn)])),
+      )
+      .orderBy(chiefMessage.createdAt, chiefMessage.id)
+      .all();
+    const turnCandidates = turnRows
+      .map(citableCandidate)
+      .filter((entry): entry is CitableCandidate => entry !== null);
+    if (turnCandidates.length === 1 && turnCandidates[0] !== undefined) {
+      const only = turnCandidates[0];
+      return ` Omit messageIds to cite this turn's owner message, or pass messageIds: ["${only.id}"] (${only.preview}).`;
+    }
+    if (turnCandidates.length > 1) {
+      return ` Pass messageIds with valid owner message IDs from this turn:\n${turnCandidates.map((c) => `- ${c.id}: ${c.preview}`).join('\n')}`;
+    }
+  }
+  const recentRows = db
+    .select()
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, ctx.threadId))
+    .orderBy(desc(chiefMessage.createdAt), desc(chiefMessage.id))
+    .limit(RECENT_OWNER_SCAN_LIMIT)
+    .all();
+  const recent = recentRows
+    .map(citableCandidate)
+    .filter((entry): entry is CitableCandidate => entry !== null)
+    .slice(0, RECENT_OWNER_HINT_LIMIT)
+    .reverse();
+  if (recent.length > 0) {
+    return ` Valid recent owner message IDs in this thread:\n${recent.map((c) => `- ${c.id}: ${c.preview}`).join('\n')}`;
+  }
+  return ' There are no owner messages in this thread to cite; pass sourceTodoId or ask_user.';
+}
 
 function citedMessages(db: Db, ctx: RequestCtx, messageIds: readonly string[]): CitedSegment[] {
   if (new Set(messageIds).size !== messageIds.length) {
@@ -80,7 +159,10 @@ function citedMessages(db: Db, ctx: RequestCtx, messageIds: readonly string[]): 
       row.origin === 'task-prompt' ||
       typeof row.content !== 'string'
     ) {
-      throw new HttpError(400, `message ${id} is not an owner message of this thread`);
+      throw new HttpError(
+        400,
+        `message ${id} is not an owner message of this thread.${invalidMessageIdHint(db, ctx)}`,
+      );
     }
     const orchestrated = orchestratedTodoIdOf(row.content);
     if (orchestrated !== null) {
@@ -358,8 +440,6 @@ function requireUncoveredRequest(
     .map(({ row }) => row);
   return { predecessors };
 }
-
-const CANDIDATE_PREVIEW_CHARS = 80;
 
 function defaultQuoteIds(db: Db, ctx: RequestCtx): string[] {
   const turn = ctx.turnMessageIds ?? [];

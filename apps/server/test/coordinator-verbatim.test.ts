@@ -695,3 +695,81 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
     }
   });
 });
+
+describe('invalid messageIds hints', () => {
+  test('single-message turn with invalid messageIds hints to omit messageIds and shows valid id preview', async () => {
+    const id = ownerMessage('把 README 页脚版权年份从 2025 改成 2026');
+    let err: unknown;
+    try {
+      await relay(
+        'create_todo',
+        { projectId: H.projectId, messageIds: ['#0'] },
+        { turnMessageIds: [id] },
+      );
+    } catch (caught) {
+      err = caught;
+    }
+    expect(err).toMatchObject({ status: 400 });
+    const msg = (err as Error).message;
+    expect(msg.startsWith('message #0 is not an owner message of this thread')).toBe(true);
+    expect(msg).toContain('Omit messageIds');
+    expect(msg).toContain(id);
+    expect(msg).toContain('把 README 页脚版权年份从 2025 改成 2026');
+  });
+
+  test('multi-message turn with invalid messageIds lists all valid turn owner IDs without suggesting omit', async () => {
+    const id1 = ownerMessage('修登录页按钮对齐');
+    const id2 = ownerMessage('更新 README 版权年份');
+    let err: unknown;
+    try {
+      await relay(
+        'create_todo',
+        { projectId: H.projectId, messageIds: ['#0'] },
+        { turnMessageIds: [id1, id2] },
+      );
+    } catch (caught) {
+      err = caught;
+    }
+    expect(err).toMatchObject({ status: 400 });
+    const msg = (err as Error).message;
+    expect(msg.startsWith('message #0 is not an owner message of this thread')).toBe(true);
+    expect(msg).not.toContain('Omit messageIds');
+    expect(msg).toContain(`- ${id1}: 修登录页按钮对齐`);
+    expect(msg).toContain(`- ${id2}: 更新 README 版权年份`);
+  });
+
+  test('empty turnMessageIds lists recent thread owner messages or advises sourceTodoId/ask_user when none exist', async () => {
+    let emptyErr: unknown;
+    try {
+      await relay(
+        'create_todo',
+        { projectId: H.projectId, messageIds: ['#0'] },
+        { turnMessageIds: [] },
+      );
+    } catch (caught) {
+      emptyErr = caught;
+    }
+    expect(emptyErr).toMatchObject({ status: 400 });
+    const emptyMsg = (emptyErr as Error).message;
+    expect(emptyMsg.startsWith('message #0 is not an owner message of this thread')).toBe(true);
+    expect(emptyMsg).toContain('no owner messages');
+    expect(emptyMsg).toContain('sourceTodoId');
+    expect(emptyMsg).toContain('ask_user');
+
+    const recentId = ownerMessage('排查生产构建 OOM 问题');
+    let recentErr: unknown;
+    try {
+      await relay(
+        'create_todo',
+        { projectId: H.projectId, messageIds: ['#0'] },
+        { turnMessageIds: [] },
+      );
+    } catch (caught) {
+      recentErr = caught;
+    }
+    expect(recentErr).toMatchObject({ status: 400 });
+    const recentMsg = (recentErr as Error).message;
+    expect(recentMsg.startsWith('message #0 is not an owner message of this thread')).toBe(true);
+    expect(recentMsg).toContain(`- ${recentId}: 排查生产构建 OOM 问题`);
+  });
+});
