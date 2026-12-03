@@ -197,7 +197,7 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
   it('exposes no learning-mode settings API route', async () => {
     const w = await world('hello');
     const getRes = await req(w.s.app, 'GET', `/api/teams/${w.teamId}/skill-learning`);
-    expect(getRes.status).toBe(404);
+    expect(Object.keys((await getRes.json()) as object)).toEqual(['events']);
     const putRes = await req(w.s.app, 'PUT', `/api/teams/${w.teamId}/skill-learning`, {
       mode: 'off',
     });

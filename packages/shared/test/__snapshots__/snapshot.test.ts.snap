@@ -12359,6 +12359,14 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     ],
   },
   {
+    "method": "GET",
+    "note": "recent skill-learning review events, newest first: applied, undone, empty and rejected reviews",
+    "path": "/api/teams/{id}/skill-learning",
+    "query": [
+      "limit",
+    ],
+  },
+  {
     "method": "POST",
     "note": "undo an automatically learned skill creation or update",
     "path": "/api/teams/{id}/skill-learning/{eid}/undo",

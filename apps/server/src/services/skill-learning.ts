@@ -8,6 +8,7 @@ import {
   SKILL_LEARNING_MAX_TEAM_SKILLS,
   SKILL_LEARNING_NOTICE_KIND,
   SKILL_LEARNING_WORK_STEPS_MAX,
+  type SkillLearningEventRecord,
   type SkillLearningNoticeContent,
   type SkillRecord,
   skillLearningNoticeContentSchema,
@@ -680,6 +681,39 @@ export function recordEmptySkillReview(
       undoneAt: null,
     })
     .run();
+}
+
+export function listSkillLearningEvents(
+  db: Db,
+  teamId: string,
+  limit: number,
+): SkillLearningEventRecord[] {
+  return db
+    .select({
+      id: skillLearningEvent.id,
+      projectId: skillLearningEvent.projectId,
+      status: skillLearningEvent.status,
+      action: skillLearningEvent.action,
+      skillId: skillLearningEvent.skillId,
+      summary: skillLearningEvent.summary,
+      threadId: skillLearningEvent.threadId,
+      reviewedMessageAt: skillLearningEvent.reviewedMessageAt,
+      createdAt: skillLearningEvent.createdAt,
+      undoneAt: skillLearningEvent.undoneAt,
+    })
+    .from(skillLearningEvent)
+    .where(eq(skillLearningEvent.teamId, teamId))
+    .orderBy(desc(skillLearningEvent.createdAt), desc(skillLearningEvent.id))
+    .limit(limit)
+    .all()
+    .map((row) => {
+      const text = row.summary === '' ? null : String(redactSecrets(row.summary).value);
+      return {
+        ...row,
+        summary: row.status === 'rejected' ? null : text,
+        rejectionReason: row.status === 'rejected' ? text : null,
+      };
+    });
 }
 
 export function targetThreadForScope(

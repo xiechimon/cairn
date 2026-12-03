@@ -30,6 +30,8 @@ import {
   renameClaudeSubscriptionSchema,
   renameDevinSubscriptionSchema,
   SKILL_ENTRY_FILE,
+  SKILL_LEARNING_EVENTS_DEFAULT_LIMIT,
+  SKILL_LEARNING_EVENTS_MAX_LIMIT,
   secretRequestAnswerSchema,
   setSecretBodySchema,
   skillRecordSchema,
@@ -216,7 +218,11 @@ import {
   type SkillImportOpts,
   skillImportOptsOf,
 } from './services/skill-import.js';
-import { type SkillLearningEventDeps, undoSkillLearningEvent } from './services/skill-learning.js';
+import {
+  listSkillLearningEvents,
+  type SkillLearningEventDeps,
+  undoSkillLearningEvent,
+} from './services/skill-learning.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -600,6 +606,17 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
     user: ctx.user,
     ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  });
+
+  app.get('/api/teams/:id/skill-learning', (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    const requested = Math.trunc(Number(c.req.query('limit')));
+    const limit =
+      Number.isFinite(requested) && requested >= 1
+        ? Math.min(requested, SKILL_LEARNING_EVENTS_MAX_LIMIT)
+        : SKILL_LEARNING_EVENTS_DEFAULT_LIMIT;
+    return c.json({ events: listSkillLearningEvents(ctx.db, teamId, limit) });
   });
 
   app.post('/api/teams/:id/skill-learning/:eid/undo', async (c) => {

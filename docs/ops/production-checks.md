@@ -5,7 +5,10 @@ Production is read-only. The owner's `cairn-server` runs on the Linux host behin
 ```sh
 node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
+node scripts/ops/agent-passage.mjs api --target prod GET /api/teams/<teamId>/skill-learning?limit=20
 ```
+
+The second `GET` lists the team's recent idle skill reviews, newest first, including empty and rejected ones (`docs/design/skill-learning-evidence-gate.md`).
 
 Journeys run on an isolated verify-cairn stack at the landed SHA on a GitHub runner:
 
