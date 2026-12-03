@@ -555,7 +555,7 @@ test('each request is its own card; the 1/N pager walks only the steps of its ow
   await expect(block.getByTestId('chief-question-text')).toContainText('Which sections?');
 });
 
-test('a multi-question request sends nothing and starts no turn until its last question is answered; one submit carries every answer', async ({
+test('a multi-question request sends nothing and starts no turn until its last question is answered; one submit carries every answer, shown as the owner\'s own answer bubbles', async ({
   page,
 }) => {
   const posts: { path: string; body: unknown }[] = [];
@@ -601,18 +601,22 @@ test('a multi-question request sends nothing and starts no turn until its last q
   await expect(stream.getByTestId('chief-bubble')).toHaveCount(bubblesBefore);
   expect(posts).toHaveLength(1);
   const receipt = stream.getByTestId('chief-question-receipt');
-  await expect(receipt).toHaveAttribute('data-slot', 'marker');
-  await expect(receipt).toHaveAttribute('data-variant', 'separator');
+  await expect(receipt).toHaveAttribute('data-variant', 'answer');
+  const answers = receipt.getByTestId('chief-question-receipt-answer');
+  await expect(answers).toHaveCount(2);
+  await expect(answers.first()).toHaveAttribute('data-side', 'owner');
+  await expect(receipt.getByText('回答 ·').first()).toBeVisible();
   const look = await receipt.evaluate((el) => {
-    const [question, answer] = [...el.querySelectorAll<HTMLElement>('[data-testid^="chief-question-receipt-"]')];
+    const owner = document.querySelector('[data-testid="chief-bubble"][data-side="owner"]')!.getBoundingClientRect();
+    const bubble = el.querySelector<HTMLElement>('[data-testid="chief-question-receipt-answer"]')!;
+    const label = el.querySelector<HTMLElement>('[data-testid="chief-question-receipt-question"]')!;
     return {
-      question: getComputedStyle(question!).fontSize,
-      answer: getComputedStyle(answer!).fontSize,
-      shadow: getComputedStyle(el).boxShadow,
+      rightAligned: Math.abs(owner.right - bubble.getBoundingClientRect().right) < 1,
+      quieter: getComputedStyle(label).color !== getComputedStyle(bubble).color,
       chips: el.querySelectorAll('button').length,
     };
   });
-  expect(look).toEqual({ question: '14px', answer: '14px', shadow: 'none', chips: 0 });
+  expect(look).toEqual({ rightAligned: true, quieter: true, chips: 0 });
   await page.screenshot({ path: test.info().outputPath('answered-request.png') });
 });
 

@@ -32,7 +32,7 @@ export function ProductChiefSection() {
         title="Question card"
         note={
           last ??
-          'QuestionCard: a card in the conversation where the Coordinator asked; numbered rows with descriptions, the first tagged recommended and never preselected, an Other input, Skip; answered or skipped, one receipt stays in its place'
+          "QuestionCard: a card in the conversation where the Coordinator asked; numbered rows with descriptions, the first tagged recommended and never preselected, an Other input, Skip; once answered, each answer stays in its place as the owner's own bubble under a quiet question line; skipped, one separator receipt"
         }
         stage="canvas"
         className="flex-col"
