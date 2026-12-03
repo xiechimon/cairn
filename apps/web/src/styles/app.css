@@ -56,6 +56,9 @@
 }
 
 @layer base {
+  ::placeholder {
+    text-indent: 2px;
+  }
   html {
     -webkit-text-size-adjust: 100%;
     scroll-padding-block-start: 4rem;

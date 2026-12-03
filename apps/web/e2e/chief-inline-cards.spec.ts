@@ -140,6 +140,33 @@ test('a choice card keeps its own text row for a written answer', async ({ page 
   await expect.poll(() => JSON.stringify(answers)).toContain('"choices":["glm-5"]');
 });
 
+test('the caret never sits on the first glyph of a placeholder', async ({ page }) => {
+  await mockLive(page, { threads: [THREAD], messages: [KINDS[0].row], todos: [] });
+  await page.goto('/app');
+  const other = page.getByTestId('chief-stream').getByTestId('chief-question-other-0');
+  await other.click();
+  const nativeGap = await other.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el, '::placeholder').textIndent),
+  );
+  expect(nativeGap, 'the question input placeholder starts clear of the caret').toBeGreaterThanOrEqual(2);
+  const editor = page.getByRole('textbox', { name: '给 Coordinator 发消息' });
+  await editor.click();
+  const composerGap = await page.getByTestId('chief-composer-placeholder').evaluate((span) => {
+    const range = document.createRange();
+    const text = span.firstChild;
+    if (text === null) return 0;
+    range.setStart(text, 0);
+    range.setEnd(text, 1);
+    const glyph = range.getBoundingClientRect().left;
+    const selection = document.getSelection();
+    const caret = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect().left : Number.NaN;
+    const field = document.querySelector('[role="textbox"][aria-placeholder]');
+    const start = Number.isNaN(caret) || caret === 0 ? (field?.getBoundingClientRect().left ?? 0) + Number.parseFloat(getComputedStyle(field as Element).paddingLeft) : caret;
+    return glyph - start;
+  });
+  expect(composerGap, 'the composer placeholder starts clear of the caret').toBeGreaterThanOrEqual(2);
+});
+
 test('a question with no options is an ordinary Coordinator message, answered by the next message sent from the composer', async ({
   page,
 }) => {
