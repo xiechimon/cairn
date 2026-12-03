@@ -1883,7 +1883,7 @@ export function turnErrorCopy(error: TurnErrorFacts, onMac: boolean): TurnErrorC
     case 'busy':
       return copy(
         named ? '{provider} 当前繁忙' : '服务商当前繁忙',
-        '服务商暂时无法处理这个请求，与你的设置无关。请几分钟后重试，或为 Coordinator 更换模型。',
+        '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。',
         ['retry', 'swap'],
       );
     case 'model':

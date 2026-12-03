@@ -95,6 +95,25 @@ describe('composer-area notices are one card above the composer', () => {
     expect(html).toContain('复制');
   });
 
+  test('a card reads title, then its actions, then the sentence and the command line', () => {
+    const html = wrap(
+      createElement(ComposerNotice, {
+        icon: Monitor,
+        tone: 'waiting',
+        title: 'build-box 离线',
+        why: '长时间未上线时，在它上面运行这条命令。',
+        command: 'cairn start',
+        detail: { raw: 'raw', lines: ['raw'] },
+        actions: createElement('button', { type: 'button' }, '查看执行机'),
+      }),
+    );
+    const order = ['build-box 离线', '查看执行机', '详情', '长时间未上线时', '$ cairn start'].map(
+      (text) => html.indexOf(text),
+    );
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
   test('a missing model source is a card above the composer with one filled action, not a bar in its place', () => {
     const html = wrap(
       createElement(SetupPrompt, {

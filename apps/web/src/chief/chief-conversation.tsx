@@ -883,7 +883,6 @@ export function ChiefConversation({
             onRetry={failure.retry}
             retrying={failure.retrying}
             onDismiss={() => setDismissedFailure(failure.key)}
-            thread={threadRef}
           />
         ) : (
           notice

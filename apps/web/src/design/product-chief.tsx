@@ -1,4 +1,4 @@
-import { Monitor } from 'lucide-react';
+import { CircleAlert, Monitor, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { ChiefOutageBanner } from '../chief/chief-outage-banner.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
@@ -92,7 +92,7 @@ export function ProductChiefSection() {
       <Specimen
         id="composer-notice"
         title="Composer notice"
-        note="ComposerNotice: one card above the composer for a state that holds now; title, one visible sentence, a copyable command when the owner must run one, and a row of buttons"
+        note="ComposerNotice: one card above the composer for a state that holds now; title with its buttons right-flushed on the same row, one visible sentence, and a copyable command when the owner must run one; on a narrow card the buttons drop under the title"
         stage="canvas"
         className="flex-col"
       >
@@ -100,7 +100,7 @@ export function ProductChiefSection() {
           <ComposerNotice
             icon={Monitor}
             tone="waiting"
-            className="w-160"
+            className="w-full max-w-chat"
             title={t('{name} 离线', { name: 'studio-mac' })}
             why={t(
               '{name} 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。',
@@ -117,6 +117,55 @@ export function ProductChiefSection() {
                 onClick={() => setLast('Open Runners')}
               >
                 {t('查看执行机')}
+              </Button>
+            }
+          />
+        </Labeled>
+        <Labeled label="Provider busy, retry and swap, dismissable">
+          <ComposerNotice
+            icon={CircleAlert}
+            tone="danger"
+            className="w-full max-w-chat"
+            title={t('{provider} 当前繁忙', { provider: 'OpenCode Go' })}
+            why={t('这与你的设置无关。稍后重试，或为 Coordinator 更换模型。')}
+            onDismiss={() => setLast('dismissed')}
+            actions={
+              <>
+                <Button
+                  variant="default"
+                  size="sm"
+                  className={COMPOSER_NOTICE_ACTION_CLS}
+                  onClick={() => setLast('retry')}
+                >
+                  {t('重试')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={COMPOSER_NOTICE_ACTION_CLS}
+                  onClick={() => setLast('swap')}
+                >
+                  {t('换 Coordinator 模型')}
+                </Button>
+              </>
+            }
+          />
+        </Labeled>
+        <Labeled label="Connection lost, one action">
+          <ComposerNotice
+            icon={WifiOff}
+            tone="waiting"
+            className="w-full max-w-chat"
+            title={t('无法连接服务器')}
+            why={t('正在自动重试，恢复连接后会发出未发送的消息。')}
+            actions={
+              <Button
+                variant="outline"
+                size="sm"
+                className={COMPOSER_NOTICE_ACTION_CLS}
+                onClick={() => setLast('retry now')}
+              >
+                {t('立即重试')}
               </Button>
             }
           />
