@@ -9,6 +9,7 @@ import {
   filterAgentTools,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
+  isRegisteredMachine,
   isSessionStepKind,
   type PatchRoutingRuleBody,
   type PatchWorkPolicyBody,
@@ -46,6 +47,7 @@ import {
   provider,
   routingRule,
   step,
+  team,
   todo,
   workPolicy,
 } from '../db/schema.js';
@@ -1065,6 +1067,32 @@ function writeRoutingRule(
   return requireRoutingRule(db, existing.id);
 }
 
+export function clearTeamRuleMachinePins(db: Db, teamId: string): void {
+  const rawNow = nowMs();
+  const coord = db
+    .select({ id: routingRule.id, machineId: routingRule.machineId })
+    .from(routingRule)
+    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'coordinator')))
+    .get();
+  if (coord !== undefined && coord.machineId !== null) {
+    const nextUpdatedAt = Math.max(rawNow, latestCoordinatorStepAt(db, teamId) + 1);
+    db.update(routingRule)
+      .set({ machineId: null, updatedAt: nextUpdatedAt })
+      .where(eq(routingRule.id, coord.id))
+      .run();
+  }
+  db.update(routingRule)
+    .set({ machineId: null, updatedAt: rawNow })
+    .where(
+      and(
+        eq(routingRule.teamId, teamId),
+        ne(routingRule.use, 'coordinator'),
+        isNotNull(routingRule.machineId),
+      ),
+    )
+    .run();
+}
+
 export function seedClaudeCodeRules(db: Db, teamId: string): void {
   const stored = new Set(
     db
@@ -1079,17 +1107,28 @@ export function seedClaudeCodeRules(db: Db, teamId: string): void {
     const machines = db
       .select({
         id: machine.id,
+        kind: machine.kind,
         online: machine.online,
+        retiredAt: machine.retiredAt,
+        tokenHash: machine.tokenHash,
         claudeCodeReport: machine.claudeCodeReport,
         capabilities: machine.capabilities,
       })
       .from(machine)
       .where(eq(machine.teamId, teamId))
       .orderBy(asc(machine.id))
-      .all();
+      .all()
+      .filter((row) => row.retiredAt === null && isRegisteredMachine(row));
     const capable = machines.filter((row) => machineRuntimeAvailable(row, 'claude-code'));
+    const defaultMachineId =
+      db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
+      null;
+    const defaultCapable =
+      defaultMachineId !== null && capable.some((row) => row.id === defaultMachineId);
     const home =
-      machines.length > 1 ? (capable.find((row) => row.online) ?? capable[0]) : undefined;
+      !defaultCapable && machines.length > 1
+        ? (capable.find((row) => row.online) ?? capable[0])
+        : undefined;
     upsertRoutingRule(db, teamId, 'coordinator', {
       provider: coordinator.provider,
       modelId: coordinator.modelId,

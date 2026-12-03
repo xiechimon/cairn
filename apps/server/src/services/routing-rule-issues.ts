@@ -1,7 +1,13 @@
-import { ROUTE_USES, type RuleFix, type RuleIssue, type RuleIssueReason } from '@cairn/shared';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import {
+  isRegisteredMachine,
+  ROUTE_USES,
+  type RuleFix,
+  type RuleIssue,
+  type RuleIssueReason,
+} from '@cairn/shared';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { machine, provider, routingRule } from '../db/schema.js';
+import { machine, provider, routingRule, team } from '../db/schema.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
 import { type CoordinatorRouteRefusal, coordinatorRouteVerdict } from './coordinator-route.js';
 import {
@@ -50,28 +56,73 @@ function runsRule(m: MachineRow, rule: RoutingRuleRow, codexProvider: boolean): 
   return machineRuntimeAvailable(m, 'claude-code') || codexProvider;
 }
 
+function isLiveOnlineDefault(
+  machines: readonly MachineRow[],
+  defaultMachineId: string | null,
+  pinnedId: string,
+): MachineRow | undefined {
+  if (defaultMachineId === null || defaultMachineId === pinnedId) return undefined;
+  const row = machines.find((m) => m.id === defaultMachineId);
+  if (row === undefined || row.retiredAt !== null || !isRegisteredMachine(row) || !row.online) {
+    return undefined;
+  }
+  return row;
+}
+
+function pinnedMachineProblem(
+  rule: RoutingRuleRow,
+  machines: readonly MachineRow[],
+  defaultMachineId: string | null,
+  codexProvider: boolean,
+  requireRuntimeCheck: boolean,
+): RuleProblem | null {
+  if (rule.machineId === null) return null;
+  const pinned = machines.find((m) => m.id === rule.machineId);
+  if (pinned === undefined || pinned.retiredAt !== null) {
+    return { reason: 'machine-unusable', machineId: rule.machineId };
+  }
+  if (!pinned.online) {
+    const fallback = isLiveOnlineDefault(machines, defaultMachineId, rule.machineId);
+    if (
+      fallback !== undefined &&
+      (!requireRuntimeCheck ||
+        (runsRule(fallback, rule, codexProvider) &&
+          machineSatisfies(fallback, { machineId: null, required: rule.requiredCapabilities })))
+    ) {
+      return { reason: 'machine-unusable', machineId: rule.machineId };
+    }
+  }
+  return null;
+}
+
 function ruleProblem(
   db: Db,
   rule: RoutingRuleRow,
   machines: readonly MachineRow[],
+  defaultMachineId: string | null,
+  codexProvider: boolean,
 ): RuleProblem | null {
   const verdict =
     rule.use === 'coordinator' && coordinatorRunsOnPi()
       ? coordinatorRouteVerdict(db, rule.teamId)
       : null;
   if (verdict !== null) {
-    if (!('refusal' in verdict)) return null;
-    return { reason: COORDINATOR_REFUSAL_REASON[verdict.refusal], provider: rule.provider };
+    if ('refusal' in verdict) {
+      return { reason: COORDINATOR_REFUSAL_REASON[verdict.refusal], provider: rule.provider };
+    }
+    return pinnedMachineProblem(rule, machines, defaultMachineId, false, false);
   }
   const runtime = stepRuntimeFor(rule.provider);
-  const codexProvider = capabilityRouted(rule) && codexProviderKeyed(db, rule.teamId);
   if (machines.length > 0 && !machines.some((m) => runsRule(m, rule, codexProvider))) {
     return { reason: 'runtime-disabled', runtime };
   }
   if (rule.machineId !== null || rule.requiredCapabilities !== null) {
     const constraints = { machineId: rule.machineId, required: rule.requiredCapabilities };
     const usable = machines.some(
-      (m) => machineSatisfies(m, constraints) && runsRule(m, rule, codexProvider),
+      (m) =>
+        m.retiredAt === null &&
+        machineSatisfies(m, constraints) &&
+        runsRule(m, rule, codexProvider),
     );
     if (!usable) {
       return {
@@ -79,11 +130,49 @@ function ruleProblem(
         ...(rule.machineId === null ? {} : { machineId: rule.machineId }),
       };
     }
+    const stalePin = pinnedMachineProblem(rule, machines, defaultMachineId, codexProvider, true);
+    if (stalePin !== null) return stalePin;
   }
   return runtime === 'pi' && !capabilityRouted(rule) ? providerProblem(db, rule) : null;
 }
 
-function ruleFix(db: Pick<Db, 'select'>, rule: RoutingRuleRow): RuleFix | null {
+function ruleFix(
+  db: Pick<Db, 'select'>,
+  rule: RoutingRuleRow,
+  problem: RuleProblem,
+  machines: readonly MachineRow[],
+  codexProvider: boolean,
+): RuleFix | null {
+  if (problem.reason === 'machine-unusable') {
+    const runtime = stepRuntimeFor(rule.provider);
+    const coordinatorPiOk = rule.use === 'coordinator' && coordinatorRunsOnPi();
+    const providerBroken =
+      !coordinatorPiOk &&
+      runtime === 'pi' &&
+      !capabilityRouted(rule) &&
+      providerProblem(db, rule) !== null;
+    const runtimeUsable =
+      coordinatorPiOk || runtime === 'pi' || machines.some((m) => runsRule(m, rule, codexProvider));
+    if (!providerBroken && runtimeUsable) {
+      const capabilitiesUsable =
+        coordinatorPiOk ||
+        rule.requiredCapabilities === null ||
+        machines.some(
+          (m) =>
+            machineSatisfies(m, { machineId: null, required: rule.requiredCapabilities }) &&
+            runsRule(m, rule, codexProvider),
+        );
+      return {
+        provider: rule.provider,
+        modelId: rule.modelId,
+        ...(rule.machineId === null ? {} : { machineId: null }),
+        ...(rule.requiredCapabilities !== null && !capabilitiesUsable
+          ? { requiredCapabilities: null }
+          : {}),
+        expectedUpdatedAt: rule.updatedAt,
+      };
+    }
+  }
   const choice =
     rule.use === 'session'
       ? defaultSessionChoice(db, rule.teamId)
@@ -102,7 +191,14 @@ function ruleFix(db: Pick<Db, 'select'>, rule: RoutingRuleRow): RuleFix | null {
 }
 
 export function routingRuleIssues(db: Db, teamId: string): RuleIssue[] {
-  const machines = db.select().from(machine).where(eq(machine.teamId, teamId)).all();
+  const activeMachines = db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all();
+  const defaultMachineId =
+    db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, teamId)).get()?.id ??
+    null;
   return db
     .select()
     .from(routingRule)
@@ -111,7 +207,17 @@ export function routingRuleIssues(db: Db, teamId: string): RuleIssue[] {
     .all()
     .filter((row) => ROUTE_USES.includes(row.use))
     .flatMap((row) => {
-      const problem = ruleProblem(db, resolveRuleProvider(db, row), machines);
-      return problem === null ? [] : [{ use: row.use, ...problem, suggested: ruleFix(db, row) }];
+      const resolved = resolveRuleProvider(db, row);
+      const codexProvider = capabilityRouted(resolved) && codexProviderKeyed(db, resolved.teamId);
+      const problem = ruleProblem(db, resolved, activeMachines, defaultMachineId, codexProvider);
+      return problem === null
+        ? []
+        : [
+            {
+              use: row.use,
+              ...problem,
+              suggested: ruleFix(db, resolved, problem, activeMachines, codexProvider),
+            },
+          ];
     });
 }

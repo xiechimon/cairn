@@ -188,7 +188,7 @@ import {
   updateProvider,
   writeProviderOrder,
 } from './services/providers.js';
-import { seedClaudeCodeRules } from './services/routing-rules.js';
+import { clearTeamRuleMachinePins, seedClaudeCodeRules } from './services/routing-rules.js';
 import { runScheduleNow } from './services/schedule-run.js';
 import {
   createSchedule,
@@ -359,12 +359,15 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     }
     const patch: Partial<typeof machine.$inferInsert> = {};
     if (body.name !== undefined) patch.name = body.name;
-    if (Object.keys(patch).length > 0) {
-      ctx.db.update(machine).set(patch).where(eq(machine.id, id)).run();
-    }
-    if (body.isDefault === true) {
-      ctx.db.update(team).set({ defaultMachineId: id }).where(eq(team.id, row.teamId)).run();
-    }
+    ctx.db.transaction((tx) => {
+      if (Object.keys(patch).length > 0) {
+        tx.update(machine).set(patch).where(eq(machine.id, id)).run();
+      }
+      if (body.isDefault === true) {
+        tx.update(team).set({ defaultMachineId: id }).where(eq(team.id, row.teamId)).run();
+        clearTeamRuleMachinePins(tx, row.teamId);
+      }
+    });
     if (body.isDefault === true) {
       ctx.machineHub.wake(row.teamId);
     }

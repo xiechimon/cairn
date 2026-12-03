@@ -371,9 +371,10 @@ function pinnedTo(
 function poolResolution(input: {
   db: Db;
   preferredId: string | null;
+  defaultMachineId?: string | null;
   eligibleOnline: readonly MachineRow[];
 }): CandidateResolution {
-  const { db, preferredId, eligibleOnline } = input;
+  const { db, preferredId, defaultMachineId = null, eligibleOnline } = input;
   if (preferredId === null) {
     const ranked = eligibleOnline
       .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
@@ -388,12 +389,17 @@ function poolResolution(input: {
     .filter((m) => m.id !== preferredId)
     .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
     .sort(byLoadThenRunning);
+  const calmBackups = backups.filter((b) => b.load.calm);
+  const defaultBackup =
+    defaultMachineId !== null && defaultMachineId !== preferredId
+      ? backups.find((b) => b.id === defaultMachineId)
+      : undefined;
+  const calmTargets = defaultBackup?.load.calm ? [defaultBackup.id] : calmBackups.map((b) => b.id);
 
   if (preferred !== undefined) {
-    const calmBackups = backups.filter((b) => b.load.calm);
     if (underLoad(preferred) && calmBackups.length > 0) {
       return {
-        claimableIds: calmBackups.map((b) => b.id),
+        claimableIds: calmTargets,
         waitingForId: null,
         failover: { fromMachineId: preferred.id, reason: 'busy' },
       };
@@ -411,8 +417,15 @@ function poolResolution(input: {
     };
   }
 
+  const offlineClaimable =
+    defaultBackup !== undefined && (defaultBackup.load.calm || calmBackups.length === 0)
+      ? [defaultBackup.id]
+      : calmBackups.length > 0
+        ? calmBackups.map((b) => b.id)
+        : backups.map((b) => b.id);
+
   return {
-    claimableIds: backups.map((b) => b.id),
+    claimableIds: offlineClaimable,
     waitingForId: null,
     failover: { fromMachineId: preferredId, reason: 'offline' },
   };
@@ -457,11 +470,12 @@ export function resolveChiefCandidates(input: {
     ruleId !== null &&
     (stickyId === null || (input.pinnedUpdatedAt ?? -1) > (input.lastMachine?.at ?? -1));
 
+  const defaultFallback = fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId));
+
   return poolResolution({
     db,
-    preferredId: ruleNewer
-      ? ruleId
-      : (stickyId ?? ruleId ?? fallbackMachineId(activeMachines, teamDefaultMachineId(db, teamId))),
+    preferredId: ruleNewer ? ruleId : (stickyId ?? ruleId ?? defaultFallback),
+    defaultMachineId: defaultFallback,
     eligibleOnline,
   });
 }
@@ -508,17 +522,20 @@ export function resolveWorkerCandidates(input: {
     }
   }
 
+  const fallbackDefault = platformFallbackMachineId(
+    db,
+    activeMachines,
+    input.defaultMachineId,
+    facts.agentRow.requiredCapabilities?.os,
+  );
+
   return poolResolution({
     db,
     preferredId:
       liveMachineId(db, input.sessionMachineId) ??
       liveMachineId(db, input.ruleMachineId) ??
-      platformFallbackMachineId(
-        db,
-        activeMachines,
-        input.defaultMachineId,
-        facts.agentRow.requiredCapabilities?.os,
-      ),
+      fallbackDefault,
+    defaultMachineId: fallbackDefault,
     eligibleOnline,
   });
 }
