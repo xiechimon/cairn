@@ -147,7 +147,7 @@ export async function signInWithClerkToken(
       },
     });
     if (response.status === 200) {
-      applyVerdict('authenticated', 'waiting', true);
+      await acceptSignIn();
       const desktop = (
         globalThis.window as
           | (Window & { cairnDesktop?: { localRunner?: { reconnect?: () => Promise<void> } } })
@@ -204,7 +204,7 @@ export async function signInWithPassword(password: string): Promise<PasswordSign
       body: JSON.stringify({ password }),
     });
     if (response.status === 204) {
-      await startRecovery('confirming', async () => applyVerdict('authenticated', 'waiting', true));
+      await acceptSignIn();
       return 'ok';
     }
     if (response.status === 401) return 'wrong-password';
@@ -302,6 +302,10 @@ async function probeSession(signal: AbortSignal): Promise<Verdict | null> {
     delay = Math.min(delay * 2, PROBE_RETRY_MAX_MS);
   }
   return null;
+}
+
+function acceptSignIn(): Promise<boolean> {
+  return startRecovery('confirming', async () => applyVerdict('authenticated', 'waiting', true));
 }
 
 function applyVerdict(

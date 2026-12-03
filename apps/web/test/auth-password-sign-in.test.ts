@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import * as auth from '../src/api/auth.js';
 import { authSnapshot, signInWithPassword } from '../src/api/auth.js';
 
 describe('signInWithPassword', () => {
@@ -29,5 +30,48 @@ describe('signInWithPassword', () => {
     expect(await signInWithPassword('correct horse battery')).toBe('ok');
     expect(authSnapshot().gateOpen).toBe(false);
     expect(authSnapshot().generation).toBeGreaterThan(before);
+  });
+});
+
+describe('an explicit sign-in outranks a session check sent before it', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test.each([
+    ['password', '/api/auth/password', 204, (a: typeof auth) => a.signInWithPassword('pw')],
+    ['Clerk token', '/api/auth/clerk', 200, (a: typeof auth) => a.signInWithClerkToken('tok')],
+  ] as const)('%s: the late 401 of the earlier check does not reopen the gate', async (_name, path, status, signIn) => {
+    vi.stubGlobal('window', { location: new URL('http://localhost/app'), history: { replaceState: vi.fn() } });
+    vi.stubGlobal('navigator', {});
+    let answerStaleCheck: (response: Response) => void = () => {};
+    let sessionChecks = 0;
+    let signedIn = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === path) {
+        signedIn = true;
+        return new Response(null, { status });
+      }
+      if (url === '/api/auth/session') {
+        sessionChecks += 1;
+        if (sessionChecks === 2)
+          return new Promise<Response>((resolve) => {
+            answerStaleCheck = resolve;
+          });
+        return new Response(null, { status: signedIn ? 204 : 401 });
+      }
+      return new Response(null, { status: signedIn ? 200 : 401 });
+    });
+    await auth.fetchWithSession('/api/projects');
+    expect(auth.authSnapshot().gateOpen).toBe(true);
+    const pending = auth.fetchWithSession('/api/teams');
+    await vi.waitFor(() => expect(sessionChecks).toBe(2));
+    expect(await signIn(auth)).toBe('ok');
+    expect(auth.authSnapshot().gateOpen).toBe(false);
+    answerStaleCheck(new Response(null, { status: 401 }));
+    expect((await pending).status).toBe(200);
+    expect(auth.authSnapshot().gateOpen).toBe(false);
   });
 });
