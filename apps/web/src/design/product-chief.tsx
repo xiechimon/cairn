@@ -1,9 +1,13 @@
+import { Monitor } from 'lucide-react';
 import { useState } from 'react';
 import { ChiefOutageBanner } from '../chief/chief-outage-banner.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
 import { QuestionCard } from '../chief/question-card.js';
 import { ChatChartBlock, ChatChartSkeleton } from '../components/chat/chat-chart.js';
+import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import { DiffGlanceBlock, DiffGlanceSkeleton } from '../components/chat/diff-glance.js';
+import { Button } from '../components/ui/button.js';
+import { useI18n } from '../i18n/provider.js';
 import {
   NOW,
   QUESTION_ANSWERED,
@@ -15,12 +19,13 @@ import {
 import { Labeled, Section, Specimen } from './specimen.js';
 
 export function ProductChiefSection() {
+  const { t } = useI18n();
   const [last, setLast] = useState<string | null>(null);
   return (
     <Section
       id="product-chief"
       title="Coordinator"
-      lede="The Coordinator's parts: questions it asks you, the home summary line, and outage banners."
+      lede="The Coordinator's parts: questions it asks you, the home summary line, composer notices and outage banners."
     >
       <Specimen
         id="question-card"
@@ -82,6 +87,36 @@ export function ProductChiefSection() {
           <div className="w-144">
             <ChatChartSkeleton />
           </div>
+        </Labeled>
+      </Specimen>
+      <Specimen
+        id="composer-notice"
+        title="Composer notice"
+        note="ComposerNotice: one card above the composer for a state that holds now; title, one visible sentence, a copyable command when the owner must run one, and a row of buttons"
+        stage="canvas"
+        className="flex-col"
+      >
+        <Labeled label="Another Runner offline">
+          <ComposerNotice
+            icon={Monitor}
+            tone="waiting"
+            className="w-160"
+            title={t('{name} 离线', { name: 'studio-mac' })}
+            why={t('在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。', {
+              name: 'studio-mac',
+            })}
+            command="cairn start"
+            actions={
+              <Button
+                variant="outline"
+                size="sm"
+                className={COMPOSER_NOTICE_ACTION_CLS}
+                onClick={() => setLast('Open Runners')}
+              >
+                {t('查看执行机')}
+              </Button>
+            }
+          />
         </Labeled>
       </Specimen>
       <Specimen

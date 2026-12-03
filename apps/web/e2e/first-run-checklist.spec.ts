@@ -97,27 +97,40 @@ test('a fresh install puts one centered model-source prompt on the empty home in
   await expect(page.getByTestId('home-spiral')).toHaveCount(0);
 });
 
-test('with a conversation already there the model-source prompt replaces the composer bar', async ({
+test('with a conversation already there the model-source card sits above a read-only composer', async ({
   page,
 }) => {
   await open(page, fresh(), true);
   await expect(page.getByText('这条和 #9 是同一处，已经补给它了。')).toBeVisible();
   await expect(prompt(page)).toHaveCount(1);
-  await expect(prompt(page)).toHaveAttribute('data-variant', 'composer');
-  await expect(prompt(page)).toContainText('接入模型来源后即可继续对话');
-  await expect(page.getByTestId('chief-composer-input')).toHaveCount(0);
+  await expect(prompt(page)).toHaveAttribute('data-variant', 'card');
+  await expect(label(page)).toHaveText('尚未接入模型来源');
+  await expect(hint(page)).toHaveText(
+    '接入一个模型来源（订阅、API key 或本地模型）后，Coordinator 就能回复你。',
+  );
+  const composer = page.getByTestId('chief-composer-input');
+  await expect(composer).toBeVisible();
+  await expect(composer).toHaveAttribute('aria-readonly', 'true');
+  await expect(page.getByTestId('chief-composer-placeholder')).toHaveText('接入模型来源后就能发消息');
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/routing/);
+  const card = await prompt(page).boundingBox();
+  const field = await composer.boundingBox();
+  expect(card !== null && field !== null && card.y + card.height <= field.y).toBe(true);
 });
 
-test('with models on both sides one notice line asks for a machine and carries no helper line', async ({
+test('with models on both sides one card asks for a machine and says what it is for', async ({
   page,
 }) => {
   await open(page, { ...fresh(), providers: [{ id: 'p1', name: 'gw' }], bound: true });
   await expect(prompt(page)).toHaveAttribute('data-step', 'machine');
-  await expect(prompt(page)).toHaveAttribute('data-variant', 'separator');
+  await expect(prompt(page)).toHaveAttribute('data-variant', 'card');
   await expect(label(page)).toHaveText('连接一台执行机');
+  await expect(hint(page)).toHaveText(
+    '任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。',
+  );
+  await expect(action(page)).toHaveText('添加执行机');
   await expect(action(page)).toHaveAttribute('href', /\/app\/settings\/machines/);
-  await expect(hint(page)).toHaveCount(0);
+  await expect(page.getByTestId('composer-notice-command')).toHaveCount(0);
 });
 
 test('a model source the Coordinator cannot use still asks for a provider', async ({ page }) => {
@@ -138,7 +151,11 @@ test('a machine coming back online clears the notice', async ({ page }) => {
   await open(page, world);
   await expect(prompt(page)).toHaveAttribute('data-step', 'machine');
   await expect(label(page)).toHaveText('omarchy 离线');
-  await expect(hint(page)).toHaveText(/^在 omarchy 上运行 .+ start 让它重新上线$/);
+  await expect(hint(page)).toHaveText(
+    '在 omarchy 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。',
+  );
+  await expect(page.getByTestId('composer-notice-command')).toHaveText(/^\$ \S+ start/);
+  await expect(page.getByTestId('composer-notice-copy')).toBeVisible();
   world.machines = [ONLINE];
   await page.evaluate(() => {
     for (const es of window.__es) es.emit({ type: 'machine_presence', machineId: 'm1', online: true });
@@ -183,7 +200,7 @@ test('a re-registering Runner counts as a Runner already, so its startup shows n
       es.emit({ type: 'machine_presence', machineId: 'm1', online: false });
   });
   await expect(label(page)).toHaveText('studioMac 离线');
-  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连');
+  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连。');
 });
 
 test('opening the desktop app shows no Runner hint while its own Runner re-registers, and a reported offline state shows at once', async ({
@@ -221,8 +238,8 @@ test('in the desktop app its own offline machine reconnects instead of asking fo
     machines: [OWN_OFFLINE],
   });
   await expect(label(page)).toHaveText('studioMac 离线');
-  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连');
-  await expect(hint(page).locator('code')).toHaveCount(0);
+  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连。');
+  await expect(page.getByTestId('composer-notice-command')).toHaveCount(0);
   await page.getByTestId('setup-prompt-reconnect').click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __reconnects: string[] }).__reconnects))
@@ -249,7 +266,7 @@ test('when the localRunner desktop bridge is absent an offline local machine off
     bound: true,
     machines: [{ id: 'm1', name: 'studioMac', online: false, kind: 'local', lastSeenAt: 1 }],
   });
-  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连');
+  await expect(hint(page)).toHaveText('Cairn 会在这台电脑唤醒后自动重连。');
   await expect(page.getByTestId('setup-prompt-update-cairn')).toHaveText('更新 Cairn');
   await expect(page.getByTestId('setup-prompt-reconnect')).toHaveCount(0);
 });

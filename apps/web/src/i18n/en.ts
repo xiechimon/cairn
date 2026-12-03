@@ -523,10 +523,8 @@ export const EN: Record<string, string> = {
   接入模型来源: 'Connect a model source',
   连接一台执行机: 'Connect a Runner',
   'Coordinator 还缺模型': 'The Coordinator needs a model',
-  'Coordinator 还缺模型，配置后即可继续对话': 'Configure a Coordinator model to continue chatting',
   '先接入一个模型来源，Coordinator 才能回复你':
     'Connect a model source so the Coordinator can reply',
-  接入模型来源后即可继续对话: 'Connect a model source to continue chatting',
   接入模型来源后就能发消息: 'Connect a model source to send messages',
   已保存: 'Saved',
   暂无可用的模型: 'No usable model',
@@ -592,11 +590,20 @@ export const EN: Record<string, string> = {
   确认模型: 'Confirm models',
   去完成设置: 'Finish setup',
   '{name} 离线': '{name} is offline',
-  '在 {name} 上运行 `{command}` 让它重新上线': 'Run `{command}` on {name} to bring it back',
-  'Cairn 会在这台电脑唤醒后自动重连': 'Cairn reconnects this computer by itself once it wakes',
+  '在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。':
+    'Run this command on {name} to bring it back online. Waiting tasks then start by themselves.',
+  'Cairn 会在这台电脑唤醒后自动重连。': 'Cairn reconnects this computer by itself once it wakes.',
+  '在其中一台上运行这条命令让它重新上线。上线后，等着的任务会自动开始。':
+    'Run this command on one of them to bring it back online. Waiting tasks then start by themselves.',
+  '任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。':
+    'Tasks run on a Runner. Add a computer as a Runner and waiting tasks start by themselves.',
+  尚未接入模型来源: 'No model source yet',
+  '给 Coordinator 选一个可用的模型后，它就能回复你。':
+    'Choose a model the Coordinator can use and it can reply to you.',
+  '接入一个模型来源（订阅、API key 或本地模型）后，Coordinator 就能回复你。':
+    'Connect a model source (a subscription, an API key or a local model) and the Coordinator can reply to you.',
   '正在重新连接…': 'Reconnecting…',
   '{n} 台执行机都离线': '{n#1 Runner is|# Runners are} offline',
-  '在其中一台上运行 `{command}` 让它重新上线': 'Run `{command}` on one of them to bring it back',
   'Coordinator 还不能回答': 'The Coordinator cannot answer yet',
   '先接入模型来源，再发一次。': 'Connect a model source, then send again.',
 

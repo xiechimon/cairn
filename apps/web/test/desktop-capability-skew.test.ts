@@ -195,8 +195,9 @@ describe('runnerStep without browser fallback', () => {
       zh,
     );
     expect(step.reconnect).toBe(true);
-    expect(step.label).toBe('studioMac 离线');
-    expect(step.hint).toBe('Cairn 会在这台电脑唤醒后自动重连');
+    expect(step.title).toBe('studioMac 离线');
+    expect(step.why).toBe('Cairn 会在这台电脑唤醒后自动重连。');
+    expect(step.command).toBeNull();
   });
 
   it('keeps the CLI restart hint when a remote machine is offline', () => {
@@ -206,7 +207,8 @@ describe('runnerStep without browser fallback', () => {
       en,
     );
     expect(step.reconnect).toBe(false);
-    expect(step.label).toBe('build-box is offline');
+    expect(step.title).toBe('build-box is offline');
+    expect(step.command).toBe('cairn start');
   });
 });
 

@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { mapTranscript } from '../src/api/mappers.js';
-import { SetupPrompt } from '../src/board/setup-prompt.js';
 import { ApprovalHistoryLine } from '../src/chief/approval-card.js';
 import type { ApprovalCardModel } from '../src/chief/approval-card-model.js';
 import { ChiefConnectionBanner } from '../src/chief/chief-outage-banner.js';
@@ -109,21 +106,11 @@ describe('conversation style convergence onto NoticeLine', () => {
     expect(waitingHtml).toContain('data-slot="message-bubble"');
   });
 
-  test('composer-above connection and setup banners render as plain NoticeLine without card borders', () => {
+  test('composer-above connection banner renders as plain NoticeLine without card borders', () => {
     const connHtml = renderInApp(createElement(() => ChiefConnectionBanner({ onRetry: () => {} })));
     expect(connHtml).toContain('data-testid="connection-lost"');
     expect(connHtml).not.toContain('inset-ring-1');
     expect(connHtml).not.toContain('bg-card');
-
-    const setupHtml = renderInApp(
-      createElement(SetupPrompt, {
-        step: { next: 'models', models: { coordinator: false, tasks: false } },
-        empty: false,
-      }),
-    );
-    expect(setupHtml).toContain('data-testid="setup-prompt"');
-    expect(setupHtml).not.toContain('inset-ring-1');
-    expect(setupHtml).not.toContain('bg-card');
   });
 
   test('task transcript lifecycle markers use NoticeLine separators and fold Retry lessons blocks', () => {
@@ -153,11 +140,5 @@ describe('conversation style convergence onto NoticeLine', () => {
     expect(html).toContain('data-testid="failure-marker-detail"');
     expect(html).toContain('2 条上一轮教训已折叠');
     expect(html).not.toContain('Always wait for idle network state before reading DOM measurements');
-
-    const setupSrc = readFileSync(
-      resolve(import.meta.dirname, '../src/board/setup-prompt.tsx'),
-      'utf8',
-    );
-    expect(setupSrc).toContain('NoticeLine');
   });
 });

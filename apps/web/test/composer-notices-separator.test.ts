@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
 import { QuotaNotice } from '../src/board/quota-notice.js';
-import { SetupPrompt } from '../src/board/setup-prompt.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
 import { QueueWaitCard, TurnFailureCard } from '../src/chief/turn-failure.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
@@ -28,7 +27,7 @@ function wrap(node: ReactNode): string {
 }
 
 describe('above-composer status notices converge on NoticeLine separator', () => {
-  test('renders QueueWaitCard, TurnFailureCard, ChiefOutageBanner, ChiefConnectionBanner, QuotaNotice, and SetupPrompt with data-variant="separator"', () => {
+  test('renders QueueWaitCard, TurnFailureCard, ChiefOutageBanner, ChiefConnectionBanner, and QuotaNotice with data-variant="separator"', () => {
     const cases: [string, ReactNode][] = [
       [
         'QueueWaitCard',
@@ -75,13 +74,6 @@ describe('above-composer status notices converge on NoticeLine separator', () =>
           ],
         }),
       ],
-      [
-        'SetupPrompt (machine)',
-        createElement(SetupPrompt, {
-          step: { next: 'machine', models: { coordinator: true, tasks: true } },
-          empty: false,
-        }),
-      ],
     ];
 
     for (const [name, element] of cases) {
@@ -89,25 +81,5 @@ describe('above-composer status notices converge on NoticeLine separator', () =>
       expect(html, name).toContain('data-slot="marker"');
       expect(html, name).toContain('data-variant="separator"');
     }
-
-    const modelsHtml = wrap(
-      createElement(SetupPrompt, {
-        step: { next: 'models', models: { coordinator: false, tasks: false } },
-        empty: false,
-      }),
-    );
-    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-testid="setup-prompt"');
-    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-step="models"');
-    expect(modelsHtml, 'SetupPrompt (models)').toContain('data-variant="composer"');
-
-    const machineHtml = wrap(
-      createElement(SetupPrompt, {
-        step: { next: 'machine', models: { coordinator: true, tasks: true } },
-        empty: false,
-      }),
-    );
-    const labelTag = machineHtml.match(/<span[^>]*data-testid="setup-prompt-label"[^>]*>/)?.[0] ?? '';
-    expect(labelTag).toContain('data-testid="setup-prompt-label"');
-    expect(labelTag).not.toContain('text-foreground');
   });
 });

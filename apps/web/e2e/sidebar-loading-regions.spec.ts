@@ -9,7 +9,7 @@ test.afterEach(async ({ page }) => {
 const DELAY_MS = 5000;
 
 const CONCLUSIONS = [
-  '接入模型来源后即可继续对话',
+  '尚未接入模型来源',
   '没有在进行的任务',
   '暂无已完成的文档',
   '尚无执行机',

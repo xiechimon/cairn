@@ -7,7 +7,6 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { computerQueryKeys } from '../src/api/computer-query-scope.js';
 import { UpdateCairnButton } from '../src/board/desktop-update.js';
-import { SetupPrompt } from '../src/board/setup-prompt.js';
 import { ApprovalHistoryLine } from '../src/chief/approval-card.js';
 import type { ApprovalCardModel } from '../src/chief/approval-card-model.js';
 import { BrowserEntryRow } from '../src/chief/browser-entry-row.js';
@@ -537,14 +536,6 @@ describe('NoticeLine clickable ghost actions carry consistent subtle underlines'
 
     const browserHtml = renderSsr(createElement(BrowserEntryRow, { url: 'https://example.com' }));
     expect(tagWithTestId(browserHtml, 'chief-browser-entry-open')).toMatch(/\bunderline\b/);
-
-    const setupHtml = renderSsr(
-      createElement(SetupPrompt, {
-        step: { next: 'machine', models: { coordinator: true, tasks: true } },
-        empty: false,
-      }),
-    );
-    expect(tagWithTestId(setupHtml, 'setup-prompt-action')).toMatch(/\bunderline\b/);
 
     const fallbackUpdateHtml = renderSsr(
       createElement(UpdateCairnButton, {

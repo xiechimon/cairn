@@ -450,7 +450,7 @@ Reach:
 
 - Web routes: none
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `first-run-add-provider`, `first-run-back-models`, `first-run-confirm`, `first-run-connect-host`, `first-run-continue-confirm`, `first-run-frame`, `first-run-mac-continue`, `first-run-mac-skip`, `first-run-pick-coordinator`, `first-run-remove-provider-*`, `first-run-setup`, `first-run-step-*`, `first-run-task-model-note`, `setup-prompt`, `setup-prompt-action`, `setup-prompt-hint`, `setup-prompt-label`, `setup-prompt-reconnect`, `setup-prompt-update-cairn`
+- Test ids in its code: `first-run-add-provider`, `first-run-back-models`, `first-run-confirm`, `first-run-connect-host`, `first-run-continue-confirm`, `first-run-frame`, `first-run-mac-continue`, `first-run-mac-skip`, `first-run-pick-coordinator`, `first-run-remove-provider-*`, `first-run-setup`, `first-run-step-*`, `first-run-task-model-note`, `setup-prompt`, `setup-prompt-action`, `setup-prompt-reconnect`, `setup-prompt-update-cairn`
 - Research: [docs/research/ui-ux-audit-2026-11-06.md](../../../docs/research/ui-ux-audit-2026-11-06.md) (not on main)
 - Frontend design: [docs/design/references/first-run](../../../docs/design/references/first-run)
 - Backend design: **gap**: no design for checklist state and the 10-minute path

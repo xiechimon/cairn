@@ -68,7 +68,7 @@ import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
-import { ModelsComposerBar, SetupPrompt, useSetupStep } from './setup-prompt.js';
+import { SetupPrompt, useSetupStep } from './setup-prompt.js';
 import {
   availableSidePanelPanes,
   SIDE_PANEL_PANES,
@@ -1015,18 +1015,12 @@ export function HomeC({
         ? 'error'
         : 'loading'
       : surface.load;
-  const composerPlaceholder = modelsMissing
+  const modelsBlocked = modelsMissing && !setupEmpty && !setupCoveredByOfflineCard;
+  const composerPlaceholder = modelsBlocked
     ? t('接入模型来源后就能发消息')
     : projectName != null
       ? t('在 {name} 里发消息', { name: projectName })
       : t('给 Coordinator 发消息');
-  const modelsBar =
-    setupStep?.next === 'models' && !setupEmpty && !setupCoveredByOfflineCard ? (
-      <ModelsComposerBar
-        models={setupStep.models}
-        className="mx-auto mb-[max(var(--composer-bottom-gap),env(safe-area-inset-bottom))] w-[calc(100%-2rem)] max-w-chat"
-      />
-    ) : null;
   const archivedBar =
     archived === null ? null : (
       <ArchivedProjectBar
@@ -1177,7 +1171,7 @@ export function HomeC({
                 ...(quickReplies !== undefined ? { quickReplies } : { quickReplies: [] }),
               }}
               onSend={
-                archived !== null
+                archived !== null || modelsBlocked
                   ? undefined
                   : surface.onSend != null
                     ? (text: string) => surface.onSend?.(text, projectId, designComposer?.ids)
@@ -1190,7 +1184,7 @@ export function HomeC({
               onWithdraw={archived === null ? surface.onWithdraw : undefined}
               unsent={archived === null ? surface.unsent : undefined}
               onStop={archived === null ? surface.onStop : undefined}
-              composerReplacement={archivedBar ?? modelsBar}
+              composerReplacement={archivedBar}
               hideComposer={setupEmpty}
               pendingComments={archived === null ? designComposer : null}
               earlier={surface.earlier}
@@ -1201,9 +1195,7 @@ export function HomeC({
               prefill={prefill}
               placeholder={composerPlaceholder}
               notice={
-                setupStep !== null &&
-                !setupCoveredByOfflineCard &&
-                (setupStep.next !== 'models' || setupEmpty) ? (
+                setupStep !== null && !setupCoveredByOfflineCard ? (
                   <SetupPrompt step={setupStep} empty={setupEmpty} />
                 ) : (
                   waitNotice

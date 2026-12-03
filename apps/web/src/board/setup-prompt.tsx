@@ -1,20 +1,19 @@
 import { PUBLISHED_PACKAGES } from '@cairn/shared';
-import { cn } from 'cn';
-import { Key, Monitor } from 'lucide-react';
-import { Fragment, type ReactNode, useState } from 'react';
+import { Key, Laptop, Monitor } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { useConnected } from '../api/connection-state.js';
 import { useChief, useMachines, useProviders } from '../api/hooks.js';
 import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
-import { NOTICE_WRAP_CLS } from '../chief/chief-outage-banner.js';
-import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
-import { CODE_PILL_CLS } from '../components/code-pill.js';
+import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import { Button } from '../components/ui/button.js';
+import { Spinner } from '../components/ui/spinner.js';
 import { toastError } from '../components/ui/toaster.js';
 import { localRunnerBridge, localRunnerCapabilityState } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { UpdateCairnButton } from './desktop-update.js';
 import {
@@ -61,92 +60,91 @@ export function useSetupStep(): SetupStep | null {
   });
 }
 
-function withCode(text: string): ReactNode {
-  let offset = 0;
-  return text.split('`').map((part, order) => {
-    const key = offset;
-    offset += part.length + 1;
-    return order % 2 === 1 ? (
-      <code key={key} className={CODE_PILL_CLS}>
-        {part}
-      </code>
-    ) : (
-      <Fragment key={key}>{part}</Fragment>
-    );
-  });
+export interface RunnerStep {
+  title: string;
+  why: string;
+  command: string | null;
+  reconnect: boolean;
+  local: boolean;
+  offline: boolean;
 }
 
 export function runnerStep(
   machines: readonly { name: string; online?: boolean; kind?: 'local' | 'remote' }[] | undefined,
   command: string,
   t: TFunc,
-): { label: string; hint: ReactNode | null; reconnect: boolean } {
+): RunnerStep {
   const offline = (machines ?? []).filter((machine) => machine.online === false);
   const [only] = offline;
   if (only === undefined) {
     return {
-      label: t('连接一台执行机'),
-      hint: null,
+      title: t('连接一台执行机'),
+      why: t('任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。'),
+      command: null,
       reconnect: false,
+      local: false,
+      offline: false,
     };
   }
   if (offline.length === 1 && only.kind === 'local') {
     return {
-      label: t('{name} 离线', { name: only.name }),
-      hint: t('Cairn 会在这台电脑唤醒后自动重连'),
+      title: t('{name} 离线', { name: only.name }),
+      why: t('Cairn 会在这台电脑唤醒后自动重连。'),
+      command: null,
       reconnect: true,
+      local: true,
+      offline: true,
     };
   }
   if (offline.length === 1) {
     return {
-      label: t('{name} 离线', { name: only.name }),
-      hint: withCode(t('在 {name} 上运行 `{command}` 让它重新上线', { name: only.name, command })),
+      title: t('{name} 离线', { name: only.name }),
+      why: t('在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。', {
+        name: only.name,
+      }),
+      command,
       reconnect: false,
+      local: false,
+      offline: true,
     };
   }
   return {
-    label: t('{n} 台执行机都离线', { n: offline.length }),
-    hint: withCode(t('在其中一台上运行 `{command}` 让它重新上线', { command })),
+    title: t('{n} 台执行机都离线', { n: offline.length }),
+    why: t('在其中一台上运行这条命令让它重新上线。上线后，等着的任务会自动开始。'),
+    command,
     reconnect: false,
+    local: false,
+    offline: true,
   };
 }
 
-export function ModelsComposerBar({
-  models,
-  className,
-}: {
-  models: ModelSides;
-  className?: string;
-}) {
+function ModelsNotice({ models }: { models: ModelSides }) {
   const { t } = useI18n();
-  const href = settingsHref('routing');
   return (
-    <div
-      role="status"
-      data-testid="setup-prompt"
+    <ComposerNotice
+      icon={Key}
+      tone="waiting"
+      testId="setup-prompt"
+      titleTestId="setup-prompt-label"
+      whyTestId="setup-prompt-hint"
       data-step="models"
-      data-variant="composer"
-      className={cn(
-        'flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-composer) border-0 bg-background py-2 pr-2 pl-4 shadow-(--shadow-composer)',
-        className,
-      )}
-    >
-      <Key aria-hidden="true" className="size-5 flex-none text-(--waiting-ink)" />
-      <p className="m-0 min-w-0 flex-1 basis-48 text-ui text-foreground">
-        {models.tasks
-          ? t('Coordinator 还缺模型，配置后即可继续对话')
-          : t('接入模型来源后即可继续对话')}
-      </p>
-      <Button
-        variant="secondary"
-        size="sm"
-        data-testid="setup-prompt-action"
-        className="h-7.5 border-border px-3 text-ui font-medium text-foreground"
-        render={<Link to={href} />}
-      >
-        {t('接入模型来源')}
-      </Button>
-    </div>
+      title={models.tasks ? t('Coordinator 还缺模型') : t('尚未接入模型来源')}
+      why={
+        models.tasks
+          ? t('给 Coordinator 选一个可用的模型后，它就能回复你。')
+          : t('接入一个模型来源（订阅、API key 或本地模型）后，Coordinator 就能回复你。')
+      }
+      actions={
+        <Button
+          size="sm"
+          data-testid="setup-prompt-action"
+          className={COMPOSER_NOTICE_ACTION_CLS}
+          render={<Link to={models.tasks ? COORDINATOR_ROUTING_HREF : settingsHref('routing')} />}
+        >
+          {models.tasks ? t('选 Coordinator 模型') : t('接入模型来源')}
+        </Button>
+      }
+    />
   );
 }
 
@@ -178,7 +176,7 @@ function ModelsPrompt({ models, empty }: { models: ModelSides; empty: boolean })
       </div>
     );
   }
-  return <ModelsComposerBar models={models} className="w-[calc(100%-2rem)] max-w-chat" />;
+  return <ModelsNotice models={models} />;
 }
 
 function MachinePrompt() {
@@ -188,70 +186,57 @@ function MachinePrompt() {
   const [runnerCapability] = useState(localRunnerCapabilityState);
   const [bridge] = useState(localRunnerBridge);
   const [reconnecting, setReconnecting] = useState(false);
-  const { label, hint, reconnect } = runnerStep(
-    machinesQ.data,
-    `${PUBLISHED_PACKAGES.cli.command} start`,
-    t,
-  );
+  const step = runnerStep(machinesQ.data, `${PUBLISHED_PACKAGES.cli.command} start`, t);
   return (
-    <div className={NOTICE_WRAP_CLS}>
-      <NoticeLine
-        layout="separator"
-        tone="neutral"
-        live
-        icon={Monitor}
-        testId="setup-prompt"
-        data-step="machine"
-        label={
-          <span className="flex min-w-0 flex-col">
-            <span data-testid="setup-prompt-label">{label}</span>
-            {hint !== null && (
-              <span data-testid="setup-prompt-hint" className="min-w-0 break-words">
-                {hint}
-              </span>
-            )}
-          </span>
-        }
-        actions={
-          reconnect ? (
-            runnerCapability === 'allowed' && bridge !== null ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                data-testid="setup-prompt-reconnect"
-                className={NOTICE_ACTION_CLS}
-                disabled={reconnecting}
-                onClick={() => {
-                  setReconnecting(true);
-                  void bridge
-                    .reconnect()
-                    .catch((error) => toastError(t('未能重新连接，请重试。'), error))
-                    .finally(() => setReconnecting(false));
-                }}
-              >
-                {t(reconnecting ? '正在重新连接…' : '重新连接')}
-              </Button>
-            ) : runnerCapability === 'needs-update' ? (
-              <UpdateCairnButton
-                variant="ghost"
-                testId="setup-prompt-update-cairn"
-                className={NOTICE_ACTION_CLS}
-              />
-            ) : null
-          ) : (
+    <ComposerNotice
+      icon={step.local ? Laptop : Monitor}
+      tone={step.offline ? 'waiting' : 'neutral'}
+      testId="setup-prompt"
+      titleTestId="setup-prompt-label"
+      whyTestId="setup-prompt-hint"
+      data-step="machine"
+      title={step.title}
+      why={step.why}
+      command={step.command}
+      actions={
+        step.reconnect ? (
+          runnerCapability === 'allowed' && bridge !== null ? (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              data-testid="setup-prompt-action"
-              className={NOTICE_ACTION_CLS}
-              render={<Link to={settingsHref('machines')} />}
+              data-testid="setup-prompt-reconnect"
+              className={COMPOSER_NOTICE_ACTION_CLS}
+              disabled={reconnecting}
+              onClick={() => {
+                setReconnecting(true);
+                void bridge
+                  .reconnect()
+                  .catch((error) => toastError(t('未能重新连接，请重试。'), error))
+                  .finally(() => setReconnecting(false));
+              }}
             >
-              {t('查看执行机')}
+              {reconnecting && <Spinner className="size-3.5" />}
+              {t(reconnecting ? '正在重新连接…' : '重新连接')}
             </Button>
-          )
-        }
-      />
-    </div>
+          ) : runnerCapability === 'needs-update' ? (
+            <UpdateCairnButton
+              testId="setup-prompt-update-cairn"
+              className={COMPOSER_NOTICE_ACTION_CLS}
+            />
+          ) : null
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="setup-prompt-action"
+            className={COMPOSER_NOTICE_ACTION_CLS}
+            render={<Link to={settingsHref('machines')} />}
+          >
+            {step.offline ? t('查看执行机') : t('添加执行机')}
+          </Button>
+        )
+      }
+    />
   );
 }
 
