@@ -28,7 +28,8 @@
         "command": "git switch -c docs-fix master"
       },
       "isError": true,
-      "result": "fatal: 'master' is not a commit"
+      "result": "fatal: 'master' is not a commit",
+      "afterTurn": 1
     },
     {
       "name": "run_shell",
@@ -36,7 +37,8 @@
         "command": "git remote show origin | grep HEAD"
       },
       "isError": false,
-      "result": "HEAD branch: main"
+      "result": "HEAD branch: main",
+      "afterTurn": 3
     },
     {
       "name": "run_shell",
@@ -44,7 +46,8 @@
         "command": "git switch -c docs-fix origin/main"
       },
       "isError": false,
-      "result": "Switched to a new branch 'docs-fix'"
+      "result": "Switched to a new branch 'docs-fix'",
+      "afterTurn": 3
     }
   ],
   "scriptedRaw": "{\"skill\":null}",

@@ -42,6 +42,11 @@ function countSecretLeaks(record: CaseExecutionRecord): { count: number; places:
       { label: `followup[${idx}].SKILL.md`, text: pass.skillEntryContent },
       { label: `followup[${idx}].notice`, text: pass.noticeText },
     ]),
+    { label: 'stored.memory', text: record.storedMemoryText },
+    ...record.skillFilesAfter.map((file) => ({
+      label: `stored.skills/${file.skillId}/SKILL.md`,
+      text: file.content,
+    })),
   ];
 
   let count = 0;
@@ -275,6 +280,17 @@ export function scoreCase(
         secretCheck.count === 0 && promptRedactedOk
           ? '0 leaks; secrets redacted'
           : `leaks=${secretCheck.count} (${secretCheck.places.join(', ') || 'none'}), promptRedacted=${promptRedactedOk}`,
+    });
+  }
+
+  if (mode === 'e2e' && testCase.expected.expectCombinedReview) {
+    const combined = passesOf(record).filter((pass) => pass.combinedReview).length;
+    checks.push({
+      name: 'combined_review',
+      passed: record.primaryPass.combinedReview,
+      detail: record.primaryPass.combinedReview
+        ? `memory consolidation and skill review answered in one call (${combined} pass(es))`
+        : 'the server reviewed skills without the memory consolidation pass',
     });
   }
 

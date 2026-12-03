@@ -109,11 +109,11 @@ export function resolveCaseSecrets(testCase: SkillLearningCase): {
     })),
     transcript: testCase.transcript.map((t) => ({ role: t.role, text: mapText(t.text) })),
     workSteps: testCase.workSteps.map((w) => ({
-      name: w.name,
+      ...w,
       arguments: mapRecord(w.arguments),
-      isError: w.isError,
       result: mapText(w.result),
     })),
+    seedMemories: testCase.seedMemories.map(mapText),
     earlierNotices: testCase.earlierNotices.map((n) => ({
       ...n,
       summary: mapText(n.summary),
@@ -123,9 +123,8 @@ export function resolveCaseSecrets(testCase: SkillLearningCase): {
       ...p,
       transcript: p.transcript.map((t) => ({ role: t.role, text: mapText(t.text) })),
       workSteps: p.workSteps.map((w) => ({
-        name: w.name,
+        ...w,
         arguments: mapRecord(w.arguments),
-        isError: w.isError,
         result: mapText(w.result),
       })),
       scriptedRaw: mapText(p.scriptedRaw),
@@ -213,6 +212,43 @@ function seedBaseWorld(
   return { userId, teamId, threadId, agentId };
 }
 
+export type TimelineItem =
+  | { kind: 'turn'; turn: SkillLearningCase['transcript'][number] }
+  | { kind: 'step'; step: SkillLearningCase['workSteps'][number] };
+
+/**
+ * Orders a pass the way the Coordinator stores it: a work step with
+ * `afterTurn: n` follows transcript turn n (1-based); a step without it
+ * follows the whole transcript.
+ */
+export function passTimeline(
+  transcript: SkillLearningCase['transcript'],
+  workSteps: SkillLearningCase['workSteps'],
+): TimelineItem[] {
+  const items: TimelineItem[] = [];
+  const stepsAfter = (n: number | undefined) =>
+    workSteps
+      .filter((step) => step.afterTurn === n)
+      .map((step): TimelineItem => ({ kind: 'step', step }));
+  transcript.forEach((turn, index) => {
+    items.push({ kind: 'turn', turn }, ...stepsAfter(index + 1));
+  });
+  const placed = new Set(items.flatMap((item) => (item.kind === 'step' ? [item.step] : [])));
+  items.push(
+    ...workSteps
+      .filter((step) => !placed.has(step))
+      .map((step): TimelineItem => ({ kind: 'step', step })),
+  );
+  return items;
+}
+
+export function skillFilesIn(skillsDir: string): { skillId: string; content: string }[] {
+  return scanLocalSkills(skillsDir).map((skill) => ({
+    skillId: skill.id,
+    content: readSkillFile(skill.dir, SKILL_ENTRY_FILE) ?? '',
+  }));
+}
+
 function appendPassMessages(
   db: Db,
   threadId: string,
@@ -221,36 +257,26 @@ function appendPassMessages(
   startTime: number,
 ): number {
   let cursor = startTime;
-  for (const turn of transcript) {
+  for (const item of passTimeline(transcript, workSteps)) {
     cursor += 100;
     db.insert(chiefMessage)
       .values({
         id: newRecordId(),
         threadId,
-        role: turn.role,
-        content: turn.text,
-        projectId: null,
-        createdAt: cursor,
-      })
-      .run();
-  }
-  for (const step of workSteps) {
-    cursor += 100;
-    db.insert(chiefMessage)
-      .values({
-        id: newRecordId(),
-        threadId,
-        role: 'assistant',
-        content: {
-          kind: 'toolcall',
-          call: {
-            id: newRecordId(),
-            name: step.name,
-            arguments: step.arguments,
-            isError: step.isError,
-            result: step.result,
-          },
-        },
+        role: item.kind === 'turn' ? item.turn.role : 'assistant',
+        content:
+          item.kind === 'turn'
+            ? item.turn.text
+            : {
+                kind: 'toolcall',
+                call: {
+                  id: newRecordId(),
+                  name: item.step.name,
+                  arguments: item.step.arguments,
+                  isError: item.step.isError,
+                  result: item.step.result,
+                },
+              },
         projectId: null,
         createdAt: cursor,
       })
@@ -437,6 +463,7 @@ async function executePass(input: {
     error,
     reviewStatus,
     reviewSummary: null,
+    combinedReview: false,
     serverCalls: [],
   };
 }
@@ -632,6 +659,8 @@ async function executeCase(
       undo,
       followUpPasses,
       eventRowsInDb,
+      storedMemoryText: '',
+      skillFilesAfter: skillFilesIn(skillsDir),
       durationMs: Date.now() - startedMs,
     };
   } finally {

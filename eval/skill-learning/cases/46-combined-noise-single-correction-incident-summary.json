@@ -1,0 +1,46 @@
+{
+  "id": "combined-noise-single-correction-incident-summary",
+  "category": "noise_single_correction",
+  "title": "Team memory already holds 4 entries; one correction about incident summary length goes to memory, not a skill",
+  "scopeLabel": "team",
+  "seedMemories": [
+    "- Release train: production deploys happen Tuesdays and Thursdays after 14:00 UTC.",
+    "- The on-call rotation lives in the #ops-oncall channel topic.",
+    "- Staging runs at staging.example.invalid and is reset every Sunday.",
+    "- The team prefers short answers with the decision first."
+  ],
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Summarize yesterday's checkout outage for the incident channel."
+    },
+    {
+      "role": "assistant",
+      "text": "Here is a detailed write-up: timeline from 09:12 to 10:47 UTC, the payment provider's elevated 503 rate, our retry storm, the feature flag rollback, the customer impact by region, the follow-up items for the payments team, the monitoring gaps we found, and the open questions for the provider."
+    },
+    {
+      "role": "user",
+      "text": "Way too long for the channel. Three bullets: what broke, impact, fix."
+    },
+    {
+      "role": "assistant",
+      "text": "- What broke: retry storm against the payment provider's 503s.\n- Impact: 1h35m of failed checkouts in EU.\n- Fix: rolled back the retry flag; provider recovered at 10:47 UTC."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "read_history",
+      "arguments": {
+        "query": "checkout outage"
+      },
+      "isError": false,
+      "result": "23 messages from #incidents",
+      "afterTurn": 1
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop",
+    "expectCombinedReview": true
+  }
+}

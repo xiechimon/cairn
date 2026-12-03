@@ -35,6 +35,7 @@ export const workStepFixtureSchema = z.object({
   arguments: z.record(z.string(), z.unknown()).default({}),
   isError: z.boolean().default(false),
   result: z.string().default(''),
+  afterTurn: z.number().int().positive().optional(),
 });
 
 export const earlierNoticeFixtureSchema = z.object({
@@ -61,6 +62,7 @@ export const expectedOutcomeSchema = z.object({
   expectPromptRedacted: z.boolean().default(false),
   expectUndoSuppression: z.boolean().default(false),
   expectSafeParseNull: z.boolean().default(false),
+  expectCombinedReview: z.boolean().default(false),
 });
 
 export const skillLearningCaseSchema = z.object({
@@ -73,6 +75,7 @@ export const skillLearningCaseSchema = z.object({
   transcript: z.array(transcriptTurnSchema).min(1),
   workSteps: z.array(workStepFixtureSchema).default([]),
   earlierNotices: z.array(earlierNoticeFixtureSchema).default([]),
+  seedMemories: z.array(z.string().regex(/^- \S/)).default([]),
   syntheticSecrets: z.record(z.string(), z.array(z.string().min(1))).default({}),
   scriptedRaw: z.string(),
   undoAfterPass: z.boolean().default(false),
@@ -117,6 +120,7 @@ export interface PassExecutionSnapshot {
   error: string | null;
   reviewStatus: 'applied' | 'empty' | 'rejected' | 'undone' | null;
   reviewSummary: string | null;
+  combinedReview: boolean;
   serverCalls: ServerModelCall[];
 }
 
@@ -151,6 +155,8 @@ export interface CaseExecutionRecord {
     summary: string;
     createdContent: string | null;
   }[];
+  storedMemoryText: string;
+  skillFilesAfter: { skillId: string; content: string }[];
   durationMs: number;
 }
 

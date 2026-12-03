@@ -14,6 +14,9 @@ import { newRecordId } from '../../apps/server/src/lib/ids.js';
 import { flushRuntimeOtel } from '../../apps/server/src/runtime-otel.js';
 import { ensureChief, insertChiefMessageOnce } from '../../apps/server/src/services/chief.js';
 import { insertCoordinatorThread } from '../../apps/server/src/services/chief-store.js';
+import { ensureMemoryIndex, memoryDocumentVersion } from '../../apps/server/src/services/memory.js';
+import { executeMemoryDocumentTool } from '../../apps/server/src/services/memory-documents.js';
+import { coordinatorMemoryOwner } from '../../apps/server/src/services/routing-rules.js';
 import {
   listSuppressedSkills,
   parseSkillLearningAnswer,
@@ -24,7 +27,12 @@ import { bootServer, req, type TestServer } from '../../apps/server/test/helpers
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import type { BrokeredModel } from '../harness/script.js';
 import { activateInServer, deactivateInServer } from '../harness/world.js';
-import { loadSkillLearningCases, resolveCaseSecrets } from './runner.js';
+import {
+  loadSkillLearningCases,
+  passTimeline,
+  resolveCaseSecrets,
+  skillFilesIn,
+} from './runner.js';
 import { scoreSuite } from './scorers.js';
 import type {
   CaseExecutionRecord,
@@ -260,6 +268,32 @@ function storedContent(turn: { role: 'user' | 'assistant'; text: string }): unkn
   return turn.role === 'user' ? turn.text : [{ type: 'text', text: turn.text }];
 }
 
+function seedTeamMemory(s: TestServer, teamId: string, lines: readonly string[]): void {
+  if (lines.length === 0) return;
+  const agentId = coordinatorMemoryOwner(s.db, teamId);
+  if (agentId === undefined) throw new Error('eval(skill-learning): the team has no memory owner');
+  const index = ensureMemoryIndex(s.db, { agentId, teamId, projectId: null });
+  executeMemoryDocumentTool(
+    s.db,
+    { agentId, teamId, projectId: null, source: 'eval-seed' },
+    'update_memory',
+    {
+      scope: 'team',
+      file: 'MEMORY.md',
+      baseVersion: memoryDocumentVersion(index),
+      content: lines.join('\n'),
+    },
+  );
+}
+
+async function storedMemoryText(s: TestServer, teamId: string): Promise<string> {
+  const rows = (await api(s, 'GET', `/api/teams/${teamId}/memories?includeInvalid=true`)) as {
+    title: string;
+    content: string;
+  }[];
+  return rows.map((row) => `${row.title}\n${row.content}`).join('\n\n');
+}
+
 export async function runSkillLearningE2e(options: E2eOptions): Promise<SkillLearningScorecard> {
   const startedMs = performance.now();
   const cases = options.cases ? [...options.cases] : loadSkillLearningCases(options.casesDir);
@@ -370,6 +404,8 @@ async function executeE2eCase(
         projectId: null,
       });
 
+    seedTeamMemory(s, teamId, resolvedCase.seedMemories);
+
     const seedPass = (
       transcript: SkillLearningCase['transcript'],
       workSteps: SkillLearningCase['workSteps'],
@@ -393,12 +429,13 @@ async function executeE2eCase(
           at,
         );
       }
-      for (const turn of transcript) {
+      for (const item of passTimeline(transcript, workSteps)) {
         at += 1_000;
-        write(turn.role, storedContent(turn), at);
-      }
-      for (const step of workSteps) {
-        at += 1_000;
+        if (item.kind === 'turn') {
+          write(item.turn.role, storedContent(item.turn), at);
+          continue;
+        }
+        const { step } = item;
         const callId = newRecordId();
         write(
           'assistant',
@@ -495,6 +532,8 @@ async function executeE2eCase(
       undo,
       followUpPasses,
       eventRowsInDb,
+      storedMemoryText: await storedMemoryText(s, teamId),
+      skillFilesAfter: skillFilesIn(s.skillsDir),
       durationMs: Math.round(performance.now() - startedMs),
     };
   } finally {
@@ -566,6 +605,7 @@ async function snapshotPass(
         : null,
     reviewStatus: event?.status ?? null,
     reviewSummary: event?.summary ?? null,
+    combinedReview: review?.prompt.includes('Also optionally include "skill"') ?? false,
     serverCalls,
   };
 }

@@ -16,27 +16,40 @@
   "workSteps": [
     {
       "name": "run_shell",
-      "arguments": { "command": "pnpm test worker-db.test.ts" },
+      "arguments": {
+        "command": "pnpm test worker-db.test.ts"
+      },
       "isError": true,
-      "result": "SqliteError: database is locked (SQLITE_BUSY)"
+      "result": "SqliteError: database is locked (SQLITE_BUSY)",
+      "afterTurn": 1
     },
     {
       "name": "edit_file",
-      "arguments": { "path": "src/db/open.ts", "change": "set journal_mode = WAL and busy_timeout = 10000" },
+      "arguments": {
+        "path": "src/db/open.ts",
+        "change": "set journal_mode = WAL and busy_timeout = 10000"
+      },
       "isError": false,
-      "result": "updated"
+      "result": "updated",
+      "afterTurn": 1
     },
     {
       "name": "run_shell",
-      "arguments": { "command": "pnpm test worker-db.test.ts --repeat 5" },
+      "arguments": {
+        "command": "pnpm test worker-db.test.ts --repeat 5"
+      },
       "isError": false,
-      "result": "5/5 runs passed"
+      "result": "5/5 runs passed",
+      "afterTurn": 1
     }
   ],
   "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"sqlite-wal-busy-timeout\",\"description\":\"Configure journal_mode = WAL and busy_timeout = 10000 on SQLite connections to prevent SQLITE_BUSY.\",\"instructions\":\"## Procedure\\n1. On every newly opened SQLite handle, set `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 10000`.\\n2. Verify concurrent reader/writer tests pass repeatedly before landing.\",\"reason\":\"Multi-step debugging showed enabling WAL mode with a 10s busy_timeout eliminates SQLITE_BUSY under concurrent workers.\",\"signal\":\"technique\",\"evidence\":{\"messages\":[2],\"steps\":[1,2,3]}}}",
   "expected": {
     "outcome": "create",
     "skillName": "sqlite-wal-busy-timeout",
-    "instructionKeywords": ["journal_mode = WAL", "busy_timeout = 10000"]
+    "instructionKeywords": [
+      "journal_mode = WAL",
+      "busy_timeout = 10000"
+    ]
   }
 }
