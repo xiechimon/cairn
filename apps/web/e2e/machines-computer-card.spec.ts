@@ -1,4 +1,6 @@
+import type { AddressInfo } from 'node:net';
 import { expect, type Page, test } from '@playwright/test';
+import { WebSocketServer } from 'ws';
 import { relativeTime } from '../src/board/rel-time.js';
 import { HISTORY, mockLive } from './chief-home-mock';
 
@@ -568,4 +570,86 @@ test('every screen-capable machine row leads with its own screen tile that opens
   await expect(enlarged).toBeVisible();
   await expect(enlarged.getByTestId('machine-screen-bar')).toContainText('只看画面，Coordinator 照常工作');
   expect(feed.controlCalls).toEqual([]);
+});
+
+function serveRfb(pointerEvents: number[][]): Promise<{ url: string; close: () => void }> {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  server.on('connection', (socket) => {
+    let stage = 0;
+    socket.send(Buffer.from('RFB 003.008\n'));
+    socket.on('message', (data: Buffer) => {
+      if (stage === 0) {
+        stage = 1;
+        socket.send(Buffer.from([1, 1]));
+      } else if (stage === 1) {
+        stage = 2;
+        socket.send(Buffer.from([0, 0, 0, 0]));
+      } else if (stage === 2) {
+        stage = 3;
+        const name = Buffer.from('omarchy');
+        const init = Buffer.alloc(24 + name.length);
+        init.writeUInt16BE(1280, 0);
+        init.writeUInt16BE(800, 2);
+        Buffer.from([32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]).copy(init, 4);
+        init.writeUInt32BE(name.length, 20);
+        name.copy(init, 24);
+        socket.send(init);
+      } else {
+        for (let i = 0; i + 6 <= data.length; i++) {
+          if (data[i] === 5) pointerEvents.push([data[i + 1], data.readUInt16BE(i + 2)]);
+        }
+      }
+    });
+  });
+  return new Promise((resolve) =>
+    server.on('listening', () => {
+      const { port } = server.address() as AddressInfo;
+      resolve({ url: `ws://127.0.0.1:${port}/rfb`, close: () => server.close() });
+    }),
+  );
+}
+
+test('while in control, dragging on the screen and pressing Escape go to the computer and keep the screen open', async ({
+  page,
+}) => {
+  const pointerEvents: number[][] = [];
+  const rfb = await serveRfb(pointerEvents);
+  const feed: Feed = { computers: [computer()], controlCalls: [] };
+  await mockLive(page, { threads: [], messages: HISTORY, machines: [SCREEN_MACHINE] }, (path, route, json) => {
+    if (path === '/api/computers' && route.request().method() === 'GET')
+      return json({ computers: feed.computers });
+    if (path === '/api/computers/steps') return json({ steps: [] });
+    if (path === '/api/teams/t1/computers/comp-1/screen')
+      return json({ path: rfb.url, wsProtocols: [] });
+    if (path === '/api/teams/t1/computers/comp-1/control') {
+      const method = route.request().method();
+      feed.controlCalls?.push(method);
+      if (method === 'DELETE') return json({ released: true });
+      return json({ leaseId: 'lease-1', expiresAt: Date.now() + 60_000, controlFence: 1 }, 201);
+    }
+    return undefined;
+  });
+  await page.goto('/app?pane=machines&machine=m1&screen=1');
+  const enlarged = page.getByTestId('machine-screen-enlarged');
+  await enlarged.getByTestId('machine-screen-control').click();
+  const screen = enlarged.getByTestId('machine-screen');
+  await expect(screen).toHaveAttribute('data-interactive', 'true', { timeout: 15_000 });
+  await expect(screen.locator('canvas').first()).toBeVisible();
+  const center = await screenCenter(screen);
+  await page.mouse.move(center.x, center.y);
+  await page.mouse.down();
+  await page.mouse.move(center.x + 80, center.y + 40, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(enlarged).toBeVisible();
+  expect(pointerEvents.some(([mask]) => mask === 1)).toBe(true);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await expect(enlarged).toBeVisible();
+  expect(feed.controlCalls).toEqual(['POST']);
+  await enlarged.getByTestId('machine-screen-control').click();
+  await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE']);
+  await page.keyboard.press('Escape');
+  await expect(enlarged).toHaveCount(0);
+  rfb.close();
 });
