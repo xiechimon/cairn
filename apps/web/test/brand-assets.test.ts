@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_ICON, brandFiles, ICNS_SLOTS, WEB_ICONS } from '../../../scripts/brand/logo.mjs';
 import { decodeIcns, decodePng } from '../../../scripts/brand/raster.mjs';
@@ -28,7 +29,13 @@ describe('brand assets match scripts/brand/generate-logo.mjs', () => {
     const fills = layers[0]['fill-specializations'];
     expect(fills.map((f: { appearance?: string }) => f.appearance ?? 'light')).toEqual(['light', 'dark']);
     for (const fill of fills) expect(fill.value['linear-gradient']).toHaveLength(2);
-    const committedAssets = readdirSync(resolve(ROOT, APP_ICON, 'Assets')).sort();
+    const committedAssets = execFileSync('git', ['ls-files', '--', `${APP_ICON}/Assets`], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter(Boolean)
+      .map((path) => basename(path));
     expect(committedAssets).toEqual(['spiral.svg']);
   });
 

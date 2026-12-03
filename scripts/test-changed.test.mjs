@@ -248,10 +248,10 @@ test('stem matching prioritizes exact filename match and caps broad fan-out', ()
 });
 
 const FAILING_PNPM = '#!/bin/sh\necho "vitest started: $*"\nexit 1\n';
-const REPORTING_PNPM = `#!/bin/sh
+const reportingPnpm = (onFailure = '') => `#!/bin/sh
 echo "vitest started: $*"
 status=passed
-case "$*" in *i18n-coverage*) status=failed ;; esac
+case "$*" in *i18n-coverage*) status=failed; ${onFailure} ;; esac
 for arg in "$@"; do
   case "$arg" in
     --outputFile=*) printf '{"testResults":[{"name":"%s/%s","status":"%s"}]}' "$PWD" "$4" "$status" >"\${arg#--outputFile=}" ;;
@@ -259,10 +259,17 @@ for arg in "$@"; do
 done
 [ "$status" = passed ]
 `;
+const REPORTING_PNPM = reportingPnpm();
 
 function runOnMachineWithoutHeavyRuns(
   testFiles,
-  { base = 'refs/remotes/origin/main', args = [], pnpm = FAILING_PNPM, extraEnv = {} } = {},
+  {
+    base = 'refs/remotes/origin/main',
+    args = [],
+    pnpm = FAILING_PNPM,
+    extraEnv = {},
+    ignoredFiles = {},
+  } = {},
 ) {
   const root = makeTestTempDir('test-changed-local-');
   const env = scrubGitEnv({ ...process.env });
@@ -292,6 +299,8 @@ function runOnMachineWithoutHeavyRuns(
     git('update-ref', base, 'HEAD');
     mkdirSync(join(root, 'apps/web/test'), { recursive: true });
     for (const name of testFiles) writeFileSync(join(root, 'apps/web/test', name), 'export {};\n');
+    for (const [name, content] of Object.entries(ignoredFiles))
+      writeFileSync(join(root, name), content);
     mkdirSync(join(root, 'bin'));
     writeFileSync(join(root, 'bin/pnpm'), pnpm);
     chmodSync(join(root, 'bin/pnpm'), 0o755);
@@ -390,6 +399,23 @@ test('the per-file reports of that machine reach the last-failed cache as one re
     ],
   );
   assert.deepEqual(run.leftovers, []);
+});
+
+test('a report left by an earlier killed run does not reach the last-failed cache', () => {
+  const run = runOnMachineWithoutHeavyRuns(['i18n-coverage.test.ts', 'unslop-signs.test.ts'], {
+    pnpm: reportingPnpm('exit 1'),
+    extraEnv: { CAIRN_TEST_CHANGED_JSON_OUT: 'report.json' },
+    ignoredFiles: {
+      'report.json.0': JSON.stringify({
+        testResults: [{ name: 'apps/web/test/unslop-signs.test.ts', status: 'failed' }],
+      }),
+    },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.deepEqual(
+    run.report.testResults.map((suite) => [suite.name.slice(run.root.length + 1), suite.status]),
+    [['apps/web/test/unslop-signs.test.ts', 'passed']],
+  );
 });
 
 test('a single related test file still runs on that machine', () => {
