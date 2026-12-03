@@ -787,9 +787,9 @@ describe('antigravity subscriptions REST & model sources', () => {
       ],
     });
     expect(listed.find((row) => row.id === miniSub.id)).toMatchObject({
-      runnerId: macId,
-      runnerName: 'studioMac',
-      runnerLogin: 'ok',
+      runnerId: miniId,
+      runnerName: 'Studio-Mac-mini',
+      runnerLogin: 'missing_local_login',
       runnerLogins: [
         { runnerId: miniId, name: 'Studio-Mac-mini', online: true, status: 'missing_local_login' },
         { runnerId: macId, name: 'studioMac', online: true, status: 'ok' },
@@ -888,14 +888,33 @@ describe('antigravity subscriptions REST & model sources', () => {
   });
 
   test.each([
-    ['signed out with signed-in peer', true, false, true, 'ok', null, 'other'],
-    ['offline with signed-in peer', false, true, true, 'ok', null, 'other'],
-    ['signed out across all Runners', true, false, false, 'missing_local_login', 'auth', 'bound'],
-    ['offline with no signed-in peer', false, true, false, 'unavailable', 'not-found', 'bound'],
-    ['signed in', true, true, true, 'ok', null, 'bound'],
+    [
+      'bound signed out with signed-in peer',
+      true,
+      true,
+      false,
+      true,
+      'missing_local_login',
+      'auth',
+      'bound',
+    ],
+    [
+      'bound offline with signed-in peer',
+      true,
+      false,
+      true,
+      true,
+      'unavailable',
+      'not-found',
+      'bound',
+    ],
+    ['bound signed in with signed-in peer', true, true, true, true, 'ok', null, 'bound'],
+    ['unbound signed out with signed-in peer', false, true, false, true, 'ok', null, 'other'],
+    ['unbound offline with signed-in peer', false, false, true, true, 'ok', null, 'other'],
+    ['unbound signed in with both peers', false, true, true, true, 'ok', null, 'bound'],
   ] as const)(
-    'routes verification and models across authenticated Runners when bound is %s',
-    async (_state, online, authenticated, otherAuthenticated, expectedStatus, expectedFailure, expectedRunner) => {
+    'routes verification and models when %s',
+    async (_state, bindRunner, online, authenticated, otherAuthenticated, expectedStatus, expectedFailure, expectedRunner) => {
       const s = bootServer({ githubFetch: async () => new Response('[]') });
       disposables.push(() => s.dispose());
       const ownModel = { id: 'bound-model', name: 'Bound model' };
@@ -917,7 +936,10 @@ describe('antigravity subscriptions REST & model sources', () => {
         },
       });
       const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-      const created = await req(s.app, 'POST', path, { label: 'Bound', runnerId });
+      const created = await req(s.app, 'POST', path, {
+        label: bindRunner ? 'Bound' : 'Shared',
+        ...(bindRunner ? { runnerId } : {}),
+      });
       expect(created.status).toBe(201);
       const sub = (await created.json()) as { id: string };
       s.db
@@ -964,9 +986,12 @@ describe('antigravity subscriptions REST & model sources', () => {
       const expectedModels =
         expectedFailure !== null
           ? []
-          : online && authenticated
-            ? [ownModel, otherModel]
-            : [otherModel];
+          : bindRunner
+            ? [ownModel]
+            : [
+                ...(online && authenticated ? [ownModel] : []),
+                ...(otherAuthenticated ? [otherModel] : []),
+              ];
       expect
         .soft(await catalog.json())
         .toMatchObject(
@@ -1002,7 +1027,7 @@ describe('antigravity subscriptions REST & model sources', () => {
                     }),
                   ]
                 : []),
-              ...(otherAuthenticated
+              ...(!bindRunner && otherAuthenticated
                 ? [
                     expect.objectContaining({
                       machineId: otherId,
@@ -1477,7 +1502,6 @@ describe('antigravity upstream models', () => {
       models: [
         { id: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
         { id: 'gemini-4-argon', name: 'Gemini 4 Argon' },
-        { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' },
       ],
     });
 
@@ -1833,7 +1857,7 @@ describe('antigravity upstream models', () => {
     disposables.push(macProbe.release);
 
     const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    const created = await req(s.app, 'POST', path, { label: 'Team Host', runnerId: macId });
+    const created = await req(s.app, 'POST', path, { label: 'Team Host' });
     expect(created.status).toBe(201);
     const { id: subId } = (await created.json()) as { id: string };
     expect((await req(s.app, 'POST', `${path}/${subId}/enable`)).status).toBe(200);

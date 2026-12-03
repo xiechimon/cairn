@@ -1,6 +1,8 @@
 import {
+  antigravityWindowsExhaustedForModel,
   type CandidateHarness,
   type CatalogTierModel,
+  type ClaudeSubscriptionQuotaWindow,
   canonicalClaudeModels,
   DEFAULT_ANTIGRAVITY_MODELS,
   DEFAULT_CLAUDE_CODE_MODELS,
@@ -300,11 +302,10 @@ export function listConnectedTierSources(
   return out;
 }
 
-export function antigravityQuotaExhausted(
+export function antigravityQuotaWindows(
   db: Pick<Db, 'select'>,
   teamId: string,
-  now: number,
-): boolean {
+): ClaudeSubscriptionQuotaWindow[] | null {
   const row = db
     .select({ quotaWindows: antigravitySubscription.quotaWindows })
     .from(antigravitySubscription)
@@ -312,8 +313,14 @@ export function antigravityQuotaExhausted(
       and(eq(antigravitySubscription.teamId, teamId), isNotNull(antigravitySubscription.enabledAt)),
     )
     .get();
-  if (row?.quotaWindows == null) return false;
-  return row.quotaWindows.some(
-    (w) => (w.resetsAt === null || w.resetsAt > now) && w.utilization >= 1,
-  );
+  return row?.quotaWindows ?? null;
+}
+
+export function antigravityQuotaExhausted(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  now: number,
+  modelId: string | null = null,
+): boolean {
+  return antigravityWindowsExhaustedForModel(antigravityQuotaWindows(db, teamId), modelId, now);
 }

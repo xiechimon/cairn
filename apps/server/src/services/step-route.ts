@@ -1,5 +1,7 @@
 import {
+  antigravityWindowsExhaustedForModel,
   type CapabilityCandidate,
+  type ClaudeSubscriptionQuotaWindow,
   CODEX_MODEL,
   classifyDifficulty,
   claudeCodeUpdateRequired,
@@ -31,7 +33,7 @@ import {
 } from './dispatch-eligibility.js';
 import { getModelLiveness, mergedCatalogModels } from './model-liveness.js';
 import { providerHealth } from './provider-health.js';
-import { antigravityQuotaExhausted, listConnectedTierSources } from './source-tiers.js';
+import { antigravityQuotaWindows, listConnectedTierSources } from './source-tiers.js';
 
 type StepRouteRow = typeof stepRoute.$inferSelect;
 
@@ -102,7 +104,7 @@ function candidateAvailableOnMachine(
   flags: {
     subscribed: boolean;
     antigravityHostLogin: boolean;
-    antigravityBlocked: boolean;
+    antigravityWindows: readonly ClaudeSubscriptionQuotaWindow[] | null;
     githubPushRepo?: string | null;
     now: number;
   },
@@ -134,7 +136,7 @@ function candidateAvailableOnMachine(
   }
   if (source.runtime === 'antigravity') {
     const ok =
-      !flags.antigravityBlocked &&
+      !antigravityWindowsExhaustedForModel(flags.antigravityWindows, modelId, flags.now) &&
       antigravitySubscriptionAllowsRunner(db, row.teamId, row.id, row.capabilities);
     return { available: ok };
   }
@@ -160,7 +162,7 @@ export function capabilityCandidates(
   const catalog = mergedCatalogModels(teamId);
   const subscribed = hasActiveClaudeSubscription({ db }, teamId);
   const antigravityHostLogin = antigravityUsesHostLogin(db, teamId);
-  const antigravityBlocked = antigravityQuotaExhausted(db, teamId, now);
+  const antigravityWindows = antigravityQuotaWindows(db, teamId);
   const sources = listConnectedTierSources(
     db,
     teamId,
@@ -190,7 +192,7 @@ export function capabilityCandidates(
         const status = candidateAvailableOnMachine(db, row, source, modelId, catalog, {
           subscribed,
           antigravityHostLogin,
-          antigravityBlocked,
+          antigravityWindows,
           githubPushRepo: options.githubPushRepo ?? null,
           now,
         });
@@ -264,7 +266,7 @@ export function primarySourceOnlyOffline(
   const flags = {
     subscribed: hasActiveClaudeSubscription({ db }, teamId),
     antigravityHostLogin: antigravityUsesHostLogin(db, teamId),
-    antigravityBlocked: antigravityQuotaExhausted(db, teamId, now),
+    antigravityWindows: antigravityQuotaWindows(db, teamId),
     githubPushRepo: options.githubPushRepo ?? null,
     now,
   };
@@ -498,7 +500,7 @@ export function routedModelRunsOn(
     {
       subscribed: hasActiveClaudeSubscription({ db }, machineRow.teamId),
       antigravityHostLogin: antigravityUsesHostLogin(db, machineRow.teamId),
-      antigravityBlocked: antigravityQuotaExhausted(db, machineRow.teamId, now),
+      antigravityWindows: antigravityQuotaWindows(db, machineRow.teamId),
       now,
     },
   );

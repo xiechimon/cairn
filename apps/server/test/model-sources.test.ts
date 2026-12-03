@@ -327,10 +327,10 @@ describe('managed-runtime sources follow the subscription, not a transient insta
         `/api/teams/${s.team.id}/antigravity-subscriptions`,
         {
           label: 'Host',
-          runnerId,
         },
       );
       expect(created.status).toBe(201);
+      const { id: subId } = (await created.json()) as { id: string };
       const env = getModelSources({ db: s.db, box: s.secretBox }, s.team.id);
       const agSources = env.sources.filter((src) => src.runtime === 'antigravity');
       expect(agSources).toHaveLength(1);
@@ -341,6 +341,19 @@ describe('managed-runtime sources follow the subscription, not a transient insta
         models: [{ id: 'other-model', name: 'Other Model', slot: 'builtin' }],
       });
       expect(agSources.some((src) => src.machineId === runnerId)).toBe(false);
+
+      const bound = await req(
+        s.app,
+        'PATCH',
+        `/api/teams/${s.team.id}/antigravity-subscriptions/${subId}`,
+        { runnerId },
+      );
+      expect(bound.status).toBe(200);
+      const boundSources = getModelSources(
+        { db: s.db, box: s.secretBox },
+        s.team.id,
+      ).sources.filter((src) => src.runtime === 'antigravity');
+      expect(boundSources).toEqual([]);
     } finally {
       s.dispose();
     }

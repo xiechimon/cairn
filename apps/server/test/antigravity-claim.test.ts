@@ -63,22 +63,45 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
         antigravity: { installed: true, authenticated: false },
       },
     });
+    const authedId = insertMachine(s, {
+      name: 'agy-host-authed',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: { installed: true, authenticated: false },
+      },
+    });
     expect(machineId).toBeDefined();
     expect(antigravityUsable(s.db, s.team.id)).toBe(false);
 
     const hostSubId = insertAntigravitySubscription(s, { label: 'Host', token: null });
     expect(antigravityUsable(s.db, s.team.id)).toBe(false);
 
-    const authedId = insertMachine(s, {
-      name: 'agy-host-authed',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        antigravity: { installed: true, authenticated: true },
-      },
-    });
+    s.db
+      .update(machineTable)
+      .set({
+        capabilities: {
+          mcpServers: [],
+          skills: [],
+          antigravity: { installed: true, authenticated: true },
+        },
+      })
+      .where(eq(machineTable.id, authedId))
+      .run();
     expect(antigravityUsable(s.db, s.team.id)).toBe(true);
 
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId: machineId })
+      .where(eq(antigravitySubscriptionTable.id, hostSubId))
+      .run();
+    expect(antigravityUsable(s.db, s.team.id)).toBe(false);
+
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId: null })
+      .where(eq(antigravitySubscriptionTable.id, hostSubId))
+      .run();
     s.db
       .update(machineTable)
       .set({
@@ -149,7 +172,6 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
 
     const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/antigravity-subscriptions`, {
       label: 'Keyring',
-      runnerId: authMachine,
     });
     expect(created.status).toBe(201);
     const { id: subId } = (await created.json()) as { id: string };
@@ -183,8 +205,12 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     });
     await expect(claim(s, unsignedRunner)).resolves.toBeNull();
 
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId: authMachine })
+      .where(eq(antigravitySubscriptionTable.id, subId))
+      .run();
     s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, authMachine)).run();
-    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, otherRunner)).run();
     seedRoute(s, 'session', {
       provider: 'antigravity',
       modelId: 'gemini-4-carbon',
@@ -198,7 +224,12 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       holdUntil: null,
     });
     expect(queued?.waitingFor?.machineId).toBe(authMachine);
-    s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, otherRunner)).run();
+    await expect(claim(s, otherRunner)).resolves.toBeNull();
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId: null })
+      .where(eq(antigravitySubscriptionTable.id, subId))
+      .run();
     s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, authMachine)).run();
 
     seedRoute(s, 'session', {
@@ -309,10 +340,10 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
       .where(eq(teamTable.id, s.team.id))
       .run();
     const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/antigravity-subscriptions`, {
-      label: 'Bound',
-      runnerId,
+      label: 'Shared',
     });
     expect(created.status).toBe(201);
+    const { id: sharedSubId } = (await created.json()) as { id: string };
     seedRoute(s, 'coordinator', {
       provider: 'antigravity',
       modelId: 'gemini-4-carbon',
@@ -339,6 +370,17 @@ describe('Antigravity dispatch, worker claim, and Coordinator claim', () => {
     s.db
       .insert(stepTable)
       .values({ id: 'cs1', buildId: 'chief-ag-1', kind: 'chief', status: 'pending', createdAt: 3 })
+      .run();
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId })
+      .where(eq(antigravitySubscriptionTable.id, sharedSubId))
+      .run();
+    await expect(claim(s, otherRunner)).resolves.toBeNull();
+    s.db
+      .update(antigravitySubscriptionTable)
+      .set({ runnerId: null })
+      .where(eq(antigravitySubscriptionTable.id, sharedSubId))
       .run();
     await expect(claim(s, unsignedRunner)).resolves.toBeNull();
     await expect(claim(s, otherRunner)).resolves.toMatchObject({ step: { id: 'cs1' } });
