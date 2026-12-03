@@ -64,7 +64,7 @@ describe('composer-area notices are one card above the composer', () => {
       zh,
     );
     expect(remote.title).toBe('build-box 离线');
-    expect(remote.why).toBe('在 build-box 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。');
+    expect(remote.why).toBe('build-box 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。');
     expect(remote.why).not.toContain('`');
     expect(remote.command).toBe('cairn start');
 
@@ -77,6 +77,7 @@ describe('composer-area notices are one card above the composer', () => {
       zh,
     );
     expect(many.title).toBe('2 台执行机都离线');
+    expect(many.why).toBe('执行机开机登录并联网后会自动重新上线。长时间未上线时，在其中一台上运行这条命令。');
     expect(many.command).toBe('cairn start');
 
     const html = wrap(

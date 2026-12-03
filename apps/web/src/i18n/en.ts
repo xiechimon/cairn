@@ -592,11 +592,11 @@ export const EN: Record<string, string> = {
   确认模型: 'Confirm models',
   去完成设置: 'Finish setup',
   '{name} 离线': '{name} is offline',
-  '在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。':
-    'Run this command on {name} to bring it back online. Waiting tasks then start by themselves.',
+  '{name} 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。':
+    'Once {name} is on, signed in and connected, it comes back online by itself. If it stays offline, run this command on it.',
   'Cairn 会在这台电脑唤醒后自动重连。': 'Cairn reconnects this computer by itself once it wakes.',
-  '在其中一台上运行这条命令让它重新上线。上线后，等着的任务会自动开始。':
-    'Run this command on one of them to bring it back online. Waiting tasks then start by themselves.',
+  '执行机开机登录并联网后会自动重新上线。长时间未上线时，在其中一台上运行这条命令。':
+    'Runners come back online by themselves once they are on, signed in and connected. If none does, run this command on one of them.',
   '任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。':
     'Tasks run on a Runner. Add a computer as a Runner and waiting tasks start by themselves.',
   尚未接入模型来源: 'No model source yet',

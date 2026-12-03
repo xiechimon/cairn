@@ -99,7 +99,7 @@ export function runnerStep(
   if (offline.length === 1) {
     return {
       title: t('{name} 离线', { name: only.name }),
-      why: t('在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。', {
+      why: t('{name} 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。', {
         name: only.name,
       }),
       command,
@@ -110,7 +110,7 @@ export function runnerStep(
   }
   return {
     title: t('{n} 台执行机都离线', { n: offline.length }),
-    why: t('在其中一台上运行这条命令让它重新上线。上线后，等着的任务会自动开始。'),
+    why: t('执行机开机登录并联网后会自动重新上线。长时间未上线时，在其中一台上运行这条命令。'),
     command,
     reconnect: false,
     local: false,

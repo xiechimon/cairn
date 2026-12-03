@@ -102,9 +102,12 @@ export function ProductChiefSection() {
             tone="waiting"
             className="w-160"
             title={t('{name} 离线', { name: 'studio-mac' })}
-            why={t('在 {name} 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。', {
-              name: 'studio-mac',
-            })}
+            why={t(
+              '{name} 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。',
+              {
+                name: 'studio-mac',
+              },
+            )}
             command="cairn start"
             actions={
               <Button

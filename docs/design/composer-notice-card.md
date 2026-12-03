@@ -9,7 +9,7 @@
 
 ## User scenario
 
-A newcomer installs Cairn on a laptop, connects a model source, and asks the Coordinator for a task while the Runner on their studio Mac is asleep. Above the composer they see one card: `studio-mac 离线`, the sentence `在 studio-mac 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。`, a mono line `$ cairn start` with `复制`, and `查看执行机`. They can still type to the Coordinator below it. They need no account beyond the Cairn one; when the Runner comes back the card leaves on its own. With no model source yet and an old conversation on screen, the card says `尚未接入模型来源` with one filled `接入模型来源` button, and the composer below is read-only under `接入模型来源后就能发消息`.
+A newcomer installs Cairn on a laptop, connects a model source, and asks the Coordinator for a task while the Runner on their studio Mac is asleep. Above the composer they see one card: `studio-mac 离线`, the sentence `studio-mac 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。`, a mono line `$ cairn start` with `复制`, and `查看执行机`. They can still type to the Coordinator below it. They need no account beyond the Cairn one; when the Runner comes back the card leaves on its own. With no model source yet and an old conversation on screen, the card says `尚未接入模型来源` with one filled `接入模型来源` button, and the composer below is read-only under `接入模型来源后就能发消息`.
 
 ## Edge cases
 

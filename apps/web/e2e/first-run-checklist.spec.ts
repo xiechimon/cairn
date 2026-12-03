@@ -152,7 +152,7 @@ test('a machine coming back online clears the notice', async ({ page }) => {
   await expect(prompt(page)).toHaveAttribute('data-step', 'machine');
   await expect(label(page)).toHaveText('omarchy 离线');
   await expect(hint(page)).toHaveText(
-    '在 omarchy 上运行这条命令让它重新上线。上线后，等着的任务会自动开始。',
+    'omarchy 开机登录并联网后会自动重新上线。长时间未上线时，在它上面运行这条命令。',
   );
   await expect(page.getByTestId('composer-notice-command')).toHaveText(/^\$ \S+ start/);
   await expect(page.getByTestId('composer-notice-copy')).toBeVisible();
