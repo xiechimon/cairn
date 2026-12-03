@@ -11,6 +11,7 @@ import {
   chiefMessage,
   skillLearningEvent,
   skillLearningSuppression,
+  skillState,
   step,
 } from '../../src/db/schema.js';
 import {
@@ -842,5 +843,125 @@ describe('skill learning evidence gate', () => {
         'git-branch-from-remote-default',
       ]);
     });
+  });
+});
+
+describe('skill learning with locked and loaded skills', () => {
+  it('lists the skills loaded in the conversation and never rewrites a locked one', async () => {
+    const w = await world('部署前要先跑 db:check，上次也说过一次。');
+    const skillDir = join(w.s.skillsDir, 'deploy-checklist');
+    mkdirSync(skillDir, { recursive: true });
+    const original =
+      '---\nname: deploy-checklist\ndescription: Pre-deploy steps\n---\n\n1. Build.\n2. Deploy.\n';
+    writeFileSync(join(skillDir, 'SKILL.md'), original);
+    addThreadRow(w, {
+      id: 'read-skill',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'tc-read',
+          name: 'skills',
+          arguments: { skillId: 'deploy-checklist' },
+          isError: false,
+          result: original,
+        },
+      },
+    });
+    addThreadRow(w, {
+      id: 'second-correction',
+      role: 'user',
+      content: '又忘了 db:check，部署前每次都要先跑。',
+    });
+    const lock = await req(w.s.app, 'PUT', `/api/teams/${w.teamId}/skills/deploy-checklist/lock`, {
+      locked: true,
+    });
+    expect(lock.status).toBe(200);
+    quiet(w);
+
+    const provider = providerFor((prompt) =>
+      JSON.stringify({
+        skill: {
+          action: 'update',
+          name: 'deploy-checklist',
+          description: 'Pre-deploy steps including db:check.',
+          instructions: '1. Run `pnpm db:check`.\n2. Build.\n3. Deploy.',
+          reason: '部署前补充 db:check。',
+          signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
+        },
+      }),
+    );
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    const prompt = provider.calls()[0] ?? '';
+    expect(prompt).toContain('Skills loaded in this conversation:\ndeploy-checklist');
+    expect(prompt).toContain('deploy-checklist (locked by the user: never update)');
+    expect(readFileSync(join(skillDir, 'SKILL.md'), 'utf8')).toBe(original);
+    const events = w.s.db
+      .select()
+      .from(skillLearningEvent)
+      .where(eq(skillLearningEvent.teamId, w.teamId))
+      .all();
+    expect(events.map((e) => [e.status, e.summary])).toEqual([
+      ['rejected', 'skill deploy-checklist is locked by the user'],
+    ]);
+  });
+
+  it('records a rejected review, not a failed pass, when the new skill has the name of an archived one', async () => {
+    const w = await world('部署前要先跑 db:check，上次也说过一次。');
+    addThreadRow(w, {
+      id: 'second-correction',
+      role: 'user',
+      content: '又忘了 db:check，部署前每次都要先跑。',
+    });
+    const archivedDir = join(w.s.skillsDir, '.archive', 'deploy-checklist');
+    mkdirSync(archivedDir, { recursive: true });
+    const archived =
+      '---\nname: deploy-checklist\ndescription: Pre-deploy steps\n---\n\n1. Build.\n2. Deploy.\n';
+    writeFileSync(join(archivedDir, 'SKILL.md'), archived);
+    w.s.db
+      .insert(skillState)
+      .values({
+        skillId: 'deploy-checklist',
+        trackedSince: Date.now() - 100 * 24 * HOUR,
+        archivedAt: Date.now() - HOUR,
+        archivedDir: 'deploy-checklist',
+      })
+      .run();
+    quiet(w);
+
+    const provider = providerFor((prompt) =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'deploy-checklist',
+          description: 'Pre-deploy steps including db:check.',
+          instructions: '1. Run `pnpm db:check`.\n2. Build.\n3. Deploy.',
+          reason: '部署前补充 db:check。',
+          signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
+        },
+      }),
+    );
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    expect(scanLocalSkills(w.s.skillsDir).map((skill) => skill.id)).not.toContain(
+      'deploy-checklist',
+    );
+    expect(readFileSync(join(archivedDir, 'SKILL.md'), 'utf8')).toBe(archived);
+    const events = w.s.db
+      .select()
+      .from(skillLearningEvent)
+      .where(eq(skillLearningEvent.teamId, w.teamId))
+      .all();
+    expect(events.map((e) => [e.status, e.summary])).toEqual([
+      [
+        'rejected',
+        'skill deploy-checklist is archived; restore it from Settings -> Skills -> Archived',
+      ],
+    ]);
   });
 });

@@ -16,6 +16,7 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { skillAudit } from '../src/db/schema.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
+import { setSkillLocked } from '../src/services/skill-lifecycle.js';
 import {
   bootServer,
   issueApiKey,
@@ -548,6 +549,28 @@ describe('the worker relay skill-write verbs (POST /api/machine/tool/{stepId})',
         actorId: routeId,
         action: 'update',
       });
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('R5: update_skill on a skill the person locked is refused for a worker and writes nothing', async () => {
+    const { s, skillsDir, token, step } = await workerWorld({ tools: [AGENT_TOOL_SKILL_UPDATE] });
+    try {
+      mkdirSync(join(skillsDir, 'tuned'));
+      writeFileSync(join(skillsDir, 'tuned', 'SKILL.md'), skillMd('tuned', 'by hand'));
+      setSkillLocked(s.db, skillsDir, 'tuned', true, Date.now());
+      const refused = await call(s.app, 'POST', `/api/machine/tool/${step.step.id}`, {
+        cred: token,
+        body: {
+          name: 'update_skill',
+          params: { skillId: 'tuned', ...createBody('tuned', 'by an agent') },
+        },
+      });
+      expect(refused.status).toBe(409);
+      expect(await errorText(refused)).toContain('locked by the user');
+      expect(readFileSync(join(skillsDir, 'tuned', 'SKILL.md'), 'utf8')).toContain('by hand');
+      expect(s.db.select().from(skillAudit).all()).toEqual([]);
     } finally {
       s.dispose();
     }

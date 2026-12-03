@@ -1,4 +1,5 @@
 import type {
+  ArchivedSkill,
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
@@ -1266,6 +1267,16 @@ export const useComposerHistory = (teamId: string | undefined, enabled: boolean)
   });
 };
 
+export const useArchivedSkills = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    queryKey: ['skills', teamId, 'archived'] as const,
+    queryFn: () => api.get<ArchivedSkill[]>(`/api/teams/${teamId}/archived-skills`),
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
+    staleTime: STREAM_KEPT_FRESH_MS,
+  });
+};
+
 export const useSkills = (teamId: string | undefined, enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
@@ -2382,6 +2393,58 @@ export function useApiMutations(teamId: string | undefined) {
           input.body,
         ),
       onSuccess: invalidateSkillScope,
+    }),
+    lockSkill: useMutation({
+      meta: { action: '锁定技能' },
+      mutationFn: (input: { id: string; locked: boolean }) =>
+        api.put<{ id: string; locked: boolean }>(
+          `/api/teams/${teamId}/skills/${encodeURIComponent(input.id)}/lock`,
+          { locked: input.locked },
+        ),
+      onMutate: async (input: { id: string; locked: boolean }) => {
+        await qc.cancelQueries({ queryKey: ['skills'] });
+        const previous = qc.getQueryData<SkillRecord[]>(['skills', teamId]);
+        qc.setQueryData<SkillRecord[]>(['skills', teamId], (rows) =>
+          rows?.map((row) =>
+            row.id === input.id && row.lifecycle !== undefined
+              ? { ...row, lifecycle: { ...row.lifecycle, locked: input.locked } }
+              : row,
+          ),
+        );
+        return { previous };
+      },
+      onError: (_error, _input, context) => {
+        if (context?.previous !== undefined) {
+          qc.setQueryData<SkillRecord[]>(['skills', teamId], context.previous);
+        }
+      },
+      onSettled: () => {
+        void qc.invalidateQueries({ queryKey: ['skills'] });
+      },
+    }),
+    restoreSkill: useMutation({
+      meta: { action: '恢复技能' },
+      mutationFn: (id: string) =>
+        api.post<{ id: string }>(
+          `/api/teams/${teamId}/archived-skills/${encodeURIComponent(id)}/restore`,
+          {},
+        ),
+      onMutate: async (id: string) => {
+        await qc.cancelQueries({ queryKey: ['skills', teamId, 'archived'] });
+        const previous = qc.getQueryData<ArchivedSkill[]>(['skills', teamId, 'archived']);
+        qc.setQueryData<ArchivedSkill[]>(['skills', teamId, 'archived'], (rows) =>
+          rows?.filter((row) => row.id !== id),
+        );
+        return { previous };
+      },
+      onError: (_error, _id, context) => {
+        if (context?.previous !== undefined) {
+          qc.setQueryData<ArchivedSkill[]>(['skills', teamId, 'archived'], context.previous);
+        }
+      },
+      onSettled: () => {
+        void qc.invalidateQueries({ queryKey: ['skills'] });
+      },
     }),
     deleteSkill: useMutation({
       meta: { action: '删除技能' },

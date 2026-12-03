@@ -63,6 +63,19 @@ export const skillSourceStatusSchema = z.object({
 });
 export type SkillSourceStatus = z.infer<typeof skillSourceStatusSchema>;
 
+export const SKILL_STALE_AFTER_DAYS = 30;
+export const SKILL_ARCHIVE_AFTER_DAYS = 90;
+
+export const skillLifecycleSchema = z.object({
+  useCount: z.number().int().nonnegative(),
+  lastUsedAt: epochMs.nullable(),
+  locked: z.boolean(),
+  managed: z.boolean(),
+  staleSince: epochMs.nullable(),
+  archivesAt: epochMs.nullable(),
+});
+export type SkillLifecycle = z.infer<typeof skillLifecycleSchema>;
+
 export const skillRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
@@ -70,12 +83,24 @@ export const skillRecordSchema = z.object({
   description: z.string().nullable(),
   computerName: z.string().optional(),
   source: skillSourceStatusSchema.optional(),
+  lifecycle: skillLifecycleSchema.optional(),
 });
 
 export const refreshSkillBodySchema = z.object({
   replaceModified: z.boolean().optional(),
 });
 export type SkillRecord = z.infer<typeof skillRecordSchema>;
+
+export const archivedSkillSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  description: z.string().nullable(),
+  archivedAt: epochMs,
+});
+export type ArchivedSkill = z.infer<typeof archivedSkillSchema>;
+
+export const lockSkillBodySchema = z.object({ locked: z.boolean() });
+export type LockSkillBody = z.infer<typeof lockSkillBodySchema>;
 
 export const skillFileBodySchema = z.object({
   path: z.string().min(1),

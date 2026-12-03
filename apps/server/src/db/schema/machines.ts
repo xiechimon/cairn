@@ -187,6 +187,16 @@ export const skillAudit = sqliteTable('skill_audit', {
   createdAt: epochMs('createdAt').notNull(),
 });
 
+export const skillState = sqliteTable('skill_state', {
+  skillId: text('skillId').primaryKey(),
+  useCount: integer('useCount').notNull().default(0),
+  lastUsedAt: epochMs('lastUsedAt'),
+  locked: integer('locked', { mode: 'boolean' }).notNull().default(false),
+  trackedSince: epochMs('trackedSince').notNull(),
+  archivedAt: epochMs('archivedAt'),
+  archivedDir: text('archivedDir'),
+});
+
 export const skillLearningEvent = sqliteTable(
   'skill_learning_event',
   {

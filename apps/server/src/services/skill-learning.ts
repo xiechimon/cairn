@@ -11,6 +11,7 @@ import {
   type SkillLearningEventRecord,
   type SkillLearningNoticeContent,
   type SkillRecord,
+  skillCallName,
   skillLearningNoticeContentSchema,
 } from '@cairn/shared';
 import { buildSkillEntry } from '@cairn/shared/skill-frontmatter';
@@ -289,6 +290,8 @@ export function skillReviewPromptSection(input: {
   workSteps: readonly ReviewWorkStep[];
   earlierNotices: readonly EarlierSkillNotice[];
   suppressedSkills?: readonly SkillSuppressionEntry[];
+  lockedSkills?: ReadonlySet<string>;
+  loadedSkills?: readonly string[];
 }): string {
   const skillsFull = input.skills.length >= input.maxTeamSkills;
   const skillList =
@@ -300,7 +303,10 @@ export function skillReviewPromptSection(input: {
               0,
               EXISTING_SKILL_EXCERPT_CHARS,
             );
-            return `- ${skill.name}: ${skill.description || '(no description)'}\n${excerpt}`;
+            const lock = input.lockedSkills?.has(skill.id)
+              ? ' (locked by the user: never update)'
+              : '';
+            return `- ${skill.name}${lock}: ${skill.description || '(no description)'}\n${excerpt}`;
           })
           .join('\n');
   const workStepLines =
@@ -337,10 +343,12 @@ export function skillReviewPromptSection(input: {
     '  (b) "technique": a non-obvious multi-step technique worked: a work step failed, then a different approach the agent found itself succeeded. When a user message told the agent what to do instead (named the command, branch, flag or approach) before the working step, that is a correction, not a technique.',
     '  (c) "outdated_skill": an existing team skill proved wrong or outdated; only "update" that skill.',
     '- A single correction is not a skill, even when it says "always", "next time" or "remember": the Coordinator keeps it in memory. A fact, a preference for every answer, or a general principle (such as "check real records instead of guessing" or "verify before claiming") is also memory, not a skill. Return null for these.',
-    '- Explicitly ignore one-off tasks, environment failures, transient errors, claims that a tool is broken, or attempts that never worked.',
+    '- Explicitly ignore one-off tasks; environment failures such as a missing command, an uninstalled package or unset credentials (the user fixes those); transient errors that resolved; and negative claims that a tool or feature does not work (they harden into refusals long after the problem is fixed). Never write attempts that never worked up as a procedure or a recommended approach.',
     '- Cite the evidence with the [n] numbers shown below: "evidence":{"messages":[...],"steps":[...]}. A "correction" cites 2+ user messages that correct the same class of task; a "technique" cites the failed work step and the work step that then succeeded, and the server drops it when a user message between them named what the working step did; an "outdated_skill" cites the message or step that showed the skill was wrong. The server drops a skill whose cited evidence does not meet these rules.',
     '- "instructions" is a procedure of at least 2 concrete numbered steps; a one-line principle is not a skill.',
-    '- Prefer "update" on an existing team skill whenever an existing skill already covers the domain; only use "create" with a reusable class-level kebab-case name when no existing skill covers it.',
+    '- When a skill under "Skills loaded in this conversation" covers the lesson, update that skill before any other. Otherwise prefer "update" on an existing team skill whenever one already covers the domain; only use "create" with a reusable class-level kebab-case name when no existing skill covers it.',
+    '- Never propose an update of a skill marked locked; if a locked skill is wrong, return null.',
+    '- On "update", rewrite the wrong sentence or step in place; never append a correction or an "UPDATE:" note below the old text.',
     '- Do not repeat a skill that was already applied in Earlier skill notices unless new evidence requires revising it.',
     '- Never recreate or re-propose any skill or topic listed under Suppressed skills/topics (the user explicitly undid those).',
     capacityRule,
@@ -349,6 +357,9 @@ export function skillReviewPromptSection(input: {
     '',
     'Existing team skills:',
     skillList,
+    '',
+    'Skills loaded in this conversation:',
+    (input.loadedSkills?.length ?? 0) === 0 ? '(none)' : (input.loadedSkills ?? []).join(', '),
     '',
     'Recent work steps:',
     workStepLines,
@@ -369,6 +380,8 @@ export function skillOnlyPrompt(input: {
   workSteps: readonly ReviewWorkStep[];
   earlierNotices: readonly EarlierSkillNotice[];
   suppressedSkills?: readonly SkillSuppressionEntry[];
+  lockedSkills?: ReadonlySet<string>;
+  loadedSkills?: readonly string[];
 }): string {
   const transcript =
     input.evidence.length === 0
@@ -448,6 +461,52 @@ function parseEvidence(value: unknown): SkillEvidence {
       ? (value as Record<string, unknown>)
       : {};
   return { messages: citedNumbers(obj.messages), steps: citedNumbers(obj.steps) };
+}
+
+export function skillRejectionReason(input: {
+  proposed: ProposedSkill;
+  evidence: readonly ReviewMessage[];
+  workSteps: readonly ReviewWorkStep[];
+  lockedSkills?: ReadonlySet<string>;
+  archivedSkills?: ReadonlySet<string>;
+}): string | null {
+  const name = input.proposed.name.trim();
+  if (input.proposed.action === 'update' && input.lockedSkills?.has(name)) {
+    return `skill ${name} is locked by the user`;
+  }
+  if (input.proposed.action === 'create' && input.archivedSkills?.has(name)) {
+    return `skill ${name} is archived; restore it from Settings -> Skills -> Archived`;
+  }
+  return skillEvidenceGap(input);
+}
+
+export function extractLoadedSkills(
+  rows: readonly { content: unknown }[],
+  skills: readonly { id: string }[],
+): string[] {
+  const known = new Set(skills.map((skill) => skill.id));
+  const loaded: string[] = [];
+  for (const row of rows) {
+    const obj = parseContentObject(row.content) as {
+      kind?: unknown;
+      call?: { name?: unknown; arguments?: unknown; isError?: unknown; result?: unknown };
+    } | null;
+    if (obj === null || obj.kind !== 'toolcall' || typeof obj.call?.name !== 'string') continue;
+    if (obj.call.isError === true) continue;
+    const args =
+      obj.call.arguments !== null && typeof obj.call.arguments === 'object'
+        ? (obj.call.arguments as Record<string, unknown>)
+        : {};
+    const coordinatorRead =
+      obj.call.name === 'skills' && (args.path === undefined || args.path === SKILL_ENTRY_FILE);
+    const name = coordinatorRead
+      ? typeof args.skillId === 'string'
+        ? args.skillId
+        : null
+      : skillCallName({ id: '', name: obj.call.name, arguments: args });
+    if (name !== null && known.has(name) && !loaded.includes(name)) loaded.push(name);
+  }
+  return loaded;
 }
 
 export function skillEvidenceGap(input: {
@@ -574,9 +633,11 @@ export function planSkillLearning(input: {
   workSteps: readonly ReviewWorkStep[];
   earlierNotices?: readonly EarlierSkillNotice[];
   suppressedSkills?: readonly SkillSuppressionEntry[];
+  lockedSkills?: ReadonlySet<string>;
+  archivedSkills?: ReadonlySet<string>;
 }): PlannedSkillAction | null {
   if (input.proposed === null) return null;
-  if (skillEvidenceGap({ ...input, proposed: input.proposed }) !== null) return null;
+  if (skillRejectionReason({ ...input, proposed: input.proposed }) !== null) return null;
   const maxTeamSkills = input.maxTeamSkills ?? SKILL_LEARNING_MAX_TEAM_SKILLS;
   const name = String(redactSecrets(input.proposed.name).value).trim();
   if (!SKILL_DIR_NAME_RE.test(name)) return null;

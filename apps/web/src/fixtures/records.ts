@@ -30,6 +30,7 @@ import {
   type RunTrace,
   type SecretListEntry,
   type ServerTextKey,
+  type SkillLifecycle,
   type SkillSourceStatus,
   type StepPromptOrigin,
   type StepQueueBlocked,
@@ -296,6 +297,7 @@ export interface SkillRow {
   description: string;
   computerName?: string;
   source?: SkillSourceStatus;
+  lifecycle?: SkillLifecycle;
 }
 
 export interface McpRow {
@@ -343,6 +345,7 @@ export interface MachineRow {
 
 export interface ResourcesContent {
   skills: SkillRow[];
+  archivedSkills?: import('@cairn/shared').ArchivedSkill[];
   mcpServers: McpRow[];
   mcpConnectors?: import('@cairn/shared').McpConnectorRecord[];
   githubConnector?: import('@cairn/shared').GithubConnectorAvailability;

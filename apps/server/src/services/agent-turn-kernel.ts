@@ -87,6 +87,25 @@ export function emitTurnTextDelta(deps: MachineDeps, stepRow: StepRow, text: str
   deps.convHub?.publishTextDelta(stepRow.buildId, text);
 }
 
+export function readTurnRowContent(
+  db: MachineDeps['db'],
+  stepRow: Pick<StepRow, 'buildId'>,
+  rowId: string,
+): unknown {
+  if (isChiefConversation(stepRow.buildId)) {
+    return db
+      .select({ content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.id, rowId), eq(chiefMessage.threadId, stepRow.buildId)))
+      .get()?.content;
+  }
+  return db
+    .select({ content: message.content })
+    .from(message)
+    .where(and(eq(message.id, rowId), eq(message.conversationId, stepRow.buildId)))
+    .get()?.content;
+}
+
 export function readTurnTranscriptContents(
   db: MachineDeps['db'],
   stepRow: Pick<StepRow, 'kind' | 'buildId'>,

@@ -19,6 +19,7 @@ import type {
 import {
   backgroundTaskMessageId,
   CORE_COORDINATOR_TOOLS,
+  classifySkillFact,
   claudeLoginSchema,
   HOST_NAME_NEEDS_LOOPBACK_REFUSAL,
   HOST_NAME_TAKEN_REFUSAL,
@@ -33,6 +34,7 @@ import {
   parseStoredCapabilities,
   RUNNER_ALREADY_SERVING_CODE,
   RUNNER_ALREADY_SERVING_REFUSAL,
+  skillFactsFromContents,
   transcriptPromptRowId,
   WORKER_ASK_USER_TOOL,
   WORKER_HAND_BACK_TOOL,
@@ -64,7 +66,7 @@ import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { includingArchived } from './active-records.js';
-import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
+import { emitTurnRow, emitTurnTextDelta, readTurnRowContent } from './agent-turn-kernel.js';
 import { markDelivered, receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta } from './attachments.js';
@@ -88,6 +90,7 @@ import {
   stepMessageCreatedAt,
 } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { recordLocalSkillUses } from './skill-lifecycle.js';
 import type { LocalSkill } from './skills.js';
 import { listSkillFiles, readSkillFileBytes } from './skills.js';
 
@@ -1325,6 +1328,13 @@ export function reportTool(
     );
   } else {
     markProgress(deps, row, now);
+  }
+  const loaded = classifySkillFact(call);
+  if (
+    loaded !== null &&
+    skillFactsFromContents([readTurnRowContent(deps.db, row, call.id)]).length === 0
+  ) {
+    recordLocalSkillUses(deps.db, deps.skillsDir, [loaded], now);
   }
   const messageRow = {
     id: call.id,

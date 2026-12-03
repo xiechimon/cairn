@@ -32,6 +32,7 @@ import { getModelSources, getProvidersEnvelope } from './providers.js';
 import { routingRuleIssues } from './routing-rule-issues.js';
 import { listRoutingSettings } from './routing-rules.js';
 import { skillSourceStatus } from './skill-import.js';
+import { skillLifecycles } from './skill-lifecycle.js';
 import { queuedThreadsByMachine } from './step-queue.js';
 import { listTasks } from './tasks.js';
 import { listThreadPrs } from './thread-pr.js';
@@ -134,16 +135,24 @@ export function listTeamMachines(ctx: AppContext, teamId: string) {
 }
 
 export function listTeamSkills(ctx: AppContext, teamId: string) {
-  return scanTeamSkills(ctx).map((s) =>
-    skillRecordSchema.parse({
+  const skills = scanTeamSkills(ctx);
+  const lifecycles = skillLifecycles(
+    ctx.db,
+    skills.filter((s) => s.computerName === undefined),
+    nowMs(),
+  );
+  return skills.map((s) => {
+    const lifecycle = s.computerName === undefined ? lifecycles.get(s.id) : undefined;
+    return skillRecordSchema.parse({
       id: s.id,
       teamId,
       name: s.name,
       description: s.description,
       ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
       ...withSkillSource(ctx, teamId, s),
-    }),
-  );
+      ...(lifecycle !== undefined ? { lifecycle } : {}),
+    });
+  });
 }
 
 export function withSkillSource(

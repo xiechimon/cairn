@@ -12124,6 +12124,7 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "skill_audit",
   "skill_learning_event",
   "skill_learning_suppression",
+  "skill_state",
   "gate_digest",
   "gate_round",
   "gate_verdict",
@@ -12370,6 +12371,21 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "method": "POST",
     "note": "undo an automatically learned skill creation or update",
     "path": "/api/teams/{id}/skill-learning/{eid}/undo",
+  },
+  {
+    "method": "PUT",
+    "note": "body {locked}: a locked skill cannot be changed by any agent or archived; people still edit it",
+    "path": "/api/teams/{id}/skills/{sid}/lock",
+  },
+  {
+    "method": "GET",
+    "note": "skills the daily lifecycle sweep archived after 90 days without use",
+    "path": "/api/teams/{id}/archived-skills",
+  },
+  {
+    "method": "POST",
+    "note": "move an archived skill back; 409 when an active skill has the same name",
+    "path": "/api/teams/{id}/archived-skills/{sid}/restore",
   },
   {
     "method": "GET",

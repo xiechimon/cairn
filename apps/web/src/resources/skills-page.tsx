@@ -1,13 +1,14 @@
-import { SKILL_PAGE_COPY } from '@cairn/shared';
+import { SKILL_ARCHIVE_AFTER_DAYS, SKILL_PAGE_COPY } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
-import { useApiMutations, useSkills } from '../api/hooks.js';
+import { useApiMutations, useArchivedSkills, useSkills } from '../api/hooks.js';
 import { mapSkills } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { TOPBAR_TEXT_BUTTON } from '../board/filter-panel.js';
+import { shortDate } from '../board/rel-time.js';
 import { Disclosure } from '../components/disclosure.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -51,6 +52,7 @@ const SkillDialog = retryableLazy(() =>
 const SORT_OPTIONS = ['默认', '名称'] as const;
 const SORT_KEYS: Record<(typeof SORT_OPTIONS)[number], string> = { 默认: 'D', 名称: 'N' };
 type SortKind = (typeof SORT_OPTIONS)[number];
+const DAY_MS = 24 * 60 * 60_000;
 
 export function SkillsPage() {
   const { t } = useI18n();
@@ -59,7 +61,11 @@ export function SkillsPage() {
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const skillsQ = useSkills(teamId, live);
+  const archivedQ = useArchivedSkills(teamId, live);
   const rows = live ? mapSkills(skillsQ.data ?? []) : (fixture.resources?.skills ?? []);
+  const archivedRows = live ? (archivedQ.data ?? []) : (fixture.resources?.archivedSkills ?? []);
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const now = Date.now();
   const managedRows = rows.filter((row) => row.computerName === undefined);
   const computerRows = rows.filter((row) => row.computerName !== undefined);
   const empty = (!live || skillsQ.isSuccess) && managedRows.length === 0;
@@ -136,6 +142,94 @@ export function SkillsPage() {
       },
     });
   };
+
+  const toggleLock = (id: string, locked: boolean) => {
+    if (!live) return;
+    mutations.lockSkill.mutate(
+      { id, locked },
+      {
+        onSuccess: () => {
+          if (locked) toastSuccess(t('已锁定：Agent 不会再修改或归档「{name}」。', { name: id }));
+        },
+        onError: (error) => toastError(t('未能更改锁定，请重试。'), error),
+      },
+    );
+  };
+
+  const restore = (id: string) => {
+    if (!live) return;
+    mutations.restoreSkill.mutate(id, {
+      onError: (error) =>
+        toastError(
+          error instanceof ApiError && error.status === 409
+            ? t('已有同名技能，先改名或删除它再恢复。')
+            : t('恢复技能失败，请重试。'),
+          error,
+        ),
+    });
+  };
+
+  const lifecycleMeta = (skill: (typeof rows)[number]): string[] => {
+    const life = skill.lifecycle;
+    if (life === undefined) return [];
+    if (life.locked) return [t('已锁定')];
+    if (life.staleSince === null || life.archivesAt === null) return [];
+    const lastActive = life.archivesAt - SKILL_ARCHIVE_AFTER_DAYS * DAY_MS;
+    return [
+      t('{days} 天未用', { days: Math.floor((now - lastActive) / DAY_MS) }),
+      t('{date}自动归档', { date: shortDate(life.archivesAt, t) }),
+    ];
+  };
+
+  const archivedSection =
+    archivedRows.length === 0 ? null : (
+      <div className="mt-4" data-testid="archived-skills-section">
+        <SettingsCard className="divide-y-0">
+          <Button
+            variant="ghost"
+            data-testid="archived-skills-toggle"
+            aria-expanded={archivedOpen}
+            className={cn(
+              SETTINGS_ROW_CLS,
+              'h-auto w-full rounded-none font-normal text-content-secondary hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover',
+            )}
+            onClick={() => setArchivedOpen((open) => !open)}
+          >
+            <span className="truncate text-ui">
+              {t('已归档（{count}）', { count: archivedRows.length })}
+            </span>
+            <ChevronRight
+              aria-hidden
+              className={cn(
+                'size-5 flex-none text-content-tertiary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                archivedOpen && 'rotate-90',
+              )}
+            />
+          </Button>
+          <Disclosure open={archivedOpen}>
+            <div className="divide-y divide-border border-t border-border">
+              {archivedRows.map((skill) => (
+                <ResourceRow key={skill.id} data-testid="archived-skill-row">
+                  <RowText>
+                    <RowTitle>{skill.name}</RowTitle>
+                    <RowDesc>{skill.description ?? ''}</RowDesc>
+                  </RowText>
+                  <RowMeta>{t('{date}归档', { date: shortDate(skill.archivedAt, t) })}</RowMeta>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    data-testid="archived-skill-restore"
+                    onClick={() => restore(skill.id)}
+                  >
+                    {t('恢复')}
+                  </Button>
+                </ResourceRow>
+              ))}
+            </div>
+          </Disclosure>
+        </SettingsCard>
+      </div>
+    );
 
   const computerSkillsSection =
     computerSkills.length === 0 ? null : (
@@ -218,6 +312,7 @@ export function SkillsPage() {
                   {t('导入')}
                 </Button>
               </div>
+              {archivedSection}
               {computerSkillsSection}
             </>
           }
@@ -315,6 +410,15 @@ export function SkillsPage() {
                         sideOffset={4}
                         className="w-auto min-w-40"
                       >
+                        {skill.lifecycle !== undefined && (
+                          <KeyedMenuItem
+                            shortcut="L"
+                            data-testid="skill-row-menu-lock"
+                            onClick={() => toggleLock(skill.name, !skill.lifecycle?.locked)}
+                          >
+                            {skill.lifecycle.locked ? t('解锁') : t('锁定')}
+                          </KeyedMenuItem>
+                        )}
                         <KeyedMenuItem
                           shortcut="D"
                           confirms
@@ -332,14 +436,27 @@ export function SkillsPage() {
                     <RowTitle>{skill.name}</RowTitle>
                     <RowDesc>{skill.description}</RowDesc>
                   </RowText>
-                  {skillSourceMarks(skill.source, t).length > 0 && (
-                    <RowMeta>{skillSourceMarks(skill.source, t).join(' · ')}</RowMeta>
-                  )}
+                  {(() => {
+                    const meta = [...skillSourceMarks(skill.source, t), ...lifecycleMeta(skill)];
+                    return (
+                      meta.length > 0 && (
+                        <RowMeta className="max-sm:flex max-sm:flex-col max-sm:items-end">
+                          {meta.map((part, index) => (
+                            <span key={part}>
+                              {index > 0 && <span className="max-sm:hidden">{' · '}</span>}
+                              {part}
+                            </span>
+                          ))}
+                        </RowMeta>
+                      )
+                    );
+                  })()}
                   <RowChevron />
                 </ResourceRow>
               ))}
             </ResourceList>
           )}
+          {archivedSection}
           {computerSkillsSection}
         </QueryBoundary>
       )}

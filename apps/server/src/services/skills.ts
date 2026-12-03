@@ -1,5 +1,6 @@
 import {
   type Dirent,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -25,9 +26,9 @@ import {
 import { realpathOfNearest } from '@cairn/shared/realpath-nearest';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
 import { isCairnTrashPath, moveToTrash } from '@cairn/shared/trash';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { skillAudit } from '../db/schema.js';
+import { skillAudit, skillState } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { samePathOrInside } from '../lib/local-source.js';
@@ -154,7 +155,7 @@ function assertCairnOwnsEntry(path: string): void {
   }
 }
 
-function assertCairnWritable(path: string): void {
+export function assertCairnWritable(path: string): void {
   if (isInsideSharedSkillRoot(path)) {
     throw new HttpError(
       409,
@@ -383,6 +384,7 @@ function insertSkillAudit(
     actor: SkillAuditActor;
     action: 'create' | 'update' | 'delete';
     bytes: number;
+    at?: number;
   },
 ): void {
   db.insert(skillAudit)
@@ -393,9 +395,88 @@ function insertSkillAudit(
       actorId: row.actor.id,
       action: row.action,
       bytes: row.bytes,
-      createdAt: nowMs(),
+      createdAt: row.at ?? nowMs(),
     })
     .run();
+}
+
+export const SKILL_ARCHIVE_DIR = '.archive';
+
+export function archivedSkillDirs(db: Db, skillsDir: string): Map<string, string> {
+  return new Map(
+    db
+      .select({ skillId: skillState.skillId, archivedDir: skillState.archivedDir })
+      .from(skillState)
+      .where(isNotNull(skillState.archivedAt))
+      .all()
+      .flatMap((row) =>
+        row.archivedDir !== null &&
+        existsSync(join(skillsDir, SKILL_ARCHIVE_DIR, row.archivedDir, SKILL_ENTRY_FILE))
+          ? [[row.skillId, row.archivedDir] as const]
+          : [],
+      ),
+  );
+}
+
+function releaseSkillName(
+  opts: { db: Db; skillsDir: string; actor: SkillAuditActor },
+  name: string,
+): void {
+  if (archivedSkillDirs(opts.db, opts.skillsDir).has(name)) {
+    throw new HttpError(
+      409,
+      `an archived skill named ${name} exists; restore it from Settings -> Skills -> Archived and edit it, or pick another name`,
+    );
+  }
+  const left = opts.db
+    .select({ archivedAt: skillState.archivedAt })
+    .from(skillState)
+    .where(eq(skillState.skillId, name))
+    .get();
+  if (left === undefined) return;
+  if (left.archivedAt !== null) {
+    insertSkillAudit(opts.db, {
+      skillId: name,
+      actor: opts.actor,
+      action: 'delete',
+      bytes: 0,
+      at: left.archivedAt,
+    });
+  }
+  opts.db.delete(skillState).where(eq(skillState.skillId, name)).run();
+}
+
+function moveSkillState(db: Db, from: string, to: string): void {
+  const row = db.select().from(skillState).where(eq(skillState.skillId, from)).get();
+  if (row === undefined) return;
+  if (row.archivedAt === null) {
+    db.update(skillState).set({ skillId: to }).where(eq(skillState.skillId, from)).run();
+    return;
+  }
+  db.insert(skillState)
+    .values({
+      skillId: to,
+      useCount: row.useCount,
+      lastUsedAt: row.lastUsedAt,
+      locked: row.locked,
+      trackedSince: nowMs(),
+    })
+    .run();
+}
+
+export function assertAgentMayChangeSkill(db: Db, skillId: string): void {
+  const locked =
+    db
+      .select({ locked: skillState.locked })
+      .from(skillState)
+      .where(eq(skillState.skillId, skillId))
+      .get()?.locked === true;
+  if (locked) {
+    throw new HttpError(
+      409,
+      `skill ${skillId} is locked by the user, so agents cannot change it. Do not retry or recreate it under another name; tell the user the change you would make and let them edit or unlock it in Settings -> Skills.`,
+    );
+  }
 }
 
 export function assertSkillWriteWithinUserSkillsRoot(
@@ -443,6 +524,7 @@ export function createLocalSkill(
     throw new HttpError(409, `skill id ${body.name} already exists (directory ${clash.dirName})`);
   }
   assertSkillWriteWithinUserSkillsRoot(opts.skillsDir, dir);
+  releaseSkillName(opts, body.name);
   for (const file of body.files) writeSkillFile(dir, file);
   insertSkillAudit(opts.db, { skillId: truth.name, actor: opts.actor, action: 'create', bytes });
   return skillRecordSchema.parse({
@@ -479,6 +561,7 @@ export function updateLocalSkill(
 ): SkillRecord {
   const resolved = resolveLocalSkill(opts.skillsDir, skillId);
   if (!resolved) throw new NotFoundError(`skill ${skillId}`);
+  if (opts.actor.type === 'agent') assertAgentMayChangeSkill(opts.db, resolved.skill.id);
   if (lstatSync(resolved.dir).isSymbolicLink()) {
     throw new HttpError(409, `skill ${skillId} is a symlink; edit it at its source`);
   }
@@ -499,6 +582,7 @@ export function updateLocalSkill(
       if (clash) {
         throw new HttpError(409, `skill id ${name} already exists (directory ${clash.dirName})`);
       }
+      releaseSkillName(opts, name);
     }
   } else {
     if (body.name !== resolved.skill.id) {
@@ -517,6 +601,7 @@ export function updateLocalSkill(
     description = resolved.skill.description ?? body.description;
   }
   for (const file of body.files) writeSkillFile(resolved.dir, file);
+  if (name !== resolved.skill.id) moveSkillState(opts.db, resolved.skill.id, name);
   insertSkillAudit(opts.db, { skillId: name, actor: opts.actor, action: 'update', bytes });
   return skillRecordSchema.parse({
     id: name,
@@ -568,6 +653,10 @@ export async function deleteLocalSkill(
     );
   }
   insertSkillAudit(opts.db, { skillId, actor: opts.actor, action: 'delete', bytes });
+  opts.db
+    .delete(skillState)
+    .where(and(eq(skillState.skillId, skillId), isNull(skillState.archivedAt)))
+    .run();
   return {
     id: skillId,
     trashedTo,

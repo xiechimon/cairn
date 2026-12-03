@@ -136,6 +136,21 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'undo an automatically learned skill creation or update',
   },
   {
+    method: 'PUT',
+    path: '/api/teams/{id}/skills/{sid}/lock',
+    note: 'body {locked}: a locked skill cannot be changed by any agent or archived; people still edit it',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/archived-skills',
+    note: 'skills the daily lifecycle sweep archived after 90 days without use',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/archived-skills/{sid}/restore',
+    note: 'move an archived skill back; 409 when an active skill has the same name',
+  },
+  {
     method: 'GET',
     path: '/api/teams/{id}/chief',
     query: ['threadId'],

@@ -34,6 +34,7 @@ import {
   applySkillLearningPlan,
   collectTeamSkillsForReview,
   extractEarlierSkillNotices,
+  extractLoadedSkills,
   extractReviewWorkSteps,
   lastSkillReviewAt,
   listRecentScopeMessageRows,
@@ -42,10 +43,11 @@ import {
   planSkillLearning,
   recordEmptySkillReview,
   SKILL_ANSWER_SHAPE,
-  skillEvidenceGap,
   skillOnlyPrompt,
+  skillRejectionReason,
   skillReviewPromptSection,
 } from '../services/skill-learning.js';
+import { archivedSkillIds, lockedSkillIds } from '../services/skill-lifecycle.js';
 import { backgroundModelRoute } from './credentials.js';
 import { providerBinding } from './provider-binding.js';
 import { summarizerFor } from './runtime/compaction.js';
@@ -248,13 +250,17 @@ export function createMemoryConsolidationSweep(
               projectId,
               computedAt - EVIDENCE_WINDOW_MS,
             );
+            const skills = collectTeamSkillsForReview(deps.skillsDir);
             return {
               evidence: ev,
-              skills: collectTeamSkillsForReview(deps.skillsDir),
+              skills,
               maxTeamSkills,
               workSteps: extractReviewWorkSteps(rawScopeRows),
               earlierNotices: extractEarlierSkillNotices(rawScopeRows),
               suppressedSkills: listSuppressedSkills(deps.db, teamId),
+              lockedSkills: lockedSkillIds(deps.db),
+              archivedSkills: archivedSkillIds(deps.db, deps.skillsDir),
+              loadedSkills: extractLoadedSkills(rawScopeRows, skills),
             };
           })()
         : null;
@@ -410,7 +416,8 @@ export function createMemoryConsolidationSweep(
           projectId,
           status: proposed === null ? 'empty' : 'rejected',
           reviewedMessageAt: messageAtAtStart,
-          summary: proposed === null ? '' : (skillEvidenceGap({ ...skillContext, proposed }) ?? ''),
+          summary:
+            proposed === null ? '' : (skillRejectionReason({ ...skillContext, proposed }) ?? ''),
         });
       } else {
         applySkillLearningPlan(

@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { MachineDoneBody, SkillInjectionRecord } from '@cairn/shared';
 import { SKILL_INJECTION_CHECK_KIND } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -11,8 +13,14 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import type { MachineDeps } from '../src/services/machines.js';
-import { bootServer, finishStepForClaim, seedSessionRoute, type TestServer } from './helpers.js';
+import { type MachineDeps, reportTool } from '../src/services/machines.js';
+import {
+  bootServer,
+  finishStepForClaim,
+  req,
+  seedSessionRoute,
+  type TestServer,
+} from './helpers.js';
 import { insertStepFixture } from './step-groups-fixture.js';
 
 const disposables: (() => void)[] = [];
@@ -108,15 +116,17 @@ function makeWorld(opts: {
     createdAt: base,
     skillInjection: opts.skillInjection,
   });
-  if (opts.toolContent !== undefined) {
+  const contents = Array.isArray(opts.toolContent) ? opts.toolContent : [opts.toolContent];
+  for (const [index, content] of contents.entries()) {
+    if (content === undefined) continue;
     s.db
       .insert(messageTable)
       .values({
-        id: `msg-${suffix}`,
+        id: `msg-${suffix}-${index}`,
         conversationId: buildId,
         role: 'assistant',
-        content: opts.toolContent,
-        createdAt: base,
+        content,
+        createdAt: base + index,
       })
       .run();
   }
@@ -230,5 +240,75 @@ describe('the finishStep skill-injection assertion (#1186)', () => {
     expect(got.level).toBe('ok');
     expect(got.reds).toEqual([]);
     expect(got.yellows).toEqual([]);
+  });
+
+  test('S8 a skill load counts once when its result arrives: not again on a repeat report, at step finish, or in later steps of the build', async () => {
+    const w = makeWorld({ skillsAllowlist: null, skillInjection: { hits: [] } });
+    for (const id of ['demo-skill', 'denied-skill']) {
+      mkdirSync(join(w.s.skillsDir, id), { recursive: true });
+      writeFileSync(
+        join(w.s.skillsDir, id, 'SKILL.md'),
+        `---\nname: ${id}\ndescription: ${id} steps\n---\n\n1. One.\n2. Two.\n`,
+      );
+    }
+    const uses = async () => {
+      const skills = (await (await req(w.s.app, 'GET', '/api/skills')).json()) as {
+        id: string;
+        lifecycle?: { useCount: number; lastUsedAt: number | null };
+      }[];
+      return new Map(skills.map((skill) => [skill.id, skill.lifecycle]));
+    };
+    const load = { id: 'call-1', name: 'Skill', arguments: { skill: 'demo-skill' } };
+
+    reportTool(w.deps, w.machineId, w.stepId, load);
+    expect((await uses()).get('demo-skill')?.useCount).toBe(0);
+
+    reportTool(w.deps, w.machineId, w.stepId, { ...load, result: 'skill body' });
+    reportTool(w.deps, w.machineId, w.stepId, { ...load, result: 'skill body' });
+    reportTool(w.deps, w.machineId, w.stepId, {
+      id: 'call-2',
+      name: 'Read',
+      arguments: { file_path: '/skills/denied-skill/SKILL.md' },
+      result: 'EACCES',
+      isError: true,
+    });
+    reportTool(w.deps, w.machineId, w.stepId, {
+      id: 'call-3',
+      name: 'Skill',
+      arguments: { skill: 'not-a-team-skill' },
+      result: 'body',
+    });
+    const afterLoad = await uses();
+    expect(afterLoad.get('demo-skill')?.useCount).toBe(1);
+    expect(afterLoad.get('denied-skill')?.useCount).toBe(0);
+    const firstUsedAt = afterLoad.get('demo-skill')?.lastUsedAt;
+    expect(firstUsedAt).not.toBeNull();
+
+    await finishStepForClaim(
+      w.deps,
+      w.machineId,
+      w.stepId,
+      doneBody({ injected: ['demo-skill'], omitted: [], unrendered: [] }),
+    );
+    const laterStep = `${w.stepId}-later`;
+    insertStepFixture(w.s.db, {
+      id: laterStep,
+      buildId: w.buildId,
+      kind: 'build',
+      status: 'claimed',
+      machineId: w.machineId,
+      createdAt: nowMs(),
+      skillInjection: { hits: [] },
+    });
+    await finishStepForClaim(
+      w.deps,
+      w.machineId,
+      laterStep,
+      doneBody({ injected: [], omitted: [], unrendered: [] }),
+    );
+    expect((await uses()).get('demo-skill')).toMatchObject({
+      useCount: 1,
+      lastUsedAt: firstUsedAt,
+    });
   });
 });

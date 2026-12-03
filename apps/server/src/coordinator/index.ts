@@ -68,6 +68,10 @@ import {
 } from '../services/own-computer.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
 import { markProviderModelTextOnly } from '../services/providers.js';
+import {
+  SKILL_LIFECYCLE_SWEEP_INTERVAL_MS,
+  sweepSkillLifecycle,
+} from '../services/skill-lifecycle.js';
 import { writeMemoryTraceGuarded } from '../services/step-groups/memory-trace.js';
 import { readQuota } from '../services/step-groups/quota.js';
 import {
@@ -875,6 +879,24 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     },
   );
 
+  let lastSkillLifecycleSweepAt: number | null = null;
+  const sweepSkills = (): void => {
+    const now = (options.now ?? nowMs)();
+    if (
+      lastSkillLifecycleSweepAt !== null &&
+      now - lastSkillLifecycleSweepAt < SKILL_LIFECYCLE_SWEEP_INTERVAL_MS
+    ) {
+      return;
+    }
+    lastSkillLifecycleSweepAt = now;
+    try {
+      const archived = sweepSkillLifecycle(machine.db, machine.skillsDir, now);
+      if (archived.length > 0) logger.info({ archived }, 'skill lifecycle archived unused skills');
+    } catch (error) {
+      logger.warn({ error: String(error) }, 'skill lifecycle sweep failed');
+    }
+  };
+
   const tick = (): void => {
     if (closing) return;
     sweepExpiredBackgroundComputerCalls({
@@ -897,6 +919,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     idleMemory.sweep();
     consolidation.sweep();
     preExpiryFold.sweep();
+    sweepSkills();
     void runtime
       .closeIdle(options.idleCloseMs ?? IDLE_CLOSE_MS)
       .then((closed) => {

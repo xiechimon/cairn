@@ -13,6 +13,7 @@ import {
   githubReposResponseSchema,
   importSkillBodySchema,
   isDeprecatedPresetModel,
+  lockSkillBodySchema,
   managedUpdateRuntimeSchema,
   mcpOAuthRelayCancelBodySchema,
   mcpOAuthRelayCompleteBodySchema,
@@ -223,6 +224,11 @@ import {
   type SkillLearningEventDeps,
   undoSkillLearningEvent,
 } from './services/skill-learning.js';
+import {
+  listArchivedSkills,
+  restoreArchivedSkill,
+  setSkillLocked,
+} from './services/skill-lifecycle.js';
 import {
   createLocalSkill,
   deleteLocalSkill,
@@ -534,6 +540,28 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
       c.req.param('sid'),
     );
     return c.json(deleted);
+  });
+
+  app.put('/api/teams/:id/skills/:sid/lock', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerSession(c, 'lock skills on this machine');
+    refuseComputerSkill(ctx, c.req.param('sid'));
+    const body = parseWith(lockSkillBodySchema, await jsonBody(c), 'body');
+    setSkillLocked(ctx.db, ctx.skillsDir, c.req.param('sid'), body.locked, nowMs());
+    return c.json({ id: c.req.param('sid'), locked: body.locked });
+  });
+
+  app.get('/api/teams/:id/archived-skills', (c) => {
+    requireTeam(ctx, c.req.param('id'));
+    return c.json(listArchivedSkills(ctx.db, ctx.skillsDir));
+  });
+
+  app.post('/api/teams/:id/archived-skills/:sid/restore', (c) => {
+    requireTeam(ctx, c.req.param('id'));
+    requireOwnerSession(c, 'restore skills on this machine');
+    restoreArchivedSkill(ctx.db, ctx.skillsDir, c.req.param('sid'), nowMs());
+    return c.json({ id: c.req.param('sid') });
   });
 
   app.get('/api/teams/:id/skills/:sid', (c) => {

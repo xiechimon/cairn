@@ -3635,4 +3635,21 @@ export const EN: Record<string, string> = {
   '搜索执行机…': 'Search runners…',
   没有匹配的执行机: 'No matching runners',
   设置路径: 'Settings breadcrumb',
+  锁定: 'Lock',
+  解锁: 'Remove lock',
+  已锁定: 'Locked',
+  锁定技能: 'Lock skill',
+  恢复技能: 'Restore skill',
+  '已归档（{count}）': 'Archived ({count})',
+  '{date}归档': 'Archived {date}',
+  '{days} 天未用': 'Unused {days#1 day|# days}',
+  '已用 {count} 次': 'Used {count#1 time|# times}',
+  '上次使用 {date}': 'last used {date}',
+  '{date}自动归档': 'archives {date}',
+  '已锁定：Agent 不会再修改或归档「{name}」。':
+    'Locked: agents will no longer change or archive "{name}".',
+  '未能更改锁定，请重试。': 'Could not change the lock. Try again.',
+  '已有同名技能，先改名或删除它再恢复。':
+    'A skill with this name already exists. Rename or delete it, then restore.',
+  '恢复技能失败，请重试。': 'Could not restore the skill. Try again.',
 };

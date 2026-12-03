@@ -194,6 +194,14 @@ describe('the skills REST surface (rescanned source)', () => {
         teamId: s.team.id,
         name: 'deploy',
         description: '部署流程',
+        lifecycle: {
+          useCount: 0,
+          lastUsedAt: null,
+          locked: false,
+          managed: false,
+          staleSince: null,
+          archivesAt: null,
+        },
       });
       addSkill(skillsDir, 'review', { name: 'review' });
       const again = (await (await req(s.app, 'GET', `/api/skills?teamId=${s.team.id}`)).json()) as {

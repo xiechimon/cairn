@@ -23,6 +23,7 @@ import {
   SECRET_NAME_RULE,
   SHOW_CHART_TOOL,
   SHOW_DIFF_TOOL,
+  SKILL_ENTRY_FILE,
   SUGGEST_REPLIES_TOOL_NAME,
   updateSkillToolParamsSchema,
 } from '@cairn/shared';
@@ -115,7 +116,8 @@ import {
   serverTimezone,
 } from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
-import { createLocalSkill, updateLocalSkill } from './skills.js';
+import { recordLocalSkillUses } from './skill-lifecycle.js';
+import { assertAgentMayChangeSkill, createLocalSkill, updateLocalSkill } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
 import { startThreadBuild } from './thread-message.js';
@@ -556,7 +558,12 @@ export async function executeChiefTool(
         if (skillId === 'agent-reach' && !reachEnabled) {
           throw new HttpError(404, `skill ${skillId} not found`);
         }
-        return json(readSkillDocument(deps, skillId, optStr(params, 'path')));
+        const path = optStr(params, 'path');
+        const document = readSkillDocument(deps, skillId, path);
+        if (path === undefined || path === SKILL_ENTRY_FILE) {
+          recordLocalSkillUses(db, deps.skillsDir, [{ name: skillId, denied: false }], nowMs());
+        }
+        return json(document);
       }
       const scanned = scanTeamSkills(deps).filter(
         (skill) => skill.id !== 'agent-reach' || reachEnabled,
@@ -1147,6 +1154,7 @@ export async function executeChiefTool(
     }
     case 'update_skill': {
       const body = parseWith(updateSkillToolParamsSchema, params, 'params');
+      assertAgentMayChangeSkill(db, body.skillId);
       return json(
         updateLocalSkill(
           {

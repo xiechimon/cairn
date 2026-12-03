@@ -2094,6 +2094,13 @@
       "when": 1796208969957,
       "tag": "0306_dazzling_jubilee",
       "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "6",
+      "when": 1796303770024,
+      "tag": "0307_closed_elektra",
+      "breakpoints": true
     }
   ]
 }
