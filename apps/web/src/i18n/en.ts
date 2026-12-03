@@ -675,6 +675,11 @@ export const EN: Record<string, string> = {
 
   添加附件: 'Add attachment',
   上下文: 'Context',
+  '上下文（示意）': 'Context (mock)',
+  '{at} 时自动压缩': 'Auto-compact at {at}',
+  '再用 {left} 就自动压缩': 'Auto-compact in {left}',
+  '{at} · 还剩 {left}': '{at} · {left} left',
+  '上下文 {used} / {window}': 'Context {used} / {window}',
   自动压缩: 'Auto-compact',
   '移除附件：{name}': 'Remove attachment, {name}',
   上传失败: 'Upload failed',

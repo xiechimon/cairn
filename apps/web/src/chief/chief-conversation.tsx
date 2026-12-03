@@ -942,6 +942,8 @@ export function ChiefConversation({
                     {capsules}
                   </>
                 }
+                context={chief.context}
+                running={chief.running}
                 threadId={chief.threadId ?? null}
                 dropActive={drop.active}
                 seededFiles={live ? undefined : chief.composerFiles}

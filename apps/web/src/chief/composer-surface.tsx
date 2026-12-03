@@ -24,7 +24,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/dropdown-menu.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
-import type { ComposerFileSeed } from '../fixtures/records.js';
+import type { ChiefContextUsage, ComposerFileSeed } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { ComposerAttachments } from '../overlay/composer-attachments.js';
 import { useComposerWire } from '../overlay/composer-wire.js';
@@ -34,6 +34,7 @@ import type { MentionGroups } from '../overlay/mention-token.js';
 import { PlainEditor } from '../overlay/plain-editor.js';
 import type { ComposerBinding } from './composer-binding.js';
 import { useComposerModel } from './composer-model-chip.js';
+import { ContextMeterLine, ContextMeterRing, contextPercentOf } from './context-meter-ring.js';
 
 export const TOOL_BTN_CLS =
   "size-7 cursor-pointer rounded-(--radius-control) text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover) dark:hover:text-foreground [&_svg:not([class*='size-'])]:size-auto";
@@ -59,10 +60,11 @@ export function composerPlusVisible(input: {
   hasAttachment: boolean;
   narrow: boolean;
   hasModelRow: boolean;
+  showMeter?: boolean | undefined;
   noModel?: boolean;
 }): boolean {
   const canAttach = input.editable && input.hasAttachment && input.noModel !== true;
-  return canAttach || (input.narrow && input.hasModelRow);
+  return canAttach || (input.narrow && (input.hasModelRow || input.showMeter === true));
 }
 
 export interface ComposerSurfaceHandle {
@@ -97,6 +99,8 @@ export interface ComposerSurfaceProps {
   composerRef?: ((node: HTMLDivElement | null) => void) | undefined;
   tab?: ReactNode;
   above: ReactNode;
+  context?: ChiefContextUsage | null | undefined;
+  running?: boolean | undefined;
   threadId?: string | null;
   handleRef?: Ref<ComposerSurfaceHandle>;
   dropActive?: boolean;
@@ -123,6 +127,8 @@ export function ComposerSurface({
   composerRef,
   tab,
   above,
+  context = null,
+  running = false,
   threadId = null,
   handleRef,
   dropActive = false,
@@ -133,6 +139,10 @@ export function ComposerSurface({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const chiefQ = useChief(teamId, live, threadId);
+  const shownContext = live ? chiefQ.data?.context : context;
+  const contextPercent = contextPercentOf(shownContext);
+  const meterContext = contextPercent == null ? null : (shownContext ?? null);
+  const contextLoading = live && (chiefQ.isLoading || (running && meterContext == null));
   const wire = useComposerWire({
     editable,
     draft: binding.draft,
@@ -198,11 +208,13 @@ export function ComposerSurface({
   const noModel = live && coordinatorCanAnswer(chiefQ.data) === false;
   const modelControl = useThreadModelControl(threadId, noModel);
   const modelParts = useComposerModel(active ? modelControl : null, narrow);
+  const showMeter = !live || contextPercent != null || contextLoading || running;
   const showPlus = composerPlusVisible({
     editable,
     hasAttachment: onAttachment != null,
     narrow,
     hasModelRow: modelParts.menuRow !== null,
+    showMeter,
     noModel,
   });
   const plusMenu = (
@@ -252,9 +264,12 @@ export function ComposerSurface({
           <Paperclip className="size-5" />
           {t('添加附件')}
         </KeyedMenuItem>
-        {narrow && modelParts.menuRow !== null && (
+        {narrow && (showMeter || modelParts.menuRow !== null) && (
           <>
             <DropdownMenuSeparator />
+            {showMeter && (
+              <ContextMeterLine context={meterContext} running={running} loading={contextLoading} />
+            )}
             {modelParts.menuRow}
           </>
         )}
@@ -422,10 +437,21 @@ export function ComposerSurface({
           />
         )}
       </div>
-      {!narrow && (showPlus || modelParts.chip !== null) && (
+      {!narrow && (showPlus || showMeter || modelParts.chip !== null) && (
         <div className="mt-1.5 flex items-center gap-0 px-1.5">
           {showPlus && plusMenu}
-          {modelParts.chip !== null && <span className="ml-auto flex">{modelParts.chip}</span>}
+          {(showMeter || modelParts.chip !== null) && (
+            <span className="ml-auto flex items-center">
+              {showMeter && (
+                <ContextMeterRing
+                  context={meterContext}
+                  running={running}
+                  loading={contextLoading}
+                />
+              )}
+              {modelParts.chip}
+            </span>
+          )}
         </div>
       )}
     </div>
