@@ -120,8 +120,7 @@
             "paths": {
               "cron-parser": "Seam discipline (01 §3/§7.3): cron-parser is consumed only through the Scheduler seam (the scheduling loop in 02 §9.2).",
               "simple-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; simple-git is prohibited.",
-              "isomorphic-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; isomorphic-git is prohibited (no http-backend/worktree support).",
-              "e2b": "Seam discipline: the E2B SDK is consumed only through the thin bridge module apps/daemon/src/orb/e2b-client.ts."
+              "isomorphic-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; isomorphic-git is prohibited (no http-backend/worktree support)."
             }
           }
         }
@@ -174,16 +173,6 @@
         "apps/server/src/services/schedules.ts",
         "apps/server/src/services/scheduler.ts"
       ],
-      "linter": {
-        "rules": {
-          "style": {
-            "noRestrictedImports": "off"
-          }
-        }
-      }
-    },
-    {
-      "includes": ["apps/daemon/src/orb/e2b-client.ts"],
       "linter": {
         "rules": {
           "style": {
@@ -294,8 +283,7 @@
                 "paths": {
                   "cron-parser": "Seam discipline (01 §3/§7.3): cron-parser is consumed only through the Scheduler seam (the scheduling loop in 02 §9.2).",
                   "simple-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; simple-git is prohibited.",
-                  "isomorphic-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; isomorphic-git is prohibited (no http-backend/worktree support).",
-                  "e2b": "Seam discipline: the E2B SDK is consumed only through the thin bridge module apps/daemon/src/orb/e2b-client.ts."
+                  "isomorphic-git": "Seam discipline (01 §3/S10, §7.3): GitOps uses a thin wrapper around system git; isomorphic-git is prohibited (no http-backend/worktree support)."
                 }
               }
             }
