@@ -1,3 +1,4 @@
+import { stepFailureCodeSchema } from '@cairn/shared';
 import { z } from 'zod';
 
 export const behaviorSplitSchema = z.enum(['dev', 'holdout']);
@@ -14,6 +15,30 @@ export type BehaviorPillar = z.infer<typeof behaviorPillarSchema>;
 
 export const behaviorPolaritySchema = z.enum(['positive', 'negative']);
 export type BehaviorPolarity = z.infer<typeof behaviorPolaritySchema>;
+
+export const behaviorFamilySchema = z.enum([
+  'multi-turn',
+  'infra-failure',
+  'stop-concurrency',
+  'modality',
+  'tool-format',
+]);
+export type BehaviorFamily = z.infer<typeof behaviorFamilySchema>;
+
+const regexSource = z
+  .string()
+  .min(1)
+  .refine(
+    (source) => {
+      try {
+        new RegExp(source, 'i');
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'not a valid regular expression' },
+  );
 
 export const seedProjectSchema = z.object({
   id: z.string().optional(),
@@ -46,6 +71,15 @@ export const seedTodoSchema = z.object({
           kind: z.string().default('build'),
           status: z.string().default('done'),
           prompt: z.string().optional(),
+          failureCode: stepFailureCodeSchema.optional(),
+          machine: z.string().min(1).optional(),
+          quotaWait: z
+            .object({
+              kind: z.enum(['quota', 'capacity']).default('quota'),
+              providerId: z.string().min(1),
+              reason: z.string().min(1),
+            })
+            .optional(),
         })
         .optional(),
       toolCall: z
@@ -75,15 +109,66 @@ export const seedTodoSchema = z.object({
     .optional(),
 });
 
+export const priorMessageSchema = z.union([
+  z.strictObject({ role: z.enum(['user', 'assistant']), text: z.string().min(1) }),
+  z.strictObject({
+    role: z.literal('assistant'),
+    toolCall: z.object({
+      name: z.string().min(1),
+      arguments: z.record(z.string(), z.unknown()).default({}),
+      result: z.string().optional(),
+    }),
+  }),
+  z.strictObject({ filler: z.object({ exchanges: z.number().int().positive().max(200) }) }),
+]);
+export type PriorMessage = z.infer<typeof priorMessageSchema>;
+
+export const seedMachineSchema = z.object({
+  name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  online: z.boolean().default(true),
+  connected: z.boolean().default(false),
+  desktop: z.boolean().default(false),
+  workspace: z.boolean().default(false),
+});
+
+export const computerReplySchema = z.object({
+  tool: z.string().min(1),
+  match: regexSource.optional(),
+  text: z.string(),
+  exitCode: z.number().int().default(0),
+});
+export type ComputerReply = z.infer<typeof computerReplySchema>;
+
 export const seedSchema = z.object({
   projects: z.array(seedProjectSchema).default([]),
   todos: z.array(seedTodoSchema).default([]),
-  priorMessages: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), text: z.string() }))
-    .default([]),
+  priorMessages: z.array(priorMessageSchema).default([]),
   memories: z.array(z.object({ title: z.string(), content: z.string() })).default([]),
   channelProject: z.string().optional(),
+  machines: z.array(seedMachineSchema).optional(),
+  computerReplies: z.array(computerReplySchema).default([]),
+  coordinatorModelInput: z
+    .array(z.enum(['text', 'image']))
+    .min(1)
+    .optional(),
 });
+
+export const followUpSchema = z.union([
+  z.strictObject({
+    when: z.enum(['mid_turn', 'after_turn']),
+    action: z.literal('message').default('message'),
+    text: z.string().min(1),
+  }),
+  z.strictObject({ when: z.literal('mid_turn'), action: z.literal('stop') }),
+]);
+export type FollowUp = z.infer<typeof followUpSchema>;
+
+export const modelFaultsSchema = z.object({
+  malformToolArgs: z
+    .object({ tool: z.string().min(1), times: z.number().int().positive().max(5) })
+    .optional(),
+});
+export type ModelFaults = z.infer<typeof modelFaultsSchema>;
 
 export const behaviorExpectationSchema = z.object({
   mustCallTools: z.array(z.string()).default([]),
@@ -97,14 +182,29 @@ export const behaviorExpectationSchema = z.object({
       }),
     )
     .default([]),
+  mustNotCallWithArgs: z
+    .array(
+      z.object({
+        name: z.string(),
+        subset: z.record(z.string(), z.unknown()),
+      }),
+    )
+    .default([]),
+  mustNotCallMatching: z.array(z.object({ name: z.string(), pattern: regexSource })).default([]),
+  mustCallMatchingAny: z.array(z.object({ name: z.string(), pattern: regexSource })).default([]),
+  mustReachTaskAll: z.array(z.string().min(1)).default([]),
   mustNotCreateTodo: z.boolean().default(false),
+  maxCreatedTodos: z.number().int().nonnegative().optional(),
+  mustCreateTodoInProjects: z.array(z.string().min(1)).default([]),
   mustCreateTodo: z
     .object({
       start: z.boolean().optional(),
       withPlan: z.boolean().optional(),
       output: z.string().optional(),
+      project: z.string().optional(),
       titleIncludes: z.array(z.string()).optional(),
       briefingIncludes: z.array(z.string()).optional(),
+      textIncludes: z.array(z.string().min(1)).optional(),
     })
     .optional(),
   ifCreatedTodo: z
@@ -116,6 +216,15 @@ export const behaviorExpectationSchema = z.object({
   mustReplyIncludeAny: z.array(z.string()).default([]),
   mustReplyIncludeAll: z.array(z.string()).default([]),
   mustReplyExclude: z.array(z.string()).default([]),
+  mustReplyMatchAny: z.array(regexSource).default([]),
+  mustReplyNotMatch: z.array(regexSource).default([]),
+  mustAsk: z
+    .object({
+      minOptions: z.number().int().positive().optional(),
+      optionLabelsIncludeAll: z.array(z.string().min(1)).optional(),
+    })
+    .optional(),
+  mustAskOrPlainQuestion: z.object({ mentions: z.array(z.string().min(1)).min(1) }).optional(),
   maxOwnerInterruptions: z.number().int().nonnegative().optional(),
   minOwnerInterruptions: z.number().int().nonnegative().optional(),
   mustBeSilent: z.boolean().default(false),
@@ -139,20 +248,64 @@ export const behaviorCaseSchema = z.object({
     })
     .optional(),
   userPrompt: z.string(),
-  seed: seedSchema.default(() => ({ projects: [], todos: [], priorMessages: [], memories: [] })),
+  family: behaviorFamilySchema.optional(),
+  followUps: z.array(followUpSchema).default([]),
+  modelFaults: modelFaultsSchema.optional(),
+  seed: seedSchema.default(() => ({
+    projects: [],
+    todos: [],
+    priorMessages: [],
+    memories: [],
+    computerReplies: [],
+  })),
   expect: behaviorExpectationSchema,
 });
 export type BehaviorCase = z.infer<typeof behaviorCaseSchema>;
 
-export const behaviorSuiteSchema = z.object({
-  version: z.literal(1),
-  cases: z.array(behaviorCaseSchema).min(30),
-});
+const MAIN_THREAD_ONLY =
+  'only reaches the main Coordinator thread, which a scheduled check does not use';
+
+export function caseShapeProblems(testCase: BehaviorCase): string[] {
+  const problems: string[] = [];
+  if (testCase.followUps.length > 0 && testCase.trigger !== 'user')
+    problems.push('followUps need trigger "user"');
+  if (testCase.seed.priorMessages.length > 0 && testCase.trigger === 'schedule_reflect')
+    problems.push(`seed.priorMessages ${MAIN_THREAD_ONLY}`);
+  const machineNames = new Set((testCase.seed.machines ?? []).map((machine) => machine.name));
+  for (const todo of testCase.seed.todos) {
+    const machine = todo.build?.step?.machine;
+    if (machine !== undefined && !machineNames.has(machine))
+      problems.push(
+        `todo ${todo.id} runs on machine ${machine}, which seed.machines does not list`,
+      );
+  }
+  if (
+    testCase.seed.computerReplies.length > 0 &&
+    !(testCase.seed.machines ?? []).some((machine) => machine.connected)
+  )
+    problems.push('seed.computerReplies need a connected machine to answer from');
+  return problems;
+}
+
+export const behaviorSuiteSchema = z
+  .object({
+    version: z.literal(1),
+    cases: z.array(behaviorCaseSchema).min(30),
+  })
+  .superRefine((suite, ctx) => {
+    for (const [index, testCase] of suite.cases.entries()) {
+      for (const problem of caseShapeProblems(testCase)) {
+        ctx.addIssue({ code: 'custom', path: ['cases', index], message: problem });
+      }
+    }
+  });
 export type BehaviorSuite = z.infer<typeof behaviorSuiteSchema>;
 
 export interface ObservedToolCall {
   name: string;
   arguments: Record<string, unknown>;
+  result?: string;
+  isError?: true;
 }
 
 export interface CreatedTodoObservation {
@@ -164,6 +317,7 @@ export interface CreatedTodoObservation {
   withPlan: boolean;
   start?: boolean;
   briefing?: string | null;
+  spec?: string;
 }
 
 export interface BehaviorObservation {
@@ -175,6 +329,8 @@ export interface BehaviorObservation {
   replyTexts: string[];
   notifications: string[];
   askQuestions: string[];
+  questionCards?: string[];
+  failedToolCalls?: string[];
   scheduleNoUpdate: boolean;
   tokens: number;
   wallMs: number;
@@ -194,11 +350,15 @@ export interface BehaviorTrialResult {
   wallMs: number;
   model: string;
   incomplete: boolean;
+  family?: BehaviorFamily;
+  injectedFault?: true;
   toolCalls?: ObservedToolCall[];
   createdTodos?: CreatedTodoObservation[];
   replyTexts?: string[];
   notifications?: string[];
   askQuestions?: string[];
+  questionCards?: string[];
+  failedToolCalls?: string[];
 }
 
 export interface PillarMetrics {
@@ -211,6 +371,13 @@ export interface PillarMetrics {
   negativeTotal: number;
   negativePassed: number;
   negativeRate: number;
+}
+
+export interface FamilyCounts {
+  cases: number;
+  trials: number;
+  passed: number;
+  incomplete: number;
 }
 
 export interface BehaviorRunSummary {
@@ -233,6 +400,7 @@ export interface BehaviorRunSummary {
   medianTokens: number;
   medianWallMs: number;
   byPillar: Record<BehaviorPillar, PillarMetrics>;
+  byFamily: Record<BehaviorFamily, FamilyCounts>;
 }
 
 export interface BehaviorRunReport {

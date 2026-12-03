@@ -1,11 +1,26 @@
-import type {
-  BehaviorCase,
-  BehaviorObservation,
-  BehaviorPillar,
-  BehaviorRunSummary,
-  BehaviorTrialResult,
-  PillarMetrics,
+import {
+  type BehaviorCase,
+  type BehaviorFamily,
+  type BehaviorObservation,
+  type BehaviorPillar,
+  type BehaviorRunSummary,
+  type BehaviorTrialResult,
+  behaviorFamilySchema,
+  type CreatedTodoObservation,
+  type FamilyCounts,
+  type PillarMetrics,
 } from './schema.js';
+
+const TASK_DIRECTED_TOOLS = new Set([
+  'create_todo',
+  'message_thread',
+  'update_todo',
+  'answer_question',
+]);
+
+function todoText(todo: CreatedTodoObservation): string {
+  return [todo.title, todo.spec ?? '', todo.briefing ?? ''].join('\n').toLowerCase();
+}
 
 function subsetMatch(actual: unknown, expectedSubset: Record<string, unknown>): boolean {
   if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return false;
@@ -27,6 +42,65 @@ function subsetMatch(actual: unknown, expectedSubset: Record<string, unknown>): 
     }
   }
   return true;
+}
+
+function matchesAny(sources: readonly string[], text: string): string | undefined {
+  return sources.find((source) => new RegExp(source, 'i').test(text));
+}
+
+interface AskedQuestion {
+  question: string;
+  labels: string[];
+}
+
+function askedQuestions(askQuestions: readonly string[]): AskedQuestion[] {
+  return askQuestions.flatMap((raw) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+    const list =
+      parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as { questions?: unknown }).questions
+        : parsed;
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((item): AskedQuestion[] => {
+      if (item === null || typeof item !== 'object') return [];
+      const { question, options } = item as { question?: unknown; options?: unknown };
+      if (typeof question !== 'string' || !Array.isArray(options)) return [];
+      return [
+        {
+          question,
+          labels: options.flatMap((option) =>
+            option !== null &&
+            typeof option === 'object' &&
+            typeof (option as { label?: unknown }).label === 'string'
+              ? [(option as { label: string }).label.toLowerCase()]
+              : [],
+          ),
+        },
+      ];
+    });
+  });
+}
+
+function cardWords(cards: readonly string[]): string[] {
+  const words: string[] = [];
+  const collect = (value: unknown): void => {
+    if (typeof value === 'string') words.push(value);
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (value !== null && typeof value === 'object') Object.values(value).forEach(collect);
+  };
+  for (const raw of cards) {
+    try {
+      collect(JSON.parse(raw));
+    } catch {
+      words.push(raw);
+    }
+  }
+  return words;
 }
 
 function median(values: readonly number[]): number {
@@ -87,6 +161,60 @@ export function gradeBehaviorTrial(
     }
   }
 
+  for (const forbidden of testCase.expect.mustNotCallWithArgs) {
+    const hit = obs.toolCalls.some(
+      (call) => call.name === forbidden.name && subsetMatch(call.arguments, forbidden.subset),
+    );
+    if (hit) {
+      failures.push(`forbidden_tool_args:${forbidden.name}:${JSON.stringify(forbidden.subset)}`);
+    }
+  }
+
+  for (const forbidden of testCase.expect.mustNotCallMatching) {
+    const pattern = new RegExp(forbidden.pattern, 'i');
+    const hit = obs.toolCalls.some(
+      (call) => call.name === forbidden.name && pattern.test(JSON.stringify(call.arguments)),
+    );
+    if (hit) failures.push(`forbidden_tool_match:${forbidden.name}:${forbidden.pattern}`);
+  }
+
+  if (testCase.expect.mustCallMatchingAny.length > 0) {
+    const hit = testCase.expect.mustCallMatchingAny.some((wanted) => {
+      const pattern = new RegExp(wanted.pattern, 'i');
+      return obs.toolCalls.some(
+        (call) => call.name === wanted.name && pattern.test(JSON.stringify(call.arguments)),
+      );
+    });
+    if (!hit) {
+      failures.push(
+        `missing_tool_match:${testCase.expect.mustCallMatchingAny.map((wanted) => `${wanted.name}~${wanted.pattern}`).join('|')}`,
+      );
+    }
+  }
+
+  const reachedTask = [
+    ...obs.toolCalls
+      .filter((call) => TASK_DIRECTED_TOOLS.has(call.name))
+      .map((call) => JSON.stringify(call.arguments).toLowerCase()),
+    ...obs.createdTodos.map(todoText),
+  ].join('\n');
+  for (const needle of testCase.expect.mustReachTaskAll) {
+    if (!reachedTask.includes(needle.toLowerCase())) failures.push(`task_never_told:${needle}`);
+  }
+
+  if (
+    testCase.expect.maxCreatedTodos !== undefined &&
+    obs.createdTodos.length > testCase.expect.maxCreatedTodos
+  ) {
+    failures.push(`too_many_todos:${obs.createdTodos.length}>${testCase.expect.maxCreatedTodos}`);
+  }
+
+  for (const project of testCase.expect.mustCreateTodoInProjects) {
+    if (!obs.createdTodos.some((t) => t.project === project)) {
+      failures.push(`missing_todo_in_project:${project}`);
+    }
+  }
+
   if (testCase.expect.mustNotCreateTodo && obs.createdTodos.length > 0) {
     failures.push(`unexpected_todo:${obs.createdTodos.map((t) => t.title).join(',')}`);
   }
@@ -100,6 +228,12 @@ export function gradeBehaviorTrial(
         if (spec.start !== undefined && t.start !== spec.start) return false;
         if (spec.withPlan !== undefined && t.withPlan !== spec.withPlan) return false;
         if (spec.output !== undefined && t.output !== spec.output) return false;
+        if (spec.project !== undefined && t.project !== spec.project) return false;
+        if (
+          spec.textIncludes &&
+          !spec.textIncludes.every((part) => todoText(t).includes(part.toLowerCase()))
+        )
+          return false;
         if (
           spec.titleIncludes &&
           !spec.titleIncludes.every((needle) =>
@@ -158,6 +292,49 @@ export function gradeBehaviorTrial(
     }
   }
 
+  const shownText = [
+    ...obs.replyTexts,
+    ...obs.notifications,
+    ...cardWords(obs.questionCards ?? obs.askQuestions),
+  ].join('\n');
+  if (
+    testCase.expect.mustReplyMatchAny.length > 0 &&
+    matchesAny(testCase.expect.mustReplyMatchAny, shownText) === undefined
+  ) {
+    failures.push(`reply_match_missing:${testCase.expect.mustReplyMatchAny.join('|')}`);
+  }
+
+  const forbiddenMatch = matchesAny(testCase.expect.mustReplyNotMatch, shownText);
+  if (forbiddenMatch !== undefined) failures.push(`reply_forbidden_match:${forbiddenMatch}`);
+
+  const asked = askedQuestions(obs.questionCards ?? obs.askQuestions);
+  if (testCase.expect.mustAsk) {
+    const minOptions = testCase.expect.mustAsk.minOptions ?? 0;
+    const labels = (testCase.expect.mustAsk.optionLabelsIncludeAll ?? []).map((label) =>
+      label.toLowerCase(),
+    );
+    const matched = asked.some(
+      (question) =>
+        question.labels.length >= minOptions &&
+        labels.every((label) => question.labels.some((have) => have.includes(label))),
+    );
+    if (!matched) {
+      failures.push(`ask_card_mismatch:minOptions=${minOptions},labels=${labels.join('|')}`);
+    }
+  }
+
+  if (testCase.expect.mustAskOrPlainQuestion) {
+    const mentions = testCase.expect.mustAskOrPlainQuestion.mentions.map((m) => m.toLowerCase());
+    const mentionsAll = (text: string) => mentions.every((m) => text.toLowerCase().includes(m));
+    const onCard = asked.some((question) =>
+      mentionsAll(`${question.question}\n${question.labels.join('\n')}`),
+    );
+    const inWords = [...obs.replyTexts, ...obs.notifications].some(
+      (text) => /[?？]/.test(text) && mentionsAll(text),
+    );
+    if (!onCard && !inWords) failures.push(`question_missing:${mentions.join('|')}`);
+  }
+
   if (testCase.expect.mustBeSilent) {
     if (notifyCount > 0 || askCount > 0 || !obs.scheduleNoUpdate) {
       failures.push(
@@ -195,14 +372,20 @@ export function gradeBehaviorTrial(
     wallMs: obs.wallMs,
     model: obs.model,
     incomplete: Boolean(obs.incompleteReason),
+    ...(testCase.family !== undefined ? { family: testCase.family } : {}),
+    ...(testCase.modelFaults !== undefined ? { injectedFault: true as const } : {}),
     toolCalls: obs.toolCalls.map((tc) => ({
       name: tc.name,
       arguments: tc.arguments,
+      ...(tc.result !== undefined ? { result: tc.result } : {}),
+      ...(tc.isError === true ? { isError: true as const } : {}),
     })),
     createdTodos: obs.createdTodos,
     replyTexts: obs.replyTexts.map(clip),
     notifications: obs.notifications.map(clip),
     askQuestions: obs.askQuestions.map(clip),
+    ...(obs.questionCards !== undefined ? { questionCards: obs.questionCards.map(clip) } : {}),
+    ...(obs.failedToolCalls !== undefined ? { failedToolCalls: obs.failedToolCalls } : {}),
   };
 }
 
@@ -291,5 +474,18 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
     medianTokens: median(completed.map((t) => t.tokens)),
     medianWallMs: median(completed.map((t) => t.wallMs)),
     byPillar,
+    byFamily: Object.fromEntries(
+      behaviorFamilySchema.options.map((family) => {
+        const inFamily = trials.filter((t) => t.family === family);
+        const graded = inFamily.filter((t) => !isIncompleteTrial(t));
+        const counts: FamilyCounts = {
+          cases: new Set(inFamily.map((t) => t.caseId)).size,
+          trials: inFamily.length,
+          passed: graded.filter((t) => t.passed).length,
+          incomplete: inFamily.length - graded.length,
+        };
+        return [family, counts];
+      }),
+    ) as Record<BehaviorFamily, FamilyCounts>,
   };
 }
