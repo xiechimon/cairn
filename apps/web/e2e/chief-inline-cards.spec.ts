@@ -128,6 +128,13 @@ test('a choice card keeps its own text row for a written answer', async ({ page 
   const other = pending.getByTestId('chief-question-other-0');
   await expect(other).toHaveAttribute('placeholder', '输入你自己的回答…');
   await expect(pending.getByTestId('chief-question-skip')).toBeVisible();
+  await other.click();
+  await expect(other).toBeFocused();
+  const outline = await other.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return style.outlineStyle === 'none' || /transparent|rgba\(.*, 0\)$/.test(style.outlineColor);
+  });
+  expect(outline, 'the row highlights on focus; the inline input draws no box of its own').toBe(true);
   await other.fill('glm-5');
   await other.press('Enter');
   await expect.poll(() => JSON.stringify(answers)).toContain('"choices":["glm-5"]');

@@ -115,7 +115,7 @@ export function ProviderModelChips({
             <Input
               autoFocus
               aria-label={t('搜索模型或输入 ID')}
-              className="h-8 border-0 bg-transparent text-ui shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+              className="h-8 border-0 bg-transparent text-ui shadow-none outline-hidden focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
               value={query}
               placeholder={t('搜索模型或输入 ID')}
               onChange={(event) => setQuery(event.target.value)}

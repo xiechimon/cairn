@@ -186,6 +186,11 @@ test('a PDF in a Coordinator reply shows its first page and page count, and open
     return border || style.boxShadow !== 'none';
   });
   expect(edge).toBe(true);
+  const bodySize = await page.getByText('导出好了。').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const titleSize = await card.getByTestId('chat-artifact-title').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const metaSize = await card.getByTestId('chat-artifact-meta').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(titleSize).toBe(bodySize);
+  expect(metaSize).toBeLessThan(bodySize);
   await expect
     .poll(() => card.getByTestId('chat-artifact-cover').evaluate((c: HTMLCanvasElement) => c.width))
     .toBeGreaterThan(0);

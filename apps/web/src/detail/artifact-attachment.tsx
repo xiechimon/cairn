@@ -152,12 +152,15 @@ function ArtifactCard({
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col text-left">
-        <span className="truncate text-card-title font-medium text-foreground">
+        <span
+          data-testid="chat-artifact-title"
+          className="truncate text-ui font-medium text-foreground"
+        >
           {stripExt(name)}
         </span>
         <span
           data-testid="chat-artifact-meta"
-          className="truncate text-meta text-content-tertiary tabular-nums"
+          className="truncate text-caption text-content-tertiary tabular-nums"
         >
           {meta}
         </span>
