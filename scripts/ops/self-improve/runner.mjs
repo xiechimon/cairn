@@ -198,6 +198,13 @@ function budgetCapReason(budget) {
   return null;
 }
 
+function providerOutage(arm) {
+  const failed = arm.infraFailedCount ?? 0;
+  return failed > 0
+    ? `provider unavailable: ${failed} case(s) still failed on provider errors after reruns`
+    : null;
+}
+
 export async function runSelfImproveCampaign({
   stateDir,
   activePolicyPath,
@@ -399,6 +406,12 @@ export async function runSelfImproveCampaign({
       state.budget.wallMs += screenArm.wallMs ?? 0;
       state.budget.costUsd += screenArm.costUsd ?? 0;
       state.budget.tokens += screenArm.tokens ?? 0;
+      const screenArmOutage = providerOutage(screenArm);
+      if (screenArmOutage) {
+        record.stage = 'aborted';
+        state.stopReason = screenArmOutage;
+        break;
+      }
 
       const screenWins = screenArm.pairs.filter((p) => p.candidate && !p.baseline).length;
       const screenLosses = screenArm.pairs.filter((p) => !p.candidate && p.baseline).length;
@@ -445,6 +458,12 @@ export async function runSelfImproveCampaign({
       state.budget.wallMs += confirmArm.wallMs ?? 0;
       state.budget.costUsd += confirmArm.costUsd ?? 0;
       state.budget.tokens += confirmArm.tokens ?? 0;
+      const confirmArmOutage = providerOutage(confirmArm);
+      if (confirmArmOutage) {
+        record.stage = 'aborted';
+        state.stopReason = confirmArmOutage;
+        break;
+      }
 
       const confirmDecision = evaluateDevDecision(confirmArm.pairs, confirmArm.metrics);
       record.confirmation = confirmDecision;
@@ -525,8 +544,12 @@ export async function runSelfImproveCampaign({
       state.budget.costUsd += holdoutArm.costUsd ?? 0;
       state.budget.tokens += holdoutArm.tokens ?? 0;
 
-      const holdoutDecision = evaluateHoldoutGuard(holdoutArm.pairs, holdoutArm.metrics);
+      const holdoutOutage = providerOutage(holdoutArm);
+      const holdoutDecision = holdoutOutage
+        ? { kind: 'invalid', reason: holdoutOutage }
+        : evaluateHoldoutGuard(holdoutArm.pairs, holdoutArm.metrics);
       state.holdout = holdoutDecision;
+      if (holdoutOutage) state.stopReason = holdoutOutage;
       state.qualified = holdoutDecision.kind === 'qualified';
       state.stage = holdoutDecision.kind;
 

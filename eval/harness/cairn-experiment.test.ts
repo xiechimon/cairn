@@ -18,6 +18,8 @@ import {
   recordHoldout,
   recordScreen,
   reserveHoldout,
+  runPolicyArm,
+  screenSet,
   withLock,
 } from './experiment.js';
 import { decide, type Pair } from './paired.js';
@@ -190,5 +192,46 @@ describe('campaign controller', () => {
     expect(html).not.toContain(EXAM.families[0]!.id);
     expect(html).not.toContain('runnerAppendix');
     expect(html).not.toContain('Read the failing test before editing');
+  });
+});
+
+describe('policy arm provider errors', () => {
+  test('reruns a provider error twice, then leaves the case out of the pairs', async () => {
+    const [flaky, down, healthy] = screenSet(EXAM);
+    if (!flaky || !down || !healthy) throw new Error('screen pool has fewer than 3 families');
+    const calls = new Map<string, number>();
+    const arm = await runPolicyArm({
+      families: [flaky, down, healthy],
+      policy: { version: 1 },
+      model: {
+        command: 'unused',
+        modelId: 'unused',
+        effort: 'low',
+        permissionMode: 'always_allow',
+        timeoutMs: 1_000,
+      },
+      concurrency: 1,
+      arm: 'baseline',
+      runCase: async (task) => {
+        const n = (calls.get(task.id) ?? 0) + 1;
+        calls.set(task.id, n);
+        const infra =
+          task.id === down.id || (task.id === flaky.id && n < 3) ? '429: limit' : undefined;
+        return {
+          passed: infra === undefined,
+          launches: 1,
+          fileChecks: [],
+          commandChecks: [],
+          ...(infra === undefined ? {} : { infra }),
+        };
+      },
+    });
+    expect([...arm.outcomes]).toEqual([
+      [flaky.id, true],
+      [healthy.id, true],
+    ]);
+    expect(arm.infraFailedCount).toBe(1);
+    expect(calls.get(down.id)).toBe(3);
+    expect(arm.starts).toBe(7);
   });
 });

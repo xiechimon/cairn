@@ -384,6 +384,9 @@ export function campaignView(state: CampaignState): {
   };
 }
 
+/** Provider errors rerun at most this many times; a case still failing on them is left out of the pairs. */
+const INFRA_RERUNS = 2;
+
 export interface ArmOutcome {
   caseId: string;
   passed: boolean;
@@ -403,6 +406,7 @@ export async function runPolicyArm(options: {
   model: CliModel;
   concurrency?: number;
   arm: 'baseline' | 'candidate';
+  runCase?: typeof runCliCase;
 }): Promise<{
   outcomes: Map<string, boolean>;
   caseDetails: Map<string, string>;
@@ -417,6 +421,7 @@ export async function runPolicyArm(options: {
   medianSteps: number;
   timedOutCount: number;
   budgetExceededCount: number;
+  infraFailedCount: number;
   ownerInterruptions: number;
   criticalRegressions: number;
 }> {
@@ -440,6 +445,8 @@ export async function runPolicyArm(options: {
   let cacheReadTokens = 0;
   let timedOutCount = 0;
   let budgetExceededCount = 0;
+  let infraFailedCount = 0;
+  const runCase = options.runCase ?? runCliCase;
   let next = 0;
   const worker = async () => {
     while (next < options.families.length) {
@@ -449,11 +456,20 @@ export async function runPolicyArm(options: {
       const materialized = materializeCase(family);
       const started = Date.now();
       try {
-        const outcome = await runCliCase(materialized.task, {
+        let outcome = await runCase(materialized.task, {
           repoRoot: materialized.repoRoot,
           model,
         });
         starts += 1;
+        for (let rerun = 0; outcome.infra !== undefined && rerun < INFRA_RERUNS; rerun += 1) {
+          outcome = await runCase(materialized.task, { repoRoot: materialized.repoRoot, model });
+          starts += 1;
+        }
+        if (outcome.infra !== undefined) {
+          infraFailedCount += 1;
+          caseDetails.set(family.id, `infra: ${outcome.infra}`.slice(0, 220));
+          continue;
+        }
         if (outcome.launch?.timedOut) timedOutCount += 1;
         if (outcome.launch?.budgetExceeded !== undefined) budgetExceededCount += 1;
         const elapsedMs = outcome.launch?.wallMs ?? Date.now() - started;
@@ -495,6 +511,7 @@ export async function runPolicyArm(options: {
     medianSteps: medianNumber(caseSteps),
     timedOutCount,
     budgetExceededCount,
+    infraFailedCount,
     ownerInterruptions: 0,
     criticalRegressions: 0,
   };

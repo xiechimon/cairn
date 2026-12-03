@@ -120,6 +120,7 @@ export async function runArmEvalCli(argv = process.argv.slice(2)): Promise<void>
     cacheReadTokens: baseArm.cacheReadTokens + candArm.cacheReadTokens,
     timedOutCount: baseArm.timedOutCount + candArm.timedOutCount,
     budgetExceededCount: baseArm.budgetExceededCount + candArm.budgetExceededCount,
+    infraFailedCount: baseArm.infraFailedCount + candArm.infraFailedCount,
     metrics: {
       baselineMedianTokens: baseArm.medianTokens,
       candidateMedianTokens: candArm.medianTokens,

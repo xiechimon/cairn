@@ -376,3 +376,59 @@ test('createCliArmEvaluator drives screen -> confirm (HDA) -> holdout -> promote
   });
   assert.match(stopped.stopReason ?? '', /3 successive non-keeps/);
 });
+
+test('a screen arm that still fails on provider errors stops the campaign without discarding the candidate', async (t) => {
+  const dir = makeTestTempDir('self-improve-provider-outage-');
+  t.after(() => releaseTestTempDir(dir));
+  const stateDir = join(dir, 'state');
+  mkdirSync(stateDir, { recursive: true });
+  let arms = 0;
+  const evaluator = createCliArmEvaluator({
+    stateDir,
+    stageLimit: 8,
+    spawnImpl: (_cmd, args) => {
+      arms += 1;
+      writeFileSync(
+        args[args.indexOf('--out') + 1],
+        JSON.stringify({
+          version: 1,
+          stage: 'screen',
+          caseCount: 8,
+          pairs: [],
+          infraFailedCount: 16,
+          starts: 48,
+          wallMs: 500,
+          costUsd: 0,
+          tokens: 0,
+          metrics: { criticalRegressions: 0 },
+        }),
+      );
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+
+  const result = await runSelfImproveCampaign({
+    stateDir,
+    examCaseIds: [],
+    harvestFn: async () => ({
+      clusters: [
+        {
+          id: 'mc-1',
+          source: 'memory_correction',
+          category: 'testing',
+          targetRole: 'runner',
+          count: 4,
+          summary: 'Verify tests before claiming completion.',
+        },
+      ],
+      langfuseFallback: true,
+    }),
+    allowOfflineFallback: true,
+    evaluateArmFn: evaluator,
+    maxIterations: 5,
+  });
+
+  assert.match(result.stopReason ?? '', /^provider unavailable: 16 case\(s\)/);
+  assert.equal(arms, 1);
+  assert.deepEqual(readRejectedDigests(stateDir), []);
+});

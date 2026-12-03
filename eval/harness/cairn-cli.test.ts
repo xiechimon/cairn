@@ -243,6 +243,36 @@ setTimeout(() => {}, 60_000);
     expect(res.detail).toContain('budget exceeded: max-steps');
   });
 
+  test('opencode provider error is reported as infra and the case is not graded', async () => {
+    const { repoRoot, task } = fixture();
+    const limitedFake = fakeCli(`
+const args = process.argv.slice(2);
+if (args[0] === 'run' && args.includes('--help')) {
+  console.log('run --model --format --auto');
+  process.exit(0);
+}
+console.log(JSON.stringify({ type: 'step_start', part: { type: 'step-start' } }));
+console.log(JSON.stringify({ type: 'error', error: { type: 'provider.go-limit', message: 'OpenCode Go weekly usage limit reached.', status: 429 } }));
+process.exit(1);
+`);
+    const res = await runCliCase(task, {
+      repoRoot,
+      model: {
+        command: limitedFake.command,
+        args: limitedFake.args,
+        launcher: 'opencode',
+        provider: 'opencode-go',
+        modelId: 'deepseek-v4.1-flash',
+        effort: 'low',
+        permissionMode: 'always_allow',
+        timeoutMs: 30_000,
+      },
+    });
+    expect(res.passed).toBe(false);
+    expect(res.infra).toBe('provider.go-limit (429): OpenCode Go weekly usage limit reached.');
+    expect(res.commandChecks).toEqual([]);
+  });
+
   test('the pilot counts each model launch and keeps the no-patch control free', async () => {
     const fake = fakeCli(fixScript);
     const result = await runPilot({

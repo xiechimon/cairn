@@ -141,6 +141,8 @@ export interface CliLaunch {
   wallMs: number;
   steps?: number;
   budgetExceeded?: 'max-steps' | 'max-fresh-tokens';
+  /** The provider refused the run (quota, rate limit, outage): no signal about the policy. */
+  providerError?: string;
   detail?: string;
   stdout?: string;
   usage?: { input: number; output: number; cacheRead: number; costUsd: number };
@@ -217,6 +219,23 @@ export function piUsage(stdout: string): CliLaunch['usage'] {
     seen = true;
   }
   return seen ? { input, output, cacheRead, costUsd } : undefined;
+}
+
+/** The first `error` event opencode writes in `--format json`, e.g. a 429 usage limit. */
+export function opencodeProviderError(stdout: string): string | undefined {
+  for (const line of stdout.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    let event: { type?: string; error?: { type?: string; message?: string; status?: number } };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (event.type !== 'error') continue;
+    const status = event.error?.status === undefined ? '' : ` (${event.error.status})`;
+    return `${event.error?.type ?? 'provider error'}${status}: ${event.error?.message ?? ''}`.trim();
+  }
+  return undefined;
 }
 
 /** Sums the step-finish token records opencode writes in `--format json`. */
@@ -412,12 +431,15 @@ export function launchCliAgent(
           : model.launcher === 'opencode'
             ? opencodeUsage(stdout)
             : undefined;
+      const providerError =
+        model.launcher === 'opencode' ? opencodeProviderError(stdout) : undefined;
       settle({
         exitCode: code,
         timedOut,
         wallMs: Date.now() - started,
         ...(liveSteps > 0 ? { steps: liveSteps } : {}),
         ...(budgetExceeded === undefined ? {} : { budgetExceeded }),
+        ...(providerError === undefined ? {} : { providerError }),
         ...(stderr === '' ? {} : { detail: stderr.trim().slice(-1200) }),
         ...(options.captureStdout ? { stdout } : {}),
         ...(usage === undefined ? {} : { usage }),
@@ -432,6 +454,8 @@ export interface CliCaseOutcome {
   launch?: CliLaunch;
   fileChecks: { path: string; ok: boolean }[];
   commandChecks: { command: string; ok: boolean }[];
+  /** Set when the provider, not the policy, ended the run; the case was not graded. */
+  infra?: string;
   detail?: string;
 }
 
@@ -465,6 +489,17 @@ export async function runCliCase(
     const launch = shouldLaunch
       ? await launchCliAgent(options.model, runnerPrompt, workDir)
       : undefined;
+    if (launch?.providerError !== undefined) {
+      return {
+        passed: false,
+        launches: 1,
+        launch,
+        fileChecks: [],
+        commandChecks: [],
+        infra: launch.providerError,
+        detail: `provider error: ${launch.providerError}`,
+      };
+    }
     const changed = workspaceChanges(workDir);
     const fileChecks = task.checks.files.map((check) => {
       const path = join(workDir, check.path);
