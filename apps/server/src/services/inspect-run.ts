@@ -413,6 +413,10 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
     .sort((a, b) => b.ms - a.ms)
     .slice(0, 3);
 
+  const uniqueFailedIds = [...new Set(failedTools.map((t) => t.id))];
+  const uniqueTruncatedIds = [...new Set(truncatedItemIds)];
+  const drillIds = [...new Set([...uniqueFailedIds, ...uniqueTruncatedIds])];
+
   return {
     runPath: trace.runPath ?? runTracePath(trace.id),
     startedAt: iso(trace.startedAt),
@@ -433,8 +437,12 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
     },
     promptMeta: trace.promptMeta ?? null,
     linkedRuns: trace.linkedRuns ?? [],
-    failedItemIds: [...new Set(failedTools.map((t) => t.id))],
-    truncatedItemIds: [...new Set(truncatedItemIds)],
+    detailHint:
+      drillIds.length === 0
+        ? null
+        : `Failed or truncated trace item output omitted here (${drillIds.join(', ')}); call inspect_run with id and itemId to read the exact error output before explaining the cause.`,
+    failedItemIds: uniqueFailedIds,
+    truncatedItemIds: uniqueTruncatedIds,
     tools: toolRows.slice(0, TRACE_TOOLS_MAX),
     models: modelRows,
     usage: trace.usage,

@@ -1030,6 +1030,7 @@ describe('inspect_run', () => {
       runPath?: string;
       trace?: {
         runPath?: string;
+        detailHint?: string | null;
         failedItemIds?: string[];
         truncatedItemIds?: string[];
         promptMeta?: {
@@ -1044,6 +1045,8 @@ describe('inspect_run', () => {
     expect(summary.trace?.runPath).toBe('/app/runs/build-deep-err');
     expect(summary.trace?.failedItemIds).toEqual(['tc-deep-bash']);
     expect(summary.trace?.truncatedItemIds).toEqual(['tc-deep-bash']);
+    expect(summary.trace?.detailHint).toContain('tc-deep-bash');
+    expect(summary.trace?.detailHint).toContain('itemId');
     expect(summary.trace?.promptMeta).toMatchObject({
       promptSha256: expect.stringMatching(/^[a-f0-9]{64}$/),
       toolNames: ['bash'],

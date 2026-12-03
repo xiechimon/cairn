@@ -78,6 +78,8 @@ describe('Reflect default-silent contract', () => {
     const schedCtx = chiefTurnContext(machineDeps, schedStep, threadRow, null, null);
     expect(schedCtx.turnState).toContain('Scheduled run policy');
     expect(schedCtx.turnState).toContain('schedule_no_update');
+    expect(schedCtx.turnState).toContain('notify_user');
+    expect(schedCtx.turnState).toContain('duplicate ask_user');
 
     s.db
       .insert(step)

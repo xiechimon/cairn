@@ -612,7 +612,7 @@ export function chiefTurnContext(
   const extraNotes = [
     scheduleZone === null ? null : `Schedule time zone: ${scheduleZone}`,
     scheduledStep
-      ? 'Scheduled run policy: inspect task/build state quietly first; if everything is healthy or running normally with no failed, stalled, blocked, or needs-input tasks, call schedule_no_update and emit zero notify_user or ask_user calls. Notify the user only once when an actionable anomaly requires owner attention.'
+      ? 'Scheduled run policy: inspect task/build state quietly first; if everything is healthy or running normally with no failed, stalled, blocked, or needs-input tasks, call schedule_no_update and emit zero notify_user or ask_user calls. When an actionable anomaly or waiting needs_input task requires owner attention, report it once via notify_user (do not open a duplicate ask_user card for an existing task question).'
       : null,
     ctx ? offlineOwnBrowserNote(deps, threadRow) : null,
   ].filter((note): note is string => note !== null);
