@@ -53,13 +53,14 @@ function fixture(t) {
     );
     chmodSync(join(bin, 'gitleaks'), 0o755);
     return scan({
+      HOME: root,
       PATH: `${bin}${delimiter}${process.env.PATH}`,
       STUB_ARGS: argsFile,
       STUB_LOG: log,
       STUB_EXIT: String(exit),
     });
   };
-  return { repo, base, bin, argsFile, git, addCommit, scan, stubbed };
+  return { root, repo, base, bin, argsFile, git, addCommit, scan, stubbed };
 }
 
 function addLongMessage({ repo, git }) {
@@ -149,22 +150,65 @@ test('a shallow clone is scanned from its merge-base', (t) => {
 });
 
 test('started through a symlinked path it still scans instead of exiting quietly', (t) => {
-  const { repo, bin, git } = fixture(t);
+  const { root, repo, bin, git } = fixture(t);
   git('update-ref', '-d', 'refs/remotes/origin/main');
   const link = join(bin, 'scan-link.mjs');
   symlinkSync(SCRIPT, link);
   for (const flags of [[], ['--preserve-symlinks-main']]) {
-    const run = spawnSync(process.execPath, [...flags, link], { cwd: repo, encoding: 'utf8' });
+    const run = spawnSync(process.execPath, [...flags, link], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: root },
+    });
     assert.equal(run.status, 2, `${flags} ${run.stdout}${run.stderr}`);
   }
 });
 
 test('a missing gitleaks is red and says how to install it', (t) => {
-  const { bin, scan } = fixture(t);
+  const { root, bin, scan } = fixture(t);
   symlinkSync(realGit, join(bin, 'git'));
-  const run = scan({ PATH: bin });
+  const run = scan({ HOME: root, PATH: bin });
   assert.equal(run.status, 2);
   assert.match(run.stderr, /not installed.*brew install gitleaks/is);
+});
+
+test('a preinstalled ~/.local/bin/gitleaks under host HOME cannot hijack stubbed or missing-gitleaks tests', (t) => {
+  const { root, bin, scan } = fixture(t);
+  const fakeHome = join(root, 'fake-home');
+  const fakeLocalBin = join(fakeHome, '.local', 'bin');
+  mkdirSync(fakeLocalBin, { recursive: true });
+  writeFileSync(
+    join(fakeLocalBin, 'gitleaks'),
+    "#!/bin/sh\ncat > /dev/null\nprintf 'ERR HIJACKED_BY_HOME_LOCAL_BIN\\n' >&2\nexit 2\n",
+  );
+  chmodSync(join(fakeLocalBin, 'gitleaks'), 0o755);
+
+  writeFileSync(join(bin, 'gitleaks'), '#!/bin/sh\ncat > /dev/null\nexit 1\n');
+  chmodSync(join(bin, 'gitleaks'), 0o755);
+
+  const unisolated = scan({
+    HOME: fakeHome,
+    PATH: `${bin}${delimiter}${process.env.PATH}`,
+  });
+  assert.equal(unisolated.status, 2);
+  assert.match(unisolated.stdout, /HIJACKED_BY_HOME_LOCAL_BIN/);
+
+  const env = { ...process.env, HOME: fakeHome };
+  delete env.NODE_OPTIONS;
+  delete env.NODE_TEST_CONTEXT;
+  const isolated = spawnSync(
+    process.execPath,
+    [
+      '--test',
+      '--test-reporter=tap',
+      '--test-name-pattern=^(?:a finding is red and says to rotate before removing it|started through a symlinked path it still scans instead of exiting quietly|a missing gitleaks is red and says how to install it)$',
+      import.meta.filename,
+    ],
+    { encoding: 'utf8', env },
+  );
+  assert.equal(isolated.status, 0, `${isolated.stdout}${isolated.stderr}`);
+  assert.match(isolated.stdout, /^# pass 3$/m);
+  assert.match(isolated.stdout, /^# fail 0$/m);
 });
 
 const realGitleaks = { skip: !hasGitleaks && !process.env.CI && 'gitleaks is not installed' };
