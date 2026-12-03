@@ -10,6 +10,12 @@ import {
 
 type McpRecord = ClaudeSdkOptionParts['mcpServers'];
 
+interface InitializeControlRequest {
+  subtype: 'initialize';
+  mcpServers?: Record<string, unknown>;
+  sdkMcpServers?: string[];
+}
+
 function parts(over: Partial<ClaudeSdkOptionParts> = {}): ClaudeSdkOptionParts {
   return {
     cwd: '/tmp/cairn-mcp-strict-wt',
@@ -28,12 +34,23 @@ function withSeam(): McpRecord {
   return { cairn: { type: 'http', url: 'https://example.invalid/mcp' } };
 }
 
-function fakeProcess(): SpawnedProcess {
+function fakeProcess(opts: {
+  awaitInitialize: boolean;
+  onInitialize: (request: InitializeControlRequest) => void;
+}): SpawnedProcess {
   const stdout = new PassThrough();
   const stdin = new PassThrough();
   const emitter = new EventEmitter();
   let killed = false;
   let exitCode: number | null = null;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    exitCode = 0;
+    stdout.end();
+    emitter.emit('exit', 0, null);
+  };
   const proc: SpawnedProcess = {
     stdin,
     stdout,
@@ -46,6 +63,7 @@ function fakeProcess(): SpawnedProcess {
     signalCode: null,
     kill() {
       killed = true;
+      finish();
       return true;
     },
     on(event, listener) {
@@ -61,27 +79,65 @@ function fakeProcess(): SpawnedProcess {
       return proc;
     },
   };
-  queueMicrotask(() => {
-    exitCode = 0;
-    stdout.end();
-    emitter.emit('exit', 0, null);
+  if (!opts.awaitInitialize) {
+    queueMicrotask(finish);
+    return proc;
+  }
+  let buffer = '';
+  stdin.on('data', (chunk: Buffer | string) => {
+    buffer += chunk.toString();
+    for (;;) {
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) break;
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line === '') continue;
+      const parsed = JSON.parse(line) as {
+        type?: string;
+        request_id?: string;
+        request?: InitializeControlRequest;
+      };
+      if (parsed.type === 'control_request' && parsed.request?.subtype === 'initialize') {
+        opts.onInitialize(parsed.request);
+        stdout.write(
+          `${JSON.stringify({
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: parsed.request_id,
+              response: { mcp_servers_applied: true },
+            },
+          })}\n`,
+        );
+      } else {
+        queueMicrotask(finish);
+      }
+    }
   });
+  stdin.once('finish', () => queueMicrotask(finish));
   return proc;
 }
 
 async function spawnArgs(input: ClaudeSdkOptionParts): Promise<{
   options: ReturnType<typeof buildClaudeSdkOptions>;
   args: string[];
+  initRequest: InitializeControlRequest | null;
 }> {
   const options = buildClaudeSdkOptions(input);
   let args: string[] | null = null;
+  let initRequest: InitializeControlRequest | null = null;
   const q = query({
     prompt: 'ping',
     options: {
       ...options,
       spawnClaudeCodeProcess: (spawn) => {
         args = spawn.args;
-        return fakeProcess();
+        return fakeProcess({
+          awaitInitialize: spawn.args.includes('--await-initialize'),
+          onInitialize: (req) => {
+            initRequest = req;
+          },
+        });
       },
     },
   });
@@ -89,13 +145,25 @@ async function spawnArgs(input: ClaudeSdkOptionParts): Promise<{
     void message;
   }
   if (args === null) throw new Error('claude was not spawned');
-  return { options, args };
+  return { options, args, initRequest };
 }
 
 function mcpConfig(args: string[]): string | null {
   const index = args.indexOf('--mcp-config');
   if (index < 0) return null;
   return args[index + 1] ?? null;
+}
+
+function deliveredMcpServers(
+  args: string[],
+  initRequest: InitializeControlRequest | null,
+): Record<string, unknown> | null {
+  const config = mcpConfig(args);
+  if (config !== null) {
+    const parsed = JSON.parse(config) as { mcpServers?: Record<string, unknown> };
+    return parsed.mcpServers ?? null;
+  }
+  return initRequest?.mcpServers ?? null;
 }
 
 describe('buildClaudeSdkOptions three states (#1307 failure modes 1/2)', () => {
@@ -131,32 +199,37 @@ describe('buildClaudeSdkOptions inherit state (#1307 failure modes 3/4: escape h
 
 describe('claude-code spawn MCP isolation (#1307, tri-state)', () => {
   test('managed empty: --strict-mcp-config, no --mcp-config, setting sources intact', async () => {
-    const { options, args } = await spawnArgs(parts({ mcpServers: {}, strictMcpConfig: true }));
+    const { options, args, initRequest } = await spawnArgs(
+      parts({ mcpServers: {}, strictMcpConfig: true }),
+    );
     expect(options.strictMcpConfig).toBe(true);
     expect(args).toContain('--strict-mcp-config');
     expect(mcpConfig(args)).toBe(null);
+    expect(deliveredMcpServers(args, initRequest)).toBe(null);
     expect(args).toContain('--setting-sources=user,project,local');
   });
 
   test('default empty: argv carries neither --strict-mcp-config nor --mcp-config', async () => {
-    const { options, args } = await spawnArgs(parts({ mcpServers: {} }));
+    const { options, args, initRequest } = await spawnArgs(parts({ mcpServers: {} }));
     expect('strictMcpConfig' in options).toBe(false);
     expect(args).not.toContain('--strict-mcp-config');
     expect(mcpConfig(args)).toBe(null);
+    expect(deliveredMcpServers(args, initRequest)).toBe(null);
     expect(args).toContain('--setting-sources=user,project,local');
   });
 
   test('managed, in-process cairn only: strict mode, argv does not serialize the sdk server', async () => {
     const cairn = createSdkMcpServer({ name: 'cairn', alwaysLoad: true, tools: [] });
-    const { options, args } = await spawnArgs(
+    const { options, args, initRequest } = await spawnArgs(
       parts({ mcpServers: { cairn }, strictMcpConfig: true }),
     );
     expect(options.mcpServers?.cairn).toBe(cairn);
     expect(args).toContain('--strict-mcp-config');
     expect(mcpConfig(args)).toBe(null);
+    expect(deliveredMcpServers(args, initRequest)).toBe(null);
   });
 
-  test('managed, explicit stdio endpoint: --mcp-config carries only that endpoint, plus strict mode', async () => {
+  test('managed, explicit stdio endpoint: initialize carries only that endpoint, plus strict mode', async () => {
     const cairn = createSdkMcpServer({ name: 'cairn', alwaysLoad: true, tools: [] });
     const figma = mapMcpEndpoint({
       slug: 'figma',
@@ -164,30 +237,35 @@ describe('claude-code spawn MCP isolation (#1307, tri-state)', () => {
       command: 'figma-mcp',
       args: ['--stdio'],
     });
-    const { options, args } = await spawnArgs(
+    const { options, args, initRequest } = await spawnArgs(
       parts({ mcpServers: { cairn, figma }, strictMcpConfig: true }),
     );
     expect(options.mcpServers?.cairn).toBe(cairn);
     expect(options.mcpServers?.figma).toBe(figma);
     expect(args).toContain('--strict-mcp-config');
-    expect(mcpConfig(args)).toBe(
-      '{"mcpServers":{"figma":{"type":"stdio","command":"figma-mcp","args":["--stdio"],"alwaysLoad":true}}}',
-    );
+    expect(args).toContain('--await-initialize');
+    expect(mcpConfig(args)).toBe(null);
+    expect(deliveredMcpServers(args, initRequest)).toEqual({
+      figma: { type: 'stdio', command: 'figma-mcp', args: ['--stdio'], alwaysLoad: true },
+    });
+    expect(initRequest?.sdkMcpServers).toEqual(['cairn']);
   });
 
-  test('default + explicit stdio: --mcp-config present, --strict-mcp-config absent', async () => {
+  test('default + explicit stdio: initialize carries endpoint, --strict-mcp-config absent', async () => {
     const figma = mapMcpEndpoint({
       slug: 'figma',
       transport: 'stdio',
       command: 'figma-mcp',
       args: ['--stdio'],
     });
-    const { options, args } = await spawnArgs(parts({ mcpServers: { figma } }));
+    const { options, args, initRequest } = await spawnArgs(parts({ mcpServers: { figma } }));
     expect('strictMcpConfig' in options).toBe(false);
     expect(args).not.toContain('--strict-mcp-config');
-    expect(mcpConfig(args)).toBe(
-      '{"mcpServers":{"figma":{"type":"stdio","command":"figma-mcp","args":["--stdio"],"alwaysLoad":true}}}',
-    );
+    expect(args).toContain('--await-initialize');
+    expect(mcpConfig(args)).toBe(null);
+    expect(deliveredMcpServers(args, initRequest)).toEqual({
+      figma: { type: 'stdio', command: 'figma-mcp', args: ['--stdio'], alwaysLoad: true },
+    });
   });
 });
 
