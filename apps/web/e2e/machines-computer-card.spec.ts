@@ -531,3 +531,38 @@ test.describe('on a touch phone', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(tabs.y);
   });
 });
+
+test('every screen-capable machine row leads with its own screen tile that opens watch-only', async ({
+  page,
+}) => {
+  const feed: Feed = {
+    computers: [
+      computer({ kind: 'orb', scopeKey: 'chief:c1' }),
+      computer({
+        id: 'comp-2',
+        kind: 'machine',
+        scopeKey: 'machine:m2',
+        machine: { id: 'm2', name: 'tw-dev', online: false },
+      }),
+    ],
+    controlCalls: [],
+  };
+  const panel = await open(page, feed, [
+    { ...SCREEN_MACHINE, capabilities: { computer: true } },
+    { id: 'm2', name: 'tw-dev', online: false, runningSteps: 0, capabilities: { computer: true } },
+    { id: 'm3', name: 'Pixel 9', online: true, runningSteps: 0 },
+  ]);
+  const tiles = panel.getByTestId('machine-screen-tile');
+  await expect(tiles).toHaveCount(2);
+  const offline = panel.getByTestId('machine-card').filter({ hasText: 'tw-dev' });
+  await expect(offline.getByTestId('machine-screen-tile')).toHaveAttribute('data-live', 'false');
+  await expect(offline.getByRole('button', { name: '查看 tw-dev 的屏幕' })).toHaveCount(0);
+  const phone = panel.getByTestId('machine-card').filter({ hasText: 'Pixel 9' });
+  await expect(phone.getByTestId('machine-screen-tile')).toHaveCount(0);
+  await shot(page, 'screen-tiles');
+  await panel.getByRole('button', { name: '查看 omarchy 的屏幕' }).click();
+  const enlarged = page.getByTestId('machine-screen-enlarged');
+  await expect(enlarged).toBeVisible();
+  await expect(enlarged.getByTestId('machine-screen-bar')).toContainText('只看画面，Coordinator 照常工作');
+  expect(feed.controlCalls).toEqual([]);
+});

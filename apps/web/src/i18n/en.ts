@@ -500,6 +500,7 @@ export const EN: Record<string, string> = {
   '电脑无响应，文件均保留': 'The computer is not responding; its files are kept',
   正在用: 'in use',
   '{name} 的操作': 'Actions for {name}',
+  '查看 {name} 的屏幕': 'View the screen of {name}',
   '这台设备未开启推送，可能无法收到下次提醒。':
     'Push is off on this device, so you may miss the next alert.',
   开启推送: 'Turn on push',

@@ -35,6 +35,7 @@ import { ComputerScreenDialog } from './computer-screen-dialog.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
 import { machineScreenComputer } from './machine-screen-target.js';
+import { hasScreenTile, MachineScreenTile } from './machine-screen-tile.js';
 import { MachineStepPanel } from './machine-step-panel.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { useScreenControl } from './screen-control.js';
@@ -336,7 +337,21 @@ function MachineCard({
   return (
     <div data-testid="machine-card" className="flex flex-col">
       <div className="flex min-h-14 items-center gap-3 py-2 pr-3 pl-4">
-        <MachineGlyph machine={machine} />
+        {hasScreenTile(machine, computer) ? (
+          <MachineScreenTile
+            machine={machine}
+            name={name}
+            onWatch={watch}
+            dot={
+              <StatusDot
+                online={machine.online === true}
+                className="absolute -right-0.5 -bottom-0.5 ring-2 ring-background"
+              />
+            }
+          />
+        ) : (
+          <MachineGlyph machine={machine} />
+        )}
         <span data-testid="machine-list-row" className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-ui text-foreground" title={name}>
             {name}
