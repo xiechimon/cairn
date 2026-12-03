@@ -4,7 +4,7 @@ import { LucideAlertTriangle } from 'lucide-react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ToolbarRule } from '../src/board/artifact/artifact-toolbar.js';
+import { HeadRule } from '../src/board/side-panel-head.js';
 import { NoticeBanner } from '../src/components/notice-banner.js';
 import { DocPane } from '../src/detail/docpane.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -12,8 +12,8 @@ import { I18nProvider } from '../src/i18n/provider.js';
 const WEB_SRC = resolve(import.meta.dirname, '../src');
 
 describe('non-settings UI audit fixes', () => {
-  it('renders Separator in ToolbarRule and NoticeBanner footer, and Empty in DocPane', () => {
-    const ruleHtml = renderToStaticMarkup(createElement(ToolbarRule));
+  it('renders Separator in HeadRule and NoticeBanner footer, and Empty in DocPane', () => {
+    const ruleHtml = renderToStaticMarkup(createElement(HeadRule));
     expect(ruleHtml).toContain('data-slot="separator"');
     expect(ruleHtml).toContain('data-orientation="vertical"');
 

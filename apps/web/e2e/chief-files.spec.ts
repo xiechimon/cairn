@@ -48,7 +48,7 @@ test('a sent attachment is a 122px card with its type icon that opens the artifa
   await expect(panel).toBeVisible();
   await expect(page).toHaveURL(/artifact=team-files/);
   await expect(page).not.toHaveURL(/pane=/);
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('test.txt');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'test.txt');
   const lines = panel.getByTestId('file-preview-text').locator('[data-slot="file-line"]');
   await expect(lines).toHaveCount(1);
   await expect(panel.getByTestId('file-preview-text')).toContainText('1');
@@ -231,24 +231,48 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   }
   await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
   const panel = page.getByTestId('artifact-panel');
-  const selected = panel.locator('[data-testid="artifact-tab"][data-active]');
-  await expect(selected).toHaveText('shot.png');
+  const selected = panel.getByTestId('artifact-name');
+  await expect(selected).toHaveAttribute('data-name', 'shot.png');
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'image');
   await expect(page.getByTestId('chief-composer-input')).toBeVisible();
 
   await tiles.nth(1).getByRole('button', { name: 'clip.mp4', exact: true }).click();
-  await expect(selected).toHaveText('clip.mp4');
+  await expect(selected).toHaveAttribute('data-name', 'clip.mp4');
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'video');
   await tiles.nth(2).getByRole('button', { name: 'plan.docx', exact: true }).click();
-  await expect(selected).toHaveText('plan.docx');
+  await expect(selected).toHaveAttribute('data-name', 'plan.docx');
   await expect(panel.getByTestId('file-preview-document')).toContainText('先做桌面端');
-  await expect(panel.getByTestId('artifact-tab')).toHaveCount(3);
+  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 3');
 
   await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
-  await expect(panel.getByTestId('artifact-tab')).toHaveCount(3);
-  await expect(selected).toHaveText('shot.png');
-  await panel.getByTestId('artifact-tab').nth(0).getByTestId('artifact-tab-close').click();
-  await expect(panel.getByTestId('artifact-tab')).toHaveCount(2);
+  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 3');
+  await expect(selected).toHaveAttribute('data-name', 'shot.png');
+  await selected.click();
+  const rows = page.getByTestId('artifact-switch-file');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: 'shot.png' })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByTestId('artifact-switch-close')).toHaveCount(2);
+  await page.getByRole('menuitem', { name: '关闭 clip.mp4' }).click();
+  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 2');
+  await expect(selected).toHaveAttribute('data-name', 'shot.png');
+  await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'image');
+
+  await selected.click();
+  await expect(rows).toHaveCount(2);
+  await rows.filter({ hasText: 'plan.docx' }).click();
+  await expect(selected).toHaveAttribute('data-name', 'plan.docx');
+  await expect(panel.getByTestId('file-preview-document')).toContainText('先做桌面端');
+
+  await selected.click();
+  await page.getByTestId('artifact-close-file').click();
+  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 1');
+  await expect(selected).toHaveAttribute('data-name', 'shot.png');
+  await selected.click();
+  await expect(page.getByTestId('artifact-close-file')).toContainText('关闭这个文件');
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByTestId('artifact-close-other-files')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('artifact-close-file')).toHaveCount(0);
 
   await panel.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
@@ -280,7 +304,7 @@ test('a Coordinator reply with a bare artifact id renders an openable card, not 
   await expect(card.getByTestId('chat-artifact-meta')).toHaveText('文件 · HTML');
   await card.click();
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText(
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 
     'model-picker-context.html',
   );
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'text');
@@ -419,11 +443,11 @@ test('on a phone, opening an attachment from the chat always shows the artifact 
   await page.goto('/app');
   const tiles = page.getByTestId('chief-sent-attachment');
   const panel = page.getByTestId('artifact-panel');
-  const selected = panel.locator('[data-testid="artifact-tab"][data-active]');
+  const selected = panel.getByTestId('artifact-name');
   const openFromChat = async (name: string) => {
     await tiles.getByRole('button', { name, exact: true }).first().click();
     await expect(panel).toBeVisible();
-    await expect(selected).toHaveText(name);
+    await expect(selected).toHaveAttribute('data-name', name);
     await page.getByTestId('artifact-focus-chat').click();
     await expect(panel).toBeHidden();
   };

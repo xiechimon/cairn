@@ -237,8 +237,9 @@ test.describe('unified side panel lifecycle and persistence', () => {
     }
 
     await sidePanel
-      .locator('[data-testid="side-panel-tab"][data-pane="browser"] [data-testid="side-panel-tab-close"]')
-      .click();
+      .locator('[data-testid="side-panel-tab"][data-pane="browser"]')
+      .click({ button: 'right' });
+    await page.getByTestId('side-panel-context-close').click();
     await expect.poll(() => env.isStreamClosed()).toBe(true);
     if (env.controlCalls.includes('POST')) {
       await expect.poll(() => env.controlCalls).toContain('DELETE');
@@ -253,10 +254,68 @@ test.describe('unified side panel lifecycle and persistence', () => {
       sidePanel.locator('[data-testid="side-panel-tab"][data-pane="memory"]'),
     ).toHaveAttribute('data-active', 'true');
 
-    await sidePanel
-      .locator('[data-testid="side-panel-tab"][data-pane="memory"] [data-testid="side-panel-tab-close"]')
-      .click();
+    await sidePanel.getByTestId('side-panel-title').click();
+    await page.getByTestId('side-panel-context-close').click();
     await expect(sidePanel).toHaveCount(0);
+  });
+
+  test('a file opened beside two panels keeps one head row by folding the panel icons into the add menu', async ({
+    page,
+  }) => {
+    const env = setupMock(page);
+    await env.install();
+    await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
+
+    await page.goto('/app?pane=tasks');
+    const sidePanel = page.locator('aside.side-panel');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    await sidePanel.getByTestId('side-panel-add').click();
+    await page.getByTestId('side-panel-add-machines').click();
+    const paneIcons = sidePanel.locator('[data-testid="side-panel-tab"]');
+    await expect(paneIcons).toHaveCount(2);
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+
+    await page.goto('/app?artifact=team-files/att-notes.log&artifactName=notes.log');
+    const title = sidePanel.getByTestId('artifact-name');
+    await expect(title).toHaveAttribute('data-name', 'notes.log');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveCount(0);
+    await expect(paneIcons).toHaveCount(0);
+    const head = sidePanel.locator('[data-panel-head]');
+    const rows = () =>
+      head.evaluate(
+        (node) =>
+          new Set(
+            [...node.querySelectorAll<HTMLElement>('button, a')]
+              .filter((control) => control.getBoundingClientRect().width > 0)
+              .map((control) => {
+                const box = control.getBoundingClientRect();
+                return Math.round(box.top + box.height / 2);
+              }),
+          ).size,
+      );
+    expect(await rows()).toBe(1);
+    await expect(head.getByTestId('artifact-name')).toHaveCount(1);
+    expect(await head.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+
+    await sidePanel.getByTestId('side-panel-add').click();
+    await page.getByTestId('side-panel-add-machines').click();
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await expect(paneIcons).toHaveCount(2);
+    await expect(title).toHaveCount(0);
+    const files = sidePanel.getByTestId('side-panel-files');
+    await expect(files).toHaveAccessibleName('打开的文件 1');
+    await expect(files).not.toHaveAttribute('aria-current', 'true');
+    expect(await rows()).toBe(1);
+
+    await files.click();
+    await expect(title).toHaveAttribute('data-name', 'notes.log');
+    await expect(files).toHaveAttribute('aria-current', 'true');
+    await title.click();
+    await page.getByTestId('artifact-close-file').click();
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await expect(files).toHaveCount(0);
+    await expect(paneIcons).toHaveCount(2);
   });
 
   test('works cleanly in dark mode and narrow 390px phone tabs without horizontal overflow', async ({

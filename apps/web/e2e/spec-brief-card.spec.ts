@@ -100,7 +100,7 @@ test('2. attachment tokens render inline: the image at prose width, the file as 
   const card = block.getByTestId('chat-artifact-card');
   await expect(card).toContainText('说明文档');
   await card.click();
-  await expect(page.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('说明文档.pdf');
+  await expect(page.getByTestId('artifact-name')).toHaveAttribute('data-name', '说明文档.pdf');
 });
 
 test('3. an inline image never grows past the text column or a screen of height', async ({ page }) => {

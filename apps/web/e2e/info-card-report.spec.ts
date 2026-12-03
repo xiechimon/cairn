@@ -207,7 +207,7 @@ for (const theme of ['light', 'dark'] as const) {
     await card.click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     const panel = page.getByTestId('artifact-panel');
-    await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText(
+    await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 
       '调研登录页 agent 轨迹',
     );
     const doc = panel.getByTestId('research-report-doc');

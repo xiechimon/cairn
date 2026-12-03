@@ -1,0 +1,6 @@
+{
+  "pattern": "one tab per open file|\\bartifact-tabs?(?:-menu)?\\b",
+  "canary": "one tab per open file",
+  "reason": "the side panel head lost its file tabs on 2026-12-03: one title names the open file and its menu switches and closes files (docs/design/side-panel-single-row-head.md)",
+  "baseline": {}
+}

@@ -14,7 +14,8 @@ import {
 } from '../../vendor-open-design/design-handoff.js';
 import { requestPreviewSnapshot } from '../../vendor-open-design/snapshot-request.js';
 import { buildZip } from '../../vendor-open-design/zip.js';
-import { LABEL_BELOW_FULL, TOOL_BUTTON } from '../artifact/artifact-toolbar.js';
+import { TOOL_BUTTON } from '../artifact/artifact-toolbar.js';
+import { LABEL_BELOW_FULL } from '../side-panel-head.js';
 
 function downloadHref(href: string, filename: string) {
   const anchor = document.createElement('a');

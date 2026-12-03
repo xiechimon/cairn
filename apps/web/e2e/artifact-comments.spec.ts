@@ -474,7 +474,7 @@ test('a long artifact name truncates cleanly inside the 1280px split panel witho
   await expect(panel.getByTestId('artifact-markdown')).toContainText('第一段用于核实简历条目。');
   const fit = await toolbar.evaluate((bar) => {
     const barBox = bar.getBoundingClientRect();
-    const exportBox = bar.querySelector('[data-testid="artifact-export"]')?.getBoundingClientRect();
+    const exportBox = bar.querySelector('[data-testid="artifact-download-button"]')?.getBoundingClientRect();
     const historyBox = bar
       .querySelector('[data-testid="artifact-history-toggle"]')
       ?.getBoundingClientRect();
@@ -768,7 +768,7 @@ test('mobile tab switcher opens hidden artifact tabs and whiteboard cancel exits
     ],
   );
   await page.goto(`/app?artifact=${codeFile.id}.py&artifactName=${codeFile.fileName}`);
-  await panel.getByTestId('artifact-tabs-menu').click();
-  await page.getByRole('menuitem', { name: wb.fileName }).click();
+  await panel.getByTestId('artifact-name').click();
+  await page.getByTestId('artifact-switch-file').filter({ hasText: wb.fileName }).click();
   await expect(panel.getByTestId('artifact-whiteboard')).toBeVisible();
 });

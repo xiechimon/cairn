@@ -467,46 +467,27 @@ export const sidePanelStore = {
     options?: SidePanelCloseOptions,
   ): ConversationSidePanelState {
     const current = sidePanelStore.stateOf(conversationKey);
-    const dropPanes = current.panes.filter((p) => !(keep.kind === 'pane' && keep.pane === p));
-    const dropFiles = current.files.filter((f) => !(keep.kind === 'file' && keep.key === f.key));
-    for (const p of dropPanes) {
-      runSidePanelRelease(p, options?.lifecycle);
-      options?.onReleasePane?.(p);
+    if (keep.kind === 'pane') {
+      if (!current.panes.includes(keep.pane)) return current;
+      for (const p of current.panes) {
+        if (p === keep.pane) continue;
+        runSidePanelRelease(p, options?.lifecycle);
+        options?.onReleasePane?.(p);
+      }
+      return updateConversation(conversationKey, (state) => ({
+        state: { ...state, panes: [keep.pane], selected: keep.pane },
+      }));
     }
-    if (dropFiles.length > 0) {
-      const dropKeys = dropFiles.map((f) => f.key);
+    const kept = current.files.find((f) => f.key === keep.key);
+    if (kept === undefined) return current;
+    const dropKeys = current.files.filter((f) => f.key !== keep.key).map((f) => f.key);
+    if (dropKeys.length > 0) {
       runSidePanelRelease('artifact', { ...options?.lifecycle, fileKeys: dropKeys });
       for (const k of dropKeys) options?.onReleaseFile?.(k);
     }
-    return updateConversation(conversationKey, (state) => {
-      if (keep.kind === 'pane') {
-        const panes = state.panes.includes(keep.pane) ? [keep.pane] : [];
-        return {
-          keepShown: panes.length > 0,
-          state: {
-            ...state,
-            panes,
-            files: [],
-            file: null,
-            selected: panes[0] ?? null,
-            maximized: panes.length > 0 ? state.maximized : false,
-          },
-        };
-      }
-      const keptFile = state.files.find((f) => f.key === keep.key);
-      const files = keptFile ? [keptFile] : [];
-      return {
-        keepShown: files.length > 0,
-        state: {
-          ...state,
-          panes: [],
-          files,
-          file: keptFile?.key ?? null,
-          selected: keptFile ? 'artifact' : null,
-          maximized: files.length > 0 ? state.maximized : false,
-        },
-      };
-    });
+    return updateConversation(conversationKey, (state) => ({
+      state: { ...state, files: [kept], file: kept.key, selected: 'artifact' },
+    }));
   },
 
   collapse(): void {

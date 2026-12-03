@@ -83,13 +83,13 @@ async function setupBannerAndArtifact(page: Page) {
   });
 }
 
-test('home login banner and artifact tab corners are neither skewed nor clipped by overflow ancestors', async ({
+test('home login banner and artifact head button corners are neither skewed nor clipped by overflow ancestors', async ({
   page,
 }) => {
   await setupBannerAndArtifact(page);
   await page.goto('/app?artifact=att-1.png&artifactName=pasted-image-1.png');
   await expectCleanCorners(page.getByTestId('antigravity-login-banner'), 'antigravity-login-banner');
-  await expectCleanCorners(page.getByTestId('artifact-tab').first(), 'artifact-tab');
+  await expectCleanCorners(page.getByTestId('side-panel-files'), 'side-panel-files');
   await expectCleanCorners(page.locator('.chief-composer'), 'chief-composer');
 });
 

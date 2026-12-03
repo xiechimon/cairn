@@ -883,26 +883,29 @@ async function checkAttachment(page, ctx) {
     'text file tile does not show a type icon',
   );
   const panel = page.getByTestId('artifact-panel');
-  const selected = panel.locator('[data-testid="artifact-tab"][data-active]');
+  const shown = (name) => panel.locator(`[data-testid="artifact-name"][data-name="${name}"]`);
   const openTile = async (name) => {
     const chatFocus = page.getByTestId('artifact-focus-chat');
     if (await chatFocus.isVisible().catch(() => false)) await chatFocus.click();
     await attachments.getByRole('button', { name, exact: true }).first().click();
   };
   await openTile(IMAGE_NAMES[0]);
-  await selected.filter({ hasText: IMAGE_NAMES[0] }).waitFor({ timeout: UI_WAIT_MS });
+  await shown(IMAGE_NAMES[0]).waitFor({ timeout: UI_WAIT_MS });
   await openTile(IMAGE_NAMES[1]);
-  await selected.filter({ hasText: IMAGE_NAMES[1] }).waitFor({ timeout: UI_WAIT_MS });
+  await shown(IMAGE_NAMES[1]).waitFor({ timeout: UI_WAIT_MS });
   await openTile('notes.txt');
   await panel
     .getByTestId('artifact-body')
     .filter({ hasText: TXT_BODY.split('\n')[0] })
     .waitFor({ timeout: UI_WAIT_MS });
-  const tabs = await panel.getByTestId('artifact-tab').count();
-  assert.equal(tabs, 3, `expected three artifact tabs, saw ${tabs}`);
+  await shown('notes.txt').waitFor({ timeout: UI_WAIT_MS });
+  const files = panel.getByTestId('side-panel-files');
+  await files.waitFor({ timeout: UI_WAIT_MS });
+  const open = Number(((await files.getAttribute('aria-label')) ?? '').match(/\d+$/)?.[0]);
+  assert.equal(open, 3, `expected three open files, saw ${open}`);
   await panel.getByTestId('artifact-close').click();
   await panel.waitFor({ state: 'detached', timeout: UI_WAIT_MS });
-  return `${IMAGE_NAMES[0]}, ${IMAGE_NAMES[1]} and notes.txt opened as artifact panel tabs`;
+  return `${IMAGE_NAMES[0]}, ${IMAGE_NAMES[1]} and notes.txt opened in the artifact panel`;
 }
 
 const REMOTE_STATE_LABELS = {

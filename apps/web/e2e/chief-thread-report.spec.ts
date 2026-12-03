@@ -409,11 +409,11 @@ test('a research report is one card under its research row; hover shows a summar
   await card.click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Research export formats');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Research export formats');
   const doc = panel.getByTestId('research-report-doc');
   await expect(doc.getByText('Parquet keeps types')).toBeVisible();
   await expect(doc.getByRole('link', { name: 'report.md' })).toHaveCount(0);
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Research export formats');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Research export formats');
 });
 
 test('a research card in Made opens its report as a document; one with no report opens its thread', async ({
@@ -467,7 +467,7 @@ test('a research card in Made opens its report as a document; one with no report
   await made.getByRole('button', { name: 'Research export formats' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Research export formats');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Research export formats');
   await expect(panel.getByTestId('research-report-meta')).toContainText('定稿');
   await expect(panel.getByTestId('research-report-doc')).toContainText('Parquet keeps types');
   await expect(panel.getByTestId('research-report-doc').getByRole('link', { name: 'report.md' })).toHaveCount(0);

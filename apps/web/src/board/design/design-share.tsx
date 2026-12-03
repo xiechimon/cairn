@@ -8,7 +8,7 @@ import { toastError, toastSuccess } from '../../components/ui/toaster.js';
 import { useI18n } from '../../i18n/provider.js';
 import { copyTextWithFeedback } from '../../lib/clipboard.js';
 import { settingsHref } from '../../settings/settings-href.js';
-import { LABEL_BELOW_FULL } from '../artifact/artifact-toolbar.js';
+import { LABEL_BELOW_FULL } from '../side-panel-head.js';
 import { downloadPageHtml } from './design-export.js';
 
 export interface ShareControl {

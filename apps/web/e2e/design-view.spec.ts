@@ -215,6 +215,13 @@ async function openDesign(
   return state;
 }
 
+async function pickViewport(page: Page, viewport: 'desktop' | 'tablet' | 'mobile') {
+  await page.getByTestId('artifact-name').click();
+  await page.getByTestId(`design-viewport-menu-${viewport}`).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId(`design-viewport-menu-${viewport}`)).toHaveCount(0);
+}
+
 test('the artifact panel runs a page in a sandboxed frame beside the Coordinator, fits each viewport, and switches and restores versions', async ({
   page,
 }) => {
@@ -225,11 +232,11 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   const frame = pane.getByTestId('design-frame');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-downloads');
   await expect(frame.contentFrame().getByRole('heading', { name: '随你一起长大的定价' })).toBeVisible();
-  await expect(page.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('pricing.html');
+  await expect(page.getByTestId('artifact-name')).toHaveAttribute('data-name', 'pricing.html');
   await expect(frame).toHaveAttribute('title', 'pricing.html · 第 2 版');
   expect(await frame.getAttribute('srcdoc')).toContain('data-od-sandbox-shim');
 
-  await pane.getByTestId('design-viewport-mobile').click();
+  await pickViewport(page, 'mobile');
   const stage = pane.getByTestId('design-stage');
   const content = frame.contentFrame();
   await expect(pane.getByTestId('design-canvas')).toHaveAttribute('data-viewport', 'mobile');
@@ -243,7 +250,7 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   );
   expect(Math.abs((mobile?.width ?? 0) - 390 * mobileFit)).toBeLessThan(1);
   expect(Math.abs((mobile?.height ?? 0) - 844 * mobileFit)).toBeLessThan(1);
-  await pane.getByTestId('design-viewport-tablet').click();
+  await pickViewport(page, 'tablet');
   await expect.poll(() => content.locator('html').evaluate(() => window.innerWidth)).toBe(820);
   const tablet = await stage.boundingBox();
   const tabletFit = Math.min(
@@ -253,7 +260,7 @@ test('the artifact panel runs a page in a sandboxed frame beside the Coordinator
   );
   expect(Math.abs((tablet?.width ?? 0) - 820 * tabletFit)).toBeLessThan(1);
   expect(Math.abs((tablet?.height ?? 0) - 1180 * tabletFit)).toBeLessThan(1);
-  await pane.getByTestId('design-viewport-desktop').click();
+  await pickViewport(page, 'desktop');
 
   await pane.getByTestId('artifact-history-toggle').click();
   const history = pane.getByTestId('artifact-history');
@@ -323,7 +330,7 @@ test('page viewports render real CSS widths and zoom magnifies instead of re-lay
       };
     });
 
-  await pane.getByTestId('design-viewport-mobile').click();
+  await pickViewport(page, 'mobile');
   await expect.poll(async () => (await readMetrics()).innerWidth).toBe(390);
   const fitted = await readMetrics();
   expect(fitted.innerHeight).toBe(844);
@@ -332,7 +339,7 @@ test('page viewports render real CSS widths and zoom magnifies instead of re-lay
   expect(fitted.scrollWidth).toBeGreaterThanOrEqual(1440);
   const fittedMobileWidth = (await stage.boundingBox())?.width ?? 0;
 
-  await pane.getByTestId('artifact-zoom-in').click();
+  await page.keyboard.press('Control+Equal');
   await expect.poll(async () => (await stage.boundingBox())?.width ?? 0).toBeGreaterThan(
     fittedMobileWidth,
   );
@@ -342,10 +349,10 @@ test('page viewports render real CSS widths and zoom magnifies instead of re-lay
   expect(zoomed.probeWidth).toBeCloseTo(195, 0);
   expect(zoomed.fixedWidth).toBe(1440);
 
-  await pane.getByTestId('design-viewport-tablet').click();
+  await pickViewport(page, 'tablet');
   await expect.poll(async () => (await readMetrics()).innerWidth).toBe(820);
   const fittedTabletWidth = (await stage.boundingBox())?.width ?? 0;
-  await pane.getByTestId('artifact-zoom-in').click();
+  await page.keyboard.press('Control+Equal');
   await expect.poll(async () => (await stage.boundingBox())?.width ?? 0).toBeGreaterThan(
     fittedTabletWidth,
   );
@@ -750,8 +757,26 @@ test('the toolbar beside the chat keeps its file name and every control inside t
   expect(measured.scroll.content).toBeLessThanOrEqual(measured.scroll.box + 1);
   expect(measured.name).not.toBeNull();
   expect(measured.name!.content).toBeLessThanOrEqual(measured.name!.box + 1);
+  await expect(pane.getByTestId('artifact-name')).toContainText('pricing');
+  await expect(pane.getByTestId('design-viewport-mobile')).toBeHidden();
+  await expect(pane.getByTestId('artifact-zoom-in')).toBeHidden();
+  await pickViewport(page, 'mobile');
+  await expect(pane.getByTestId('design-canvas')).toHaveAttribute('data-viewport', 'mobile');
+
+  await page.getByTestId('artifact-full').click();
   await expect(pane.getByTestId('design-viewport-mobile')).toBeVisible();
+  await expect(pane.getByTestId('design-viewport-mobile')).toBeChecked();
   await expect(pane.getByTestId('artifact-zoom-in')).toBeVisible();
+  const wide = await page.getByTestId('artifact-panel-head').evaluate((head) => ({
+    rows: new Set(
+      [...head.querySelectorAll<HTMLElement>('button, [role="radio"]')]
+        .filter((control) => control.getBoundingClientRect().width > 0)
+        .map((control) => Math.round(control.getBoundingClientRect().top + control.offsetHeight / 2)),
+    ).size,
+    overflow: head.scrollWidth - head.clientWidth,
+  }));
+  expect(wide.rows).toBe(1);
+  expect(wide.overflow).toBeLessThanOrEqual(1);
 });
 
 test('at 390px the toolbar fits without horizontal overflow and viewport switching stays reachable in the menu', async ({
@@ -764,6 +789,15 @@ test('at 390px the toolbar fits without horizontal overflow and viewport switchi
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   const toolbarBox = await pane.getByTestId('artifact-toolbar').boundingBox();
   expect((toolbarBox?.x ?? 0) + (toolbarBox?.width ?? 0)).toBeLessThanOrEqual(390);
+  const head = page.getByTestId('artifact-panel-head');
+  const headBox = await head.boundingBox();
+  expect(toolbarBox?.y ?? 0).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1);
+  await expect(head.getByTestId('artifact-name')).toHaveCount(0);
+  await expect(pane.getByTestId('artifact-name')).toHaveCount(1);
+  await expect(head.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 1');
+  await expect(head.getByTestId('artifact-focus-chat')).toHaveText('对话');
+  const headFit = await head.evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(headFit).toBeLessThanOrEqual(1);
 
   await pane.getByTestId('artifact-name').click();
   await page.getByTestId('design-viewport-menu-mobile').click();

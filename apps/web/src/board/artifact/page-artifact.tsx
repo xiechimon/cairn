@@ -400,20 +400,26 @@ export function PageArtifact({
         }
         controls={
           <>
-            {!source && <ZoomControl zoom={zoom} fitScale={zoomStepScale} onChange={setZoom} />}
+            {!source && (
+              <span className="flex @max-[520px]:hidden">
+                <ZoomControl zoom={zoom} fitScale={zoomStepScale} onChange={setZoom} />
+              </span>
+            )}
             {!deck && (
-              <SegmentedRadio
-                value={viewport}
-                label={t('视口')}
-                onChange={(next) => {
-                  setViewport(next);
-                  setZoom('fit');
-                }}
-                options={VIEWPORT_OPTIONS.map((option) => ({
-                  ...option,
-                  ariaLabel: t(option.ariaLabel),
-                }))}
-              />
+              <span className="flex @max-[400px]:hidden">
+                <SegmentedRadio
+                  value={viewport}
+                  label={t('视口')}
+                  onChange={(next) => {
+                    setViewport(next);
+                    setZoom('fit');
+                  }}
+                  options={VIEWPORT_OPTIONS.map((option) => ({
+                    ...option,
+                    ariaLabel: t(option.ariaLabel),
+                  }))}
+                />
+              </span>
             )}
             {source && htmlQ.data !== undefined && (
               <CopyIconButton

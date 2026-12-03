@@ -1,7 +1,7 @@
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ArtifactToolbar, LABEL_BELOW_FULL } from '../src/board/artifact/artifact-toolbar.js';
+import { FileSwitcher, LABEL_BELOW_FULL } from '../src/board/side-panel-head.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
@@ -12,18 +12,13 @@ function render(name: string): string {
       children: h(
         TooltipProvider,
         null,
-        h(ArtifactToolbar, {
-          name,
-          menu: h('div', null, 'menu'),
-          comments: { count: 0, on: false, disabled: false, toggle: () => {} },
-          history: { open: false, toggle: () => {} },
-        }),
+        h(FileSwitcher, { name, menu: h('div', null, 'menu') }),
       ),
     }),
   );
 }
 
-describe('ArtifactToolbar title shrink', () => {
+describe('FileSwitcher title shrink', () => {
   it('clips a long title inside its own button so it never covers a control or the panel edge', () => {
     const html = render('核实并重写简历 Cairn 与 szsq 条目.md');
     const match = /data-testid="artifact-name"[^>]*class="([^"]+)"/.exec(html);

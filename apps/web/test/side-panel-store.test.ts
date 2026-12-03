@@ -85,6 +85,44 @@ describe('per-conversation side-panel store', () => {
     expect(sidePanelStore.stateOf(coord).selected).toBe('tasks');
   });
 
+  it('closes other files from a file and other panels from a panel, leaving the other group open', () => {
+    const coord = conversationPanelKey(null);
+    const released: string[] = [];
+    const options = {
+      onReleasePane: (pane: string) => released.push(`pane:${pane}`),
+      onReleaseFile: (key: string) => released.push(`file:${key}`),
+    };
+    const fileA = { key: 'att-a.md', name: 'spec.md' };
+    const fileB = { key: 'att-b.png', name: 'shot.png' };
+    const fileC = { key: 'att-c.pdf', name: 'offer.pdf' };
+
+    sidePanelStore.openPane(coord, 'tasks');
+    sidePanelStore.openPane(coord, 'machines');
+    sidePanelStore.openFile(coord, fileA);
+    sidePanelStore.openFile(coord, fileB);
+    sidePanelStore.openFile(coord, fileC);
+
+    sidePanelStore.closeOtherTabs(coord, { kind: 'file', key: fileB.key }, options);
+    expect(released).toEqual(['file:att-a.md', 'file:att-c.pdf']);
+    expect(sidePanelStore.stateOf(coord)).toMatchObject({
+      panes: ['tasks', 'machines'],
+      files: [fileB],
+      file: fileB.key,
+      selected: 'artifact',
+    });
+
+    released.length = 0;
+    sidePanelStore.closeOtherTabs(coord, { kind: 'pane', pane: 'machines' }, options);
+    expect(released).toEqual(['pane:tasks']);
+    expect(sidePanelStore.stateOf(coord)).toMatchObject({
+      panes: ['machines'],
+      files: [fileB],
+      file: fileB.key,
+      selected: 'machines',
+    });
+    expect(sidePanelStore.isShown()).toBe(true);
+  });
+
   it('selects next pane -> next file -> collapses cleanly on close and runs release hook synchronously', () => {
     const coord = conversationPanelKey(null);
     const released: string[] = [];

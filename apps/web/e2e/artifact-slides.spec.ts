@@ -113,7 +113,7 @@ test('a page whose carousel uses section.slide, without the deck mark, opens as 
   const { panel, frame } = await openFile(page, 'pricing.html', LANDING);
   await expect(frame.getByRole('heading', { name: 'Cairn 定价' })).toBeVisible();
   await expect(frame.getByText('轮播：团队版')).toBeVisible();
-  await expect(panel.getByTestId('design-viewport-mobile')).toBeVisible();
+  await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
   await expect(panel.getByTestId('artifact-slides')).toHaveCount(0);
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
@@ -289,7 +289,7 @@ test('a marked file without any slide falls back to the page', async ({ page }) 
     '<!doctype html><html data-slides><body><h1>只有标题</h1></body></html>',
   );
   await expect(frame.getByRole('heading', { name: '只有标题' })).toBeVisible();
-  await expect(panel.getByTestId('design-viewport-mobile')).toBeVisible();
+  await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
 

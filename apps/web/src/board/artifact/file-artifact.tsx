@@ -4,7 +4,7 @@ import {
   type DesignCommentRecord,
   PAGE_PREVIEW_CSP,
 } from '@cairn/shared';
-import { Check, ChevronDown, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
+import { Check, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
 import {
   type ReactNode,
   useCallback,
@@ -18,11 +18,11 @@ import { useDesignMutations } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { CopyIconButton } from '../../components/copy-icon-button.js';
 import { EmptyState } from '../../components/empty-state.js';
-import { KeyedMenuContent, KeyedMenuItem } from '../../components/menu-keys.js';
+import { IconTooltip } from '../../components/icon-tooltip.js';
+import { KeyedMenuItem } from '../../components/menu-keys.js';
 import { QueryBoundary } from '../../components/query-state.js';
 import { SegmentedTabs } from '../../components/segmented.js';
 import { Button } from '../../components/ui/button.js';
-import { DropdownMenu, DropdownMenuTrigger } from '../../components/ui/dropdown-menu.js';
 import { toastError } from '../../components/ui/toaster.js';
 import { DiagramView } from '../../detail/mermaid-block.js';
 import { useI18n } from '../../i18n/provider.js';
@@ -675,28 +675,22 @@ function FileView({
         }
         history={history}
         exportMenu={
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-testid="artifact-export"
-                  className={TOOL_BUTTON}
-                />
-              }
-            >
-              <Download aria-hidden className="size-4" />
-              <span className="max-[640px]:sr-only">{t('导出')}</span>
-              <ChevronDown aria-hidden className="size-4 text-content-tertiary" />
-            </DropdownMenuTrigger>
-            <KeyedMenuContent align="end" className="w-52">
-              <KeyedMenuItem shortcut="D" onClick={download}>
-                <Download aria-hidden />
-                {t('下载原文件')}
-              </KeyedMenuItem>
-            </KeyedMenuContent>
-          </DropdownMenu>
+          <IconTooltip
+            label={t('下载')}
+            side="bottom"
+            trigger={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                data-testid="artifact-download-button"
+                aria-label={t('下载')}
+                className={`${TOOL_BUTTON} w-7 px-0`}
+                render={<a href={downloadHref} download={downloadName} />}
+              />
+            }
+          >
+            <Download aria-hidden className="size-4" />
+          </IconTooltip>
         }
       />
       {banner}

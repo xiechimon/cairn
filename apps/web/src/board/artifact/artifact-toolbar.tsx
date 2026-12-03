@@ -1,27 +1,16 @@
-import { attachmentExtOf, type DesignVersionRecord } from '@cairn/shared';
+import type { DesignVersionRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, History, MessageSquare, X } from 'lucide-react';
+import { History, MessageSquare, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { IconTooltip } from '../../components/icon-tooltip.js';
-import { KeyedMenuContent } from '../../components/menu-keys.js';
 import { Button } from '../../components/ui/button.js';
-import { DropdownMenu, DropdownMenuTrigger } from '../../components/ui/dropdown-menu.js';
-import { Separator } from '../../components/ui/separator.js';
 import { useI18n } from '../../i18n/provider.js';
 import type { TFunc } from '../../i18n/translate.js';
 import { relativeTime } from '../rel-time.js';
+import { FileSwitcher, HeadSlot, LABEL_BELOW_FULL } from '../side-panel-head.js';
 
 export const TOOL_BUTTON =
   'h-7 gap-1.5 px-2 text-content-secondary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground aria-expanded:bg-(--hover-1) aria-expanded:text-foreground';
-
-export function ToolbarRule() {
-  return <Separator orientation="vertical" className="mx-0.5 h-4 self-auto" />;
-}
-
-function baseName(name: string): string {
-  const ext = attachmentExtOf(name);
-  return ext === '' ? name : name.slice(0, -(ext.length + 1));
-}
 
 export interface CommentToggle {
   count: number;
@@ -29,8 +18,6 @@ export interface CommentToggle {
   disabled: boolean;
   toggle: () => void;
 }
-
-export const LABEL_BELOW_FULL = '@max-[980px]:sr-only';
 
 export function ArtifactToolbar({
   name,
@@ -48,35 +35,9 @@ export function ArtifactToolbar({
   exportMenu?: ReactNode;
 }) {
   const { t } = useI18n();
-  const ext = attachmentExtOf(name).toUpperCase();
   return (
-    <div
-      data-testid="artifact-toolbar"
-      className="@container flex h-11 min-w-0 flex-none items-center gap-1 overflow-hidden border-b border-border pr-3 pl-4"
-    >
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="artifact-name"
-              className="-ml-1.5 h-7 min-w-7 shrink gap-1 overflow-hidden px-1.5 font-medium text-foreground aria-expanded:bg-(--hover-1)"
-            />
-          }
-        >
-          <span className="truncate">{baseName(name)}</span>
-          {ext !== '' && (
-            <span className={`flex-none font-normal text-content-tertiary ${LABEL_BELOW_FULL}`}>
-              {`· ${ext}`}
-            </span>
-          )}
-          <ChevronDown aria-hidden className="size-4 flex-none text-content-tertiary" />
-        </DropdownMenuTrigger>
-        <KeyedMenuContent align="start" className="w-52">
-          {menu}
-        </KeyedMenuContent>
-      </DropdownMenu>
+    <HeadSlot>
+      <FileSwitcher name={name} menu={menu} />
       <span className="min-w-0 flex-1" />
       {controls}
       {comments !== null && (
@@ -117,13 +78,8 @@ export function ArtifactToolbar({
           <History aria-hidden className="size-4" />
         </IconTooltip>
       )}
-      {exportMenu !== undefined && (
-        <>
-          <ToolbarRule />
-          {exportMenu}
-        </>
-      )}
-    </div>
+      {exportMenu}
+    </HeadSlot>
   );
 }
 

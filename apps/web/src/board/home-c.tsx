@@ -862,19 +862,17 @@ export function HomeC({
         onChange={(next) => setArtifactFocus(next === 'artifact' ? 'panel' : 'chat')}
       />
     ) : narrow && activePane === 'browser' ? (
-      <div className="flex min-w-0 flex-1">
-        <SegmentedTabs
-          value="browser"
-          label={t('对话或浏览器')}
-          onChange={(next) => {
-            if (next === 'chat') collapsePanel();
-          }}
-          options={[
-            { value: 'chat', label: t('对话'), testId: 'browser-focus-chat' },
-            { value: 'browser', label: t('浏览器'), testId: 'browser-focus-browser' },
-          ]}
-        />
-      </div>
+      <SegmentedTabs
+        value="browser"
+        label={t('对话或浏览器')}
+        onChange={(next) => {
+          if (next === 'chat') collapsePanel();
+        }}
+        options={[
+          { value: 'chat', label: t('对话'), testId: 'browser-focus-chat' },
+          { value: 'browser', label: t('浏览器'), testId: 'browser-focus-browser' },
+        ]}
+      />
     ) : null;
   const artifactChatBar =
     !wide && activePane === 'artifact' && artifactFocus === 'chat' ? (
@@ -992,6 +990,7 @@ export function HomeC({
           files={convPanel.files}
           activePane={activePane}
           activeFileKey={activeFile?.key ?? null}
+          lastFileKey={convPanel.file}
           availablePanes={launchablePanes}
           maximized={convPanel.maximized}
           narrow={narrow}
@@ -1003,8 +1002,9 @@ export function HomeC({
           onCloseOtherTabs={closeOtherTabs}
           onToggleMaximized={toggleMaximized}
           onCollapse={collapsePanel}
-        />
-        {panelBody}
+        >
+          {panelBody}
+        </SidePanelTabBar>
       </SidePanel>
     </PanelBoundary>
   );

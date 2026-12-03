@@ -163,7 +163,7 @@ test('a final assistant reply renders two loaded screenshots and opens each in t
   await expect.poll(() => original.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await original.click();
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Original screenshot');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Original screenshot');
   await panel.getByTestId('artifact-close').click();
   await expect(panel).toHaveCount(0);
   await context.getByTestId('reply-quote').getByRole('link').click();
@@ -181,7 +181,7 @@ test('a final assistant reply renders two loaded screenshots and opens each in t
       .toBeGreaterThan(0);
     await image.click();
     const viewer = page.getByTestId('artifact-panel');
-    await expect(viewer.locator('[data-testid="artifact-tab"][data-active]')).toHaveText(name);
+    await expect(viewer.getByTestId('artifact-name')).toHaveAttribute('data-name', name);
     await expect
       .poll(() =>
         viewer

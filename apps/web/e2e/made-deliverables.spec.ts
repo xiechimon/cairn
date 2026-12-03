@@ -182,7 +182,7 @@ test('the panel lists each file with open and download above the report, explain
   await made.getByRole('button', { name: 'Export benchmark page' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Export benchmark page');
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Export benchmark page');
   await expect(panel.getByTestId('research-report-meta')).toHaveText(/^网页\s*·\s*定稿/);
   const files = panel.getByTestId('made-files');
   await expect(files.getByTestId('made-file')).toHaveText([/^benchmark\.html网页 · 2 KB打开下载$/]);
@@ -198,7 +198,7 @@ test('the panel lists each file with open and download above the report, explain
   await expect(page).toHaveURL(/artifact=att-page\.html/);
   await expect(page).toHaveURL(/artifactName=benchmark\.html/);
   await expect(page.getByTestId('artifact-panel')).toBeVisible();
-  await expect(page.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('benchmark.html');
+  await expect(page.getByTestId('artifact-name')).toHaveAttribute('data-name', 'benchmark.html');
   await page.getByTestId('artifact-close').click();
   await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
 
@@ -206,7 +206,7 @@ test('the panel lists each file with open and download above the report, explain
   await page.getByRole('complementary', { name: '成果' }).getByRole('button', { name: 'Export review deck' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const deckPanel = page.getByTestId('artifact-panel');
-  await expect(deckPanel.locator('[data-testid="artifact-tab"][data-active]')).toHaveText('Export review deck');
+  await expect(deckPanel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Export review deck');
   await expect(deckPanel.getByTestId('research-report-meta')).toHaveText(/^PPT\s*·\s*定稿/);
   const deck = deckPanel.getByTestId('made-files');
   await expect(deck.getByTestId('made-file')).toHaveText([
