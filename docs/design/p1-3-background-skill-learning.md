@@ -2,6 +2,8 @@
 
 Prior art: [p1-3-background-skill-learning-2026-12-02.md](../research/p1-3-background-skill-learning-2026-12-02.md).
 
+The learning threshold and its server-side evidence check are in [skill-learning-evidence-gate.md](skill-learning-evidence-gate.md): a skill needs the same class of correction 2+ times or a non-obvious multi-step technique that worked; a one-off correction or general principle stays in memory.
+
 ## Boundaries
 
 | # | In scope | Out of scope | Files | Red test |

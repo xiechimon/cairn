@@ -20,6 +20,12 @@ import {
 } from '../../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../../src/services/memory-documents.js';
 import { coordinatorMemoryOwner } from '../../src/services/routing-rules.js';
+import {
+  parseSkillLearningAnswer,
+  planSkillLearning,
+  type ReviewMessage,
+  type ReviewWorkStep,
+} from '../../src/services/skill-learning.js';
 import { scanLocalSkills } from '../../src/services/skills.js';
 import { req } from '../helpers.js';
 import { boot, type World, world } from './runner-world.js';
@@ -85,6 +91,15 @@ function seedIndex(w: World, content: string, projectId: string | null = null): 
       content,
     },
   );
+}
+
+function userMessageNumbers(prompt: string): number[] {
+  return [...prompt.matchAll(/^\[(\d+)\] (?:User:|用户：)/gm)].map((m) => Number(m[1]));
+}
+
+function workStepNumbers(prompt: string): number[] {
+  const section = prompt.split('Recent work steps:')[1]?.split('Earlier skill notices:')[0] ?? '';
+  return [...section.matchAll(/^\[(\d+)\] /gm)].map((m) => Number(m[1]));
 }
 
 function providerFor(handler: (prompt: string) => string | Promise<string>) {
@@ -175,9 +190,14 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
       role: 'assistant',
       content: '已先执行 pnpm --filter @cairn/web build，再跑 Playwright 测试并通过。',
     });
+    addThreadRow(w, {
+      id: 'correction-2',
+      role: 'user',
+      content: '第二次了：跑 Playwright 前先 build web 包。',
+    });
     quiet(w);
 
-    const provider = providerFor(() =>
+    const provider = providerFor((prompt) =>
       JSON.stringify({
         edits: [],
         dropFiles: [],
@@ -189,6 +209,7 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
             '## Procedure\n1. Run `pnpm --filter @cairn/web build` first.\n2. Run the targeted Playwright spec.',
           reason: '用户多次纠正，执行 Playwright 前需先构建 web 包。',
           signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
         },
       }),
     );
@@ -244,15 +265,17 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
     expect(suppressions).toHaveLength(1);
     expect(suppressions[0]?.skillId).toBe('build-before-playwright');
 
-    const replaySameIdProvider = providerFor(() =>
+    const replaySameIdProvider = providerFor((prompt) =>
       JSON.stringify({
         skill: {
           action: 'create',
           name: 'build-before-playwright',
           description: 'Build @cairn/web before running Playwright specs.',
-          instructions: '## Procedure\n1. Run `pnpm --filter @cairn/web build` first.',
+          instructions:
+            '## Procedure\n1. Run `pnpm --filter @cairn/web build` first.\n2. Run the spec.',
           reason: '用户再次提到先构建 web 包。',
           signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
         },
       }),
     );
@@ -274,15 +297,16 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
     expect(replaySameIdProvider.calls()[0]).toContain('Suppressed skills/topics:');
     expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
 
-    const replaySameTopicProvider = providerFor(() =>
+    const replaySameTopicProvider = providerFor((prompt) =>
       JSON.stringify({
         skill: {
           action: 'create',
           name: 'playwright-web-prebuild',
           description: 'Build @cairn/web before running Playwright specs.',
-          instructions: '## Procedure\n1. Always build web package first.',
+          instructions: '## Procedure\n1. Always build web package first.\n2. Run the spec.',
           reason: '执行 Playwright 前需先构建 web 包。',
           signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
         },
       }),
     );
@@ -296,15 +320,17 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
     await c3.close();
     expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
 
-    const unrelatedProvider = providerFor(() =>
+    const unrelatedProvider = providerFor((prompt) =>
       JSON.stringify({
         skill: {
           action: 'create',
           name: 'drizzle-migration-check',
           description: 'Run db:check after modifying Drizzle schema files.',
-          instructions: '## Procedure\n1. Run `pnpm --filter @xiechimon/cairn db:check`.',
+          instructions:
+            '## Procedure\n1. Edit the Drizzle schema.\n2. Run `pnpm --filter @xiechimon/cairn db:check`.',
           reason: 'Schema 变更后需要校验 Drizzle 迁移链线性一致。',
-          signal: 'technique',
+          signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt), steps: [] },
         },
       }),
     );
@@ -328,7 +354,7 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
     writeFileSync(join(skillDir, 'SKILL.md'), original);
     quiet(w);
 
-    const provider = providerFor(() =>
+    const provider = providerFor((prompt) =>
       JSON.stringify({
         skill: {
           action: 'update',
@@ -338,6 +364,7 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
             '## Checklist\n1. Run `pnpm --filter @xiechimon/cairn db:check`.\n2. Verify health.',
           reason: '已更新 deploy-checklist，补充部署前 db:check 校验。',
           signal: 'outdated_skill',
+          evidence: { messages: userMessageNumbers(prompt).slice(0, 1), steps: [] },
         },
       }),
     );
@@ -432,7 +459,7 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
       content: '再次提醒 deploy-helper 要推到 main。',
       ageMs: 30.5 * MINUTE,
     });
-    const updateProvider = providerFor(() =>
+    const updateProvider = providerFor((prompt) =>
       JSON.stringify({
         edits: [],
         dropFiles: [],
@@ -440,9 +467,10 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
           action: 'update',
           name: 'deploy-helper',
           description: 'Updated deploy helper.',
-          instructions: 'Push via push-queue.',
+          instructions: '1. Run preflight.\n2. Push via push-queue.',
           reason: '更新了 deploy-helper。',
           signal: 'outdated_skill',
+          evidence: { messages: userMessageNumbers(prompt).slice(-1), steps: [] },
         },
       }),
     );
@@ -526,5 +554,142 @@ describe('P1-3 background auto-learning skills with undo suppression', () => {
     const coordinator = await runOnce(w, provider);
     await coordinator.close();
     expect(readFileSync(join(skillDir, 'SKILL.md'), 'utf8')).toBe(original);
+  });
+});
+
+describe('skill learning evidence gate', () => {
+  const conversation: ReviewMessage[] = [
+    { role: 'user', text: 'Add zod to the server package.' },
+    { role: 'assistant', text: 'Ran npm install zod.' },
+    { role: 'user', text: 'Do not use npm here, this is a pnpm workspace.' },
+    { role: 'assistant', text: 'Switched to pnpm.' },
+    { role: 'user', text: 'You used npm again. Use pnpm add --filter <package>.' },
+  ];
+  const steps: ReviewWorkStep[] = [
+    { name: 'run_shell', argsPreview: 'npm i', isError: true, resultPreview: 'lock conflict' },
+    { name: 'run_shell', argsPreview: 'pnpm add', isError: false, resultPreview: 'ok' },
+  ];
+  const procedure =
+    '## Procedure\n1. Never run npm install.\n2. Run pnpm add <dep> --filter <pkg>.';
+  const plan = (
+    skill: Record<string, unknown>,
+    evidence: ReviewMessage[] = conversation,
+    workSteps: ReviewWorkStep[] = steps,
+  ) =>
+    planSkillLearning({
+      skills: [],
+      proposed: parseSkillLearningAnswer(
+        JSON.stringify({
+          skill: {
+            action: 'create',
+            name: 'pnpm-workspace-dependencies',
+            description: 'Add dependencies with pnpm.',
+            instructions: procedure,
+            reason: 'Corrected twice.',
+            ...skill,
+          },
+        }),
+      ),
+      evidence,
+      workSteps,
+    });
+
+  it('plans a skill from the same correction cited in two user messages', () => {
+    expect(plan({ signal: 'correction', evidence: { messages: [3, 5] } })?.name).toBe(
+      'pnpm-workspace-dependencies',
+    );
+  });
+
+  it('drops a correction that cites one user message or none', () => {
+    expect(plan({ signal: 'correction', evidence: { messages: [5] } })).toBeNull();
+    expect(plan({ signal: 'correction', evidence: { messages: [4, 5] } })).toBeNull();
+    expect(plan({ signal: 'correction' })).toBeNull();
+  });
+
+  it('does not count evidence numbers the review never showed', () => {
+    expect(plan({ signal: 'correction', evidence: { messages: [3, 9] } })).toBeNull();
+    expect(plan({ signal: 'technique', evidence: { steps: [1, 7] } })).toBeNull();
+  });
+
+  it('drops a one-line principle even with repeated corrections', () => {
+    expect(
+      plan({
+        signal: 'correction',
+        instructions: 'Check real records instead of guessing.',
+        evidence: { messages: [3, 5] },
+      }),
+    ).toBeNull();
+  });
+
+  it('plans a technique only when a failed step is followed by one that worked', () => {
+    expect(plan({ signal: 'technique', evidence: { steps: [1, 2] } })?.name).toBe(
+      'pnpm-workspace-dependencies',
+    );
+    expect(plan({ signal: 'technique', evidence: { steps: [2] } })).toBeNull();
+    expect(
+      plan({ signal: 'technique', evidence: { steps: [1, 2] } }, conversation, [
+        { ...steps[1]!, isError: false },
+        { ...steps[1]!, isError: false },
+      ]),
+    ).toBeNull();
+  });
+
+  it('drops an outdated_skill signal on a create', () => {
+    expect(plan({ signal: 'outdated_skill', evidence: { messages: [3] } })).toBeNull();
+  });
+
+  it('keeps a single factual correction about the running model out of team skills', async () => {
+    const w = await world('现在这个对话用的是什么模型？');
+    addThreadRow(w, { id: 'guess', role: 'assistant', content: '当前应该是 DeepSeek V4 Pro。' });
+    addThreadRow(w, { id: 'correction', role: 'user', content: '你确定吗？别猜，去查一下。' });
+    addThreadRow(w, {
+      id: 'usage-step',
+      role: 'assistant',
+      content: {
+        kind: 'toolcall',
+        call: {
+          id: 'tc-usage',
+          name: 'query_usage',
+          arguments: { range: 'today' },
+          isError: false,
+          result: 'provider=opencode-go model=deepseek-v4.1-flash',
+        },
+      },
+    });
+    addThreadRow(w, {
+      id: 'answer',
+      role: 'assistant',
+      content: '查了用量记录：实际是 opencode-go / deepseek-v4.1-flash。',
+    });
+    quiet(w);
+
+    const provider = providerFor((prompt) =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'verify-session-model-via-usage',
+          description: 'Check usage records before answering which model is running.',
+          instructions:
+            '## Procedure\n1. Query the usage records for this conversation.\n2. Answer with the provider and model they show.',
+          reason: '用户纠正了猜测模型的做法：先查用量记录再回答。',
+          signal: 'correction',
+          evidence: { messages: userMessageNumbers(prompt).slice(-1), steps: [] },
+        },
+      }),
+    );
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    expect(provider.calls()[0]).toContain('A single correction is not a skill');
+    expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+    const events = w.s.db
+      .select()
+      .from(skillLearningEvent)
+      .where(eq(skillLearningEvent.teamId, w.teamId))
+      .all();
+    expect(events.map((e) => [e.status, e.summary])).toEqual([
+      ['rejected', 'cites 1 user correction(s); a single correction belongs in memory'],
+    ]);
+    expect(workStepNumbers(provider.calls()[0] ?? '')).toEqual([1]);
   });
 });

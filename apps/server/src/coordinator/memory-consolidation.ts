@@ -41,6 +41,8 @@ import {
   parseSkillLearningAnswer,
   planSkillLearning,
   recordEmptySkillReview,
+  SKILL_ANSWER_SHAPE,
+  skillEvidenceGap,
   skillOnlyPrompt,
   skillReviewPromptSection,
 } from '../services/skill-learning.js';
@@ -247,6 +249,7 @@ export function createMemoryConsolidationSweep(
               computedAt - EVIDENCE_WINDOW_MS,
             );
             return {
+              evidence: ev,
               skills: collectTeamSkillsForReview(deps.skillsDir),
               maxTeamSkills,
               workSteps: extractReviewWorkSteps(rawScopeRows),
@@ -269,13 +272,9 @@ export function createMemoryConsolidationSweep(
       prompt =
         skillContext === null
           ? basePrompt
-          : `${basePrompt}\n\n${skillReviewPromptSection(skillContext)}\nAlso optionally include "skill": null | {"action":"create"|"update","name":"...","description":"...","instructions":"...","reason":"...","signal":"correction"|"technique"|"outdated_skill"} in the same JSON response.`;
+          : `${basePrompt}\n\n${skillReviewPromptSection(skillContext)}\nAlso optionally include "skill": null | ${SKILL_ANSWER_SHAPE} in the same JSON response; the evidence numbers are the [n] of the recent messages and work steps above.`;
     } else if (skillContext !== null) {
-      prompt = skillOnlyPrompt({
-        scopeLabel: projectId ?? 'team',
-        evidence: ev,
-        ...skillContext,
-      });
+      prompt = skillOnlyPrompt({ scopeLabel: projectId ?? 'team', ...skillContext });
     } else {
       return;
     }
@@ -404,19 +403,14 @@ export function createMemoryConsolidationSweep(
 
     if (skillContext !== null && deps.skillsDir !== undefined) {
       const proposed = parseSkillLearningAnswer(raw);
-      const plannedSkill = planSkillLearning({
-        skills: skillContext.skills,
-        maxTeamSkills: skillContext.maxTeamSkills,
-        proposed,
-        earlierNotices: skillContext.earlierNotices,
-        suppressedSkills: skillContext.suppressedSkills,
-      });
+      const plannedSkill = planSkillLearning({ ...skillContext, proposed });
       if (plannedSkill === null) {
         recordEmptySkillReview(deps.db, {
           teamId,
           projectId,
-          status: 'empty',
+          status: proposed === null ? 'empty' : 'rejected',
           reviewedMessageAt: messageAtAtStart,
+          summary: proposed === null ? '' : (skillEvidenceGap({ ...skillContext, proposed }) ?? ''),
         });
       } else {
         applySkillLearningPlan(
