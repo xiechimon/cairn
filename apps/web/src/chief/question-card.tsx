@@ -56,7 +56,7 @@ const ROW_BUTTON_CLS =
   'h-auto cursor-pointer justify-items-stretch border-0 font-normal whitespace-normal select-auto hover:bg-(--menu-hover) disabled:cursor-default disabled:opacity-100 dark:hover:bg-(--menu-hover)';
 
 const OTHER_INPUT_CLS =
-  'h-6 border-0 bg-transparent p-0 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-tertiary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
+  'h-6 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground shadow-none placeholder:text-content-tertiary focus-visible:ring-0 disabled:bg-transparent disabled:opacity-100 md:text-ui dark:bg-transparent dark:disabled:bg-transparent';
 
 const KEY_CLS =
   'grid size-6 place-items-center rounded-md bg-secondary text-meta text-content-tertiary tabular-nums';

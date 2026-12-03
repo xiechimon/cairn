@@ -145,7 +145,7 @@ export function SettingsSearch({
             showPopover && current !== undefined ? optionId(current.key) : undefined
           }
           autoComplete="off"
-          className="h-full flex-auto border-0 bg-transparent px-0 py-0 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-tertiary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
+          className="h-full flex-auto -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui outline-hidden text-foreground shadow-none placeholder:text-content-tertiary focus-visible:border-0 focus-visible:ring-0 md:text-ui dark:bg-transparent"
           placeholder={t('搜索')}
           value={query}
           onChange={(event) => {

@@ -135,7 +135,7 @@ function FolderList({
           autoFocus
           aria-label={t('查找文件夹或粘贴路径')}
           placeholder={t('查找文件夹或粘贴路径…')}
-          className="h-auto flex-1 rounded-none border-none bg-transparent p-0 text-ui text-foreground shadow-none ring-0 placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:ring-0! focus-visible:outline-none md:text-ui dark:bg-transparent"
+          className="h-auto flex-1 rounded-none border-none bg-transparent -ml-0.5 py-0 pr-0 pl-0.5 text-ui text-foreground shadow-none ring-0 placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:ring-0! focus-visible:outline-none md:text-ui dark:bg-transparent"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
