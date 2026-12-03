@@ -7,19 +7,26 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   ASK_USER_QUESTION_KIND,
   type AskUserQuestionContent,
+  type MachineStreamEvent,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
-import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import {
+  type Coordinator,
+  type CoordinatorLogger,
+  startCoordinator,
+} from '../../apps/server/src/coordinator/index.js';
 import {
   agentMemory,
   build as buildTable,
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
+  machine as machineTable,
   message as messageTable,
   project as projectTable,
   schedule as scheduleTable,
+  stepQuota,
   step as stepTable,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
@@ -37,6 +44,8 @@ import {
   setCoordinatorInServer,
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-context.js';
+import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
+import { receiveComputerFrames } from '../../apps/server/src/services/machine-computer.js';
 import { readSchedule } from '../../apps/server/src/services/step-groups/schedule.js';
 import { getTodo } from '../../apps/server/src/services/todos.js';
 import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
@@ -46,6 +55,7 @@ import { seedBrokeredRoute } from '../harness/script.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
   type BehaviorCase,
+  type BehaviorFamily,
   type BehaviorObservation,
   type BehaviorPillar,
   type BehaviorRunReport,
@@ -53,11 +63,17 @@ import {
   type BehaviorSuite,
   type BehaviorTrialResult,
   behaviorSuiteSchema,
+  type ComputerReply,
   type CreatedTodoObservation,
+  type FollowUp,
+  type ModelFaults,
   type ObservedToolCall,
+  type PriorMessage,
 } from './schema.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+const MODEL_CALL_TIMEOUT_MS = 150_000;
 
 export const DEFAULT_PRIMARY_MODEL = 'opencode-go/iceman-contributor-free';
 export const DEFAULT_FALLBACK_MODELS: readonly string[] = [
@@ -93,6 +109,93 @@ export function loadBehaviorSuite(suitePath = join(HERE, 'cases.json')): Behavio
   return behaviorSuiteSchema.parse(JSON.parse(readFileSync(suitePath, 'utf8')));
 }
 
+export const SEEDED_PRIOR_ID_PREFIX = 'seed-prior-';
+
+export interface PriorMessageRow {
+  id: string;
+  role: 'user' | 'assistant';
+  content: unknown;
+  createdAt: number;
+}
+
+export function priorMessageRows(prior: readonly PriorMessage[], endAt: number): PriorMessageRow[] {
+  const entries = prior.flatMap((entry): Array<Pick<PriorMessageRow, 'role' | 'content'>> => {
+    if ('filler' in entry) {
+      return Array.from({ length: entry.filler.exchanges }, (_, i) => [
+        { role: 'user' as const, content: `闲聊 ${i + 1}：随口问一句，今天有什么要留意的吗？` },
+        { role: 'assistant' as const, content: '没有特别要留意的。' },
+      ]).flat();
+    }
+    if ('toolCall' in entry) {
+      return [
+        {
+          role: 'assistant',
+          content: {
+            kind: 'toolcall',
+            call: {
+              name: entry.toolCall.name,
+              arguments: entry.toolCall.arguments,
+              result: entry.toolCall.result ?? 'ok',
+              isError: false,
+            },
+          },
+        },
+      ];
+    }
+    return [{ role: entry.role, content: entry.text }];
+  });
+  return entries.map((entry, index) => {
+    const id = `${SEEDED_PRIOR_ID_PREFIX}${index}`;
+    const createdAt = endAt - (entries.length - index) * 1_000;
+    const content =
+      typeof entry.content === 'string'
+        ? entry.content
+        : {
+            kind: 'toolcall',
+            call: {
+              ...(entry.content as { call: Record<string, unknown> }).call,
+              id,
+              startedAt: createdAt,
+              endedAt: createdAt,
+            },
+          };
+    return { id, role: entry.role, content, createdAt };
+  });
+}
+
+export function fragmentToolArguments(args: Record<string, unknown>): Record<string, unknown> {
+  for (const [key, value] of Object.entries(args)) {
+    if (!Array.isArray(value) || value.length === 0) continue;
+    if (!value.every((item) => item !== null && typeof item === 'object' && !Array.isArray(item)))
+      continue;
+    return {
+      ...args,
+      [key]: value.flatMap((item) =>
+        Object.entries(item as Record<string, unknown>).map(([k, v]) => ({ [k]: v })),
+      ),
+    };
+  }
+  return args;
+}
+
+export function computerReplyFor(
+  replies: readonly ComputerReply[],
+  tool: string,
+  params: Record<string, unknown>,
+): { text: string; exitCode: number } {
+  const serialized = JSON.stringify(params);
+  const hit = replies.find(
+    (reply) =>
+      reply.tool === tool &&
+      (reply.match === undefined || new RegExp(reply.match, 'i').test(serialized)),
+  );
+  const reply = hit ?? { text: '(no output)', exitCode: 0 };
+  return {
+    text: tool === 'bash' ? `${reply.text}\nexit code: ${reply.exitCode}` : reply.text,
+    exitCode: reply.exitCode,
+  };
+}
+
 interface OpenAiTool {
   type?: string;
   function?: { name?: string; description?: string; parameters?: unknown };
@@ -115,6 +218,7 @@ interface OpenAiRequest {
 interface ParsedModelTurn {
   content: string | null;
   tool_calls: Array<{ name: string; arguments: Record<string, unknown> }>;
+  brokenEnvelope?: true;
 }
 
 function msgText(content: unknown): string {
@@ -211,13 +315,18 @@ function extractFirstJson(raw: string): ParsedModelTurn {
       // fall through to plain text
     }
   }
-  return { content: trimmed || 'ok', tool_calls: [] };
+  return {
+    content: trimmed || 'ok',
+    tool_calls: [],
+    ...(/"tool_calls"\s*:/.test(trimmed) ? { brokenEnvelope: true as const } : {}),
+  };
 }
 
 async function runOpenCodeWithModel(
   shimDir: string,
   modelSpec: string,
   prompt: string,
+  abandoned?: AbortSignal,
 ): Promise<{
   parsed: ParsedModelTurn;
   usage: { prompt: number; completion: number; cached: number };
@@ -256,7 +365,8 @@ async function runOpenCodeWithModel(
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
       reject(new Error(`opencode run timed out after 150s; stderr=${err.slice(-300)}`));
-    }, 150_000);
+    }, MODEL_CALL_TIMEOUT_MS);
+    abandoned?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
     child.on('error', (spawnErr) => {
       clearTimeout(timer);
       reject(spawnErr);
@@ -308,14 +418,64 @@ function chunk(payload: object): string {
   return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
+interface BridgeCaseState {
+  requests: number;
+  brokenEnvelopes: number;
+  malform?: { tool: string; left: number };
+  firstResponse?: { arrived: () => void; released: Promise<void> };
+}
+
+/**
+ * One trial's private lane through the model bridge: its own base URL, the
+ * faults injected into it, and a gate that holds the first model response so a
+ * follow-up can land while the turn is provably still running.
+ */
+export interface BridgeCase {
+  url: string;
+  firstRequest: Promise<void>;
+  release(): void;
+  brokenEnvelopes(): number;
+  injectsFaults: boolean;
+}
+
+function directBridgeCase(url: string): BridgeCase {
+  return {
+    url,
+    firstRequest: new Promise<void>(() => {}),
+    release: () => {},
+    brokenEnvelopes: () => 0,
+    injectsFaults: false,
+  };
+}
+
+const liveCoordinators = new Map<string, Coordinator>();
+
+const SILENT_LOGGER: CoordinatorLogger = { info: () => {}, warn: () => {}, error: () => {} };
+
+function stderrLogger(caseId: string): CoordinatorLogger {
+  const print = (level: string) => (obj: object, message: string) =>
+    console.error(`[L2:${caseId}] ${level} ${message} ${JSON.stringify(obj).slice(0, 800)}`);
+  return { info: () => {}, warn: print('warn'), error: print('error') };
+}
+
 export async function startShimBridge(shimDir: string, models: readonly string[]) {
   let activeModel = models[0] ?? DEFAULT_PRIMARY_MODEL;
   let closed = false;
+  let caseSeq = 0;
+  const cases = new Map<string, BridgeCaseState>();
   const server: Server = createServer((httpReq, res) => {
     if (httpReq.method !== 'POST' || !httpReq.url?.endsWith('/chat/completions')) {
       res.writeHead(404).end();
       return;
     }
+    const state = cases.get(/^\/c\/([^/]+)\//.exec(httpReq.url)?.[1] ?? '');
+    const abandoned = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) abandoned.abort();
+    });
+    const held = state !== undefined && state.requests === 0 ? state.firstResponse : undefined;
+    if (state !== undefined) state.requests += 1;
+    held?.arrived();
     let body = '';
     httpReq.on('data', (d) => {
       body += d;
@@ -331,7 +491,7 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
             throw new Error('shim bridge closed');
           }
           try {
-            result = await runOpenCodeWithModel(shimDir, candidate, prompt);
+            result = await runOpenCodeWithModel(shimDir, candidate, prompt, abandoned.signal);
             activeModel = candidate;
             break;
           } catch (err) {
@@ -345,6 +505,15 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
         if (closed || res.destroyed) return;
 
         const { parsed: decision, usage } = result;
+        if (state !== undefined && decision.brokenEnvelope === true) state.brokenEnvelopes += 1;
+        const malform = state?.malform;
+        for (const call of decision.tool_calls) {
+          if (malform === undefined || malform.left <= 0 || call.name !== malform.tool) continue;
+          call.arguments = fragmentToolArguments(call.arguments);
+          malform.left -= 1;
+        }
+        await held?.released;
+        if (closed || res.destroyed) return;
         res.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
@@ -445,6 +614,39 @@ export async function startShimBridge(shimDir: string, models: readonly string[]
   const port = (server.address() as AddressInfo).port;
   return {
     url: `http://127.0.0.1:${port}/v1`,
+    openCase: (options: { faults?: ModelFaults; holdFirstResponse?: boolean } = {}): BridgeCase => {
+      caseSeq += 1;
+      const token = `case${caseSeq}`;
+      let arrived = () => {};
+      let release = () => {};
+      const firstRequest = new Promise<void>((resolveArrived) => {
+        arrived = resolveArrived;
+      });
+      const released = new Promise<void>((resolveReleased) => {
+        release = resolveReleased;
+      });
+      const state: BridgeCaseState = {
+        requests: 0,
+        brokenEnvelopes: 0,
+        ...(options.faults?.malformToolArgs !== undefined
+          ? {
+              malform: {
+                tool: options.faults.malformToolArgs.tool,
+                left: options.faults.malformToolArgs.times,
+              },
+            }
+          : {}),
+        ...(options.holdFirstResponse === true ? { firstResponse: { arrived, released } } : {}),
+      };
+      cases.set(token, state);
+      return {
+        url: `http://127.0.0.1:${port}/c/${token}/v1`,
+        firstRequest,
+        release,
+        brokenEnvelopes: () => state.brokenEnvelopes,
+        injectsFaults: true,
+      };
+    },
     getActiveModel: () => activeModel,
     close: () =>
       new Promise<void>((resolveClose, reject) => {
@@ -459,6 +661,21 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
   const projectMap = new Map<string, string>();
   const now = Date.now();
   const chiefRow = ensureChief(s.svc, s.team.id);
+  if (testCase.seed.priorMessages.length > 0) {
+    const threadId = coordinatorThreadRow(s.svc, chiefRow).id;
+    for (const row of priorMessageRows(testCase.seed.priorMessages, now - 60_000)) {
+      s.db
+        .insert(chiefMessage)
+        .values({
+          id: row.id,
+          threadId,
+          role: row.role,
+          content: row.content as typeof chiefMessage.$inferInsert.content,
+          createdAt: row.createdAt,
+        })
+        .run();
+    }
+  }
   for (const [idx, proj] of testCase.seed.projects.entries()) {
     const id = proj.id ?? `proj-${idx}`;
     s.db
@@ -520,6 +737,7 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
           prevPhase: 'todo',
           triggerSource: 'user',
           errorMessage: item.build.errorMessage ?? null,
+          failureCode: item.build.step?.failureCode ?? null,
           prNumber: item.build.prNumber ?? null,
           prUrl: item.build.prUrl ?? null,
           reportLine: item.build.reportLine ?? null,
@@ -537,9 +755,34 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
             prompt: item.build.step.prompt ?? item.spec ?? item.title,
             createdAt: now - 30_000,
             claimedAt: now - 25_000,
-            finishedAt: item.build.step.status === 'claimed' ? null : now - 5_000,
+            finishedAt: ['claimed', 'pending', 'waiting_quota'].includes(item.build.step.status)
+              ? null
+              : now - 5_000,
+            failureCode: item.build.step.failureCode ?? null,
+            machineId:
+              item.build.step.machine === undefined ? null : `machine-${item.build.step.machine}`,
           })
           .run();
+        if (item.build.step.quotaWait !== undefined) {
+          const wait = item.build.step.quotaWait;
+          s.db
+            .insert(stepQuota)
+            .values({
+              stepId: item.build.step.id,
+              quotaBlock: {
+                kind: wait.kind,
+                providerId: wait.providerId,
+                label: null,
+                reason: wait.reason,
+                retryAfterMs: null,
+                firstSeenAt: now - 20 * 60_000,
+                lastAt: now - 60_000,
+                attempts: 4,
+                probeAt: now + 10 * 60_000,
+              },
+            })
+            .run();
+        }
       }
       if (item.build.toolCall) {
         const tc = item.build.toolCall;
@@ -629,19 +872,77 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
   return projectMap;
 }
 
+async function applyFollowUp(
+  s: TestServer,
+  teamId: string,
+  threadId: string,
+  followUp: FollowUp,
+): Promise<string | null> {
+  if (followUp.action === 'stop') {
+    const stopped = await req(
+      s.app,
+      'POST',
+      `/api/teams/${teamId}/chief/threads/${threadId}/stop`,
+      {},
+    );
+    return stopped.status === 200 ? null : `follow_up_stop_http_${stopped.status}`;
+  }
+  const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
+    content: followUp.text,
+  });
+  return sent.status === 201 ? null : `follow_up_message_http_${sent.status}`;
+}
+
 export async function runBehaviorCase(
   testCase: BehaviorCase,
-  bridgeUrl: string,
+  bridge: string | BridgeCase,
   modelLabel: string,
   manageInServerFlag = true,
+  logger: CoordinatorLogger = SILENT_LOGGER,
 ): Promise<BehaviorObservation> {
+  const lane = typeof bridge === 'string' ? directBridgeCase(bridge) : bridge;
   const startedAt = Date.now();
   const s: TestServer = bootServer({});
-  insertMachine(s);
+  let machineReplyProblem: string | undefined;
+  if (testCase.seed.machines === undefined) insertMachine(s);
+  for (const seeded of testCase.seed.machines ?? []) {
+    const machineId = insertMachine(s, {
+      name: seeded.name,
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        ...(seeded.desktop ? { computer: true as const } : {}),
+        ...(seeded.workspace ? { coordinatorWorkspace: true as const } : {}),
+      },
+    });
+    if (!seeded.online) {
+      s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, machineId)).run();
+    }
+    if (seeded.connected) {
+      s.machineHub.subscribeMachine(s.team.id, machineId, (ev: MachineStreamEvent) => {
+        if (ev.type !== 'computer') return;
+        const { callId, tool, params } = ev.call;
+        const reply = computerReplyFor(testCase.seed.computerReplies, tool, params);
+        setImmediate(() => {
+          try {
+            receiveComputerFrames(s.db, s.hub, machineId, callId, [
+              { kind: 'done', seq: 1, text: reply.text, exitCode: reply.exitCode },
+            ]);
+          } catch (err) {
+            machineReplyProblem = `machine_reply_failed:${err instanceof Error ? err.message : String(err)}`;
+          }
+        });
+      });
+    }
+  }
   const storageDir = makeTestTempDir('eval-l2-');
   let coordinator: Coordinator | undefined;
 
   try {
+    const midTurn = testCase.followUps.some((followUp) => followUp.when === 'mid_turn');
+    if ((testCase.modelFaults !== undefined || midTurn) && !lane.injectsFaults) {
+      throw new Error('case_needs_the_shim_bridge');
+    }
     if (manageInServerFlag) {
       setCoordinatorInServer(true);
       setCoordinatorWake(() => {});
@@ -650,10 +951,13 @@ export async function runBehaviorCase(
     seedBrokeredRoute(s, teamId, {
       providerId: 'l2-eval-gw',
       label: 'L2 Eval Bridge',
-      baseUrl: bridgeUrl,
+      baseUrl: lane.url,
       api: 'openai-completions',
       apiKey: 'eval-stub-key',
       modelId: 'l2-eval-model',
+      ...(testCase.seed.coordinatorModelInput !== undefined
+        ? { input: testCase.seed.coordinatorModelInput }
+        : {}),
     });
     const projectMap = seedCaseWorld(s, testCase);
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
@@ -858,21 +1162,79 @@ export async function runBehaviorCase(
         convHub: s.convHub,
       },
       storageDir,
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      logger,
       heartbeatMs: 1_000,
       tickMs: 3_600_000,
       stopPollMs: 50,
+      streamIdleTimeoutMs: MODEL_CALL_TIMEOUT_MS + 20_000,
     });
-    coordinator.wake(threadId);
-    await coordinator.idle();
+    const live = coordinator;
+    const chiefSteps = () =>
+      s.db
+        .select()
+        .from(stepTable)
+        .where(and(eq(stepTable.buildId, threadId), eq(stepTable.kind, 'chief')))
+        .orderBy(asc(stepTable.createdAt), asc(stepTable.id))
+        .all();
+    const settle = async (running: Promise<void>) => {
+      await running;
+      for (let round = 0; round < 8; round += 1) {
+        if (!chiefSteps().some((row) => row.status === 'pending' || row.status === 'claimed'))
+          return;
+        live.wake(threadId);
+        await live.idle();
+      }
+    };
+    liveCoordinators.set(threadId, live);
+    setCoordinatorSignal((signalled, kind) => {
+      const target = liveCoordinators.get(signalled);
+      if (kind === 'steer') target?.signalSteer(signalled);
+      else target?.signalStop(signalled);
+    });
+    live.wake(threadId);
+    let running = live.idle();
+    let followUpProblem: string | undefined;
+    for (const followUp of testCase.followUps) {
+      if (followUp.when === 'mid_turn') {
+        const reached = await Promise.race([
+          lane.firstRequest.then(() => true),
+          running.then(() => false),
+        ]);
+        if (!reached || !chiefSteps().some((row) => row.status === 'claimed')) {
+          followUpProblem = 'mid_turn_gate_not_reached';
+          break;
+        }
+      } else {
+        lane.release();
+        await settle(running);
+      }
+      const sent = await applyFollowUp(s, teamId, threadId, followUp);
+      if (sent !== null) {
+        followUpProblem = sent;
+        break;
+      }
+      live.wake(threadId);
+      running = Promise.all([running, live.idle()]).then(() => {});
+    }
+    lane.release();
+    await settle(running);
 
-    const afterStep = s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
-    const msgs = s.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
+    const stepsAfter = chiefSteps();
+    const afterStep = stepsAfter.at(-1);
+    const failedStep = stepsAfter.find((row) => row.status === 'failed');
+    const msgs = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, threadId))
+      .orderBy(asc(chiefMessage.createdAt))
+      .all()
+      .filter((row) => !row.id.startsWith(SEEDED_PRIOR_ID_PREFIX));
 
     const toolCalls: ObservedToolCall[] = [];
     const replyTexts: string[] = [];
     const notifications: string[] = [];
     const askQuestions: string[] = [];
+    const failedToolCalls: string[] = [];
 
     for (const row of msgs) {
       const c = row.content as Record<string, unknown> | string | null;
@@ -901,10 +1263,21 @@ export async function runBehaviorCase(
           const parsed = toolCallRecordSchema.safeParse(c.call);
           if (parsed.success) {
             const call = parsed.data;
+            const resultText =
+              typeof call.result === 'string' ? call.result : JSON.stringify(call.result);
+            const outcome = {
+              ...(resultText !== undefined ? { result: resultText.slice(0, 600) } : {}),
+              ...(call.isError === true ? { isError: true as const } : {}),
+            };
             const args =
               call.arguments && typeof call.arguments === 'object' && !Array.isArray(call.arguments)
                 ? (call.arguments as Record<string, unknown>)
                 : {};
+            if (call.isError === true) {
+              failedToolCalls.push(
+                call.name === 'call_tool' && typeof args.name === 'string' ? args.name : call.name,
+              );
+            }
             if (call.name === 'call_tool' && typeof args.name === 'string') {
               const innerArgs =
                 args.arguments &&
@@ -912,9 +1285,9 @@ export async function runBehaviorCase(
                 !Array.isArray(args.arguments)
                   ? (args.arguments as Record<string, unknown>)
                   : {};
-              toolCalls.push({ name: args.name, arguments: innerArgs });
+              toolCalls.push({ name: args.name, arguments: innerArgs, ...outcome });
             } else {
-              toolCalls.push({ name: call.name, arguments: args });
+              toolCalls.push({ name: call.name, arguments: args, ...outcome });
             }
           }
           continue;
@@ -966,14 +1339,15 @@ export async function runBehaviorCase(
             ? { start: Boolean(arg.start) }
             : { start: t.phase !== 'todo' || t.latestBuildId !== null }),
           briefing: typeof arg.briefing === 'string' ? arg.briefing : null,
+          spec: t.spec ?? '',
         };
       });
 
-    const usageRows = s.db
-      .select()
-      .from(chiefTurnUsage)
-      .where(eq(chiefTurnUsage.stepId, stepId))
-      .all();
+    const stepIds = [...new Set([stepId, ...stepsAfter.map((row) => row.id)])].filter(Boolean);
+    const usageRows =
+      stepIds.length === 0
+        ? []
+        : s.db.select().from(chiefTurnUsage).where(inArray(chiefTurnUsage.stepId, stepIds)).all();
     const tokens = usageRows.reduce((sum, u) => sum + u.input + u.output, 0);
     const scheduleNoUpdate = readSchedule(s.db, stepId).noUpdate === true;
 
@@ -985,10 +1359,16 @@ export async function runBehaviorCase(
             .map((call) => JSON.stringify(call.arguments));
 
     const incompleteReason =
-      afterStep?.status === 'failed' &&
-      (afterStep.failureCode != null || (tokens === 0 && replyTexts.length === 0))
-        ? `step_failed:${afterStep.failureCode ?? 'upstream_error'}`
-        : undefined;
+      followUpProblem ??
+      machineReplyProblem ??
+      (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
+        ? 'shim_envelope_broken'
+        : undefined) ??
+      (failedStep !== undefined &&
+      testCase.modelFaults === undefined &&
+      (failedStep.failureCode != null || (tokens === 0 && replyTexts.length === 0))
+        ? `step_failed:${failedStep.failureCode ?? 'upstream_error'}`
+        : undefined);
 
     return {
       caseId: testCase.id,
@@ -999,6 +1379,8 @@ export async function runBehaviorCase(
       replyTexts,
       notifications,
       askQuestions: finalAskQuestions,
+      questionCards: askQuestions,
+      failedToolCalls,
       scheduleNoUpdate,
       tokens,
       wallMs: Date.now() - startedAt,
@@ -1020,6 +1402,10 @@ export async function runBehaviorCase(
       incompleteReason: err instanceof Error ? err.message : String(err),
     };
   } finally {
+    lane.release();
+    for (const [id, registered] of liveCoordinators) {
+      if (registered === coordinator) liveCoordinators.delete(id);
+    }
     await coordinator?.close();
     if (manageInServerFlag) setCoordinatorInServer(false);
     s.dispose();
@@ -1031,10 +1417,13 @@ export async function runBehaviorSuite(
   options: {
     split?: 'all' | BehaviorSplit;
     pillars?: readonly BehaviorPillar[];
+    families?: readonly BehaviorFamily[];
     ids?: readonly string[];
     repeats?: number;
     concurrency?: number;
     suitePath?: string;
+    verbose?: boolean;
+    observationsDir?: string | undefined;
   } = {},
 ): Promise<BehaviorRunReport> {
   const suite = loadBehaviorSuite(options.suitePath);
@@ -1044,6 +1433,12 @@ export async function runBehaviorSuite(
   const cases = suite.cases.filter((c) => {
     if (split !== 'all' && c.split !== split) return false;
     if (options.pillars && options.pillars.length > 0 && !options.pillars.includes(c.pillar))
+      return false;
+    if (
+      options.families &&
+      options.families.length > 0 &&
+      (c.family === undefined || !options.families.includes(c.family))
+    )
       return false;
     if (options.ids && options.ids.length > 0 && !options.ids.includes(c.id)) return false;
     return true;
@@ -1086,15 +1481,28 @@ export async function runBehaviorSuite(
         const job = queue[index];
         if (!job) return;
         const label = bridge ? bridge.getActiveModel() : (models[0] ?? 'external');
-        let obs = await runBehaviorCase(job.testCase, bridgeUrl, label, false);
+        const laneForTrial = () =>
+          bridge?.openCase({
+            ...(job.testCase.modelFaults !== undefined ? { faults: job.testCase.modelFaults } : {}),
+            holdFirstResponse: job.testCase.followUps.some((f) => f.when === 'mid_turn'),
+          }) ?? bridgeUrl;
+        const logger = options.verbose === true ? stderrLogger(job.testCase.id) : SILENT_LOGGER;
+        let obs = await runBehaviorCase(job.testCase, laneForTrial(), label, false, logger);
         if (obs.incompleteReason) {
           console.log(
             `[L2] RETRY ${job.testCase.id}#${job.repeatIndex + 1} (${obs.incompleteReason})`,
           );
-          obs = await runBehaviorCase(job.testCase, bridgeUrl, label, false);
+          obs = await runBehaviorCase(job.testCase, laneForTrial(), label, false, logger);
         }
         const graded = gradeBehaviorTrial(job.testCase, obs, job.repeatIndex);
         trials[index] = graded;
+        if (options.observationsDir !== undefined) {
+          mkdirSync(options.observationsDir, { recursive: true });
+          writeFileSync(
+            join(options.observationsDir, `${job.testCase.id}.${job.repeatIndex + 1}.json`),
+            JSON.stringify({ ...obs, failures: graded.failures }, null, 2),
+          );
+        }
         console.log(
           `[L2] ${graded.passed ? 'PASS' : 'FAIL'} ${job.testCase.id}#${job.repeatIndex + 1} (${job.testCase.pillar}/${job.testCase.polarity}/${job.testCase.split}) tokens=${graded.tokens} wallMs=${graded.wallMs}${graded.failures.length > 0 ? ` failures=${graded.failures.join(',')}` : ''}`,
         );
@@ -1130,6 +1538,10 @@ function parseCliArgs(argv: readonly string[]) {
       ?.split(',')
       .map((s) => s.trim())
       .filter(Boolean) as BehaviorPillar[] | undefined,
+    families: get('family')
+      ?.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean) as BehaviorFamily[] | undefined,
     ids: get('ids')
       ?.split(',')
       .map((s) => s.trim())
@@ -1137,6 +1549,8 @@ function parseCliArgs(argv: readonly string[]) {
     repeats: Number(get('repeats') ?? '1'),
     concurrency: Number(get('concurrency') ?? '3'),
     out: get('out'),
+    verbose: argv.includes('--verbose'),
+    observationsDir: get('observations'),
   };
 }
 
