@@ -60,12 +60,17 @@ for (const count of [1, 2, 3]) {
     await page.goto('/app');
     await expect(chips(page)).toHaveText(replies);
     await waitForQuickReplyLayout(page);
-    const bounds = await chips(page).evaluateAll((els) => els.map((el) => ({
-      height: el.getBoundingClientRect().height,
-      left: el.getBoundingClientRect().left,
-      right: el.getBoundingClientRect().right,
-    })));
-    expect(bounds.every((item) => item.height === 28 && item.left >= 0 && item.right <= 390)).toBe(true);
+    await page.evaluate(() => document.fonts.ready);
+    await expect
+      .poll(() =>
+        chips(page).evaluateAll((els) =>
+          els.map((el) => {
+            const box = el.getBoundingClientRect();
+            return { height: box.height, inside: box.left >= 0 && box.right <= 390 };
+          }),
+        ),
+      )
+      .toEqual(replies.map(() => ({ height: 28, inside: true })));
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   });
 }
