@@ -34,6 +34,50 @@ async function dragSelect(page: Page, sourceId: string) {
   await page.mouse.up();
 }
 
+async function dragSelectFastRelease(page: Page, sourceId: string) {
+  const source = page.locator(`[data-reply-source="${sourceId}"]`);
+  const bubble = source.locator('[data-slot="reply-bubble"]').first();
+  const target = (await bubble.count()) > 0 ? bubble : source;
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  if (box === null) throw new Error('no box');
+  const x0 = box.x + 4;
+  const x1 = box.x + box.width - 4;
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: x0,
+    y,
+    button: 'none',
+    buttons: 0,
+  });
+  await cdp.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: x0,
+    y,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  });
+  const move = cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: x1,
+    y,
+    button: 'left',
+    buttons: 1,
+  });
+  const up = cdp.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: x1,
+    y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+  await Promise.all([move, up]);
+}
+
 test('selecting a reply shows the pill; R opens the quote box and Enter stages the quote with its own reply, leaving the main input free', async ({
   page,
 }) => {
@@ -67,6 +111,21 @@ test('selecting a reply shows the pill; R opens the quote box and Enter stages t
   await expect
     .poll(() => sent.at(-1))
     .toBe(`<!-- reply source=m6 -->\n> ${LAST_REPLY}\n\n拖拽的 e2e 也补上`);
+});
+
+test('R pressed while the post-release selection settle is pending keeps the quote box open', async ({
+  page,
+}) => {
+  await openChat(page);
+  await dragSelectFastRelease(page, 'm6');
+  await page.waitForTimeout(100);
+  await expect(page.getByTestId('selection-reply-bar')).toBeVisible();
+  await page.keyboard.press('r');
+  const box = page.getByTestId('selection-quote-box');
+  await expect(box).toBeVisible();
+  await page.waitForTimeout(240);
+  await expect(box).toBeVisible();
+  await expect(box.getByTestId('selection-quote-input')).toBeFocused();
 });
 
 test('Cmd+Enter in the quote box sends the quote and the text at once; Escape closes it', async ({

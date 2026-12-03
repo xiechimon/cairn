@@ -9,3 +9,58 @@ export function replyableText(raw: string): string | null {
 export function scrolledAway(shownTop: number, currentTop: number): boolean {
   return Math.abs(currentTop - shownTop) > SCROLL_DISMISS;
 }
+
+interface SelectionTrackerOptions<T> {
+  targetOf: () => T | null;
+  setTarget: (target: T | null) => void;
+  floatingHasFocus: () => boolean;
+  timers: {
+    setTimeout: (callback: () => void, ms: number) => number;
+    clearTimeout: (id: number) => void;
+  };
+}
+
+export function createSelectionTracker<T>({
+  targetOf,
+  setTarget,
+  floatingHasFocus,
+  timers,
+}: SelectionTrackerOptions<T>) {
+  let timer: number | null = null;
+  let dragging = false;
+  let touch = false;
+  const cancel = () => {
+    if (timer !== null) timers.clearTimeout(timer);
+    timer = null;
+  };
+  const read = () => {
+    cancel();
+    if (floatingHasFocus()) return;
+    setTarget(touch ? null : targetOf());
+  };
+  return {
+    cancel,
+    selectionChange(collapsed: boolean) {
+      if (floatingHasFocus()) return;
+      if (collapsed) {
+        cancel();
+        setTarget(null);
+        return;
+      }
+      if (dragging) return;
+      cancel();
+      timer = timers.setTimeout(read, SETTLE_MS);
+    },
+    pointerDown(pointerType: string, insideFloating: boolean) {
+      if (insideFloating) return;
+      touch = pointerType === 'touch' || pointerType === 'pen';
+      dragging = pointerType === 'mouse';
+      if (dragging) setTarget(null);
+    },
+    pointerUp(pointerType: string) {
+      if (!dragging || pointerType !== 'mouse') return;
+      dragging = false;
+      read();
+    },
+  };
+}

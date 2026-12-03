@@ -18,7 +18,7 @@ import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
 import { useQuoteMarks } from './quote-mark.js';
 import { REPLY_SOURCE_ATTR, type ReplyQuoteDraft } from './reply-source-highlight.js';
-import { replyableText, SETTLE_MS, scrolledAway } from './selection-reply-model.js';
+import { createSelectionTracker, replyableText, scrolledAway } from './selection-reply-model.js';
 
 interface Target {
   range: Range;
@@ -74,7 +74,6 @@ export function SelectionReply({
   const [boxOpen, setBoxOpen] = useState(false);
   const [text, setText] = useState('');
   const floatRef = useRef<HTMLDivElement | null>(null);
-  const touchRef = useRef(false);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const dismiss = useCallback(() => {
@@ -97,46 +96,29 @@ export function SelectionReply({
       return;
     }
     const doc = container.ownerDocument;
-    let timer: number | null = null;
-    let dragging = false;
-    const cancel = () => {
-      if (timer !== null) window.clearTimeout(timer);
-      timer = null;
-    };
-    const read = () => {
-      cancel();
-      setTarget(touchRef.current ? null : targetOf(container));
-    };
+    const tracker = createSelectionTracker({
+      targetOf: () => targetOf(container),
+      setTarget,
+      floatingHasFocus: () => floatRef.current?.contains(doc.activeElement) === true,
+      timers: window,
+    });
     const onSelectionChange = () => {
-      if (floatRef.current?.contains(doc.activeElement) === true) return;
       const selection = doc.getSelection();
-      if (selection === null || selection.isCollapsed) {
-        cancel();
-        setTarget(null);
-        return;
-      }
-      if (dragging) return;
-      cancel();
-      timer = window.setTimeout(read, SETTLE_MS);
+      tracker.selectionChange(selection === null || selection.isCollapsed);
     };
     const onPointerDown = (event: PointerEvent) => {
-      if (floatRef.current?.contains(event.target as Node)) return;
-      touchRef.current = event.pointerType === 'touch' || event.pointerType === 'pen';
-      dragging = event.pointerType === 'mouse';
+      const insideFloating = floatRef.current?.contains(event.target as Node) === true;
+      tracker.pointerDown(event.pointerType, insideFloating);
+      if (insideFloating) return;
       setBoxOpen(false);
       setText('');
-      if (dragging) setTarget(null);
     };
-    const onPointerUp = (event: PointerEvent) => {
-      if (!dragging || event.pointerType !== 'mouse') return;
-      dragging = false;
-      read();
-    };
+    const onPointerUp = (event: PointerEvent) => tracker.pointerUp(event.pointerType);
     doc.addEventListener('selectionchange', onSelectionChange);
     doc.addEventListener('pointerdown', onPointerDown, true);
     doc.addEventListener('pointerup', onPointerUp, true);
     return () => {
-      cancel();
+      tracker.cancel();
       doc.removeEventListener('selectionchange', onSelectionChange);
       doc.removeEventListener('pointerdown', onPointerDown, true);
       doc.removeEventListener('pointerup', onPointerUp, true);
