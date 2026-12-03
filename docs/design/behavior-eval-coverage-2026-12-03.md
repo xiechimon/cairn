@@ -37,6 +37,7 @@ The sixth gap, statistics, is not a family: holdout grows from 10 to 28 cases, a
 - **Presence checks are anchored.** A reply check that depends on wording ("cannot see images", "offline") is an any-of list in both languages and sits beside an action or state check in the same case. Absence checks (no call syntax, no invented time, no screenshot programs) are regular expressions.
 - **Seeded history is fixed text.** No user simulator: every follow-up is scripted, so the only model in a trial is the one under test.
 - **A slow shared model is not a stalled stream.** The bridge delivers each model answer in one piece, so nothing arrives while the model works. The runner sets the Coordinator's stream idle limit to the bridge's own model-call limit plus a margin; with the product default of 90 s a queued call on a busy free model ended the turn as `upstream_error` before the model answered. `--verbose` prints the Coordinator's warnings and errors per case.
+- **A failing transcript is kept whole.** The report clips each reply to 600 characters; `--observations <dir>` writes every trial's full observation (calls with their results, created tasks, replies, notices, cards) beside it.
 
 ## What the runner cannot express, and what it would take
 
