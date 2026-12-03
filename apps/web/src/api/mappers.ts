@@ -2419,7 +2419,7 @@ function collectChiefStream(
     if (m.role === 'user' && pendingState === undefined) {
       eventTurn = false;
     }
-    if (pendingState !== undefined) {
+    if (pendingState === 'queued' || pendingState === 'held') {
       finishOpening();
       sawUser = true;
       const text = textOfContent(m.content).trim();
@@ -2732,6 +2732,7 @@ function collectChiefStream(
         markdown: visible.text,
         at: clockTime(m.createdAt),
         createdAt: m.createdAt,
+        ...(pendingState !== undefined ? { pending: pendingState } : {}),
         ...(channel !== null ? { channel } : {}),
         ...(m.clientMessageId != null ? { outboxKey: m.clientMessageId } : {}),
         ...rowProject(m),

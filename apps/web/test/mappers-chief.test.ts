@@ -183,6 +183,29 @@ describe('queued stamps and waiting turns', () => {
     expect(kinds).toEqual(['user', 'robot', 'streaming', 'user']);
   });
 
+  test('a steered message acknowledged before older steers keeps chronological order', () => {
+    const messages: MessageRow[] = [
+      { id: 'older-1', role: 'user', content: '第一句', createdAt: 10 },
+      { id: 'older-2', role: 'user', content: '第二句', createdAt: 11 },
+      { id: 'newly-acked', role: 'user', content: '第三句', createdAt: 12 },
+    ];
+    const stream = mapChief(ENV, {
+      threads: [
+        thread({
+          pending: [
+            { messageId: 'older-1', state: 'steering' },
+            { messageId: 'older-2', state: 'steering' },
+          ],
+        }),
+      ],
+      activeThreadId: 'chief-ttt',
+      messages,
+    }).stream;
+    expect(
+      stream?.flatMap((item) => (item.kind === 'user' ? [item.id] : [])),
+    ).toEqual(['older-1', 'older-2', 'newly-acked']);
+  });
+
   test('waiting turn targets user message id, handles outage machines and rerun states', () => {
     const waitingMessages: MessageRow[] = [
       { id: 'u-old', role: 'user', content: '先前那句', createdAt: 1 },
