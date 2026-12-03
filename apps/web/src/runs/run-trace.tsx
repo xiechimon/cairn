@@ -290,7 +290,7 @@ function ScopePickerList({
             </Badge>
           )}
           <span aria-hidden="true" className="flex size-4 flex-none items-center justify-center">
-            {selected && <Check className="size-3.5 text-foreground" strokeWidth={2} />}
+            {selected && <Check className="size-4 text-foreground" />}
           </span>
         </Button>
         {selected && entry.tasks.length > 0 && (
@@ -378,7 +378,7 @@ function CoordinatorScopePicker({
         )}
         <ChevronDown
           aria-hidden="true"
-          className="size-3.5 flex-none text-content-tertiary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
+          className="size-4 flex-none text-content-tertiary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
         />
       </PopoverTrigger>
       <PopoverContent
