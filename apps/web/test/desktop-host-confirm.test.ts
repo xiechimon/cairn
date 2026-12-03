@@ -20,7 +20,6 @@ describe('desktop host switch and remove confirmation copy', () => {
     const copyEn = hostSwitchConfirmCopy('This computer', en);
     expect(copyEn.title).toContain('This computer');
     expect(copyEn.summary).toContain('separate');
-    expect(copyEn.summary).not.toMatch(/can't|won't|don't|it's/i);
     expect(copyEn.confirmLabel).toBe('Switch and restart');
   });
 

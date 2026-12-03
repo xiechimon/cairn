@@ -48,7 +48,7 @@ One word per state across all surfaces; `apps/web/test/unslop-signs.test.ts` (T5
 
 ## Copy register
 
-Neutral written Chinese, no softeners or contractions (`apps/web/test/unslop-signs.test.ts`).
+Neutral written Chinese without softeners; English may use common contractions (`apps/web/test/unslop-signs.test.ts`).
 
 | Write | Instead of (Avoid) |
 |---|---|
@@ -74,5 +74,4 @@ Neutral written Chinese, no softeners or contractions (`apps/web/test/unslop-sig
 | `API key` (a provider or app key) | `/API Key\b/`, `/(?<!API )\bkey\b(?=[^A-Za-z]*[\u4e00-\u9fff])/` |
 | `执行机` / Runner, `this computer` for `本机` | `/机器(?!人)/`, `/(?<!\{)\b[Mm]achines?\b(?![}：:])/` |
 | `服务商` / provider | `模型服务`, `模型提供方` |
-| `cannot`, `did not`, `it is` | `/\b[A-Za-z]+n['’]t\b/`, `/\bI['’]m\b/`, `/\b[Ii]t['’]s\b/`, `/\b[Yy]ou['’]re\b/`, `/\b[Ww]e['’]re\b/`, `/\b[Tt]hat['’]s\b/`, `/\b[Tt]here['’]s\b/`, `/\b[Ll]et['’]s\b/` |
 | (drop the filler) | `/\bjust\b(?! now)/` |

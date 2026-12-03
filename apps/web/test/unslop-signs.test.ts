@@ -426,7 +426,6 @@ describe('unslop signs: the scanner catches a seeded violation', () => {
     ['这把 key 没有通过检查'],
     ['Unreachable'],
     ['Broken'],
-    ["Can't reach the model provider"],
     ['选择机器'],
     ['多半是服务商那边慢，重试一般就好'],
   ])('T5 register catches %s', (text) => {
@@ -434,6 +433,7 @@ describe('unslop signs: the scanner catches a seeded violation', () => {
   });
 
   test.each([
+    ["Can't reach the model provider"],
     ['无法连接'],
     ['未能保存，请稍后重试。'],
     ['暂无定时任务'],
