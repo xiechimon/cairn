@@ -587,13 +587,13 @@
       "type": "env",
       "key": "CAIRN_SIGNAL_URL",
       "scope": "product",
-      "userScenario": "Optional self-hosted WebRTC signaling endpoint URL override when routing peer handshakes through an external Signal relay instead of the Cairn server's built-in /api/remote/signal endpoint; leave unset to use Cairn's own server."
+      "userScenario": "Out-of-the-box WebRTC signaling relay URL (defaults to wss://signal.xmon.me so remote access works without LAN or VPN); override with a self-hosted relay URL or set to off/empty string to stay strictly private."
     },
     {
       "type": "env",
       "key": "CAIRN_WEBRTC_ICE_SERVERS",
       "scope": "product",
-      "userScenario": "Optional JSON array or comma-separated list of STUN/TURN server URLs; when set, Cairn automatically switches from private-only host candidates to direct mode using those ICE servers."
+      "userScenario": "JSON array or comma-separated list of STUN/TURN server URLs (defaults to stun:stun.cloudflare.com:3478 when CAIRN_SIGNAL_URL is active, or empty when CAIRN_SIGNAL_URL is off); set to off/empty string to disable external STUN."
     }
   ]
 }

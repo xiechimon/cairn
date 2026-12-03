@@ -168,18 +168,34 @@ function envTrustedProxies(): string[] {
   return normalized;
 }
 
-function envSignalUrl(): string | null {
-  const raw = envStr('CAIRN_SIGNAL_URL');
-  return raw === null ? null : raw.trim().replace(/\/+$/, '');
+export const DEFAULT_SIGNAL_URL = 'wss://signal.xmon.me';
+export const DEFAULT_WEBRTC_ICE_SERVERS: readonly IceServerConfig[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
+
+function isDisabledSetting(raw: string): boolean {
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '' || normalized === 'off' || normalized === 'none';
 }
 
-function envWebRtcIceServers(): IceServerConfig[] {
-  const raw = envStr('CAIRN_WEBRTC_ICE_SERVERS');
-  if (raw === null) return [];
-  if (raw.trim().startsWith('[')) {
-    return z.array(iceServerConfigSchema).parse(JSON.parse(raw.trim()));
+function envSignalUrl(): string | null {
+  const raw = process.env.CAIRN_SIGNAL_URL;
+  if (raw === undefined) return DEFAULT_SIGNAL_URL;
+  if (isDisabledSetting(raw)) return null;
+  return raw.trim().replace(/\/+$/, '');
+}
+
+function envWebRtcIceServers(signalUrl: string | null): IceServerConfig[] {
+  const raw = process.env.CAIRN_WEBRTC_ICE_SERVERS;
+  if (raw === undefined) {
+    return signalUrl === null ? [] : DEFAULT_WEBRTC_ICE_SERVERS.map((entry) => ({ ...entry }));
   }
-  return splitCsv(raw).map((urls) => ({ urls }));
+  if (isDisabledSetting(raw)) return [];
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[')) {
+    return z.array(iceServerConfigSchema).parse(JSON.parse(trimmed));
+  }
+  return splitCsv(trimmed).map((urls) => ({ urls }));
 }
 
 function envClerkAuth(explicitWebOrigin: string | null): {
@@ -322,6 +338,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
   }
   const githubAppTokenSocket = envStr('CAIRN_APP_TOKEN_SOCKET');
   const explicitWebOrigin = envStr('CAIRN_WEB_ORIGIN');
+  const signalUrl = envSignalUrl();
   return serverConfigSchema.parse({
     port: envPort() ?? 8787,
     homeDir: home,
@@ -350,8 +367,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     authOff,
     host: envStr('HOST') ?? DEFAULT_HOST,
     trustedProxies: envTrustedProxies(),
-    signalUrl: envSignalUrl(),
-    webrtcIceServers: envWebRtcIceServers(),
+    signalUrl,
+    webrtcIceServers: envWebRtcIceServers(signalUrl),
     mcpConfigPath: resolve(
       process.env[ENV_VARS.mcpConfig] || join(homedir(), CLAUDE_CONFIG_FILE_NAME),
     ),

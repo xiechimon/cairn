@@ -3,6 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-01-01"
 preview_urls = false
 
+routes = [
+  { pattern = "signal.xmon.me", custom_domain = true }
+]
+
 [[durable_objects.bindings]]
 name = "SIGNAL_ROOM"
 class_name = "SignalRoom"

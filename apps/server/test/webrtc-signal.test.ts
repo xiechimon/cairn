@@ -1,5 +1,6 @@
 import { checkWebRtcProtocolCompatibility, WEBRTC_SIGNAL_PROTOCOL_VERSION } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
+import { DEFAULT_SIGNAL_URL, DEFAULT_WEBRTC_ICE_SERVERS, loadConfig } from '../src/config.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const OWNER = 'webrtc-signal-owner-token-0123456789abcdef';
@@ -275,5 +276,46 @@ describe('webrtc signal endpoints and route policy', () => {
     expect(ended).toBe(true);
     await hostReader.cancel().catch(() => {});
     await clientReader.cancel().catch(() => {});
+  });
+
+  test('loadConfig defaults to public signal.xmon.me relay and allows explicit opt-out', () => {
+    const prevSignal = process.env.CAIRN_SIGNAL_URL;
+    const prevIce = process.env.CAIRN_WEBRTC_ICE_SERVERS;
+    const restoreEnv = () => {
+      if (prevSignal === undefined) delete process.env.CAIRN_SIGNAL_URL;
+      else process.env.CAIRN_SIGNAL_URL = prevSignal;
+      if (prevIce === undefined) delete process.env.CAIRN_WEBRTC_ICE_SERVERS;
+      else process.env.CAIRN_WEBRTC_ICE_SERVERS = prevIce;
+    };
+
+    try {
+      delete process.env.CAIRN_SIGNAL_URL;
+      delete process.env.CAIRN_WEBRTC_ICE_SERVERS;
+      const defaulted = loadConfig();
+      expect(DEFAULT_SIGNAL_URL).toBe('wss://signal.xmon.me');
+      expect(DEFAULT_WEBRTC_ICE_SERVERS).toEqual([{ urls: 'stun:stun.cloudflare.com:3478' }]);
+      expect(defaulted.signalUrl).toBe('wss://signal.xmon.me');
+      expect(defaulted.webrtcIceServers).toEqual([{ urls: 'stun:stun.cloudflare.com:3478' }]);
+
+      for (const disabled of ['', 'off', 'none', ' OFF ']) {
+        process.env.CAIRN_SIGNAL_URL = disabled;
+        delete process.env.CAIRN_WEBRTC_ICE_SERVERS;
+        const optOut = loadConfig();
+        expect(optOut.signalUrl).toBeNull();
+        expect(optOut.webrtcIceServers).toEqual([]);
+      }
+
+      process.env.CAIRN_SIGNAL_URL = 'https://relay.example.com///';
+      process.env.CAIRN_WEBRTC_ICE_SERVERS = 'off';
+      const customNoIce = loadConfig();
+      expect(customNoIce.signalUrl).toBe('https://relay.example.com');
+      expect(customNoIce.webrtcIceServers).toEqual([]);
+
+      process.env.CAIRN_SIGNAL_URL = 'ftp://invalid.example.com';
+      delete process.env.CAIRN_WEBRTC_ICE_SERVERS;
+      expect(() => loadConfig()).toThrow();
+    } finally {
+      restoreEnv();
+    }
   });
 });
