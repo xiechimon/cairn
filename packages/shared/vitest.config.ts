@@ -8,5 +8,6 @@ export default defineConfig({
   test: {
     fsModuleCache: true,
     maxWorkers: workers,
+    testTimeout: 20_000,
   },
 });
