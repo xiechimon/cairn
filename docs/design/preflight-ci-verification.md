@@ -49,9 +49,13 @@ A lane verifies on GitHub before it lands on `main`:
   processes); a change to a dependency, a config, `ci.yml`, the selector, a
   deleted module or a non-module file inside `apps/`, `packages/`,
   `integration/` or `eval/` runs the whole suite. A shard the selection
-  empties is green. Under `preflight-light`, `e2e-tier=full` also downgrades to
-  `affected` (sharded dynamically across `1`–`3` runners by affected spec count,
-  with `E2E_AFFECTED_FALLBACK_CORE=1` running `board-shell.spec.ts` when `N == 0`),
+  empties is green. Under `preflight-light`, heavy Playwright `e2e` /
+  `e2e-affected` runs are deferred to post-merge `main` unless the diff touches
+  `apps/web/e2e/`, `apps/web/playwright.config*`, or
+  `.github/actions/playwright-chromium/`, or `HEAD` carries an `E2E-Test: run`
+  trailer (in which case `e2e-tier=full` downgrades to `affected`, sharded
+  dynamically across `1`–`3` runners with `E2E_AFFECTED_FALLBACK_CORE=1`
+  running `board-shell.spec.ts` when `N == 0`),
   while `pack-smoke` and `journeys` still run on `preflight/*`. `main`, pull
   requests and any run without a merge base run `verification-tier=full`
   (including the 4-shard full `e2e` suite), so every landed tree is fully tested

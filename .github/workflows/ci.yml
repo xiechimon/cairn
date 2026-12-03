@@ -107,9 +107,15 @@ jobs:
               refs/heads/preflight/*)
                 if [ "$has_code" != "false" ]; then
                   verification_tier=preflight-light
-                  if [ "$e2e_tier" = "full" ]; then
-                    e2e_tier=affected
-                    e2e_fallback_core=true
+                  if [ "$e2e_tier" != "none" ]; then
+                    if printf '%s\n' "$e2e_changed" | grep -qE '^(apps/web/e2e/|apps/web/playwright\.config|\.github/actions/playwright-chromium/)' || git log -1 --format='%(trailers:key=E2E-Test,valueonly)' HEAD | grep -qx run; then
+                      if [ "$e2e_tier" = "full" ]; then
+                        e2e_tier=affected
+                        e2e_fallback_core=true
+                      fi
+                    else
+                      e2e_tier=none
+                    fi
                   fi
                 fi
                 if [ "$needs_integration" = "true" ] && ! printf '%s\n' "$changed" | grep -qE '^(integration/|apps/server/drizzle/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$)' && ! git log -1 --format='%(trailers:key=Integration-Test,valueonly)' HEAD | grep -qx run; then

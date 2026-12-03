@@ -557,8 +557,80 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'gates-needed': 'true',
           'ops-selftests': 'true',
           'needs-integration': 'false',
+          'e2e-tier': 'none',
+          'e2e-affected-shards': '[1]',
+          'e2e-fallback-core': 'false',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify(
+          { 'apps/web/src/components/Button.tsx': 'export const Button = () => null;\n' },
+          { env: preflight },
+        ),
+        {
+          'has-code': 'true',
+          'gates-needed': 'true',
+          'ops-selftests': 'false',
+          'needs-integration': 'false',
+          'e2e-tier': 'none',
+          'e2e-affected-shards': '[1]',
+          'e2e-fallback-core': 'false',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify(
+          { 'apps/web/src/components/Button.tsx': 'export const Button = () => null;\n' },
+          { env: preflight, message: 'fix(web): button\n\nE2E-Test: run' },
+        ),
+        {
+          'has-code': 'true',
+          'gates-needed': 'true',
+          'ops-selftests': 'false',
+          'needs-integration': 'false',
           'e2e-tier': 'affected',
-          'e2e-affected-shards': '[1, 2]',
+          'e2e-affected-shards': '[1, 2, 3]',
+          'e2e-fallback-core': 'true',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify(
+          { 'apps/web/e2e/board-shell.spec.ts': 'test("shell", () => {});\n' },
+          { env: preflight },
+        ),
+        {
+          'has-code': 'true',
+          'gates-needed': 'true',
+          'ops-selftests': 'false',
+          'needs-integration': 'false',
+          'e2e-tier': 'affected',
+          'e2e-affected-shards': '[1]',
+          'e2e-fallback-core': 'false',
+          'verification-tier': 'preflight-light',
+          'eval-needed': 'false',
+          'desktop-smoke': 'false',
+        },
+      );
+      assert.deepEqual(
+        runClassify(
+          { 'apps/web/playwright.config.ts': 'export default {};\n' },
+          { env: preflight },
+        ),
+        {
+          'has-code': 'true',
+          'gates-needed': 'true',
+          'ops-selftests': 'false',
+          'needs-integration': 'false',
+          'e2e-tier': 'affected',
+          'e2e-affected-shards': '[1, 2, 3]',
           'e2e-fallback-core': 'true',
           'verification-tier': 'preflight-light',
           'eval-needed': 'false',
@@ -692,8 +764,8 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'gates-needed': 'true',
         'ops-selftests': 'false',
         'needs-integration': 'false',
-        'e2e-tier': 'affected',
-        'e2e-affected-shards': '[1, 2]',
+        'e2e-tier': 'none',
+        'e2e-affected-shards': '[1]',
         'e2e-fallback-core': 'false',
         'verification-tier': 'preflight-light',
         'eval-needed': 'false',
