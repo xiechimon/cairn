@@ -19,7 +19,7 @@ A user who installed Cairn today asks the Coordinator to show them a screenshot 
 | Screenshot of the user's Chrome, then `attach_file {image}` | Inline image in the reply; no call is sent to any machine | `apps/server/test/own-browser.test.ts` | this change |
 | Image id from another conversation | Tool says no such image; no attachment row | `apps/server/test/own-browser.test.ts` | this change |
 | Team with only a Linux computer and no machine marked as the user's own computer | The screenshot still gets an image id and attach_file shows it; only the path form needs the user's own computer | `apps/server/test/machine-computer-forward.test.ts` | this change |
-| Mail or report turn | Results carry no image id, because attach_file is refused there | `apps/server/test/coordinator-inline-files.test.ts` | this change |
+| Mail or report turn | Results carry no image id, because attach_file is refused there | `apps/server/test/machine-computer-forward.test.ts` | this change |
 | `browser_snapshot` with `screenshot` | Page text plus one JPEG image | `apps/daemon/test/agent-browser-driver.test.ts` | this change |
 | `read` of a PNG outside the working folder (for example `/tmp/shot.png`) | One image block, no "omitted" note | `apps/daemon/test/computer-coordinator-workspace.test.ts` | this change |
 | Image over the inline cap or a GIF | No image; the result tells the Coordinator to shrink or convert it with bash and read again | `apps/daemon/test/computer-coordinator-workspace.test.ts` | this change |

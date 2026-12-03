@@ -239,6 +239,29 @@ describe('Coordinator desktop tools', () => {
     expect(handle).toBeDefined();
   });
 
+  test('a mail turn gets no image id, since it cannot call attach_file', async () => {
+    const { s, deps } = boot();
+    addMachine(s, 'omarchy', { computer: true });
+    const calls = connect(s, 'omarchy');
+    s.db
+      .update(stepTable)
+      .set({ machineId: null, prompt: '[wake:wake] provenance=mail:m1\nlook at the screen' })
+      .where(eq(stepTable.id, 'step-a'))
+      .run();
+    const image = { data: 'iVBORw0KGgo=', mimeType: 'image/png' as const };
+    const result = createCoordinatorServerApi(deps).relayComputer(
+      'step-a',
+      'computer_observe',
+      {},
+      'tc-mail',
+    );
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    receiveComputerFrames(s.db, s.hub, 'omarchy', calls[0]!.callId, [
+      { kind: 'done', seq: 1, text: 'screen 1x1', images: [image] },
+    ]);
+    expect(await result).toEqual({ text: 'screen 1x1', images: [image] });
+  });
+
   test('a screenshot from a Linux computer reaches the chat on a team without the user computer', async () => {
     const { s, deps } = boot();
     addMachine(s, 'omarchy', { computer: true });
