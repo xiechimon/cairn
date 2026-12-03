@@ -143,8 +143,8 @@ function ArtifactCard({
   const body = (
     <>
       {pdf ? (
-        <span className="flex h-20 w-14 flex-none items-start overflow-hidden rounded-(--radius-sm) bg-(--page-preview) shadow-(--e1)">
-          <PdfCover src={attachmentUrl(attachmentKey)} width={56} onPages={onPages} />
+        <span className="flex h-16 w-12 flex-none items-start overflow-hidden rounded-(--radius-sm) bg-(--page-preview) shadow-(--e1)">
+          <PdfCover src={attachmentUrl(attachmentKey)} width={48} onPages={onPages} />
         </span>
       ) : (
         <span className="flex size-8 flex-none items-center justify-center rounded-(--radius-control) bg-(--surface-1) shadow-(--e1)">
@@ -168,7 +168,7 @@ function ArtifactCard({
     </>
   );
   const frame = cn(
-    'flex w-128 max-w-full items-center gap-3 rounded-(--radius-card) border border-border bg-card px-4 text-left transition-colors duration-(--dur-fast) ease-(--ease-standard)',
+    'flex w-fit max-w-[min(100%,32rem)] items-center gap-3 rounded-(--radius-card) border border-border bg-card px-4 text-left transition-colors duration-(--dur-fast) ease-(--ease-standard)',
     pdf ? 'h-auto py-3' : 'h-16',
     active && 'border-(--text-tertiary)',
   );

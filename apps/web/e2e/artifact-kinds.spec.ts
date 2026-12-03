@@ -191,6 +191,17 @@ test('a PDF in a Coordinator reply shows its first page and page count, and open
   const metaSize = await card.getByTestId('chat-artifact-meta').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(titleSize).toBe(bodySize);
   expect(metaSize).toBeLessThan(bodySize);
+  const slack = await card.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const text = el.querySelector('[data-testid="chat-artifact-title"]')?.parentElement;
+    const words = [...(text?.children ?? [])].map((child) => {
+      const range = document.createRange();
+      range.selectNodeContents(child);
+      return range.getBoundingClientRect().right;
+    });
+    return box.right - Math.max(...words);
+  });
+  expect(slack, 'a short title leaves no empty half: the card hugs its text').toBeLessThanOrEqual(20);
   await expect
     .poll(() => card.getByTestId('chat-artifact-cover').evaluate((c: HTMLCanvasElement) => c.width))
     .toBeGreaterThan(0);
