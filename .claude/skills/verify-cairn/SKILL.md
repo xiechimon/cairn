@@ -39,7 +39,7 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 ## Evidence limits & mechanism artifacts
 
 - Never commit evidence (`main` has no `docs/verify/`). Keep artifacts in `.claude/verify-evidence/`.
-- State command, tested commit, surface (`live` vs `fixture`), provider mode (`stub` vs `real`), artifact paths, and limits. Fixture (`?scenario=`) or stub runs never prove live/real-provider behavior.
+- State command, tested commit, surface (`live` vs `fixture`), provider mode (`stub` vs `real`), artifact paths, and limits. Fixture (`?scenario=`) or stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification (`scripts/plan-gate.mjs` rejects mock/stub `Real-Model-Verify` trailers).
 - **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
   - CSS/animation: `pnpm --filter @cairn/web build` -> grep `apps/web/dist/assets/*.css` + runtime `getAnimations()`.
   - Shim/forwarding service: service log file (`/tmp/pi-shim*.log`, `docs/research/machine-execution-plane.md`).

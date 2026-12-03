@@ -9,9 +9,13 @@ import {
   classifyTier1Files,
   extractPlanTrailer,
   extractProvingTestPaths,
+  extractRealModelVerifyTrailer,
   isValidPlanPath,
   parseSliceStatus,
+  requiresRealModelVerification,
   validatePlanContent,
+  validateRealModelPlanSection,
+  validateRealModelVerifyTrailer,
 } from './plan-spec.mjs';
 import {
   changedFilesForCommit,
@@ -68,6 +72,11 @@ export function evaluatePlanCommit(
   const errors = [...validation.errors];
   const check = checkPlanProvingTestsAtCommit(cwd, commit, changed, validation.edgeCases);
   errors.push(...check.errors);
+  if (requiresRealModelVerification(changed)) {
+    errors.push(...validateRealModelPlanSection(planText));
+    const realModel = validateRealModelVerifyTrailer(extractRealModelVerifyTrailer(msg));
+    if (!realModel.ok && realModel.error) errors.push(realModel.error);
+  }
   if (errors.length > 0) return { ok: false, commit, subject, planPath, reason: errors.join('; ') };
   if (mode !== 'static') {
     const inv = evaluatePlanInversionCommit(cwd, commit, mode, execute, contentRef);

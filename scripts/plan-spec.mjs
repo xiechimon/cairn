@@ -5,6 +5,11 @@ const STATE_PROTO =
   /^(?:apps\/server\/(?:drizzle\/|src\/db\/schema\.ts$)|packages\/shared\/src\/protocol\/)/;
 const LOW_RISK_PATH = /(?:^|\/)(?:i18n|styles)\/|\.(?:css|scss)$/;
 const PLAN_PATH = /^docs\/design\/[a-z0-9][a-z0-9._-]*\.md$/i;
+const LLM_RUNTIME_PATH =
+  /^(?:apps\/server\/src\/coordinator\/|apps\/daemon\/src\/backend\/|apps\/server\/src\/services\/(?:providers|chief|coordinator-)|packages\/shared\/src\/(?:(?:prompt-)?cache-audit|model-|protocol\/chief-tools))/;
+const MOCK_PROVIDER_RX =
+  /\b(?:mock|stub|fake|fixture|replay|dry[-_ ]?run|localhost)\b|127\.0\.0\.1/i;
+const REAL_MODEL_PAIR_RX = /[a-z0-9._-]+\/[a-z0-9._-]+/i;
 const RESERVED = /^docs\/design\/(?:README|tested-sha-landing|preflight-ci-verification)\.md$/i;
 const PLACEHOLDER =
   /^(?:todo|tbd)(?:\b|$)|^(?:n\/?a|none|placeholder|pending|later|\.\.\.|-|<[^>]+>)$/i;
@@ -33,6 +38,56 @@ export const isValidPlanPath = (p) =>
   typeof p === 'string' && !p.includes('..') && PLAN_PATH.test(p) && !RESERVED.test(p);
 
 export const extractPlanTrailer = (msg) => /^Plan:\s*(\S+)\s*$/im.exec(msg)?.[1] ?? null;
+
+export const extractRealModelVerifyTrailer = (msg) =>
+  /^Real-Model-Verify:\s*(.+?)\s*$/im.exec(msg)?.[1]?.trim() ?? null;
+
+export function requiresRealModelVerification(files) {
+  return files.some((file) => file.status !== 'D' && LLM_RUNTIME_PATH.test(file.path));
+}
+
+export function validateRealModelVerifyTrailer(value) {
+  if (!value) {
+    return {
+      ok: false,
+      error:
+        'LLM/runtime Tier-1 change requires real-model verification (mock/stub SSE is forbidden): add Real-Model-Verify: <provider>/<model> | <evidence> trailer',
+    };
+  }
+  if (isHollow(value, 8) || MOCK_PROVIDER_RX.test(value)) {
+    return {
+      ok: false,
+      error:
+        'Real-Model-Verify trailer cannot reference mock, stub, fake, fixture, replay, dry-run, or localhost models',
+    };
+  }
+  if (!REAL_MODEL_PAIR_RX.test(value)) {
+    return {
+      ok: false,
+      error: 'Real-Model-Verify trailer must include <provider>/<model> and verification evidence',
+    };
+  }
+  return { ok: true, error: null };
+}
+
+export function validateRealModelPlanSection(content) {
+  const { sections, headings } = scanPlan(content);
+  const errors = [];
+  const count = headings.filter((heading) => heading === 'real-model verification').length;
+  if (count > 1) errors.push('Duplicate ## Real-model verification section');
+  if (count === 0) {
+    errors.push(
+      'Missing ## Real-model verification section (mock/stub SSE cannot verify LLM runtime features)',
+    );
+    return errors;
+  }
+  if (isHollow((sections.get('real-model verification') ?? []).join(' '), 24)) {
+    errors.push(
+      'Real-model verification must be a concrete >=24-char real-model verification record',
+    );
+  }
+  return errors;
+}
 
 export function isTier1Commit(subject, productRuntimePaths) {
   if (productRuntimePaths.length === 0)

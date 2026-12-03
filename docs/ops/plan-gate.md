@@ -23,6 +23,7 @@ Scale planning to risk so contradictions, missing edges and unclear boundaries a
 - Every boundary row fills in scope and out of scope, names at least one repository path under `Files`, and names at least one test file path under `Red test`.
 - `## User scenario` is a concrete >=40-character scenario.
 - `## Edge cases` is a table with at least two rows, a `Slice/Status` column, a test path in every `Proving test` cell, and `this change` or `later: <target>` in every status cell.
+- **Real-model gate for LLM/runtime Tier-1 commits**: Tier-1 commits touching Coordinator, daemon backend (`apps/daemon/src/backend/**`), provider/chief/cache/compaction, or `protocol/chief-tools` paths MUST also include a non-hollow `## Real-model verification` section in the plan and a `Real-Model-Verify: <provider>/<model> | <evidence>` commit trailer (`mock`, `stub`, `fake`, `fixture`, `replay`, `dry-run`, and `localhost` / `127.0.0.1` values are rejected).
 - A plan does not need a review section, a verdict, a hash or reviewer model fields. `scripts/plan-gate.mjs --check-file docs/design/<slug>.md` validates the plan standalone.
 
 Use the original plain ATX heading dialect: required headings start at column 1 with `## ` (case-insensitive, no closing hashes). Setext headings and indented ATX headings are ordinary text to this scanner. Do not duplicate a required heading.

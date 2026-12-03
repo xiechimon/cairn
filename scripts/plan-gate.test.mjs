@@ -650,3 +650,102 @@ test('low-risk copy, style, pure deletion, and single-file fix skip plan-gate wi
   git(['commit', '-m', 'fix(web): fix empty chat render']);
   assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
 });
+
+test('LLM/runtime Tier-1 commits require Real-model verification plan section and reject mock/stub trailers', (t) => {
+  const { dir, git, write } = initTempRepo(t);
+  const realPlan = `${BODY}\n## Real-model verification\nVerified against anthropic-ultra/claude-sonnet-5-5 with live prompt cache hits and trace inspection.\n`;
+  write('apps/server/test/todo.test.ts', 'export const t = 1;\n');
+  git(['add', 'apps/server/test/todo.test.ts']);
+  git(['commit', '-m', 'test: seed proving test']);
+
+  write('docs/design/llm-no-section.md', BODY);
+  write('apps/server/src/coordinator/cache.ts', 'export const c = 1;\n');
+  write('apps/server/test/todo.test.ts', 'export const t = 2;\n');
+  git([
+    'add',
+    'docs/design/llm-no-section.md',
+    'apps/server/src/coordinator/cache.ts',
+    'apps/server/test/todo.test.ts',
+  ]);
+  git([
+    'commit',
+    '-m',
+    'feat(coordinator): missing real model proof',
+    '-m',
+    'Plan: docs/design/llm-no-section.md',
+  ]);
+  const missingBoth = evaluatePlanCommit(dir, git(['rev-parse', 'HEAD']));
+  assert.equal(missingBoth.ok, false);
+  assert.match(missingBoth.reason, /Real-model verification/);
+  assert.match(missingBoth.reason, /Real-Model-Verify/);
+
+  write('docs/design/llm-real.md', realPlan);
+  write('apps/daemon/src/backend/pi.ts', 'export const p = 1;\n');
+  write('apps/server/test/todo.test.ts', 'export const t = 3;\n');
+  git([
+    'add',
+    'docs/design/llm-real.md',
+    'apps/daemon/src/backend/pi.ts',
+    'apps/server/test/todo.test.ts',
+  ]);
+  git([
+    'commit',
+    '-m',
+    'feat(backend): stub trailer must fail',
+    '-m',
+    'Plan: docs/design/llm-real.md',
+    '-m',
+    'Real-Model-Verify: mock-sse/fake-claude | localhost',
+  ]);
+  const mockTrailer = evaluatePlanCommit(dir, git(['rev-parse', 'HEAD']));
+  assert.equal(mockTrailer.ok, false);
+  assert.match(mockTrailer.reason, /cannot reference mock, stub, fake/);
+
+  write('docs/design/llm-real-missing-section.md', BODY);
+  write('apps/server/src/coordinator/cache.ts', 'export const c = 2;\n');
+  write('apps/server/test/todo.test.ts', 'export const t = 4;\n');
+  git([
+    'add',
+    'docs/design/llm-real-missing-section.md',
+    'apps/server/src/coordinator/cache.ts',
+    'apps/server/test/todo.test.ts',
+  ]);
+  git([
+    'commit',
+    '-m',
+    'feat(coordinator): missing section fails even with real trailer',
+    '-m',
+    'Plan: docs/design/llm-real-missing-section.md',
+    '-m',
+    'Real-Model-Verify: anthropic/claude-sonnet-5-5 | trace=abcd1234',
+  ]);
+  const missingSection = evaluatePlanCommit(dir, git(['rev-parse', 'HEAD']));
+  assert.equal(missingSection.ok, false);
+  assert.match(missingSection.reason, /Missing ## Real-model verification/);
+
+  write('apps/server/src/coordinator/cache.ts', 'export const c = 3;\n');
+  write('apps/server/test/todo.test.ts', 'export const t = 5;\n');
+  git(['add', 'apps/server/src/coordinator/cache.ts', 'apps/server/test/todo.test.ts']);
+  git([
+    'commit',
+    '-m',
+    'feat(coordinator): verified with real model',
+    '-m',
+    'Plan: docs/design/llm-real.md',
+    '-m',
+    'Real-Model-Verify: anthropic/claude-sonnet-5-5 | trace=abcd1234',
+  ]);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
+
+  write('apps/web/src/Button.tsx', 'export const B = () => null;\n');
+  write('apps/server/test/todo.test.ts', 'export const t = 6;\n');
+  git(['add', 'apps/web/src/Button.tsx', 'apps/server/test/todo.test.ts']);
+  git([
+    'commit',
+    '-m',
+    'feat(web): non-llm tier1 needs no real-model trailer',
+    '-m',
+    'Plan: docs/design/llm-no-section.md',
+  ]);
+  assert.equal(evaluatePlanCommit(dir, git(['rev-parse', 'HEAD'])).ok, true);
+});
