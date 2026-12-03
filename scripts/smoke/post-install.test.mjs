@@ -8,6 +8,7 @@ import test from 'node:test';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import * as smoke from './post-install.mjs';
 import {
+  assertServesCommit,
   buildStartTaskSeedPrompt,
   formatExpectedServerVersion,
   overlapsTrafficLights,
@@ -26,6 +27,7 @@ test('parseArgs defaults to the local installed app', () => {
   assert.equal(args.token, null);
   assert.equal(args.evidence, null);
   assert.equal(args.checks, null);
+  assert.equal(args.expectCommit, null);
 });
 
 test('parseArgs --app skips the user-data default', () => {
@@ -46,7 +48,10 @@ test('parseArgs reads every flag', () => {
     '/tmp/evidence',
     '--checks',
     'start-task-echo,settings-titlebar,ime-composition,server-version',
+    '--expect-commit',
+    'b61ef34',
   ]);
+  assert.equal(args.expectCommit, 'b61ef34');
   assert.equal(args.base, 'http://127.0.0.1:9999');
   assert.equal(args.userData, '/tmp/profile');
   assert.equal(args.token, 'tok123');
@@ -91,6 +96,53 @@ test('formatExpectedServerVersion formats release and dev SHA labels', () => {
   assert.equal(formatExpectedServerVersion(null, '606d9c2ef', 'en'), 'Dev · 606d9c2');
   assert.equal(formatExpectedServerVersion(null, '606d9c2ef', 'zh'), '开发版 · 606d9c2');
   assert.equal(formatExpectedServerVersion(null, null, 'en'), 'Unknown version');
+});
+
+const CANDIDATE = 'b61ef343a4425bb3829c8841a58ecc6078a68238';
+
+test('--expect-commit refuses an app whose server was built from another commit', () => {
+  assert.equal(parseArgs(['--expect-commit', CANDIDATE]).expectCommit, CANDIDATE);
+  assert.throws(() => parseArgs(['--expect-commit', 'main']), /7 to 40 hex digits/);
+  assert.throws(() => parseArgs(['--expect-commit']), /7 to 40 hex digits/);
+  assertServesCommit({ version: '0.1.1163', commit: 'b61ef34' }, CANDIDATE);
+  assert.throws(
+    () => assertServesCommit({ version: '0.1.1161', commit: 'f7cedae' }, CANDIDATE),
+    /serves commit f7cedae \(version 0\.1\.1161\), not b61ef343a4425bb3829c8841a58ecc6078a68238: these checks would judge another build/,
+  );
+  assert.throws(
+    () => assertServesCommit({ version: '0.1.2', commit: null }, CANDIDATE),
+    /serves commit unknown/,
+  );
+  assert.throws(
+    () => assertServesCommit({ version: null, commit: 'b61' }, CANDIDATE),
+    /serves commit b61 /,
+  );
+});
+
+test('each packaged run names the commit it judges, on a bundle the live smoke never launched', () => {
+  const root = join(import.meta.dirname, '..', '..');
+  const command = (path, script) => {
+    const text = readFileSync(join(root, path), 'utf8').replace(/\\\n\s*/g, ' ');
+    const line = text.split('\n').find((entry) => entry.includes(script));
+    assert.ok(line, `${path} does not run ${script}`);
+    return line;
+  };
+  const SMOKE = 'scripts/smoke/post-install.mjs';
+  const ci = command('scripts/desktop-smoke.sh', SMOKE);
+  assert.match(ci, /--expect-commit "\$\(git rev-parse HEAD\)"/);
+  assert.match(
+    command('.github/workflows/desktop-release-migration.yml', SMOKE),
+    /--expect-commit "\$SHA"/,
+  );
+  const launched = /smoke-mac\.mjs "([^"]+)"/.exec(
+    command('scripts/desktop-smoke.sh', 'scripts/smoke-mac.mjs'),
+  )[1];
+  const judged = /--app "([^"]+)"/.exec(ci)[1];
+  assert.notEqual(
+    judged,
+    launched,
+    'the live smoke checks for updates and installs the published release over the bundle it launched',
+  );
 });
 
 test('buildStartTaskSeedPrompt formats synthetic orchestration payload cleanly', () => {

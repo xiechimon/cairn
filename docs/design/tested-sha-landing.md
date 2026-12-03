@@ -117,7 +117,11 @@ journey lists `browser` and takes every step in every mode:
 A change that reaches the desktop app (`apps/desktop/`, `scripts/smoke/`)
 also runs the `desktop-smoke` job: it packages the arm64 app with a
 throwaway certificate and runs the release's Mac smoke and post-install
-checks on it (`scripts/desktop-smoke.sh`, gated by `e2e-gate`).
+checks, each on its own unpacked copy (`scripts/desktop-smoke.sh`, gated by
+`e2e-gate`). The Mac smoke's update check installs the published release
+over the bundle it launched, so every packaged post-install run passes
+`--expect-commit <sha>` and stops when the app's server reports another
+commit.
 
 The `desktop-release` group serializes finalization. Admission checks
 exact-SHA CI and main ancestry and requires a newer version and a strict

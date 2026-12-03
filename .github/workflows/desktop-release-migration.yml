@@ -72,11 +72,14 @@ jobs:
 
       - name: Run the post-install smoke on the packaged arm64 app
         timeout-minutes: 10
+        env:
+          SHA: ${{ inputs.sha }}
         run: |
           node scripts/smoke/post-install.mjs \
             --app "$RUNNER_TEMP/unzipped/Cairn.app" \
             --prev-app "$RUNNER_TEMP/prev-app/Cairn.app" \
-            --evidence "$RUNNER_TEMP/smoke-evidence"
+            --evidence "$RUNNER_TEMP/smoke-evidence" \
+            --expect-commit "$SHA"
 
       - name: Upload post-install smoke evidence
         if: failure()

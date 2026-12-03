@@ -32,4 +32,6 @@ test -n "$prev_tag"
 gh release download "$prev_tag" -p 'Cairn-*-arm64.zip' --dir "$work/prev" --clobber
 mkdir -p "$work/prev-app"
 ditto -x -k "$work"/prev/Cairn-*-arm64.zip "$work/prev-app"
-node scripts/smoke/post-install.mjs --app "$work/app/Cairn.app" --prev-app "$work/prev-app/Cairn.app" --evidence "$work/evidence"
+mkdir -p "$work/post-install-app"
+ditto -x -k apps/desktop/release/Cairn-*-mac-arm64.zip "$work/post-install-app"
+node scripts/smoke/post-install.mjs --app "$work/post-install-app/Cairn.app" --prev-app "$work/prev-app/Cairn.app" --evidence "$work/evidence" --expect-commit "$(git rev-parse HEAD)"

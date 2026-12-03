@@ -114,6 +114,7 @@ export function parseArgs(argv) {
     token: null,
     evidence: null,
     checks: null,
+    expectCommit: null,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -123,7 +124,12 @@ export function parseArgs(argv) {
     else if (arg === '--user-data') args.userData = argv[++i];
     else if (arg === '--token') args.token = argv[++i];
     else if (arg === '--evidence') args.evidence = argv[++i];
-    else if (arg === '--checks') {
+    else if (arg === '--expect-commit') {
+      const sha = argv[++i] ?? '';
+      if (!/^[0-9a-f]{7,40}$/.test(sha))
+        throw new Error('--expect-commit requires a commit SHA of 7 to 40 hex digits');
+      args.expectCommit = sha;
+    } else if (arg === '--checks') {
       const raw = argv[++i] ?? '';
       const ids = raw
         .split(',')
@@ -140,6 +146,14 @@ export function parseArgs(argv) {
   }
   if (args.app === null && args.userData === null) args.userData = DEFAULT_USER_DATA;
   return args;
+}
+
+export function assertServesCommit(info, expected) {
+  const served = info?.commit ?? null;
+  if (typeof served === 'string' && served.length >= 7 && expected.startsWith(served)) return;
+  throw new Error(
+    `the app under test serves commit ${served ?? 'unknown'} (version ${info?.version ?? 'unknown'}), not ${expected}: these checks would judge another build`,
+  );
 }
 
 async function waitForFile(path, timeoutMs, label) {
@@ -212,6 +226,10 @@ async function seedModelSources(ctx) {
         thinkingDefault: 'high',
       },
     ],
+  });
+  await windowApi(ctx, 'POST', `/api/teams/${ctx.teamId}/claude-subscriptions`, {
+    label: SMOKE_LABEL,
+    token: `sk-ant-oat01-${'smoke'.repeat(16)}`,
   });
   const started = await api(ctx, 'POST', '/api/machine/enroll/start', { name: SMOKE_LABEL });
   const confirmed = await windowApi(ctx, 'POST', '/api/machine/enroll/confirm', {
@@ -1515,9 +1533,10 @@ async function main() {
       'Usage: node scripts/smoke/post-install.mjs [--app <path-to-Cairn.app>]\n' +
         '          [--prev-app <path-to-previous-Cairn.app>]\n' +
         `          [--base ${DEFAULT_BASE}] [--user-data <dir>] [--token <t>]\n` +
-        '          [--evidence <dir>] [--checks <id,id,...>]\n' +
+        '          [--evidence <dir>] [--checks <id,id,...>] [--expect-commit <sha>]\n' +
         'With --prev-app: boot the previous release on the scratch home first,\n' +
         'populate every table, then boot --app so migrations run on real data.\n' +
+        'With --expect-commit: refuse to judge an app whose server was built from another commit.\n' +
         'With --app: launches the packaged app in a scratch home and runs all checks.\n' +
         'Without --app: runs the browser checks against a running app (menu check skipped).',
     );
@@ -1534,6 +1553,9 @@ async function main() {
     if (ctx.stepSamples) {
       await waitForServerUp(ctx.base, SERVER_WAIT_MS);
       assertStepSamples(join(ctx.userData, 'home', 'server', 'server.db'), ctx.stepSamples);
+    }
+    if (args.expectCommit !== null) {
+      assertServesCommit(await api(ctx, 'GET', '/api/server/version'), args.expectCommit);
     }
     const teams = await api(ctx, 'GET', '/api/teams');
     ctx.teamId = teams[0].id;

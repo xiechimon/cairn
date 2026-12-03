@@ -42,6 +42,9 @@ When a verified fix later regresses in a shipped build:
   plus an active `devin_subscription` (`enabledAt` non-null) for the Devin
   model source to appear on builds with `3ae0f5ce9`; on earlier builds only
   `installed:true` produces the source — that difference *is* the regression.
+- The Claude Code model source is offered only with an active
+  `claude_subscription` (`POST /api/teams/:id/claude-subscriptions`); a
+  machine's `claudeCode` presence report alone renders the row `unavailable`.
 - Coordinator thread ids must start with `chief-`; seed messages straight into
   `chief_thread`/`chief_message` so no send path runs.
 - `--prev-app <Cairn.app>` boots the previous release on the scratch home
