@@ -7,12 +7,12 @@ const PROVIDER_ERROR = 'Failed to fetch team settings';
 async function assertFailureCard(window, provider) {
   const card = window.getByTestId('chief-turn-error-card');
   await card.waitFor({ timeout: 60_000 });
-  const variant = await card.locator('[data-slot="marker"]').getAttribute('data-variant');
-  assert.equal(variant, 'separator', 'the failure card uses separator notice layout');
-  const align = await card
-    .getByTestId('failure-marker-label')
-    .evaluate((node) => getComputedStyle(node).textAlign);
-  assert.equal(align, 'center', 'the failure card is not centred');
+  const variant = await card.getAttribute('data-variant');
+  assert.equal(variant, 'card', 'the failure notice is not the composer notice card');
+  const why = card.getByTestId('chief-turn-error-why');
+  assert.notEqual((await why.innerText()).trim(), '', 'the failure card gives no reason');
+  const align = await why.evaluate((node) => getComputedStyle(node).textAlign);
+  assert.equal(align, 'left', 'the failure card reason is not left-aligned');
   const retry = card.getByTestId('chief-turn-retry');
   const middles = [];
   for (const control of [retry, card.getByRole('link').first()]) {
@@ -81,7 +81,7 @@ export default async function coordinatorTurnFailure({ window, mode, evidenceDir
     await window.keyboard.press('Enter');
     await persisted;
     await window.getByText(message, { exact: true }).first().waitFor({ timeout: 30_000 });
-    if (mode === 'local-server') await assertFailureCard(window, provider);
+    await assertFailureCard(window, provider);
     await window.reload();
     await window.getByText(message, { exact: true }).first().waitFor({ timeout: 30_000 });
     await window.screenshot({ path: join(evidenceDir, `${mode}-coordinator-turn-failure.png`) });

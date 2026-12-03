@@ -44,11 +44,9 @@ function run({
   desktopMac = RUNNER,
   ci = RUNNER,
   strayWalks = [],
+  modes = ['local-server', 'remote-server', 'browser'],
 }) {
-  const journeys =
-    walk === undefined
-      ? {}
-      : { probe: { features: claims, modes: ['local-server', 'remote-server'] } };
+  const journeys = walk === undefined ? {} : { probe: { features: claims, modes } };
   const files = {
     [FEATURE_MAP]: JSON.stringify({ features }),
     [REGISTRY]: JSON.stringify({ journeys }),
@@ -134,6 +132,51 @@ test('walking the built app after the live smoke launched it is red', () => {
     /desktop-mac\.yml walks the built app after pnpm smoke/,
   );
   assert.equal(run({ baseline, desktopMac: `${built}\nrun: pnpm smoke` }), '');
+});
+
+test('a walk that takes a step in one mode only is refused, because ci walks browser mode', () => {
+  const walk = (extra) => `${REAL_WALK}export async function extra(window, mode, evidenceDir) {
+  ${extra}
+}
+`;
+  const errors = (extra) =>
+    run({ walk: walk(extra), claims: ['providers'], baseline: ['step-claim'] });
+  for (const branch of [
+    "if (mode === 'local-server') await assertFailureCard(window, provider);",
+    "if (mode !== 'browser') await window.reload();",
+    "if ('browser' == mode) return;",
+    "if (['local-server'].includes(mode)) await window.reload();",
+    "if (mode.startsWith('local')) await window.reload();",
+    'if (/server$/.test(mode)) await window.reload();',
+    'await { browser: skip }[mode]?.(window);',
+    "switch (mode) { case 'browser': break; default: await window.reload(); }",
+  ]) {
+    assert.match(
+      errors(branch),
+      /probe\.mjs branches on mode, so a step runs in some modes only/,
+      branch,
+    );
+  }
+  for (const naming of [
+    '// the same steps in local-server mode. And in remote-server mode',
+    `await window.screenshot({ path: join(evidenceDir, \`\${mode}-probe.png\`) });`,
+    'await openRunTrace(window, mode, evidenceDir);',
+    "await window.getByTestId('thinking-mode').click(); if (row.mode === 'fast') return;",
+  ]) {
+    assert.equal(errors(naming), '', naming);
+  }
+});
+
+test('a journey that leaves browser mode out is refused, because ci would never walk it', () => {
+  assert.match(
+    run({
+      walk: REAL_WALK,
+      claims: ['providers'],
+      baseline: ['step-claim'],
+      modes: ['local-server', 'remote-server'],
+    }),
+    /probe does not list browser mode, so ci cannot walk it before a change lands/,
+  );
 });
 
 test('a walk file the registry does not name is refused, because the runner never starts it', () => {

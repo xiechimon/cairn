@@ -23,6 +23,17 @@ const JOURNEY_WORKFLOWS = [
 const UI_ACTION =
   /\.(goto|reload|click|dblclick|fill|press|type|check|uncheck|selectOption|hover|setInputFiles)\(/;
 const ASSERTION = /\bassert(\.\w+)?\(|\.waitFor\(/;
+const MODE = '(?<![.\\w$])mode(?![\\w$])';
+const MODE_BRANCH = new RegExp(
+  [
+    `${MODE}\\s*[!=]==?`,
+    `[!=]==?\\s*${MODE}`,
+    `${MODE}\\.\\w`,
+    `\\[\\s*${MODE}\\s*\\]`,
+    `\\.\\w+\\(\\s*${MODE}\\s*\\)`,
+    `\\bswitch\\s*\\(\\s*${MODE}\\s*\\)`,
+  ].join('|'),
+);
 
 function git(args, { cwd = REPO_ROOT, allowFailure = false } = {}) {
   const result = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -82,12 +93,20 @@ function validateRegistry(registry, features, read, walkFiles) {
       if (!JOURNEY_MODES.includes(mode))
         errors.push(`${REGISTRY}: ${id} names unknown mode ${mode}`);
     }
+    if (Array.isArray(journey.modes) && !journey.modes.includes('browser'))
+      errors.push(
+        `${REGISTRY}: ${id} does not list browser mode, so ci cannot walk it before a change lands`,
+      );
     const script = `${JOURNEY_DIR}/${id}.mjs`;
     const source = read(script);
     if (source === null) errors.push(`${REGISTRY}: ${id} has no walk at ${script}`);
     else {
       if (!UI_ACTION.test(source)) errors.push(`${script} performs no UI action`);
       if (!ASSERTION.test(source)) errors.push(`${script} asserts nothing`);
+      if (MODE_BRANCH.test(source))
+        errors.push(
+          `${script} branches on mode, so a step runs in some modes only and the browser walk before landing can miss what the packaged walk checks; list the modes in ${REGISTRY} and take every step in each`,
+        );
     }
     for (const featureId of journey.features ?? []) {
       const feature = byId.get(featureId);
