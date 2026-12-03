@@ -15,7 +15,7 @@ import { chiefMessage, step } from '../../src/db/schema.js';
 import { COORDINATOR_SYSTEM_PROMPT } from '../../src/services/chief.js';
 import { setCoordinatorWake } from '../../src/services/coordinator-context.js';
 import { req } from '../helpers.js';
-import { boot, world } from './runner-world.js';
+import { boot, holdQuestionsUntilReleased, world } from './runner-world.js';
 
 interface RecordedRequest {
   index: number;
@@ -363,6 +363,7 @@ describe('Coordinator instant barge-in interrupt', () => {
   }, 15_000);
 
   it('does not abort an active tool round and steers cleanly at the post-tool boundary, then allows barge-in on round 2 text', async () => {
+    const release = holdQuestionsUntilReleased();
     const w = await world('先查一下问题');
     let onRound2Chunk = () => {};
     const round2Streaming = new Promise<void>((resolve) => {
@@ -431,16 +432,8 @@ describe('Coordinator instant barge-in interrupt', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(requests).toHaveLength(1);
 
-    expect(
-      (
-        await req(
-          w.s.app,
-          'POST',
-          `/api/teams/${w.teamId}/chief/threads/${w.threadId}/questions/${question()!.id}/answer`,
-          { answers: [{ header: 'Confirm', choices: ['Yes'] }] },
-        )
-      ).status,
-    ).toBe(200);
+    expect(JSON.parse(question()!.content as string).status).toBe('cancelled');
+    release();
 
     await round2Streaming;
     const tBarge2 = Date.now();

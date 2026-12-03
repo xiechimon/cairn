@@ -3,11 +3,12 @@ import {
   fauxAssistantMessage,
   fauxProvider,
 } from '@earendil-works/pi-ai';
-import { afterEach, beforeEach, expect } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
 import { type Coordinator, startCoordinator } from '../../src/coordinator/index.js';
 import { SUGGEST_REPLIES_ASK } from '../../src/coordinator/runtime/suggest-replies.js';
 import { routingRule, step } from '../../src/db/schema.js';
+import * as questions from '../../src/services/chief-questions.js';
 import {
   setCoordinatorInServer,
   setCoordinatorWake,
@@ -17,6 +18,20 @@ import { createProvider } from '../../src/services/providers.js';
 import { bootServer, insertMachine, req, type TestServer } from '../helpers.js';
 
 export const KEY = 'sk-stub-secret-key-0123456789';
+
+const realHoldForQuestion = questions.holdForQuestion;
+
+export function holdQuestionsUntilReleased(): () => void {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.spyOn(questions, 'holdForQuestion').mockImplementation(async (...args) => {
+    await gate;
+    return realHoldForQuestion(...args);
+  });
+  return release;
+}
 const dirs: string[] = [];
 const closers: (() => Promise<void> | void)[] = [];
 

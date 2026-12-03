@@ -14,9 +14,10 @@ import { chiefMessage, coordinatorInput, coordinatorRun, step, todo } from '../.
 import { createRequestTodo } from '../../src/services/coordinator-request.js';
 import { issueApiKey, postProject, req, seedSessionRoute } from '../helpers.js';
 import { seedOwnerMessage } from '../owner-message.js';
-import { boot, stub, world } from './runner-world.js';
+import { boot, holdQuestionsUntilReleased, stub, world } from './runner-world.js';
 
 test('a quoted answer inherits an image consumed as a steer in the real Coordinator runtime', async () => {
+  const release = holdQuestionsUntilReleased();
   const w = await world('Wait for an image before dispatching.');
   const projectId = await postProject(w.s.app, 'steer-image-proof');
   const imageData =
@@ -94,15 +95,8 @@ test('a quoted answer inherits an image consumed as a steer in the real Coordina
       ).toEqual(expect.any(String)),
     { timeout: 8_000 },
   );
-  const answered = await req(
-    w.s.app,
-    'POST',
-    `/api/teams/${w.teamId}/chief/threads/${w.threadId}/questions/${question()!.id}/answer`,
-    {
-      answers: [{ header: 'Continue', choices: ['Yes'] }],
-    },
-  );
-  expect(answered.status).toBe(200);
+  expect(JSON.parse(question()!.content as string).status).toBe('cancelled');
+  release();
   await vi.waitFor(
     () =>
       expect(w.s.db.select().from(step).where(eq(step.id, w.stepId)).get()?.status).toBe('done'),

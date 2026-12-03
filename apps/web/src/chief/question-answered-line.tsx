@@ -1,3 +1,4 @@
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
 import { NoticeLine } from '../components/chat/notice-line.js';
@@ -10,6 +11,10 @@ import { answerLineOf } from './question-lifecycle.js';
 
 export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
   const { t } = useI18n();
+  const unanswered =
+    item.status === 'cancelled' && item.cancelReason === AGENT_ASK_CLOSED_BY_MESSAGE_REASON
+      ? t('已在对话里回复')
+      : t('已跳过');
   return (
     <NoticeLine
       layout="separator"
@@ -36,7 +41,7 @@ export function QuestionReceipt({ item }: { item: ChiefQuestionItem }) {
                     answer === '' ? 'text-content-tertiary' : 'text-foreground',
                   )}
                 >
-                  {answer === '' ? t('已跳过') : answer}
+                  {answer === '' ? unanswered : answer}
                 </span>
               </span>
             );

@@ -2,7 +2,12 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, step as stepTable } from '../src/db/schema.js';
 import { proposeAction } from '../src/services/action-proposals.js';
-import { ASK_PARKED_REASON, cancelPendingQuestions } from '../src/services/chief-question-store.js';
+import {
+  ASK_CLOSED_BY_MESSAGE_REASON,
+  ASK_PARKED_REASON,
+  cancelPendingQuestions,
+  closeQuestionsOwnerWrotePast,
+} from '../src/services/chief-question-store.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
@@ -194,27 +199,84 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     expect((await answer()).status).toBe(409);
   });
 
-  test('an owner message sent while a choice question waits parks it at once, so the turn ends and the message is answered', async () => {
-    await askFromProjectTurn(H.projectId, 0, CHOICE);
-    const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
-      content: 'meanwhile, check the deploy',
+  for (const [when, ageMs] of [
+    ['while its turn waits', 0],
+    ['after it was parked', ASK_PARK_MS + 1],
+  ] as const) {
+    test(`an owner message that picks no option closes a choice card ${when} and tells the next turn`, async () => {
+      await askFromProjectTurn(H.projectId, ageMs, CHOICE);
+      const sent = await req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, {
+        content: 'meanwhile, check the deploy',
+      });
+      expect(sent.status).toBeLessThan(300);
+      expect(questionRow().content.status).toBe('cancelled');
+      expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
+      const held = await holdForQuestion(
+        { db: H.s.db },
+        { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 },
+      );
+      expect(held?.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
+      const turn = chiefSteps().find((s) => s.prompt?.includes('meanwhile, check the deploy'));
+      expect(turn?.prompt).toContain('「Which pages?」');
+      expect(turn?.prompt).toContain('问题卡已关闭');
+      const late = await req(
+        H.s.app,
+        'POST',
+        `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/ask-q/answer`,
+        { answers: [{ header: 'scope', choices: ['the board'] }] },
+      );
+      expect(late.status).toBe(409);
+    });
+  }
+
+  test('the one-time cleanup closes a card the owner already wrote past and keeps a card still unanswered', async () => {
+    const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, CHOICE);
+    await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
+    finishTurn(asker);
+    expect(questionRow().content.status).toBe('pending');
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: 'owner-moved-on',
+        threadId: H.threadId,
+        role: 'user',
+        content: 'never mind, ship it',
+        projectId: H.projectId,
+        origin: 'user',
+        createdAt: Date.now(),
+      })
+      .run();
+    createOrGetQuestion(
+      { db: H.s.db },
+      { threadId: H.threadId, requestId: 'ask-fresh', questions: CHOICE, askedFor: [asker] },
+    );
+    H.s.db
+      .update(chiefMessage)
+      .set({ createdAt: Date.now() + 1000 })
+      .where(eq(chiefMessage.id, 'ask-fresh'))
+      .run();
+    expect(closeQuestionsOwnerWrotePast(H.s.db)).toBe(1);
+    expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
+    const fresh = H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'ask-fresh')).get();
+    expect(JSON.parse(fresh?.content as string).status).toBe('pending');
+  });
+
+  test("a message in another project leaves this project's card open", async () => {
+    await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, CHOICE);
+    const other = await postProject(H.s.app, 'other-project');
+    const sent = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/threads`, {
+      content: 'unrelated work',
+      projectId: other,
     });
     expect(sent.status).toBeLessThan(300);
-    const held = await holdForQuestion(
-      { db: H.s.db },
-      { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 },
-    );
-    expect(held?.status).toBe('cancelled');
-    expect(held?.cancelReason).toBe(ASK_PARKED_REASON);
+    const landed = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.content, 'unrelated work'))
+      .get();
+    expect(landed?.threadId).toBe(H.threadId);
     expect(questionRow().content.status).toBe('pending');
-    expect(typeof questionRow().content.parkedAt).toBe('number');
-    const answered = await req(
-      H.s.app,
-      'POST',
-      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/ask-q/answer`,
-      { answers: [{ header: 'scope', choices: ['the board'] }] },
-    );
-    expect(answered.status).toBe(200);
   });
 
   for (const [when, ageMs] of [
@@ -257,7 +319,7 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     });
   }
 
-  test('a typed option that two open cards share answers neither', async () => {
+  test('a typed option that two open cards share answers neither and closes both', async () => {
     const asker = await askFromProjectTurn(H.projectId, 0, CHOICE);
     createOrGetQuestion(
       { db: H.s.db },
@@ -267,21 +329,14 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       content: 'settings',
     });
     expect(sent.status).toBeLessThan(300);
-    expect(questionRow().content.status).toBe('pending');
+    expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.answers ?? null).toBeNull();
   });
 
   const type = (content: string) =>
     req(H.s.app, 'POST', `/api/conversations/${H.threadId}/messages`, { content });
 
-  test('a typed option no longer answers a card the owner has already written past', async () => {
-    await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, CHOICE);
-    await type('meanwhile, check the deploy');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    expect((await type('settings')).status).toBeLessThan(300);
-    expect(questionRow().content.status).toBe('pending');
-  });
-
-  test('a typed option no longer answers a card once a later turn has started', async () => {
+  test('a typed option no longer answers a card once a later turn has started, and closes it', async () => {
     const asker = await askFromProjectTurn(H.projectId, ASK_PARK_MS + 1, CHOICE);
     await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
     finishTurn(asker);
@@ -297,7 +352,8 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       })
       .run();
     expect((await type('settings')).status).toBeLessThan(300);
-    expect(questionRow().content.status).toBe('pending');
+    expect(questionRow().content.status).toBe('cancelled');
+    expect(questionRow().content.cancelReason).toBe(ASK_CLOSED_BY_MESSAGE_REASON);
   });
 
   for (const [card, requestId, askedFor] of [

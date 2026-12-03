@@ -5,7 +5,7 @@ import { chiefMessage, coordinatorInput, step } from '../../src/db/schema.js';
 import * as questions from '../../src/services/chief-questions.js';
 import { chiefPendingMessages } from '../../src/services/chief-turns.js';
 import { req } from '../helpers.js';
-import { boot, stub, world } from './runner-world.js';
+import { boot, holdQuestionsUntilReleased, stub, world } from './runner-world.js';
 
 const QUESTION = {
   questions: [
@@ -23,7 +23,8 @@ async function until(check: () => boolean, ms = 8_000): Promise<void> {
 
 describe('Coordinator steer', () => {
   it('delivers each steered message into the running turn once, even with identical text, and never runs its step', async () => {
-    const questionCalls = vi.spyOn(questions, 'holdForQuestion');
+    const release = holdQuestionsUntilReleased();
+    const questionCalls = vi.mocked(questions.holdForQuestion);
     const w = await world('start the work');
     const { faux } = stub('unused');
     const requests: string[] = [];
@@ -94,13 +95,8 @@ describe('Coordinator steer', () => {
     await steerNew();
     await steerNew();
 
-    const answered = await req(
-      w.s.app,
-      'POST',
-      `/api/teams/${w.teamId}/chief/threads/${w.threadId}/questions/${questionRows()[0]?.id}/answer`,
-      { answers: [{ header: 'Pick', choices: ['A'] }] },
-    );
-    expect(answered.status).toBe(200);
+    expect(JSON.parse(questionRows()[0]?.content as string).status).toBe('cancelled');
+    release();
     await until(() => questionRows().length === 2);
     expect(w.s.db.select().from(step).where(eq(step.id, w.stepId)).get()?.status).toBe('claimed');
     await coordinator.close();
@@ -126,6 +122,7 @@ describe('Coordinator steer', () => {
   });
 
   it('reads every message sent during a busy turn together and answers them once, right under them', async () => {
+    const release = holdQuestionsUntilReleased();
     const w = await world('start the work');
     const { faux } = stub('unused');
     const requests: string[] = [];
@@ -165,13 +162,8 @@ describe('Coordinator steer', () => {
       { messageId: first, state: 'steering' },
       { messageId: second, state: 'steering' },
     ]);
-    const answered = await req(
-      w.s.app,
-      'POST',
-      `/api/teams/${w.teamId}/chief/threads/${w.threadId}/questions/${question()?.id}/answer`,
-      { answers: [{ header: 'Pick', choices: ['A'] }] },
-    );
-    expect(answered.status).toBe(200);
+    expect(JSON.parse(question()?.content as string).status).toBe('cancelled');
+    release();
     await until(() => w.s.db.select().from(step).get()?.status === 'done');
     await coordinator.close();
 

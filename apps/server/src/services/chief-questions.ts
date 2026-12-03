@@ -20,6 +20,7 @@ import { HttpError, parseWith } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import {
+  closeQuestionsForOwnerMessage,
   ownerSpokeSince,
   parkedReply,
   proposalIdOfCard,
@@ -216,13 +217,14 @@ export function answerQuestionsWith(
   threadId: string,
   projectId: string | null,
   message: { id: string; content: string },
-): void {
+): AskUserQuestion[] {
   const sent = message.content.trim();
-  if (sent === '') return;
+  if (sent === '') return [];
   const answered = questionsAnsweredBy(deps.db, threadId, projectId, sent, message.id);
   for (const { requestId, answer } of answered) {
     answerQuestion(deps, { threadId, requestId, answers: [answer] });
   }
+  return closeQuestionsForOwnerMessage(deps, threadId, projectId);
 }
 
 export function parseAnswerBody(raw: unknown): AskUserAnswer[] {

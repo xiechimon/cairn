@@ -9,6 +9,14 @@ export const AGENT_TURN_END_REASON = '回合已结束';
 export const AGENT_ASK_PARKED_REASON =
   '用户还没有回答。问题已留在用户的待办和对话里，用户回答后会开新一轮把问题和答复一起带给你。请现在简短说明在等用户回答，然后结束本轮，不要继续等待。';
 
+export const AGENT_ASK_CLOSED_BY_MESSAGE_REASON =
+  '用户没有在卡片上回答，而是直接发了一条新消息，这张问题卡已关闭。按那条消息做；那条消息若不在你这一轮的输入里，就简短收尾结束本轮，它会作为下一轮开始。只有仍然需要这个答案时才再问一次。';
+
+export function agentQuestionsClosedByMessage(questions: readonly string[]): string {
+  const asked = questions.map((question) => `「${question}」`).join('、');
+  return `你之前问用户${asked}，用户没有在卡片上选，而是直接发了下面这条消息，问题卡已关闭。先判断这条消息是否回答了那个问题：回答了就按它的意思继续；没有回答而你仍需要这个答案，就先处理这条消息，再简短地重新问一次。\n\n`;
+}
+
 export const AGENT_MAIL_APPROVAL_NOTE =
   '没有发出任何内容。审批卡已发给用户，卡上是这次要发出的全部内容和对象；用户点发送后你会被唤醒，再用完全相同的参数重新调用才会发出，改动任何参数都要重新审批。告诉用户在等批准，然后结束本轮。';
 

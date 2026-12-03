@@ -1,3 +1,4 @@
+import { AGENT_ASK_CLOSED_BY_MESSAGE_REASON } from '@cairn/shared';
 import { expect, type Page, type Route, test } from '@playwright/test';
 import { mockLive, THREAD } from './chief-home-mock';
 import { expectDraft } from './plain-field';
@@ -817,6 +818,31 @@ test('Skip takes the card away with a five-second undo; undo keeps the question,
   await expect.poll(() => cancelled.length, { timeout: 8000 }).toBe(1);
   await expect.poll(() => receipts(page), { timeout: 8000 }).toEqual([
     ['relay-186 cannot run glm-5.3-flash. Which model?', '已跳过'],
+  ]);
+});
+
+test('a card closed by an ordinary owner message leaves no card and a 已在对话里回复 receipt', async ({ page }) => {
+  const asked = JSON.parse(ONE.messages[1]!.content as string);
+  await mockLive(page, {
+    ...ONE,
+    messages: [
+      ONE.messages[0]!,
+      {
+        ...ONE.messages[1]!,
+        content: JSON.stringify({
+          ...asked,
+          status: 'cancelled',
+          cancelReason: AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
+        }),
+      },
+      { id: 'own-reply', role: 'user', content: 'Use whichever is already verified', createdAt: 30 },
+    ],
+  });
+  await page.goto('/app');
+  await expect(page.getByText('Use whichever is already verified')).toBeVisible();
+  await expect(cardA(page)).toHaveCount(0);
+  await expect.poll(() => receipts(page)).toEqual([
+    ['relay-186 cannot run glm-5.3-flash. Which model?', '已在对话里回复'],
   ]);
 });
 

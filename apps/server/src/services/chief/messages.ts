@@ -1,5 +1,9 @@
 import type { AskUserAnswer, AskUserQuestionContent, ChiefThread, TurnOrigin } from '@cairn/shared';
-import { isChiefSideThreadId, redactPostContent } from '@cairn/shared';
+import {
+  agentQuestionsClosedByMessage,
+  isChiefSideThreadId,
+  redactPostContent,
+} from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
@@ -163,9 +167,16 @@ export function submitChiefMessage(
         .set({ updatedAt: now })
         .where(eq(chiefThread.id, threadRow.id))
         .run();
-      if (origin === 'user') answerQuestionsWith(deps, threadRow.id, message.projectId, message);
+      const closed =
+        origin === 'user'
+          ? answerQuestionsWith(deps, threadRow.id, message.projectId, message)
+          : [];
+      const closedNote =
+        closed.length === 0
+          ? ''
+          : agentQuestionsClosedByMessage(closed.map((question) => question.question));
       enqueueChiefStep(deps, threadRow.id, {
-        prompt: promptWithPickedProject(picked, `${directNote ?? ''}${body.content}`),
+        prompt: promptWithPickedProject(picked, `${directNote ?? ''}${closedNote}${body.content}`),
         trigger: 'user',
         id: message.id,
         ownerMessageIds: opts.ownerWords === false ? [] : [message.id],

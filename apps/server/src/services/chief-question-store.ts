@@ -1,4 +1,5 @@
 import {
+  AGENT_ASK_CLOSED_BY_MESSAGE_REASON,
   AGENT_ASK_PARKED_REASON,
   AGENT_TURN_END_REASON,
   ASK_USER_QUESTION_KIND,
@@ -26,6 +27,8 @@ export interface StoreDeps {
 export const CHIEF_TURN_END_REASON = AGENT_TURN_END_REASON;
 
 export const ASK_PARKED_REASON = AGENT_ASK_PARKED_REASON;
+
+export const ASK_CLOSED_BY_MESSAGE_REASON = AGENT_ASK_CLOSED_BY_MESSAGE_REASON;
 
 export const ACTION_PROPOSAL_CARD_MARKER = 'action-proposal:';
 
@@ -277,6 +280,66 @@ export function questionsAnsweredBy(
       : [{ requestId, answer: { header: question.header, choices: [option.label] } }];
   });
   return picked.length === 1 ? [...plain, ...picked] : plain;
+}
+
+function closableCard(row: { id: string; content: unknown }): AskUserQuestionContent | null {
+  if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX)) return null;
+  const content = askQuestionContentOf(row.content);
+  return content === null || content.status !== 'pending' || proposalIdOfCard(content) !== null
+    ? null
+    : content;
+}
+
+function closeByMessage(
+  deps: StoreDeps,
+  threadId: string,
+  requestId: string,
+  content: AskUserQuestionContent,
+): void {
+  const next: AskUserQuestionContent = {
+    ...content,
+    status: 'cancelled',
+    cancelReason: ASK_CLOSED_BY_MESSAGE_REASON,
+  };
+  writeQuestion(deps.db, threadId, requestId, next, nowMs());
+  publishQuestion(deps, threadId, requestId);
+}
+
+export function closeQuestionsForOwnerMessage(
+  deps: StoreDeps,
+  threadId: string,
+  projectId: string | null,
+): AskUserQuestion[] {
+  const closed: AskUserQuestion[] = [];
+  const rows = deps.db.select().from(chiefMessage).where(eq(chiefMessage.threadId, threadId)).all();
+  for (const row of rows) {
+    if (projectId !== null && row.projectId !== projectId) continue;
+    const content = closableCard(row);
+    if (content === null) continue;
+    closeByMessage(deps, threadId, row.id, content);
+    closed.push(...content.questions);
+  }
+  return closed;
+}
+
+export function closeQuestionsOwnerWrotePast(db: Db): number {
+  const rows = db.select().from(chiefMessage).all();
+  const ownerWrites = rows.filter((row) => row.role === 'user' && row.origin === 'user');
+  let closed = 0;
+  for (const row of rows) {
+    const content = closableCard(row);
+    if (content === null) continue;
+    const wrotePast = ownerWrites.some(
+      (write) =>
+        write.threadId === row.threadId &&
+        write.createdAt > row.createdAt &&
+        (write.projectId === null || write.projectId === row.projectId),
+    );
+    if (!wrotePast) continue;
+    closeByMessage({ db }, row.threadId, row.id, content);
+    closed += 1;
+  }
+  return closed;
 }
 
 export function cancelPendingQuestions(

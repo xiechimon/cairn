@@ -52,6 +52,7 @@ import {
   createStreamTicketBook,
   revokeAllExternalBrowserSessions,
 } from './services/browser-session.js';
+import { closeQuestionsOwnerWrotePast } from './services/chief-question-store.js';
 import { sweepComputerHandoffs } from './services/computer-handoff.js';
 import { computerScreensOf } from './services/computer-screen.js';
 import {
@@ -238,6 +239,11 @@ const ownersSeeded = runDataMigrationOnce(db, 'owner-checkpoints-seed', () =>
 );
 if ((ownersSeeded ?? 0) > 0)
   logger.info({ tasks: ownersSeeded }, 'thread owner checkpoints seeded');
+const questionsClosed = runDataMigrationOnce(db, 'close-questions-owner-wrote-past', () =>
+  closeQuestionsOwnerWrotePast(db),
+);
+if ((questionsClosed ?? 0) > 0)
+  logger.info({ questions: questionsClosed }, 'question cards the owner wrote past closed');
 const hub = new TeamStreamHub(
   (teamId, todoId) =>
     db
