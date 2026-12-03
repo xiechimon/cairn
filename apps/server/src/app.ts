@@ -19,6 +19,7 @@ import {
   deviceStreamsOf,
   pairedDeviceExists,
   pairedDeviceIdOfToken,
+  touchPairedDevice,
 } from './services/paired-devices.js';
 import { PhaseTransitionError } from './services/phase.js';
 import { webrtcSignalOf } from './services/webrtc-signal.js';
@@ -112,6 +113,7 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
       ) {
         return null;
       }
+      touchPairedDevice(ctx.db, resolved.deviceId);
       return resolved;
     },
     redeemTicket: (ticket) => {
@@ -124,6 +126,7 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
       ) {
         return null;
       }
+      touchPairedDevice(ctx.db, session.deviceId);
       return session;
     },
     resolveSignalTicket: (ticket) => {

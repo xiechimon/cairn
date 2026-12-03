@@ -594,6 +594,11 @@
       "key": "CAIRN_WEBRTC_ICE_SERVERS",
       "scope": "product",
       "userScenario": "JSON array or comma-separated list of STUN/TURN server URLs (defaults to stun:stun.cloudflare.com:3478 when CAIRN_SIGNAL_URL is active, or empty when CAIRN_SIGNAL_URL is off); set to off/empty string to disable external STUN."
+    },
+    {
+      "type": "runner-device-field",
+      "key": "pairedDevice.current",
+      "userScenario": "Open Settings → Remote Access on a paired phone or browser; the row for the device you are currently using carries a Current device badge so you do not revoke yourself by mistake."
     }
   ]
 }

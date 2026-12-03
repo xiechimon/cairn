@@ -9,7 +9,7 @@ import {
 
 export { isDirectOAuthOrigin };
 
-import { Ban, Mail, Plus } from 'lucide-react';
+import { Ban, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
@@ -42,7 +42,7 @@ import {
   type McpSignIn,
   McpSignInDialog,
 } from './mcp-connector-dialog.js';
-import { McpConnectorIcon } from './mcp-connector-icon.js';
+import { MailProviderIcon, McpConnectorIcon } from './mcp-connector-icon.js';
 import { GithubDeviceDialog } from './mcp-github-device-dialog.js';
 import {
   type IntegrationItem,
@@ -261,7 +261,7 @@ export function McpServersPage() {
       (card): IntegrationItem => ({
         key: card.provider,
         testId: `mail-card-${card.provider}`,
-        icon: <MailIcon />,
+        icon: <MailProviderIcon provider={card.provider} />,
         name: t(card.name),
         description: mail.summaryOf(card.provider),
         ...(card.needsAttention ? { status: <RowNote danger>{t('需要处理')}</RowNote> } : {}),
@@ -283,7 +283,7 @@ export function McpServersPage() {
       (card): IntegrationItem => ({
         key: card.provider,
         testId: `mail-card-${card.provider}`,
-        icon: <MailIcon />,
+        icon: <MailProviderIcon provider={card.provider} />,
         name: t(card.name),
         info: t(card.info),
         description: t(card.description),
@@ -605,14 +605,3 @@ function attemptKey({ body }: SignInAttempt): string {
 }
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
-
-function MailIcon() {
-  return (
-    <span
-      aria-hidden
-      className="flex size-5 flex-none items-center justify-center text-content-secondary"
-    >
-      <Mail size={18} strokeWidth={1.75} />
-    </span>
-  );
-}

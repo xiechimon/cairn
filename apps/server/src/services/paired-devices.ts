@@ -256,6 +256,21 @@ export function revokePairedDevice(db: Db, teamId: string, id: string): boolean 
   return true;
 }
 
+export function touchPairedDevice(db: Db, id: string, now = nowMs()): void {
+  db.update(pairedDevice)
+    .set({ lastSeenAt: now })
+    .where(
+      and(
+        eq(pairedDevice.id, id),
+        or(
+          isNull(pairedDevice.lastSeenAt),
+          lte(pairedDevice.lastSeenAt, now - LAST_SEEN_RESOLUTION_MS),
+        ),
+      ),
+    )
+    .run();
+}
+
 export function pairedDeviceIdOfToken(db: Db, plaintext: string, now = nowMs()): string | null {
   if (!plaintext.startsWith(DEVICE_TOKEN_PREFIX)) return null;
   const row = db
@@ -264,8 +279,6 @@ export function pairedDeviceIdOfToken(db: Db, plaintext: string, now = nowMs()):
     .where(eq(pairedDevice.tokenHash, hashCredential(plaintext)))
     .get();
   if (row === undefined) return null;
-  if (row.lastSeenAt === null || now - row.lastSeenAt >= LAST_SEEN_RESOLUTION_MS) {
-    db.update(pairedDevice).set({ lastSeenAt: now }).where(eq(pairedDevice.id, row.id)).run();
-  }
+  touchPairedDevice(db, row.id, now);
   return row.id;
 }

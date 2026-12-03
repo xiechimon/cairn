@@ -1,3 +1,5 @@
+import { cn } from 'cn';
+import { Mail } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 
@@ -67,14 +69,43 @@ const BRAND_ICONS: Record<string, BrandIcon> = {
 
 const McpFallback = lobehubMark(LOBEHUB_MONO.mcp);
 
+const BRAND_TONES: Record<string, string> = {
+  cloudflare: 'text-(--brand-cloudflare)',
+  linear: 'text-(--brand-linear)',
+  sentry: 'text-(--brand-sentry)',
+  supabase: 'text-(--brand-supabase)',
+  huggingface: 'text-(--brand-huggingface)',
+  github: 'text-foreground',
+  notion: 'text-foreground',
+  context7: 'text-foreground',
+};
+
+const MAIL_PROVIDER_TONES: Record<'qq' | 'gmail' | 'other', string> = {
+  qq: 'text-(--brand-qq)',
+  gmail: 'text-(--brand-gmail)',
+  other: 'text-foreground',
+};
+
 export function McpConnectorIcon({ catalogId }: { catalogId: string | null }) {
   const Icon = (catalogId !== null ? BRAND_ICONS[catalogId] : undefined) ?? McpFallback;
+  const tone = (catalogId !== null ? BRAND_TONES[catalogId] : undefined) ?? 'text-foreground';
+  return (
+    <span aria-hidden className={cn('flex size-5 flex-none items-center justify-center', tone)}>
+      <Icon size={18} />
+    </span>
+  );
+}
+
+export function MailProviderIcon({ provider }: { provider: 'qq' | 'gmail' | 'other' }) {
   return (
     <span
       aria-hidden
-      className="flex size-5 flex-none items-center justify-center text-content-secondary"
+      className={cn(
+        'flex size-5 flex-none items-center justify-center',
+        MAIL_PROVIDER_TONES[provider],
+      )}
     >
-      <Icon size={18} />
+      <Mail size={18} strokeWidth={1.75} />
     </span>
   );
 }

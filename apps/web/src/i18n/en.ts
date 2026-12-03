@@ -2267,6 +2267,8 @@ export const EN: Record<string, string> = {
   远程访问: 'Remote access',
   访问地址: 'Access addresses',
   已登录设备: 'Signed-in devices',
+  当前设备: 'Current device',
+  网页浏览器: 'Web browser',
   复制地址: 'Copy address',
   '最近活跃：{time}': 'Last active {time}',
   '添加于 {time}': 'Added {time}',

@@ -277,6 +277,7 @@ export const pairedDeviceSchema = z.object({
   masked: z.string(),
   createdAt: epochMs,
   lastSeenAt: epochMs.nullable(),
+  current: z.boolean().optional(),
 });
 export type PairedDevice = z.infer<typeof pairedDeviceSchema>;
 

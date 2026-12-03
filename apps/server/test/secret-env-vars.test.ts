@@ -106,7 +106,7 @@ describe('environment variables next to secrets', () => {
     expect((await req(s.app, 'PATCH', path(`/${ok.id}`), { name: 'mail.x' })).status).toBe(400);
     const legacy = createSecret(deps(), {
       teamId: s.team.id,
-      name: 'mail.gmail.refresh',
+      name: 'legacy.api.key',
       value: 'a',
     });
     expect((await req(s.app, 'PATCH', path(`/${legacy.id}`), { value: 'b' })).status).toBe(200);
@@ -191,7 +191,7 @@ describe('environment variables next to secrets', () => {
       kind: 'env',
     });
     linkMail(linked.id);
-    expect((await list())[0]).toMatchObject({ kind: 'secret' });
+    expect(await list()).toEqual([]);
     expect(JSON.stringify(await list())).not.toContain(SENTINEL);
     expect(openSecretGrants(deps(), s.team.id, [linked.id], null).values).toEqual({});
 

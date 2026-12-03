@@ -225,7 +225,11 @@ export function registerRemoteRoutes(app: Hono, ctx: AppContext): void {
     if (ctx.authToken === null) {
       throw new HttpError(409, 'pairing needs token auth, which is turned off');
     }
-    return c.json(listPairedDevices(ctx.db, ctx.team.id));
+    const currentId = pairedDeviceIdOf(c);
+    const devices = listPairedDevices(ctx.db, ctx.team.id).map((device) =>
+      currentId !== null && device.id === currentId ? { ...device, current: true } : device,
+    );
+    return c.json(devices);
   });
 
   app.delete('/api/remote/devices/:id', (c) => {

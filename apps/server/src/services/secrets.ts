@@ -29,6 +29,10 @@ export interface SecretDeps {
 
 type SecretRow = typeof secret.$inferSelect;
 
+function isManagedMailSecret(row: SecretRow, linked: ReadonlySet<string>): boolean {
+  return isMailSecretName(row.name) || linked.has(row.id);
+}
+
 function isEnvRow(row: SecretRow, linked: ReadonlySet<string>): boolean {
   return (
     row.valueCipher !== null &&
@@ -133,16 +137,20 @@ function teamRows(deps: SecretDeps, teamId: string): SecretRow[] {
 
 export function listSecrets(deps: SecretDeps, teamId: string): SecretRecord[] {
   const linked = linkedMailSecretIds(deps.db, teamId);
-  return teamRows(deps, teamId).map((row) => toSecretRecord(row, linked));
+  return teamRows(deps, teamId)
+    .filter((row) => !isManagedMailSecret(row, linked))
+    .map((row) => toSecretRecord(row, linked));
 }
 
 export function listSecretsWithEnvValues(deps: SecretDeps, teamId: string): SecretListEntry[] {
   const linked = linkedMailSecretIds(deps.db, teamId);
-  return teamRows(deps, teamId).map((row) => {
-    const record = toSecretRecord(row, linked);
-    if (record.kind !== 'env' || row.valueCipher === null) return record;
-    return { ...record, value: deps.box.open(row.valueCipher) };
-  });
+  return teamRows(deps, teamId)
+    .filter((row) => !isManagedMailSecret(row, linked))
+    .map((row) => {
+      const record = toSecretRecord(row, linked);
+      if (record.kind !== 'env' || row.valueCipher === null) return record;
+      return { ...record, value: deps.box.open(row.valueCipher) };
+    });
 }
 
 export function createSecret(
@@ -209,6 +217,12 @@ export function updateSecret(
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
   const linked = linkedMailSecretIds(deps.db, teamId);
+  if (
+    isManagedMailSecret(row, linked) ||
+    (patch.name !== undefined && isMailSecretName(patch.name))
+  ) {
+    throw new HttpError(400, 'mail account credentials are managed from the mailbox settings');
+  }
   const wasEnv = isEnvRow(row, linked);
   const kind: SecretKind = patch.kind ?? (wasEnv ? 'env' : 'secret');
   if (patch.name !== undefined && patch.name !== row.name) {
@@ -262,9 +276,18 @@ export function updateSecret(
   return toSecretRecord(updated, linked);
 }
 
-export function deleteSecret(deps: SecretDeps, teamId: string, id: string): boolean {
+export function deleteSecret(
+  deps: SecretDeps,
+  teamId: string,
+  id: string,
+  options?: { allowManaged?: boolean },
+): boolean {
   const row = getRow(deps, teamId, id);
   if (!row) return false;
+  const linked = linkedMailSecretIds(deps.db, teamId);
+  if (!options?.allowManaged && isManagedMailSecret(row, linked)) {
+    throw new HttpError(400, 'mail account credentials are managed from the mailbox settings');
+  }
   deps.db.delete(secret).where(eq(secret.id, id)).run();
   syncRegisteredTeamSecrets(deps);
   return true;

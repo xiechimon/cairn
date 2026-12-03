@@ -900,4 +900,33 @@ describe('F-C1 paired devices have the same credential and grant access as the o
     const headers = { authorization: `Bearer ${paired.token}` };
     expect((await call(s, 'GET', `/api/teams/${s.team.id}/secrets`, { headers })).status).toBe(200);
   });
+
+  test('browser cookie session updates lastSeenAt and marks current=true on /api/remote/devices', async () => {
+    const s = bootServer({ authToken: OWNER });
+    const other = await pairDevice(s, 'Other device');
+    const code = await issueCode(s);
+    const pairRes = await call(s, 'POST', '/api/remote/pair', {
+      body: { code, name: 'iPhone · Safari' },
+    });
+    expect(pairRes.status).toBe(201);
+    const current = (await pairRes.json()) as PairResponse;
+    const setCookie = pairRes.headers.get('set-cookie') ?? '';
+    const cookieHeader = setCookie.split(';', 1)[0] ?? '';
+    expect(cookieHeader).toContain('cairn_auth=');
+
+    const listedByCookie = await call(s, 'GET', '/api/remote/devices', {
+      headers: { cookie: cookieHeader },
+    });
+    expect(listedByCookie.status).toBe(200);
+    const devices = (await listedByCookie.json()) as PairedDevice[];
+    const selfRow = devices.find((d) => d.id === current.deviceId);
+    const otherRow = devices.find((d) => d.id === other.deviceId);
+    expect(selfRow?.lastSeenAt).not.toBeNull();
+    expect(selfRow?.current).toBe(true);
+    expect(otherRow?.current).toBeUndefined();
+
+    const listedByOwner = await call(s, 'GET', '/api/remote/devices', { headers: ownerHeaders });
+    const ownerDevices = (await listedByOwner.json()) as PairedDevice[];
+    expect(ownerDevices.every((d) => d.current === undefined)).toBe(true);
+  });
 });

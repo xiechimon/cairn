@@ -411,7 +411,9 @@ export function createMailConnector(options: MailConnectorOptions): MailConnecto
           .set({ displayName: null, fromAddress: null, subject: null, excerpt: null })
           .where(eq(mailEvent.accountId, accountId))
           .run();
-        if (row.secretId !== null) deleteSecret(options.secrets, teamId, row.secretId);
+        if (row.secretId !== null) {
+          deleteSecret(options.secrets, teamId, row.secretId, { allowManaged: true });
+        }
       });
       await stopRunner(accountId);
     },

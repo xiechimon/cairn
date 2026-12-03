@@ -464,4 +464,34 @@ describe('replying to mail', () => {
       'connector_cairn-mail__send',
     ]);
   });
+
+  test('managed mail credentials are hidden from secrets listing and protected from secrets API edits/deletes', async () => {
+    const box = fakeMailbox();
+    const s = bootMail(box);
+    const created = await connect(s);
+    const secretRows = s.db.select().from(secret).all();
+    expect(secretRows).toHaveLength(1);
+    const managedId = secretRows[0]?.id ?? '';
+    expect(secretRows[0]?.name).toBe(`mail.imap.${created.id}`);
+
+    const listed = await (await req(s.app, 'GET', `/api/teams/${s.team.id}/secrets`)).json();
+    expect(listed).toEqual([]);
+
+    const patchRes = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/secrets/${managedId}`, {
+      description: 'tamper',
+    });
+    expect(patchRes.status).toBe(400);
+
+    const deleteRes = await req(s.app, 'DELETE', `/api/teams/${s.team.id}/secrets/${managedId}`);
+    expect(deleteRes.status).toBe(400);
+    expect(s.db.select().from(secret).all()).toHaveLength(1);
+
+    const disconnectRes = await req(
+      s.app,
+      'DELETE',
+      `/api/teams/${s.team.id}/mail/accounts/${created.id}`,
+    );
+    expect(disconnectRes.status).toBe(200);
+    expect(s.db.select().from(secret).all()).toEqual([]);
+  });
 });

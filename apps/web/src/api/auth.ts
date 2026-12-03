@@ -409,6 +409,73 @@ export function consumePairFragment(): Promise<boolean> | null {
   return redeemPairingCode(pair.code, pair.environmentId);
 }
 
+interface NavigatorDeviceInfo {
+  userAgent?: string;
+  userAgentData?: { platform?: string };
+}
+
+function normalizeClientPlatform(raw: string | undefined): string {
+  const s = (raw ?? '').trim().toLowerCase();
+  if (s === '') return '';
+  if (s.includes('iphone')) return 'iPhone';
+  if (s.includes('ipad')) return 'iPad';
+  if (s === 'mac os' || s === 'macos' || s.includes('macintosh')) return 'macOS';
+  if (s.includes('windows')) return 'Windows';
+  if (s.includes('android')) return 'Android';
+  if (s === 'ios') return 'iOS';
+  if (s.includes('chromeos') || s.includes('chrome os')) return 'ChromeOS';
+  if (s.includes('linux')) return 'Linux';
+  return '';
+}
+
+function parseBrowserLabel(ua: string): string {
+  if (/Edg\//i.test(ua)) return 'Edge';
+  if (/OPR\//i.test(ua)) return 'Opera';
+  if (/FxiOS\//i.test(ua) || /Firefox\//i.test(ua)) return 'Firefox';
+  if (/CriOS\//i.test(ua)) return 'Chrome';
+  if (/Chrome\//i.test(ua) && !/Edg\/|OPR\//i.test(ua)) return 'Chrome';
+  if (/Safari\//i.test(ua) && !/Chrome\/|CriOS\/|FxiOS\/|Edg\/|OPR\/|wv\b/i.test(ua))
+    return 'Safari';
+  return '';
+}
+
+export function detectClientDeviceName(
+  nav: NavigatorDeviceInfo | undefined = typeof navigator !== 'undefined'
+    ? (navigator as unknown as NavigatorDeviceInfo)
+    : undefined,
+  isDesktop?: boolean,
+): string {
+  const ua = nav?.userAgent ?? '';
+  const desktop =
+    isDesktop ??
+    (typeof window !== 'undefined' && ('cairnDesktop' in window || /Electron/i.test(ua)));
+  const os =
+    normalizeClientPlatform(nav?.userAgentData?.platform) ||
+    normalizeClientPlatform(
+      /iPhone/.test(ua)
+        ? 'iPhone'
+        : /iPad/.test(ua)
+          ? 'iPad'
+          : /Android/.test(ua)
+            ? 'Android'
+            : /Mac OS X|Macintosh/.test(ua)
+              ? 'macOS'
+              : /Windows/.test(ua)
+                ? 'Windows'
+                : /CrOS/.test(ua)
+                  ? 'ChromeOS'
+                  : /Linux/.test(ua)
+                    ? 'Linux'
+                    : '',
+    );
+  if (desktop) return os !== '' ? `Cairn Desktop (${os})` : 'Cairn Desktop';
+  const browser = parseBrowserLabel(ua);
+  if (os !== '' && browser !== '') return `${os} · ${browser}`;
+  if (os !== '') return os;
+  if (browser !== '') return browser;
+  return 'Browser';
+}
+
 export function redeemPairingCode(code: string, environmentId?: string): Promise<boolean> {
   if (recovery?.phase === 'redeeming') return recovery.result;
   const phase = environmentId === undefined ? 'redeeming' : 'looking-up';
@@ -428,13 +495,11 @@ export function redeemPairingCode(code: string, environmentId?: string): Promise
       retrying = false;
       publish();
       try {
-        const platform = (navigator as { userAgentData?: { platform?: string } }).userAgentData
-          ?.platform;
         await fetch(PAIR_PATH, {
           method: 'POST',
           redirect: 'error',
           headers: { 'content-type': 'application/json', [BROWSER_AUTH_HEADER]: '1' },
-          body: JSON.stringify({ code, name: platform || 'Browser', environmentId }),
+          body: JSON.stringify({ code, name: detectClientDeviceName(), environmentId }),
         });
       } catch (error) {
         console.debug('cairn: recoverable operation failed', error);

@@ -256,6 +256,13 @@
   --file-excel: #52b37d;
   --file-ppt: #ec8b5c;
   --file-pdf: #f0716b;
+  --brand-cloudflare: #f38020;
+  --brand-linear: #7a86f5;
+  --brand-sentry: #9e8cfc;
+  --brand-supabase: #3ecf8e;
+  --brand-huggingface: #ffd21e;
+  --brand-qq: #4d9cff;
+  --brand-gmail: #f26b5e;
   --lightbox-scrim: rgb(12 12 11 / 0.88);
   --lightbox-ink: rgb(255 255 255 / 0.92);
   --text-on-veil: #ffffff;
@@ -405,6 +412,13 @@
   --file-excel: #1e7a4a;
   --file-ppt: #c4521f;
   --file-pdf: #c8312c;
+  --brand-cloudflare: #f38020;
+  --brand-linear: #5e6ad2;
+  --brand-sentry: #6c5fc7;
+  --brand-supabase: #249361;
+  --brand-huggingface: #d98200;
+  --brand-qq: #1677ff;
+  --brand-gmail: #ea4335;
   --text-on-veil: #ffffff;
   --qr-light: #ffffff;
   --page-preview: #ffffff;

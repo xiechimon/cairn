@@ -38,6 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select.js';
+import { StatusChip } from '../components/ui/status-chip.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
@@ -54,7 +55,14 @@ import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
 import { startWebRtcSignalSession, type WebRtcSignalSession } from '../lib/webrtc-session.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
-import { ResourceList, ResourceRow, RowDesc, RowText, RowTitle } from '../resources/parts.js';
+import {
+  ResourceList,
+  ResourceRow,
+  RowDesc,
+  RowLine,
+  RowText,
+  RowTitle,
+} from '../resources/parts.js';
 import { WebRtcDirectSection } from '../resources/webrtc-remote-section.js';
 
 export const REMOTE_ACCESS_ROUTE = 'remote-access';
@@ -101,6 +109,10 @@ export function RemoteRoutesSection({
   );
 }
 
+export function formatDeviceName(name: string, t: TFunc): string {
+  return name === 'Browser' ? t('网页浏览器') : name;
+}
+
 export function PairedDevicesSection({
   devices,
   now = Date.now(),
@@ -116,22 +128,28 @@ export function PairedDevicesSection({
   return (
     <SettingsSection title={t('已登录设备')} testId="remote-devices-section" className="mt-6">
       <ResourceList className="mt-0">
-        {devices.map((device) => (
-          <ResourceRow key={device.id}>
-            <RowText>
-              <RowTitle>{device.name}</RowTitle>
-              <RowDesc>{formatDeviceActivity(device, now, t)}</RowDesc>
-            </RowText>
-            <Button
-              variant="ghost"
-              className={DIALOG_PRIMARY_BUTTON}
-              disabled={revokingPending}
-              onClick={() => onRevoke({ id: device.id, name: device.name })}
-            >
-              {t('撤销设备')}
-            </Button>
-          </ResourceRow>
-        ))}
+        {devices.map((device) => {
+          const displayName = formatDeviceName(device.name, t);
+          return (
+            <ResourceRow key={device.id}>
+              <RowText>
+                <RowLine>
+                  <RowTitle>{displayName}</RowTitle>
+                  {device.current && <StatusChip tone="done">{t('当前设备')}</StatusChip>}
+                </RowLine>
+                <RowDesc>{formatDeviceActivity(device, now, t)}</RowDesc>
+              </RowText>
+              <Button
+                variant="ghost"
+                className={DIALOG_PRIMARY_BUTTON}
+                disabled={revokingPending}
+                onClick={() => onRevoke({ id: device.id, name: displayName })}
+              >
+                {t('撤销设备')}
+              </Button>
+            </ResourceRow>
+          );
+        })}
       </ResourceList>
     </SettingsSection>
   );
