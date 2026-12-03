@@ -1,13 +1,27 @@
-import type { ActiveRun, ChiefWakeKind, MachineDoneBody, TurnOrigin } from '@cairn/shared';
-import { isChiefMemoryThreadId } from '@cairn/shared';
+import type {
+  ActiveRun,
+  ChiefNoticeContent,
+  ChiefWakeKind,
+  MachineDoneBody,
+  TurnOrigin,
+} from '@cairn/shared';
+import { ASK_USER_QUESTION_KIND, CHIEF_NOTICE_KIND, isChiefMemoryThreadId } from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
-import { chief, chiefMessage, chiefThread, machine, project, step } from '../../db/schema.js';
+import {
+  chief,
+  chiefMessage,
+  chiefThread,
+  imTurnOrigin,
+  machine,
+  project,
+  step,
+} from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from '../chief-question-store.js';
-import { type ChiefDeps, parseChiefTrigger } from '../chief-store.js';
+import { type ChiefDeps, insertChiefMessageOnce, parseChiefTrigger } from '../chief-store.js';
 import {
   CHIEF_ABANDONED_STEP_MS,
   settleChiefActiveRun,
@@ -16,6 +30,7 @@ import {
 import { wakeCoordinator } from '../coordinator-context.js';
 import { ABANDONED_CLAIM_QUARANTINE_LIMIT, stepActivityAt } from '../dispatch-timeouts.js';
 import type { ConversationStreamHub } from '../events.js';
+import { bindTaskWakeToChat } from '../im/task-origin.js';
 import type { MachineWakeHub } from '../machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../memory-edit-turns.js';
 import { notifyChiefMessage } from '../notifications.js';
@@ -94,6 +109,8 @@ export function enqueueChiefStep(
       .where(eq(chiefThread.id, threadId))
       .run();
   });
+  if (opts.trigger !== 'user')
+    bindTaskWakeToChat(deps.db, { stepId: id, threadId, provenance: opts.provenance });
   if (opts.deferWake !== true) {
     deps.machineHub?.wake(threadRow.teamId);
     runAfterCommit(deps, 'wakeCoordinator', () => wakeCoordinator(threadId));
@@ -278,6 +295,79 @@ export function notifyChiefTurn(
       ? { name: agentRow.displayName, avatarUrl: null }
       : { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
   });
+}
+
+export function promoteSilentResultReply(
+  deps: ChiefDeps,
+  stepRow: {
+    id: string;
+    buildId: string;
+    prompt: string | null;
+    claimedAt: number | null;
+    createdAt: number;
+  },
+): void {
+  if (parseChiefTrigger(stepRow.prompt) !== 'settle') return;
+  const since = stepRow.claimedAt ?? stepRow.createdAt;
+  const rows = deps.db
+    .select()
+    .from(chiefMessage)
+    .where(
+      and(eq(chiefMessage.threadId, stepRow.buildId), sql`${chiefMessage.createdAt} >= ${since}`),
+    )
+    .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
+    .all();
+  const spoke = rows.some((row) => {
+    if (row.role !== 'system' && row.role !== 'assistant') return false;
+    const kind = jsonKindOf(row.content);
+    return kind === CHIEF_NOTICE_KIND || kind === ASK_USER_QUESTION_KIND;
+  });
+  if (spoke) return;
+  const text = rows
+    .filter((row) => row.role === 'assistant' && jsonKindOf(row.content) === null)
+    .map((row) => extractText(row.content)?.trim() ?? '')
+    .find((candidate) => candidate !== '');
+  if (text === undefined || /\bnotify_user\b|\bprovenance\s*[:=]/i.test(text)) return;
+  const stored = insertChiefMessageOnce(deps.db, {
+    id: `notice-result-${stepRow.id}`,
+    threadId: stepRow.buildId,
+    role: 'system',
+    content: JSON.stringify({
+      kind: CHIEF_NOTICE_KIND,
+      message: text,
+      provenance: turnProvenance(stepRow.prompt) ?? 'wake',
+    } satisfies ChiefNoticeContent),
+    createdAt: nowMs(),
+  });
+  if (stored === null) return;
+  deps.convHub?.publishMessage(stepRow.buildId, stored);
+  const boundToChat =
+    deps.db
+      .select({ stepId: imTurnOrigin.stepId })
+      .from(imTurnOrigin)
+      .where(eq(imTurnOrigin.stepId, stepRow.id))
+      .get() !== undefined;
+  if (boundToChat) return;
+  notifyChiefMessage(deps, {
+    threadId: stepRow.buildId,
+    message: text,
+    agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
+  });
+}
+
+function jsonKindOf(content: unknown): string | null {
+  const parsed =
+    typeof content === 'string'
+      ? (() => {
+          try {
+            return JSON.parse(content) as unknown;
+          } catch {
+            return null;
+          }
+        })()
+      : content;
+  const kind = (parsed as { kind?: unknown } | null)?.kind;
+  return typeof kind === 'string' ? kind : null;
 }
 
 export function sweepAbandonedChiefSteps(

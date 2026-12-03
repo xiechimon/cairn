@@ -27,6 +27,7 @@ import {
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import { deadEndBlocker } from '../blockers.js';
+import { existingCoordinatorThread } from '../chief-rows.js';
 import {
   type ChiefDeps,
   type ChiefRow,
@@ -216,13 +217,18 @@ function insertThreadReport(
   });
   const watching = getChiefThread(deps, threadId);
   const reports = [reportIn(threadId, content)];
-  if (watching?.projectId != null && MIRRORED_REPORT_PHASES.has(phase)) {
+  if (watching !== undefined && MIRRORED_REPORT_PHASES.has(phase)) {
     const chiefRow = deps.db.select().from(chief).where(eq(chief.id, watching.chiefId)).get();
-    if (chiefRow !== undefined) {
-      reports.push(
-        reportIn(coordinatorThreadRow(deps, chiefRow).id, { ...mirror, fromThreadId: threadId }),
-      );
-    }
+    const mirrorThreadId =
+      chiefRow === undefined
+        ? undefined
+        : watching.projectId != null
+          ? coordinatorThreadRow(deps, chiefRow).id
+          : todoRecord.projectId !== null
+            ? existingCoordinatorThread(deps, chiefRow, todoRecord.projectId)?.id
+            : undefined;
+    if (mirrorThreadId !== undefined && mirrorThreadId !== threadId)
+      reports.push(reportIn(mirrorThreadId, { ...mirror, fromThreadId: threadId }));
   }
   const stored = deps.db.transaction(() =>
     reports.map((report) => upsertChiefMessage(deps.db, report)),

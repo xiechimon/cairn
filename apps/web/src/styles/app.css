@@ -1669,7 +1669,8 @@ html:not(.light)
   :root[data-shell="mac-desktop"]:not([data-fullscreen])
     .board-shell:not(:has(> .board-sidebar))
     [data-testid="artifact-panel-head"] {
-    padding-left: calc(var(--titlebar-inset-left) + 3.25rem);
+    --head-inset: calc(var(--titlebar-inset-left) + 3.25rem);
+    padding-left: var(--head-inset);
   }
 }
 

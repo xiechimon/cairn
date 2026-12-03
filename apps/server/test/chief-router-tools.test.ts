@@ -821,14 +821,18 @@ describe('router tools', () => {
       expect(state).not.toContain('#4');
     });
 
-    test('prompt and tool descriptions tell the Coordinator that queued tasks have not started running', () => {
+    test('prompt and tool descriptions call a new task arranged, not running and not queued', () => {
       const prompt = buildChiefSystemPrompt(toolDeps(), H.teamId, H.threadId).text;
-      expect(prompt).toContain('a new task is queued, not running');
+      expect(prompt).toContain('a new task is arranged, not running');
+      expect(prompt).toContain('never say "queued"');
       const createTodo = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'create_todo')!;
-      expect(createTodo.description).toContain('queued to run');
+      expect(createTodo.description).toContain('arranged to run');
+      expect(createTodo.description).toContain('never call it queued');
+      expect(createTodo.description).toMatch(/lookup or research done that you cannot do yourself/);
+      expect(createTodo.description).toMatch(/work the owner places in a named project/);
       expect(createTodo.description).toContain('workspace setup');
       const openThreadTool = CHIEF_ROUTER_TOOLS.find((tool) => tool.name === 'open_thread')!;
-      expect(openThreadTool.description).toContain('only queues the thread');
+      expect(openThreadTool.description).toContain('only arranges the thread');
       expect(openThreadTool.description).toContain('workspace setup');
     });
 

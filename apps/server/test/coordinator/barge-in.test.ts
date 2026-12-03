@@ -506,7 +506,7 @@ describe('Coordinator instant barge-in interrupt', () => {
   }, 15_000);
 
   it('instructs the Coordinator prompt to treat consecutive user messages as correction vs separate questions', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/consecutive user messages/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Answer each user message/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/corrects or replaces/i);
   });
 });

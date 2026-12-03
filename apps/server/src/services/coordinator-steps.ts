@@ -65,6 +65,7 @@ import {
   finishChiefTurn,
   notifyChiefTurn,
   parseChiefTrigger,
+  promoteSilentResultReply,
   recoverGateWake,
 } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
@@ -787,6 +788,7 @@ export function finishCoordinatorTurn(
     outcome.errorMessage ?? undefined,
   );
   if (outcome.status === 'success') settleNotifiedReportTurn(deps, stepRow);
+  if (outcome.status === 'success') promoteSilentResultReply(deps, stepRow);
   if (outcome.status === 'success' && scheduleId === null)
     notifyChiefTurn(
       deps,

@@ -134,7 +134,9 @@ describe('synthetic transcript rows never authorize owner words', () => {
         ]) {
           await expect(update(sources)).rejects.toMatchObject({
             status: 400,
-            message: `message ${event} is a transcript prompt, not owner words`,
+            message: expect.stringContaining(
+              `message ${event} is a transcript prompt, not owner words.`,
+            ),
           });
           expect(H.s.db.select().from(todo).where(eq(todo.id, created.id)).get()).toEqual(before);
           expect(H.s.db.select().from(step).all()).toEqual(stepsBefore);

@@ -146,6 +146,16 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
+        id: 'asst-todos-call',
+        threadId: turn.buildId,
+        role: 'assistant',
+        content: { kind: 'toolcall', call: { id: 'tc-todos-1', name: 'todos', arguments: {} } },
+        createdAt: nowMs() + 10,
+      },
+    );
+    upsertChiefRow(
+      { db: s.db, convHub: s.convHub },
+      {
         id: 'asst-final-answer',
         threadId: turn.buildId,
         role: 'assistant',

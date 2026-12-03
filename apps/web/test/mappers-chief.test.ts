@@ -583,3 +583,79 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
     expect(midWakeOwner[2]).toMatchObject({ markdown: 'The relay is up.' });
   });
 });
+
+describe('a notice and the same answer restated show once', () => {
+  const notice = (id: string, message: string) =>
+    row(id, 'system', JSON.stringify({ kind: 'chief_notice', message, provenance: 'wake' }));
+
+  test('a notice followed by the closing restatement keeps only the notice', () => {
+    const items = mapChiefStream([
+      { ...row('user-1', 'user', '1+1?'), origin: 'user' },
+      notice('n1', '2'),
+      call('notify', 'notify_user', { message: '2' }, []),
+      row('close', 'assistant', 'The answer is 2.'),
+    ]);
+    expect(items.map((item) => item.kind)).toEqual(['user', 'robot']);
+    expect(items[1]).toMatchObject({ markdown: '2' });
+  });
+
+  test('a notice, real tool work, then the answer shows both', () => {
+    const items = mapChiefStream([
+      { ...row('user-1', 'user', 'Look up the version'), origin: 'user' },
+      notice('n1', 'Looking it up.'),
+      call('bash', 'bash', { command: 'curl' }, []),
+      row('answer', 'assistant', 'The latest version is 2.1.'),
+    ]);
+    expect(items.filter((item) => item.kind === 'robot').map((item) => item.markdown)).toEqual([
+      'Looking it up.',
+      'The latest version is 2.1.',
+    ]);
+  });
+
+  test('a notice sent beside real work in one model message keeps the later answer', () => {
+    const items = mapChiefStream([
+      { ...row('user-1', 'user', 'Look up the version', 50), origin: 'user' },
+      { ...call('notify', 'notify_user', { message: 'Looking it up.' }, []), createdAt: 100 },
+      { ...call('search', 'web_search', { query: 'version' }, []), createdAt: 100 },
+      row(
+        'n1',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message: 'Looking it up.', provenance: 'wake' }),
+        150,
+      ),
+      row('answer', 'assistant', 'The latest version is 2.1.', 200),
+    ]);
+    expect(items.filter((item) => item.kind === 'robot').map((item) => item.markdown)).toEqual([
+      'Looking it up.',
+      'The latest version is 2.1.',
+    ]);
+  });
+
+  test('a forwarded task notice does not hide the Coordinator text after it', () => {
+    const items = mapChiefStream([
+      row(
+        'n1',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message: 'Task done.', provenance: 'watch:todo-1' }),
+      ),
+      row('later', 'assistant', 'See [docs](https://example.com/docs).'),
+    ]);
+    expect(items.filter((item) => item.kind === 'robot').map((item) => item.markdown)).toEqual([
+      'Task done.',
+      'See [docs](https://example.com/docs).',
+    ]);
+  });
+
+  test('the next user message gets its own answer after a notice', () => {
+    const items = mapChiefStream([
+      { ...row('user-1', 'user', '1+1?'), origin: 'user' },
+      notice('n1', '2'),
+      { ...row('user-2', 'user', '2+2?', 200), origin: 'user' },
+      row('reply-2', 'assistant', '4', 300),
+    ]);
+    expect(items.filter((item) => item.kind === 'robot').map((item) => item.markdown)).toEqual([
+      '2',
+      '4',
+    ]);
+  });
+});

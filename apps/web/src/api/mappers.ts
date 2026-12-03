@@ -2292,6 +2292,7 @@ function settleToolRow(tool: ChiefToolRow): ChiefToolRow {
 }
 
 const RAW_API_ERROR_RE = /^API Error: /;
+const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
 
 export function mapChiefStream(messages: MessageRow[]): ChiefStreamItem[] {
   return collectChiefStream(messages).items;
@@ -2375,6 +2376,9 @@ function collectChiefStream(
     openingRobots = [];
   };
   let eventTurn = false;
+  let noticeAnswered = false;
+  let noticeCallAt: number | null = null;
+  let lastWorkAt: number | null = null;
   let sawUser = false;
   for (const m of messages) {
     while (itemsAt.length < items.length) itemsAt.push(lastAt);
@@ -2385,6 +2389,9 @@ function collectChiefStream(
       m.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
     ) {
       eventTurn = false;
+      noticeAnswered = false;
+      noticeCallAt = null;
+      lastWorkAt = null;
       pendingTools = [];
       fallback = null;
       turnMachineIds = [];
@@ -2400,6 +2407,9 @@ function collectChiefStream(
     if (m.role === 'user' && isChiefPromptEcho(m)) {
       const echo = textOfContent(m.content).trim();
       eventTurn = isSilentWakePrompt(echo);
+      noticeAnswered = false;
+      noticeCallAt = null;
+      lastWorkAt = null;
       if (eventTurn) pendingTools = [];
       if (!isChannelGreetingPrompt(echo)) finishOpening();
       continue;
@@ -2559,6 +2569,10 @@ function collectChiefStream(
         if (update === undefined) {
           const visible = visibleChiefMessageText(m);
           if (visible === null && notice.data.report === undefined) continue;
+          noticeAnswered =
+            notice.data.report === undefined &&
+            !notice.data.provenance?.startsWith(WATCH_PROVENANCE_PREFIX) &&
+            !(noticeCallAt !== null && lastWorkAt !== null && lastWorkAt >= noticeCallAt);
           items.push({
             kind: 'robot',
             markdown: visible?.text ?? notice.data.message,
@@ -2609,6 +2623,13 @@ function collectChiefStream(
     }
     const rawCall = toolCallOfContent(m.content);
     const call = rawCall !== null ? unwrapCairnToolCall(rawCall) : null;
+    if (call !== null) {
+      if (call.name === 'notify_user') noticeCallAt = m.createdAt;
+      else if (!REPLY_ONLY_TOOL_RE.test(call.name)) {
+        lastWorkAt = m.createdAt;
+        noticeAnswered = false;
+      }
+    }
     if (call?.name === SUGGEST_REPLIES_TOOL_NAME) continue;
     if (call?.name === SHOW_DIFF_TOOL || call?.name === SHOW_CHART_TOOL) {
       if (!eventTurn) items.push(chatBlockItemOf(call, m.id));
@@ -2696,6 +2717,9 @@ function collectChiefStream(
       if (visible === null) continue;
       finishOpening();
       sawUser = true;
+      noticeAnswered = false;
+      noticeCallAt = null;
+      lastWorkAt = null;
       pendingTools = [];
       turnMachineIds = [];
       flushCards();
@@ -2724,7 +2748,7 @@ function collectChiefStream(
       continue;
     }
     const visible = visibleChiefMessageText(m);
-    if (visible === null) continue;
+    if (visible === null || noticeAnswered) continue;
     items.push({
       kind: 'robot',
       markdown: visible.text,

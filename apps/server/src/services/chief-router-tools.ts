@@ -81,7 +81,7 @@ function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): str
       note:
         phase === 'failed'
           ? 'Task already failed before starting; report the failure instead of saying it started.'
-          : 'Queued for a runner to pick up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is queued, not that it has started running.',
+          : 'Arranged: waiting for a runner to pick it up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is arranged and will start shortly, not that it is running, and never call it queued.',
     });
   } catch (error) {
     if (error instanceof PhaseTransitionError) throw new HttpError(409, error.message);

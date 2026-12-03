@@ -17,8 +17,12 @@ import { nowMs } from '../src/lib/ids.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { announceQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
-import { coordinatorInputs, releaseCoordinatorInput } from '../src/services/coordinator-inputs.js';
+import {
+  announceQuestion,
+  answerQuestion,
+  createOrGetQuestion,
+} from '../src/services/chief-questions.js';
+import { coordinatorInputs } from '../src/services/coordinator-inputs.js';
 import {
   effectDedupeKey,
   effectRegistry,
@@ -345,17 +349,34 @@ describe('inbound turns and origin scoping', () => {
     expect(stepRow.ownerMessageIds).toContain(row?.id);
   });
 
-  test('two messages before the turn starts stay one turn with both bubbles', async () => {
+  test('two messages before the turn starts become two turns, each with its own bubble', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'hello?'));
     sessions[0]?.handlers.onMessage(inbound('55', 'are you there?'));
-    const stepRow = latestChiefStep();
+    const turns = s.db
+      .select()
+      .from(step)
+      .where(eq(step.kind, 'chief'))
+      .orderBy(asc(step.createdAt), sql`rowid`)
+      .all();
+    expect(turns).toHaveLength(2);
     expect(imRows().map((row) => row.content)).toEqual(['hello?', 'are you there?']);
-    expect(imRows().map((row) => row.id)).toEqual([
-      `im-slack-${stepRow.id}`,
-      `im-slack-${stepRow.id}-2`,
-    ]);
-    expect(stepRow.ownerMessageIds).toEqual(imRows().map((row) => row.id));
+    expect(turns.map((turn) => turn.ownerMessageIds)).toEqual(imRows().map((row) => [row.id]));
+    expect(turns[0]?.prompt).not.toContain('are you there?');
+    for (const turn of turns) expect(turn.prompt).toContain('这不是后台事件');
+  });
+
+  test('a caption after a photo joins the photo turn', async () => {
+    await connectAndPair('55');
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]).toString('base64');
+    sessions[0]?.handlers.onMessage({
+      ...inbound('55', ''),
+      images: [{ name: 'photo.jpg', mimeType: 'image/jpeg', dataBase64: jpeg }],
+    });
+    sessions[0]?.handlers.onMessage(inbound('55', 'what is in this photo?'));
+    const turns = s.db.select().from(step).where(eq(step.kind, 'chief')).all();
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.prompt).toContain('what is in this photo?');
   });
 
   test('an inbound photo shows on the owner row as an attachment', async () => {
@@ -1660,7 +1681,131 @@ describe('Wave 4B UX fixes', () => {
     ]);
   });
 
-  test('coalesces unstarted same-origin turns, steers claimed native turns, preserves origin on unconsumed release, and isolates cross-origin turns', async () => {
+  test('a notice restated as the closing reply reaches the chat once; work after the notice still sends the answer', async () => {
+    await connectAndPair('55');
+    const session = sessions[0]!;
+    const toolRow = (id: string, threadId: string, name: string, at: number) =>
+      upsertChiefRow(
+        { db: s.db },
+        {
+          id,
+          threadId,
+          role: 'assistant',
+          content: { kind: 'toolcall', call: { id, name, arguments: {} } },
+          createdAt: at,
+        },
+      );
+    const runTurn = async (
+      text: string,
+      noticeText: string,
+      after: (threadId: string, startedAt: number) => void,
+    ): Promise<string[]> => {
+      session.sent.splice(0);
+      session.handlers.onMessage(inbound('55', text));
+      const turn = latestChiefStep();
+      s.db
+        .update(step)
+        .set({ status: 'claimed', claimedAt: nowMs() })
+        .where(eq(step.id, turn.id))
+        .run();
+      const startedAt = nowMs();
+      notifyChiefMessage(
+        { db: s.db, hub: s.hub, user: s.user },
+        {
+          threadId: turn.buildId,
+          message: noticeText,
+          agent: { name: 'Coordinator', avatarUrl: null },
+        },
+      );
+      await vi.waitFor(() => expect(session.sent).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      after(turn.buildId, startedAt);
+      s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+      service.runtime.turnFinished(stepById(turn.id));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return session.sent.map((m) => m.text);
+    };
+    const reply = (threadId: string, id: string, content: string, offset: number) =>
+      upsertChiefRow(
+        { db: s.db },
+        { id, threadId, role: 'assistant', content, createdAt: nowMs() + offset },
+      );
+
+    const restated = await runTurn(
+      'A? B?',
+      'A is the first letter; B is the second.',
+      (threadId) => {
+        toolRow('notify-a', threadId, 'notify_user', nowMs());
+        reply(threadId, 'close-a', 'A is letter one, B is letter two.', 5);
+      },
+    );
+    expect(restated).toEqual(['A is the first letter; B is the second.']);
+
+    const worked = await runTurn('look it up', 'Looking it up.', (threadId) => {
+      toolRow('bash-b', threadId, 'bash', nowMs());
+      reply(threadId, 'answer-b', 'The latest version is 2.1.', 5);
+    });
+    expect(worked).toEqual(['Looking it up.', 'The latest version is 2.1.']);
+
+    const sameMessage = await runTurn(
+      'look it up again',
+      'Checking now.',
+      (threadId, startedAt) => {
+        toolRow('notify-c', threadId, 'notify_user', startedAt);
+        toolRow('search-c', threadId, 'web_search', startedAt);
+        reply(threadId, 'answer-c', 'The latest version is 2.2.', 5);
+      },
+    );
+    expect(sameMessage).toEqual(['Checking now.', 'The latest version is 2.2.']);
+  });
+
+  test('the answer written after the owner picks on a card still reaches the chat', async () => {
+    await connectAndPair('55');
+    const session = sessions[0]!;
+    session.handlers.onMessage(inbound('55', 'which one?'));
+    const turn = latestChiefStep();
+    s.db
+      .update(step)
+      .set({ status: 'claimed', claimedAt: nowMs() })
+      .where(eq(step.id, turn.id))
+      .run();
+    createOrGetQuestion(
+      { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
+      {
+        threadId: turn.buildId,
+        requestId: 'ask-answered-1',
+        questions: [
+          { header: 'Pick', question: 'A or B?', options: [{ label: 'A' }, { label: 'B' }] },
+        ],
+        askedFor: [],
+      },
+    );
+    await vi.waitFor(() => expect(session.sent).toHaveLength(1));
+    answerQuestion(
+      { db: s.db },
+      {
+        threadId: turn.buildId,
+        requestId: 'ask-answered-1',
+        answers: [{ header: 'Pick', choices: ['B'] }],
+      },
+    );
+    upsertChiefRow(
+      { db: s.db },
+      {
+        id: 'answer-after-card',
+        threadId: turn.buildId,
+        role: 'assistant',
+        content: 'B it is: done.',
+        createdAt: nowMs() + 5,
+      },
+    );
+    s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+    service.runtime.turnFinished(stepById(turn.id));
+    await vi.waitFor(() => expect(session.sent).toHaveLength(2));
+    expect(session.sent[1]?.text).toBe('B it is: done.');
+  });
+
+  test('a message sent while the same chat is busy queues its own turn and steers nothing', async () => {
     await connectAndPair('55');
     const conn = connRow()!;
     const secondSender = { id: '66', name: 'Other', chatKey: '888', addedAt: nowMs() };
@@ -1671,57 +1816,29 @@ describe('Wave 4B UX fixes', () => {
       .run();
 
     const session = sessions[0]!;
-    session.handlers.onMessage(inbound('55', 'first photo message', '777'));
-    session.handlers.onMessage(inbound('55', 'follow-up instruction', '777'));
-    const allPending = s.db.select().from(step).where(eq(step.kind, 'chief')).all();
-    expect(allPending).toHaveLength(1);
-    const mergedStep = allPending[0]!;
-    expect(mergedStep.prompt).toContain('first photo message');
-    expect(mergedStep.prompt).toContain('follow-up instruction');
-
+    session.handlers.onMessage(inbound('55', 'summarise today', '777'));
+    const first = latestChiefStep();
     s.db
       .update(step)
       .set({ status: 'claimed', claimedAt: nowMs(), holdReason: null })
-      .where(eq(step.id, mergedStep.id))
+      .where(eq(step.id, first.id))
       .run();
-    session.handlers.onMessage(inbound('55', 'steered while running', '777'));
-    const inputs = coordinatorInputs(s.db, mergedStep.buildId);
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]).toMatchObject({
-      stepId: mergedStep.id,
-      kind: 'steer',
-      state: 'pending',
-    });
-    expect(inputs[0]?.content).toContain('steered while running');
-    const steeredStep = stepById(inputs[0]!.id);
-    expect(steeredStep.holdReason).toBe('steer');
+    session.handlers.onMessage(inbound('55', '1+1?', '777'));
+    expect(coordinatorInputs(s.db, first.buildId)).toHaveLength(0);
+    const queued = latestChiefStep();
+    expect(queued.id).not.toBe(first.id);
+    expect(queued.status).toBe('pending');
+    expect(queued.holdReason).toBeNull();
+    expect(queued.prompt).toContain('1+1?');
+    expect(stepById(first.id).prompt).not.toContain('1+1?');
     expect(
-      s.db.select().from(imTurnOrigin).where(eq(imTurnOrigin.stepId, steeredStep.id)).get(),
-    ).toMatchObject({
-      connId: conn.id,
-      chatKey: '777',
-    });
-
-    releaseCoordinatorInput(s.db, inputs[0]!.id, null);
-    const released = coordinatorInputs(s.db, mergedStep.buildId)[0]!;
-    expect(released.state).toBe('released');
-    expect(released.successorStepId).not.toBeNull();
-    const successor = stepById(released.successorStepId!);
-    expect(successor.status).toBe('pending');
-    expect(successor.freshSession).toBe(true);
-    expect(successor.prompt).toContain('steered while running');
-    expect(
-      s.db.select().from(imTurnOrigin).where(eq(imTurnOrigin.stepId, successor.id)).get(),
+      s.db.select().from(imTurnOrigin).where(eq(imTurnOrigin.stepId, queued.id)).get(),
     ).toMatchObject({ connId: conn.id, chatKey: '777' });
-    expect(
-      s.db.select().from(imTurnOrigin).where(eq(imTurnOrigin.stepId, steeredStep.id)).get(),
-    ).toBeUndefined();
 
     session.handlers.onMessage(inbound('66', 'different chat turn', '888'));
-    expect(coordinatorInputs(s.db, mergedStep.buildId)).toHaveLength(1);
     const otherStep = latestChiefStep();
-    expect(otherStep.holdReason).toBeNull();
     expect(otherStep.prompt).toContain('different chat turn');
+    expect(otherStep.prompt).not.toContain('1+1?');
   });
 });
 

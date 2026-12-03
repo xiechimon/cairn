@@ -1,5 +1,6 @@
 import {
   CHIEF_NOTICE_KIND,
+  type ChiefNoticeContent,
   type CitedSegment,
   type CoordinatorCreateTodoParams,
   type CoordinatorUpdateTodoParams,
@@ -21,13 +22,15 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, todo } from '../db/schema.js';
+import { chief, chiefMessage, chiefThread, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import { attachmentIdsInUserText } from './attachment-authorization.js';
 import { taskLink } from './chief.js';
 import { askQuestionContentOf, isOwnerAnswered } from './chief-question-store.js';
+import { existingCoordinatorThread } from './chief-rows.js';
+import { insertChiefMessageOnce } from './chief-store.js';
 import { taskModelCandidates } from './providers.js';
 import { resolveTaskReplyContext } from './task-reply-context.js';
 import { createAutonomousTodo, type TodoDeps, updateAutonomousTodo } from './todos.js';
@@ -123,10 +126,27 @@ function invalidMessageIdHint(db: Db, ctx: RequestCtx): string {
   return ' There are no owner messages in this thread to cite; pass sourceTodoId or ask_user.';
 }
 
-function citedMessages(db: Db, ctx: RequestCtx, messageIds: readonly string[]): CitedSegment[] {
-  if (new Set(messageIds).size !== messageIds.length) {
+function ownerIdsOfPromptRow(db: Db, ctx: RequestCtx, id: string): readonly string[] | null {
+  if (!id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)) return null;
+  const turn = db
+    .select({ ownerMessageIds: step.ownerMessageIds })
+    .from(step)
+    .where(
+      and(
+        eq(step.id, id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)),
+        eq(step.buildId, ctx.threadId),
+      ),
+    )
+    .get();
+  const owned = turn?.ownerMessageIds ?? [];
+  return owned.length > 0 ? owned : null;
+}
+
+function citedMessages(db: Db, ctx: RequestCtx, cited: readonly string[]): CitedSegment[] {
+  if (new Set(cited).size !== cited.length) {
     throw new HttpError(400, 'message IDs must be unique');
   }
+  const messageIds = [...new Set(cited.flatMap((id) => ownerIdsOfPromptRow(db, ctx, id) ?? [id]))];
   const rows = db
     .select()
     .from(chiefMessage)
@@ -135,7 +155,10 @@ function citedMessages(db: Db, ctx: RequestCtx, messageIds: readonly string[]): 
   const byId = new Map(rows.map((row) => [row.id, row]));
   return messageIds.map((id) => {
     if (id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)) {
-      throw new HttpError(400, `message ${id} is a transcript prompt, not owner words`);
+      throw new HttpError(
+        400,
+        `message ${id} is a transcript prompt, not owner words.${invalidMessageIdHint(db, ctx)}`,
+      );
     }
     const row = byId.get(id);
     const question = row === undefined ? null : askQuestionContentOf(row.content);
@@ -731,6 +754,7 @@ export function createRequestTodo(
           return { marked: superseded, notices };
         });
   for (const notice of notices) deps.convHub?.publishMessage(ctx.threadId, notice);
+  copyIntoProjectChannel(deps, ctx.threadId, record);
   const enriched =
     marked.length === 0
       ? record
@@ -747,6 +771,35 @@ export function createRequestTodo(
   if (params.quotes === undefined) return enriched;
   const allQuoted = [...siblings.flatMap((row) => row.request?.segments ?? []), ...rawSegments];
   return { ...enriched, uncovered: uncoveredCitedText(cited, allQuoted) };
+}
+
+function copyIntoProjectChannel(
+  deps: TodoDeps,
+  threadId: string,
+  record: Pick<TodoRecord, 'id' | 'title' | 'projectId'>,
+): void {
+  const asking = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  if (asking === undefined || asking.projectId !== null || record.projectId === null) return;
+  const chiefRow = deps.db.select().from(chief).where(eq(chief.id, asking.chiefId)).get();
+  const channel =
+    chiefRow === undefined
+      ? undefined
+      : existingCoordinatorThread(deps, chiefRow, record.projectId);
+  if (channel === undefined) return;
+  const stored = insertChiefMessageOnce(deps.db, {
+    id: `main-copy-${record.id}`,
+    threadId: channel.id,
+    role: 'system',
+    content: JSON.stringify({
+      kind: CHIEF_NOTICE_KIND,
+      message: '',
+      provenance: `main-copy:${record.id}`,
+      copy: { key: 'main_task_copy_notice', vars: { task: taskLink(record.id, record.title) } },
+    } satisfies ChiefNoticeContent),
+    projectId: record.projectId,
+    createdAt: nowMs(),
+  });
+  if (stored !== null) deps.convHub?.publishMessage(channel.id, stored);
 }
 
 function appendableRow(

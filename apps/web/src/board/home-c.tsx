@@ -723,13 +723,13 @@ export function HomeC({
   ) : (
     <header
       data-testid="home-c-pane-buttons"
-      className="relative z-10 flex h-12 flex-none items-center justify-end gap-1 pr-3.5 pl-5 in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-12 in-data-[chat-top=under-header]:*:pointer-events-auto"
+      className="relative z-10 flex h-12 flex-none items-center justify-end gap-1 pr-3.5 pl-(--head-inset) [--head-inset:1.25rem] in-data-[chat-top=under-header]:pointer-events-none in-data-[chat-top=under-header]:-mb-12 in-data-[chat-top=under-header]:*:pointer-events-auto"
     >
       {heading}
       {desktopChannelIdentity !== null && (
         <span
           data-testid="channel-identity"
-          className="pointer-events-none! mr-auto flex min-w-0 select-none items-center gap-1.5 pl-8 text-ui font-medium text-content-secondary"
+          className="pointer-events-none! mr-auto flex min-w-0 max-w-[calc(50%+(0.875rem-var(--head-inset))/2-2rem)] select-none items-center gap-1.5 pl-8 text-ui font-medium text-content-secondary"
         >
           {projectName === null && (
             <CoordinatorGlyph className="size-4 flex-none text-content-tertiary" />

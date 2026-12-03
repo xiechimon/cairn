@@ -44,6 +44,7 @@ export {
   finishChiefTurn,
   messageProvenance,
   notifyChiefTurn,
+  promoteSilentResultReply,
   releaseParkedCoordinatorSteps,
   sweepAbandonedChiefSteps,
   wakeProvenance,

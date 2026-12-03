@@ -973,7 +973,7 @@ export async function executeChiefTool(
             ? 'Task already failed before starting; report the failure instead of saying it started.'
             : withPlan
               ? 'Queued for planning first (phase: queued, withPlan: true). It will draft a plan for owner confirmation before code edits run.'
-              : 'Queued for a runner to pick up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is queued, not that it has started running.',
+              : 'Arranged: waiting for a runner to pick it up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is arranged and will start shortly, not that it is running, and never call it queued.',
       });
     }
     case 'update_todo': {

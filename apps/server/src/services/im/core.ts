@@ -70,8 +70,7 @@ import {
   publishQuestion,
   readQuestion,
 } from '../chief-question-store.js';
-import { steerWaitingChiefStep, stopChiefTurn } from '../chief-turns.js';
-import { wakeCoordinator } from '../coordinator-context.js';
+import { stopChiefTurn } from '../chief-turns.js';
 import {
   cancelPendingEffects,
   drainEffects,
@@ -84,6 +83,7 @@ import {
   waitEffect,
 } from '../external-effects.js';
 import { messageThreadAsUser } from '../thread-message.js';
+import { turnProvenance } from '../turn-provenance.js';
 import { asSendError } from './errors.js';
 import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js';
 import type {
@@ -173,6 +173,22 @@ function scrubFailureLine(text: string): string {
 }
 
 const AWAY_NOTICE_WINDOW_MS = 10 * 60 * 1000;
+
+const REPLY_ONLY_TOOL_RE = /notify_user|suggest_replies|tool_search/;
+
+function toolCallNameOf(content: unknown): string {
+  const parsed = typeof content === 'string' ? safeJson(content) : content;
+  const call = (parsed as { call?: { name?: unknown } } | null)?.call;
+  return typeof call?.name === 'string' ? call.name : '';
+}
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
 interface Origin {
   connId: string;
@@ -859,7 +875,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     const where = msg.chat.kind === 'group' ? `群聊「${msg.chat.title ?? msg.chat.key}」` : '私聊';
     const who = msg.sender.name ?? `sender ${msg.sender.id}`;
     const lines = [
-      `主人通过 ${row.platform} ${where}收到 ${who} 的消息。请直接回复对方，回复会发回同一个聊天。`,
+      `主人通过 ${row.platform} ${where}收到 ${who} 的消息。对方在等你回复，这不是后台事件：照平时一样处理，该建任务就建，该查就查，回复会发回同一个聊天。`,
       '',
       msg.text === '' ? '（这条消息没有文字，只有下面的附件。）' : msg.text,
     ];
@@ -1250,6 +1266,8 @@ export function createImService(deps: ImServiceDeps): ImService {
           origin === undefined ||
           origin.connId !== connId ||
           origin.chatKey !== msg.chat.key ||
+          (candidate.ownerSaid ?? '') !== '' ||
+          !(turnProvenance(candidate.prompt) ?? '').startsWith('im:') ||
           !turnIsImOnly(candidate.id)
         ) {
           continue;
@@ -1297,22 +1315,6 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (coalescedStepId !== null) trackInboundLifecycle(connId, msg, coalescedStepId);
       return;
     }
-    const claimedSameOrigin = deps.db
-      .select()
-      .from(step)
-      .where(
-        and(eq(step.buildId, threadRow.id), eq(step.kind, 'chief'), eq(step.status, 'claimed')),
-      )
-      .all()
-      .find((candidate) => {
-        const origin = originOf(candidate.id);
-        return (
-          origin !== undefined &&
-          origin.connId === connId &&
-          origin.chatKey === msg.chat.key &&
-          turnIsImOnly(candidate.id)
-        );
-      });
     const stepId = newRecordId();
     const userRow = deps.db.transaction(() => {
       const written = writeUserRow(stepId, 1);
@@ -1323,7 +1325,6 @@ export function createImService(deps: ImServiceDeps): ImService {
         provenance: `im:${row.platform}:${connId}:${msg.chat.key}`,
         ownerMessageIds: written === null ? [] : [written.id],
         turnOrigin: 'woken',
-        deferWake: claimedSameOrigin !== undefined,
       });
       return written;
     });
@@ -1342,32 +1343,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       })
       .onConflictDoNothing()
       .run();
-    if (claimedSameOrigin !== undefined) {
-      const waiting = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-      const liveRunning = deps.db
-        .select()
-        .from(step)
-        .where(and(eq(step.id, claimedSameOrigin.id), eq(step.status, 'claimed')))
-        .get();
-      const steered =
-        waiting !== undefined &&
-        liveRunning !== undefined &&
-        steerWaitingChiefStep(deps, {
-          teamId: row.teamId,
-          threadId: threadRow.id,
-          running: liveRunning,
-          waiting,
-          content: waiting.prompt ?? bodyText,
-          markSteered: false,
-        });
-      if (!steered) {
-        deps.machineHub?.wake(row.teamId);
-        wakeCoordinator(threadRow.id);
-      }
-      trackInboundLifecycle(connId, msg, steered ? claimedSameOrigin.id : stepId);
-    } else {
-      trackInboundLifecycle(connId, msg, stepId);
-    }
+    trackInboundLifecycle(connId, msg, stepId);
   };
 
   const onStatus = (connId: string, status: ImConnectionStatus, detail?: string): void => {
@@ -1426,6 +1402,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (effects.length === 0) return lastAssistantText(stepRow);
     const sentTexts = new Set<string>();
     let lastNoticeAt = 0;
+    let lastEffectIsCard = false;
     for (const effect of effects) {
       const payload =
         typeof effect.payload === 'object' && effect.payload !== null
@@ -1444,9 +1421,36 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (typeof payload?.text === 'string' && payload.text.trim() !== '') {
         sentTexts.add(payload.text.trim());
       }
-      if (effect.createdAt > lastNoticeAt) lastNoticeAt = effect.createdAt;
+      if (effect.createdAt >= lastNoticeAt) {
+        lastNoticeAt = effect.createdAt;
+        lastEffectIsCard = requestId !== null;
+      }
     }
     const since = stepRow.claimedAt ?? stepRow.createdAt;
+    if (!lastEffectIsCard) {
+      const turnCalls = deps.db
+        .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
+        .from(chiefMessage)
+        .where(
+          and(
+            eq(chiefMessage.threadId, stepRow.buildId),
+            eq(chiefMessage.role, 'assistant'),
+            gte(chiefMessage.createdAt, since),
+            sql`json_valid(${chiefMessage.content}) AND json_extract(${chiefMessage.content}, '$.kind') = 'toolcall'`,
+          ),
+        )
+        .all()
+        .map((row) => ({ name: toolCallNameOf(row.content), createdAt: row.createdAt }));
+      const noticeCalls = turnCalls.filter((row) => row.name === 'notify_user');
+      const noticeCallAt =
+        noticeCalls.length === 0
+          ? lastNoticeAt
+          : Math.max(...noticeCalls.map((row) => row.createdAt));
+      const workedAfterNotice = turnCalls.some(
+        (row) => row.createdAt >= noticeCallAt && !REPLY_ONLY_TOOL_RE.test(row.name),
+      );
+      if (!workedAfterNotice) return null;
+    }
     const latestNoticeRow = deps.db
       .select({ rowid: sql<number>`rowid` })
       .from(chiefMessage)

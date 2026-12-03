@@ -45,7 +45,8 @@ describe('open_thread dispatch', () => {
       note: string;
     };
     expect(out.phase).toBe('queued');
-    expect(out.note).toContain('queued');
+    expect(out.note).toContain('arranged');
+    expect(out.note).toMatch(/never call it queued/);
     expect(out.note).toContain('Workspace setup');
     const todoRec = { id: out.id };
     const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, todoRec.id)).get()!;
@@ -77,7 +78,7 @@ describe('create_todo parking', () => {
       note: string;
     };
     expect(opened.phase).toBe('queued');
-    expect(opened.note).toContain('queued');
+    expect(opened.note).toContain('arranged');
     expect(opened.note).toContain('Workspace setup');
     const started = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get()!;
     expect(started.phase).toBe('queued');

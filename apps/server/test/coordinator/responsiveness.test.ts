@@ -215,7 +215,7 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
   });
 
   it('tells the Coordinator to answer first, hand slow work away and put interjections first', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/consecutive user messages/i);
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Answer each user message/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/corrects or replaces/i);
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(
       /Any change that lands in a project repository[\s\S]*create_todo/i,

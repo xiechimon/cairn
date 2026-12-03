@@ -241,6 +241,10 @@ export const SERVER_TEXT = {
     zh: '另一个对话正在使用这个工作区，这条消息在等它结束后再继续（最多 {seconds} 秒）。',
     en: 'Another conversation is using this workspace. This message waits for it to finish (up to {seconds}s), then continues.',
   },
+  main_task_copy_notice: {
+    zh: 'Coordinator 在这个项目里建了任务 {task}，它的进展和结果也会显示在这里。',
+    en: 'The Coordinator created {task} in this project; its progress and result show here too.',
+  },
   request_twin_notice: {
     zh: '{earlier} 已被 {new} 接替：它的请求改到了新卡片上。',
     en: '{earlier} was replaced by {new}: its request moved to the new card.',

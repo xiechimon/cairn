@@ -160,7 +160,10 @@ const MIRROR_LINK_CLS =
 function ChannelMirrorRow({ mirror }: { mirror: ChannelMirror }) {
   const { t } = useI18n();
   const channel = useChannelOf()(mirror.fromThreadId);
-  const name = t('{channel} 频道', { channel: channel?.name ?? t('项目') });
+  const name =
+    channel?.projectId === null
+      ? t('Coordinator')
+      : t('{channel} 频道', { channel: channel?.name ?? t('项目') });
   return (
     <MessageScrollerItem
       messageId={mirror.id}

@@ -116,6 +116,26 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(describeTool('attachment')).toMatch(/on its own separate line/);
   });
 
+  test('a project the user names gets the work, and every consecutive message is answered', () => {
+    const work = COORDINATOR_SYSTEM_PROMPT.slice(
+      COORDINATOR_SYSTEM_PROMPT.indexOf('<work>'),
+      COORDINATOR_SYSTEM_PROMPT.indexOf('</work>'),
+    );
+    expect(work).toMatch(/places in a named project goes to create_todo there, even a lookup/);
+    const interjections = COORDINATOR_SYSTEM_PROMPT.slice(
+      COORDINATOR_SYSTEM_PROMPT.indexOf('<interjections>'),
+      COORDINATOR_SYSTEM_PROMPT.indexOf('</interjections>'),
+    );
+    expect(interjections).toMatch(/Answer each user message/);
+    expect(interjections).toMatch(/explicitly corrects or replaces/);
+    const truth = COORDINATOR_SYSTEM_PROMPT.slice(
+      COORDINATOR_SYSTEM_PROMPT.indexOf('<truth>'),
+      COORDINATOR_SYSTEM_PROMPT.indexOf('</truth>'),
+    );
+    expect(truth).toMatch(/Never claim a tool failed unless its result says so/);
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/Only top tools load/);
+  });
+
   test('forbids task numbers, tool names, and internal mechanics across coordinator and worker', () => {
     expect(COORDINATOR_SYSTEM_PROMPT).toContain("I'll look into it");
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never write a task number such as #142/);

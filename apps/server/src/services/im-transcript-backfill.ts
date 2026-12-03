@@ -5,7 +5,7 @@ import { attachment, chiefMessage, step } from '../db/schema.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { turnProvenance } from './turn-provenance.js';
 
-const IM_PREFACE = /^主人通过 .*收到 .*的消息。请直接回复对方，回复会发回同一个聊天。$/;
+const IM_PREFACE = /^主人通过 .*收到 .*的消息。.*回复会发回同一个聊天。$/;
 const ONLY_ATTACHMENTS = '（这条消息没有文字，只有下面的附件。）';
 const ATTACHMENTS_HEAD = '对方发来的附件（用 attachment 工具打开 attachment= 的 id）：';
 const ATTACHMENT_REF = /^- (.+) attachment=(\S+)\s*$/;
