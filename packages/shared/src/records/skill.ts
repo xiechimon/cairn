@@ -62,10 +62,15 @@ export const importSkillBodySchema = z
   .object({
     localPath: z.string().min(1).optional(),
     url: z.string().min(1).optional(),
+    computerSkillId: z.string().min(1).optional(),
   })
-  .refine((b) => (b.localPath !== undefined) !== (b.url !== undefined), {
-    message: 'invalid body: exactly one of localPath or url is required',
-  });
+  .refine(
+    (b) =>
+      [b.localPath, b.url, b.computerSkillId].filter((value) => value !== undefined).length === 1,
+    {
+      message: 'invalid body: exactly one of localPath, url, or computerSkillId is required',
+    },
+  );
 export type ImportSkillBody = z.infer<typeof importSkillBodySchema>;
 
 export const skillGithubCandidateSchema = z.object({

@@ -1,18 +1,20 @@
 import { SKILL_PAGE_COPY } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
+import { Suspense, useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkills } from '../api/hooks.js';
 import { mapSkills } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { TOPBAR_TEXT_BUTTON } from '../board/filter-panel.js';
+import { Disclosure } from '../components/disclosure.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { DelayedDialogFallback } from '../components/loading-frames.js';
 import { KeyedMenuContent, KeyedMenuItem, KeyedMenuRadioItem } from '../components/menu-keys.js';
 import { QueryBoundary } from '../components/query-state.js';
+import { SETTINGS_ROW_CLS, SettingsCard } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import {
@@ -39,7 +41,7 @@ import {
   RowText,
   RowTitle,
 } from './parts.js';
-import type { SkillEditTarget } from './skill-dialog.js';
+import { SkillDetailView } from './skill-detail-view.js';
 import { SkillImportDialog } from './skill-import-dialog.js';
 
 const SkillDialog = retryableLazy(() =>
@@ -52,78 +54,208 @@ type SortKind = (typeof SORT_OPTIONS)[number];
 
 export function SkillsPage() {
   const { t } = useI18n();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
   const skillsQ = useSkills(teamId, live);
   const rows = live ? mapSkills(skillsQ.data ?? []) : (fixture.resources?.skills ?? []);
-  const empty = (!live || skillsQ.isSuccess) && rows.length === 0;
+  const managedRows = rows.filter((row) => row.computerName === undefined);
+  const computerRows = rows.filter((row) => row.computerName !== undefined);
+  const empty = (!live || skillsQ.isSuccess) && managedRows.length === 0;
   const [sort, setSort] = useState<SortKind>('默认');
   const [query, setQuery] = useState('');
+  const [hostOpen, setHostOpen] = useState(false);
   const needle = query.trim().toLowerCase();
-  const matched =
+  const filterByNeedle = (items: typeof rows) =>
     needle === ''
-      ? rows
-      : rows.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(needle));
-  const skills =
-    sort === '名称' ? [...matched].sort((a, b) => a.name.localeCompare(b.name)) : matched;
-  const [dialog, setDialog] = useState<{ skill?: SkillEditTarget } | null>(null);
-  const deepLinkedSkill = searchParams.get('skill');
-  const openedDeepLink = useRef<string | null>(null);
-  useEffect(() => {
-    if (deepLinkedSkill === null || openedDeepLink.current === deepLinkedSkill) return;
-    const found = rows.find((row) => row.name === deepLinkedSkill);
-    if (found === undefined) return;
-    openedDeepLink.current = deepLinkedSkill;
-    setDialog({
-      skill: {
-        id: found.name,
-        name: found.name,
-        description: found.description,
-        ...(found.computerName !== undefined ? { computerName: found.computerName } : {}),
-      },
+      ? items
+      : items.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(needle));
+  const sortItems = (items: typeof rows) =>
+    sort === '名称' ? [...items].sort((a, b) => a.name.localeCompare(b.name)) : items;
+  const managedSkills = sortItems(filterByNeedle(managedRows));
+  const computerSkills = sortItems(filterByNeedle(computerRows));
+
+  const activeSkillId = searchParams.get('skill');
+  const inDetail = activeSkillId !== null && activeSkillId !== '';
+  const activeSkill = inDetail ? rows.find((row) => row.name === activeSkillId) : undefined;
+
+  const openSkill = useCallback(
+    (skillId: string) => {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('skill', skillId);
+        return next;
+      });
+    },
+    [setSearchParams],
+  );
+
+  const closeSkill = useCallback(() => {
+    setSearchParams((prev) => {
+      if (!prev.has('skill')) return prev;
+      const next = new URLSearchParams(prev);
+      next.delete('skill');
+      return next;
     });
-  }, [deepLinkedSkill, rows]);
-  const openCreate = () => setDialog({});
+  }, [setSearchParams]);
+
+  const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [deleting, setDeleting] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState<{
+    id: string;
+    name: string;
+    fromDetail?: boolean;
+  } | null>(null);
 
   const remove = () => {
     if (deleting === null) return;
-    const id = deleting.id;
+    const { id, fromDetail } = deleting;
     setDeleting(null);
     if (!live) return;
     mutations.deleteSkill.mutate(id, {
       onSuccess: (result) => {
         if (!result.systemTrash)
           toastSuccess(t('副本不在废纸篓，已移到 {path}', { path: result.trashedTo }));
+        if (fromDetail) closeSkill();
       },
       onError: (error) => {
-        if (error instanceof ApiError && error.status === 404) return;
+        if (error instanceof ApiError && error.status === 404) {
+          if (fromDetail) closeSkill();
+          return;
+        }
         toastError(t('删除技能失败，请重试。'), error);
       },
     });
   };
 
+  const computerSkillsSection =
+    computerSkills.length === 0 ? null : (
+      <div className="mt-4" data-testid="computer-skills-section">
+        <SettingsCard className="divide-y-0">
+          <Button
+            variant="ghost"
+            data-testid="computer-skills-toggle"
+            aria-expanded={hostOpen}
+            className={cn(
+              SETTINGS_ROW_CLS,
+              'h-auto w-full rounded-none font-normal text-content-secondary hover:bg-menu-hover hover:text-foreground dark:hover:bg-menu-hover',
+            )}
+            onClick={() => setHostOpen((open) => !open)}
+          >
+            <span className="truncate text-ui">
+              {t('来自执行机（{count}）', { count: computerSkills.length })}
+            </span>
+            <ChevronRight
+              aria-hidden
+              className={cn(
+                'size-5 flex-none text-content-tertiary transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                hostOpen && 'rotate-90',
+              )}
+            />
+          </Button>
+          <Disclosure open={hostOpen}>
+            <div className="divide-y divide-border border-t border-border">
+              {computerSkills.map((skill) => (
+                <ResourceRow key={skill.name} onOpen={() => openSkill(skill.name)}>
+                  <RowText>
+                    <RowTitle>{skill.name}</RowTitle>
+                    <RowDesc>{skill.description}</RowDesc>
+                  </RowText>
+                  <RowMeta>{t('来自 {name}', { name: skill.computerName ?? '' })}</RowMeta>
+                  <RowChevron />
+                </ResourceRow>
+              ))}
+            </div>
+          </Disclosure>
+        </SettingsCard>
+      </div>
+    );
+
   return (
     <PageShell route={SKILLS_HREF} title={t('技能')} selected={SKILLS_HREF} fixture={fixture}>
-      <QueryBoundary
-        query={live ? skillsQ : undefined}
-        isEmpty={rows.length === 0}
-        loadingLabel={t('正在加载技能')}
-        errorTitle={t('技能未能加载')}
-        className="mt-2"
-        empty={
-          <>
-            <EmptyState
-              testId="resource-empty"
-              className="mt-6"
-              icon={Puzzle}
-              title={t(SKILL_PAGE_COPY.empty)}
-              action={{ label: t('新建技能'), onClick: openCreate }}
-            />
-            <div className="mt-2 flex justify-center">
+      {inDetail ? (
+        <SkillDetailView
+          skillId={activeSkillId}
+          skill={activeSkill}
+          onBack={closeSkill}
+          onRenamed={openSkill}
+          onRequestDelete={(target) => setDeleting({ ...target, fromDetail: true })}
+        />
+      ) : (
+        <QueryBoundary
+          query={live ? skillsQ : undefined}
+          isEmpty={managedRows.length === 0}
+          loadingLabel={t('正在加载技能')}
+          errorTitle={t('技能未能加载')}
+          className="mt-2"
+          empty={
+            <>
+              <EmptyState
+                testId="resource-empty"
+                className="mt-6"
+                icon={Puzzle}
+                title={t(SKILL_PAGE_COPY.empty)}
+                action={{ label: t('新建技能'), onClick: () => setCreateOpen(true) }}
+              />
+              <div className="mt-2 flex justify-center">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={TOPBAR_TEXT_BUTTON}
+                  onClick={() => setImportOpen(true)}
+                  data-testid="resource-import"
+                >
+                  <Download aria-hidden className="size-4 text-content-tertiary" />
+                  {t('导入')}
+                </Button>
+              </div>
+              {computerSkillsSection}
+            </>
+          }
+        >
+          <div
+            data-testid="skills-toolbar"
+            className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
+          >
+            <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11">
+              <InputGroupAddon>
+                <Search className="size-5" />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="text"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('搜索技能')}
+                aria-label={t('搜索技能')}
+              />
+            </InputGroup>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="outline" className="pointer-coarse:h-11" />}
+              >
+                <span>{t('排序：{option}', { option: t(sort) })}</span>
+                <ChevronDown className="size-5" />
+              </DropdownMenuTrigger>
+              <KeyedMenuContent align="end" side="bottom" sideOffset={8} aria-label={t('排序')}>
+                <DropdownMenuRadioGroup
+                  value={sort}
+                  onValueChange={(next) => setSort(next as SortKind)}
+                >
+                  {SORT_OPTIONS.map((option) => (
+                    <KeyedMenuRadioItem
+                      key={option}
+                      value={option}
+                      shortcut={SORT_KEYS[option]}
+                      closeOnClick
+                    >
+                      <span>{t(option)}</span>
+                    </KeyedMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </KeyedMenuContent>
+            </DropdownMenu>
+            <div className="flex flex-none items-center gap-2">
               <Button
                 variant="ghost"
                 size="sm"
@@ -134,91 +266,23 @@ export function SkillsPage() {
                 <Download aria-hidden className="size-4 text-content-tertiary" />
                 {t('导入')}
               </Button>
+              {!empty && <ResourceNewButton onClick={() => setCreateOpen(true)} />}
             </div>
-          </>
-        }
-      >
-        <div
-          data-testid="skills-toolbar"
-          className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
-        >
-          <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11">
-            <InputGroupAddon>
-              <Search className="size-5" />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="text"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('搜索技能')}
-              aria-label={t('搜索技能')}
-            />
-          </InputGroup>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<Button variant="outline" className="pointer-coarse:h-11" />}
-            >
-              <span>{t('排序：{option}', { option: t(sort) })}</span>
-              <ChevronDown className="size-5" />
-            </DropdownMenuTrigger>
-            <KeyedMenuContent align="end" side="bottom" sideOffset={8} aria-label={t('排序')}>
-              <DropdownMenuRadioGroup
-                value={sort}
-                onValueChange={(next) => setSort(next as SortKind)}
-              >
-                {SORT_OPTIONS.map((option) => (
-                  <KeyedMenuRadioItem
-                    key={option}
-                    value={option}
-                    shortcut={SORT_KEYS[option]}
-                    closeOnClick
-                  >
-                    <span>{t(option)}</span>
-                  </KeyedMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </KeyedMenuContent>
-          </DropdownMenu>
-          <div className="flex flex-none items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              className={TOPBAR_TEXT_BUTTON}
-              onClick={() => setImportOpen(true)}
-              data-testid="resource-import"
-            >
-              <Download aria-hidden className="size-4 text-content-tertiary" />
-              {t('导入')}
-            </Button>
-            {!empty && <ResourceNewButton onClick={openCreate} />}
           </div>
-        </div>
-        {skills.length === 0 ? (
-          <Empty
-            data-testid="skill-search-empty"
-            className="mt-4 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
-          >
-            {t('没有匹配的技能。')}
-          </Empty>
-        ) : (
-          <ResourceList>
-            {skills.map((skill) => (
-              <ResourceRow
-                key={skill.name}
-                onOpen={() =>
-                  setDialog({
-                    skill: {
-                      id: skill.name,
-                      name: skill.name,
-                      description: skill.description,
-                      ...(skill.computerName !== undefined
-                        ? { computerName: skill.computerName }
-                        : {}),
-                    },
-                  })
-                }
-                menu={
-                  skill.computerName !== undefined ? undefined : (
+          {managedSkills.length === 0 ? (
+            <Empty
+              data-testid="skill-search-empty"
+              className="mt-4 flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+            >
+              {t('没有匹配的技能。')}
+            </Empty>
+          ) : (
+            <ResourceList>
+              {managedSkills.map((skill) => (
+                <ResourceRow
+                  key={skill.name}
+                  onOpen={() => openSkill(skill.name)}
+                  menu={
                     <DropdownMenu>
                       <IconTooltip
                         label={t('{name} 的菜单', { name: skill.name })}
@@ -254,36 +318,38 @@ export function SkillsPage() {
                         </KeyedMenuItem>
                       </KeyedMenuContent>
                     </DropdownMenu>
-                  )
-                }
-              >
-                <RowText>
-                  <RowTitle>{skill.name}</RowTitle>
-                  <RowDesc>{skill.description}</RowDesc>
-                </RowText>
-                {skill.computerName !== undefined && (
-                  <RowMeta>{t('来自 {name}', { name: skill.computerName })}</RowMeta>
-                )}
-                <RowChevron />
-              </ResourceRow>
-            ))}
-          </ResourceList>
-        )}
-      </QueryBoundary>
+                  }
+                >
+                  <RowText>
+                    <RowTitle>{skill.name}</RowTitle>
+                    <RowDesc>{skill.description}</RowDesc>
+                  </RowText>
+                  <RowChevron />
+                </ResourceRow>
+              ))}
+            </ResourceList>
+          )}
+          {computerSkillsSection}
+        </QueryBoundary>
+      )}
       <Suspense
         fallback={
           <DelayedDialogFallback
-            open={dialog !== null}
-            title={t('技能')}
+            open={createOpen}
+            title={t('新建技能')}
             size="m"
-            onClose={() => setDialog(null)}
+            onClose={() => setCreateOpen(false)}
             testId="skill-dialog-loading"
           />
         }
       >
-        <SkillDialog open={dialog !== null} onClose={() => setDialog(null)} skill={dialog?.skill} />
+        <SkillDialog open={createOpen} onClose={() => setCreateOpen(false)} />
       </Suspense>
-      <SkillImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+      <SkillImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        computerSkills={computerRows}
+      />
       <DeleteConfirm
         open={deleting !== null}
         title={t('删除技能「{name}」？', { name: deleting?.name ?? '' })}

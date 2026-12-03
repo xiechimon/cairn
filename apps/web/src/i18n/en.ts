@@ -888,14 +888,11 @@ export const EN: Record<string, string> = {
   排序: 'Sort',
   尚无技能: 'No skills yet',
   新建技能: 'New skill',
-  编辑技能: 'Edit skill',
   'SKILL.md 正文': 'SKILL.md body',
   '这个技能做什么、什么时候用它。': 'What this skill does and when to reach for it.',
   '正在读取 SKILL.md…': 'Loading SKILL.md…',
   '名称和描述由上方表单自动写入，这里只写正文。':
     'Name and description are written automatically from the form above — only the body is written here.',
-  '名称和描述由上方表单自动写入；未在此编辑的文件保持原样。':
-    'Name and description are written automatically from the form above; files not edited here stay untouched.',
   '名称须以字母或数字开头，只能含字母、数字、点、横杠、下划线，最长 64 字符。':
     'The name must start with a letter or digit and may only contain letters, digits, dots, dashes and underscores (64 chars max).',
   '描述不要用引号整体包裹——保存时引号会被剥去，与表单值不一致。':
@@ -924,8 +921,14 @@ export const EN: Record<string, string> = {
   'SKILL.md 缺少描述': 'SKILL.md has no description',
   搜索技能: 'Search skills',
   '来自 {name}': 'From {name}',
-  '这个技能在 {name} 的技能文件夹里，要修改请到那台电脑上改。':
-    'This skill lives in the skills folder on {name}; change it on that computer.',
+  '来自执行机（{count}）': 'From runners ({count})',
+  '复制为 Cairn 技能': 'Copy to Cairn skill',
+  '已复制为 Cairn 技能': 'Copied to Cairn skills',
+  '复制技能失败，请重试。': 'Copy failed. Try again.',
+  返回技能列表: 'Back to skills',
+  '执行机上没有可导入的技能。': 'No skills found on connected runners.',
+  '这个技能在 {name} 的技能文件夹里，Cairn 不会改写它；复制为 Cairn 技能后可编辑。':
+    'This skill lives in the skills folder on {name}. Cairn does not change it there; copy it to Cairn to edit.',
   '没有匹配的技能。': 'No matching skills.',
   添加密钥: 'Add secret',
   较早: 'earlier',
@@ -3585,8 +3588,8 @@ export const EN: Record<string, string> = {
   已撤销技能学习: 'Undid learned skill',
   '撤销失败，该技能可能已被修改。': 'Undo failed; this skill may have been edited since.',
   '已撤销技能学习「{name}」': 'Undid learned skill "{name}"',
-  '已自动创建技能「{name}」：{summary}': 'Auto-learned skill "{name}": {summary}',
-  '已自动更新技能「{name}」：{summary}': 'Auto-updated skill "{name}": {summary}',
+  '已自动创建技能「{name}」': 'Auto-learned skill "{name}"',
+  '已自动更新技能「{name}」': 'Auto-updated skill "{name}"',
   点对点直连: 'WebRTC direct',
   正在连接: 'Connecting',
   连接状态: 'Connection status',

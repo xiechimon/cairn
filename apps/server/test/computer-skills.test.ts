@@ -323,4 +323,106 @@ describe('skills on every computer', () => {
     s.db.update(machine).set({ retiredAt: Date.now() }).where(eq(machine.id, mac.machineId)).run();
     expect(await list(s)).toEqual([]);
   });
+
+  test('importing a computerSkillId copies all files into Cairn managed skills and unlocks edit/delete', async () => {
+    const s = world();
+    const mac = await enroll(s, 'macbook');
+    await publish(s, mac, [skillFolder('deploy-notes', 'run checks', 'deploy steps')], 1000);
+
+    const before = await s.app.request(`/api/teams/${s.team.id}/skills/deploy-notes`);
+    expect(((await before.json()) as { computerName?: string }).computerName).toBe('macbook');
+
+    const copy = await s.app.request(`/api/teams/${s.team.id}/skills/import`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computerSkillId: 'deploy-notes' }),
+    });
+    expect(copy.status).toBe(201);
+    const created = (await copy.json()) as { id: string; name: string; computerName?: string };
+    expect(created.id).toBe('deploy-notes');
+    expect(created.computerName).toBeUndefined();
+
+    const rows = await list(s);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.computerName).toBeUndefined();
+
+    const detail = await s.app.request(`/api/teams/${s.team.id}/skills/deploy-notes`);
+    expect(detail.status).toBe(200);
+    const detailBody = (await detail.json()) as { fileNames: string[]; computerName?: string };
+    expect(detailBody).toMatchObject({ fileNames: ['notes/extra.md', 'SKILL.md'] });
+    expect(detailBody.computerName).toBeUndefined();
+
+    const extra = await s.app.request(
+      `/api/teams/${s.team.id}/skills/deploy-notes/file?fileName=notes/extra.md`,
+    );
+    expect(extra.status).toBe(200);
+    expect(await extra.json()).toMatchObject({ content: 'extra for deploy-notes' });
+
+    const edit = await s.app.request(`/api/teams/${s.team.id}/skills/deploy-notes`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'deploy-notes',
+        description: 'updated steps',
+        files: [
+          {
+            path: 'SKILL.md',
+            content: '---\nname: deploy-notes\ndescription: updated steps\n---\nnew body\n',
+          },
+        ],
+      }),
+    });
+    expect(edit.status).toBe(200);
+
+    const del = await s.app.request(`/api/teams/${s.team.id}/skills/deploy-notes`, {
+      method: 'DELETE',
+    });
+    expect(del.status).toBe(200);
+  });
+
+  test('importing computerSkillId rejects missing (404), already-managed (409), and non-owner (403)', async () => {
+    const s = world();
+    const missing = await s.app.request(`/api/teams/${s.team.id}/skills/import`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computerSkillId: 'does-not-exist' }),
+    });
+    expect(missing.status).toBe(404);
+
+    await s.app.request('/api/skills', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'already-managed',
+        description: 'managed',
+        files: [
+          {
+            path: 'SKILL.md',
+            content: '---\nname: already-managed\ndescription: managed\n---\nbody\n',
+          },
+        ],
+      }),
+    });
+    const clash = await s.app.request(`/api/teams/${s.team.id}/skills/import`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ computerSkillId: 'already-managed' }),
+    });
+    expect(clash.status).toBe(409);
+
+    const secured = bootServer({
+      authToken: 'owner-secret',
+      ownerChannel: { key: 'required-owner-channel-key' },
+    });
+    disposables.push(() => secured.dispose());
+    const forbidden = await secured.app.request(`/api/teams/${secured.team.id}/skills/import`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer owner-secret',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ computerSkillId: 'does-not-exist' }),
+    });
+    expect(forbidden.status).toBe(403);
+  });
 });

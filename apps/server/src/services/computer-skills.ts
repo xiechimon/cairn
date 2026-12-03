@@ -16,6 +16,8 @@ import {
   type MachineComputerSkillUploadBody,
   SKILL_DIR_NAME_RE,
   SKILL_ENTRY_FILE,
+  type SkillFileBody,
+  type SkillRecord,
 } from '@cairn/shared';
 import {
   checkComputerSkillFiles,
@@ -28,7 +30,14 @@ import { computerSkill, machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { NotFoundError } from './builds.js';
-import { type LocalSkill, listSkillFiles, readSkillFile, scanLocalSkills } from './skills.js';
+import {
+  createLocalSkill,
+  type LocalSkill,
+  listSkillFiles,
+  readSkillFile,
+  type SkillAuditActor,
+  scanLocalSkills,
+} from './skills.js';
 
 export interface SkillsSource {
   db: Db;
@@ -318,4 +327,31 @@ export function refuseComputerSkill(deps: SkillsSource, id: string): void {
       `skill ${id} comes from a skills folder on ${found.skill.computerName}; change or remove it there`,
     );
   }
+}
+
+export function copyComputerSkillToManaged(
+  deps: SkillsSource & { teamId: string; actor: SkillAuditActor },
+  skillId: string,
+): SkillRecord {
+  const found = resolveTeamSkill(deps, skillId);
+  if (found === null) throw new NotFoundError(`skill ${skillId}`);
+  if (!isComputerSkill(found.skill)) {
+    throw new HttpError(409, `skill ${skillId} is already managed by Cairn`);
+  }
+  const files: SkillFileBody[] = [];
+  for (const path of listSkillFiles(found.dir)) {
+    const content = readSkillFile(found.dir, path);
+    if (content === null) {
+      throw new NotFoundError(`skill file ${skillId}/${path}`);
+    }
+    files.push({ path, content });
+  }
+  const entry = files.find((f) => f.path === SKILL_ENTRY_FILE);
+  const fm = entry === undefined ? {} : parseSkillFrontmatter(entry.content);
+  const name = fm.name ?? found.skill.name;
+  const description = fm.description ?? found.skill.description ?? name;
+  return createLocalSkill(
+    { db: deps.db, skillsDir: deps.skillsDir, teamId: deps.teamId, actor: deps.actor },
+    { name, description, files },
+  );
 }

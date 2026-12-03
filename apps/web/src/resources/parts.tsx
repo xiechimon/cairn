@@ -100,7 +100,7 @@ export function ResourceRow({
 }
 
 export function RowText({ className, children }: { className?: string; children: ReactNode }) {
-  return <span className={cn('flex min-w-0 flex-col', className)}>{children}</span>;
+  return <span className={cn('flex min-w-0 flex-1 flex-col', className)}>{children}</span>;
 }
 
 export function RowLine({ className, children }: { className?: string; children: ReactNode }) {

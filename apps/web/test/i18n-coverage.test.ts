@@ -64,6 +64,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
   'resources/mcp-connector-dialog.tsx::Bearer …': 'HTTP auth scheme',
   'resources/secret-dialog.tsx::MY_VAR': 'env var example',
   'resources/skill-dialog.tsx::deploy-to-prod': 'skill name example',
+  'resources/skill-detail-view.tsx::deploy-to-prod': 'skill name example',
   'resources/upstream-model-picker.tsx::HTTP ': 'protocol literal in the `HTTP ${status}` tooltip',
   'routes/api-key-create-dialog.tsx::MY_KEY': 'env var example',
   'routes/im-page.tsx::123456:ABC…': 'bot token shape',

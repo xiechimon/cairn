@@ -38,12 +38,28 @@ async function stubImport(page: Page, seed: SkillRow[] = []) {
 
   await page.route('**/api/teams/*/skills/import', (route, request) => {
     importCalls.push({ url: request.url(), body: request.postDataJSON() });
-    const body = request.postDataJSON() as { localPath?: string; url?: string };
+    const body = request.postDataJSON() as {
+      localPath?: string;
+      url?: string;
+      computerSkillId?: string;
+    };
     const failing = failures.get(body.localPath ?? '');
     if (failing !== undefined) {
       return route.fulfill({ status: failing.status, json: { error: failing.error } });
     }
     if (importStatus === 201) {
+      if (body.computerSkillId !== undefined) {
+        const idx = store.findIndex((s) => s.id === body.computerSkillId);
+        const rec: SkillRow = {
+          id: body.computerSkillId,
+          teamId: 'team-1',
+          name: body.computerSkillId,
+          description: idx !== -1 ? store[idx]!.description : '从执行机导入的技能',
+        };
+        if (idx !== -1) store[idx] = rec;
+        else store.push(rec);
+        return route.fulfill({ status: 201, json: rec });
+      }
       const name = body.localPath !== undefined ? 'from-path' : 'from-url';
       const rec: SkillRow = {
         id: name,
@@ -139,42 +155,99 @@ test('live import 409 same name: headline translated readably', async ({ page })
   await expect(error).not.toContainText('already exists');
 });
 
-test('a skill from another computer sits in the one list with a quiet source, no delete and a read-only view', async ({ page }) => {
+test('computer-origin skills stay collapsed below the main list, open read-only in 3rd-level view, and copy to Cairn', async ({ page }) => {
   await stubBoot(page);
-  await stubImport(page, [
+  const { importCalls, store } = await stubImport(page, [
     { id: 'review', teamId: 'team-1', name: 'review', description: '评审' },
     {
       id: 'deploy-notes',
       teamId: 'team-1',
       name: 'deploy-notes',
-      description: '部署记录',
+      description: '部署',
       computerName: 'macbook',
     },
   ]);
+  await page.route('**/api/teams/*/skills/deploy-notes', (route, request) => {
+    if (request.method() !== 'GET') return route.fallback();
+    const rec = store.find((s) => s.id === 'deploy-notes');
+    return route.fulfill({ json: { ...rec, fileNames: ['SKILL.md'] } });
+  });
   await page.route('**/api/teams/*/skills/deploy-notes/file*', (route) =>
     route.fulfill({
       json: {
         fileName: 'SKILL.md',
-        content: '---\nname: deploy-notes\ndescription: 部署记录\n---\n先备份再发布\n',
+        content: '---\nname: deploy-notes\ndescription: 部署\n---\n先备份再发布\n',
       },
     }),
   );
   await page.goto(SKILLS);
-  const rows = page.getByTestId('resource-row');
-  await expect(rows).toHaveCount(2);
-  const remote = rows.filter({ hasText: 'deploy-notes' });
+  const mainGroup = page.getByTestId('resource-group');
+  await expect(mainGroup.getByTestId('resource-row')).toHaveCount(1);
+  await expect(mainGroup).toContainText('review');
+  await expect(mainGroup).not.toContainText('deploy-notes');
+
+  const toggle = page.getByTestId('computer-skills-toggle');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toContainText('来自执行机（1）');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+  const hostSection = page.getByTestId('computer-skills-section');
+  const remote = hostSection.getByTestId('resource-row').filter({ hasText: 'deploy-notes' });
+  await expect(remote).toBeVisible();
   await expect(remote).toContainText('来自 macbook');
-  await expect(rows.filter({ hasText: 'review' })).not.toContainText('来自');
   await expect(page.getByTestId('skill-row-menu')).toHaveCount(1);
 
+  const rowBox = await remote.boundingBox();
+  const metaBox = await remote.getByText('来自 macbook').boundingBox();
+  expect(rowBox).not.toBeNull();
+  expect(metaBox).not.toBeNull();
+  expect((rowBox!.x + rowBox!.width) - (metaBox!.x + metaBox!.width)).toBeLessThan(72);
+
   await remote.click();
-  const dialog = page.getByRole('dialog', { name: '技能' });
-  await expect(dialog.locator('#dlg-skill-body')).toHaveValue('先备份再发布\n');
-  await expect(dialog.locator('#dlg-skill-body')).toHaveAttribute('readonly', '');
-  await expect(dialog).toContainText('macbook');
-  await expect(dialog.getByRole('button', { name: '保存' })).toHaveCount(0);
-  await dialog.getByRole('button', { name: '关闭' }).last().click();
+  await expect(page.getByRole('dialog', { name: '技能' })).toHaveCount(0);
+  await expect(page.getByTestId('settings-breadcrumb-section')).toHaveText('技能');
+  await expect(page.getByTestId('settings-head')).toHaveText('deploy-notes');
+  const detail = page.getByTestId('skill-detail-view');
+  await expect(detail).toContainText('先备份再发布');
+  await expect(detail).toContainText('macbook');
+  await expect(page.getByTestId('skill-detail-edit')).toHaveCount(0);
+
+  await page.getByTestId('skill-copy-to-cairn').click();
+  expect(importCalls.map((c) => c.body)).toEqual([{ computerSkillId: 'deploy-notes' }]);
+  await expect(page.getByTestId('skill-detail-edit')).toBeVisible();
+  await expect(page.getByTestId('skill-copy-to-cairn')).toHaveCount(0);
+
+  await page.getByTestId('settings-breadcrumb-section').click();
+  await expect(mainGroup.getByTestId('resource-row')).toHaveCount(2);
+  await expect(page.getByTestId('computer-skills-toggle')).toHaveCount(0);
+});
+
+test('import dialog computers tab lists computer-origin skills and imports selected via computerSkillId', async ({ page }) => {
+  await stubBoot(page);
+  const { importCalls } = await stubImport(page, [
+    {
+      id: 'agent-reach',
+      teamId: 'team-1',
+      name: 'agent-reach',
+      description: '联网读取工具链',
+      computerName: 'xmonsMac-3574.local',
+    },
+  ]);
+  await page.goto(SKILLS);
+  await page.getByTestId('resource-import').click();
+  const dialog = page.getByRole('dialog', { name: '导入技能' });
+  await dialog.getByTestId('skill-import-tab-computers').click();
+
+  const row = dialog.getByTestId('skill-candidate').filter({ hasText: 'agent-reach' });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('xmonsMac-3574.local');
+  await row.getByRole('checkbox').click();
+  await dialog.getByRole('button', { name: '导入 1 个' }).click();
+
   await expect(dialog).toBeHidden();
+  expect(importCalls.map((c) => c.body)).toEqual([{ computerSkillId: 'agent-reach' }]);
+  await expect(page.getByTestId('resource-group').getByTestId('resource-row')).toHaveCount(1);
 });
 
 test('pick from GitHub: shows connect gate when disconnected, lists repo skills and imports selected URLs when connected', async ({ page }) => {

@@ -25,7 +25,13 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { GithubConnectionDeviceDialog } from '../pages/github-connection-device-dialog.js';
 
-type Tab = 'github' | 'source';
+type Tab = 'github' | 'source' | 'computers';
+
+export interface ComputerSkillCandidate {
+  name: string;
+  description: string;
+  computerName?: string;
+}
 
 interface CandidateItem {
   id: string;
@@ -176,7 +182,15 @@ function CandidateList({
   );
 }
 
-export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SkillImportDialog({
+  open,
+  onClose,
+  computerSkills = [],
+}: {
+  open: boolean;
+  onClose: () => void;
+  computerSkills?: ComputerSkillCandidate[];
+}) {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
@@ -186,6 +200,7 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<ErrorCopy | null>(null);
   const [githubQuery, setGithubQuery] = useState('');
+  const [computersQuery, setComputersQuery] = useState('');
   const [githubRepo, setGithubRepo] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [deviceOpen, setDeviceOpen] = useState(false);
@@ -225,6 +240,7 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
       setSource(null);
       setError(null);
       setGithubQuery('');
+      setComputersQuery('');
       setGithubRepo('');
       setPickerOpen(false);
       setDeviceOpen(false);
@@ -263,10 +279,29 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
             (c.description ?? '').toLowerCase().includes(githubNeedle),
         );
 
+  const computerCandidates: CandidateItem[] = computerSkills.map((skill) => ({
+    id: skill.name,
+    description: skill.description === '' ? null : skill.description,
+    sourcePath: skill.name,
+    subtitle: skill.computerName ?? null,
+    alreadyImported: false,
+    problem: null,
+  }));
+  const computerNeedle = computersQuery.trim().toLowerCase();
+  const shownComputers =
+    computerNeedle === ''
+      ? computerCandidates
+      : computerCandidates.filter(
+          (c) =>
+            c.id.toLowerCase().includes(computerNeedle) ||
+            (c.subtitle ?? '').toLowerCase().includes(computerNeedle) ||
+            (c.description ?? '').toLowerCase().includes(computerNeedle),
+        );
+
   const trimmedSource = source?.trim() ?? '';
   const sourceFilled = trimmedSource !== '';
   const busy = importing || mutations.importSkill.isPending;
-  const submittable = !busy && (tab === 'github' ? selected.size > 0 : sourceFilled);
+  const submittable = !busy && (tab === 'source' ? sourceFilled : selected.size > 0);
 
   const toggle = (c: CandidateItem) =>
     setSelected((prev) => {
@@ -276,20 +311,24 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
       return next;
     });
 
-  const selectAll = (all: boolean) =>
+  const selectAll = (all: boolean) => {
+    const visible = tab === 'computers' ? shownComputers : shownGithub;
     setSelected((prev) => {
       const next = new Set(prev);
-      if (all) for (const c of addableCandidates(shownGithub, prev)) next.add(c.sourcePath);
-      else for (const c of shownGithub) next.delete(c.sourcePath);
+      if (all) for (const c of addableCandidates(visible, prev)) next.add(c.sourcePath);
+      else for (const c of visible) next.delete(c.sourcePath);
       return next;
     });
+  };
 
-  const importPicked = async () => {
+  const importPicked = async (kind: 'url' | 'computerSkillId') => {
     setImporting(true);
     const errors = new Map<string, ErrorCopy>();
     for (const ref of selected) {
       try {
-        await mutations.importSkill.mutateAsync({ url: ref });
+        await mutations.importSkill.mutateAsync(
+          kind === 'url' ? { url: ref } : { computerSkillId: ref },
+        );
       } catch (err) {
         errors.set(ref, serverErrorCopy(err, t));
       }
@@ -339,7 +378,11 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
     }
     setError(null);
     if (tab === 'github') {
-      void importPicked();
+      void importPicked('url');
+      return;
+    }
+    if (tab === 'computers') {
+      void importPicked('computerSkillId');
       return;
     }
     if (!sourceFilled) return;
@@ -353,7 +396,7 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
   };
 
   const primaryLabel =
-    tab === 'github' && selected.size > 0
+    (tab === 'github' || tab === 'computers') && selected.size > 0
       ? t('导入 {count} 个', { count: selected.size })
       : t('导入');
 
@@ -381,9 +424,40 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
               options={[
                 { value: 'source', label: t('路径或链接'), testId: 'skill-import-tab-source' },
                 { value: 'github', label: t('从 GitHub 选择'), testId: 'skill-import-tab-github' },
+                { value: 'computers', label: t('执行机'), testId: 'skill-import-tab-computers' },
               ]}
             />
-            {tab === 'github' ? (
+            {tab === 'computers' ? (
+              <>
+                {computerCandidates.length > 0 && (
+                  <Input
+                    aria-label={t('搜索技能')}
+                    className={FORM_CONTROL_CLS}
+                    value={computersQuery}
+                    onChange={(event) => setComputersQuery(event.target.value)}
+                    placeholder={t('搜索技能')}
+                  />
+                )}
+                {shownComputers.length === 0 ? (
+                  <Empty
+                    data-testid="skill-candidates-empty"
+                    className="flex-none items-start justify-start p-0 text-left text-meta text-content-tertiary"
+                  >
+                    {computerCandidates.length === 0
+                      ? t('执行机上没有可导入的技能。')
+                      : t('没有匹配的技能。')}
+                  </Empty>
+                ) : (
+                  <CandidateList
+                    candidates={shownComputers}
+                    selected={selected}
+                    failed={failed}
+                    onToggle={toggle}
+                    onSelectAll={selectAll}
+                  />
+                )}
+              </>
+            ) : tab === 'github' ? (
               connectionPending ? (
                 <p className="text-meta text-content-tertiary">{t('正在检查 GitHub 连接…')}</p>
               ) : !connected ? (
@@ -419,6 +493,7 @@ export function SkillImportDialog({ open, onClose }: { open: boolean; onClose: (
                     onPick={(fullName) => {
                       setGithubRepo(fullName);
                       setGithubQuery('');
+                      setComputersQuery('');
                       setSelected(new Set());
                       setFailed(new Map());
                       setError(null);

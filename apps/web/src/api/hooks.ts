@@ -1275,16 +1275,32 @@ export const useSkillGithubCandidates = (
     retry: false,
   });
 
-export const useSkillFile = (
+export const useSkillDetail = (
   teamId: string | undefined,
   skillId: string | undefined,
   enabled: boolean,
 ) =>
   useQuery({
-    queryKey: ['skillFile', teamId, skillId],
+    queryKey: ['skillDetail', teamId, skillId],
+    queryFn: () =>
+      api.get<SkillRecord & { fileNames: string[] }>(
+        `/api/teams/${teamId}/skills/${encodeURIComponent(skillId ?? '')}`,
+      ),
+    enabled: enabled && teamId !== undefined && skillId !== undefined,
+    retry: false,
+  });
+
+export const useSkillFile = (
+  teamId: string | undefined,
+  skillId: string | undefined,
+  enabled: boolean,
+  fileName: string = SKILL_ENTRY_FILE,
+) =>
+  useQuery({
+    queryKey: ['skillFile', teamId, skillId, fileName],
     queryFn: () =>
       api.get<{ fileName: string; content: string }>(
-        `/api/teams/${teamId}/skills/${encodeURIComponent(skillId ?? '')}/file?fileName=${SKILL_ENTRY_FILE}`,
+        `/api/teams/${teamId}/skills/${encodeURIComponent(skillId ?? '')}/file?fileName=${encodeURIComponent(fileName)}`,
       ),
     enabled: enabled && teamId !== undefined && skillId !== undefined,
     retry: false,
@@ -1550,6 +1566,7 @@ export function useApiMutations(teamId: string | undefined) {
   const invalidateSkillScope = () => {
     invalidateKeys(qc, [
       ['skills', teamId],
+      ['skillDetail', teamId],
       ['skillFile', teamId],
     ]);
   };

@@ -43,8 +43,10 @@ export function SkillLearningNoticeRow({ item }: { item: SkillLearningNoticeItem
   const label = isUndone
     ? t('已撤销技能学习「{name}」', { name: item.skillName })
     : item.action === 'create'
-      ? t('已自动创建技能「{name}」：{summary}', { name: item.skillName, summary: item.summary })
-      : t('已自动更新技能「{name}」：{summary}', { name: item.skillName, summary: item.summary });
+      ? t('已自动创建技能「{name}」', { name: item.skillName })
+      : t('已自动更新技能「{name}」', { name: item.skillName });
+
+  const skillHref = `${settingsHref('skills')}?skill=${encodeURIComponent(item.skillId)}`;
 
   return (
     <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
@@ -52,7 +54,25 @@ export function SkillLearningNoticeRow({ item }: { item: SkillLearningNoticeItem
         layout="separator"
         icon={null}
         testId="chief-skill-learning-notice"
-        label={label}
+        label={
+          isUndone ? (
+            label
+          ) : (
+            <span>
+              <Link
+                to={skillHref}
+                tabIndex={-1}
+                data-testid="skill-learning-name"
+                className="text-inherit no-underline hover:text-foreground hover:underline"
+              >
+                {label}
+              </Link>
+            </span>
+          )
+        }
+        info={!isUndone && item.summary.trim() !== '' ? item.summary : undefined}
+        className="before:min-w-6 after:min-w-6"
+        contentClassName="truncate text-nowrap"
         actions={
           !isUndone ? (
             <span className="inline-flex flex-none items-center gap-0.5">
@@ -61,11 +81,7 @@ export function SkillLearningNoticeRow({ item }: { item: SkillLearningNoticeItem
                 size="sm"
                 className={NOTICE_ACTION_CLS}
                 data-testid="skill-learning-view"
-                render={
-                  <Link
-                    to={`${settingsHref('skills')}?skill=${encodeURIComponent(item.skillId)}`}
-                  />
-                }
+                render={<Link to={skillHref} />}
               >
                 {t('查看')}
               </Button>

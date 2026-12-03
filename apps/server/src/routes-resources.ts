@@ -554,6 +554,9 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         teamId,
         name: resolved.skill.name,
         description: resolved.skill.description,
+        ...(resolved.skill.computerName !== undefined
+          ? { computerName: resolved.skill.computerName }
+          : {}),
       }),
       fileNames: listSkillFiles(resolved.dir),
     });

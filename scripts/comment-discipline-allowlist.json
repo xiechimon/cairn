@@ -65,21 +65,6 @@
     "reason": "external quirk: esbuild single-file output throws SyntaxError on a duplicate createRequire binding"
   },
   {
-    "path": "apps/web/src/resources/skill-dialog.tsx",
-    "line": "    // eslint-disable-next-line react-hooks/exhaustive-deps -- initialize fields only on the open/close edge",
-    "reason": "tool directive: eslint-disable for react-hooks/exhaustive-deps kept, explanation in English"
-  },
-  {
-    "path": "apps/web/src/resources/skill-dialog.tsx",
-    "line": "    // eslint-disable-next-line react-hooks/exhaustive-deps -- fields===null is the load gate",
-    "reason": "tool directive: eslint-disable for react-hooks/exhaustive-deps kept, explanation in English"
-  },
-  {
-    "path": "apps/web/src/resources/skill-dialog.tsx",
-    "line": "    // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute only when the error object identity changes",
-    "reason": "tool directive: eslint-disable for react-hooks/exhaustive-deps kept, explanation in English"
-  },
-  {
     "path": "apps/web/src/chief/composer-surface.tsx",
     "line": "        {/* deliberate-native: hidden file picker trigger (display:none, opened programmatically); the visible skin is the attachment Button */}",
     "reason": "ui-drift-gate G4 marker: hidden file input is deliberately native"

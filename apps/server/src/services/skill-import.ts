@@ -25,6 +25,7 @@ import {
   samePathOrInside,
 } from '../lib/local-source.js';
 import { NotFoundError } from './builds.js';
+import { copyComputerSkillToManaged } from './computer-skills.js';
 import { readSkillSource, writeSkillSource } from './skill-source-store.js';
 import {
   createLocalSkill,
@@ -642,16 +643,43 @@ export async function importSkill(
   opts: SkillImportOpts,
   body: ImportSkillBody,
 ): Promise<SkillRecord> {
+  if (
+    body.computerSkillId !== undefined &&
+    body.localPath === undefined &&
+    body.url === undefined
+  ) {
+    return copyComputerSkillToManaged(
+      {
+        db: opts.db,
+        skillsDir: opts.skillsDir,
+        dataDir: opts.dataDir,
+        teamId: opts.teamId,
+        actor: opts.actor,
+      },
+      body.computerSkillId,
+    );
+  }
   let collected: Collected;
   let kind: 'localPath' | 'github';
-  if (body.localPath !== undefined && body.url === undefined) {
+  if (
+    body.localPath !== undefined &&
+    body.url === undefined &&
+    body.computerSkillId === undefined
+  ) {
     kind = 'localPath';
     collected = collectFromLocalPath(body.localPath, opts);
-  } else if (body.url !== undefined && body.localPath === undefined) {
+  } else if (
+    body.url !== undefined &&
+    body.localPath === undefined &&
+    body.computerSkillId === undefined
+  ) {
     kind = 'github';
     collected = await collectFromGithubUrl(body.url, opts);
   } else {
-    throw new HttpError(400, 'invalid body: exactly one of localPath or url is required');
+    throw new HttpError(
+      400,
+      'invalid body: exactly one of localPath, url, or computerSkillId is required',
+    );
   }
   const create = assembleCreateBody(
     collected.files,

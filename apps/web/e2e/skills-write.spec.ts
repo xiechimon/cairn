@@ -26,7 +26,7 @@ interface SkillRow {
 
 async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
   const store = [...seed];
-  const files = new Map<string, string>();
+  const files = new Map<string, Map<string, string>>();
   const calls: { method: string; url: string; body?: unknown }[] = [];
   await page.route('**/api/skills*', (route, request) => {
     if (request.method() !== 'GET') return route.fallback();
@@ -53,22 +53,35 @@ async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
       description: body.description,
     };
     store.push(rec);
-    files.set(body.name, body.files[0]?.content ?? '');
+    files.set(
+      body.name,
+      new Map(body.files.map((f) => [f.path, f.content])),
+    );
     return route.fulfill({ status: 201, json: rec });
   });
   await page.route('**/api/teams/*/skills/*/file*', (route, request) => {
-    const sid = decodeURIComponent(request.url().split('/skills/')[1]?.split('/')[0] ?? '');
-    const content = files.get(sid);
+    const url = new URL(request.url());
+    const sid = decodeURIComponent(url.pathname.split('/skills/')[1]?.split('/')[0] ?? '');
+    const fileName = url.searchParams.get('fileName') ?? 'SKILL.md';
+    const content = files.get(sid)?.get(fileName);
     if (content === undefined) {
       return route.fulfill({ status: 404, json: { error: `skill ${sid} not found` } });
     }
-    return route.fulfill({ json: { fileName: 'SKILL.md', content } });
+    return route.fulfill({ json: { fileName, content } });
   });
   await page.route('**/api/teams/*/skills/*', async (route, request) => {
-    if (request.method() !== 'PUT') return route.fallback();
     const sid = decodeURIComponent(
       request.url().split('/skills/')[1]?.split('?')[0]?.replace(/\/$/, '') ?? '',
     );
+    if (request.method() === 'GET') {
+      const rec = store.find((s) => s.id === sid);
+      if (rec === undefined) {
+        return route.fulfill({ status: 404, json: { error: `skill ${sid} not found` } });
+      }
+      const fileNames = [...(files.get(sid)?.keys() ?? ['SKILL.md'])].sort((x, y) => x.localeCompare(y));
+      return route.fulfill({ json: { ...rec, fileNames } });
+    }
+    if (request.method() !== 'PUT') return route.fallback();
     const body = request.postDataJSON() as {
       name: string;
       description: string;
@@ -81,7 +94,10 @@ async function stubSkillStore(page: Page, seed: SkillRow[] = []) {
     }
     const rec: SkillRow = { ...store[idx], id: body.name, name: body.name, description: body.description };
     store[idx] = rec;
-    files.set(body.name, body.files[0]?.content ?? '');
+    const prevMap = files.get(sid) ?? new Map<string, string>();
+    const nextMap = new Map(prevMap);
+    for (const f of body.files) nextMap.set(f.path, f.content);
+    files.set(body.name, nextMap);
     return route.fulfill({ json: rec });
   });
   return { store, files, calls };
@@ -157,35 +173,60 @@ test('live create name-collision 409: dialog stays open, error row headline + se
   await expect(error).not.toContainText('skill directory deploy already exists');
 });
 
-test('live edit: row click prefills the frontmatter split, list reads back consistent after PUT', async ({ page }) => {
+test('live edit: row click opens 3rd-level doc view with multi-file switch, inline edit saves via PUT, breadcrumb returns to list', async ({ page }) => {
   await stubBoot(page);
   const { files, calls } = await stubSkillStore(page, [
     { id: 'deploy', teamId: 'team-1', name: 'deploy', description: '旧描述' },
   ]);
-  files.set('deploy', '---\nname: deploy\ndescription: 旧描述\n---\n\n旧正文\n');
+  files.set(
+    'deploy',
+    new Map([
+      ['SKILL.md', '---\nname: deploy\ndescription: 旧描述\n---\n\n旧正文\n'],
+      ['references/checklist.md', '发布前核对清单\n'],
+    ]),
+  );
   await page.goto(SKILLS);
 
   await page.getByTestId('resource-row').first().click();
-  const dialog = page.getByRole('dialog', { name: '编辑技能' });
-  await expect(dialog).toHaveAccessibleName('编辑技能');
+  await expect(page.getByRole('dialog', { name: '编辑技能' })).toHaveCount(0);
+  await expect(page.getByTestId('settings-breadcrumb-section')).toHaveText('技能');
+  await expect(page.getByTestId('settings-head')).toHaveText('deploy');
 
-  await expect(dialog.locator('#dlg-skill-name')).toHaveValue('deploy');
-  await expect(dialog.locator('#dlg-skill-desc')).toHaveValue('旧描述');
-  await expect(dialog.locator('#dlg-skill-body')).toHaveValue('旧正文\n');
+  const detail = page.getByTestId('skill-detail-view');
+  await expect(detail).toBeVisible();
+  await expect(detail.getByTestId('skill-detail-doc')).toContainText('旧正文');
+  await expect(detail.getByRole('tab').first()).toHaveText('SKILL.md');
+  await expect(detail).not.toContainText('Cairn 技能');
+  await expect(detail).not.toContainText('删除此技能');
+  await page.getByTestId('skill-detail-delete').click();
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm).toContainText('删除技能「deploy」？');
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await detail.getByRole('tab', { name: 'references/checklist.md' }).click();
+  await expect(detail.getByTestId('skill-detail-doc')).toContainText('发布前核对清单');
 
-  await dialog.locator('#dlg-skill-desc').fill('新描述');
-  await dialog.getByRole('button', { name: '保存' }).click();
+  await page.getByTestId('skill-detail-edit').click();
+  await expect(detail.locator('#skill-edit-name')).toHaveValue('deploy');
+  await expect(detail.locator('#skill-edit-desc')).toHaveValue('旧描述');
+  await expect(detail.locator('#skill-edit-body')).toHaveValue('旧正文\n');
 
-  await expect(dialog).toBeHidden();
-  await expect(page.getByTestId('resource-row').first()).toContainText('新描述');
+  await detail.locator('#skill-edit-desc').fill('新描述');
+  await detail.locator('#skill-edit-body').fill('新正文\n');
+  await detail.getByRole('button', { name: '保存' }).click();
+
+  await expect(detail.getByTestId('skill-detail-doc')).toContainText('新正文');
   const put = calls.find((c) => c.method === 'PUT');
   expect(put?.url).toContain('/api/teams/team-1/skills/deploy');
   const body = put?.body as { files: { content: string }[] };
   expect(body.files[0].content).toContain('description: 新描述');
-  expect(body.files[0].content).toContain('旧正文');
+  expect(body.files[0].content).toContain('新正文');
+
+  await page.getByTestId('settings-breadcrumb-section').click();
+  await expect(page.getByTestId('resource-row').first()).toContainText('新描述');
 });
 
-test('live edit prefetch reads 404: form yields to the error block, list invalidated and refetched', async ({ page }) => {
+test('live edit prefetch reads 404: 3rd-level view shows error block, hides edit form, list invalidated and refetched', async ({ page }) => {
   await stubBoot(page);
   const lists: number[] = [];
 
@@ -202,10 +243,10 @@ test('live edit prefetch reads 404: form yields to the error block, list invalid
   await page.goto(SKILLS);
   await page.getByTestId('resource-row').first().click();
 
-  const dialog = page.getByRole('dialog', { name: '编辑技能' });
-  await expect(dialog.getByRole('alert')).toContainText('该技能已不存在');
-  await expect(dialog.locator('#dlg-skill-name')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+  const detail = page.getByTestId('skill-detail-view');
+  await expect(detail.getByRole('alert')).toContainText('该技能已不存在');
+  await expect(detail.locator('#skill-edit-name')).toHaveCount(0);
+  await expect(page.getByTestId('skill-detail-edit')).toHaveCount(0);
   expect(lists.length).toBeGreaterThanOrEqual(2);
 });
 
