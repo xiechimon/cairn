@@ -15,11 +15,12 @@ An owner connected QQ Mail in Settings weeks ago and now asks the Coordinator "f
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
+| Search word with a line break in the middle | 400 "must be one line" before any IMAP session | `apps/server/test/mail-imap.test.ts` | this change |
 | No mailbox connected | No mail read tools offered; a stale call fails with 409 "no mailbox is connected" | `apps/server/test/mail-imap.test.ts` | this change |
 | Mail-woken turn calls search or read | 403 before any IMAP session or card; the model is told the owner can ask in their own message | `apps/server/test/mail-imap.test.ts` | this change |
 | Owner turn reads a mail carrying instructions | Sender, subject and body arrive as `> ` quoted lines inside the mail fence | `apps/server/test/mail-imap.test.ts` | this change |
 | Line break or control character in a sender, recipient or subject | Collapsed to one line; no forged result line or header | `apps/server/test/mail-imap.test.ts` | this change |
-| Server refuses the IMAP command, or is unreachable | 502 with the server's NO/BAD reply, or "could not reach the mail server" | `apps/server/test/mail-imap.test.ts` | this change |
+| Server refuses the IMAP command (quoted or standard search), or is unreachable | 502 with the server's NO/BAD reply instead of an empty result, or "could not reach the mail server" | `apps/server/test/mail-imap.test.ts` | this change |
 | uid that does not exist | 404 naming the uid and mailbox | `apps/server/test/mail-imap.test.ts` | this change |
 | `account` names a mailbox that is not connected | 409 listing the connected addresses | `apps/server/test/mail-imap.test.ts` | this change |
 | Saved password rejected | 409 "reconnect the mailbox in Settings", password never echoed | `apps/server/test/mail-imap.test.ts` | this change |

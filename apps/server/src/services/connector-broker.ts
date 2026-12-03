@@ -130,9 +130,27 @@ const mailAccountArg = z.string().email().max(254).optional();
 
 const mailSearchArgsSchema = z
   .object({
-    query: z.string().trim().min(1).max(200).optional(),
-    from: z.string().trim().min(1).max(254).optional(),
-    subject: z.string().trim().min(1).max(300).optional(),
+    query: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^\r\n]*$/, 'must be one line')
+      .optional(),
+    from: z
+      .string()
+      .trim()
+      .min(1)
+      .max(254)
+      .regex(/^[^\r\n]*$/, 'must be one line')
+      .optional(),
+    subject: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .regex(/^[^\r\n]*$/, 'must be one line')
+      .optional(),
     since: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, 'since must be YYYY-MM-DD')

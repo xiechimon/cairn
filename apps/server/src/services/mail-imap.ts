@@ -1,4 +1,4 @@
-import { ImapFlow } from 'imapflow';
+import { ImapFlow, type ImapTransport } from 'imapflow';
 import { simpleParser } from 'mailparser';
 
 export interface MailboxConfig {
@@ -42,8 +42,9 @@ function clean(value: string | undefined): string | null {
   return text === undefined || text === '' ? null : text;
 }
 
-function imapClient(config: MailboxConfig): ImapFlow {
+function imapClient(config: MailboxConfig, transport?: ImapTransport): ImapFlow {
   return new ImapFlow({
+    ...(transport === undefined ? {} : { transport }),
     host: config.host,
     port: config.port,
     secure: config.port !== 143,
@@ -262,8 +263,12 @@ function isoDate(value: Date | string | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-async function withInbox<T>(config: MailboxConfig, run: (client: ImapFlow) => Promise<T>) {
-  const client = imapClient(config);
+async function withInbox<T>(
+  config: MailboxConfig,
+  transport: ImapTransport | undefined,
+  run: (client: ImapFlow) => Promise<T>,
+) {
+  const client = imapClient(config, transport);
   client.on('error', () => {});
   await connectImap(client);
   try {
@@ -285,60 +290,66 @@ async function withInbox<T>(config: MailboxConfig, run: (client: ImapFlow) => Pr
   }
 }
 
-export const imapMailReader: MailReader = {
-  search: (config, query) =>
-    withInbox(config, async (client) => {
-      const quoted = quotedUtf8SearchCommand(config.host, query);
-      const found =
-        quoted === null
-          ? await client.search(imapSearchCriteria(query), { uid: true })
-          : await quotedUtf8Search(client, quoted);
-      const uids = (found || []).sort((a, b) => b - a).slice(0, query.limit);
-      if (uids.length === 0) return [];
-      const rows = await client.fetchAll(
-        uids.join(','),
-        { uid: true, envelope: true, internalDate: true },
-        { uid: true },
-      );
-      return rows
-        .sort((a, b) => b.uid - a.uid)
-        .map((row) => {
-          const from = row.envelope?.from?.[0];
-          return {
-            uid: row.uid,
-            date: isoDate(row.envelope?.date ?? row.internalDate),
-            fromName: clean(from?.name),
-            fromAddress: clean(from?.address)?.toLowerCase() ?? null,
-            subject: clean(row.envelope?.subject),
-          };
-        });
-    }),
-  read: (config, uid) =>
-    withInbox(config, async (client) => {
-      const row = await client.fetchOne(
-        String(uid),
-        {
-          uid: true,
-          envelope: true,
-          internalDate: true,
-          source: { maxLength: MAIL_SOURCE_MAX_BYTES },
-        },
-        { uid: true },
-      );
-      if (row === false) return null;
-      const parsed = row.source === undefined ? null : await simpleParser(row.source);
-      const from = row.envelope?.from?.[0];
-      const to = (row.envelope?.to ?? [])
-        .map((item) => clean(item.address))
-        .filter((item): item is string => item !== null);
-      return {
-        uid: row.uid,
-        date: isoDate(row.envelope?.date ?? row.internalDate),
-        fromName: clean(from?.name),
-        fromAddress: clean(from?.address)?.toLowerCase() ?? null,
-        subject: clean(row.envelope?.subject),
-        to: to.length === 0 ? null : to.join(', '),
-        text: parsed?.text ?? '',
-      };
-    }),
-};
+export function createImapMailReader(transport?: ImapTransport): MailReader {
+  return {
+    search: (config, query) =>
+      withInbox(config, transport, async (client) => {
+        const quoted = quotedUtf8SearchCommand(config.host, query);
+        const found =
+          quoted === null
+            ? await client.search(imapSearchCriteria(query), { uid: true })
+            : await quotedUtf8Search(client, quoted);
+        if (found === false || found === undefined)
+          throw new MailCommandError('the server refused the search');
+        const uids = found.sort((a, b) => b - a).slice(0, query.limit);
+        if (uids.length === 0) return [];
+        const rows = await client.fetchAll(
+          uids.join(','),
+          { uid: true, envelope: true, internalDate: true },
+          { uid: true },
+        );
+        return rows
+          .sort((a, b) => b.uid - a.uid)
+          .map((row) => {
+            const from = row.envelope?.from?.[0];
+            return {
+              uid: row.uid,
+              date: isoDate(row.envelope?.date ?? row.internalDate),
+              fromName: clean(from?.name),
+              fromAddress: clean(from?.address)?.toLowerCase() ?? null,
+              subject: clean(row.envelope?.subject),
+            };
+          });
+      }),
+    read: (config, uid) =>
+      withInbox(config, transport, async (client) => {
+        const row = await client.fetchOne(
+          String(uid),
+          {
+            uid: true,
+            envelope: true,
+            internalDate: true,
+            source: { maxLength: MAIL_SOURCE_MAX_BYTES },
+          },
+          { uid: true },
+        );
+        if (row === false) return null;
+        const parsed = row.source === undefined ? null : await simpleParser(row.source);
+        const from = row.envelope?.from?.[0];
+        const to = (row.envelope?.to ?? [])
+          .map((item) => clean(item.address))
+          .filter((item): item is string => item !== null);
+        return {
+          uid: row.uid,
+          date: isoDate(row.envelope?.date ?? row.internalDate),
+          fromName: clean(from?.name),
+          fromAddress: clean(from?.address)?.toLowerCase() ?? null,
+          subject: clean(row.envelope?.subject),
+          to: to.length === 0 ? null : to.join(', '),
+          text: parsed?.text ?? '',
+        };
+      }),
+  };
+}
+
+export const imapMailReader: MailReader = createImapMailReader();

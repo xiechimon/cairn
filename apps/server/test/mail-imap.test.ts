@@ -1,6 +1,8 @@
+import { connect as netConnect, createServer as netServer } from 'node:net';
 import { join } from 'node:path';
 import { MAIL_FENCE_OPEN, type MailAccountRecord } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
+import type { ImapTransport, ImapTransportSocket } from 'imapflow';
 import { describe, expect, test, vi } from 'vitest';
 import {
   actionJournal,
@@ -17,6 +19,7 @@ import { executeRelayToolCall } from '../src/services/machine-relay.js';
 import { createMailAccount } from '../src/services/mail-accounts.js';
 import { createMailConnector } from '../src/services/mail-connector.js';
 import {
+  createImapMailReader,
   imapSearchCriteria,
   MailAuthError,
   type MailboxConfig,
@@ -682,6 +685,15 @@ describe('reading mail from the Coordinator', () => {
     expect(rejected.message).not.toContain(PASSWORD);
   });
 
+  test('a search word with a line break inside is refused as input before any IMAP session', async () => {
+    const { reader, calls } = fakeReader();
+    const { call, ownerTurnId } = await world(reader);
+    const refused = await httpError(() => call(ownerTurnId, 'search', { subject: '发票\n明细' }));
+    expect(refused.status).toBe(400);
+    expect(refused.message).toMatch(/one line/);
+    expect(calls).toEqual([]);
+  });
+
   test('no connected mailbox, a refused IMAP command and an unreachable server each say what happened', async () => {
     const ok = await world(fakeReader().reader);
     const accounts = ok.s.db.select().from(mailAccount).all();
@@ -762,5 +774,136 @@ describe('reading mail from the Coordinator', () => {
     expect(quotedUtf8SearchCommand('imap.qq.com', { subject: 'invoice', limit: 10 })).toBeNull();
     expect(quotedUtf8SearchCommand('imap.gmail.com', { subject: '发票', limit: 10 })).toBeNull();
     expect(quotedUtf8SearchCommand('notqq.com', { subject: '发票', limit: 10 })).toBeNull();
+  });
+});
+
+describe('mailbox search on the IMAP wire', () => {
+  async function imapServer(searchReply: string) {
+    const lines: string[] = [];
+    const server = netServer((socket) => {
+      socket.write('* OK ready\r\n');
+      let buffer = Buffer.alloc(0);
+      let pending: { head: string; size: number } | null = null;
+      const answer = (line: string) => {
+        lines.push(line);
+        const [tag, verb = '', sub = ''] = line.split(' ');
+        const command = `${verb} ${sub}`.toUpperCase();
+        if (command.startsWith('CAPABILITY'))
+          socket.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
+        else if (command.startsWith('EXAMINE') || command.startsWith('SELECT'))
+          socket.write(
+            `* 9 EXISTS\r\n* OK [UIDVALIDITY 1] v\r\n* OK [UIDNEXT 10] n\r\n${tag} OK [READ-ONLY] done\r\n`,
+          );
+        else if (command === 'UID SEARCH') socket.write(searchReply.replaceAll('TAG', tag ?? ''));
+        else if (command === 'UID FETCH')
+          socket.write(
+            `* 1 FETCH (UID 7 ENVELOPE ("Fri, 20 Nov 2026 10:00:00 +0000" "=?UTF-8?B?5Y+R56Wo?=" (("Shop" NIL "invoice" "shop.example")) NIL NIL NIL NIL NIL NIL NIL))\r\n` +
+              `* 2 FETCH (UID 4 ENVELOPE ("Sun, 1 Nov 2026 10:00:00 +0000" "old" NIL NIL NIL NIL NIL NIL NIL NIL))\r\n${tag} OK done\r\n`,
+          );
+        else if (command.startsWith('LOGOUT')) {
+          socket.write(`* BYE\r\n${tag} OK bye\r\n`);
+          socket.end();
+        } else socket.write(`${tag} OK done\r\n`);
+      };
+      socket.on('data', (chunk: Buffer) => {
+        buffer = Buffer.concat([buffer, chunk]);
+        for (;;) {
+          if (pending !== null) {
+            if (buffer.length < pending.size) return;
+            const literal = buffer.subarray(0, pending.size).toString('utf8');
+            buffer = buffer.subarray(pending.size);
+            const end = buffer.indexOf('\r\n');
+            if (end < 0) return;
+            const line = `${pending.head}"${literal}"${buffer.subarray(0, end).toString('utf8')}`;
+            buffer = buffer.subarray(end + 2);
+            pending = null;
+            answer(line);
+            continue;
+          }
+          const end = buffer.indexOf('\r\n');
+          if (end < 0) return;
+          const line = buffer.subarray(0, end).toString('utf8');
+          buffer = buffer.subarray(end + 2);
+          const literal = /\{(\d+)\}$/.exec(line);
+          if (literal?.[1] !== undefined) {
+            pending = {
+              head: `${line.slice(0, literal.index)}<literal>`,
+              size: Number(literal[1]),
+            };
+            socket.write('+ go ahead\r\n');
+            continue;
+          }
+          answer(line);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const transport: ImapTransport = {
+      connect: (_options, onConnect) => {
+        const socket = netConnect(address.port, '127.0.0.1');
+        socket.once('connect', onConnect);
+        return socket as unknown as ImapTransportSocket;
+      },
+    };
+    const reader = createImapMailReader(transport);
+    const searchLines = () => lines.filter((line) => / UID SEARCH /.test(line));
+    return { reader, searchLines, close: () => server.close() };
+  }
+
+  const config = (host: string) => ({ host, port: 993, user: 'owner@qq.com', password: PASSWORD });
+
+  test('a Chinese word to QQ Mail goes out as a quoted UTF-8 string and the matches come back newest first', async () => {
+    const wire = await imapServer('* SEARCH 4 7\r\nTAG OK done\r\n');
+    const hits = await wire.reader.search(config('imap.qq.com'), {
+      subject: '发票',
+      since: '2026-11-01',
+      limit: 10,
+    });
+    wire.close();
+    expect(wire.searchLines().map((line) => line.replace(/^\S+ /, ''))).toEqual([
+      'UID SEARCH CHARSET UTF-8 SUBJECT "发票" SINCE 1-Nov-2026',
+    ]);
+    expect(hits.map((hit) => [hit.uid, hit.subject])).toEqual([
+      [7, '发票'],
+      [4, 'old'],
+    ]);
+  });
+
+  test('ASCII words and servers other than QQ Mail keep the standard search command', async () => {
+    const wire = await imapServer('* SEARCH\r\nTAG OK done\r\n');
+    await wire.reader.search(config('imap.qq.com'), { subject: 'invoice', limit: 10 });
+    await wire.reader.search(config('imap.gmail.com'), { subject: '发票', limit: 10 });
+    wire.close();
+    expect(wire.searchLines().map((line) => line.replace(/^\S+ /, ''))).toEqual([
+      'UID SEARCH SUBJECT invoice',
+      'UID SEARCH CHARSET UTF-8 SUBJECT <literal>"发票"',
+    ]);
+  });
+
+  test('QQ Mail refusing the quoted search reports the server reply instead of an empty result', async () => {
+    const wire = await imapServer('TAG NO [BADCHARSET] charset refused\r\n');
+    const failure = await wire.reader
+      .search(config('imap.qq.com'), { subject: '发票', limit: 10 })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    wire.close();
+    expect(failure).toBeInstanceOf(MailCommandError);
+    expect((failure as Error).message).toBe('NO charset refused');
+  });
+
+  test('another server refusing the standard search reports a refusal instead of an empty result', async () => {
+    const wire = await imapServer('TAG NO search refused\r\n');
+    const failure = await wire.reader
+      .search(config('imap.gmail.com'), { subject: 'invoice', limit: 10 })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    wire.close();
+    expect(failure).toBeInstanceOf(MailCommandError);
   });
 });
