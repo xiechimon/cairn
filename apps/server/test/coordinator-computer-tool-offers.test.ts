@@ -65,7 +65,7 @@ describe('Coordinator computer tool offers', () => {
     expect('withheld' in COORDINATOR_COMPUTER_TOOL_OFFERS.shell).toBe(true);
     expect('withheld' in COORDINATOR_COMPUTER_TOOL_OFFERS.stage_attachment).toBe(true);
     expect(COORDINATOR_COMPUTER_TOOL_OFFERS.attach_file).toEqual({
-      offered: 'when_owner_thread_and_team_has_mac',
+      offered: 'when_a_tool_can_return_an_image_or_file',
     });
     expect(isCoordinatorComputerTool('shell')).toBe(false);
     expect(isCoordinatorComputerTool('install_packages')).toBe(false);
@@ -74,7 +74,8 @@ describe('Coordinator computer tool offers', () => {
     expect(computerNames(true, true)).not.toContain('install_packages');
     expect(computerNames(true, true)).not.toContain('computer_manage');
     expect(computerNames(false, true)).toContain('attach_file');
-    expect(computerNames(true, false)).not.toContain('attach_file');
+    expect(computerNames(true, false)).toContain('attach_file');
+    expect(computerNames(false, false)).not.toContain('attach_file');
   });
 
   test('browser tools are offered only when an enrolled computer has the owner Chrome path', () => {

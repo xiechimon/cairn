@@ -169,6 +169,7 @@ describe('M4a Chief machine protocol full loop (02 section 4.3/5.4 + r5 sections
         CHIEF_REPLY_TOOLS.length +
         [REQUEST_SECRET_TOOL_DEF, READ_RESULT_TOOL_DEF].length +
         COMPUTER_REMOTE_TOOLS.length +
+        ['attach_file'].length +
         ['archive_project', 'unarchive_project', 'delete_project'].length +
         [SUBAGENT_TOOL_DEF].length,
     );
@@ -420,6 +421,7 @@ describe('Coordinator router tools over the machine protocol (D60)', () => {
         CHIEF_REPLY_TOOLS.length +
         [REQUEST_SECRET_TOOL_DEF, READ_RESULT_TOOL_DEF].length +
         COMPUTER_REMOTE_TOOLS.length +
+        ['attach_file'].length +
         ['archive_project', 'unarchive_project', 'delete_project'].length +
         [SUBAGENT_TOOL_DEF].length,
     );
