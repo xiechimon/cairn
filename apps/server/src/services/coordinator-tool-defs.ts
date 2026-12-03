@@ -40,6 +40,7 @@ export type CoordinatorComputerToolOffer =
   | { offered: 'when_somebody_can_take_over' }
   | { offered: 'when_machine_reports_computer' }
   | { offered: 'when_owner_thread_and_team_has_mac' }
+  | { offered: 'when_a_tool_can_return_an_image_or_file' }
   | { offered: 'when_owner_mac_reports_own_browser' }
   | { offered: 'when_in_server_and_team_computer_runs_workspace' }
   | { withheld: string };
@@ -61,7 +62,7 @@ export const COORDINATOR_COMPUTER_TOOL_OFFERS: Record<ComputerTool, CoordinatorC
       withheld:
         'the Coordinator uses bash/read/edit/write for quick non-repo work and delegates repo changes to threads',
     },
-    attach_file: { offered: 'when_owner_thread_and_team_has_mac' },
+    attach_file: { offered: 'when_a_tool_can_return_an_image_or_file' },
     stage_attachment: {
       withheld: 'the server stages uploaded chat attachments internally before a turn starts',
     },
@@ -153,8 +154,14 @@ export function coordinatorToolDefs(
             workspaceCwd: options.ownComputerWorkspace === true,
             browser: false,
           }),
-          COORDINATOR_ATTACH_FILE_TOOL,
         ]
+      : []),
+    ...(options.ownComputer === true ||
+    options.ownBrowser === true ||
+    options.agentBrowser === true ||
+    options.desktopTools === true ||
+    options.workspaceTools === true
+      ? [COORDINATOR_ATTACH_FILE_TOOL]
       : []),
     ...(options.ownBrowser === true ? [OWN_BROWSER_TOOL_DEF] : []),
     ...(options.workspaceTools === true ? COORDINATOR_WORKSPACE_TOOLS : []),

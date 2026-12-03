@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { computerMachineName as daemonComputerMachineName } from '../../daemon/src/computer/real-screen.js';
 import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
 import {
+  chiefMessage as chiefMessageTable,
   chief as chiefTable,
   chiefThread as chiefThreadTable,
   computerCall as computerCallTable,
@@ -232,7 +233,37 @@ describe('Coordinator desktop tools', () => {
     receiveComputerFrames(s.db, s.hub, 'omarchy', calls[0]!.callId, [
       { kind: 'done', seq: 1, text: 'screen 1600x1000', images: [image] },
     ]);
-    expect(await result).toEqual({ text: 'screen 1600x1000', images: [image] });
+    const observed = await result;
+    expect(observed.images).toEqual([image]);
+    const handle = /attach_file \{"image": "([^"]+)"\}/.exec(observed.text)?.[1];
+    expect(handle).toBeDefined();
+  });
+
+  test('a screenshot from a Linux computer reaches the chat on a team without the user computer', async () => {
+    const { s, deps } = boot();
+    addMachine(s, 'omarchy', { computer: true });
+    const calls = connect(s, 'omarchy');
+    s.db.update(stepTable).set({ machineId: null }).where(eq(stepTable.id, 'step-a')).run();
+    const image = {
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+      mimeType: 'image/png' as const,
+    };
+    const api = createCoordinatorServerApi(deps);
+    const result = api.relayComputer('step-a', 'computer_observe', {}, 'tc-observe');
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    receiveComputerFrames(s.db, s.hub, 'omarchy', calls[0]!.callId, [
+      { kind: 'done', seq: 1, text: 'screen 1x1', images: [image] },
+    ]);
+    const handle = /attach_file \{"image": "([^"]+)"\}/.exec((await result).text)?.[1];
+    expect(handle).toBeDefined();
+    await api.relayComputer('step-a', 'attach_file', { image: handle }, 'tc-attach');
+    expect(calls).toHaveLength(1);
+    const reply = s.db
+      .select()
+      .from(chiefMessageTable)
+      .where(eq(chiefMessageTable.id, 'attachment-output-step-a'))
+      .get();
+    expect(reply?.content).toMatch(/^!\[Screenshot\]\(attachment:.+\.png\)$/);
   });
 
   test.each([

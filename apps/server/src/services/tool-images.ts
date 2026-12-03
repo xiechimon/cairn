@@ -1,12 +1,11 @@
-import { type ComputerRelayResult, OWN_COMPUTER_NOT_OWNER } from '@cairn/shared';
+import type { ComputerRelayResult } from '@cairn/shared';
 import { and, desc, eq, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { attachment, chiefThread, computerCall, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
-import { isOwner } from './instance-owner.js';
 import type { MachineDeps } from './machine-deps.js';
-import { ownComputerOffered } from './own-computer.js';
+import { refuseRestrictedTurnTool } from './report-turn.js';
 
 const HANDLE = /^img-([0-9a-f]{12})-([1-9])$/;
 const EXT_BY_MIME: Readonly<Record<string, string>> = {
@@ -26,7 +25,11 @@ export function withImageHandles(
   result: ComputerRelayResult,
 ): ComputerRelayResult {
   if (stepRow.kind !== 'chief' || toolCallId === undefined || !result.images?.length) return result;
-  if (!ownComputerOffered(db, stepRow.buildId)) return result;
+  try {
+    refuseRestrictedTurnTool(db, stepRow.prompt, 'attach_file', {}, stepRow.ownerMessageIds ?? []);
+  } catch {
+    return result;
+  }
   const row = db
     .select({ id: computerCall.id, resultImages: computerCall.resultImages })
     .from(computerCall)
@@ -51,7 +54,6 @@ export function attachToolImage(
   const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, stepRow.buildId)).get();
   if (stepRow.kind !== 'chief' || threadRow === undefined)
     throw new HttpError(400, 'attach_file image works only in a Coordinator conversation');
-  if (!isOwner(db, threadRow.userId)) return { text: OWN_COMPUTER_NOT_OWNER };
   const caption = params.caption;
   if (caption !== undefined && (typeof caption !== 'string' || caption.length > 500))
     throw new HttpError(400, 'attach_file caption must be a string of at most 500 characters');

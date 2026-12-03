@@ -137,10 +137,12 @@ function seedPdfAttachment(s: TestServer, id = 'att-pdf-1', fileName = 'resume.p
 }
 
 describe('Coordinator attach_file and upload staging contract', () => {
-  test('attach_file is offered under the same condition as user_computer_shell and routed as a computer tool', () => {
+  test('attach_file is offered whenever a tool can return an image or file and routed as a computer tool', () => {
     expect(COORDINATOR_COMPUTER_TOOL_OFFERS.attach_file).toEqual({
-      offered: 'when_owner_thread_and_team_has_mac',
+      offered: 'when_a_tool_can_return_an_image_or_file',
     });
+    for (const only of [{ agentBrowser: true }, { workspaceTools: true }, { desktopTools: true }])
+      expect(coordinatorToolDefs(only).map((d) => d.name)).toContain('attach_file');
     expect('withheld' in COORDINATOR_COMPUTER_TOOL_OFFERS.stage_attachment).toBe(true);
     expect(coordinatorToolDefs({ ownComputer: true }).map((d) => d.name)).toContain('attach_file');
     expect(coordinatorToolDefs({ ownComputer: false }).map((d) => d.name)).not.toContain(
