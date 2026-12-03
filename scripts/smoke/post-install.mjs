@@ -742,8 +742,8 @@ async function assertModelRow(section, model) {
   );
 }
 
-async function checkModels(page, ctx) {
-  await openSettings(page, ctx, 'routing');
+export async function checkModels(page, ctx) {
+  await openSettings(page, ctx, 'routing?tab=routing');
   const section = page
     .getByRole('dialog', { name: STRINGS[ctx.lang].settings })
     .getByTestId('frequent-models');

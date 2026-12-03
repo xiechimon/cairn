@@ -1018,6 +1018,56 @@ test('the new-task probe names its row, api and sqlite assertions', () => {
   }
 });
 
+test('the new-task probe waits for GET /api/bootstrap or GET /api/projects when loading the board', async () => {
+  const { isProjectsBootstrapResponse, waitForBoardWithProjects } = await import(
+    '../../.claude/skills/verify-cairn/scripts/drive.mjs'
+  );
+  const responseFor = (method, url, ok = true) => ({
+    request: () => ({ method: () => method }),
+    url: () => url,
+    ok: () => ok,
+  });
+
+  assert.equal(
+    isProjectsBootstrapResponse(responseFor('GET', 'http://127.0.0.1:8792/api/bootstrap')),
+    true,
+  );
+  assert.equal(
+    isProjectsBootstrapResponse(
+      responseFor('GET', 'http://127.0.0.1:8792/api/projects?teamId=t1&includeArchived=1'),
+    ),
+    true,
+  );
+  assert.equal(
+    isProjectsBootstrapResponse(responseFor('GET', 'http://127.0.0.1:8792/api/projects/p1/todos')),
+    false,
+  );
+  assert.equal(
+    isProjectsBootstrapResponse(responseFor('POST', 'http://127.0.0.1:8792/api/bootstrap')),
+    false,
+  );
+  assert.equal(
+    isProjectsBootstrapResponse(responseFor('GET', 'http://127.0.0.1:8792/api/bootstrap', false)),
+    false,
+  );
+
+  let predicate = null;
+  let resolveWait = null;
+  const page = {
+    waitForResponse: (fn) => {
+      predicate = fn;
+      return new Promise((resolve) => {
+        resolveWait = resolve;
+      });
+    },
+  };
+  await waitForBoardWithProjects(page, async () => {
+    const bootstrapRes = responseFor('GET', 'http://127.0.0.1:8792/api/bootstrap');
+    if (predicate(bootstrapRes)) resolveWait(bootstrapRes);
+    else throw new Error('board bootstrap response was ignored');
+  });
+});
+
 test('the publish ancestry step skips a diverged candidate and accepts the main tip', (t) => {
   const step = finalize().jobs.publish.steps.find((entry) => entry.id === 'tip');
   assert.ok(step, 'publish re-reads the main tip before staging');

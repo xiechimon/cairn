@@ -299,3 +299,78 @@ test('legacy step samples survive migration exactly, including absent groups', (
     releaseTestTempDir(scratch);
   }
 });
+
+test('checkModels opens the routing tab where frequent-models is rendered', async () => {
+  let visitedUrl = null;
+  const optionLocator = {
+    first: () => ({ waitFor: async () => {} }),
+    allTextContents: async () => [],
+  };
+  const makeModelRow = (model) => ({
+    waitFor: async () => {},
+    getAttribute: async (attr) => (attr === 'data-unavailable' ? null : null),
+    textContent: async () => `${model.name} ${model.vendor}`,
+    locator: (selector) => {
+      if (selector === `svg path[d="${model.iconPath}"]`) {
+        return { count: async () => 1 };
+      }
+      if (selector === '.frequent-model-level') {
+        return {
+          count: async () => 1,
+          first: () => ({
+            click: async () => {
+              optionLocator.allTextContents = async () => [...model.levels];
+            },
+          }),
+        };
+      }
+      return { count: async () => 0 };
+    },
+    page: () => ({
+      getByRole: (role) => (role === 'option' ? optionLocator : {}),
+      keyboard: { press: async () => {} },
+    }),
+  });
+  const sectionLocator = {
+    waitFor: async () => {
+      if (
+        visitedUrl === null ||
+        visitedUrl.pathname !== '/app/settings/routing' ||
+        (visitedUrl.searchParams.get('tab') !== 'routing' &&
+          visitedUrl.hash !== '#frequent-models' &&
+          !visitedUrl.hash.startsWith('#route-'))
+      ) {
+        throw new Error(
+          `frequent-models not rendered for ${visitedUrl?.toString() ?? 'unvisited'}`,
+        );
+      }
+    },
+    getByTestId: (id) => {
+      if (id !== 'frequent-model-row') return { filter: () => ({ waitFor: async () => {} }) };
+      return {
+        filter: ({ hasText }) => {
+          const model = [smoke.SWE2, smoke.CLAUDE].find((item) => item.name === hasText);
+          if (!model) throw new Error(`unexpected model filter: ${hasText}`);
+          return makeModelRow(model);
+        },
+      };
+    },
+  };
+  const page = {
+    goto: async (url) => {
+      visitedUrl = new URL(url);
+    },
+    getByRole: (role, opts) => {
+      if (role === 'dialog' && opts?.name === '设置') {
+        return {
+          waitFor: async () => {},
+          getByTestId: (id) => (id === 'frequent-models' ? sectionLocator : null),
+        };
+      }
+      throw new Error(`unexpected getByRole(${role}, ${JSON.stringify(opts)})`);
+    },
+  };
+  await smoke.checkModels(page, { base: 'http://127.0.0.1:54400', lang: 'zh' });
+  assert.equal(visitedUrl?.pathname, '/app/settings/routing');
+  assert.equal(visitedUrl?.searchParams.get('tab'), 'routing');
+});

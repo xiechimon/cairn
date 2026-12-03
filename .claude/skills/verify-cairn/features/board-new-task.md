@@ -31,7 +31,7 @@ Preconditions:
 
 ## Gotchas
 
-- The direct save only exists when exactly one active project is in scope (`saveProjectId`); seed a single hosted project before driving, and wait for the `GET /api/projects` response before clicking so `projectsQuery` has resolved.
+- The direct save only exists when exactly one active project is in scope (`saveProjectId`); seed a single hosted project before driving, and wait for the `GET /api/bootstrap` (or `GET /api/projects`) response before clicking so `projectsQuery` has resolved.
 - Assert with `[data-section="up_next"] [data-slot="task-row-title"]` inside the `任务` panel, do not guess by tab order / coordinates.
 - The API/DB assertions must align with the same title on the panel — **the title is derived from the body's first line** (placeholder title), the probe's body first line carries a timestamp to avoid colliding with leftover data (a fresh DB theoretically has no leftovers, what it guards against is a reused old stack).
 - An agent backfill (`set_task_meta`) changes the title to the LLM's summary once the task starts — verifying "the title changes after start" belongs to the live chain with a daemon; this feature only pins the placeholder state.
