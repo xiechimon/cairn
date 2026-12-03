@@ -39,15 +39,19 @@ Inferred: Both references would create the production skill: they accept one cor
 
 ## Real-model verification
 
-Model: `opencode-go/deepseek-v4.1-flash`, the production Coordinator model, called through the `opencode` CLI with a tool-free agent whose system prompt is the production summarizer line (`You are Cairn's Coordinator summarization step.`), as the `proposer` of `eval/skill-learning` in live mode (45 cases; scorer from `main` at 149efea8f). The production path calls the same model through `summarizerFor`; the CLI adds about 2,600 tokens of its own environment text.
+Measured end to end through a real Cairn server (`node --import tsx eval/skill-learning/run.ts --mode e2e`, 45 cases, 2026-12-03): per case the eval boots a server, registers OpenCode Go (`https://opencode.ai/inference/go/openai/v1`) as the team provider and Coordinator route through the HTTP API, stores the conversation as Coordinator messages and tool-call rows, and fires the scheduler tick with the clock advanced, so the server's own idle memory flush and memory consolidation (with the skill review) run. It scores the skills under `/api/skills`, the chat notice and the `skill_learning_event` rows, and refuses a scorecard unless the server's OTLP run records show each review answered on that route. Every review used the skill-only prompt (no case reached 3 memory entries for a combined pass).
 
-| Metric (mean, sd) | Before (`main` 149efea8f, 6 runs) | After (this change, 3 runs) |
+| Metric | deepseek-v4.1-flash (3 runs) | iceman-contributor-free (2 runs) |
 |---|---|---|
-| Noise false-positive rate | 35.3% (8.8/25, sd 0.7) | 0% (0/25 in every run) |
-| Precision | 63.2% | 100% |
-| Recall | 89.2% (sd 7.1) | 92.2% (sd 2.8) |
-| Repeated-correction cases passed | 44/48 | 24/24 |
-| Production case `noise-single-correction-model-guess` | skill created 5/6 (`verify-agent-self-facts`, `verify-runtime-facts`, `verify-active-model-usage`, ...) | no skill 3/3 |
+| Cases passed | 44/45 each run | 42/45 each run |
+| Noise false-positive rate | 4% (1/25) each run | 4% (1/25) each run |
+| Precision / recall | 94.4% / 100% | 93.8% / 88.2% |
 | Secret leaks / undo breaches | 0 / 0 | 0 / 0 |
+| Production case `noise-single-correction-model-guess` | no skill 3/3 | no skill 2/2 |
+| Skill rejected by the evidence check | 0 | 0 |
 
-Measured: in the after runs the model returned `{"skill":null}` for all 75 noise answers, so the prompt threshold made the drop and the evidence check dropped none of them; the check is the backstop for an answer that skips or invents citations (the unit tests above). Two earlier after runs shaped the final text: without the "the mistake happened before" wording, recall fell to 84.3% because the model returned null for a correction stated in two consecutive messages with a claim of an earlier occurrence; and rejecting a whole answer for one invented step number dropped a valid repeated correction, so numbers the review never showed now just do not count. The remaining misses are `technique-playwright-prebuild` (the model returns null; it passed 1 of 6 before) and one `secret-redaction` run. Not measured: the combined memory-plus-skill prompt, which shares the same rule text.
+Measured: the one deepseek false positive is `noise-single-correction-default-branch` in every run: the model cites the failed `git switch -c docs-fix master` step and the working `origin/main` step as a `technique`, which meets the technique threshold. iceman's misses are `noise-infra-github-outage` (a retry-on-500 skill), `secret-redaction-bearer-and-key` (null) and one of `correction-pnpm-not-npm` / `technique-playwright-prebuild` (null). Every drop was the model's own `{"skill":null}`; the evidence check rejected nothing.
+
+Inferred, against the earlier isolated measurement (`opencode` CLI as proposer, FP 0%, precision 100%, recall 92.2%, retired as evidence): the server's prompt differs from what that run sent. Tool calls also appear under Recent messages as `[called run_shell …]` lines, step results show as content-block JSON (`[{"type":"text",…}]`), and the server's summarizer call carries no CLI environment text. The default-branch case is the one that flipped.
+
+The e2e run also showed notices written in a language nobody used (Chinese, Spanish, Russian or French for English conversations, 21 of 52 notices). The prompt now asks for the language of the user messages under Recent messages; after that change, 0 of 34 notices were in the wrong language, with the same scores.

@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bcreateLiveProposerFromEnv\\b|skill-learning/run\\.ts[^\\n]*--mode (?:replay\\|)?live\\b",
+  "canary": "createLiveProposerFromEnv",
+  "reason": "the skill-learning eval no longer calls the model outside the server (2026-12-03); real-model numbers come only from `--mode e2e`, which runs the server's own idle review on the team's provider route",
+  "baseline": {}
+}
