@@ -93,3 +93,39 @@ test('pressing Give back lets Esc close the screen before the computer confirms 
   expect(released).toEqual([false]);
   expect(seen.dismissible.at(-1)).toBe(true);
 });
+
+test('a screen opened already in control keeps its bar and the window controls tucked away', async () => {
+  const { host, win } = installPresenceDom();
+  const windowControls: boolean[] = [];
+  Object.assign(win, {
+    matchMedia: () => ({ matches: false }),
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+    cairnDesktop: { windowControls: { setVisible: (visible: boolean) => windowControls.push(visible) } },
+  });
+
+  function Viewer() {
+    const control: ComputerControl = {
+      leaseId: 'lease-1',
+      busy: false,
+      failed: false,
+      controlHeld: true,
+      setHeld: () => {},
+    };
+    const screen = useScreenControl(control);
+    return createElement(ComputerScreenDialog, {
+      onClose: () => {},
+      title: 'omarchy',
+      teamId: 't1',
+      computer,
+      control,
+      screen,
+    });
+  }
+
+  root = createRoot(host as HTMLElement);
+  await act(async () => {
+    root?.render(createElement(I18nProvider, { initialLocale: 'zh', children: createElement(Viewer) }));
+  });
+  expect(windowControls.at(-1)).toBe(false);
+});

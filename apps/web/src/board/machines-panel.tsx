@@ -367,7 +367,7 @@ function MachineCard({
             </span>
           )}
         </span>
-        {screenLive && computer?.handoffReason != null && (
+        {screenLive && !viewing && computer?.handoffReason != null && (
           <Button
             variant="outline"
             size="sm"

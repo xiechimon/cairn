@@ -472,6 +472,12 @@ test('the screen link opens the machine with its screen docked beside Coordinato
   await expect(docked).toBeVisible();
   await expect(docked.getByTestId('machine-screen')).toBeVisible();
   await expect(page.getByTestId('machine-screen-enlarged')).toHaveCount(0);
+  await expect(page.getByTestId('machine-screen-note')).toHaveText('需要你登录');
+  await expect(page.getByRole('button', { name: '接管' })).toHaveCount(1);
+  await expect(docked.getByTestId('machine-screen-control')).toHaveText('接管');
+  await docked.getByTestId('machine-screen-exit').click();
+  await expect(docked).toHaveCount(0);
+  await expect(page.getByTestId('machine-take-over')).toHaveText('接管');
 });
 
 test.describe('on a touch phone', () => {

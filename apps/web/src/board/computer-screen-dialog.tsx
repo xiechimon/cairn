@@ -105,8 +105,8 @@ export function ComputerScreenDialog({
   const revealOnTakeOver = useRef(reveal.show);
   revealOnTakeOver.current = reveal.show;
   useEffect(() => {
-    if (screen.held) revealOnTakeOver.current();
-  }, [screen.held]);
+    if (docked && screen.held) revealOnTakeOver.current();
+  }, [docked, screen.held]);
 
   useEffect(
     () => () => {
