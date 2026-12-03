@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   chiefMessage,
@@ -225,9 +225,28 @@ async function runBurst(w: World, failures: string[]): Promise<void> {
     await w.coordinator.idle();
   })();
   await waitFor(() => chiefSteps(w).some((row) => row.status === 'claimed'), 60_000);
+  const firstTurn = chiefSteps(w).find((row) => row.status === 'claimed')?.id ?? '';
   w.session.handlers?.onMessage(inbound('1+1 等于几？只回数字'));
   await run;
   await drain(w);
+  const shown = w.s.db
+    .select()
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, w.threadId))
+    .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
+    .all();
+  const secondAt = shown.findIndex(
+    (row) => row.role === 'user' && String(row.content).includes('1+1'),
+  );
+  const firstAnswerAt = shown.findLastIndex(
+    (row) =>
+      row.role === 'assistant' &&
+      row.id.includes(firstTurn) &&
+      Array.isArray(row.content) &&
+      (row.content[0] as { type?: string } | undefined)?.type === 'text',
+  );
+  if (secondAt === -1 || firstAnswerAt === -1 || secondAt > firstAnswerAt)
+    failures.push(`second-message-shown-after-first-answer:${secondAt}>${firstAnswerAt}`);
   const sent = sentTexts(w);
   if (!sent.some((t) => /(^|\D)2(\D|$)/.test(t))) failures.push('second-message-unanswered');
   if (!sent.some((t) => t.replace(/\s/g, '') !== '2' && t.length > 3))
