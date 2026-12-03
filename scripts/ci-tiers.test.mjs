@@ -556,7 +556,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'has-code': 'true',
           'gates-needed': 'true',
           'ops-selftests': 'true',
-          'needs-integration': 'true',
+          'needs-integration': 'false',
           'e2e-tier': 'affected',
           'e2e-affected-shards': '[1, 2]',
           'e2e-fallback-core': 'true',
@@ -574,7 +574,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'has-code': 'true',
           'gates-needed': 'true',
           'ops-selftests': 'true',
-          'needs-integration': 'true',
+          'needs-integration': 'false',
           'e2e-tier': 'affected',
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'true',
@@ -582,6 +582,31 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
+      );
+      assert.equal(
+        runClassify({ 'integration/test/stack.test.ts': 'export {};\n' }, { env: preflight })[
+          'needs-integration'
+        ],
+        'true',
+      );
+      assert.equal(
+        runClassify({ 'apps/server/drizzle/0001_init.sql': 'select 1;\n' }, { env: preflight })[
+          'needs-integration'
+        ],
+        'true',
+      );
+      assert.equal(
+        runClassify({ '.github/workflows/ci.yml': 'name: ci\n' }, { env: preflight })[
+          'needs-integration'
+        ],
+        'true',
+      );
+      assert.equal(
+        runClassify(
+          { 'apps/server/src/routes.ts': 'export const r = 2;\n' },
+          { env: preflight, message: 'fix(server): routes\n\nIntegration-Test: run' },
+        )['needs-integration'],
+        'true',
       );
       assert.deepEqual(
         runClassify({ 'docs/research/preflight-doc.md': 'note\n' }, { env: preflight }),
@@ -666,7 +691,7 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'has-code': 'true',
         'gates-needed': 'true',
         'ops-selftests': 'false',
-        'needs-integration': 'true',
+        'needs-integration': 'false',
         'e2e-tier': 'affected',
         'e2e-affected-shards': '[1, 2]',
         'e2e-fallback-core': 'false',
@@ -793,7 +818,10 @@ test('only a preflight run scopes the light vitest shards, and only a selection 
   assert.equal(select.env.BASE_SHA, '${{ needs.changes.outputs.base-sha }}');
   assert.match(select.env.SCOPED, /startsWith\(github\.ref, 'refs\/heads\/preflight\/'\)/);
   assert.match(select.run, /\[ "\$SCOPED" = "true" \] \|\| exit 0/);
-  assert.match(select.run, /node scripts\/vitest-select\.mjs --base="\$BASE_SHA"/);
+  assert.match(
+    select.run,
+    /node scripts\/vitest-select\.mjs --base="\$BASE_SHA" --out="\$RUNNER_TEMP\/vitest-selection\.json" --preflight-direct/,
+  );
   assert.match(select.run, /grep -q '"all":false' "\$RUNNER_TEMP\/vitest-selection\.json"/);
   assert.match(select.run, /CAIRN_VITEST_SELECTION=\$RUNNER_TEMP\/vitest-selection\.json/);
   const run = light.steps.find((step) => step.name === 'Test (vitest, light project)').run;

@@ -363,6 +363,14 @@ export function pruneSharedBarrelRelated(
   return [...new Set(nextRelated)];
 }
 
+export function shouldIncludeRepoReaders(
+  changes,
+  { preflightDirect = false, relatedCount = 0 } = {},
+) {
+  if (!preflightDirect || relatedCount === 0) return true;
+  return changes.some(({ path }) => /^(?:scripts\/|\.claude\/|\.github\/|ops\/)/.test(path));
+}
+
 async function selectSide(vitest, root, allSpecs, changes, alwaysRun) {
   const classified = classifyChanges(changes);
   if (classified.all) return { all: true, files: [], reasons: classified.reasons };
@@ -411,14 +419,25 @@ async function main() {
     }),
   );
   if (!args.out || !args.base) {
-    console.error('usage: vitest-select.mjs --base=<sha> --out=<file>');
+    console.error('usage: vitest-select.mjs --base=<sha> --out=<file> [--preflight-direct]');
     process.exit(2);
   }
-  const alwaysRun = repoReaders();
-  const verdict = await selectTests({ changes: gitChanges(args.base, 'HEAD'), alwaysRun });
+  const preflightDirect =
+    Object.hasOwn(args, 'preflight-direct') && args['preflight-direct'] !== 'false';
+  const changes = gitChanges(args.base, 'HEAD');
+  const classified = classifyChanges(changes);
+  const includeReaders = shouldIncludeRepoReaders(changes, {
+    preflightDirect,
+    relatedCount: classified.related.length,
+  });
+  const alwaysRun = includeReaders ? repoReaders() : [];
+  const verdict = await selectTests({ changes, alwaysRun });
   writeFileSync(args.out, `${JSON.stringify({ all: verdict.all, files: verdict.files })}\n`);
   const label = `reached by the changes since ${args.base.slice(0, 9)}`;
   for (const reason of verdict.reasons) console.log(`[vitest-select]   ${reason}`);
+  if (!includeReaders && !verdict.all) {
+    console.log('[vitest-select] repo-reading tests deferred to post-merge main');
+  }
   console.log(
     verdict.all
       ? `[vitest-select] all ${verdict.total} test files (${label})`

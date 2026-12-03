@@ -11,6 +11,7 @@ import {
   readsOutsideImports,
   SELECTOR_CONFIG,
   selectTests,
+  shouldIncludeRepoReaders,
 } from './vitest-select.mjs';
 
 const FIXTURE = resolve(import.meta.dirname, 'fixtures/vitest-select');
@@ -225,7 +226,7 @@ test('shared barrel pruning targets consumers of exported symbols and excludes u
   }
 });
 
-test('vitest-light selects affected tests before deciding whether fish and zsh must be installed', () => {
+test('vitest-light selects affected tests with --preflight-direct before deciding whether fish and zsh must be installed', () => {
   const workflow = readFileSync(
     resolve(import.meta.dirname, '../.github/workflows/ci.yml'),
     'utf8',
@@ -236,5 +237,40 @@ test('vitest-light selects affected tests before deciding whether fish and zsh m
   const installShellIndex = lightSection.indexOf('Install fish and zsh for the login shell tests');
   assert.ok(selectIndex > 0 && installShellIndex > selectIndex);
   assert.match(lightSection, /CAIRN_VITEST_SELECTION/);
+  assert.match(lightSection, /--preflight-direct/);
   assert.match(lightSection, /skipping fish\/zsh install/);
+});
+
+test('shouldIncludeRepoReaders defers blanket repo-reading tests on preflight product-code changes only', () => {
+  assert.equal(
+    shouldIncludeRepoReaders(modified('apps/server/src/coordinator/cache.ts'), {
+      preflightDirect: false,
+      relatedCount: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldIncludeRepoReaders(
+      modified('apps/server/src/coordinator/cache.ts', 'docs/design/cache.md'),
+      {
+        preflightDirect: true,
+        relatedCount: 1,
+      },
+    ),
+    false,
+  );
+  assert.equal(
+    shouldIncludeRepoReaders(modified('scripts/vitest-select.mjs'), {
+      preflightDirect: true,
+      relatedCount: 1,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldIncludeRepoReaders(modified('docs/notes.md'), {
+      preflightDirect: true,
+      relatedCount: 0,
+    }),
+    true,
+  );
 });

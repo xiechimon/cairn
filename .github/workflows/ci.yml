@@ -112,6 +112,9 @@ jobs:
                     e2e_fallback_core=true
                   fi
                 fi
+                if [ "$needs_integration" = "true" ] && ! printf '%s\n' "$changed" | grep -qE '^(integration/|apps/server/drizzle/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$)' && ! git log -1 --format='%(trailers:key=Integration-Test,valueonly)' HEAD | grep -qx run; then
+                  needs_integration=false
+                fi
                 ;;
             esac
             if [ "$e2e_tier" = "affected" ] && [ "$has_code" != "false" ]; then
@@ -195,7 +198,7 @@ jobs:
 
   check-core:
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name == 'push' && vars.TW_DEV_RUNNER == 'true') && 'tw-dev' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -312,7 +315,7 @@ jobs:
         run: |
           [ "$SCOPED" = "true" ] || exit 0
           [ -n "$BASE_SHA" ] || exit 0
-          node scripts/vitest-select.mjs --base="$BASE_SHA" --out="$RUNNER_TEMP/vitest-selection.json"
+          node scripts/vitest-select.mjs --base="$BASE_SHA" --out="$RUNNER_TEMP/vitest-selection.json" --preflight-direct
           if grep -q '"all":false' "$RUNNER_TEMP/vitest-selection.json"; then
             echo "CAIRN_VITEST_SELECTION=$RUNNER_TEMP/vitest-selection.json" >> "$GITHUB_ENV"
           fi

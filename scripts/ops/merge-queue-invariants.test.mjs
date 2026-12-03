@@ -173,3 +173,13 @@ test('efficiency & safety invariant: failed-only rerun binds to exact sha/run/at
   assert.match(state, /parsed\.attempt !== attempt - 1/);
   assert.match(state, /parsed\.jobKey !== jobKey/);
 });
+
+test('security invariant: self-hosted or tw-dev runner routing only executes on push events, never pull_request', () => {
+  const ci = read('.github/workflows/ci.yml');
+  for (const line of ci.split('\n')) {
+    if (!/^\s*runs-on:/.test(line)) continue;
+    if (/tw-dev|self-hosted/i.test(line)) {
+      assert.match(line, /github\.event_name == 'push'/);
+    }
+  }
+});
