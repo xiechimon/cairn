@@ -572,10 +572,25 @@ test('every screen-capable machine row leads with its own screen tile that opens
   expect(feed.controlCalls).toEqual([]);
 });
 
-function serveRfb(pointerEvents: number[][]): Promise<{ url: string; close: () => void }> {
+const RFB_KEY_ESCAPE = 0xff1b;
+
+function rfbMessageLength(data: Buffer): number | null {
+  if (data.length < 1) return null;
+  const fixed: Record<number, number> = { 0: 20, 3: 10, 4: 8, 5: 6 };
+  if (fixed[data[0]] !== undefined) return fixed[data[0]];
+  if (data[0] === 2) return data.length < 4 ? null : 4 + 4 * data.readUInt16BE(2);
+  if (data[0] === 6) return data.length < 8 ? null : 8 + data.readUInt32BE(4);
+  throw new Error(`unexpected RFB client message type ${data[0]}`);
+}
+
+function serveRfb(
+  pointerEvents: number[][],
+  keyEvents: number[][],
+): Promise<{ url: string; close: () => void }> {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   server.on('connection', (socket) => {
     let stage = 0;
+    let pending = Buffer.alloc(0);
     socket.send(Buffer.from('RFB 003.008\n'));
     socket.on('message', (data: Buffer) => {
       if (stage === 0) {
@@ -595,8 +610,13 @@ function serveRfb(pointerEvents: number[][]): Promise<{ url: string; close: () =
         name.copy(init, 24);
         socket.send(init);
       } else {
-        for (let i = 0; i + 6 <= data.length; i++) {
-          if (data[i] === 5) pointerEvents.push([data[i + 1], data.readUInt16BE(i + 2)]);
+        pending = Buffer.concat([pending, data]);
+        let size = rfbMessageLength(pending);
+        while (size !== null && pending.length >= size) {
+          if (pending[0] === 5) pointerEvents.push([pending[1], pending.readUInt16BE(2)]);
+          if (pending[0] === 4) keyEvents.push([pending[1], pending.readUInt32BE(4)]);
+          pending = pending.subarray(size);
+          size = rfbMessageLength(pending);
         }
       }
     });
@@ -613,8 +633,13 @@ test('while in control, dragging on the screen and pressing Escape go to the com
   page,
 }) => {
   const pointerEvents: number[][] = [];
-  const rfb = await serveRfb(pointerEvents);
+  const keyEvents: number[][] = [];
+  const rfb = await serveRfb(pointerEvents, keyEvents);
   const feed: Feed = { computers: [computer()], controlCalls: [] };
+  let confirmRelease = () => {};
+  const released = new Promise<void>((resolve) => {
+    confirmRelease = resolve;
+  });
   await mockLive(page, { threads: [], messages: HISTORY, machines: [SCREEN_MACHINE] }, (path, route, json) => {
     if (path === '/api/computers' && route.request().method() === 'GET')
       return json({ computers: feed.computers });
@@ -624,14 +649,15 @@ test('while in control, dragging on the screen and pressing Escape go to the com
     if (path === '/api/teams/t1/computers/comp-1/control') {
       const method = route.request().method();
       feed.controlCalls?.push(method);
-      if (method === 'DELETE') return json({ released: true });
+      if (method === 'DELETE') return released.then(() => json({ released: true }));
       return json({ leaseId: 'lease-1', expiresAt: Date.now() + 60_000, controlFence: 1 }, 201);
     }
     return undefined;
   });
   await page.goto('/app?pane=machines&machine=m1&screen=1');
   const enlarged = page.getByTestId('machine-screen-enlarged');
-  await enlarged.getByTestId('machine-screen-control').click();
+  const control = enlarged.getByTestId('machine-screen-control');
+  await control.click();
   const screen = enlarged.getByTestId('machine-screen');
   await expect(screen).toHaveAttribute('data-interactive', 'true', { timeout: 15_000 });
   await expect(screen.locator('canvas').first()).toBeVisible();
@@ -640,16 +666,21 @@ test('while in control, dragging on the screen and pressing Escape go to the com
   await page.mouse.down();
   await page.mouse.move(center.x + 80, center.y + 40, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await expect
+    .poll(() => pointerEvents.findIndex(([mask], i) => mask === 0 && pointerEvents[i - 1]?.[0] === 1))
+    .toBeGreaterThan(0);
   await expect(enlarged).toBeVisible();
-  expect(pointerEvents.some(([mask]) => mask === 1)).toBe(true);
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(300);
+  await expect.poll(() => keyEvents).toContainEqual([0, RFB_KEY_ESCAPE]);
   await expect(enlarged).toBeVisible();
   expect(feed.controlCalls).toEqual(['POST']);
-  await enlarged.getByTestId('machine-screen-control').click();
+  await page.mouse.move(center.x, 1);
+  await expect(enlarged.getByTestId('machine-screen-bar')).toHaveAttribute('data-shown', 'true');
+  await control.click();
+  await expect(control).toHaveText('接管');
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE']);
   await page.keyboard.press('Escape');
   await expect(enlarged).toHaveCount(0);
+  confirmRelease();
   rfb.close();
 });
