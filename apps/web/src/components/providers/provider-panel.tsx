@@ -1,5 +1,8 @@
 import {
   type Announcements,
+  type ClientRect,
+  type Collision,
+  type CollisionDetection,
   closestCenter,
   DndContext,
   type DragEndEvent,
@@ -8,6 +11,7 @@ import {
   type Modifier,
   MouseSensor,
   TouchSensor,
+  type UniqueIdentifier,
   useSensor,
   useSensors,
 } from '@dnd-kit/core';
@@ -31,7 +35,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { ComponentType, CSSProperties, DOMAttributes, ReactNode, Ref, SVGProps } from 'react';
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/provider.js';
 import { SettingsPanel } from '../settings-list.js';
 import { Button } from '../ui/button.js';
@@ -211,6 +215,88 @@ const keepInList: Modifier = ({ transform, draggingNodeRect, containerNodeRect }
   return { ...transform, x: 0, y: Math.min(Math.max(transform.y, top), bottom) };
 };
 
+const COLLISION_HYSTERESIS_PX = 4;
+
+export interface DragCollisionMemory {
+  activeId: UniqueIdentifier | null;
+  overId: UniqueIdentifier | null;
+}
+
+export function stabilizeClosestCollision({
+  activeId,
+  memory,
+  collisions,
+  droppableRects,
+  collisionRect,
+}: {
+  activeId: UniqueIdentifier;
+  memory: DragCollisionMemory;
+  collisions: Collision[];
+  droppableRects: Map<UniqueIdentifier, ClientRect>;
+  collisionRect: ClientRect;
+}): Collision[] {
+  const closest = collisions[0];
+  if (closest === undefined) {
+    memory.overId = null;
+    return collisions;
+  }
+  const closestId = closest.id;
+  if (memory.activeId !== activeId) {
+    memory.activeId = activeId;
+    memory.overId = closestId;
+    return collisions;
+  }
+  const previousId = memory.overId;
+  if (previousId === null || previousId === closestId) {
+    memory.overId = closestId;
+    return collisions;
+  }
+  const previousRect = droppableRects.get(previousId);
+  const closestRect = droppableRects.get(closestId);
+  const previousCollision = collisions.find((collision) => collision.id === previousId);
+  if (previousRect === undefined || closestRect === undefined || previousCollision === undefined) {
+    memory.overId = closestId;
+    return collisions;
+  }
+  const activeCenterY = collisionRect.top + collisionRect.height / 2;
+  const previousCenterY = previousRect.top + previousRect.height / 2;
+  const closestCenterY = closestRect.top + closestRect.height / 2;
+  if (previousCenterY === closestCenterY) {
+    memory.overId = closestId;
+    return collisions;
+  }
+  const boundaryY = (previousCenterY + closestCenterY) / 2;
+  const direction = Math.sign(closestCenterY - previousCenterY);
+  const distancePastBoundary = (activeCenterY - boundaryY) * direction;
+  if (distancePastBoundary < COLLISION_HYSTERESIS_PX) {
+    return [
+      previousCollision,
+      ...collisions.filter((collision) => collision !== previousCollision),
+    ];
+  }
+  memory.overId = closestId;
+  return collisions;
+}
+
+function useHystereticClosestCenter() {
+  const memory = useRef<DragCollisionMemory>({ activeId: null, overId: null });
+  const resetCollisionMemory = useCallback(() => {
+    memory.current = { activeId: null, overId: null };
+  }, []);
+  const collisionDetection = useCallback<CollisionDetection>(
+    (args) =>
+      stabilizeClosestCollision({
+        activeId: args.active.id,
+        memory: memory.current,
+        collisions: closestCenter(args),
+        droppableRects: args.droppableRects,
+        collisionRect: args.collisionRect,
+      }),
+    [],
+  );
+  return { collisionDetection, resetCollisionMemory };
+}
+
 const KEYBOARD_CODES = {
   start: ['Space'],
   cancel: ['Escape'],
@@ -348,6 +434,7 @@ export function SortableList<T>({
   renderItem: (item: T, bind: SortableItemBind) => ReactNode;
 }) {
   const { t } = useI18n();
+  const { collisionDetection, resetCollisionMemory } = useHystereticClosestCenter();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
@@ -375,8 +462,12 @@ export function SortableList<T>({
         : t('{name} 放在第 {n} 位', { name: nameOf(active.id), n: positionOf(over.id) }),
     onDragCancel: ({ active }) => t('{name} 放回原位', { name: nameOf(active.id) }),
   };
-  const onDragStart = ({ active }: DragStartEvent) => onDragStartId?.(String(active.id));
+  const onDragStart = ({ active }: DragStartEvent) => {
+    resetCollisionMemory();
+    onDragStartId?.(String(active.id));
+  };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    resetCollisionMemory();
     if (over === null || active.id === over.id) return;
     onReorder(arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id))));
   };
@@ -384,11 +475,12 @@ export function SortableList<T>({
     <div className="min-w-0">
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={collisionDetection}
         modifiers={[keepInList]}
         autoScroll={false}
         onDragStart={onDragStart}
         onDragEnd={onDragEnd}
+        onDragCancel={resetCollisionMemory}
         accessibility={{
           announcements,
           screenReaderInstructions: {

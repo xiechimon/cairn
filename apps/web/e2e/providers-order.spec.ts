@@ -94,6 +94,70 @@ test('dragging a provider row moves it and the order survives a reload', async (
   await expect.poll(() => names(page)).toEqual(moved);
 });
 
+test('small pointer jitter at a row boundary does not reverse the displaced row', async ({ page }) => {
+  const saved: string[][] = [];
+  await mount(page, saved);
+  await page.goto('/app/resources/providers');
+  await expect.poll(() => names(page)).toEqual(DEFAULT);
+
+  await page.evaluate(() => {
+    const target = window as unknown as {
+      __dragOrderSamples: { firstTransform: string }[];
+      __dragOrderRecording: boolean;
+    };
+    target.__dragOrderSamples = [];
+    target.__dragOrderRecording = true;
+    const tick = () => {
+      if (!target.__dragOrderRecording) return;
+      const first = document.querySelector('[data-instance-id="subscription:sub-d1"]');
+      target.__dragOrderSamples.push({
+        firstTransform: first instanceof HTMLElement ? first.style.transform : '',
+      });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  const first = await page.locator('[data-instance-id="subscription:sub-d1"]').boundingBox();
+  const second = await page.locator('[data-instance-id="provider:p-a"]').boundingBox();
+  const dragged = await page.locator('[data-instance-id="provider:p-b"]').boundingBox();
+  if (first === null || second === null || dragged === null) throw new Error('rows not laid out');
+  const x = dragged.x + dragged.width / 2;
+  const grabY = dragged.y + dragged.height / 2;
+  const firstCenter = first.y + first.height / 2;
+  const secondCenter = second.y + second.height / 2;
+  const boundaryY = (firstCenter + secondCenter) / 2;
+
+  await page.mouse.move(x, grabY);
+  await page.mouse.down();
+  for (let i = 0; i <= 16; i++) {
+    await page.mouse.move(x, grabY + ((boundaryY - 6 - grabY) * i) / 16, { steps: 1 });
+    await page.waitForTimeout(12);
+  }
+  await page.mouse.move(x, boundaryY, { steps: 1 });
+  await page.waitForTimeout(40);
+  for (let i = 0; i < 12; i++) {
+    await page.mouse.move(x, boundaryY + (i % 2 === 0 ? -2 : 2), { steps: 1 });
+    await page.waitForTimeout(35);
+  }
+  await page.evaluate(() => {
+    (window as unknown as { __dragOrderRecording: boolean }).__dragOrderRecording = false;
+  });
+  await page.mouse.up();
+
+  const samples = await page.evaluate(
+    () =>
+      (window as unknown as { __dragOrderSamples: { firstTransform: string }[] })
+        .__dragOrderSamples,
+  );
+  const displaced = samples.map((sample) =>
+    /translate3d\(0px, [1-9]\d*px/.test(sample.firstTransform),
+  );
+  const reversals = displaced.filter((value, index) => index > 0 && value !== displaced[index - 1]);
+  expect(displaced.some(Boolean)).toBe(true);
+  expect(reversals.length).toBeLessThanOrEqual(1);
+});
+
 test('the keyboard moves a provider with Space and the arrow keys', async ({ page }) => {
   const saved: string[][] = [];
   await mount(page, saved);

@@ -1,3 +1,4 @@
+import type { ClientRect, Collision, UniqueIdentifier } from '@dnd-kit/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -5,10 +6,12 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { QuotaWindow, SubscriptionAccount } from '../src/api/claude-accounts.js';
 import {
+  type DragCollisionMemory,
   isVisibleProviderStatus,
   PROVIDER_STATUS,
   ProviderInstanceRow,
   SortableGrip,
+  stabilizeClosestCollision,
 } from '../src/components/providers/provider-panel.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { ModelPicker } from '../src/components/settings/model-picker.js';
@@ -64,6 +67,47 @@ describe('providers UI redesign invariants', () => {
     expect(renderRow('ok')).not.toContain('data-testid="provider-status-mark"');
     expect(renderRow('off')).not.toContain('data-testid="provider-status-mark"');
     expect(renderRow('ok')).toContain('xmon235@gmail.com');
+  });
+
+  it('holds the collision target through small boundary crossings before switching rows', () => {
+    const rowRect = (top: number): ClientRect => ({
+      width: 100,
+      height: 100,
+      top,
+      left: 0,
+      right: 100,
+      bottom: top + 100,
+    });
+    const activeRect = (centerY: number): ClientRect => ({
+      width: 10,
+      height: 20,
+      top: centerY - 10,
+      left: 0,
+      right: 10,
+      bottom: centerY + 10,
+    });
+    const droppableRects = new Map<UniqueIdentifier, ClientRect>([
+      ['first', rowRect(0)],
+      ['second', rowRect(100)],
+    ]);
+    const memory: DragCollisionMemory = { activeId: 'active', overId: 'first' };
+    const targetAt = (centerY: number, collisions: Collision[]) =>
+      stabilizeClosestCollision({
+        activeId: 'active',
+        memory,
+        collisions,
+        droppableRects,
+        collisionRect: activeRect(centerY),
+      })[0]?.id;
+
+    expect(targetAt(102, [{ id: 'second' }, { id: 'first' }])).toBe('first');
+    expect(memory.overId).toBe('first');
+    expect(targetAt(105, [{ id: 'second' }, { id: 'first' }])).toBe('second');
+    expect(memory.overId).toBe('second');
+    expect(targetAt(99, [{ id: 'first' }, { id: 'second' }])).toBe('second');
+    expect(memory.overId).toBe('second');
+    expect(targetAt(95, [{ id: 'first' }, { id: 'second' }])).toBe('first');
+    expect(memory.overId).toBe('first');
   });
 
   it('hides runner status copy when all online runners are signed in', () => {
