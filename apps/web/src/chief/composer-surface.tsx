@@ -361,7 +361,7 @@ export function ComposerSurface({
               <span
                 aria-hidden
                 data-testid={active ? 'chief-composer-placeholder' : undefined}
-                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-tertiary)`}
+                className={`pointer-events-none absolute inset-x-0 top-0 truncate px-0.5 py-0.75 indent-0.5 font-sans ${CHAT_BODY_CLS} tabular-nums text-(--text-tertiary)`}
               >
                 {dropActive ? t('松开即可添加附件') : placeholder}
               </span>
