@@ -252,6 +252,7 @@ describe('cairn start / restart / status enrollment output', () => {
     const { out, err } = captureOutput();
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'service',
+      noun: 'systemd user service',
       service: {
         kind: 'installed',
         unit: 'cairn-daemon.service',
@@ -277,6 +278,7 @@ describe('cairn start / restart / status enrollment output', () => {
     const { out } = captureOutput();
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'service',
+      noun: 'systemd user service',
       service: {
         kind: 'installed',
         unit: 'cairn-daemon.service',
@@ -301,6 +303,8 @@ describe('cairn start / restart / status enrollment output', () => {
     const { err } = captureOutput();
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'failed',
+      noun: 'systemd user service',
+      logsHint: '`cairn logs` and `journalctl --user -u cairn-daemon.service`',
       unit: 'cairn-daemon.service',
       detail: 'Job failed',
     }));
@@ -333,6 +337,7 @@ describe('cairn start / restart / status enrollment output', () => {
     const { out } = captureOutput();
     supervisor.stopRunner.mockImplementation(async () => ({
       stopped: true,
+      noun: 'systemd user service',
       service: { kind: 'removed', unit: 'cairn-daemon.service', own: true, wasActive: true },
     }));
 

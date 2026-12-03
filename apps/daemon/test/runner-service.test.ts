@@ -96,6 +96,7 @@ function fakeHost(root: string, overrides: Partial<FakeManager> = {}) {
     env: { PATH: '/usr/bin:/bin' },
     userHome: join(root, 'user'),
     user: 'ada',
+    uid: 501,
     platform: 'linux',
     runtimeDir: null,
   };
@@ -408,6 +409,23 @@ describe('runner service (systemd user unit)', () => {
     const again = await startRunner({ ...base, restart: false, apiKey: 'cairn_sk_new' });
 
     expect(again).toMatchObject({ kind: 'service', service: { state: 'options-changed' } });
+  });
+
+  it('does not ask for a restart just because the shell PATH differs, and keeps an unused key', async () => {
+    const root = tempDir('svc-path-');
+    const home = join(root, 'h');
+    const { host } = fakeHost(root);
+    const base = { home, runnerArgv: ['start', '--foreground'], cliPath: '/opt/cli.mjs', host };
+    host.env = { PATH: '/home/ada/.local/state/fnm_multishells/111_1/bin:/usr/bin' };
+    await startRunner({ ...base, restart: false, apiKey: 'cairn_sk_first' });
+
+    host.env = { PATH: '/home/ada/.local/state/fnm_multishells/222_2/bin:/usr/bin' };
+    const again = await startRunner({ ...base, restart: false });
+
+    expect(again).toMatchObject({ service: { state: 'already-running' } });
+    expect(JSON.parse(readFileSync(join(home, SERVICE_ENV_FILE), 'utf8'))).toMatchObject({
+      CAIRN_API_KEY: 'cairn_sk_first',
+    });
   });
 
   it('waits long enough for systemd to stop a busy Runner', () => {

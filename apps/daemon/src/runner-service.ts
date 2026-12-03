@@ -27,6 +27,7 @@ export interface ServiceHost {
   env: NodeJS.ProcessEnv;
   userHome: string;
   user: string;
+  uid: number;
   platform: NodeJS.Platform;
   runtimeDir: string | null;
 }
@@ -47,6 +48,7 @@ export function realServiceHost(): ServiceHost {
     env: process.env,
     userHome: homedir(),
     user: process.env.USER || process.env.LOGNAME || String(uid),
+    uid,
     platform: process.platform,
     runtimeDir: existsSync(`/run/user/${uid}`) ? `/run/user/${uid}` : null,
   };
@@ -151,7 +153,7 @@ export function runnerServicePid(host: ServiceHost, home: string): number {
   return isActive(host, unit) ? mainPid(host, unit) : 0;
 }
 
-export type Linger = 'on' | 'enabled' | 'refused';
+export type Linger = 'on' | 'enabled' | 'refused' | 'login';
 
 function ensureLinger(host: ServiceHost): Linger {
   const shown = host.run(
@@ -179,16 +181,24 @@ export type ServiceInstall =
       linger: Linger;
     };
 
-export function installRunnerService(
-  host: ServiceHost,
-  opts: {
-    home: string;
-    command: readonly string[];
-    workingDir: string;
-    activation: Activation;
-    envChanged?: boolean;
-  },
-): ServiceInstall {
+export interface InstallOptions {
+  home: string;
+  command: readonly string[];
+  workingDir: string;
+  activation: Activation;
+  envChanged?: boolean;
+}
+
+export interface ServiceManager {
+  noun: string;
+  logsHint: (unit: string) => string;
+  install: (host: ServiceHost, opts: InstallOptions) => ServiceInstall;
+  remove: (host: ServiceHost, home: string) => ServiceRemoval;
+  status: (host: ServiceHost, home: string) => ServiceStatus;
+  pid: (host: ServiceHost, home: string) => number;
+}
+
+export function installRunnerService(host: ServiceHost, opts: InstallOptions): ServiceInstall {
   const manager = userManager(host);
   if (!manager.reachable) return { kind: 'unavailable', reason: manager.reason };
   const unit = runnerUnitName(opts.home, host.userHome);
@@ -318,12 +328,17 @@ function writeEnvFile(home: string, values: Record<string, string>): void {
 }
 
 export function writeServiceEnv(home: string, env: NodeJS.ProcessEnv, apiKey?: string): boolean {
-  const kept = serviceEnv(env);
-  if (apiKey !== undefined) kept[ENV_VARS.apiKey] = apiKey;
   const path = serviceEnvPath(home);
-  const before = existsSync(path) ? readFileSync(path, 'utf8') : null;
+  const before: unknown = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+  const previousKey =
+    before !== null && typeof before === 'object'
+      ? (before as Record<string, unknown>)[ENV_VARS.apiKey]
+      : undefined;
+  const kept = serviceEnv(env);
+  const key = apiKey ?? (typeof previousKey === 'string' ? previousKey : undefined);
+  if (key !== undefined) kept[ENV_VARS.apiKey] = key;
   writeEnvFile(home, kept);
-  return before !== readFileSync(path, 'utf8');
+  return apiKey !== undefined && apiKey !== previousKey;
 }
 
 export function removeServiceEnv(home: string): void {
@@ -346,3 +361,12 @@ export function applyServiceEnv(home: string, env: NodeJS.ProcessEnv): void {
   }
   env[ENV_VARS.apiKey] = apiKey;
 }
+
+export const systemdManager: ServiceManager = {
+  noun: 'systemd user service',
+  logsHint: (unit) => `\`${BRAND.cliCommandName} logs\` and \`journalctl --user -u ${unit}\``,
+  install: installRunnerService,
+  remove: removeRunnerService,
+  status: runnerServiceStatus,
+  pid: runnerServicePid,
+};

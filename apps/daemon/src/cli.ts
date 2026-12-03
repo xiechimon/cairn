@@ -40,7 +40,7 @@ import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './mac
 import { runMachine } from './machine-loop.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
-import { applyServiceEnv, realServiceHost, runnerServiceStatus } from './runner-service.js';
+import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { claudeConfigHome } from './runtime-homes.js';
 import {
   classifyRunnerInstall,
@@ -62,6 +62,7 @@ import {
   isAlive,
   type RunnerStart,
   runSupervisor,
+  serviceManagerFor,
   startRunner,
   stopRunner,
 } from './supervisor.js';
@@ -110,8 +111,7 @@ function reportStarted(started: RunnerStart): void {
   const cli = BRAND.cliCommandName;
   if (started.kind === 'failed') {
     process.stderr.write(
-      `Could not start systemd user service ${started.unit}: ${started.detail}\n` +
-        `See \`journalctl --user -u ${started.unit}\` and \`${cli} logs\`.\n`,
+      `Could not start ${started.noun} ${started.unit}: ${started.detail}\nSee ${started.logsHint}.\n`,
     );
     process.exitCode = 1;
     return;
@@ -120,20 +120,21 @@ function reportStarted(started: RunnerStart): void {
     process.stdout.write(`Started in background (pid ${started.pid})\n`);
     if (started.serviceFailure !== null) {
       process.stderr.write(
-        `warning: it is not a service, so it will not come back after a reboot or logout (systemd user manager unavailable: ${started.serviceFailure}).\n` +
+        `warning: it is not a service, so it will not come back after a reboot or logout (service manager unavailable: ${started.serviceFailure}).\n` +
           `To keep it running, run \`${cli} start --foreground\` under your own process manager (pm2, a container restart policy).\n`,
       );
     }
     return;
   }
+  const { noun } = started;
   const { unit, pid, own, state, linger } = started.service;
   const lines = {
     started: own
-      ? `Started as systemd user service ${unit} (pid ${pid}); it comes back by itself after a reboot, logout or crash.`
-      : `Started your own systemd user service ${unit} (pid ${pid}); ${cli} left its file unchanged.`,
-    'already-running': `Already running as systemd user service ${unit} (pid ${pid}).`,
-    'options-changed': `Already running as systemd user service ${unit} (pid ${pid}). Run \`${cli} restart\` to apply the new options.`,
-    'next-boot': `Already running (pid ${started.legacyPid}) from an older \`${cli} start\`. It now also comes back by itself after a reboot; run \`${cli} restart\` to move it under systemd user service ${unit} now.`,
+      ? `Started as ${noun} ${unit} (pid ${pid}); it comes back by itself after a reboot, logout or crash.`
+      : `Started your own ${noun} ${unit} (pid ${pid}); ${cli} left its file unchanged.`,
+    'already-running': `Already running as ${noun} ${unit} (pid ${pid}).`,
+    'options-changed': `Already running as ${noun} ${unit} (pid ${pid}). Run \`${cli} restart\` to apply the new options.`,
+    'next-boot': `Already running (pid ${started.legacyPid}) from an older \`${cli} start\`. It now also comes back by itself after a reboot; run \`${cli} restart\` to move it under ${noun} ${unit} now.`,
   };
   process.stdout.write(`${lines[state]}\n`);
   if (linger === 'enabled') {
@@ -144,14 +145,18 @@ function reportStarted(started: RunnerStart): void {
     process.stderr.write(
       `It starts when you log in. To start it at boot before anyone logs in, run: sudo loginctl enable-linger ${started.user}\n`,
     );
+  } else if (linger === 'login' && state === 'started') {
+    process.stdout.write(
+      'After a restart it starts when you log in; turn on automatic login if this Mac must come back unattended.\n',
+    );
   }
 }
 
 function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
-  const service = result.service;
+  const { service, noun } = result;
   if (service?.kind === 'removed' && !service.own) {
     process.stdout.write(
-      `Stopped and disabled your systemd user service ${service.unit}; ${BRAND.cliCommandName} left its file in place.\n`,
+      `Stopped and disabled your ${noun} ${service.unit}; ${BRAND.cliCommandName} left its file in place.\n`,
     );
     return;
   }
@@ -164,8 +169,8 @@ function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
   if (service?.kind === 'unavailable') {
     process.stderr.write(
       service.removedFile
-        ? `warning: the systemd user manager was unreachable, so a Runner it already runs keeps running until the next reboot; ${service.unit} is removed and will not start again.\n`
-        : `warning: the systemd user manager was unreachable, so your ${service.unit} stays enabled and may start again after a reboot.\n`,
+        ? `warning: the service manager was unreachable, so a Runner it already runs keeps running until the next reboot; ${service.unit} is removed and will not start again.\n`
+        : `warning: the service manager was unreachable, so your ${service.unit} stays enabled and may start again after a reboot.\n`,
     );
   }
   process.stdout.write(result.stopped ? 'Stopped\n' : 'Daemon was not running\n');
@@ -173,15 +178,15 @@ function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
 
 function serviceStatusLine(home: string): string | null {
   const host = realServiceHost();
-  if (host.platform !== 'linux') return null;
-  const status = runnerServiceStatus(host, home);
+  const manager = serviceManagerFor(host.platform);
+  if (manager === null) return null;
+  const status = manager.status(host, home);
   if (status.kind === 'none') {
     return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.cliCommandName} start\``;
   }
-  if (status.kind === 'unavailable')
-    return `Service: ${status.unit} (systemd user manager unreachable)`;
+  if (status.kind === 'unavailable') return `Service: ${status.unit} (service manager unreachable)`;
   if (status.active === 'failed') {
-    return `Service: ${status.unit} failed; see \`${BRAND.cliCommandName} logs\` and \`journalctl --user -u ${status.unit}\``;
+    return `Service: ${status.unit} failed; see ${manager.logsHint(status.unit)}`;
   }
   if (status.enabled === 'enabled')
     return `Service: ${status.unit} (${status.active}, starts after a reboot)`;
@@ -267,7 +272,7 @@ export function buildProgram(): Command {
   program
     .command('start')
     .description(
-      'Start the daemon as a service that comes back after a reboot (systemd user unit on Linux)',
+      'Start the daemon as a service that comes back after a reboot (systemd user unit on Linux, launchd agent on macOS)',
     )
     .option('-f, --foreground', 'run attached (for pm2/systemd/containers)')
     .option('--api-key <k>', 'API key for non-interactive enroll (overrides existing enroll)')

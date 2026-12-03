@@ -6,15 +6,15 @@ import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
 import { nextBackoffMs } from './machine-loop.js';
 import { ensurePrivateDir } from './private-fs.js';
+import { launchdManager } from './runner-launch-agent.js';
 import {
-  installRunnerService,
   realServiceHost,
-  removeRunnerService,
   removeServiceEnv,
-  runnerServicePid,
   type ServiceHost,
   type ServiceInstall,
+  type ServiceManager,
   type ServiceRemoval,
+  systemdManager,
   writeServiceEnv,
 } from './runner-service.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
@@ -34,12 +34,19 @@ export const DAEMON_LOG_REDIRECTED_ENV = 'CAIRN_DAEMON_LOG_REDIRECTED';
 export type RunnerStart =
   | {
       kind: 'service';
+      noun: string;
       service: Extract<ServiceInstall, { kind: 'installed' }>;
       legacyPid: number | null;
       user: string;
     }
-  | { kind: 'failed'; unit: string; detail: string }
+  | { kind: 'failed'; noun: string; logsHint: string; unit: string; detail: string }
   | { kind: 'detached'; pid: number; serviceFailure: string | null };
+
+export function serviceManagerFor(platform: NodeJS.Platform): ServiceManager | null {
+  if (platform === 'linux') return systemdManager;
+  if (platform === 'darwin') return launchdManager;
+  return null;
+}
 
 export async function startRunner(
   opts: SupervisorOpts & { restart: boolean; apiKey?: string; host?: ServiceHost },
@@ -52,12 +59,13 @@ export async function startRunner(
   const command = [process.execPath, ...nodeCliArgv(cliPath, ['supervise', ...opts.runnerArgv])];
   const daemon = loadDaemonJson(paths);
   const runningPid = daemon && isAlive(daemon.pid) ? daemon.pid : null;
+  const manager = serviceManagerFor(host.platform);
   let serviceFailure: string | null = null;
-  if (host.platform === 'linux') {
+  if (manager !== null) {
     const legacyPid =
-      runningPid !== null && runningPid !== runnerServicePid(host, opts.home) ? runningPid : null;
+      runningPid !== null && runningPid !== manager.pid(host, opts.home) ? runningPid : null;
     if (opts.restart && legacyPid !== null) await stopSupervisor(opts.home);
-    const installed = installRunnerService(host, {
+    const installed = manager.install(host, {
       home: opts.home,
       command,
       workingDir: dirname(cliPath),
@@ -67,12 +75,15 @@ export async function startRunner(
     if (installed.kind === 'installed') {
       return {
         kind: 'service',
+        noun: manager.noun,
         service: installed,
         legacyPid: opts.restart ? null : legacyPid,
         user: host.user,
       };
     }
-    if (installed.kind === 'failed') return installed;
+    if (installed.kind === 'failed') {
+      return { ...installed, noun: manager.noun, logsHint: manager.logsHint(installed.unit) };
+    }
     serviceFailure = installed.reason;
   }
   if (runningPid !== null) {
@@ -93,12 +104,13 @@ export async function startRunner(
 export async function stopRunner(
   home: string,
   host: ServiceHost = realServiceHost(),
-): Promise<{ stopped: boolean; service: ServiceRemoval | null }> {
-  const service = host.platform === 'linux' ? removeRunnerService(host, home) : null;
+): Promise<{ stopped: boolean; noun: string; service: ServiceRemoval | null }> {
+  const manager = serviceManagerFor(host.platform);
+  const service = manager === null ? null : manager.remove(host, home);
   const legacyStopped = await stopSupervisor(home);
   removeServiceEnv(home);
   const serviceStopped = service?.kind === 'removed' && service.wasActive;
-  return { stopped: legacyStopped || serviceStopped, service };
+  return { stopped: legacyStopped || serviceStopped, noun: manager?.noun ?? 'service', service };
 }
 
 export function isAlive(pid: number): boolean {
