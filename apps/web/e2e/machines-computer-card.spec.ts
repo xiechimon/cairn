@@ -323,12 +323,14 @@ test('Take over is a click, not a hover: the pointer takes nothing, Take over pa
   await expect(enlarged).toHaveCount(0);
   await expect(docked.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'false');
   await expect(control).toHaveText('接管');
+  await expect(control).toBeFocused();
   await control.click();
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE', 'POST']);
   await bar.getByRole('button', { name: '缩小' }).click();
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE', 'POST', 'DELETE']);
   await expect(enlarged).toHaveCount(0);
   await expect(docked).toBeVisible();
+  await expect(docked.getByTestId('machine-screen-control')).toBeFocused();
 });
 
 test('Take over and Give back pressed 50ms apart on a slow network: the last press wins', async ({

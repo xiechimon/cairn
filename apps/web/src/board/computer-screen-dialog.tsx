@@ -95,6 +95,13 @@ export function ComputerScreenDialog({
     setDesktopWindowControlsVisible(reveal.shown);
   }, [reveal.shown]);
 
+  const controlRef = useRef<HTMLButtonElement>(null);
+  const wasHeld = useRef(screen.held);
+  useEffect(() => {
+    if (docked && wasHeld.current && !screen.held) controlRef.current?.focus();
+    wasHeld.current = screen.held;
+  }, [docked, screen.held]);
+
   const revealOnTakeOver = useRef(reveal.show);
   revealOnTakeOver.current = reveal.show;
   useEffect(() => {
@@ -111,6 +118,7 @@ export function ComputerScreenDialog({
 
   const controlButton = (
     <Button
+      ref={controlRef}
       type="button"
       size="sm"
       variant={screen.held ? 'outline' : 'default'}
