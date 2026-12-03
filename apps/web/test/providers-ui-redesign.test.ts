@@ -11,6 +11,8 @@ import {
   SortableGrip,
 } from '../src/components/providers/provider-panel.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
+import { ModelPicker } from '../src/components/settings/model-picker.js';
+import { RoutingGraph } from '../src/components/settings/routing-graph.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { type TFunc, translate } from '../src/i18n/translate.js';
@@ -405,5 +407,194 @@ describe('providers UI redesign invariants', () => {
     expect(withoutWindow).toContain('额度用尽');
     expect(withoutWindow).toContain('data-testid="subscription-reason"');
     expect(withoutWindow).toContain('4 小时后恢复');
+  });
+
+  it('centers vendor icon with two-line provider text instead of top-aligning with mt-0.5', () => {
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(
+          TooltipProvider,
+          null,
+          createElement(ProviderInstanceRow, {
+            item: {
+              id: 'antigravity-1',
+              name: 'Antigravity 订阅',
+              secondary: 'xmon235@gmail.com',
+              statusGlyph: 'ok',
+              statusLabel: '',
+              tone: 'ok',
+              Mark: ({ className }) => createElement('svg', { 'data-testid': 'vendor-mark', className }),
+            },
+            selected: false,
+            onSelect: () => undefined,
+          }),
+        ),
+      }),
+    );
+    expect(html).toContain('flex min-w-0 flex-1 items-center gap-2 p-px');
+    expect(html).not.toContain('items-start gap-2 p-px');
+    expect(html).not.toContain('mt-0.5 size-4 flex-none');
+  });
+
+  it('places the 免费 badge beside the Devin model name while keeping context size right-aligned', () => {
+    vi.mocked(resolveScenario).mockReturnValue({
+      todos: [],
+      now: NOW,
+      resources: {
+        skills: [],
+        mcpServers: [],
+        machines: [],
+        providers: [],
+        providerSources: [],
+        accounts: {
+          subscriptions: [],
+          devinSubscriptions: [
+            {
+              id: 'devin-free',
+              vendor: 'devin',
+              label: 'Devin 订阅',
+              expiresAt: null,
+              createdAt: NOW,
+              plan: null,
+              state: 'ok',
+              cooldownUntil: null,
+              windows: [],
+              lastUsedAt: null,
+              stepsLast24h: 0,
+              models: [
+                {
+                  id: 'swe-2-high',
+                  name: 'SWE-2',
+                  costTier: 'Free',
+                  contextTokens: 262_144,
+                },
+              ],
+            },
+          ],
+          antigravitySubscriptions: [],
+          otherAccounts: [],
+          machines: [],
+          providers: [],
+          routing: { edges: [], connections: [], quota: [] },
+        },
+      },
+    });
+    const html = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(MemoryRouter, {
+            children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
+          }),
+        }),
+      }),
+    );
+    const badgeIndex = html.indexOf('data-testid="subscription-model-free"');
+    const nameIndex = html.indexOf('SWE-2');
+    const ctxIndex = html.indexOf('262K');
+    expect(badgeIndex).toBeGreaterThan(nameIndex);
+    expect(ctxIndex).toBeGreaterThan(badgeIndex);
+    expect(html).not.toContain('免费 · 262K');
+  });
+
+  it('gives ModelPicker and RoutingGraph room to avoid double-truncating Coordinator labels', () => {
+    const pickerHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(ModelPicker, {
+          use: 'coordinator',
+          rule: { provider: 'opencode-go-1', modelId: 'iceman-contributor-free' },
+          options: [
+            {
+              provider: 'opencode-go-1',
+              providerLabel: 'OpenCode Go',
+              runtime: 'openai-compat',
+              modelId: 'iceman-contributor-free',
+              modelName: 'Iceman Contributor Free',
+              coordinatorThinkingLevels: ['off', 'medium'],
+              coordinatorThinkingDefault: 'medium',
+            },
+          ],
+          onPick: () => undefined,
+        }),
+      }),
+    );
+    expect(pickerHtml).toContain('max-w-104');
+    expect(pickerHtml).toContain('min-w-0 truncate text-meta text-content-tertiary');
+    expect(pickerHtml).not.toContain('flex-none truncate');
+
+    const graphHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(
+          TooltipProvider,
+          null,
+          createElement(RoutingGraph, {
+            groups: [
+              {
+                label: 'Coordinator 与任务',
+                nodes: [
+                  {
+                    id: 'coordinator',
+                    name: 'Coordinator',
+                    tag: 'Iceman Contributor Free',
+                    target: 'provider:opencode-go-1',
+                  },
+                ],
+              },
+            ],
+            targets: [
+              {
+                id: 'provider:opencode-go-1',
+                name: 'OpenCode Go',
+                runtime: 'openai-compat',
+              },
+            ],
+          }),
+        ),
+      }),
+    );
+    expect(graphHtml).toContain('grid-cols-[minmax(0,19rem)_minmax(1.5rem,1fr)_minmax(0,16rem)]');
+    expect(graphHtml).toContain(
+      'min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink',
+    );
+    expect(graphHtml).toContain('h-8 items-center gap-2 rounded-lg');
+
+    const longProjectHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(
+          TooltipProvider,
+          null,
+          createElement(RoutingGraph, {
+            groups: [
+              {
+                label: '项目单独设置',
+                nodes: [
+                  {
+                    id: 'project:p1:coordinator',
+                    name: 'Extremely Long Workspace Project Name · Coordinator',
+                    tag: 'Claude Opus 5.5',
+                    target: 'provider:claude-1',
+                    broken: true,
+                  },
+                ],
+              },
+            ],
+            targets: [
+              {
+                id: 'provider:claude-1',
+                name: 'Claude',
+                runtime: 'claude-code',
+              },
+            ],
+          }),
+        ),
+      }),
+    );
+    expect(longProjectHtml).toContain('max-w-44 shrink-0 truncate');
+    expect(longProjectHtml).toContain('不可用');
   });
 });

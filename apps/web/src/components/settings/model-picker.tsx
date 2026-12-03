@@ -120,7 +120,7 @@ export function ModelPicker({
       triggerClassName={
         triggerClassName ??
         trigger?.className ??
-        'routing-rule-model-select w-auto max-w-72 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-meta'
+        'routing-rule-model-select w-auto max-w-104 min-w-0 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted max-sm:h-7 max-sm:max-w-full max-sm:text-meta'
       }
       triggerContent={
         trigger !== undefined ? (

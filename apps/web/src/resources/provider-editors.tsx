@@ -619,6 +619,7 @@ export function ModelChip({
   dead,
   check,
   busy,
+  badge,
   meta,
   testId = 'provider-model',
   onTest,
@@ -627,6 +628,7 @@ export function ModelChip({
   id: string;
   label?: string;
   dead: boolean;
+  badge?: ReactNode;
   meta?: ReactNode;
   testId?: string;
   check: ModelCheck | undefined;
@@ -648,7 +650,7 @@ export function ModelChip({
       className="flex min-h-10 w-full min-w-0 items-center gap-2 px-0 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
     >
       <ModelMark modelId={id} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+      <span className="flex min-w-0 flex-1 items-center gap-2">
         {label === id ? (
           <code
             className={cn(
@@ -668,6 +670,7 @@ export function ModelChip({
             {label}
           </span>
         )}
+        {badge}
       </span>
       {meta}
       {dead && <span className="flex-none text-meta text-content-tertiary">{t('已下架')}</span>}

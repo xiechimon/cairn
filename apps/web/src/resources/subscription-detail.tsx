@@ -638,9 +638,24 @@ export function needsSubscriptionSignIn(
 
 const TEST_CONCURRENCY = 2;
 
+function costTierBadge(model: SubscriptionModel, t: TFunc) {
+  if (model.costTier !== 'Free') return undefined;
+  return (
+    <span
+      data-testid="subscription-model-free"
+      title={model.costSummary}
+      className="flex-none rounded border border-border px-1 text-caption text-content-tertiary"
+    >
+      {t('免费')}
+    </span>
+  );
+}
+
 function tierMeta(model: SubscriptionModel, t: TFunc, labelShown: boolean) {
   const tier =
-    model.costTier === undefined ? undefined : (COST_TIER_LABEL[model.costTier] ?? model.costTier);
+    model.costTier === undefined || model.costTier === 'Free'
+      ? undefined
+      : (COST_TIER_LABEL[model.costTier] ?? model.costTier);
   const context =
     model.contextTokens === undefined
       ? undefined
@@ -896,6 +911,7 @@ export function SubscriptionDetail({
                 dead={model.liveness === 'dead'}
                 check={checks[model.id]}
                 busy={actions.modelsBusy ?? false}
+                badge={costTierBadge(model, t)}
                 meta={tierMeta(model, t, account.vendor === 'devin')}
                 {...(test === undefined
                   ? {}

@@ -127,7 +127,7 @@ export function RoutingGraph({
       ref={boxRef}
       data-slot="routing-graph"
       onPointerLeave={() => setHot(null)}
-      className="relative grid grid-cols-[minmax(0,15rem)_minmax(1.5rem,1fr)_minmax(0,17rem)] py-1 max-sm:grid-cols-[minmax(0,7.5rem)_minmax(4rem,1fr)_minmax(0,8.5rem)]"
+      className="relative grid grid-cols-[minmax(0,19rem)_minmax(1.5rem,1fr)_minmax(0,16rem)] py-1 max-sm:grid-cols-[minmax(0,7.5rem)_minmax(4rem,1fr)_minmax(0,8.5rem)]"
     >
       <svg aria-hidden className="pointer-events-none absolute inset-0 size-full overflow-visible">
         {wires.map((wire) => (
@@ -180,14 +180,16 @@ export function RoutingGraph({
                       ) : (
                         node.lead
                       )}
-                      <span className="min-w-0 truncate">{node.name}</span>
+                      <span className="min-w-0 max-w-44 shrink-0 truncate max-sm:max-w-none max-sm:shrink">
+                        {node.name}
+                      </span>
                       {node.broken === true ? (
                         <span className="ml-auto flex-none text-caption max-sm:hidden">
                           {t('不可用')}
                         </span>
                       ) : (
                         node.tag != null && (
-                          <span className="ml-auto flex-none truncate text-caption text-content-tertiary max-sm:hidden">
+                          <span className="ml-auto min-w-0 truncate text-caption text-content-tertiary max-sm:hidden">
                             {node.tag}
                           </span>
                         )
@@ -200,7 +202,7 @@ export function RoutingGraph({
           </div>
         ))}
       </div>
-      <div className="col-start-3 flex flex-col justify-center gap-2">
+      <div className="col-start-3 flex flex-col justify-center gap-1.5">
         <div className="px-0.5 text-caption font-medium text-content-tertiary">{t('服务商')}</div>
         {column.map((target) => (
           <div
@@ -211,7 +213,7 @@ export function RoutingGraph({
             data-wire-in={target.id}
             onPointerEnter={() => setHot(target.id)}
             className={cn(
-              'flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-meta whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
+              'flex h-8 items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-meta whitespace-nowrap max-sm:h-8 max-sm:gap-1.5 max-sm:px-2 max-sm:text-caption',
               target.unavailable === true && 'border-dashed text-content-tertiary',
               hotNodes.has(target.id) && 'bg-sidebar-hover',
             )}
