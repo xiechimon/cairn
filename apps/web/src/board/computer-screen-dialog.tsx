@@ -103,6 +103,7 @@ export function ComputerScreenDialog({
   return (
     <DialogShell
       onClose={onClose}
+      dismissible={leaseId === null}
       viewportRoot
       initialFocus={root}
       backdropClassName="bg-(--screen-letterbox)"
