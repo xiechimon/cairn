@@ -1,5 +1,5 @@
 import { type AgentTodoItem, ATTACHMENT_KEY_SOURCE, workspaceFilePathSchema } from '@cairn/shared';
-import { Lexer, Marked, type Token, type Tokens } from 'marked';
+import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
 import { ATTACHMENT_LINE } from '../overlay/attachment-paste.js';
@@ -38,7 +38,32 @@ export interface ChatBubbleGroup {
   source: string;
 }
 
-const md = new Marked({ gfm: true, breaks: true }, markedCjkFriendly());
+const BARE_URL_START = /^(?:(?:ftp|https?):\/\/|www\.)/;
+const NON_URL_CHAR = /[^\p{L}\p{N}\p{M}\x21-\x7e]/u;
+const ASCII_THEN_NON_ASCII = /[A-Za-z0-9]\P{ASCII}/u;
+
+function bareUrlEnd(src: string): number | null {
+  const start = BARE_URL_START.exec(src)?.[0].length;
+  if (start === undefined) return null;
+  const rest = src.slice(start);
+  const stop = rest.search(NON_URL_CHAR);
+  const end = stop === -1 ? rest.length : stop;
+  const hostEnd = rest.slice(0, end).search(/[/?#]/);
+  const mixedHost = ASCII_THEN_NON_ASCII.exec(rest.slice(0, hostEnd === -1 ? end : hostEnd));
+  return start + (mixedHost === null ? end : mixedHost.index + 1);
+}
+
+const cjkBoundedUrls: MarkedExtension = {
+  tokenizer: {
+    url(src) {
+      const end = bareUrlEnd(src);
+      if (end === null || end === src.length) return false;
+      return Tokenizer.prototype.url.call(this, src.slice(0, end));
+    },
+  },
+};
+
+const md = new Marked({ gfm: true, breaks: true }, markedCjkFriendly(), cjkBoundedUrls);
 
 const MENTION_TARGET = /^(agent|skill|project|machine|todo):([A-Za-z0-9_-]+)$/;
 const WEB_TARGET = /^https?:\/\/\S+$/;

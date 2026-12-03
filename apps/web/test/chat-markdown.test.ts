@@ -579,3 +579,22 @@ describe('MarkdownTable Option A layout (C46)', () => {
     expect(html).toContain('<td class="px-3 py-1.5 align-top text-right">');
   });
 });
+
+describe('a bare URL ends where the surrounding Chinese text starts', () => {
+  test.each([
+    [
+      '我先用自带浏览器打开 https://example.com，然后截个图发给你。',
+      'https://example.com',
+      '，然后截个图发给你。',
+    ],
+    ['见 https://example.com/a?b=1。', 'https://example.com/a?b=1', '。'],
+    ['（链接：https://example.com/docs）', 'https://example.com/docs', '）'],
+    ['打开 www.example.com、再看', 'http://www.example.com', '、再看'],
+    ['打开 https://example.com然后截图', 'https://example.com', '然后截图'],
+    ['https://zh.wikipedia.org/wiki/中文，见上', 'https://zh.wikipedia.org/wiki/中文', '，见上'],
+  ])('%s', (text, href, tail) => {
+    const html = renderMarkdown(text);
+    expect(html.match(/href="[^"]*"/g)).toEqual([`href="${href}"`]);
+    expect(html).toContain(`</a><span>${tail}</span>`);
+  });
+});
