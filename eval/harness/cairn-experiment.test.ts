@@ -5,11 +5,13 @@ import {
   parseExperimentPolicy,
   policyDigest,
 } from '@cairn/shared/experiment-policy';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import { EXAM } from '../exam/index.js';
+import type { CliCaseOutcome, CliModel, runCliCase } from './cli-arm.js';
 import {
   budgetExhausted,
+  holdoutSet,
   openCampaign,
   pairsFor,
   propose,
@@ -22,8 +24,19 @@ import {
   screenSet,
   withLock,
 } from './experiment.js';
+import { runCampaign } from './experiment-cli.js';
 import { decide, type Pair } from './paired.js';
 import { writeCampaignScorecard } from './scorecard.js';
+
+const arm = vi.hoisted(() => ({
+  runCase: (async () => {
+    throw new Error('no arm case runner set for this test');
+  }) as typeof runCliCase,
+}));
+vi.mock('./cli-arm.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./cli-arm.js')>()),
+  runCliCase: ((task, options) => arm.runCase(task, options)) as typeof runCliCase,
+}));
 
 const dirs: string[] = [];
 function scratch(): string {
@@ -196,42 +209,105 @@ describe('campaign controller', () => {
 });
 
 describe('policy arm provider errors', () => {
-  test('reruns a provider error twice, then leaves the case out of the pairs', async () => {
+  const model: CliModel = {
+    command: 'unused',
+    provider: 'opencode-go',
+    modelId: 'deepseek-v4.1-flash',
+    effort: 'low',
+    permissionMode: 'always_allow',
+    timeoutMs: 1_000,
+  };
+  const attempt = (passed: boolean, infra?: string): CliCaseOutcome => ({
+    passed,
+    launches: 1,
+    launch: {
+      exitCode: infra === undefined ? 0 : 1,
+      timedOut: false,
+      wallMs: 10,
+      usage: { input: 100, output: 20, cacheRead: 0, costUsd: 0.01 },
+    },
+    fileChecks: [],
+    commandChecks: [],
+    ...(infra === undefined ? {} : { infra }),
+  });
+  const limit = 'provider.go-limit (429): OpenCode Go weekly usage limit reached.';
+
+  test('reruns a provider error twice, then leaves the case out of the pairs and still charges every start', async () => {
     const [flaky, down, healthy] = screenSet(EXAM);
     if (!flaky || !down || !healthy) throw new Error('screen pool has fewer than 3 families');
     const calls = new Map<string, number>();
-    const arm = await runPolicyArm({
+    arm.runCase = async (task) => {
+      const n = (calls.get(task.id) ?? 0) + 1;
+      calls.set(task.id, n);
+      return task.id === down.id || (task.id === flaky.id && n < 3)
+        ? attempt(false, limit)
+        : attempt(true);
+    };
+    const result = await runPolicyArm({
       families: [flaky, down, healthy],
       policy: { version: 1 },
-      model: {
-        command: 'unused',
-        modelId: 'unused',
-        effort: 'low',
-        permissionMode: 'always_allow',
-        timeoutMs: 1_000,
-      },
+      model,
       concurrency: 1,
       arm: 'baseline',
-      runCase: async (task) => {
-        const n = (calls.get(task.id) ?? 0) + 1;
-        calls.set(task.id, n);
-        const infra =
-          task.id === down.id || (task.id === flaky.id && n < 3) ? '429: limit' : undefined;
-        return {
-          passed: infra === undefined,
-          launches: 1,
-          fileChecks: [],
-          commandChecks: [],
-          ...(infra === undefined ? {} : { infra }),
-        };
-      },
     });
-    expect([...arm.outcomes]).toEqual([
+    expect([...result.outcomes]).toEqual([
       [flaky.id, true],
       [healthy.id, true],
     ]);
-    expect(arm.infraFailedCount).toBe(1);
+    expect(result.infraFailedCount).toBe(1);
+    expect(result.caseDetails.get(down.id)).toBe(`infra: ${limit}`);
     expect(calls.get(down.id)).toBe(3);
-    expect(arm.starts).toBe(7);
+    expect(result.starts).toBe(7);
+    expect(result.tokens).toBe(7 * 120);
+    expect(result.wallMs).toBe(7 * 10);
+    expect(result.costUsd).toBeCloseTo(0.07);
+    expect(result.medianTokens).toBe(120);
+  });
+
+  test('a provider outage on the screen stops the campaign without discarding the proposal', async () => {
+    const dir = scratch();
+    arm.runCase = async () => attempt(false, limit);
+    const result = await runCampaign({
+      dir,
+      plan: { mode: 'real', root: { version: 1 }, proposal: candidate },
+      model,
+      holdout: true,
+    });
+    const state = readCampaign(dir);
+    expect(state.stopReason).toBe(
+      'provider unavailable: 16 case(s) still failed on provider errors after reruns',
+    );
+    expect(state.stage).toBe('aborted');
+    expect(state.proposals.map((p) => p.stage)).toEqual(['proposed']);
+    expect(state.consecutiveNonKeeps).toBe(0);
+    expect(state.budget.starts).toBe(48);
+    expect(result).toMatchObject({ stage: 'aborted', kept: false, qualified: false });
+  });
+
+  test('a provider outage on the holdout stops the campaign with the holdout unspent', async () => {
+    const dir = scratch();
+    const [down] = holdoutSet(EXAM);
+    if (!down) throw new Error('holdout pool is empty');
+    arm.runCase = async (task, options) => {
+      const isCandidate =
+        candidate.runnerAppendix !== undefined &&
+        options.model.systemPrompt?.includes(candidate.runnerAppendix) === true;
+      return task.id === down.id && isCandidate ? attempt(false, limit) : attempt(isCandidate);
+    };
+    const result = await runCampaign({
+      dir,
+      plan: { mode: 'real', root: { version: 1 }, proposal: candidate },
+      model,
+      holdout: true,
+    });
+    const state = readCampaign(dir);
+    expect(state.proposals.map((p) => p.stage)).toEqual(['kept']);
+    expect(state.stopReason).toBe(
+      'provider unavailable: 1 case(s) still failed on provider errors after reruns',
+    );
+    expect(state.stage).toBe('aborted');
+    expect(state.holdout).toMatchObject({ reserved: true, consumed: false });
+    expect(state.holdout.result).toBeUndefined();
+    expect(result).toMatchObject({ kept: true, qualified: false });
   });
 });

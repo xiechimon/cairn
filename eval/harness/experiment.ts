@@ -314,9 +314,14 @@ function maybeStop(state: CampaignState): void {
     state.stopReason = `${CAMPAIGN_LIMITS.proposals} proposals reached`;
 }
 
-export function stopCampaign(dir: string, reason: string): CampaignState {
+export function stopCampaign(
+  dir: string,
+  reason: string,
+  spend: { starts: number; wallMs: number; costUsd: number } = { starts: 0, wallMs: 0, costUsd: 0 },
+): CampaignState {
   return withLock(dir, () => {
     const state = readCampaign(dir);
+    chargeBudget(state, spend);
     state.stopReason = reason;
     state.stage = 'aborted';
     state.journal.push({ at: new Date().toISOString(), event: 'stopped', detail: reason });
@@ -387,6 +392,14 @@ export function campaignView(state: CampaignState): {
 /** Provider errors rerun at most this many times; a case still failing on them is left out of the pairs. */
 const INFRA_RERUNS = 2;
 
+/** Why arms that lost cases to provider errors give no verdict; null when every case was graded. */
+export function providerOutage(arms: readonly { infraFailedCount: number }[]): string | null {
+  const failed = arms.reduce((total, arm) => total + arm.infraFailedCount, 0);
+  return failed === 0
+    ? null
+    : `provider unavailable: ${failed} case(s) still failed on provider errors after reruns`;
+}
+
 export interface ArmOutcome {
   caseId: string;
   passed: boolean;
@@ -406,7 +419,6 @@ export async function runPolicyArm(options: {
   model: CliModel;
   concurrency?: number;
   arm: 'baseline' | 'candidate';
-  runCase?: typeof runCliCase;
 }): Promise<{
   outcomes: Map<string, boolean>;
   caseDetails: Map<string, string>;
@@ -446,7 +458,6 @@ export async function runPolicyArm(options: {
   let timedOutCount = 0;
   let budgetExceededCount = 0;
   let infraFailedCount = 0;
-  const runCase = options.runCase ?? runCliCase;
   let next = 0;
   const worker = async () => {
     while (next < options.families.length) {
@@ -454,17 +465,28 @@ export async function runPolicyArm(options: {
       next += 1;
       const family = options.families[index] as ExamFamily;
       const materialized = materializeCase(family);
-      const started = Date.now();
-      try {
-        let outcome = await runCase(materialized.task, {
+      const attempt = async () => {
+        const started = Date.now();
+        const outcome = await runCliCase(materialized.task, {
           repoRoot: materialized.repoRoot,
           model,
         });
+        const usage = outcome.launch?.usage;
+        const elapsedMs = outcome.launch?.wallMs ?? Date.now() - started;
+        const billedEq = billedEquivalentTokens(usage);
         starts += 1;
-        for (let rerun = 0; outcome.infra !== undefined && rerun < INFRA_RERUNS; rerun += 1) {
-          outcome = await runCase(materialized.task, { repoRoot: materialized.repoRoot, model });
-          starts += 1;
-        }
+        wallMs += elapsedMs;
+        costUsd += usage?.costUsd ?? 0;
+        freshTokens += (usage?.input ?? 0) + (usage?.output ?? 0);
+        cacheReadTokens += usage?.cacheRead ?? 0;
+        tokens += billedEq;
+        return { outcome, elapsedMs, billedEq };
+      };
+      try {
+        let run = await attempt();
+        for (let rerun = 0; run.outcome.infra !== undefined && rerun < INFRA_RERUNS; rerun += 1)
+          run = await attempt();
+        const { outcome } = run;
         if (outcome.infra !== undefined) {
           infraFailedCount += 1;
           caseDetails.set(family.id, `infra: ${outcome.infra}`.slice(0, 220));
@@ -472,19 +494,9 @@ export async function runPolicyArm(options: {
         }
         if (outcome.launch?.timedOut) timedOutCount += 1;
         if (outcome.launch?.budgetExceeded !== undefined) budgetExceededCount += 1;
-        const elapsedMs = outcome.launch?.wallMs ?? Date.now() - started;
-        wallMs += elapsedMs;
-        caseWallMs.push(elapsedMs);
+        caseWallMs.push(run.elapsedMs);
         caseSteps.push(outcome.launch?.steps ?? 0);
-        const usage = outcome.launch?.usage;
-        const caseFresh = (usage?.input ?? 0) + (usage?.output ?? 0);
-        const caseCache = usage?.cacheRead ?? 0;
-        const caseBilledEq = billedEquivalentTokens(usage);
-        costUsd += usage?.costUsd ?? 0;
-        freshTokens += caseFresh;
-        cacheReadTokens += caseCache;
-        tokens += caseBilledEq;
-        caseTokens.push(caseBilledEq);
+        caseTokens.push(run.billedEq);
         outcomes.set(family.id, outcome.passed);
         if (!outcome.passed && outcome.detail) {
           caseDetails.set(family.id, outcome.detail.slice(0, 220));

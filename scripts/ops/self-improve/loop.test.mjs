@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -377,6 +377,20 @@ test('createCliArmEvaluator drives screen -> confirm (HDA) -> holdout -> promote
   assert.match(stopped.stopReason ?? '', /3 successive non-keeps/);
 });
 
+const harvestRunnerCorrection = async () => ({
+  clusters: [
+    {
+      id: 'mc-1',
+      source: 'memory_correction',
+      category: 'testing',
+      targetRole: 'runner',
+      count: 4,
+      summary: 'Verify tests before claiming completion.',
+    },
+  ],
+  langfuseFallback: true,
+});
+
 test('a screen arm that still fails on provider errors stops the campaign without discarding the candidate', async (t) => {
   const dir = makeTestTempDir('self-improve-provider-outage-');
   t.after(() => releaseTestTempDir(dir));
@@ -410,19 +424,7 @@ test('a screen arm that still fails on provider errors stops the campaign withou
   const result = await runSelfImproveCampaign({
     stateDir,
     examCaseIds: [],
-    harvestFn: async () => ({
-      clusters: [
-        {
-          id: 'mc-1',
-          source: 'memory_correction',
-          category: 'testing',
-          targetRole: 'runner',
-          count: 4,
-          summary: 'Verify tests before claiming completion.',
-        },
-      ],
-      langfuseFallback: true,
-    }),
+    harvestFn: harvestRunnerCorrection,
     allowOfflineFallback: true,
     evaluateArmFn: evaluator,
     maxIterations: 5,
@@ -431,4 +433,69 @@ test('a screen arm that still fails on provider errors stops the campaign withou
   assert.match(result.stopReason ?? '', /^provider unavailable: 16 case\(s\)/);
   assert.equal(arms, 1);
   assert.deepEqual(readRejectedDigests(stateDir), []);
+});
+
+test('a confirm or holdout arm that lost one case to provider errors gives no verdict on the rest', async (t) => {
+  for (const downStage of ['confirm', 'holdout']) {
+    const dir = makeTestTempDir(`self-improve-${downStage}-outage-`);
+    t.after(() => releaseTestTempDir(dir));
+    const stateDir = join(dir, 'state');
+    const activePolicyPath = join(stateDir, 'active-policy.json');
+    mkdirSync(stateDir, { recursive: true });
+    const evaluator = createCliArmEvaluator({
+      stateDir,
+      stageLimit: 8,
+      spawnImpl: (_cmd, args) => {
+        const stage = args[args.indexOf('--stage') + 1];
+        const count = stage === 'screen' ? 8 : stage === 'confirm' ? 40 : 12;
+        const lost = stage === downStage ? 1 : 0;
+        writeFileSync(
+          args[args.indexOf('--out') + 1],
+          JSON.stringify({
+            version: 1,
+            stage,
+            caseCount: count,
+            pairs: Array.from({ length: count - lost }, (_, i) => ({
+              caseId: `${stage}-${i}`,
+              baseline: i >= 8,
+              candidate: true,
+            })),
+            infraFailedCount: lost,
+            starts: count * 2,
+            wallMs: 1_500,
+            costUsd: 0.02,
+            tokens: 40_000,
+            metrics: {
+              baselineMedianTokens: 10_000,
+              candidateMedianTokens: 10_500,
+              baselineMedianWallMs: 20_000,
+              candidateMedianWallMs: 20_500,
+              baselineOwnerInterruptions: 0,
+              candidateOwnerInterruptions: 0,
+              criticalRegressions: 0,
+            },
+          }),
+        );
+        return { status: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    const result = await runSelfImproveCampaign({
+      stateDir,
+      activePolicyPath,
+      examCaseIds: [],
+      harvestFn: harvestRunnerCorrection,
+      allowOfflineFallback: true,
+      evaluateArmFn: evaluator,
+      maxIterations: 1,
+      promoteOnQualify: true,
+    });
+
+    assert.match(result.stopReason ?? '', /^provider unavailable: 1 case\(s\)/, downStage);
+    assert.equal(result.kept, downStage === 'holdout', downStage);
+    assert.equal(result.qualified, false, downStage);
+    assert.equal(result.promoted, false, downStage);
+    assert.equal(existsSync(activePolicyPath), false, downStage);
+    assert.deepEqual(readRejectedDigests(stateDir), [], downStage);
+  }
 });

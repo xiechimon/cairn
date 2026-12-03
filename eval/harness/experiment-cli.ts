@@ -8,12 +8,14 @@ import {
 } from '@cairn/shared/experiment-policy';
 import { EXAM } from '../exam/index.js';
 import { type CliModel, cliModelFromEnv } from './cli-arm.js';
+import type { ExamFamily } from './exam.js';
 import {
   confirmationSet,
   holdoutSet,
   openCampaign,
   pairsFor,
   propose,
+  providerOutage,
   readCampaign,
   recordConfirmation,
   recordHoldout,
@@ -21,6 +23,7 @@ import {
   reserveHoldout,
   runPolicyArm,
   screenSet,
+  stopCampaign,
 } from './experiment.js';
 import { writeCampaignScorecard } from './scorecard.js';
 
@@ -119,71 +122,40 @@ export async function runCampaign(options: {
     openCampaign(options.dir, { exam, model: modelId, retained: initialRetained });
   }
   propose(options.dir, exam, options.plan.proposal);
-  const screen = screenSet(exam);
-  const screenBase = await runPolicyArm({
-    families: screen,
-    policy: options.plan.root,
-    model: options.model,
-    arm: 'baseline',
-  });
-  const screenCandidate = await runPolicyArm({
-    families: screen,
-    policy: options.plan.proposal,
-    model: options.model,
-    arm: 'candidate',
-  });
-  const screened = recordScreen(
-    options.dir,
-    exam,
-    pairsFor(screenBase.outcomes, screenCandidate.outcomes),
-    sum([screenBase, screenCandidate]),
-  );
+  const runArms = async (families: ExamFamily[]) => {
+    const shared = { families, model: options.model };
+    const base = await runPolicyArm({ ...shared, policy: options.plan.root, arm: 'baseline' });
+    const candidate = await runPolicyArm({
+      ...shared,
+      policy: options.plan.proposal,
+      arm: 'candidate',
+    });
+    const spend = sum([base, candidate]);
+    const outage = providerOutage([base, candidate]);
+    if (outage !== null) stopCampaign(options.dir, outage, spend);
+    return outage === null ? { pairs: pairsFor(base.outcomes, candidate.outcomes), spend } : null;
+  };
 
   let kept = false;
   let qualified = false;
-  if (screened.state.stage === 'screened') {
-    const confirmation = confirmationSet(exam, 0);
-    const base = await runPolicyArm({
-      families: confirmation,
-      policy: options.plan.root,
-      model: options.model,
-      arm: 'baseline',
-    });
-    const candidate = await runPolicyArm({
-      families: confirmation,
-      policy: options.plan.proposal,
-      model: options.model,
-      arm: 'candidate',
-    });
-    const confirmed = recordConfirmation(
-      options.dir,
-      pairsFor(base.outcomes, candidate.outcomes),
-      sum([base, candidate]),
-    );
-    kept = confirmed.state.stage === 'kept';
+  const screen = await runArms(screenSet(exam));
+  if (
+    screen !== null &&
+    recordScreen(options.dir, exam, screen.pairs, screen.spend).state.stage === 'screened'
+  ) {
+    const confirmation = await runArms(confirmationSet(exam, 0));
+    kept =
+      confirmation !== null &&
+      recordConfirmation(options.dir, confirmation.pairs, confirmation.spend).state.stage ===
+        'kept';
   }
 
   if (kept && options.holdout) {
     reserveHoldout(options.dir);
-    const holdout = holdoutSet(exam);
-    const base = await runPolicyArm({
-      families: holdout,
-      policy: options.plan.root,
-      model: options.model,
-      arm: 'baseline',
-    });
-    const finalist = await runPolicyArm({
-      families: holdout,
-      policy: options.plan.proposal,
-      model: options.model,
-      arm: 'candidate',
-    });
-    const result = recordHoldout(
-      options.dir,
-      pairsFor(base.outcomes, finalist.outcomes),
-      sum([base, finalist]),
-    );
-    qualified = result.state.stage === 'qualified';
+    const holdout = await runArms(holdoutSet(exam));
+    qualified =
+      holdout !== null &&
+      recordHoldout(options.dir, holdout.pairs, holdout.spend).state.stage === 'qualified';
   }
 
   const state = readCampaign(options.dir);

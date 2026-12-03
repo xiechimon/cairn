@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
-import { cliModelFromEnv, probeCliLauncher, runCliCase } from './cli-arm.js';
+import {
+  type CliModel,
+  cliModelFromEnv,
+  opencodeProviderError,
+  probeCliLauncher,
+  runCliCase,
+} from './cli-arm.js';
 import { runPilot } from './pilot.js';
 import type { JourneyTask } from './types.js';
 
@@ -243,34 +249,79 @@ setTimeout(() => {}, 60_000);
     expect(res.detail).toContain('budget exceeded: max-steps');
   });
 
-  test('opencode provider error is reported as infra and the case is not graded', async () => {
-    const { repoRoot, task } = fixture();
-    const limitedFake = fakeCli(`
+  const opencodeHelp = `
 const args = process.argv.slice(2);
 if (args[0] === 'run' && args.includes('--help')) {
   console.log('run --model --format --auto');
   process.exit(0);
 }
+`;
+  const opencodeModel = (
+    fake: { command: string; args: string[] },
+    timeoutMs: number,
+  ): CliModel => ({
+    command: fake.command,
+    args: fake.args,
+    launcher: 'opencode',
+    provider: 'opencode-go',
+    modelId: 'deepseek-v4.1-flash',
+    effort: 'low',
+    permissionMode: 'always_allow',
+    timeoutMs,
+  });
+
+  test('opencode provider error is reported as infra and the case is not graded', async () => {
+    const { repoRoot, task } = fixture();
+    const limited = fakeCli(`${opencodeHelp}
 console.log(JSON.stringify({ type: 'step_start', part: { type: 'step-start' } }));
 console.log(JSON.stringify({ type: 'error', error: { type: 'provider.go-limit', message: 'OpenCode Go weekly usage limit reached.', status: 429 } }));
 process.exit(1);
 `);
-    const res = await runCliCase(task, {
-      repoRoot,
-      model: {
-        command: limitedFake.command,
-        args: limitedFake.args,
-        launcher: 'opencode',
-        provider: 'opencode-go',
-        modelId: 'deepseek-v4.1-flash',
-        effort: 'low',
-        permissionMode: 'always_allow',
-        timeoutMs: 30_000,
-      },
-    });
+    const res = await runCliCase(task, { repoRoot, model: opencodeModel(limited, 30_000) });
     expect(res.passed).toBe(false);
     expect(res.infra).toBe('provider.go-limit (429): OpenCode Go weekly usage limit reached.');
     expect(res.commandChecks).toEqual([]);
+  });
+
+  test('a run that times out while opencode waits on a rate-limit retry is infra', async () => {
+    const { repoRoot, task } = fixture();
+    const throttled = fakeCli(`${opencodeHelp}
+console.log(JSON.stringify({ type: 'step_start', part: { type: 'step-start' } }));
+console.log(JSON.stringify({ type: 'retry', attempt: 3, error: { type: 'provider.rate-limit', message: 'Too Many Requests', status: 429 } }));
+setTimeout(() => {}, 60_000);
+`);
+    const res = await runCliCase(task, { repoRoot, model: opencodeModel(throttled, 1_500) });
+    expect(res.launch?.timedOut).toBe(true);
+    expect(res.infra).toBe('provider.rate-limit (429): Too Many Requests');
+    expect(res.commandChecks).toEqual([]);
+  });
+
+  test("an error that is the agent's own stays a graded failure", async () => {
+    const { repoRoot, task } = fixture();
+    const crashed = fakeCli(`
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+${opencodeHelp}
+writeFileSync(join(process.cwd(), 'src', 'sum.mjs'), 'export const add = (a, b) => a + b;\\n');
+console.log(JSON.stringify({ type: 'error', error: { type: 'tool.execution', message: 'bash exited 1' } }));
+process.exit(1);
+`);
+    const res = await runCliCase(task, { repoRoot, model: opencodeModel(crashed, 30_000) });
+    expect(res.infra).toBeUndefined();
+    expect(res.commandChecks).toEqual([{ command: 'node --test test/sum.test.mjs', ok: true }]);
+    expect(res.passed).toBe(false);
+
+    const ended = (error: { type: string; message: string; status?: number }, timedOut = false) =>
+      opencodeProviderError(JSON.stringify({ type: 'error', error }), timedOut);
+    expect(
+      ended({ type: 'provider.invalid-request', message: 'prompt is too long', status: 400 }),
+    ).toBeUndefined();
+    expect(ended({ type: 'provider.content-filter', message: 'blocked' })).toBeUndefined();
+    expect(ended({ type: 'aborted', message: 'Session interrupted: user' }, true)).toBeUndefined();
+    expect(ended({ type: 'unknown', message: 'Session failed' })).toBeUndefined();
+    expect(ended({ type: 'provider.transport', message: "Can't reach the provider." })).toBe(
+      "provider.transport: Can't reach the provider.",
+    );
   });
 
   test('the pilot counts each model launch and keeps the no-patch control free', async () => {

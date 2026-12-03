@@ -221,21 +221,40 @@ export function piUsage(stdout: string): CliLaunch['usage'] {
   return seen ? { input, output, cacheRead, costUsd } : undefined;
 }
 
-/** The first `error` event opencode writes in `--format json`, e.g. a 429 usage limit. */
-export function opencodeProviderError(stdout: string): string | undefined {
+/** opencode's `provider.*` refusals that answer what the agent sent; they stay a graded failure. */
+const REQUEST_SHAPED_PROVIDER_ERRORS = new Set([
+  'provider.content-filter',
+  'provider.invalid-output',
+  'provider.invalid-request',
+  'provider.unsupported-operation',
+]);
+
+/**
+ * The provider outage that ended an opencode `--format json` run, e.g. a 429 usage limit:
+ * a `provider.*` `error` event, or the `retry` a timed-out run was still waiting on.
+ * Tool, permission, abort and request-shaped errors are the agent's own and return nothing.
+ */
+export function opencodeProviderError(stdout: string, timedOut = false): string | undefined {
+  type StreamError = { type?: string; message?: string; status?: number };
+  const outage = (error: StreamError | undefined): string | undefined => {
+    const type = error?.type;
+    if (typeof type !== 'string' || !type.startsWith('provider.')) return undefined;
+    if (REQUEST_SHAPED_PROVIDER_ERRORS.has(type)) return undefined;
+    const status = error?.status === undefined ? '' : ` (${error.status})`;
+    return `${type}${status}: ${error?.message ?? ''}`.trim();
+  };
+  let last: { type?: string; error?: StreamError } | undefined;
   for (const line of stdout.split('\n')) {
     if (!line.startsWith('{')) continue;
-    let event: { type?: string; error?: { type?: string; message?: string; status?: number } };
     try {
-      event = JSON.parse(line);
+      last = JSON.parse(line);
     } catch {
       continue;
     }
-    if (event.type !== 'error') continue;
-    const status = event.error?.status === undefined ? '' : ` (${event.error.status})`;
-    return `${event.error?.type ?? 'provider error'}${status}: ${event.error?.message ?? ''}`.trim();
+    const ended = last?.type === 'error' ? outage(last.error) : undefined;
+    if (ended !== undefined) return ended;
   }
-  return undefined;
+  return timedOut && last?.type === 'retry' ? outage(last.error) : undefined;
 }
 
 /** Sums the step-finish token records opencode writes in `--format json`. */
@@ -432,7 +451,7 @@ export function launchCliAgent(
             ? opencodeUsage(stdout)
             : undefined;
       const providerError =
-        model.launcher === 'opencode' ? opencodeProviderError(stdout) : undefined;
+        model.launcher === 'opencode' ? opencodeProviderError(stdout, timedOut) : undefined;
       settle({
         exitCode: code,
         timedOut,
