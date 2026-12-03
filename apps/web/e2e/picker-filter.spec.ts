@@ -109,6 +109,18 @@ test('C19: a long model list filters as you type, by model or provider, and Esca
   await expect.poll(() => patches).toEqual([{ provider: 'dclaude', modelId: 'claude-opus-4-6' }]);
 });
 
+test('the trigger shows its open state with a neutral fill, not a mouse focus box', async ({
+  page,
+}) => {
+  const patches: unknown[] = [];
+  const trigger = await open(page, patches);
+  await trigger.click();
+  await expect(page.locator('.routing-rule-model-menu')).toBeVisible();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(trigger).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(trigger).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)');
+});
+
 test('C20: the trigger names the picked model with its provider', async ({ page }) => {
   const patches: unknown[] = [];
   const trigger = await open(page, patches);

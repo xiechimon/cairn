@@ -1,6 +1,8 @@
 import type { SubscriptionCheck } from '@cairn/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
+import { isServerUnreachable } from '../lib/error-copy.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import {
   runVerification,
   type Verification,
@@ -39,7 +41,11 @@ export function refreshCliQuotaOptions<TEntry>(
   teamId: string | undefined,
 ) {
   return {
-    mutationFn: () => api.post<TEntry[]>(`${cliSubscriptionPath(vendor, teamId)}/quota`),
+    mutationFn: () =>
+      api.post<TEntry[]>(`${cliSubscriptionPath(vendor, teamId)}/quota`).catch((error: unknown) => {
+        if (isServerUnreachable(error)) markErrorSurfaced(error);
+        throw error;
+      }),
     onSuccess: () =>
       client.invalidateQueries({ queryKey: cliSubscriptionQueryKey(vendor, teamId) }),
   };

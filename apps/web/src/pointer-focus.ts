@@ -14,7 +14,9 @@ export function trackPointerFocus(doc: Document = document): void {
   doc.addEventListener(
     'keydown',
     (event) => {
-      if (!QUIET_KEYS.has(event.key)) delete root.dataset.pointerFocus;
+      if (!QUIET_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        delete root.dataset.pointerFocus;
+      }
     },
     true,
   );

@@ -179,6 +179,7 @@
       [role="checkbox"],
       [role="switch"],
       [role="tab"],
+      [data-slot="select-trigger"],
       [tabindex]:not(input, textarea, select)
     ):focus-visible {
     outline: none;

@@ -35,6 +35,28 @@ test('the settings icon opens the window on Account; Escape returns to the page 
   await expect(page).toHaveURL(/\/app\?scenario=providers-fleet&pane=tasks&tab=scheduled$/);
 });
 
+test('closing settings does not frame a mouse-focused message scroller after the settings shortcut', async ({
+  page,
+}) => {
+  await page.goto('/app?scenario=home-c-models');
+  const scroller = page.getByTestId('chief-body');
+  await page.mouse.click(600, 300);
+  await scroller.evaluate((element) => element.focus());
+  await expect(scroller).toBeFocused();
+  await page.keyboard.down('Meta');
+  await page.keyboard.press(',');
+  await page.keyboard.up('Meta');
+  await expect(page.locator('html')).toHaveAttribute('data-pointer-focus', '');
+  await page.evaluate(() =>
+    document.querySelector<HTMLElement>('[data-testid="sidebar-settings"]')?.click(),
+  );
+  await expect(settings(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings(page)).toHaveCount(0);
+  await expect(scroller).toBeFocused();
+  await expect(scroller).toHaveCSS('outline-style', 'none');
+});
+
 test('archived projects live in the sidebar only: settings has no Projects section and its old link opens Account', async ({
   page,
 }) => {
