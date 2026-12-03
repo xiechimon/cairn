@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/instal
 cairn start --server http://127.0.0.1:8787
 ```
 
-It prints a link; open it in the browser where Cairn is open and approve the machine. Use your server's address instead when the Runner is on another machine. On Linux, see [getting started](./docs/getting-started.md#keep-the-daemon-running-on-linux) to keep the Runner running across logouts and reboots.
+It prints a link; open it in the browser where Cairn is open and approve the machine. Use your server's address instead when the Runner is on another machine. On Linux, `cairn start` also keeps the Runner running across logouts and reboots ([details](./docs/getting-started.md#keep-the-daemon-running-on-linux)).
 
 ### Connect a model and get your first result
 

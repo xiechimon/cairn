@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/instal
 cairn start --server http://127.0.0.1:8787
 ```
 
-它会打印一个链接；在打开着 Cairn 的浏览器里打开它，批准这台机器。执行机在别的机器上时，换成你 server 的地址。Linux 上如果想在注销或重启后保持常驻，见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)。
+它会打印一个链接；在打开着 Cairn 的浏览器里打开它，批准这台机器。执行机在别的机器上时，换成你 server 的地址。Linux 上 `cairn start` 会让执行机在注销或重启后自己回来（详见[上手指南](./docs/getting-started.md#keep-the-daemon-running-on-linux)）。
 
 ### 接上模型，拿到第一个结果
 

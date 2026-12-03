@@ -61,27 +61,9 @@ cairn logs -f        # follow daemon.log
 
 ## Keep it running on Linux
 
-Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, `cairn start` and `cairn restart` try to run the daemon as a transient systemd user unit (`cairn-daemon-<id>.service`) and print its name. When `systemd-run --user` is unavailable, they print a warning and fall back to a plain background process, which still runs tasks normally.
+Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn start` installs the Runner as a systemd user service (`~/.config/systemd/user/cairn-daemon.service`, or `cairn-daemon-<hash>.service` for another `CAIRN_HOME`), starts it, and turns on lingering so it also starts at boot before anyone logs in. It then comes back by itself after a reboot, a logout or a crash; `cairn status` names the service.
 
-A transient unit or plain background process ends when you log out or reboot. To keep the Runner up across logouts and reboots, enroll it once as above, stop it with `cairn stop`, and create `~/.config/systemd/user/cairn-daemon.service`. Use `command -v cairn` and `command -v node` for the two paths:
-
-```ini title="~/.config/systemd/user/cairn-daemon.service"
-[Unit]
-Description=Cairn daemon
-
-[Service]
-Environment=PATH=/directory/of/node:/usr/local/bin:/usr/bin:/bin
-ExecStart=/path/to/cairn start --foreground
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now cairn-daemon.service
-```
+`cairn start` again leaves a running service alone; use `cairn restart` to apply changed options. `cairn stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn start`. If lingering is refused, `cairn start` prints the `sudo loginctl enable-linger <user>` command. Without a systemd user manager (most containers, WSL without systemd), the Runner runs as a plain background process that does not survive a reboot; run `cairn start --foreground` under your own process manager instead.
 
 ## A Runner on another machine
 

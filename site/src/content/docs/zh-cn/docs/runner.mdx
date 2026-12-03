@@ -61,27 +61,9 @@ cairn logs -f        # 跟踪 daemon.log
 
 ## 在 Linux 上保持常驻
 
-任务直接在这台执行机主机的独立 git worktree 里运行，不需要容器运行时或 bubblewrap 沙箱。在 Linux 上，`cairn start` 和 `cairn restart` 会优先以随会话存在的 systemd 用户单元 `cairn-daemon-<id>.service` 启动并打印单元名；如果 `systemd-run --user` 不可用，会打印警告并退回普通后台进程，同样可以正常领取和运行任务。
+任务直接在这台执行机主机的独立 git worktree 里运行，不需要容器运行时或 bubblewrap 沙箱。在 Linux 上，第一次 `cairn start` 会把 Runner 装成 systemd 用户服务（`~/.config/systemd/user/cairn-daemon.service`，其他 `CAIRN_HOME` 用 `cairn-daemon-<hash>.service`），启动它，并开启 lingering，让它在没人登录时也能开机启动。之后重启、注销或崩溃，它都会自己回来；`cairn status` 会显示服务名。
 
-随会话存在的单元或普通后台进程在你注销或重启后会停止。要让 Runner 跨注销和重启一直运行：先按上面注册一次，用 `cairn stop` 停掉，再建 `~/.config/systemd/user/cairn-daemon.service`。两个路径用 `command -v cairn` 和 `command -v node` 查：
-
-```ini title="~/.config/systemd/user/cairn-daemon.service"
-[Unit]
-Description=Cairn daemon
-
-[Service]
-Environment=PATH=/directory/of/node:/usr/local/bin:/usr/bin:/bin
-ExecStart=/path/to/cairn start --foreground
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now cairn-daemon.service
-```
+再次运行 `cairn start` 不会打扰正在运行的服务；改了参数用 `cairn restart` 生效。`cairn stop` 会停止并停用服务、删除它的单元文件，Runner 之后一直保持关闭（重启后也是），直到下一次 `cairn start`。如果开启 lingering 被拒绝，`cairn start` 会打印 `sudo loginctl enable-linger <user>` 命令。没有 systemd 用户管理器时（多数容器、未启用 systemd 的 WSL），Runner 以普通后台进程运行，重启后不会回来；这时请用你自己的进程管理器运行 `cairn start --foreground`。
 
 ## Runner 在另一台机器上
 
