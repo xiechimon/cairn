@@ -322,6 +322,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
           vapidKeys: deps.vapidKeys,
           reposDir: deps.reposDir,
           ...(deps.mailSend !== undefined ? { sendMail: deps.mailSend } : {}),
+          ...(deps.mailRead !== undefined ? { readMail: deps.mailRead } : {}),
           ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
         },
         {

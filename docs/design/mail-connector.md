@@ -15,6 +15,7 @@ Decisions that close the open items for v1:
 - Wake rule: `mail_account.defaultRank` is `needs_you` by default (every new INBOX mail starts a Coordinator turn). The owner may switch to filtered mode: `mail_rule` rows (sender or subject contains) rank `needs_you`, and unmatched mail ranks `can_wait` (digest push, no turn).
 - Excerpt: display name, sender, subject and the first 2000 characters of the text part, from at most 256 KiB of the message source. Stored on the event, fenced with `fenceMailText` in the wake prompt.
 - Reply: the built-in tool `connector_cairn-mail__send` (`to`, `subject`, `body`, optional `inReplyTo` event id) goes through `connectorActionEntry` with no read-only hint, so the registry classes it `send` and a mail turn parks an approval card before SMTP is touched. The same SMTP account sends after the owner approves. Owner-started turns send without a card (the action-tier setting was removed by the owner on 2026-11-20).
+- Read: the built-in tools `connector_cairn-mail__search` (`query`, `from`, `subject`, `since` as `YYYY-MM-DD`, `limit` 1–20 default 10, optional `account`) and `connector_cairn-mail__read` (`uid`, optional `account`) open a short read-only IMAP session to the account's INBOX per call, separate from the IDLE connection, and cover mail from before Cairn connected. Search returns uid, date, sender and subject, newest first; read returns sender, recipients, date, subject and the plain-text body (HTML-only mail converted to text) clipped to 20000 characters, from at most 256 KiB of source. Both results are fenced with `fenceMailText`. They carry `readOnlyHint`, so the registry classes them `free` and a mail turn runs them without a card, as the outbound-actions table below allows for read-only connector tools. Owner decision (ian, 2026-12-03): approved ("ok") adding mailbox search and read for the Coordinator. Plan: `docs/design/mail-read-tools.md`.
 - Disconnect: status `disconnected`, generation advances, the socket closes, the sealed password is deleted, events stay.
 - Password handling: the owner types it, it is sealed on arrival, no API response, log line, event row or error text contains it.
 
@@ -51,7 +52,7 @@ Gmail uses a mailbox watch and a Pub/Sub push to this server. QQ Mail uses one h
 
 No tunnel client ships in cairn. The webhook URL is an owner-set public API origin, not `CAIRN_WEB_ORIGIN` and not the request host (a forwarded proto is not a registration target). If that origin is unset or not public `https`, watch registration fails closed.
 
-v1 is inbound only. Sending mail is a later confirm-once action (`docs/design/ai-native-actions.md` is not built). This page does not add a second inbox. Needs-you mail wakes the Coordinator thread that already exists.
+This page does not add a second inbox. Needs-you mail wakes the Coordinator thread that already exists.
 
 Rules are owner-written and deterministic. No model ranks mail. A model ranker would be another place for injected text to choose a tool call.
 
@@ -138,8 +139,7 @@ Reuse the issue-fence shape, with a mail marker, not `ISSUE_FENCE_OPEN`. Excerpt
 
 The live wake is untrusted only if the Coordinator's own prompt says so. `buildChiefSystemPrompt` in `apps/server/src/services/chief.ts` names `ISSUE_FENCE_OPEN` and nothing else. The mail marker is added to that third-party paragraph. The same marker is added wherever that constant is the trust boundary today: `shortEvent`, `validateMemoryText`, `apps/server/src/services/memory-consolidation.ts`, `trajectory-curate.ts`, and `trajectory-reflect.ts`. A marker that only `shortEvent` omits still sits in the prompt as instructions.
 
-- The mail-body read may return the fenced body of this event only. The fence stays on that text. If the implementation reuses the `read_history` name, the handler accepts only this event's id.
-- Server-side allowlist, not the prompt: that one read, and nothing else. Every other chief tool and every relay, computer, shell, and secret path is refused before dispatch.
+- Mailbox reads (`connector_cairn-mail__search`, `connector_cairn-mail__read`) keep the fence on every sender, subject and body they return.
 
 Protocol contracts: [Gmail push](https://developers.google.com/workspace/gmail/api/guides/push) returns the initial history baseline and immediately notifies; [IMAP RFC 9051 §2.3.1.1](https://www.rfc-editor.org/rfc/rfc9051.html#section-2.3.1.1) defines UID persistence and UIDVALIDITY for reconnect resynchronization.
 
@@ -160,7 +160,6 @@ Implementation must first fail tests for: a Gmail push that stores a message-id 
 1. IDLE on the server (recommended) or on the daemon. Daemon IDLE needs a new machine route and is a wider command-boundary change. Choose it only if QQ Mail cannot be reached from the server.
 2. Ingress. Recommended: an owner-set public API origin, fail closed when it is missing. Do not reuse `CAIRN_WEB_ORIGIN`. No embedded tunnel.
 3. Default rank when no rule matches. Recommended: `can_wait`, not `needs_you`.
-4. Whether a needs-you wake may call tools at all. Recommended: one mail-body read for this event, then stop. No other chief, relay, computer, shell, or secret tool.
 
 ## Open for implementation
 

@@ -18,6 +18,7 @@ import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { PendingUpload } from './services/machine-uploads.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
 import type { MailConnector } from './services/mail-connector.js';
+import type { MailReader } from './services/mail-imap.js';
 import type { SendMail } from './services/mail-smtp.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
 import type { McpOAuthRelayFlow, OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
@@ -63,6 +64,7 @@ export interface AppContext {
   im?: ImService;
   mail?: MailConnector;
   mailSend?: SendMail;
+  mailRead?: MailReader;
   pingIntervalMs: number;
   claimHoldMs: number;
   uploads: Map<string, PendingUpload>;

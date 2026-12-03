@@ -356,6 +356,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     ...(ctx.oauthFetch !== undefined ? { oauthFetch: ctx.oauthFetch } : {}),
     ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
     ...(ctx.mailSend !== undefined ? { mailSend: ctx.mailSend } : {}),
+    ...(ctx.mailRead !== undefined ? { mailRead: ctx.mailRead } : {}),
     mcpOAuthState: ctx.mcpOAuthState,
   };
 

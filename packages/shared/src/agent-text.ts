@@ -4,6 +4,10 @@ export const AGENT_SKILL_UPDATE_WORD = '更新';
 
 export const AGENT_MAIL_SEND_LABEL = '邮件: send';
 
+export const AGENT_MAIL_SEARCH_LABEL = '邮件: search';
+
+export const AGENT_MAIL_READ_LABEL = '邮件: read';
+
 export const AGENT_TURN_END_REASON = '回合已结束';
 
 export const AGENT_ASK_PARKED_REASON =

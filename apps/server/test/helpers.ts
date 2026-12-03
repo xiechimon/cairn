@@ -45,7 +45,7 @@ import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
 import { finishStep } from '../src/services/machines.js';
 import { createMailConnector } from '../src/services/mail-connector.js';
-import type { OpenMailbox } from '../src/services/mail-imap.js';
+import type { MailReader, OpenMailbox } from '../src/services/mail-imap.js';
 import type { SendMail } from '../src/services/mail-smtp.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
@@ -125,6 +125,7 @@ export function bootServer(
     machineHub?: MachineWakeHub;
     openMailbox?: OpenMailbox;
     mailSend?: SendMail;
+    mailRead?: MailReader;
   } = {},
 ) {
   const db = opts.db ?? openMemoryDb();
@@ -199,6 +200,7 @@ export function bootServer(
       ...(opts.im !== undefined ? { im: opts.im } : {}),
       mail,
       ...(opts.mailSend !== undefined ? { mailSend: opts.mailSend } : {}),
+      ...(opts.mailRead !== undefined ? { mailRead: opts.mailRead } : {}),
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
       uploads: new Map(),

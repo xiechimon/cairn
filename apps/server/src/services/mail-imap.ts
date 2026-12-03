@@ -40,8 +40,8 @@ function clean(value: string | undefined): string | null {
   return text === undefined || text === '' ? null : text;
 }
 
-export const openImapMailbox: OpenMailbox = async (config) => {
-  const client = new ImapFlow({
+function imapClient(config: MailboxConfig): ImapFlow {
+  return new ImapFlow({
     host: config.host,
     port: config.port,
     secure: config.port !== 143,
@@ -53,6 +53,21 @@ export const openImapMailbox: OpenMailbox = async (config) => {
     greetingTimeout: CONNECT_TIMEOUT_MS,
     clientInfo: { name: 'cairn' },
   });
+}
+
+async function connectImap(client: ImapFlow): Promise<void> {
+  try {
+    await client.connect();
+  } catch (error) {
+    if ((error as { authenticationFailed?: boolean }).authenticationFailed === true) {
+      throw new MailAuthError('login rejected');
+    }
+    throw error;
+  }
+}
+
+export const openImapMailbox: OpenMailbox = async (config) => {
+  const client = imapClient(config);
   let closed: Error | null = null;
   const waiters = new Set<{ resolve: () => void; reject: (error: Error) => void }>();
   let pendingChange = false;
@@ -72,14 +87,7 @@ export const openImapMailbox: OpenMailbox = async (config) => {
     for (const waiter of waiters) waiter.resolve();
     waiters.clear();
   });
-  try {
-    await client.connect();
-  } catch (error) {
-    if ((error as { authenticationFailed?: boolean }).authenticationFailed === true) {
-      throw new MailAuthError('login rejected');
-    }
-    throw error;
-  }
+  await connectImap(client);
   const mailbox = await client.mailboxOpen('INBOX', { readOnly: true });
   return {
     uidValidity: String(mailbox.uidValidity),
@@ -127,4 +135,116 @@ export const openImapMailbox: OpenMailbox = async (config) => {
       }
     },
   };
+};
+
+export interface MailSearchQuery {
+  text?: string;
+  from?: string;
+  subject?: string;
+  since?: string;
+  limit: number;
+}
+
+export interface MailSearchHit {
+  uid: number;
+  date: string | null;
+  fromName: string | null;
+  fromAddress: string | null;
+  subject: string | null;
+}
+
+export interface MailFullMessage extends MailSearchHit {
+  to: string | null;
+  text: string;
+}
+
+export interface MailReader {
+  search(config: MailboxConfig, query: MailSearchQuery): Promise<MailSearchHit[]>;
+  read(config: MailboxConfig, uid: number): Promise<MailFullMessage | null>;
+}
+
+export function imapSearchCriteria(query: MailSearchQuery): Record<string, unknown> {
+  const criteria: Record<string, unknown> = {};
+  if (query.text !== undefined) criteria.text = query.text;
+  if (query.from !== undefined) criteria.from = query.from;
+  if (query.subject !== undefined) criteria.subject = query.subject;
+  if (query.since !== undefined) criteria.since = new Date(`${query.since}T00:00:00Z`);
+  if (Object.keys(criteria).length === 0) criteria.all = true;
+  return criteria;
+}
+
+function isoDate(value: Date | string | undefined): string | null {
+  if (value === undefined) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+async function withInbox<T>(config: MailboxConfig, run: (client: ImapFlow) => Promise<T>) {
+  const client = imapClient(config);
+  client.on('error', () => {});
+  await connectImap(client);
+  try {
+    await client.mailboxOpen('INBOX', { readOnly: true });
+    return await run(client);
+  } finally {
+    try {
+      await client.logout();
+    } catch {
+      client.close();
+    }
+  }
+}
+
+export const imapMailReader: MailReader = {
+  search: (config, query) =>
+    withInbox(config, async (client) => {
+      const found = await client.search(imapSearchCriteria(query), { uid: true });
+      const uids = (found || []).sort((a, b) => b - a).slice(0, query.limit);
+      if (uids.length === 0) return [];
+      const rows = await client.fetchAll(
+        uids.join(','),
+        { uid: true, envelope: true, internalDate: true },
+        { uid: true },
+      );
+      return rows
+        .sort((a, b) => b.uid - a.uid)
+        .map((row) => {
+          const from = row.envelope?.from?.[0];
+          return {
+            uid: row.uid,
+            date: isoDate(row.envelope?.date ?? row.internalDate),
+            fromName: clean(from?.name),
+            fromAddress: clean(from?.address)?.toLowerCase() ?? null,
+            subject: clean(row.envelope?.subject),
+          };
+        });
+    }),
+  read: (config, uid) =>
+    withInbox(config, async (client) => {
+      const row = await client.fetchOne(
+        String(uid),
+        {
+          uid: true,
+          envelope: true,
+          internalDate: true,
+          source: { maxLength: MAIL_SOURCE_MAX_BYTES },
+        },
+        { uid: true },
+      );
+      if (row === false) return null;
+      const parsed = row.source === undefined ? null : await simpleParser(row.source);
+      const from = row.envelope?.from?.[0];
+      const to = (row.envelope?.to ?? [])
+        .map((item) => clean(item.address))
+        .filter((item): item is string => item !== null);
+      return {
+        uid: row.uid,
+        date: isoDate(row.envelope?.date ?? row.internalDate),
+        fromName: clean(from?.name),
+        fromAddress: clean(from?.address)?.toLowerCase() ?? null,
+        subject: clean(row.envelope?.subject),
+        to: to.length === 0 ? null : to.join(', '),
+        text: parsed?.text ?? '',
+      };
+    }),
 };
