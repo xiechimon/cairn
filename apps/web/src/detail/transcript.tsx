@@ -1,4 +1,6 @@
 import { type StepPromptOrigin, serverText } from '@cairn/shared';
+import { cn } from 'cn';
+import { ChevronRight } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { joinMeta } from '../board/rel-time.js';
 import { CoordinatorFixLinks } from '../chief/chief-message-rows.js';
@@ -11,9 +13,17 @@ import {
   MessageBubble,
 } from '../components/chat/message-bubble.js';
 import { MessageMeta } from '../components/chat/message-meta.js';
-import { NoticeLine, RawTextDialog, splitBlockedNotice } from '../components/chat/notice-line.js';
+import {
+  NOTICE_ACTION_CLS,
+  NoticeLine,
+  splitBlockedNotice,
+} from '../components/chat/notice-line.js';
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
+import { useCopyWithToast } from '../components/copy-icon-button.js';
+import { Disclosure } from '../components/disclosure.js';
 import { MachineIcon } from '../components/machine-label.js';
+import { SegmentedTabs } from '../components/segmented.js';
+import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import {
   Collapsible,
@@ -26,13 +36,14 @@ import type { RobotPara, TranscriptItem } from '../fixtures/records.js';
 import type { Locale } from '../i18n/locale.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { Clock } from '../icons/index.js';
+import { Clock, Copy } from '../icons/index.js';
 import { inlineSegments } from '../lib/markdown.js';
 import { BackgroundTasks } from './background-tasks.js';
 import { ChatMarkdown, TaskCard } from './chat-markdown.js';
 import { failFactsText } from './fail-facts.js';
 import { splitRetryLessonsBlock } from './retry-lessons.js';
 import { Segments } from './segments.js';
+import { parseStepPrompt } from './step-prompt-parse.js';
 import { WorkTrace } from './work-trace.js';
 
 interface TranscriptProps {
@@ -652,47 +663,180 @@ function StepPromptRow({
   item: Extract<TranscriptItem, { kind: 'step-prompt' }>;
   t: TFunc;
 }) {
-  const [rawOpen, setRawOpen] = useState(false);
   const log = item.origin.kind === 'ci-fix';
+  const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'prose' | 'raw'>(() => (log ? 'raw' : 'prose'));
+  const [decisionsOpen, setDecisionsOpen] = useState(false);
+  const copy = useCopyWithToast();
   const parsed = splitRetryLessonsBlock(item.raw);
   const lessonsOnly = parsed.lessonsBlock !== null && parsed.remainingText === '';
   const headline = lessonsOnly
     ? t('{n} 条上一轮教训已折叠', { n: parsed.lessons.length || 1 })
     : stepPromptLine(item.origin, t);
+  const prompt = parseStepPrompt(item.raw);
   return (
-    <NoticeLine
-      layout="separator"
-      className="mt-5"
-      testId="transcript-step-prompt"
-      detail={
-        parsed.lessons.length > 0
-          ? { lines: parsed.lessons, raw: parsed.lessonsBlock ?? item.raw }
-          : undefined
-      }
-      detailTestId="retry-lessons-raw"
-      actions={
-        !lessonsOnly ? (
-          <>
+    <div className="mt-5">
+      <NoticeLine
+        layout="separator"
+        testId="transcript-step-prompt"
+        detail={
+          parsed.lessons.length > 0
+            ? { lines: parsed.lessons, raw: parsed.lessonsBlock ?? item.raw }
+            : undefined
+        }
+        detailTestId="retry-lessons-raw"
+        actions={
+          !lessonsOnly ? (
             <Button
               variant="ghost"
-              className="ml-2 h-6 cursor-pointer rounded-none border-none bg-transparent p-0 align-baseline text-meta font-normal text-(--text-tertiary) hover:bg-transparent hover:text-(--foreground) dark:hover:bg-transparent dark:hover:text-(--foreground)"
-              onClick={() => setRawOpen(true)}
+              size="sm"
+              aria-expanded={open}
+              className={NOTICE_ACTION_CLS}
+              onClick={() => setOpen((value) => !value)}
             >
-              {log ? t('查看原始日志') : t('查看完整指令')}
+              {log
+                ? t(open ? '收起原始日志' : '查看原始日志')
+                : t(open ? '收起完整指令' : '查看完整指令')}
             </Button>
-            <RawTextDialog
-              title={log ? t('原始日志') : t('完整指令')}
-              text={item.raw}
-              open={rawOpen}
-              onClose={() => setRawOpen(false)}
-              testId="step-prompt-raw"
-            />
-          </>
-        ) : undefined
-      }
-    >
-      {headline}
-    </NoticeLine>
+          ) : undefined
+        }
+      >
+        {headline}
+      </NoticeLine>
+      {!lessonsOnly && (
+        <Disclosure open={open} contentClassName="pt-2">
+          <div
+            data-testid="step-prompt-raw"
+            className="overflow-hidden rounded-lg bg-card shadow-(--edge-ring)"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-3.5 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {prompt.titleAuthor !== null ? (
+                  <Badge variant="secondary" className="font-normal text-content-secondary">
+                    {t(prompt.titleAuthor === 'coordinator' ? 'Coordinator 命名' : '执行机命名')}
+                  </Badge>
+                ) : (
+                  <span className="text-caption text-content-secondary">
+                    {t(log ? '原始日志' : '完整指令')}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <SegmentedTabs
+                  value={viewMode}
+                  label={t('显示方式')}
+                  onChange={setViewMode}
+                  options={[
+                    { value: 'prose', label: t('阅读'), testId: 'step-prompt-mode-prose' },
+                    { value: 'raw', label: t('原文'), testId: 'step-prompt-mode-raw' },
+                  ]}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className="text-content-tertiary pointer-coarse:size-11"
+                  aria-label={t('复制')}
+                  title={t('复制')}
+                  onClick={() => copy(prompt.raw)}
+                >
+                  <Copy className="size-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="max-h-72 overflow-y-auto px-3.5 py-3">
+              {viewMode === 'raw' ? (
+                <pre
+                  translate="no"
+                  className="m-0 font-mono text-code whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+                >
+                  {prompt.raw}
+                </pre>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {prompt.blocks.length === 0 && prompt.decisions.length === 0 && (
+                    <p className="m-0 font-sans text-ui whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {prompt.title ?? prompt.raw}
+                    </p>
+                  )}
+                  {prompt.blocks.map((block, index) =>
+                    block.kind === 'quote' ? (
+                      <blockquote
+                        key={index}
+                        className="m-0 border-l-2 border-border pl-3 font-sans text-ui whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+                      >
+                        {block.text}
+                      </blockquote>
+                    ) : block.kind === 'code' ? (
+                      <pre
+                        key={index}
+                        translate="no"
+                        className="m-0 font-mono text-code whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+                      >
+                        {block.text}
+                      </pre>
+                    ) : (
+                      <p
+                        key={index}
+                        className="m-0 font-sans text-ui whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+                      >
+                        {block.text}
+                      </p>
+                    ),
+                  )}
+                  {prompt.decisions.length > 0 && (
+                    <Collapsible
+                      open={decisionsOpen}
+                      onOpenChange={setDecisionsOpen}
+                      className="border-t border-border/60 pt-2.5"
+                    >
+                      <CollapsibleTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            data-testid="step-prompt-decisions-toggle"
+                            className="h-7 gap-1 px-1.5 text-caption font-medium text-content-secondary hover:text-foreground pointer-coarse:h-11"
+                          />
+                        }
+                      >
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn(
+                            'size-4 transition-transform duration-(--dur-fast) ease-(--ease-out-strong) motion-reduce:transition-none',
+                            decisionsOpen && 'rotate-90',
+                          )}
+                        />
+                        {t('已定决策（{n} 条）', { n: prompt.decisions.length })}
+                      </CollapsibleTrigger>
+                      <CollapsibleContent className="mt-2 flex flex-col gap-2 pl-2">
+                        {prompt.decisions.map((dec, index) => (
+                          <div
+                            key={dec.requestId ?? index}
+                            className={cn(
+                              'flex flex-col gap-0.5 text-meta text-content-secondary [overflow-wrap:anywhere]',
+                              index > 0 && 'border-t border-border/60 pt-2',
+                            )}
+                          >
+                            <div>
+                              <span className="font-medium text-foreground">{t('问：')}</span>
+                              <span className="whitespace-pre-wrap">{dec.question}</span>
+                            </div>
+                            <div>
+                              <span className="font-medium text-foreground">{t('定：')}</span>
+                              <span className="whitespace-pre-wrap">{dec.answer}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </CollapsibleContent>
+                    </Collapsible>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </Disclosure>
+      )}
+    </div>
   );
 }
 

@@ -13,7 +13,6 @@ import { useCopyWithToast } from '../copy-icon-button.js';
 import { Disclosure } from '../disclosure.js';
 import { InfoTip } from '../info-tip.js';
 import { Button } from '../ui/button.js';
-import { DialogShell } from '../ui/dialog-shell.js';
 import { Marker, MarkerContent, MarkerIcon } from '../ui/marker.js';
 
 export interface NoticeDetail {
@@ -40,10 +39,12 @@ export function NoticeDetailToggle({
       aria-expanded={open}
       aria-controls={controls}
       data-testid="failure-marker-detail"
-      className={`gap-0.5 px-1 font-normal text-content-tertiary pointer-coarse:h-11 ${className}`}
+      className={`group/toggle gap-0.5 px-1 font-normal text-content-tertiary pointer-coarse:h-11 ${className}`}
       onClick={onToggle}
     >
-      {t('详情')}
+      <span className="underline decoration-content-tertiary/55 underline-offset-3 group-hover/toggle:decoration-foreground">
+        {t('详情')}
+      </span>
       <ChevronDown
         aria-hidden="true"
         className={cn(
@@ -111,7 +112,7 @@ const DEFAULT_ICON: Record<NoticeTone, ComponentType<SVGProps<SVGSVGElement>> | 
 export const NOTICE_ROW_TEXT_CLS = 'truncate';
 
 export const NOTICE_ACTION_CLS =
-  'h-6 flex-none px-1.5 font-normal text-content-secondary hover:text-foreground pointer-coarse:h-11';
+  'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-tertiary/55 underline-offset-3 hover:text-foreground hover:decoration-foreground pointer-coarse:h-11';
 
 export const NOTICE_LINE_PLAIN_CLS =
   'flex min-h-6 min-w-0 items-center gap-2 text-left font-sans text-meta tabular-nums text-(--text-tertiary)';
@@ -239,57 +240,5 @@ export function NoticeLine({
         </Disclosure>
       )}
     </div>
-  );
-}
-
-export function RawTextDialog({
-  title,
-  lines = [],
-  text,
-  open,
-  onClose,
-  testId,
-}: {
-  title: string;
-  lines?: string[];
-  text: string;
-  open: boolean;
-  onClose: () => void;
-  testId: string;
-}) {
-  const { t } = useI18n();
-  const copy = useCopyWithToast();
-  return (
-    <DialogShell
-      title={title}
-      open={open}
-      onClose={onClose}
-      size="l"
-      headerAction={
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t('复制')}
-          title={t('复制')}
-          className="text-content-tertiary pointer-coarse:size-11"
-          onClick={() => copy(text)}
-        >
-          <Copy />
-        </Button>
-      }
-    >
-      {lines.map((line) => (
-        <p key={line} className="m-0 mb-2 text-ui text-foreground">
-          {line}
-        </p>
-      ))}
-      <pre
-        translate="no"
-        className="m-0 rounded-(--cds-radius-sm) border border-(--border) bg-(--muted) px-2.5 py-2 text-left font-mono text-code break-words whitespace-pre-wrap text-(--foreground) [word-break:break-word]"
-        data-testid={testId}
-      >
-        {text}
-      </pre>
-    </DialogShell>
   );
 }

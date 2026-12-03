@@ -232,7 +232,11 @@ function MachinePrompt() {
                 {t(reconnecting ? '正在重新连接…' : '重新连接')}
               </Button>
             ) : runnerCapability === 'needs-update' ? (
-              <UpdateCairnButton testId="setup-prompt-update-cairn" className={NOTICE_ACTION_CLS} />
+              <UpdateCairnButton
+                variant="ghost"
+                testId="setup-prompt-update-cairn"
+                className={NOTICE_ACTION_CLS}
+              />
             ) : null
           ) : (
             <Button

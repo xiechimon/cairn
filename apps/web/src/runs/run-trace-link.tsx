@@ -1,4 +1,6 @@
+import { cn } from 'cn';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { NOTICE_ACTION_CLS } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 import { TRACE_PARAM, TRACE_RUN_PARAM, TRACE_STEP_PARAM } from './trace-nav.js';
@@ -24,7 +26,7 @@ export function RunTraceLink({ runId, className = '' }: { runId: string; classNa
       variant="ghost"
       size="sm"
       data-testid="run-trace-link"
-      className={`h-6 flex-none px-1 font-normal text-content-tertiary hover:text-foreground pointer-coarse:h-11 ${className}`}
+      className={cn(NOTICE_ACTION_CLS, className)}
       render={<Link to={{ pathname: location.pathname, search: `?${next.toString()}` }} />}
     >
       {t('详情')}

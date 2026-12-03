@@ -1215,9 +1215,17 @@ export const EN: Record<string, string> = {
   方案文件需要补齐: 'The plan file needs fixing',
   '问题已回答，继续本轮': 'Questions answered; continuing this turn',
   查看原始日志: 'View raw log',
+  收起原始日志: 'Hide raw log',
   原始日志: 'Raw log',
   查看完整指令: 'View full instruction',
+  收起完整指令: 'Hide full instruction',
   完整指令: 'Full instruction',
+  'Coordinator 命名': 'Named by Coordinator',
+  执行机命名: 'Named by worker',
+  阅读: 'Read',
+  '已定决策（{n} 条）': 'Decisions ({n})',
+  '问：': 'Q:',
+  '定：': 'A:',
   '请将这台执行机重新上线。这一步不会改派到其他执行机。':
     'Bring this Runner back online. This step is not reassigned.',
   '连接服务商时超时或断开，通常是暂时的，重新运行即可。':

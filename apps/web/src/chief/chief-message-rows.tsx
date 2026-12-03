@@ -329,7 +329,7 @@ function CompactionRow({ id }: { id: string }) {
             variant="ghost"
             size="sm"
             data-testid="chief-compaction-open"
-            className="h-6 px-1.5 text-meta"
+            className={NOTICE_ACTION_CLS}
             onClick={() => open(id)}
           >
             {t('查看原文')}

@@ -173,10 +173,14 @@ test('a ci-fix prompt is one line with its log behind the raw-log control', asyn
   await expect(row).toHaveCount(1);
   expect((await row.boundingBox())?.height ?? 0).toBeLessThanOrEqual(32);
   await row.getByRole('button', { name: '查看原始日志' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const raw = page.getByTestId('step-prompt-raw');
+  await expect(raw).toContainText('原始日志');
   await expect(raw).toContainText('[ci-fix] Local pre-push hook rejected the closing push (round 1/3).');
   await expect(raw).toContainText('vitest shard 120/120 PASS');
-  await expect(page.getByRole('dialog')).toContainText('原始日志');
+  await expect(row.getByRole('button', { name: '收起原始日志' })).toContainText('收起原始日志');
+  await row.getByRole('button', { name: '收起原始日志' }).click();
+  await expect(raw).toBeHidden();
 });
 
 test('a rework prompt folds and the owner words stay a bubble', async ({ page }) => {
@@ -186,7 +190,14 @@ test('a rework prompt folds and the owner words stay a bubble', async ({ page })
   await expect(row).toHaveCount(1);
   await expect(page.getByTestId('transcript-col')).not.toContainText('Rework request on this same session');
   await row.getByRole('button', { name: '查看完整指令' }).click();
-  await expect(page.getByTestId('step-prompt-raw')).toContainText('Rework request on this same session');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const raw = page.getByTestId('step-prompt-raw');
+  await expect(raw).toContainText('完整指令');
+  await expect(raw).toContainText('Rework request on this same session');
+  await raw.getByTestId('step-prompt-mode-raw').click();
+  await expect(raw).toContainText('Rework request on this same session');
+  await row.getByRole('button', { name: '收起完整指令' }).click();
+  await expect(raw).toBeHidden();
 });
 
 for (const theme of ['light', 'dark'] as const) {
@@ -206,6 +217,7 @@ for (const theme of ['light', 'dark'] as const) {
     const button = page.getByRole('button', { name: '查看原始日志' });
     await button.hover();
     expect(await button.evaluate((el) => getComputedStyle(el).boxShadow)).toBe('none');
+    expect(await button.evaluate((el) => getComputedStyle(el).textDecorationLine)).toContain('underline');
     await button.click();
     await expect(page.getByTestId('step-prompt-raw')).toBeVisible();
     await page.screenshot({ path: `${dir}/${SHOT_LABEL}-${theme}-raw-log.png` });

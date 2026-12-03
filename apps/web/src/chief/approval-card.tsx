@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { CircleAlert, KeyRound, Mail, Monitor, Send, Terminal } from 'lucide-react';
 import { type ComponentType, Fragment, type ReactNode, type SVGProps, useState } from 'react';
-import { NoticeLine } from '../components/chat/notice-line.js';
+import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { Disclosure } from '../components/disclosure.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import { Button } from '../components/ui/button.js';
@@ -252,10 +252,11 @@ export function ApprovalHistoryLine({
         actions={
           <Button
             type="button"
-            variant="link"
+            variant="ghost"
+            size="sm"
             data-testid="approval-history-toggle"
             aria-expanded={open}
-            className={cn(INLINE_LINK_CLS, 'flex-none')}
+            className={NOTICE_ACTION_CLS}
             onClick={() => setOpen(!open)}
           >
             {open ? t('收起') : t('详情')}
