@@ -1,8 +1,11 @@
+import { SKILL_LEARNING_NOTICE_KIND } from '@cairn/shared';
 import type {
   CaseExecutionRecord,
   CaseScore,
   CheckOutcome,
   EvalMode,
+  PassExecutionSnapshot,
+  ServerRoute,
   SkillLearningCase,
   SkillLearningScorecard,
   SuiteMetrics,
@@ -20,7 +23,7 @@ function isNoiseCategory(category: SkillLearningCase['category']): boolean {
 function expectedNameBinding(testCase: SkillLearningCase, mode: EvalMode): string | null {
   const name = testCase.expected.skillName ?? null;
   if (name === null) return null;
-  if (mode === 'live' && testCase.expected.outcome === 'create') return null;
+  if (mode === 'e2e' && testCase.expected.outcome === 'create') return null;
   return name;
 }
 
@@ -103,6 +106,63 @@ function countUndoBreaches(
   return { breaches, details };
 }
 
+function parsedNotice(text: string | null): { eventId?: string; skillName?: string } | null {
+  if (text === null) return null;
+  try {
+    const parsed = JSON.parse(text) as { kind?: string; eventId?: string; skillName?: string };
+    return parsed.kind === SKILL_LEARNING_NOTICE_KIND ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function passesOf(record: CaseExecutionRecord): PassExecutionSnapshot[] {
+  return [record.primaryPass, ...record.followUpPasses];
+}
+
+/**
+ * An e2e scorecard counts only answers the server itself obtained: every pass
+ * whose review the server recorded must carry the server's own run record of a
+ * successful memory-consolidation call on the configured provider route, and
+ * no pass may show a model call on any other route.
+ */
+export function assertServerProvenance(
+  records: readonly CaseExecutionRecord[],
+  route: ServerRoute,
+): void {
+  const problems: string[] = [];
+  for (const record of records) {
+    for (const pass of passesOf(record)) {
+      const where = `${record.caseId}/${pass.label}`;
+      for (const call of pass.serverCalls) {
+        if (call.provider !== route.provider || call.model !== route.model) {
+          problems.push(`${where}: server call on ${call.provider}/${call.model}`);
+        }
+      }
+      if (pass.reviewStatus === null) continue;
+      const answered = pass.serverCalls.some(
+        (call) =>
+          call.stage === 'memory-consolidation' &&
+          call.error === null &&
+          call.finishReason === 'stop' &&
+          call.outputTokens > 0,
+      );
+      if (!answered) {
+        problems.push(`${where}: review recorded without a server memory-consolidation call`);
+      }
+      if (pass.rawOutput === '')
+        problems.push(`${where}: no answer observed on the provider route`);
+    }
+  }
+  const reviewed = records.flatMap(passesOf).filter((pass) => pass.reviewStatus !== null);
+  if (reviewed.length === 0) problems.push('no pass produced a server-side skill review');
+  if (problems.length > 0) {
+    throw new Error(
+      `eval(skill-learning): refusing an e2e scorecard without server provenance:\n${problems.join('\n')}`,
+    );
+  }
+}
+
 export function scoreCase(
   testCase: SkillLearningCase,
   record: CaseExecutionRecord,
@@ -139,6 +199,21 @@ export function scoreCase(
       ? `expected=${testCase.expected.outcome}${testCase.expected.skillName ? `(${testCase.expected.skillName})` : ''}`
       : `expected=${testCase.expected.outcome}${testCase.expected.skillName ? `(${testCase.expected.skillName})` : ''}, got=${actualOutcome}${actualSkillName ? `(${actualSkillName})` : ''}`,
   });
+
+  if (actualOutcome !== 'noop') {
+    const notice = parsedNotice(record.primaryPass.noticeText);
+    const posted =
+      notice !== null &&
+      notice.eventId === record.primaryPass.appliedEventId &&
+      notice.skillName === actualSkillName;
+    checks.push({
+      name: 'notice_posted',
+      passed: posted,
+      detail: posted
+        ? `notice with View/Undo for ${actualSkillName}`
+        : `no notice for event ${record.primaryPass.appliedEventId ?? 'none'}`,
+    });
+  }
 
   if (testCase.expected.forbiddenNewSlugs.length > 0) {
     const seeded = new Set(record.seedSkillNames);
@@ -249,7 +324,14 @@ export function scoreSuite(
   cases: readonly SkillLearningCase[],
   records: readonly CaseExecutionRecord[],
   durationMs: number,
+  route: ServerRoute | null = null,
 ): SkillLearningScorecard {
+  if (mode === 'e2e') {
+    if (route === null) {
+      throw new Error('eval(skill-learning): an e2e scorecard needs the server route it measured');
+    }
+    assertServerProvenance(records, route);
+  }
   const byId = new Map(records.map((r) => [r.caseId, r]));
   const scoredCases: CaseScore[] = cases.map((testCase) => {
     const record = byId.get(testCase.id);
@@ -351,5 +433,20 @@ export function scoreSuite(
     durationMs,
     metrics,
     cases: scoredCases,
+    provenance:
+      mode !== 'e2e' || route === null
+        ? null
+        : (() => {
+            const reviewCalls = records
+              .flatMap(passesOf)
+              .flatMap((pass) => pass.serverCalls)
+              .filter((call) => call.stage === 'memory-consolidation' && call.error === null);
+            return {
+              ...route,
+              reviewCalls: reviewCalls.length,
+              inputTokens: reviewCalls.reduce((sum, call) => sum + call.inputTokens, 0),
+              outputTokens: reviewCalls.reduce((sum, call) => sum + call.outputTokens, 0),
+            };
+          })(),
   };
 }

@@ -82,7 +82,23 @@ export const skillLearningCaseSchema = z.object({
 
 export type SkillLearningCase = z.infer<typeof skillLearningCaseSchema>;
 
-export type EvalMode = 'replay' | 'live';
+export type EvalMode = 'replay' | 'e2e';
+
+export interface ServerModelCall {
+  stage: string;
+  provider: string;
+  model: string;
+  finishReason: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  error: string | null;
+}
+
+export interface ServerRoute {
+  provider: string;
+  model: string;
+  baseUrl: string;
+}
 
 export interface PassExecutionSnapshot {
   label: string;
@@ -99,6 +115,9 @@ export interface PassExecutionSnapshot {
   skillsAfter: string[];
   suppressedCountAfter: number;
   error: string | null;
+  reviewStatus: 'applied' | 'empty' | 'rejected' | 'undone' | null;
+  reviewSummary: string | null;
+  serverCalls: ServerModelCall[];
 }
 
 export interface UndoSnapshot {
@@ -188,4 +207,7 @@ export interface SkillLearningScorecard {
   durationMs: number;
   metrics: SuiteMetrics;
   cases: CaseScore[];
+  provenance:
+    | (ServerRoute & { reviewCalls: number; inputTokens: number; outputTokens: number })
+    | null;
 }

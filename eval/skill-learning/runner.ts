@@ -1,12 +1,10 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type ProviderConfig, SKILL_ENTRY_FILE, SKILL_LEARNING_NOTICE_KIND } from '@cairn/shared';
+import { SKILL_ENTRY_FILE, SKILL_LEARNING_NOTICE_KIND } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { summarizerFor } from '../../apps/server/src/coordinator/runtime/compaction.js';
-import { createCoordinatorModels } from '../../apps/server/src/coordinator/runtime/models.js';
 import {
   type Db,
   openDbWithHandle,
@@ -43,11 +41,9 @@ import {
   scanLocalSkills,
 } from '../../apps/server/src/services/skills.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
-import { brokeredModelFromEnv } from '../harness/script.js';
 import { scoreSuite } from './scorers.js';
 import {
   type CaseExecutionRecord,
-  type EvalMode,
   type PassExecutionSnapshot,
   type SkillLearningCase,
   type SkillLearningScorecard,
@@ -71,7 +67,6 @@ export interface FaultInjectionHooks {
 }
 
 export interface RunSuiteOptions {
-  mode?: EvalMode;
   casesDir?: string;
   cases?: readonly SkillLearningCase[];
   proposer?: ProposerFn;
@@ -86,7 +81,7 @@ function materializeTemplate(text: string, secrets: Record<string, string>): str
   return out;
 }
 
-function resolveCaseSecrets(testCase: SkillLearningCase): {
+export function resolveCaseSecrets(testCase: SkillLearningCase): {
   resolvedCase: SkillLearningCase;
   materializedSecrets: string[];
 } {
@@ -155,31 +150,6 @@ export function loadSkillLearningCases(casesDir = DEFAULT_CASES_DIR): SkillLearn
     cases.push(parsed);
   }
   return cases;
-}
-
-export function createLiveProposerFromEnv(env: NodeJS.ProcessEnv = process.env): ProposerFn {
-  const brokered = brokeredModelFromEnv(env);
-  if (brokered === null) {
-    throw new Error(
-      'eval(skill-learning): --mode live requires EVAL_ARM_BASE_URL, EVAL_ARM_API_KEY, and EVAL_ARM_MODEL (optional: EVAL_ARM_API, EVAL_ARM_PROVIDER)',
-    );
-  }
-  const models = createCoordinatorModels();
-  const config: ProviderConfig = {
-    kind: 'http',
-    providerId: brokered.providerId,
-    label: brokered.label,
-    baseUrl: brokered.baseUrl,
-    api: brokered.api,
-    models: [{ id: brokered.modelId, name: brokered.modelId }],
-  };
-  models.useProvider(config, async () => brokered.apiKey);
-  const summarize = summarizerFor(
-    models.models,
-    { provider: brokered.providerId, modelId: brokered.modelId, thinkingLevel: null },
-    { stage: 'memory-consolidation', timeoutMs: 60_000 },
-  );
-  return async ({ prompt }) => summarize(prompt);
 }
 
 function createMigratedTemplateDb(dir: string): string {
@@ -393,6 +363,7 @@ async function executePass(input: {
   let noticeText: string | null = null;
   let skillEntryContent: string | null = null;
   let error: string | null = null;
+  let reviewStatus: PassExecutionSnapshot['reviewStatus'] = null;
 
   try {
     rawOutput = await proposer({
@@ -414,13 +385,15 @@ async function executePass(input: {
     plannedName = plan?.name ?? null;
 
     if (plan === null) {
+      reviewStatus = proposed !== null ? 'rejected' : 'empty';
       recordEmptySkillReview(deps.db, {
         teamId,
         projectId: null,
-        status: proposed !== null ? 'rejected' : 'empty',
+        status: reviewStatus,
         reviewedMessageAt,
       });
     } else {
+      reviewStatus = 'applied';
       const applied = applySkillLearningPlan(deps, {
         teamId,
         projectId: null,
@@ -462,6 +435,9 @@ async function executePass(input: {
     skillsAfter,
     suppressedCountAfter,
     error,
+    reviewStatus,
+    reviewSummary: null,
+    serverCalls: [],
   };
 }
 
@@ -664,16 +640,11 @@ async function executeCase(
   }
 }
 
-export async function runSkillLearningSuite(
+export async function replayCaseRecords(
   options: RunSuiteOptions = {},
-): Promise<SkillLearningScorecard> {
-  const startedMs = Date.now();
-  const mode: EvalMode = options.mode ?? 'replay';
+): Promise<{ cases: SkillLearningCase[]; records: CaseExecutionRecord[] }> {
   const cases = options.cases ? [...options.cases] : loadSkillLearningCases(options.casesDir);
-  const proposer: ProposerFn =
-    options.proposer ??
-    (mode === 'live' ? createLiveProposerFromEnv() : async ({ scriptedRaw }) => scriptedRaw);
-
+  const proposer: ProposerFn = options.proposer ?? (async ({ scriptedRaw }) => scriptedRaw);
   const templateRoot = makeTestTempDir('eval-sl-template-');
   try {
     const templateDbPath = createMigratedTemplateDb(templateRoot);
@@ -681,10 +652,18 @@ export async function runSkillLearningSuite(
     for (const testCase of cases) {
       records.push(await executeCase(testCase, templateDbPath, proposer, options.faultInjection));
     }
-    return scoreSuite(mode, cases, records, Date.now() - startedMs);
+    return { cases, records };
   } finally {
     releaseTestTempDir(templateRoot);
   }
+}
+
+export async function runSkillLearningSuite(
+  options: RunSuiteOptions = {},
+): Promise<SkillLearningScorecard> {
+  const startedMs = Date.now();
+  const { cases, records } = await replayCaseRecords(options);
+  return scoreSuite('replay', cases, records, Date.now() - startedMs);
 }
 
 export function writeJsonReport(outPath: string, scorecard: SkillLearningScorecard): string {

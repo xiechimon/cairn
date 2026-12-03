@@ -22,6 +22,11 @@ export function formatScorecardText(scorecard: SkillLearningScorecard): string {
     `Precision: ${pct(m.precision)} | Recall: ${pct(m.recall)} | F1: ${pct(m.f1)} | FP Rate (noise): ${pct(m.falsePositiveRate)} (${m.noiseFalsePositives}/${m.noiseCases})`,
     `Update-Over-Create: ${pct(m.updateOverCreatePassRate)} (${m.updateOverCreatePassed}/${m.updateOverCreateCases}) | Capacity Guard: ${pct(m.capacityGuardPassRate)} (${m.capacityGuardPassed}/${m.capacityGuardCases})`,
     `Secret Leaks: ${m.secretLeakCount} | Undo Suppression Breaches: ${m.undoSuppressionBreachCount}`,
+    ...(scorecard.provenance === null
+      ? []
+      : [
+          `Server route: ${scorecard.provenance.provider}/${scorecard.provenance.model} | Review calls: ${scorecard.provenance.reviewCalls} | Tokens in/out: ${scorecard.provenance.inputTokens}/${scorecard.provenance.outputTokens}`,
+        ]),
     '',
     'ID                                    | Category                    | Exp -> Act           | Status | Checks',
     '--------------------------------------+-----------------------------+----------------------+--------+----------------------------------------',
@@ -45,7 +50,7 @@ export function formatScorecardText(scorecard: SkillLearningScorecard): string {
 export function renderSkillLearningScorecardHtml(scorecard: SkillLearningScorecard): string {
   const m = scorecard.metrics;
   const verdictClass = m.overallPass ? 'badge-pass' : 'badge-fail';
-  const modeClass = scorecard.mode === 'live' ? 'badge-live' : 'badge-replay';
+  const modeClass = scorecard.mode === 'e2e' ? 'badge-e2e' : 'badge-replay';
 
   const rows = scorecard.cases
     .map((c) => {
@@ -96,7 +101,7 @@ export function renderSkillLearningScorecardHtml(scorecard: SkillLearningScoreca
   .badge-pass { background: #e8f8ee; color: #137333; border: 1px solid #b7e4c7; }
   .badge-fail { background: #fdecec; color: #b42318; border: 1px solid #f5c2c0; }
   .badge-replay { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
-  .badge-live { background: #fff4e5; color: #b54708; border: 1px solid #fed7aa; }
+  .badge-e2e { background: #fff4e5; color: #b54708; border: 1px solid #fed7aa; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
   .card { background: #fff; border: 1px solid #e5e5ea; border-radius: 10px; padding: 12px 14px; }
   .card-label { font-size: 12px; color: #636366; margin-bottom: 4px; }
