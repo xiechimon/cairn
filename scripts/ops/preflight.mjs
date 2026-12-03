@@ -52,11 +52,21 @@ export function writePreflightHistory(historyPath, history) {
   writeFileSync(historyPath, `${JSON.stringify(history, null, 2)}\n`);
 }
 
-export function pruneLandedEntries(entries, isAncestorOfMain) {
+export function landedOnMain(sha, { cwd = process.cwd(), mainRef = 'origin/main' } = {}) {
+  if (spawnSync('git', ['merge-base', '--is-ancestor', sha, mainRef], { cwd }).status === 0) {
+    return true;
+  }
+  const cherry = spawnSync('git', ['cherry', mainRef, sha], { cwd, encoding: 'utf8' });
+  if (cherry.status !== 0) return false;
+  const unmatched = cherry.stdout.split('\n').filter((line) => line.startsWith('+ '));
+  return cherry.stdout.trim() !== '' && unmatched.length === 0;
+}
+
+export function pruneLandedEntries(entries, isLanded) {
   const list = Array.isArray(entries) ? entries : [];
   let lastLanded = -1;
   for (let i = 0; i < list.length; i += 1) {
-    if (list[i]?.sha && isAncestorOfMain(list[i].sha)) lastLanded = i;
+    if (list[i]?.sha && isLanded(list[i].sha)) lastLanded = i;
   }
   return lastLanded === -1 ? list : list.slice(lastLanded + 1);
 }
@@ -468,9 +478,9 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
   const historyPath = join(gitDir, 'cairn-preflight-history.json');
   const historyKey = `${lane}::${taskBranch}`;
   const history = readPreflightHistory(historyPath);
-  const isAncestorOfMain = (candidateSha) =>
-    spawnSync('git', ['merge-base', '--is-ancestor', candidateSha, 'origin/main']).status === 0;
-  const priorEntries = pruneLandedEntries(history[historyKey], isAncestorOfMain);
+  const priorEntries = pruneLandedEntries(history[historyKey], (candidateSha) =>
+    landedOnMain(candidateSha),
+  );
   const headReason = extractCommitReason(git(['log', '-1', '--format=%B', 'HEAD']));
   const lastEntry = priorEntries.at(-1) ?? null;
   const effectiveReason =

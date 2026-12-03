@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
-import { collectActivePreflightRuns, readGhJson } from './preflight.mjs';
+import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
+import {
+  collectActivePreflightRuns,
+  evaluateRoundGuard,
+  landedOnMain,
+  pruneLandedEntries,
+  readGhJson,
+} from './preflight.mjs';
 import {
   classifyExtraPreflightRound,
   extractPreflightReason,
   subjectsMatch,
   summarizeRework,
 } from './preflight-rework.mjs';
+
+const GIT_ENV = {
+  GIT_AUTHOR_NAME: 'xiechimon',
+  GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+  GIT_COMMITTER_NAME: 'xiechimon',
+  GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
+};
 
 test('classifyExtraPreflightRound distinguishes red, rebase-only, and review-fix reruns', () => {
   assert.equal(
@@ -127,4 +144,59 @@ test('readGhJson allocates at least 16MB maxBuffer and collectActivePreflightRun
   assert.equal(active.ok, true);
   assert.equal(active.runs.length, 1);
   assert.ok(ghCalls[0].includes('--jq'), 'collectActivePreflightRuns trims API payloads with --jq');
+});
+
+function landingRepo() {
+  const cwd = makeTestTempDir('preflight-landed-');
+  const run = (args) =>
+    execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, ...GIT_ENV },
+    }).trim();
+  const commit = (file, content, message) => {
+    writeFileSync(join(cwd, file), content);
+    run(['add', file]);
+    run(['commit', '--quiet', '-m', message]);
+    return run(['rev-parse', 'HEAD']);
+  };
+  run(['init', '--quiet', '-b', 'main']);
+  commit('base.txt', 'v0\n', 'chore: base');
+  return { cwd, run, commit };
+}
+
+test('a slice that push-queue rebased onto main counts as landed, so the next slice starts at round 1', () => {
+  const { cwd, run, commit } = landingRepo();
+  try {
+    run(['checkout', '--quiet', '-b', 'lane']);
+    const round1 = commit('tile.txt', 'tile\n', 'feat: slice 1');
+    const round3 = commit('fix.txt', 'fix\n', 'fix: slice 1 review');
+    run(['checkout', '--quiet', 'main']);
+    commit('other.txt', 'other lane\n', 'feat: another lane');
+    run(['checkout', '--quiet', 'lane']);
+    run(['rebase', '--quiet', 'main']);
+    run(['checkout', '--quiet', 'main']);
+    run(['merge', '--quiet', '--ff-only', 'lane']);
+    run(['checkout', '--quiet', 'lane']);
+    const slice2 = commit('slice2.txt', 'slice 2\n', 'feat: slice 2');
+    const ancestorOnly = (sha) =>
+      spawnSync('git', ['merge-base', '--is-ancestor', sha, 'main'], { cwd }).status === 0;
+    const history = [{ sha: round1 }, { sha: round3 }, { sha: round3 }];
+    assert.equal(pruneLandedEntries(history, ancestorOnly).length, 3);
+    const landed = (sha) => landedOnMain(sha, { cwd, mainRef: 'main' });
+    const prior = pruneLandedEntries(history, landed);
+    assert.deepEqual(prior, []);
+    const guard = evaluateRoundGuard({
+      priorEntries: prior,
+      sha: slice2,
+      reason: null,
+      lane: 'm/lane',
+      taskBranch: 'lane',
+    });
+    assert.equal(guard.ok, true);
+    assert.equal(guard.round, 1);
+    assert.equal(landedOnMain(slice2, { cwd, mainRef: 'main' }), false);
+  } finally {
+    releaseTestTempDir(cwd);
+  }
 });
