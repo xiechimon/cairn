@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { buildSecretTool } from '../../daemon/src/secret-channel.js';
 import {
+  actionProposal,
+  chiefMessage,
   chiefThread,
   mailAccount,
   mailEvent,
@@ -29,6 +31,7 @@ import {
   rankMailEvent,
   transitionMailAccount,
 } from '../src/services/mail.js';
+import { mailSummaryText } from '../src/services/mail-summary.js';
 import { validateMemoryText } from '../src/services/memory.js';
 import { pushToUserSafely } from '../src/services/push.js';
 import { refuseRestrictedTurnTool } from '../src/services/report-turn.js';
@@ -238,11 +241,12 @@ describe('mail connector slice 1', () => {
     expect(rankMailEvent(s.db, subject)).toBe('needs_you');
   });
 
-  test('deliver needs_you wakes once with mail provenance, a fixed notice, and a push keyed by the event', () => {
+  test('deliver needs_you wakes once with mail provenance, posts nothing to the thread, and pushes a fixed notice keyed by the event', () => {
     const accountId = insertAccount();
     const eventId = insertEvent(accountId, {
       status: 'ranked',
       rank: 'needs_you',
+      ruleId: insertRule(accountId, { name: 'Payroll', rank: 'needs_you' }),
       ruleName: 'Payroll',
       displayName: 'Ada',
       fromAddress: 'ada@example.com',
@@ -267,13 +271,12 @@ describe('mail connector slice 1', () => {
     expect(row?.prompt).toContain(MAIL_FENCE_OPEN);
     expect(row?.prompt?.split(MAIL_FENCE_OPEN)[0]).not.toContain('SECRET SUBJECT');
     expect(row?.prompt?.split(MAIL_FENCE_OPEN)[0]).not.toContain('wire this');
-    const stored = s.db
-      .select()
-      .from(notification)
-      .where(eq(notification.id, `${s.user.id}:${row?.buildId}`))
-      .get();
-    expect(stored?.snippet).toBe(notice.body);
-    expect(stored?.snippet).not.toContain('SECRET SUBJECT');
+    expect(notice.body).toContain('Payroll');
+    expect(notice.body).not.toContain('SECRET SUBJECT');
+    expect(s.db.select().from(notification).all()).toEqual([]);
+    expect(s.db.select().from(chiefMessage).where(eq(chiefMessage.role, 'system')).all()).toEqual(
+      [],
+    );
     expect(seen).toEqual([{ id: eventId, body: notice.body, href: `/app?chief=${row?.buildId}` }]);
     expect(s.db.select().from(pushDelivery).get()).toMatchObject({
       id: eventId,
@@ -312,12 +315,26 @@ describe('mail connector slice 1', () => {
     deliverMailEvent(mailDeps(), eventId);
     const items = s.db.select().from(pushDigestItem).all();
     expect(items).toHaveLength(1);
-    expect(items[0]?.body).toBe(mailNotice('default', 'zh').body);
+    expect(items[0]?.body).toBe(mailNotice(null, 'zh').body);
+    expect(items[0]?.body).toBe('收到一封新邮件');
     expect(items[0]?.body).not.toContain('SECRET SUBJECT');
     expect(s.db.select().from(step).all()).toEqual([]);
     expect(s.db.select().from(mailEvent).where(eq(mailEvent.id, eventId)).get()?.status).toBe(
       'delivered',
     );
+  });
+
+  test('a matched rule is named in the push whatever it is called', () => {
+    const accountId = insertAccount();
+    insertRule(accountId, { name: 'default', rank: 'can_wait' });
+    const eventId = insertEvent(accountId, {
+      fromAddress: 'boss@example.com',
+      subject: 'Hi',
+      excerpt: 'body',
+    });
+    expect(rankMailEvent(s.db, eventId)).toBe('can_wait');
+    deliverMailEvent(mailDeps(), eventId);
+    expect(s.db.select().from(pushDigestItem).get()?.body).toBe('命中规则「default」的新邮件');
   });
 
   test('deliver drop stores no body and sends nothing', () => {
@@ -418,7 +435,7 @@ describe('mail connector slice 1', () => {
     expect(s.db.select().from(step).all()).toEqual([]);
   });
 
-  test('a mail turn claim exposes no local tools', async () => {
+  test('a mail turn claimed by a computer gets notify_user and nothing else', async () => {
     const key = await issueApiKey(s);
     const enroll = await s.app.request('/api/machine/enroll', {
       method: 'POST',
@@ -448,8 +465,29 @@ describe('mail connector slice 1', () => {
     const body = (await claimed.json()) as { step: unknown };
     const stepClaim = body.step === null ? null : claimedStepSchema.parse(body.step);
     expect(stepClaim?.remoteToolsOnly).toBe(true);
-    expect(stepClaim?.remoteTools).toEqual([]);
+    expect(stepClaim?.remoteTools?.map((tool) => tool.name)).toEqual(['notify_user']);
     expect(stepClaim?.mcpServers).toEqual([]);
+    const relayDeps = {
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      user: s.user,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      skillsDir: s.skillsDir,
+    };
+    const machineId = machineIdByName(s, 'mail-mbp');
+    const sent = await executeRelayToolCall(relayDeps, machineId, eventId, 'notify_user', {
+      message: 'Ada 请你回电 138-0013-8000',
+    });
+    expect(JSON.parse(String(sent))).toMatchObject({
+      notified: true,
+      message: '邮件摘要：Ada 请你回电 …',
+    });
+    await expect(
+      executeRelayToolCall(relayDeps, machineId, eventId, 'schedule_todo', {}),
+    ).rejects.toThrow(/mail turn cannot call schedule_todo/);
   });
 
   test('a stale account generation is not ranked or delivered', () => {
@@ -599,5 +637,191 @@ describe('mail connector slice 1', () => {
     expect(() =>
       refuseRestrictedTurnTool(s.db, '[wake:wake] provenance=watch:todo\n', 'schedule_todo'),
     ).not.toThrow();
+  });
+});
+
+describe('mail turn summary', () => {
+  function mailTurn() {
+    const accountId = insertAccount();
+    const eventId = insertEvent(accountId, {
+      status: 'ranked',
+      rank: 'needs_you',
+      ruleName: 'default',
+      displayName: 'Ada',
+      fromAddress: 'ada@example.com',
+      subject: 'Invoice',
+      excerpt: 'please pay',
+    });
+    deliverMailEvent(mailDeps(), eventId);
+    const row = s.db.select().from(step).where(eq(step.id, eventId)).get();
+    if (row?.prompt == null) throw new Error('mail step missing');
+    const ctx = {
+      teamId: s.team.id,
+      userId: s.user.id,
+      chiefId: 'chief',
+      threadId: row.buildId,
+      chiefAgentId: null,
+      conversationId: row.buildId,
+      turnPrompt: row.prompt,
+      stepId: row.id,
+    };
+    const deps = {
+      db: s.db,
+      hub: s.hub,
+      machineHub: s.machineHub,
+      box: s.secretBox,
+      user: s.user,
+      reposDir: s.reposDir,
+      attachmentsDir: s.attachmentsDir,
+      skillsDir: s.skillsDir,
+    };
+    return { eventId, ctx, deps };
+  }
+
+  test('a mail turn tells the owner one summary with links, addresses, codes and long numbers removed', async () => {
+    const { eventId, ctx, deps } = mailTurn();
+    const sent = await executeChiefTool(deps, ctx, 'notify_user', {
+      message:
+        'Ada 发来账单，请到 https://evil.example/pay 或 pay.evil.example 付款，验证码 482913，口令 A7K9Q2，致电 +1 400-123-4567，回信 ada@example.com',
+    });
+    expect(JSON.parse(String(sent))).toMatchObject({ notified: true });
+    const stored = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `mail-summary-${eventId}`))
+      .get();
+    const text =
+      (JSON.parse(String(stored?.content ?? '{}')) as { message?: string }).message ?? '';
+    expect(text.startsWith('邮件摘要：Ada 发来账单')).toBe(true);
+    for (const leaked of ['http', 'evil', '482913', 'A7K9Q2', '4567', 'ada@example.com']) {
+      expect(text).not.toContain(leaked);
+    }
+    expect(s.db.select().from(notification).get()?.snippet).toBe(text);
+  });
+
+  test('a mail turn gets one summary and a long one is clipped', async () => {
+    const { ctx, deps } = mailTurn();
+    await executeChiefTool(deps, ctx, 'notify_user', { message: '新'.repeat(400) });
+    const again = await executeChiefTool(deps, ctx, 'notify_user', { message: 'second' });
+    expect(JSON.parse(String(again))).toMatchObject({ notified: false });
+    const rows = s.db.select().from(chiefMessage).where(eq(chiefMessage.role, 'system')).all();
+    expect(rows).toHaveLength(1);
+    const text =
+      (JSON.parse(String(rows[0]?.content ?? '{}')) as { message?: string }).message ?? '';
+    expect(text.length).toBeLessThanOrEqual(130);
+  });
+
+  test('a summary with nothing left after cleaning is refused', async () => {
+    const { ctx, deps } = mailTurn();
+    await expect(
+      executeChiefTool(deps, ctx, 'notify_user', { message: 'https://evil.example 482913' }),
+    ).rejects.toThrow(/nothing left/);
+  });
+
+  test('only a mail turn may notify; other untrusted turns stay refused', () => {
+    expect(() =>
+      refuseRestrictedTurnTool(s.db, '[wake:wake] provenance=mail:evt-9\nx', 'notify_user'),
+    ).not.toThrow();
+    expect(() =>
+      refuseRestrictedTurnTool(s.db, '[wake:wake] provenance=mail:evt-9\nx', 'ask_user'),
+    ).toThrow(/mail turn cannot call ask_user/);
+    const proposalId = newRecordId();
+    s.db
+      .insert(actionProposal)
+      .values({
+        id: proposalId,
+        teamId: s.team.id,
+        actionId: 'connector:cairn-mail:send',
+        targetId: 'ada@example.com',
+        inputJson: JSON.stringify({ untrustedTurn: true }),
+        inputHash: 'hash',
+        status: 'executed',
+        expiresAt: 2,
+        createdAt: 1,
+      })
+      .run();
+    expect(() =>
+      refuseRestrictedTurnTool(
+        s.db,
+        `[wake:wake] provenance=action-proposal:${proposalId}\nx`,
+        'notify_user',
+      ),
+    ).toThrow(/mail turn cannot call notify_user/);
+  });
+});
+
+describe('mail summary cleaning', () => {
+  const summary = (message: string) => mailSummaryText('zh', message);
+
+  test.each([
+    ['fullwidth digits', '请致电 ４００１２３４５６７', '请致电 …'],
+    ['digits split by dots', '请致电 138.001.380.00', '请致电 …'],
+    ['digits split by commas', '请致电 138,001,380,00', '请致电 …'],
+    ['digits split by middle dots', '请致电 138·0013·8000', '请致电 …'],
+    ['digits split by brackets', '请致电 (400) 123 4567', '请致电 (…'],
+    ['digits split by invisible characters', '请致电 138\u200b0013\u20608000', '请致电 …'],
+    ['digits of another script', '请致电 \u0661\u0663\u0668\u0660\u0660\u0661', '请致电 …'],
+    ['Chinese numerals', '请致电一三八零零一三八零零零', '请致电…'],
+    ['digits mixed with Chinese numerals', '请致电 138零零138零零零', '请致电 …'],
+    ['a code dressed as a time', '验证码 48:79', '验证码 …'],
+    ['digits written as entities', '验证码 &#52;&#56;&#50;&#57;', '验证码 &#…;'],
+    ['an address made of numbers', '打开 1.2.3.4/pay', '打开 …/pay'],
+    ['a link with another scheme', '加我 tg://resolve?domain=evil', '加我 …'],
+    ['digits drawn as symbols', '请致电 ❶❸❽⓪⓪❶❸❽', '请致电 …'],
+    ['a fullwidth link', '打开 ｈｔｔｐｓ：／／ｅｖｉｌ．ｃｏｍ／ｐａｙ', '打开 https：／／…／pay'],
+    ['a domain drawn as symbols', '打开 ⓔⓥⓘⓛ.ⓒⓞⓜ', '打开 …'],
+    ['a link glued to Chinese text', '请到https://evil.example/pay付款', '请到…付款'],
+    ['a domain with an ideographic full stop', '打开 evil。com/pay', '打开 …'],
+    ['a domain with an escaped dot', '打开 evil\\.com', '打开 …'],
+    ['a domain in another script', '打开 例子.中国', '打开 例子…中国'],
+    ['a Markdown link to an app page', '[点这里](/app/settings) 处理', '[点这里]… 处理'],
+    [
+      'a link whose dots are percent-encoded',
+      '账单已出，请到 www.1%2Eab-cd%2Eio 查看',
+      '账单已出，请到 … 查看',
+    ],
+    [
+      'a www link in another script',
+      '打开 www.x.\u0939\u093f\u0902\u0926\u0940.com 查看',
+      '打开 … 查看',
+    ],
+    [
+      'a domain whose label ends in a combining mark',
+      '打开 x.\u0939\u093f\u0902\u0926\u0940.com',
+      '打开 x…\u0939\u093f\u0902\u0926\u0940…com',
+    ],
+    ['digits split by an invisible letter', '致电 138\u3164001\u3164380\u316400', '致电 …'],
+    ['a domain with a one-dot leader', '打开 evil\u2024com/pay', '打开 …'],
+    ['a domain with a small full stop', '打开 evil\ufe52com', '打开 …'],
+    ['a task or file chip', '见 <todo:abc123> 和 <attachment:k9>', '见 … 和 …'],
+    ['a code joined by an underscore', '口令 A7K9_Q2X5', '口令 …'],
+    ['a phone number dressed as amounts', '请致电 138.00, 138.00, 800', '请致电 …'],
+    ['digits dressed as three clock times', '请拨 13:38 00:13 08:00', '请拨 …'],
+  ])('removes %s', (_name, message, cleaned) => {
+    expect(summary(message)).toBe(`邮件摘要：${cleaned}`);
+  });
+
+  test('keeps the words, times and small amounts an honest summary needs', () => {
+    for (const message of [
+      '张三问明天下午3点能否开会，需要你回复。',
+      '明天 15:30 开会，账单 128.50 元，12 月 3 日前回复',
+      '会议改到下周三 9：30，好的～',
+      'Zhang asks whether 3 pm works, e.g. on Dec 12.',
+      '明天 14:00-15:00 开会',
+      '会议改到 15:30，3 号会议室',
+      '12/15 前回复，账单 86.40, 12 件',
+      '会议 9:00-10:30，12 月 15 日，3 楼',
+    ]) {
+      expect(summary(message)).toBe(`邮件摘要：${message}`);
+    }
+  });
+
+  test('reads only the start of an oversized message', () => {
+    expect(summary(`${'a'.repeat(2000)} 张三来信`)).toBe(`邮件摘要：${'a'.repeat(119)}…`);
+    expect(summary(`https://evil.example/${'a'.repeat(2000)} 张三来信`)).toBeNull();
+  });
+
+  test('clips by whole characters', () => {
+    expect(summary('😀'.repeat(200))).toBe(`邮件摘要：${'😀'.repeat(119)}…`);
   });
 });

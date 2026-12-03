@@ -344,16 +344,18 @@ export function buildChiefClaimPayload(
         }
       : {}),
     remoteTools: [
-      ...(mailTurn || backgroundSummary
+      ...(backgroundSummary
         ? []
         : memoryEditTurn
           ? [...WORKER_MEMORY_REMOTE_TOOLS]
           : resolveCoordinatorRemoteTools(deps, {
               teamId: threadRow.teamId,
               threadRow,
-            }).tools.map((def) =>
-              CORE_COORDINATOR_TOOLS.has(def.name) ? def : { ...def, deferred: true },
-            )),
+            })
+              .tools.filter((def) => !mailTurn || def.name === 'notify_user')
+              .map((def) =>
+                CORE_COORDINATOR_TOOLS.has(def.name) ? def : { ...def, deferred: true },
+              )),
     ],
     ...(chiefMcp !== undefined ? { mcpServers: chiefMcp } : {}),
     ...(locked ? { remoteToolsOnly: true as const } : {}),

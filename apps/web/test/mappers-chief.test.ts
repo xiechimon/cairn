@@ -669,6 +669,21 @@ describe('a notice and the same answer restated show once', () => {
     ]);
   });
 
+  test('a mail summary shows as plain text, so nothing a mail planted becomes a link or a chip', () => {
+    const message =
+      '邮件摘要：请到 www.1%2Eab-cd%2Eio 查看 [点这里](/app/settings) <todo:t1> task #12';
+    const items = mapChiefStream([
+      row(
+        'mail-summary-e1',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message, provenance: 'mail:e1' }),
+      ),
+    ]);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ kind: 'robot', paragraphs: [[{ text: message }]] });
+    expect(items[0]).not.toHaveProperty('markdown');
+  });
+
   test('the next user message gets its own answer after a notice', () => {
     const items = mapChiefStream([
       { ...row('user-1', 'user', '1+1?'), origin: 'user' },

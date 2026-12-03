@@ -1980,6 +1980,7 @@ export function chiefTurnErrorOfContent(content: unknown): TurnErrorFacts | null
 }
 
 const WATCH_PROVENANCE_PREFIX = 'watch:';
+const MAIL_PROVENANCE_PREFIX = 'mail:';
 
 export function askQuestionOfContent(content: unknown): {
   requestId: string;
@@ -2576,7 +2577,9 @@ function collectChiefStream(
             !(noticeCallAt !== null && lastWorkAt !== null && lastWorkAt >= noticeCallAt);
           items.push({
             kind: 'robot',
-            markdown: visible?.text ?? notice.data.message,
+            ...(notice.data.provenance.startsWith(MAIL_PROVENANCE_PREFIX)
+              ? { paragraphs: [[{ text: notice.data.message }]] }
+              : { markdown: visible?.text ?? notice.data.message }),
             seconds: '',
             id: m.id,
             ...(notice.data.report !== undefined ? { report: notice.data.report } : {}),

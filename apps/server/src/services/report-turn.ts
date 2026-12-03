@@ -54,6 +54,7 @@ const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
   ...COMPUTER_DIRECT_TOOLS.filter((name) => name !== 'shell'),
 ]);
 const ACTION_WAKE_PROVENANCE_PREFIX = 'action-proposal:';
+export const MAIL_PROVENANCE_PREFIX = 'mail:';
 
 function mailTurnAllows(name: string, params: Record<string, unknown>): boolean {
   if (name === 'user_computer_shell')
@@ -83,7 +84,7 @@ function proposalFromUntrustedTurn(db: Db, proposalId: string): boolean {
 export function turnForcesOutboundApproval(db: Db, prompt: string | null): boolean {
   const provenance = turnProvenance(prompt);
   if (provenance === null) return false;
-  if (provenance.startsWith('mail:')) return true;
+  if (provenance.startsWith(MAIL_PROVENANCE_PREFIX)) return true;
   return (
     provenance.startsWith(ACTION_WAKE_PROVENANCE_PREFIX) &&
     proposalFromUntrustedTurn(db, provenance.slice(ACTION_WAKE_PROVENANCE_PREFIX.length))
@@ -186,6 +187,8 @@ export function refuseRestrictedTurnTool(
 ): void {
   if (turnForcesOutboundApproval(db, prompt)) {
     if (mailTurnAllows(name, params)) return;
+    if (name === 'notify_user' && turnProvenance(prompt)?.startsWith(MAIL_PROVENANCE_PREFIX))
+      return;
     throw new HttpError(403, `mail turn cannot call ${name}`);
   }
   if (memoryEditIdOfPrompt(prompt) !== null) {

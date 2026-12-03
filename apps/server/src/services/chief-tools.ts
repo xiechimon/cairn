@@ -85,6 +85,7 @@ import { executeGithubReadTool } from './github-reads.js';
 import { imNotice } from './im/runtime.js';
 import { inspectRun } from './inspect-run.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
+import { mailSummaryText } from './mail-summary.js';
 import { defaultMcpConfigPath, listMcpServers } from './mcp-servers.js';
 import { executeMemoryToolForStep } from './memory-corrections.js';
 import { executeMemoryEditTool } from './memory-edit.js';
@@ -97,6 +98,7 @@ import { taskModelCandidates } from './providers.js';
 import type { VapidKeys } from './push.js';
 import {
   acceptReport,
+  MAIL_PROVENANCE_PREFIX,
   refuseRestrictedTurnTool,
   reportAcknowledged,
   reportNoticeId,
@@ -1354,6 +1356,34 @@ export async function executeChiefTool(
     }
     case 'notify_user': {
       const provenance = messageProvenance(ctx.turnPrompt ?? null);
+      if (provenance.startsWith(MAIL_PROVENANCE_PREFIX)) {
+        const text = mailSummaryText(deps.user.locale ?? 'zh', str(params, 'message'));
+        if (text === null)
+          throw new HttpError(400, 'nothing left after removing links, addresses and numbers');
+        const stored = insertChiefMessageOnce(db, {
+          id: `mail-summary-${provenance.slice(MAIL_PROVENANCE_PREFIX.length)}`,
+          threadId: ctx.threadId,
+          role: 'system',
+          content: JSON.stringify({
+            kind: CHIEF_NOTICE_KIND,
+            message: text,
+            provenance,
+          } satisfies ChiefNoticeContent),
+          createdAt: nowMs(),
+        });
+        if (stored === null)
+          return json({ notified: false, reason: 'this mail already has its one summary' });
+        deps.convHub?.publishMessage(ctx.threadId, stored);
+        notifyChiefMessage(
+          { db, hub: deps.hub, user: deps.user },
+          {
+            threadId: ctx.threadId,
+            message: text,
+            agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
+          },
+        );
+        return json({ notified: true, message: text });
+      }
       const isUserTurn = provenance === 'user';
       const report = reportRefOfPrompt(ctx.turnPrompt ?? null);
       if (report !== null && reportAcknowledged(db, ctx.threadId, report)) {

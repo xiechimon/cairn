@@ -837,7 +837,9 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       })
       .run();
     const mailClaim = await claimStep(deps, runnerId, s.team.id, 10, 'http://localhost');
-    expect(mailClaim?.remoteTools).toEqual([]);
+    expect(mailClaim?.remoteTools?.map((def) => [def.name, def.deferred])).toEqual([
+      ['notify_user', undefined],
+    ]);
     s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-mail')).run();
 
     s.db
