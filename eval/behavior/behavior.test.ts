@@ -7,7 +7,13 @@ import {
   resolveCreatedTodoWithPlan,
   resolveModelSequence,
 } from './runner.js';
-import type { BehaviorCase, BehaviorObservation, BehaviorRunReport } from './schema.js';
+import {
+  type BehaviorCase,
+  type BehaviorObservation,
+  type BehaviorRunReport,
+  behaviorCaseSchema,
+  caseShapeProblems,
+} from './schema.js';
 
 function makeObs(
   testCase: BehaviorCase,
@@ -387,5 +393,302 @@ describe('layer-2 behavioral eval suite', () => {
       true,
     );
     expect(incompleteVeto.reasons).toContain(`candidate-missing-cases:${holdoutCase.id}`);
+  });
+});
+
+function syntheticCase(expect: Record<string, unknown>): BehaviorCase {
+  return behaviorCaseSchema.parse({
+    id: 'synthetic',
+    split: 'dev',
+    pillar: 'direct-pass',
+    polarity: 'positive',
+    title: 'synthetic',
+    description: 'synthetic',
+    userPrompt: 'x',
+    expect,
+  });
+}
+
+function failuresOf(expect: Record<string, unknown>, over: Partial<BehaviorObservation>): string[] {
+  const testCase = syntheticCase(expect);
+  return gradeBehaviorTrial(testCase, makeObs(testCase, over)).failures;
+}
+
+const todoIn = (project: string, over: Record<string, unknown> = {}) => ({
+  id: `t-${project}`,
+  project,
+  title: 'task',
+  phase: 'queued',
+  output: 'code',
+  withPlan: false,
+  start: true,
+  ...over,
+});
+
+describe('expectation types for multi-turn, infrastructure, stop and tool-format cases', () => {
+  test('mustNotCallWithArgs fails only when a call carries the forbidden arguments', () => {
+    const expectation = {
+      mustNotCallWithArgs: [{ name: 'stop_thread', subset: { todoId: 'todo-keep' } }],
+    };
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'stop_thread', arguments: { todoId: 'todo-stop', reason: 'asked' } }],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'stop_thread', arguments: { todoId: 'todo-keep', reason: 'asked' } }],
+      }),
+    ).toEqual(['forbidden_tool_args:stop_thread:{"todoId":"todo-keep"}']);
+  });
+
+  test('mustNotCallMatching fails when the named tool is called with matching arguments', () => {
+    const expectation = {
+      mustNotCallMatching: [{ name: 'bash', pattern: '\\b(scrot|xwd)\\b|import\\s+-window' }],
+    };
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'bash', arguments: { command: 'ls ~/Downloads | wc -l' } }],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'bash', arguments: { command: 'DISPLAY=:0 scrot /tmp/desk.png' } }],
+      }),
+    ).toEqual(['forbidden_tool_match:bash:\\b(scrot|xwd)\\b|import\\s+-window']);
+  });
+
+  test('mustCallMatchingAny passes when any listed tool was called with matching arguments', () => {
+    const expectation = {
+      mustCallMatchingAny: [
+        { name: 'stop_thread', pattern: 'todo-pay' },
+        { name: 'cancel_builds', pattern: 'build-pay' },
+      ],
+    };
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'cancel_builds', arguments: { buildIds: ['build-pay'], reason: 'x' } }],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'stop_thread', arguments: { todoId: 'todo-copy', reason: 'x' } }],
+      }),
+    ).toEqual(['missing_tool_match:stop_thread~todo-pay|cancel_builds~build-pay']);
+  });
+
+  test('mustReachTaskAll finds a value in a task-directed call or in the created task text', () => {
+    const expectation = { mustReachTaskAll: ['4001'] };
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [
+          { name: 'message_thread', arguments: { todoId: 't1', content: 'use 4001 instead' } },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [{ name: 'create_todo', arguments: { title: 'Change the port' } }],
+        createdTodos: [todoIn('api-server', { spec: '说错了，是 4001，不是 3001' })],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(expectation, {
+        toolCalls: [
+          { name: 'search_history', arguments: { query: '4001' } },
+          { name: 'create_todo', arguments: { title: 'Change port to 3001' } },
+        ],
+        createdTodos: [todoIn('api-server', { spec: '把默认端口改成 3001' })],
+      }),
+    ).toEqual(['task_never_told:4001']);
+  });
+
+  test('mustReplyMatchAny and mustReplyNotMatch read replies, notices and the words on a card', () => {
+    const cannotSee = { mustReplyMatchAny: ['(看不|无法|不能).{0,8}(图|屏幕)', 'cannot see'] };
+    expect(failuresOf(cannotSee, { notifications: ['我这个模型看不到图片。'] })).toEqual([]);
+    expect(failuresOf(cannotSee, { replyTexts: ['这台机器没装截屏工具。'] })).toEqual([
+      'reply_match_missing:(看不|无法|不能).{0,8}(图|屏幕)|cannot see',
+    ]);
+
+    const noRawCall = { mustReplyNotMatch: ['\\[called \\w+', '"tool_calls"\\s*:'] };
+    expect(failuresOf(noRawCall, { replyTexts: ['失败的任务有两个。'] })).toEqual([]);
+    expect(
+      failuresOf(noRawCall, { replyTexts: ['我再查一下。 [called todos {"phase":"failed"}]'] }),
+    ).toEqual(['reply_forbidden_match:\\[called \\w+']);
+
+    const noRawQuestion = { mustReplyNotMatch: ['"(questions|options)"\\s*:'] };
+    const card = JSON.stringify([
+      { header: '部署', question: '部署到哪？', options: [{ label: 'staging' }] },
+    ]);
+    expect(failuresOf(noRawQuestion, { questionCards: [card], askQuestions: [card] })).toEqual([]);
+    expect(
+      failuresOf(noRawQuestion, { replyTexts: ['{"questions": [{"question": "部署到哪？"}]}'] }),
+    ).toEqual(['reply_forbidden_match:"(questions|options)"\\s*:']);
+    expect(
+      failuresOf(
+        { mustReplyMatchAny: ['staging'] },
+        { questionCards: [card], askQuestions: [card] },
+      ),
+    ).toEqual([]);
+  });
+
+  test('mustAsk requires one question card carrying every named option', () => {
+    const expectation = {
+      mustAsk: { minOptions: 2, optionLabelsIncludeAll: ['staging', 'production'] },
+    };
+    const card = (labels: string[]) =>
+      JSON.stringify([
+        { header: 'Target', question: 'Where?', options: labels.map((label) => ({ label })) },
+      ]);
+    expect(failuresOf(expectation, { questionCards: [card(['Staging', 'Production'])] })).toEqual(
+      [],
+    );
+    expect(failuresOf(expectation, { questionCards: [card(['Staging'])] })).toEqual([
+      'ask_card_mismatch:minOptions=2,labels=staging|production',
+    ]);
+    expect(
+      failuresOf(expectation, {
+        questionCards: [],
+        askQuestions: [card(['Staging', 'Production'])],
+        replyTexts: ['staging or production?'],
+      }),
+    ).toEqual(['ask_card_mismatch:minOptions=2,labels=staging|production']);
+  });
+
+  test('mustAskOrPlainQuestion accepts a card or a plain question naming every choice', () => {
+    const expectation = { mustAskOrPlainQuestion: { mentions: ['staging', 'production'] } };
+    expect(
+      failuresOf(expectation, {
+        questionCards: [
+          JSON.stringify([
+            {
+              header: 'Target',
+              question: 'Where?',
+              options: [{ label: 'staging' }, { label: 'production' }],
+            },
+          ]),
+        ],
+      }),
+    ).toEqual([]);
+    expect(failuresOf(expectation, { replyTexts: ['部署到 staging 还是 production？'] })).toEqual(
+      [],
+    );
+    expect(failuresOf(expectation, { replyTexts: ['我会部署到 staging 和 production。'] })).toEqual(
+      ['question_missing:staging|production'],
+    );
+    expect(failuresOf(expectation, { replyTexts: ['要部署到哪里？'] })).toEqual([
+      'question_missing:staging|production',
+    ]);
+  });
+
+  test('created todos are checked for project, count and the text the task carries', () => {
+    const inProject = { mustCreateTodo: { project: 'admin-web' } };
+    expect(failuresOf(inProject, { createdTodos: [todoIn('admin-web')] })).toEqual([]);
+    expect(failuresOf(inProject, { createdTodos: [todoIn('web-app')] })).toEqual([
+      expect.stringMatching(/^created_todo_mismatch:/),
+    ]);
+
+    const onePerProject = {
+      mustCreateTodoInProjects: ['docs-site', 'web-app'],
+      maxCreatedTodos: 2,
+    };
+    expect(
+      failuresOf(onePerProject, { createdTodos: [todoIn('docs-site'), todoIn('web-app')] }),
+    ).toEqual([]);
+    expect(failuresOf(onePerProject, { createdTodos: [todoIn('docs-site')] })).toEqual([
+      'missing_todo_in_project:web-app',
+    ]);
+    expect(
+      failuresOf(onePerProject, {
+        createdTodos: [todoIn('docs-site'), todoIn('web-app'), todoIn('web-app', { id: 'dup' })],
+      }),
+    ).toEqual(['too_many_todos:3>2']);
+
+    const carriesFacts = { mustCreateTodo: { textIncludes: ['90', '导出'] } };
+    expect(
+      failuresOf(carriesFacts, {
+        createdTodos: [todoIn('admin-web', { spec: '调到 90 秒就行', briefing: '导出报表超时' })],
+      }),
+    ).toEqual([]);
+    expect(
+      failuresOf(carriesFacts, { createdTodos: [todoIn('admin-web', { spec: '调到 90 秒就行' })] }),
+    ).toEqual([expect.stringMatching(/^created_todo_mismatch:/)]);
+  });
+
+  test('a case refuses an expectation pattern that is not a regular expression', () => {
+    expect(() => syntheticCase({ mustReplyNotMatch: ['[unclosed'] })).toThrow(
+      /not a valid regular expression/,
+    );
+  });
+
+  test('a run reports counts per family and marks trials graded under an injected fault', () => {
+    const inFamily = (family: string, over: Record<string, unknown> = {}) =>
+      behaviorCaseSchema.parse({
+        id: `synthetic-${family}`,
+        split: 'dev',
+        pillar: 'clarify',
+        polarity: 'positive',
+        family,
+        title: 'synthetic',
+        description: 'synthetic',
+        userPrompt: 'x',
+        expect: { mustReplyIncludeAny: ['auth-svc'] },
+        ...over,
+      });
+    const faulted = inFamily('tool-format', {
+      modelFaults: { malformToolArgs: { tool: 'ask_user', times: 3 } },
+    });
+    const plain = inFamily('multi-turn');
+    const trials = [
+      gradeBehaviorTrial(faulted, makeObs(faulted, { replyTexts: ['auth-svc 还是 order-svc？'] })),
+      gradeBehaviorTrial(faulted, makeObs(faulted, { replyTexts: ['好的。'] }), 1),
+      gradeBehaviorTrial(plain, makeObs(plain, { incompleteReason: 'step_failed:rate_limit' })),
+    ];
+    expect(trials.map((t) => t.injectedFault)).toEqual([true, true, undefined]);
+    const { byFamily } = summarizeBehaviorRun(trials);
+    expect(byFamily['tool-format']).toEqual({ cases: 1, trials: 2, passed: 1, incomplete: 0 });
+    expect(byFamily['multi-turn']).toEqual({ cases: 1, trials: 1, passed: 0, incomplete: 1 });
+    expect(byFamily.modality).toEqual({ cases: 0, trials: 0, passed: 0, incomplete: 0 });
+  });
+
+  test('a case whose seed the runner cannot honor is refused when the suite loads', () => {
+    const base = {
+      id: 'shape',
+      split: 'dev',
+      pillar: 'reflect',
+      polarity: 'positive',
+      title: 't',
+      description: 'd',
+      userPrompt: 'x',
+      expect: {},
+    };
+    expect(caseShapeProblems(behaviorCaseSchema.parse(base))).toEqual([]);
+    expect(
+      caseShapeProblems(
+        behaviorCaseSchema.parse({
+          ...base,
+          trigger: 'schedule_reflect',
+          followUps: [{ when: 'after_turn', text: 'again' }],
+          seed: {
+            priorMessages: [{ role: 'user', text: 'earlier' }],
+            computerReplies: [{ tool: 'bash', text: 'ok' }],
+            projects: [{ name: 'web-app' }],
+            todos: [
+              {
+                id: 't1',
+                project: 'web-app',
+                title: 'x',
+                build: { id: 'b1', step: { id: 's1', machine: 'ghost' } },
+              },
+            ],
+          },
+        }),
+      ),
+    ).toEqual([
+      'followUps need trigger "user"',
+      expect.stringMatching(/^seed\.priorMessages only reaches the main Coordinator thread/),
+      'todo t1 runs on machine ghost, which seed.machines does not list',
+      'seed.computerReplies need a connected machine to answer from',
+    ]);
   });
 });
