@@ -109,8 +109,6 @@ const DEFAULT_ICON: Record<NoticeTone, ComponentType<SVGProps<SVGSVGElement>> | 
   danger: CircleAlert,
 };
 
-export const NOTICE_ROW_TEXT_CLS = 'truncate';
-
 export const NOTICE_ACTION_CLS =
   'h-6 flex-none px-1.5 font-normal text-content-secondary underline decoration-content-tertiary/55 underline-offset-3 hover:text-foreground hover:decoration-foreground pointer-coarse:h-11';
 
@@ -139,7 +137,6 @@ export function NoticeLine({
   tone = 'neutral',
   layout = 'separator',
   waiting = false,
-  live = false,
   icon,
   actions,
   className,
@@ -156,7 +153,6 @@ export function NoticeLine({
   tone?: NoticeTone;
   layout?: 'plain' | 'separator';
   waiting?: boolean;
-  live?: boolean;
   icon?: ComponentType<SVGProps<SVGSVGElement>> | null;
   actions?: ReactNode;
   className?: string;
@@ -165,7 +161,6 @@ export function NoticeLine({
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const Icon = icon === undefined ? DEFAULT_ICON[tone] : icon;
-  const announced = live || waiting;
   const detailToggle = detail !== undefined && (
     <NoticeDetailToggle
       open={open}
@@ -179,7 +174,7 @@ export function NoticeLine({
     layout === 'separator' ? (
       <Marker
         variant="separator"
-        role={announced ? 'status' : 'note'}
+        role={waiting ? 'status' : 'note'}
         data-testid={testId}
         data-waiting={waiting ? '' : undefined}
         onKeyDown={onKeyDown}
@@ -206,7 +201,7 @@ export function NoticeLine({
       </Marker>
     ) : (
       <div
-        role={announced ? 'status' : undefined}
+        role={waiting ? 'status' : undefined}
         data-testid={testId}
         data-waiting={waiting ? '' : undefined}
         className={cn(NOTICE_LINE_PLAIN_CLS, className)}

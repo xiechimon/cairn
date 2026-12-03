@@ -99,13 +99,24 @@ describe('QuotaNotice and quota banner wording', () => {
     expect(html).not.toContain('自动继续');
   });
 
+  test('several lanes in English join with English punctuation', () => {
+    const text = stripHtmlTags(
+      banner(
+        [lane({ lane: 'Relay 186', probeAt: LATER }), lane({ lane: 'Stub Gateway', probeAt: SOONER })],
+        'en',
+      ),
+    );
+    expect(text).not.toMatch(/[；。]/);
+    expect(text).toContain('Until the quota is back these tasks stay where they are');
+  });
+
   test('a rate-limited lane says it is rate limited', () => {
     const html = banner([lane({ kind: 'capacity', kindText: '已限流' })]);
     expect(html).toContain('已限流');
     expect(html).toContain(`${formatRetryWhen(LATER)} 恢复`);
   });
 
-  test('a single waiting lane names the reset time and keeps the model behind the info tip', () => {
+  test('a single waiting lane names the reset time and says the tasks wait in place', () => {
     const html = banner([
       {
         lane: 'Claude Pro',
@@ -118,8 +129,9 @@ describe('QuotaNotice and quota banner wording', () => {
       },
     ]);
     const text = stripHtmlTags(html);
-    expect(html).toMatch(/aria-label="[^"]*Claude Pro 额度用完/);
+    expect(text).toContain('Claude Pro 额度用完');
     expect(text).toContain(`1 个任务 · ${formatRetryWhen(1000)} 恢复`);
+    expect(text).toContain('额度恢复前，这些任务停在原处；和 Coordinator 的对话不受影响。');
   });
 
   test('sums counts across multiple groups instead of reporting group count', () => {

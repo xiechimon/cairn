@@ -16,10 +16,12 @@ function ModelChoiceChips({
   scope,
   models,
   className,
+  variant,
 }: {
   scope: ModelChoiceScope;
   models: readonly UsableFavorite[];
   className: string;
+  variant: 'ghost' | 'outline';
 }) {
   const { t } = useI18n();
   const pick = usePickModel(scope);
@@ -30,7 +32,8 @@ function ModelChoiceChips({
     return (
       <Button
         key={key}
-        variant="ghost"
+        variant={variant}
+        size={variant === 'outline' ? 'sm' : 'default'}
         data-testid="model-choice"
         data-model={`${model.provider}/${model.modelId}`}
         disabled={pick.isPending}
@@ -60,16 +63,18 @@ export function ModelChoices({
   scope,
   stopKey,
   className,
+  variant = 'ghost',
   fallback = null,
 }: {
   scope: ModelChoiceScope;
   stopKey: string;
   className: string;
+  variant?: 'ghost' | 'outline';
   fallback?: ReactNode;
 }) {
   const models = useModelChoices(scope, stopKey);
   return models.length > 0 ? (
-    <ModelChoiceChips scope={scope} models={models} className={className} />
+    <ModelChoiceChips scope={scope} models={models} className={className} variant={variant} />
   ) : (
     fallback
   );

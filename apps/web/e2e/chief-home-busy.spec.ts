@@ -222,10 +222,8 @@ test.describe('chief unavailable (T4)', () => {
     const home = page.getByTestId('home-c');
     const banner = home.getByTestId('chief-outage');
     await expect(banner).toContainText('Coordinator 暂时不可用');
-    await expect(banner.getByTestId('info-tip')).toHaveAttribute(
-      'aria-label',
-      /relay-a\/claude-opus.*任务照常运行/,
-    );
+    await expect(banner).toHaveAttribute('data-variant', 'card');
+    await expect(banner).toContainText(/relay-a\/claude-opus.*任务照常运行/);
     await expect(banner.getByRole('button', { name: '给 Coordinator 换模型' })).toBeVisible();
     const held = home.getByTestId('chief-queued-message');
     await expect(held).toHaveCount(2);
@@ -300,18 +298,17 @@ test.describe('chief unavailable (T4)', () => {
     await expect(home.getByTestId('chief-queued-message')).toHaveCount(1);
   });
 
-  test('phone width: the banner is one line with the reason behind an info tip', async ({ page }) => {
+  test('phone width: the outage card shows its whole reason and stays inside the screen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockLive(page, outageState());
     await page.goto('/app');
     const banner = page.getByTestId('chief-outage');
-    await expect(banner.getByTestId('info-tip')).toBeVisible();
-    await expect(banner.getByText('任务照常运行', { exact: false })).toHaveCount(0);
-    const collapsed = await banner.boundingBox();
-    expect(collapsed?.height ?? 0).toBeLessThan(48);
+    await expect(banner).toContainText('任务照常运行');
+    await expect(banner.getByTestId('info-tip')).toHaveCount(0);
+    const box = (await banner.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
     await evidenceShot(page, 'outage-phone.png');
-    await banner.getByTestId('info-tip').click();
-    await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('任务照常运行');
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width).toBeLessThanOrEqual(390);
   });

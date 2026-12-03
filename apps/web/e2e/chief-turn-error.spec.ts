@@ -71,7 +71,7 @@ test('the card carries the latest failure alone; older failures stay expandable 
   const card = page.getByTestId('chief-turn-error-card');
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('模型响应超时');
-  await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /DeepSeek V4\.1 Flash（WorkBuddy）3 分钟没有响应/);
+  await expect(card.getByTestId('chief-turn-error-why')).toContainText(/DeepSeek V4\.1 Flash（WorkBuddy）3 分钟没有响应/);
   await expect(card.getByRole('link', { name: '换 Coordinator 模型' })).toHaveAttribute(
     'href',
     /\/app\/settings\/routing#route-coordinator/,
@@ -121,7 +121,7 @@ test('pressing Retry shows its pending state and the new working row before the 
   await expect(card).toHaveCount(0);
 });
 
-test('a failed turn is one quiet row whose Details opens the run log at that turn', async ({
+test('a failed turn is one card whose Details opens the run log at that turn', async ({
   page,
 }) => {
   const run = {
@@ -170,12 +170,12 @@ test('a failed turn is one quiet row whose Details opens the run log at that tur
   );
   await page.goto('/app');
   const card = page.getByTestId('chief-turn-error-card');
-  await expect(card.getByTestId('failure-marker-label')).toHaveText('这一轮没有完成');
+  await expect(card.getByTestId('chief-turn-error-title')).toHaveText('这一轮没有完成');
   await expect(card.getByRole('button', { name: '重试', exact: true })).toBeVisible();
   const details = card.getByRole('link', { name: '详情' });
   await expect(details).toHaveAttribute('href', /trace=1.*run=step9|run=step9.*trace=1/);
   await expect(card.getByTestId('failure-marker-detail')).toHaveCount(0);
-  const label = await card.getByTestId('failure-marker-label').boundingBox();
+  const label = await card.getByTestId('chief-turn-error-title').boundingBox();
   const dismiss = await card.getByTestId('chief-turn-error-card-dismiss').boundingBox();
   expect(Math.abs((label?.y ?? 0) + (label?.height ?? 0) / 2 - ((dismiss?.y ?? 0) + (dismiss?.height ?? 0) / 2))).toBeLessThan(4);
   await details.click();
@@ -215,6 +215,18 @@ test('closing the card leaves an expandable marker', async ({ page }) => {
   await expect(marker).toHaveText('未完成详情');
   await marker.getByRole('button', { name: '详情', exact: true }).click();
   await expect(page.getByTestId('chief-turn-error-raw')).toContainText('Request timed out.');
+});
+
+test('Escape inside the card hides it like its X', async ({ page }) => {
+  await open(page, [
+    { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
+    failure('m2', 11, TIMEOUT),
+  ]);
+  const card = page.getByTestId('chief-turn-error-card');
+  await card.getByTestId('chief-turn-retry').focus();
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId('chief-turn-error')).toHaveText('未完成详情');
 });
 
 test('a stored raw API error reply renders as the marker, never as a chat bubble', async ({
@@ -397,7 +409,7 @@ test.describe('on a Mac', () => {
       }),
     ]);
     const card = page.getByTestId('chief-turn-error-card');
-    await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /系统设置 → 隐私与安全性 → 本地网络/);
+    await expect(card.getByTestId('chief-turn-error-why')).toContainText(/系统设置 → 隐私与安全性 → 本地网络/);
     await expect(card.getByTestId('chief-turn-retry')).toBeVisible();
   });
 });
@@ -504,7 +516,7 @@ test('an outdated built-in Claude Code says so in English, offers only Update Ca
   await expect(card).toContainText(
     "Cairn's built-in Claude Code 2.1.278 is too old: this model needs 2.1.280 or newer",
   );
-  await expect(card.getByTestId('info-tip')).toHaveAttribute('aria-label', /Update Cairn, then try again\./);
+  await expect(card.getByTestId('chief-turn-error-why')).toContainText(/Update Cairn, then try again\./);
   await expect(page.getByTestId('chief-stream')).not.toContainText('API Error');
   await expect(card.getByTestId('chief-turn-retry')).toHaveCount(0);
   await card.getByTestId('chief-turn-update').click();
@@ -514,7 +526,7 @@ test('an outdated built-in Claude Code says so in English, offers only Update Ca
 });
 
 for (const width of [1440, 390]) {
-  test(`C32: the docked failure card reads left to right, never cuts its reason and keeps its actions inside it at ${width}px`, async ({
+  test(`the docked failure card reads left to right, never cuts its reason and keeps its actions inside it at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -524,12 +536,12 @@ for (const width of [1440, 390]) {
     ]);
     const card = page.getByTestId('chief-turn-error-card');
     await expect(card).toBeVisible();
-    await expect(card.locator('[data-slot="marker"]')).toHaveAttribute('data-variant', 'separator');
-    const label = card.getByTestId('failure-marker-label');
+    await expect(card).toHaveAttribute('data-variant', 'card');
+    const label = card.getByTestId('chief-turn-error-why');
     expect(
       await label.evaluate((el) => getComputedStyle(el).textAlign),
-      'C32: separator notice is centred',
-    ).toBe('center');
+      'the card reads left to right',
+    ).toBe('left');
     const controls = [
       card.getByTestId('chief-turn-retry'),
       card.getByRole('link', { name: '换 Coordinator 模型' }),
@@ -539,7 +551,7 @@ for (const width of [1440, 390]) {
     if (width === 1440)
       expect(
         Math.abs(middles[0]! - middles[1]!),
-        'C32: the two actions share one row',
+        'the two actions share one row',
       ).toBeLessThanOrEqual(1);
     const frame = (await card.boundingBox())!;
     for (const box of boxes) {
@@ -548,7 +560,7 @@ for (const width of [1440, 390]) {
     }
     expect(
       await label.evaluate((el) => el.scrollWidth <= el.clientWidth),
-      'C32: the reason is never cut',
+      'the reason is never cut',
     ).toBe(true);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -558,9 +570,9 @@ for (const width of [1440, 390]) {
     await expect(raw).toBeVisible();
     await expect
       .poll(async () => (await raw.boundingBox())!.width, {
-        message: 'C32: raw error spans the card',
+        message: 'raw error spans the card text column',
       })
-      .toBeGreaterThanOrEqual(frame.width * 0.8);
+      .toBeGreaterThanOrEqual((await label.boundingBox())!.width * 0.95);
   });
 }
 
@@ -584,10 +596,7 @@ test('an MCP server startup failure renders the dedicated mcp-startup card in zh
   await expect(card).toHaveAttribute('data-kind', 'mcp-startup');
   await expect(card).toContainText('MCP 工具没有加载');
   await expect(card).not.toContainText('这一轮没有完成');
-  await expect(card.getByTestId('info-tip')).toHaveAttribute(
-    'aria-label',
-    /检查 MCP 服务和连接器后重试/,
-  );
+  await expect(card.getByTestId('chief-turn-error-why')).toContainText(/检查 MCP 服务和连接器后重试/);
   await card.getByRole('button', { name: '详情', exact: true }).click();
   await expect(card.getByTestId('chief-turn-error-raw')).toContainText(
     'MCP server startup failed.',
@@ -600,8 +609,5 @@ test('an MCP server startup failure renders the dedicated mcp-startup card in zh
   await page.reload();
   await expect(card).toHaveAttribute('data-kind', 'mcp-startup');
   await expect(card).toContainText('The MCP tools did not load');
-  await expect(card.getByTestId('info-tip')).toHaveAttribute(
-    'aria-label',
-    /An MCP server in this runtime did not start/,
-  );
+  await expect(card.getByTestId('chief-turn-error-why')).toContainText(/An MCP server in this runtime did not start/);
 });

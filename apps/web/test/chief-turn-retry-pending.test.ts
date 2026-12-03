@@ -9,7 +9,6 @@ function card(retrying: boolean): string {
   const inner = createElement(TurnFailureCard, {
     error: { message: 'an unexpected problem' },
     runId: null,
-    className: '',
     onRetry: () => {},
     retrying,
     onDismiss: () => {},

@@ -1,5 +1,5 @@
-import { NOTICE_WRAP_CLS } from '../chief/chief-outage-banner.js';
-import { NOTICE_ROW_TEXT_CLS, NoticeLine } from '../components/chat/notice-line.js';
+import { Clock } from 'lucide-react';
+import { ComposerNotice } from '../components/chat/composer-notice.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { formatRetryClock, formatRetryWhen } from './retry-copy.js';
@@ -64,10 +64,11 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
       : `${t('{count} 个任务额度用完', { count: totalCount })} · ${t('最早 {probe} 恢复', {
           probe: formatRetryWhen(earliest),
         })}`;
-  const info =
+  const resume = t('额度恢复前，这些任务停在原处；和 Coordinator 的对话不受影响。');
+  const why =
     single != null
-      ? label
-      : infos
+      ? resume
+      : `${infos
           .map(
             (item) =>
               `${item.lane} ${t(item.kindText)} · ${t('{count} 个任务 · {time} 恢复', {
@@ -75,17 +76,15 @@ export function QuotaNotice({ infos }: { infos: QuotaNoticeInfo[] }) {
                 time: formatRetryWhen(item.probeAt),
               })}`,
           )
-          .join('; ');
+          .join(t('；'))}${t('。')}${resume}`;
   return (
-    <div data-quota-banner="" className={NOTICE_WRAP_CLS}>
-      <NoticeLine
-        layout="separator"
-        tone="waiting"
-        waiting
-        contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={label}
-        info={info}
-      />
-    </div>
+    <ComposerNotice
+      icon={Clock}
+      tone="waiting"
+      testId="quota-notice"
+      data-quota-banner=""
+      title={label}
+      why={why}
+    />
   );
 }

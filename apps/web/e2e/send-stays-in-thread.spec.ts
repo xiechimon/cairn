@@ -242,8 +242,8 @@ test('while the app cannot reach the server only one connection line shows and m
   await expect(connectionLine(page)).toBeVisible({ timeout: 8_000 });
   await expect(connectionLine(page)).toHaveCount(1);
   await expect(connectionLine(page)).toContainText('无法连接服务器');
-  await connectionLine(page).getByTestId('info-tip').click();
-  await expect(page.locator('[data-slot="tooltip-content"]')).toContainText('正在自动重试');
+  await expect(connectionLine(page)).toHaveAttribute('data-variant', 'card');
+  await expect(connectionLine(page)).toContainText('正在自动重试');
   await expect(connectionLine(page)).not.toContainText('连接断开');
 
   await page.getByTestId('machines-button').click();
@@ -253,4 +253,42 @@ test('while the app cannot reach the server only one connection line shows and m
     await expect(dot).toHaveAttribute('data-online', 'true');
   await expect(page.getByText('离线', { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-fleet="offline"]')).toHaveCount(0);
+});
+
+test('while disconnected the connection card is the only notice above the composer and pushes nothing under it', async ({
+  page,
+}) => {
+  await mockLive(page, {
+    threads: [THREAD],
+    messages: [
+      { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
+      {
+        id: 'm2',
+        role: 'system',
+        content: JSON.stringify({ kind: 'chief_turn_error', message: 'Coordinator turn ended: model_error "Request timed out."' }),
+        createdAt: 11,
+      },
+    ],
+  });
+  await installFlakyStreams(page);
+  await page.goto('/app');
+  await expect(page.getByTestId('chief-turn-error-card')).toBeVisible();
+  await page.waitForFunction(() =>
+    window.__es.some(
+      (source) =>
+        /\/api\/teams\/t1\/stream/.test(source.url) &&
+        typeof (source as unknown as { onerror?: unknown }).onerror === 'function',
+    ),
+  );
+  await page.evaluate(() => {
+    (window as unknown as { __cairnStreamDown: boolean }).__cairnStreamDown = true;
+    for (const source of window.__es)
+      (source as unknown as { onerror?: () => void }).onerror?.();
+  });
+  const card = connectionLine(page);
+  await expect(card).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByTestId('chief-turn-error-card')).toHaveCount(0);
+  const cardBox = (await card.boundingBox())!;
+  const composerBox = (await page.getByTestId('chief-composer-block').boundingBox())!;
+  expect(cardBox.y + cardBox.height).toBeLessThanOrEqual(composerBox.y + 1);
 });

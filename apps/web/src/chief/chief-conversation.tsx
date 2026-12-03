@@ -50,11 +50,7 @@ import { useServerDraft } from '../overlay/use-server-draft.js';
 import { turnRunIdOf } from '../runs/run-trace-link.js';
 import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
-import {
-  ChiefConnectionBanner,
-  ChiefOutageBanner,
-  NOTICE_WRAP_CLS,
-} from './chief-outage-banner.js';
+import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals, useQuestionPending } from './chief-question.js';
 import { foldTaskCards, placeReportCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
@@ -868,13 +864,14 @@ export function ChiefConversation({
           </>
         )}
 
-        {shownOutage != null ? (
+        {!hideComposer && (outage.phase === 'reconnecting' || outage.phase === 'long-outage') ? (
+          <ChiefConnectionBanner onRetry={outage.retryNow} />
+        ) : shownOutage != null ? (
           <ChiefOutageBanner outage={shownOutage} thread={threadRef} onSettings={onSettings} />
         ) : shownQueueWait !== null ? (
           <QueueWaitCard
             key={shownQueueWait.kind}
             wait={shownQueueWait}
-            className={NOTICE_WRAP_CLS}
             onDismiss={() => setDismissedWait(shownQueueWait.kind)}
           />
         ) : failure !== null ? (
@@ -882,7 +879,6 @@ export function ChiefConversation({
             key={failure.key}
             error={failure.error}
             runId={turnRunIdOf(failure.id)}
-            className={NOTICE_WRAP_CLS}
             onRetry={failure.retry}
             retrying={failure.retrying}
             onDismiss={() => setDismissedFailure(failure.key)}
@@ -898,11 +894,6 @@ export function ChiefConversation({
             data-turn={canStop ? 'active' : 'idle'}
             className="group/composer relative flex max-h-[65%] min-h-0 flex-none flex-col"
           >
-            {(outage.phase === 'reconnecting' || outage.phase === 'long-outage') && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-full z-(--z-floating)">
-                <ChiefConnectionBanner onRetry={outage.retryNow} />
-              </div>
-            )}
             {composerReplacement ?? (
               <ComposerSurface
                 key="thread"

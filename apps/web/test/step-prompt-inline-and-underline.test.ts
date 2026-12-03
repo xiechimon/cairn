@@ -11,10 +11,8 @@ import { ApprovalHistoryLine } from '../src/chief/approval-card.js';
 import type { ApprovalCardModel } from '../src/chief/approval-card-model.js';
 import { BrowserEntryRow } from '../src/chief/browser-entry-row.js';
 import { ChiefStreamRow } from '../src/chief/chief-message-rows.js';
-import { ChiefConnectionBanner, ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
 import { MemoryReceiptRow } from '../src/chief/memory-receipt-row.js';
 import { SkillLearningNoticeRow } from '../src/chief/skill-learning-cards.js';
-import { QueueWaitCard, TurnFailureCard } from '../src/chief/turn-failure.js';
 import * as noticeLineModule from '../src/components/chat/notice-line.js';
 import {
   NOTICE_ACTION_CLS,
@@ -470,39 +468,6 @@ describe('NoticeLine clickable ghost actions carry consistent subtle underlines'
       }),
     );
     expect(tagWithTestId(approvalHtml, 'approval-history-toggle')).toMatch(/\bunderline\b/);
-
-    const failureHtml = renderSsr(
-      createElement(TurnFailureCard, {
-        error: { message: 'Upstream timed out' },
-        runId: null,
-        className: 'w-full',
-        onRetry: () => {},
-        onDismiss: () => {},
-      }),
-    );
-    expect(tagWithTestId(failureHtml, 'chief-turn-retry')).not.toMatch(/\bunderline\b/);
-    expect(tagWithTestId(failureHtml, 'chief-turn-error-card-dismiss')).toMatch(/\bunderline\b/);
-
-    const outageHtml = renderSsr(
-      createElement(ChiefOutageBanner, {
-        outage: { reason: 'capacity', model: 'claude-sonnet-5', retryAt: Date.now() + 300_000 },
-        onSettings: () => {},
-      }),
-    );
-    expect(outageHtml).toMatch(/aria-label="给 Coordinator 换模型"[^>]*class="[^"]*\bunderline\b/);
-
-    const connHtml = renderSsr(createElement(() => ChiefConnectionBanner({ onRetry: () => {} })));
-    expect(tagWithTestId(connHtml, 'connection-retry')).toMatch(/\bunderline\b/);
-
-    const queueWaitHtml = renderSsr(
-      createElement(QueueWaitCard, {
-        wait: { kind: 'machine-offline', machine: 'studio-mac', stepId: 's1' },
-        className: 'w-full',
-        onDismiss: () => {},
-      }),
-    );
-    expect(queueWaitHtml).toMatch(/class="[^"]*\bunderline\b[^"]*"[^>]*>查看执行机/);
-    expect(tagWithTestId(queueWaitHtml, 'chief-queue-wait-card-dismiss')).toMatch(/\bunderline\b/);
 
     const skillHtml = renderSsr(
       createElement(SkillLearningNoticeRow, {

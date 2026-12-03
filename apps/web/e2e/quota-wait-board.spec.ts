@@ -11,10 +11,9 @@ test('the quota notice above the composer names the relay lane and the event typ
   await expect(page.locator('[data-quota-banner] + [data-testid="chief-composer-block"]')).toHaveCount(1);
   await expect(banner).toContainText('Relay 186');
   await expect(banner).toContainText('额度用完');
-  await expect(banner.getByTestId('info-tip')).toHaveAttribute(
-    'aria-label',
-    /Relay 186 额度用完 · \d+ 个任务 · (\d{1,2}月\d{1,2}日 )?\d{2}:\d{2} 恢复/,
-  );
+  await expect(banner).toHaveAttribute('data-variant', 'card');
+  await expect(banner).toContainText(/Relay 186 额度用完 · \d+ 个任务 · (\d{1,2}月\d{1,2}日 )?\d{2}:\d{2} 恢复/);
+  await expect(banner).toContainText('额度恢复前，这些任务停在原处');
 });
 
 test('side chat status says `额度用完` not `运行中`', async ({ page }) => {

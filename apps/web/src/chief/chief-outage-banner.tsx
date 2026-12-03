@@ -1,16 +1,10 @@
-import { WifiOff } from 'lucide-react';
+import { Clock, WifiOff } from 'lucide-react';
 import { ModelChoices } from '../board/model-choice-chips.js';
 import { formatRetryWhen } from '../board/retry-copy.js';
-import {
-  NOTICE_ACTION_CLS,
-  NOTICE_ROW_TEXT_CLS,
-  NoticeLine,
-} from '../components/chat/notice-line.js';
+import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import { Button } from '../components/ui/button.js';
 import type { ChiefContent } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-
-export const NOTICE_WRAP_CLS = 'mx-auto mb-2 w-[calc(100%-2rem)] max-w-chat flex-none';
 
 function outageWhy(
   outage: NonNullable<ChiefContent['outage']>,
@@ -61,73 +55,65 @@ export function ChiefOutageBanner({
       : t('恢复时间还不确定');
   const settings = onSettings != null && (
     <Button
-      variant="ghost"
+      variant="outline"
       size="sm"
       aria-label={t('给 Coordinator 换模型')}
-      className={NOTICE_ACTION_CLS}
+      className={COMPOSER_NOTICE_ACTION_CLS}
       onClick={onSettings}
     >
       {t('换模型')}
     </Button>
   );
   return (
-    <div className={className ?? NOTICE_WRAP_CLS}>
-      <NoticeLine
-        layout="separator"
-        tone="waiting"
-        icon={null}
-        live
-        testId="chief-outage"
-        contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={`${t('Coordinator 暂时不可用')} · ${when}`}
-        info={t('{why}，{when}。任务照常运行；你的消息已保存，恢复后按顺序处理。', {
-          why: outageWhy(outage, t),
-          when: whenLong,
-        })}
-        actions={
-          thread !== null && outage.reason !== 'runner-offline' ? (
-            <ModelChoices
-              scope={{ kind: 'chief', ...thread }}
-              stopKey={`${outage.reason}|${outage.retryAt ?? ''}`}
-              className={NOTICE_ACTION_CLS}
-              fallback={settings}
-            />
-          ) : (
-            settings
-          )
-        }
-      />
-    </div>
+    <ComposerNotice
+      icon={Clock}
+      tone="waiting"
+      testId="chief-outage"
+      className={className}
+      title={`${t('Coordinator 暂时不可用')} · ${when}`}
+      why={t('{why}，{when}。任务照常运行；你的消息已保存，恢复后按顺序处理。', {
+        why: outageWhy(outage, t),
+        when: whenLong,
+      })}
+      actions={
+        thread !== null && outage.reason !== 'runner-offline' ? (
+          <ModelChoices
+            scope={{ kind: 'chief', ...thread }}
+            stopKey={`${outage.reason}|${outage.retryAt ?? ''}`}
+            variant="outline"
+            className={COMPOSER_NOTICE_ACTION_CLS}
+            fallback={settings}
+          />
+        ) : (
+          settings
+        )
+      }
+    />
   );
 }
 
 export function ChiefConnectionBanner({ onRetry }: { onRetry?: (() => void) | undefined } = {}) {
   const { t } = useI18n();
   return (
-    <div className={`${NOTICE_WRAP_CLS} pointer-events-auto`}>
-      <NoticeLine
-        layout="separator"
-        tone="waiting"
-        live
-        icon={WifiOff}
-        testId="connection-lost"
-        contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={t('无法连接服务器')}
-        info={t('正在自动重试，恢复连接后会发出未发送的消息。')}
-        actions={
-          onRetry !== undefined ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className={NOTICE_ACTION_CLS}
-              data-testid="connection-retry"
-              onClick={onRetry}
-            >
-              {t('立即重试')}
-            </Button>
-          ) : undefined
-        }
-      />
-    </div>
+    <ComposerNotice
+      icon={WifiOff}
+      tone="waiting"
+      testId="connection-lost"
+      title={t('无法连接服务器')}
+      why={t('正在自动重试，恢复连接后会发出未发送的消息。')}
+      actions={
+        onRetry !== undefined ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className={COMPOSER_NOTICE_ACTION_CLS}
+            data-testid="connection-retry"
+            onClick={onRetry}
+          >
+            {t('立即重试')}
+          </Button>
+        ) : undefined
+      }
+    />
   );
 }

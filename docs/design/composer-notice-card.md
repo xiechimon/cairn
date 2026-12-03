@@ -21,4 +21,11 @@ A newcomer installs Cairn on a laptop, connects a model source, and asks the Coo
 | This computer's Runner offline in the desktop app | Card with `Cairn 会在这台电脑唤醒后自动重连。` and outline `重新连接` (spinner while reconnecting), or `更新 Cairn` when the app cannot reconnect | `apps/web/e2e/first-run-checklist.spec.ts` | this change |
 | Missing model source with a conversation on screen | Card above a visible read-only composer, one filled `接入模型来源` linking to routing settings | `apps/web/test/composer-notice-card.test.ts` | this change |
 | Dismissable card | X icon button named `收起` at the top right | `apps/web/test/composer-notice-card.test.ts` | this change |
-| Connection lost, outage, queue wait, failed turn, quota wait | Same card with their own title, sentence and buttons | `apps/web/test/composer-notice-card.test.ts` | later: slice 2 |
+| Connection lost, outage, queue wait, failed turn, quota wait | Same card with their own title, sentence and buttons; no separator row and no info tip | `apps/web/test/composer-notice-card.test.ts` | this change |
+| Outage with no usable favorite model | Card sentence names the model and what happens to messages; outline `换模型` | `apps/web/test/composer-notice-card.test.ts` | this change |
+| Failed turn with no run id | One filled retry, outline extras, `详情` opening the raw error inside the card, X named `收起` | `apps/web/test/composer-notice-card.test.ts` | this change |
+| Failed turn with a run id, at 1440 and 390px | `详情` links to the run log; the raw error spans the card's text column; nothing overflows the card | `apps/web/e2e/chief-turn-error.spec.ts` | this change |
+| Escape inside a dismissable card, or its X | The card hides; the transcript keeps its expandable marker | `apps/web/e2e/chief-turn-error.spec.ts` | this change |
+| Task quota wait | Card titled with the lane and reset time; the sentence says the tasks wait in place, never that they resume by themselves | `apps/web/test/quota-notice.test.ts` | this change |
+| Server unreachable while another notice is showing | Only the connection card shows, in the flow above the composer; the other notice returns after reconnecting | `apps/web/e2e/send-stays-in-thread.spec.ts` | this change |
+| Several quota lanes in English | Lanes join with English punctuation | `apps/web/test/quota-notice.test.ts` | this change |

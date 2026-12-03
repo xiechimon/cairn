@@ -4,7 +4,10 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
+import { QuotaNotice } from '../src/board/quota-notice.js';
 import { runnerStep, SetupPrompt } from '../src/board/setup-prompt.js';
+import { ChiefConnectionBanner, ChiefOutageBanner } from '../src/chief/chief-outage-banner.js';
+import { QueueWaitCard, TurnFailureCard } from '../src/chief/turn-failure.js';
 import { ComposerNotice } from '../src/components/chat/composer-notice.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { EN } from '../src/i18n/en.js';
@@ -127,5 +130,113 @@ describe('composer-area notices are one card above the composer', () => {
       }),
     );
     expect(tagWithTestId(html, 'notice-close')).toContain('aria-label="收起"');
+  });
+
+  test('every status notice above the composer is the same card, never a separator row', () => {
+    const cases: [string, string, ReactNode][] = [
+      [
+        'ChiefOutageBanner',
+        'chief-outage',
+        createElement(ChiefOutageBanner, {
+          outage: { reason: 'capacity', model: 'claude-sonnet-5', retryAt: Date.now() + 300_000 },
+          onSettings: () => {},
+        }),
+      ],
+      [
+        'ChiefConnectionBanner',
+        'connection-lost',
+        createElement(() => ChiefConnectionBanner({ onRetry: () => {} })),
+      ],
+      [
+        'QueueWaitCard',
+        'chief-queue-wait-card',
+        createElement(QueueWaitCard, {
+          wait: { kind: 'machine-offline', machine: 'studio-mac', stepId: 'step-1' },
+          onDismiss: () => {},
+        }),
+      ],
+      [
+        'TurnFailureCard',
+        'chief-turn-error-card',
+        createElement(TurnFailureCard, {
+          error: { message: 'Upstream timed out' },
+          runId: null,
+          onRetry: () => {},
+          onDismiss: () => {},
+        }),
+      ],
+      [
+        'QuotaNotice',
+        'quota-notice',
+        createElement(QuotaNotice, {
+          infos: [
+            {
+              lane: 'Claude',
+              kind: 'quota',
+              kindText: '额度用完',
+              modelId: 'claude-sonnet-5',
+              probe: '15:30',
+              probeAt: Date.now() + 600_000,
+              count: 2,
+            },
+          ],
+        }),
+      ],
+    ];
+    for (const [name, testId, element] of cases) {
+      const html = wrap(element);
+      const card = tagWithTestId(html, testId);
+      expect(card, name).toContain('data-variant="card"');
+      expect(html, name).not.toContain('data-slot="marker"');
+      expect(html, name).not.toContain('data-testid="info-tip"');
+    }
+  });
+
+  test('the outage card says the reason in full and offers a model change as a button', () => {
+    const html = wrap(
+      createElement(ChiefOutageBanner, {
+        outage: { reason: 'capacity', model: 'claude-sonnet-5', retryAt: null },
+        onSettings: () => {},
+      }),
+    );
+    expect(html).toContain('Coordinator 暂时不可用 · 恢复时间还不确定');
+    expect(html).toContain(
+      'Coordinator 用的模型 claude-sonnet-5 暂时过载，恢复时间还不确定。任务照常运行；你的消息已保存，恢复后按顺序处理。',
+    );
+    expect(html).toMatch(/data-variant="outline"[^>]*aria-label="给 Coordinator 换模型"/);
+  });
+
+  test('the failed-turn card leads with one filled retry, keeps details inside the card and closes from an X', () => {
+    const html = wrap(
+      createElement(TurnFailureCard, {
+        error: { message: 'Upstream timed out' },
+        runId: null,
+        onRetry: () => {},
+        onDismiss: () => {},
+      }),
+    );
+    const root = tagWithTestId(html, 'chief-turn-error-card');
+    expect(root).toContain('data-tone="danger"');
+    expect(root).toContain('aria-live="assertive"');
+    expect(tagWithTestId(html, 'chief-turn-retry')).toContain('data-variant="default"');
+    expect(html).toContain('data-testid="failure-marker-detail"');
+    const close = tagWithTestId(html, 'chief-turn-error-card-dismiss');
+    expect(close).toContain('aria-label="收起"');
+    expect(close).not.toMatch(/\bunderline\b/);
+  });
+
+  test('the queue-wait card says what to check and when the turn continues, with an outline action', () => {
+    const html = wrap(
+      createElement(QueueWaitCard, {
+        wait: { kind: 'machine-offline', machine: 'studio-mac', stepId: 'step-1' },
+        onDismiss: () => {},
+      }),
+    );
+    expect(html).toContain('执行机 studio-mac 离线');
+    expect(html).toContain(
+      '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
+    );
+    expect(html).toMatch(/data-variant="outline"[^>]*>查看执行机/);
+    expect(tagWithTestId(html, 'chief-queue-wait-card-dismiss')).toContain('aria-label="收起"');
   });
 });

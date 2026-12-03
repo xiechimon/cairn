@@ -45,7 +45,6 @@ describe('R4 seamless runner retires manual switch-machine buttons, route, and l
                 machine: "ian's Mac mini",
                 stepId: 'chief-step-1',
               },
-              className: 'w-full',
               onDismiss: () => {},
             }),
           ),

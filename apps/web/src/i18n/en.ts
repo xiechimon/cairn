@@ -362,6 +362,8 @@ export const EN: Record<string, string> = {
   下午好: 'Good afternoon',
   晚上好: 'Good evening',
   '，': ', ',
+  '；': '; ',
+  '。': '. ',
   '{n} 项待你处理': '{n} waiting on you',
   换项目: 'Move project',
   已转给任务: 'Passed to task',
@@ -598,6 +600,8 @@ export const EN: Record<string, string> = {
   '任务要在执行机上运行。添加一台电脑作为执行机后，等着的任务会自动开始。':
     'Tasks run on a Runner. Add a computer as a Runner and waiting tasks start by themselves.',
   尚未接入模型来源: 'No model source yet',
+  '额度恢复前，这些任务停在原处；和 Coordinator 的对话不受影响。':
+    'Until the quota is back these tasks stay where they are; the conversation with the Coordinator is not affected.',
   '给 Coordinator 选一个可用的模型后，它就能回复你。':
     'Choose a model the Coordinator can use and it can reply to you.',
   '接入一个模型来源（订阅、API key 或本地模型）后，Coordinator 就能回复你。':
@@ -1808,8 +1812,6 @@ export const EN: Record<string, string> = {
   恢复时间还不确定: 'no recovery time yet',
   'Coordinator 暂时不可用': 'The Coordinator is unavailable',
   '{time} 自动再试': 'retries at {time}',
-  就绪后自动继续: 'resumes once ready',
-  上线后自动继续: 'resumes once online',
   '{why}，{when}。任务照常运行；你的消息已保存，恢复后按顺序处理。':
     '{why}; {when}. Tasks keep running; your messages are saved and handled in order once it is back.',
   详情: 'Details',

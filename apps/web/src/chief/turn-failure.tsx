@@ -1,4 +1,5 @@
-import { createContext, type KeyboardEvent } from 'react';
+import { CircleAlert, Monitor } from 'lucide-react';
+import { createContext } from 'react';
 import { Link } from 'react-router';
 import {
   type TurnErrorCopy,
@@ -9,12 +10,8 @@ import {
 import { canUpdateDesktop, updateDesktopNow } from '../board/desktop-update.js';
 import { ModelChoices } from '../board/model-choice-chips.js';
 import { PANE_PARAM } from '../board/work-panel.js';
-import {
-  NOTICE_ACTION_CLS,
-  NOTICE_ROW_TEXT_CLS,
-  type NoticeDetail,
-  NoticeLine,
-} from '../components/chat/notice-line.js';
+import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
+import type { NoticeDetail } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
 import { Spinner } from '../components/ui/spinner.js';
 import type { QueueWait } from '../fixtures/records.js';
@@ -86,7 +83,6 @@ export const CardFailureContext = createContext<string | null>(null);
 export function TurnFailureCard({
   error,
   runId,
-  className,
   onRetry,
   retrying = false,
   onDismiss,
@@ -94,7 +90,6 @@ export function TurnFailureCard({
 }: {
   error: TurnErrorFacts;
   runId: string | null;
-  className: string;
   onRetry?: (() => void) | undefined;
   retrying?: boolean;
   onDismiss: () => void;
@@ -109,99 +104,76 @@ export function TurnFailureCard({
       : (action !== 'retry' && action !== 'continue') || onRetry !== undefined,
   );
   return (
-    <div
-      role="status"
+    <ComposerNotice
+      icon={CircleAlert}
+      tone="danger"
+      testId="chief-turn-error-card"
       aria-live="assertive"
-      data-testid="chief-turn-error-card"
+      titleTestId="chief-turn-error-title"
+      whyTestId="chief-turn-error-why"
       data-kind={notice.kind}
-      className={className}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.stopPropagation();
-        onDismiss();
-      }}
-    >
-      <NoticeLine
-        layout="separator"
-        tone="danger"
-        className="flex-wrap gap-y-1"
-        contentClassName="flex-none"
-        label={notice.title}
-        info={notice.why}
-        detail={runId === null ? notice.detail : undefined}
-        detailTestId="chief-turn-error-raw"
-        actions={
-          <>
-            {actions.map((action, n) => {
-              const href = actionHref(action, error);
-              const label = t(ACTION_LABELS[action], notice.vars);
-              const pending = retrying && action === 'retry';
-              const look =
-                n === 0
-                  ? {
-                      variant: 'default' as const,
-                      className: 'h-6 flex-none px-2 pointer-coarse:h-11',
-                    }
-                  : { variant: 'ghost' as const, className: NOTICE_ACTION_CLS };
-              return href === null ? (
-                <Button
-                  key={action}
-                  size="sm"
-                  {...look}
-                  data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
-                  data-pending={pending ? 'true' : undefined}
-                  aria-busy={pending || undefined}
-                  disabled={pending}
-                  onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
-                >
-                  {pending ? (
-                    <>
-                      <Spinner className="size-3.5" />
-                      {t('重试中…')}
-                    </>
-                  ) : (
-                    label
-                  )}
-                </Button>
-              ) : (
-                <Button key={action} size="sm" {...look} render={<Link to={href} />}>
-                  {label}
-                </Button>
-              );
-            })}
-            {choiceScope !== null && (
-              <ModelChoices
-                scope={choiceScope}
-                stopKey={`${runId ?? ''}|${error.message}`}
-                className={NOTICE_ACTION_CLS}
-              />
-            )}
-            {runId !== null && <RunTraceLink runId={runId} />}
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="chief-turn-error-card-dismiss"
-              className={NOTICE_ACTION_CLS}
-              onClick={onDismiss}
-            >
-              {t('收起')}
-            </Button>
-          </>
-        }
-      />
-    </div>
+      title={notice.title}
+      why={notice.why}
+      detail={runId === null ? notice.detail : undefined}
+      detailTestId="chief-turn-error-raw"
+      onDismiss={onDismiss}
+      dismissTestId="chief-turn-error-card-dismiss"
+      actions={
+        <>
+          {actions.map((action, n) => {
+            const href = actionHref(action, error);
+            const label = t(ACTION_LABELS[action], notice.vars);
+            const pending = retrying && action === 'retry';
+            const variant = n === 0 ? ('default' as const) : ('outline' as const);
+            return href === null ? (
+              <Button
+                key={action}
+                size="sm"
+                variant={variant}
+                className={COMPOSER_NOTICE_ACTION_CLS}
+                data-testid={action === 'update' ? 'chief-turn-update' : 'chief-turn-retry'}
+                data-pending={pending ? 'true' : undefined}
+                aria-busy={pending || undefined}
+                disabled={pending}
+                onClick={action === 'update' ? () => void updateDesktopNow() : onRetry}
+              >
+                {pending ? (
+                  <>
+                    <Spinner className="size-3.5" />
+                    {t('重试中…')}
+                  </>
+                ) : (
+                  label
+                )}
+              </Button>
+            ) : (
+              <Button
+                key={action}
+                size="sm"
+                variant={variant}
+                className={COMPOSER_NOTICE_ACTION_CLS}
+                render={<Link to={href} />}
+              >
+                {label}
+              </Button>
+            );
+          })}
+          {choiceScope !== null && (
+            <ModelChoices
+              scope={choiceScope}
+              stopKey={`${runId ?? ''}|${error.message}`}
+              variant="outline"
+              className={COMPOSER_NOTICE_ACTION_CLS}
+            />
+          )}
+          {runId !== null && <RunTraceLink runId={runId} className="h-7" />}
+        </>
+      }
+    />
   );
 }
 
-export function QueueWaitCard({
-  wait,
-  className,
-  onDismiss,
-}: {
-  wait: QueueWait;
-  className: string;
-  onDismiss: () => void;
-}) {
+export function QueueWaitCard({ wait, onDismiss }: { wait: QueueWait; onDismiss: () => void }) {
   const { t } = useI18n();
   const computer = wait.kind === 'no-computer';
   const title = computer
@@ -217,49 +189,25 @@ export function QueueWaitCard({
           '这一步要在执行机上运行，但它当前离线。确认电脑已开机、Cairn 正在运行，执行机上线后本轮会自动继续。',
         );
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="chief-queue-wait-card"
+    <ComposerNotice
+      icon={Monitor}
+      tone="waiting"
+      testId="chief-queue-wait-card"
       data-kind={wait.kind}
-      className={className}
-      onKeyDown={(event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.stopPropagation();
-        onDismiss();
-      }}
-    >
-      <NoticeLine
-        layout="separator"
-        tone="waiting"
-        icon={null}
-        contentClassName={NOTICE_ROW_TEXT_CLS}
-        label={`${title} · ${computer ? t('就绪后自动继续') : t('上线后自动继续')}`}
-        info={why}
-        actions={
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={NOTICE_ACTION_CLS}
-              render={
-                <Link to={computer ? `/app?${PANE_PARAM}=machines` : settingsHref('machines')} />
-              }
-            >
-              {computer ? t('打开电脑') : t('查看执行机')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="chief-queue-wait-card-dismiss"
-              className={NOTICE_ACTION_CLS}
-              onClick={onDismiss}
-            >
-              {t('收起')}
-            </Button>
-          </>
-        }
-      />
-    </div>
+      title={title}
+      why={why}
+      onDismiss={onDismiss}
+      dismissTestId="chief-queue-wait-card-dismiss"
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          className={COMPOSER_NOTICE_ACTION_CLS}
+          render={<Link to={computer ? `/app?${PANE_PARAM}=machines` : settingsHref('machines')} />}
+        >
+          {computer ? t('打开电脑') : t('查看执行机')}
+        </Button>
+      }
+    />
   );
 }

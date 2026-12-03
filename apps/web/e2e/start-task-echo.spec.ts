@@ -189,10 +189,7 @@ for (const [reason, snippet] of [
 
     const banner = sideChat.getByTestId('chief-outage');
     await expect(banner).toContainText('Coordinator 暂时不可用');
-    await expect(banner.getByTestId('info-tip')).toHaveAttribute(
-      'aria-label',
-      new RegExp(snippet.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-    );
+    await expect(banner).toContainText(snippet);
     await evidenceShot(page, `after-outage-${reason}.png`);
     await banner.getByRole('button', { name: '给 Coordinator 换模型' }).click();
     await expect(page).toHaveURL(/\/app\/settings\/routing#route-coordinator$/);

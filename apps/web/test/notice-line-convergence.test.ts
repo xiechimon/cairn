@@ -6,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 import { mapTranscript } from '../src/api/mappers.js';
 import { ApprovalHistoryLine } from '../src/chief/approval-card.js';
 import type { ApprovalCardModel } from '../src/chief/approval-card-model.js';
-import { ChiefConnectionBanner } from '../src/chief/chief-outage-banner.js';
 import { QuestionReceipt } from '../src/chief/question-answered-line.js';
 import type { ChiefQuestionItem } from '../src/chief/question-item.js';
 import { TakeoverCard } from '../src/chief/takeover-card.js';
@@ -104,13 +103,6 @@ describe('conversation style convergence onto NoticeLine', () => {
       }),
     );
     expect(waitingHtml).toContain('data-slot="message-bubble"');
-  });
-
-  test('composer-above connection banner renders as plain NoticeLine without card borders', () => {
-    const connHtml = renderInApp(createElement(() => ChiefConnectionBanner({ onRetry: () => {} })));
-    expect(connHtml).toContain('data-testid="connection-lost"');
-    expect(connHtml).not.toContain('inset-ring-1');
-    expect(connHtml).not.toContain('bg-card');
   });
 
   test('task transcript lifecycle markers use NoticeLine separators and fold Retry lessons blocks', () => {
