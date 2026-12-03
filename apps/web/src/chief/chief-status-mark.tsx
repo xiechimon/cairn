@@ -6,8 +6,8 @@ import { Button } from '../components/ui/button.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { ChiefContent } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { useQuestionPending } from './chief-question.js';
 import { useOptionalChiefRoot } from './chief-root.js';
+import { useQuestionPending } from './question-pending.js';
 import {
   ANNOUNCE_SETTLE_MS,
   chatMarkView,

@@ -51,7 +51,7 @@ import { turnRunIdOf } from '../runs/run-trace-link.js';
 import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
-import { QuestionArrivals, useQuestionPending } from './chief-question.js';
+import { QuestionArrivals } from './chief-question.js';
 import { foldTaskCards, placeReportCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
@@ -59,6 +59,7 @@ import { ComposerSurface, type ComposerSurfaceHandle } from './composer-surface.
 import { resolveCoordinatorNotice } from './coordinator-outage.js';
 import type { UnsentSends } from './outbox.js';
 import { awaitingStream } from './question-lifecycle.js';
+import { useQuestionPending } from './question-pending.js';
 import { type QueuedMessage, QueueTabs } from './queue-tabs.js';
 import { QuickReplies } from './quick-replies.js';
 import { useQuoteMarks } from './quote-mark.js';

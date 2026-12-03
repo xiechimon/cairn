@@ -16,12 +16,12 @@ import {
   ChiefScrollProvider,
   useMentionGroups,
 } from '../chief/chief-conversation.js';
-import { QuestionScopeContext } from '../chief/chief-question.js';
 import { ChiefStatusMark, CoordinatorGlyph } from '../chief/chief-status-mark.js';
 import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { offlineCardCovers } from '../chief/coordinator-outage.js';
 import { chiefDraftKeys } from '../chief/draft-keys.js';
 import { MemoryPanel } from '../chief/memory-panel.js';
+import { QuestionScopeContext } from '../chief/question-pending.js';
 import type { ChiefSurface } from '../chief/use-chief-surface.js';
 import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
