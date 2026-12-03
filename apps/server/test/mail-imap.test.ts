@@ -27,6 +27,7 @@ import {
   type MailReader,
   type MailSearchQuery,
   type OpenMailbox,
+  quotedUtf8SearchCommand,
 } from '../src/services/mail-imap.js';
 import type { OutgoingMail, SendMail, SmtpConfig } from '../src/services/mail-smtp.js';
 import { bootServer, req, type TestServer } from './helpers.js';
@@ -731,5 +732,35 @@ describe('reading mail from the Coordinator', () => {
       since: new Date('2026-11-01T00:00:00Z'),
     });
     expect(imapSearchCriteria({ limit: 10 })).toEqual({ all: true });
+  });
+
+  test('QQ Mail gets non-ASCII search words as quoted UTF-8, the form imap.qq.com matches, and other servers keep the standard command', () => {
+    expect(
+      quotedUtf8SearchCommand('imap.qq.com', { subject: '发票', since: '2026-11-01', limit: 10 }),
+    ).toEqual([
+      { type: 'ATOM', value: 'CHARSET' },
+      { type: 'ATOM', value: 'UTF-8' },
+      { type: 'ATOM', value: 'SUBJECT' },
+      { type: 'STRING', value: '发票' },
+      { type: 'ATOM', value: 'SINCE' },
+      { type: 'ATOM', value: '1-Nov-2026' },
+    ]);
+    expect(
+      quotedUtf8SearchCommand('imap.exmail.qq.com', {
+        text: 'license',
+        from: '发票助手',
+        limit: 5,
+      }),
+    ).toEqual([
+      { type: 'ATOM', value: 'CHARSET' },
+      { type: 'ATOM', value: 'UTF-8' },
+      { type: 'ATOM', value: 'TEXT' },
+      { type: 'STRING', value: 'license' },
+      { type: 'ATOM', value: 'FROM' },
+      { type: 'STRING', value: '发票助手' },
+    ]);
+    expect(quotedUtf8SearchCommand('imap.qq.com', { subject: 'invoice', limit: 10 })).toBeNull();
+    expect(quotedUtf8SearchCommand('imap.gmail.com', { subject: '发票', limit: 10 })).toBeNull();
+    expect(quotedUtf8SearchCommand('notqq.com', { subject: '发票', limit: 10 })).toBeNull();
   });
 });

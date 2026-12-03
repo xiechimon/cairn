@@ -175,6 +175,87 @@ export function imapSearchCriteria(query: MailSearchQuery): Record<string, unkno
   return criteria;
 }
 
+const QQ_IMAP_HOST = /(^|\.)qq\.com$/i;
+const IMAP_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+type SearchToken = { type: 'ATOM' | 'STRING'; value: string };
+
+export function quotedUtf8SearchCommand(
+  host: string,
+  query: MailSearchQuery,
+): SearchToken[] | null {
+  const strings: Array<[string, string | undefined]> = [
+    ['TEXT', query.text],
+    ['FROM', query.from],
+    ['SUBJECT', query.subject],
+  ];
+  if (
+    !QQ_IMAP_HOST.test(host) ||
+    !strings.some(([, value]) => value !== undefined && /\P{ASCII}/u.test(value))
+  )
+    return null;
+  const tokens: SearchToken[] = [
+    { type: 'ATOM', value: 'CHARSET' },
+    { type: 'ATOM', value: 'UTF-8' },
+  ];
+  for (const [key, value] of strings) {
+    if (value === undefined) continue;
+    tokens.push({ type: 'ATOM', value: key }, { type: 'STRING', value });
+  }
+  if (query.since !== undefined) {
+    const [year, month, day] = query.since.split('-').map(Number);
+    tokens.push(
+      { type: 'ATOM', value: 'SINCE' },
+      { type: 'ATOM', value: `${day}-${IMAP_MONTHS[(month ?? 1) - 1]}-${year}` },
+    );
+  }
+  return tokens;
+}
+
+interface RawImapExec {
+  exec(
+    command: string,
+    attributes: SearchToken[],
+    options: {
+      untagged: Record<
+        string,
+        (untagged?: {
+          numbers?: number[];
+          attributes?: Array<{ value?: unknown }>;
+        }) => Promise<void>
+      >;
+    },
+  ): Promise<{ next(): void }>;
+}
+
+async function quotedUtf8Search(client: ImapFlow, tokens: SearchToken[]): Promise<number[]> {
+  const uids: number[] = [];
+  const response = await (client as unknown as RawImapExec).exec('UID SEARCH', tokens, {
+    untagged: {
+      SEARCH: async (untagged) => {
+        const values =
+          untagged?.numbers ?? (untagged?.attributes ?? []).map((item) => Number(item.value));
+        for (const value of values) if (Number.isInteger(value) && value > 0) uids.push(value);
+      },
+    },
+  });
+  response.next();
+  return uids;
+}
+
 function isoDate(value: Date | string | undefined): string | null {
   if (value === undefined) return null;
   const date = value instanceof Date ? value : new Date(value);
@@ -207,7 +288,11 @@ async function withInbox<T>(config: MailboxConfig, run: (client: ImapFlow) => Pr
 export const imapMailReader: MailReader = {
   search: (config, query) =>
     withInbox(config, async (client) => {
-      const found = await client.search(imapSearchCriteria(query), { uid: true });
+      const quoted = quotedUtf8SearchCommand(config.host, query);
+      const found =
+        quoted === null
+          ? await client.search(imapSearchCriteria(query), { uid: true })
+          : await quotedUtf8Search(client, quoted);
       const uids = (found || []).sort((a, b) => b - a).slice(0, query.limit);
       if (uids.length === 0) return [];
       const rows = await client.fetchAll(

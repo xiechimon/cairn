@@ -24,7 +24,7 @@ An owner connected QQ Mail in Settings weeks ago and now asks the Coordinator "f
 | `account` names a mailbox that is not connected | 409 listing the connected addresses | `apps/server/test/mail-imap.test.ts` | this change |
 | Saved password rejected | 409 "reconnect the mailbox in Settings", password never echoed | `apps/server/test/mail-imap.test.ts` | this change |
 | Search fields to IMAP keys, no criteria | `text`/`from`/`subject`/`since` map to SEARCH keys; no criteria lists the newest mail | `apps/server/test/mail-imap.test.ts` | this change |
-| Non-ASCII subject on QQ Mail (encoded-word headers) | Depends on whether imap.qq.com decodes headers for SEARCH; body search with non-ASCII works over IMAP | `apps/server/test/mail-imap.test.ts` | later: verify on the owner's QQ mailbox after landing |
+| Non-ASCII search word on QQ Mail | imap.qq.com answers the standard `CHARSET UTF-8` literal with unrelated recent mail (seen on the owner's mailbox on 2026-12-03 for a Chinese subject word), so for `*.qq.com` hosts a non-ASCII word is sent as a quoted UTF-8 string, the form imap.qq.com matches; other hosts and ASCII words keep the standard command | `apps/server/test/mail-imap.test.ts` | this change |
 
 ## Real-model verification
 
