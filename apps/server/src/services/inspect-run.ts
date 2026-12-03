@@ -944,6 +944,8 @@ function headTailSlice(text: string, maxChars: number): string {
   return `${text.slice(0, headChars)}${marker}${text.slice(text.length - tailChars)}`;
 }
 
+const RESULT_TAIL_CHARS = 700;
+
 function inspectRunItem(db: Db, teamId: string, traceId: string, itemId: string) {
   const fullTrace = readRunTrace(db, teamId, traceId, true);
   const found = fullTrace.items.find((entry) => entry.id === itemId);
@@ -951,11 +953,21 @@ function inspectRunItem(db: Db, teamId: string, traceId: string, itemId: string)
   let item: RunTraceItem = found;
   let truncated = false;
   const runPath = fullTrace.runPath ?? runTracePath(fullTrace.id);
+  let resultTail: string | null = null;
+  if (found.kind === 'tool' && found.result !== undefined && found.result !== null) {
+    const rawResult =
+      typeof found.result === 'string' ? found.result : JSON.stringify(found.result);
+    const redactedResult = String(redactSecrets(rawResult).value);
+    if (redactedResult.length > RESULT_TAIL_CHARS) {
+      resultTail = redactedResult.slice(-RESULT_TAIL_CHARS);
+    }
+  }
   const wrap = () =>
     redactSecrets({
       kind: 'run-item' as const,
       runId: fullTrace.id,
       runPath,
+      resultTail,
       item,
       trust: 'untrusted-run-record' as const,
     }).value as Record<string, unknown>;

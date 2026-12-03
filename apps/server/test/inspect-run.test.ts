@@ -1061,6 +1061,7 @@ describe('inspect_run', () => {
       kind?: string;
       runId?: string;
       runPath?: string;
+      resultTail?: string | null;
       item?: { id?: string; kind?: string; truncated?: boolean; result?: unknown };
     };
     expect(itemRes).toMatchObject({
@@ -1068,6 +1069,12 @@ describe('inspect_run', () => {
       runId: 'build-deep-err',
       runPath: '/app/runs/build-deep-err',
     });
+    expect(itemRes.resultTail).toContain(
+      'FATAL_MIGRATION_ERR: column "tenant_id" missing in table "sessions"',
+    );
+    expect(itemRes.resultTail).not.toContain(buriedSecret);
+    expect(JSON.stringify(itemRes).slice(0, 1500)).toContain('FATAL_MIGRATION_ERR');
+    expect(JSON.stringify(itemRes).slice(0, 1500)).toContain('tenant_id');
     expect(itemRes.item?.id).toBe('tc-deep-bash');
     expect(itemRes.item?.truncated).toBe(false);
     expect(String(itemRes.item?.result ?? '')).toContain(
