@@ -308,7 +308,7 @@ function chunk(payload: object): string {
   return `data: ${JSON.stringify(payload)}\n\n`;
 }
 
-async function startShimBridge(shimDir: string, models: readonly string[]) {
+export async function startShimBridge(shimDir: string, models: readonly string[]) {
   let activeModel = models[0] ?? DEFAULT_PRIMARY_MODEL;
   let closed = false;
   const server: Server = createServer((httpReq, res) => {
