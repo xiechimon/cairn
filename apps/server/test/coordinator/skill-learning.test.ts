@@ -64,6 +64,23 @@ function quiet(w: World): void {
   w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
 }
 
+function toolRow(id: string, command: string, isError: boolean, text: string) {
+  return {
+    id,
+    role: 'assistant' as const,
+    content: {
+      kind: 'toolcall',
+      call: {
+        id: `tc-${id}`,
+        name: 'run_shell',
+        arguments: { command },
+        isError,
+        result: [{ type: 'text', text }],
+      },
+    },
+  };
+}
+
 function owner(w: World): string {
   const agentId = coordinatorMemoryOwner(w.s.db, w.teamId);
   if (agentId === undefined) throw new Error('no memory owner');
@@ -694,5 +711,23 @@ describe('skill learning evidence gate', () => {
       ['rejected', 'cites 1 user correction(s); a single correction belongs in memory'],
     ]);
     expect(workStepNumbers(provider.calls()[0] ?? '')).toEqual([1]);
+  });
+
+  it('shows a step result stored as content blocks as its text in the review prompt', async () => {
+    const w = await world('Which branch is the default here?');
+    addThreadRow(
+      w,
+      toolRow('remote', 'git remote show origin', false, 'HEAD branch: main\nRemote: origin'),
+    );
+    quiet(w);
+
+    const provider = providerFor(() => JSON.stringify({ skill: null }));
+    const coordinator = await runOnce(w, provider);
+    await coordinator.close();
+
+    const section =
+      provider.calls()[0]?.split('Recent work steps:')[1]?.split('Earlier skill notices:')[0] ?? '';
+    expect(section).toContain('-> HEAD branch: main Remote: origin');
+    expect(section).not.toContain('"type":"text"');
   });
 });

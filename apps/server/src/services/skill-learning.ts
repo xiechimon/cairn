@@ -192,6 +192,17 @@ function previewText(value: unknown, limit: number): string {
   return redacted.length > limit ? `${redacted.slice(0, limit)}…` : redacted;
 }
 
+function toolResultText(result: unknown): unknown {
+  if (!Array.isArray(result)) return result;
+  return result
+    .map((block: unknown) => {
+      if (block === null || typeof block !== 'object') return String(block);
+      const { type, text } = block as { type?: unknown; text?: unknown };
+      return typeof text === 'string' ? text : `[${String(type ?? 'block')}]`;
+    })
+    .join('\n');
+}
+
 function parseContentObject(raw: unknown): Record<string, unknown> | null {
   let value: unknown = raw;
   for (let i = 0; i < 2 && typeof value === 'string'; i += 1) {
@@ -221,7 +232,7 @@ export function extractReviewWorkSteps(
       name: obj.call.name,
       argsPreview: previewText(obj.call.arguments ?? {}, STEP_TEXT_MAX_CHARS),
       isError: obj.call.isError === true,
-      resultPreview: previewText(obj.call.result ?? '', STEP_TEXT_MAX_CHARS),
+      resultPreview: previewText(toolResultText(obj.call.result ?? ''), STEP_TEXT_MAX_CHARS),
     });
   }
   if (parsedSteps.length <= limit) return parsedSteps;
