@@ -509,6 +509,7 @@ export function redeemPairingCode(code: string, environmentId?: string): Promise
         console.debug('cairn: recoverable operation failed', error);
       }
     }
+    if (signal.aborted) return false;
     operation.phase = 'confirming';
     retrying = true;
     publish();

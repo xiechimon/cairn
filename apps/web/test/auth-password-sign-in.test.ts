@@ -75,3 +75,26 @@ describe('an explicit sign-in outranks a session check sent before it', () => {
     expect(auth.authSnapshot().gateOpen).toBe(false);
   });
 });
+
+test('a password sign-in during a pairing redeem leaves no gate stuck on connecting', async () => {
+  vi.stubGlobal('window', { location: new URL('http://localhost/app'), history: { replaceState: vi.fn() } });
+  vi.stubGlobal('navigator', {});
+  let answerPair: (response: Response) => void = () => {};
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === '/api/remote/pair')
+      return new Promise<Response>((resolve) => {
+        answerPair = resolve;
+      });
+    if (url === '/api/auth/password') return new Response(null, { status: 204 });
+    return new Response(null, { status: 204 });
+  });
+  const redeem = auth.redeemPairingCode('ABCD1234');
+  await vi.waitFor(() => expect(auth.authSnapshot().pairing).toBe(true));
+  expect(await auth.signInWithPassword('pw')).toBe('ok');
+  answerPair(new Response(null, { status: 400 }));
+  await redeem;
+  expect(auth.authSnapshot()).toMatchObject({ gateOpen: false, retrying: false });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
