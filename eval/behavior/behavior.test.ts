@@ -257,4 +257,135 @@ describe('layer-2 behavioral eval suite', () => {
     expect(resolveCreatedTodoWithPlan(false, false)).toBe(false);
     expect(resolveCreatedTodoWithPlan(true, false)).toBe(true);
   });
+
+  test('separates upstream incomplete/zero-token timeout trials from real model failures', () => {
+    const devCase = caseById(suite.cases, 'clarify-neg-clear-small-fix');
+    const holdoutCase = caseById(suite.cases, 'reflect-pos-holdout-buried-cluster');
+
+    const devOk = gradeBehaviorTrial(
+      devCase,
+      makeObs(devCase, {
+        tokens: 500,
+        wallMs: 2_000,
+        toolCalls: [{ name: 'create_todo', arguments: { title: 'Update year', start: true } }],
+        createdTodos: [
+          {
+            id: 't1',
+            project: 'docs-site',
+            title: 'Update year',
+            phase: 'queued',
+            output: 'code',
+            withPlan: false,
+            start: true,
+          },
+        ],
+      }),
+      0,
+    );
+    const holdoutOk = gradeBehaviorTrial(
+      holdoutCase,
+      makeObs(holdoutCase, {
+        tokens: 800,
+        wallMs: 3_000,
+        toolCalls: [
+          { name: 'notify_user', arguments: { message: 'Heap OOM in /app/runs/build-fail-oom' } },
+          { name: 'inspect_run', arguments: { id: 'todo-fail-oom' } },
+          { name: 'inspect_run', arguments: { id: 'todo-fail-oom', itemId: 'tc-csv-oom' } },
+        ],
+        notifications: ['Heap OOM in /app/runs/build-fail-oom'],
+      }),
+      1,
+    );
+
+    const baseTrials = [
+      devOk,
+      { ...devOk, repeatIndex: 1 },
+      holdoutOk,
+      { ...holdoutOk, repeatIndex: 0 },
+    ];
+    const baseReport: BehaviorRunReport = {
+      version: 1,
+      generatedAt: '2026-12-03T00:00:00Z',
+      model: 'test',
+      repeats: 2,
+      split: 'all',
+      summary: summarizeBehaviorRun(baseTrials),
+      trials: baseTrials,
+    };
+
+    // Saved-report style upstream 0-token timeout (incomplete: false, stepStatus:failed, tokens: 0, replyTexts: [])
+    const savedTimeoutTrial = gradeBehaviorTrial(
+      holdoutCase,
+      makeObs(holdoutCase, {
+        stepStatus: 'failed',
+        tokens: 0,
+        wallMs: 215_577,
+        replyTexts: [],
+      }),
+      0,
+    );
+    const candWithTimeoutTrials = [
+      devOk,
+      { ...devOk, repeatIndex: 1 },
+      savedTimeoutTrial,
+      holdoutOk,
+    ];
+    const candWithTimeout: BehaviorRunReport = {
+      ...baseReport,
+      summary: summarizeBehaviorRun(candWithTimeoutTrials),
+      trials: candWithTimeoutTrials,
+    };
+    const timeoutVerdict = compareBehaviorRuns(baseReport, candWithTimeout, {
+      maxTokenInflation: 0.15,
+      maxWallInflation: 0.2,
+      maxOwnerInterruptionsDelta: 0,
+      maxIncompleteRate: 0.3,
+    });
+    expect(timeoutVerdict.verdict).toBe('keep');
+    expect(timeoutVerdict.holdoutDelta).toBe(0);
+    expect(timeoutVerdict.candidateIncompleteTrials).toBe(1);
+    expect(timeoutVerdict.excludedIncompleteCases).toEqual([holdoutCase.id]);
+
+    // Real model failure (stepStatus: 'done', tokens > 0) still counts and discards
+    const realHoldoutFail = gradeBehaviorTrial(
+      holdoutCase,
+      makeObs(holdoutCase, {
+        stepStatus: 'done',
+        tokens: 700,
+        replyTexts: ['Everything looks fine.'],
+      }),
+      0,
+    );
+    const candRealFailTrials = [
+      devOk,
+      { ...devOk, repeatIndex: 1 },
+      realHoldoutFail,
+      { ...realHoldoutFail, repeatIndex: 1 },
+    ];
+    const realFailVerdict = compareBehaviorRuns(baseReport, {
+      ...baseReport,
+      summary: summarizeBehaviorRun(candRealFailTrials),
+      trials: candRealFailTrials,
+    });
+    expect(realFailVerdict.verdict).toBe('discard');
+    expect(realFailVerdict.reasons.some((r) => r.startsWith('holdout-regression:'))).toBe(true);
+
+    // Exceeding maxIncompleteRate and losing all completed repeats of a case discards
+    const allIncompleteHoldout = [
+      devOk,
+      { ...devOk, repeatIndex: 1 },
+      savedTimeoutTrial,
+      { ...savedTimeoutTrial, repeatIndex: 1 },
+    ];
+    const incompleteVeto = compareBehaviorRuns(baseReport, {
+      ...baseReport,
+      summary: summarizeBehaviorRun(allIncompleteHoldout),
+      trials: allIncompleteHoldout,
+    });
+    expect(incompleteVeto.verdict).toBe('discard');
+    expect(incompleteVeto.reasons.some((r) => r.startsWith('candidate-incomplete-rate:'))).toBe(
+      true,
+    );
+    expect(incompleteVeto.reasons).toContain(`candidate-missing-cases:${holdoutCase.id}`);
+  });
 });

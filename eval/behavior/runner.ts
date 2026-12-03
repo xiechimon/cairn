@@ -257,6 +257,10 @@ async function runOpenCodeWithModel(
       child.kill('SIGTERM');
       reject(new Error(`opencode run timed out after 150s; stderr=${err.slice(-300)}`));
     }, 150_000);
+    child.on('error', (spawnErr) => {
+      clearTimeout(timer);
+      reject(spawnErr);
+    });
     child.on('close', (c) => {
       clearTimeout(timer);
       resolvePromise({ stdout: out, stderr: err, code: c });
@@ -306,6 +310,7 @@ function chunk(payload: object): string {
 
 async function startShimBridge(shimDir: string, models: readonly string[]) {
   let activeModel = models[0] ?? DEFAULT_PRIMARY_MODEL;
+  let closed = false;
   const server: Server = createServer((httpReq, res) => {
     if (httpReq.method !== 'POST' || !httpReq.url?.endsWith('/chat/completions')) {
       res.writeHead(404).end();
@@ -322,6 +327,9 @@ async function startShimBridge(shimDir: string, models: readonly string[]) {
         let result: Awaited<ReturnType<typeof runOpenCodeWithModel>> | null = null;
         let lastErr: Error | null = null;
         for (const candidate of models) {
+          if (closed || httpReq.destroyed || res.destroyed) {
+            throw new Error('shim bridge closed');
+          }
           try {
             result = await runOpenCodeWithModel(shimDir, candidate, prompt);
             activeModel = candidate;
@@ -334,6 +342,7 @@ async function startShimBridge(shimDir: string, models: readonly string[]) {
         if (result === null) {
           throw lastErr ?? new Error('all candidate models failed');
         }
+        if (closed || res.destroyed) return;
 
         const { parsed: decision, usage } = result;
         res.writeHead(200, {
@@ -422,8 +431,10 @@ async function startShimBridge(shimDir: string, models: readonly string[]) {
         res.write('data: [DONE]\n\n');
         res.end();
       } catch (err) {
-        res.writeHead(500, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: String(err), type: 'server_error' } }));
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(500, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ error: { message: String(err), type: 'server_error' } }));
+        }
       }
     });
   });
@@ -437,6 +448,7 @@ async function startShimBridge(shimDir: string, models: readonly string[]) {
     getActiveModel: () => activeModel,
     close: () =>
       new Promise<void>((resolveClose, reject) => {
+        closed = true;
         server.closeAllConnections?.();
         server.close((err) => (err ? reject(err) : resolveClose()));
       }),
@@ -972,6 +984,12 @@ export async function runBehaviorCase(
             .filter((call) => call.name === 'ask_user')
             .map((call) => JSON.stringify(call.arguments));
 
+    const incompleteReason =
+      afterStep?.status === 'failed' &&
+      (afterStep.failureCode != null || (tokens === 0 && replyTexts.length === 0))
+        ? `step_failed:${afterStep.failureCode ?? 'upstream_error'}`
+        : undefined;
+
     return {
       caseId: testCase.id,
       stepStatus: afterStep?.status ?? 'missing',
@@ -984,6 +1002,7 @@ export async function runBehaviorCase(
       scheduleNoUpdate,
       tokens,
       wallMs: Date.now() - startedAt,
+      ...(incompleteReason !== undefined ? { incompleteReason } : {}),
     };
   } catch (err) {
     return {
@@ -1067,7 +1086,13 @@ export async function runBehaviorSuite(
         const job = queue[index];
         if (!job) return;
         const label = bridge ? bridge.getActiveModel() : (models[0] ?? 'external');
-        const obs = await runBehaviorCase(job.testCase, bridgeUrl, label, false);
+        let obs = await runBehaviorCase(job.testCase, bridgeUrl, label, false);
+        if (obs.incompleteReason) {
+          console.log(
+            `[L2] RETRY ${job.testCase.id}#${job.repeatIndex + 1} (${obs.incompleteReason})`,
+          );
+          obs = await runBehaviorCase(job.testCase, bridgeUrl, label, false);
+        }
         const graded = gradeBehaviorTrial(job.testCase, obs, job.repeatIndex);
         trials[index] = graded;
         console.log(

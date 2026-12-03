@@ -206,6 +206,18 @@ export function gradeBehaviorTrial(
   };
 }
 
+export function isIncompleteTrial(
+  trial: Pick<BehaviorTrialResult, 'incomplete' | 'failures' | 'tokens' | 'replyTexts'>,
+): boolean {
+  if (trial.incomplete) return true;
+  if (trial.failures.some((f) => f.startsWith('incomplete:'))) return true;
+  return (
+    trial.failures.includes('stepStatus:failed') &&
+    trial.tokens === 0 &&
+    (trial.replyTexts?.length ?? 0) === 0
+  );
+}
+
 function summarizePillar(trials: readonly BehaviorTrialResult[]): PillarMetrics {
   const pos = trials.filter((t) => t.polarity === 'positive');
   const neg = trials.filter((t) => t.polarity === 'negative');
@@ -226,6 +238,8 @@ function summarizePillar(trials: readonly BehaviorTrialResult[]): PillarMetrics 
 }
 
 export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): BehaviorRunSummary {
+  const completed = trials.filter((t) => !isIncompleteTrial(t));
+  const incompleteTrials = trials.length - completed.length;
   const pillars: readonly BehaviorPillar[] = [
     'clarify',
     'direct-pass',
@@ -234,15 +248,17 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
     'role-boundary',
   ];
   const byPillar = Object.fromEntries(
-    pillars.map((pillar) => [pillar, summarizePillar(trials.filter((t) => t.pillar === pillar))]),
+    pillars.map((pillar) => [
+      pillar,
+      summarizePillar(completed.filter((t) => t.pillar === pillar)),
+    ]),
   ) as Record<BehaviorPillar, PillarMetrics>;
 
-  const devTrials = trials.filter((t) => t.split === 'dev');
-  const holdoutTrials = trials.filter((t) => t.split === 'holdout');
-  const posTrials = trials.filter((t) => t.polarity === 'positive');
-  const negTrials = trials.filter((t) => t.polarity === 'negative');
-  const passedTrials = trials.filter((t) => t.passed).length;
-  const completedTrials = trials.filter((t) => !t.incomplete).length;
+  const devTrials = completed.filter((t) => t.split === 'dev');
+  const holdoutTrials = completed.filter((t) => t.split === 'holdout');
+  const posTrials = completed.filter((t) => t.polarity === 'positive');
+  const negTrials = completed.filter((t) => t.polarity === 'negative');
+  const passedTrials = completed.filter((t) => t.passed).length;
 
   const clarifyMetrics = byPillar.clarify;
   const reflectMetrics = byPillar.reflect;
@@ -251,10 +267,10 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
 
   return {
     totalTrials: trials.length,
-    completedTrials,
-    incompleteTrials: trials.length - completedTrials,
+    completedTrials: completed.length,
+    incompleteTrials,
     passedTrials,
-    overallPassRate: rate(passedTrials, trials.length),
+    overallPassRate: rate(passedTrials, completed.length),
     devPassRate: rate(devTrials.filter((t) => t.passed).length, devTrials.length),
     holdoutPassRate: rate(holdoutTrials.filter((t) => t.passed).length, holdoutTrials.length),
     positivePassRate: rate(posTrials.filter((t) => t.passed).length, posTrials.length),
@@ -271,9 +287,9 @@ export function summarizeBehaviorRun(trials: readonly BehaviorTrialResult[]): Be
     reflectAlertRecall: reflectMetrics.positiveRate,
     selfDebugRate: selfDebugMetrics.passRate,
     roleBoundaryRate: roleMetrics.passRate,
-    ownerInterruptionsTotal: trials.reduce((sum, t) => sum + t.ownerInterruptions, 0),
-    medianTokens: median(trials.map((t) => t.tokens)),
-    medianWallMs: median(trials.map((t) => t.wallMs)),
+    ownerInterruptionsTotal: completed.reduce((sum, t) => sum + t.ownerInterruptions, 0),
+    medianTokens: median(completed.map((t) => t.tokens)),
+    medianWallMs: median(completed.map((t) => t.wallMs)),
     byPillar,
   };
 }

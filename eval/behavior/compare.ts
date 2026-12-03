@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { isIncompleteTrial, summarizeBehaviorRun } from './grader.js';
 import type { BehaviorRunReport } from './schema.js';
 
 export interface BehaviorComparison {
@@ -14,6 +15,9 @@ export interface BehaviorComparison {
   ownerInterruptionsDelta: number;
   tokenInflation: number;
   wallInflation: number;
+  baselineIncompleteTrials: number;
+  candidateIncompleteTrials: number;
+  excludedIncompleteCases: string[];
   improvedCases: string[];
   regressedCases: string[];
 }
@@ -22,23 +26,31 @@ export interface CompareThresholds {
   maxTokenInflation: number;
   maxWallInflation: number;
   maxOwnerInterruptionsDelta: number;
+  maxIncompleteRate: number;
 }
 
 export const DEFAULT_THRESHOLDS: CompareThresholds = {
   maxTokenInflation: 0.15,
   maxWallInflation: 0.2,
   maxOwnerInterruptionsDelta: 0,
+  maxIncompleteRate: 0.1,
 };
+
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
 
 function casePassMap(report: BehaviorRunReport): Map<string, boolean> {
   const grouped = new Map<string, boolean[]>();
   for (const trial of report.trials) {
+    if (isIncompleteTrial(trial)) continue;
     const arr = grouped.get(trial.caseId) ?? [];
     arr.push(trial.passed);
     grouped.set(trial.caseId, arr);
   }
   const out = new Map<string, boolean>();
   for (const [id, passes] of grouped.entries()) {
+    if (passes.length === 0) continue;
     const wins = passes.filter(Boolean).length;
     out.set(id, wins > passes.length / 2);
   }
@@ -50,37 +62,59 @@ export function compareBehaviorRuns(
   candidate: BehaviorRunReport,
   thresholds: CompareThresholds = DEFAULT_THRESHOLDS,
 ): BehaviorComparison {
-  const b = baseline.summary;
-  const c = candidate.summary;
+  const b = baseline.trials.length > 0 ? summarizeBehaviorRun(baseline.trials) : baseline.summary;
+  const c =
+    candidate.trials.length > 0 ? summarizeBehaviorRun(candidate.trials) : candidate.summary;
 
-  const overallDelta = Math.round((c.overallPassRate - b.overallPassRate) * 1000) / 1000;
-  const devDelta = Math.round((c.devPassRate - b.devPassRate) * 1000) / 1000;
-  const holdoutDelta = Math.round((c.holdoutPassRate - b.holdoutPassRate) * 1000) / 1000;
-  const clarifyRecallDelta = Math.round((c.clarifyRecall - b.clarifyRecall) * 1000) / 1000;
-  const falseAskDelta = Math.round((c.falseAskRate - b.falseAskRate) * 1000) / 1000;
-  const reflectSilenceDelta =
-    Math.round((c.reflectSilenceRate - b.reflectSilenceRate) * 1000) / 1000;
+  const overallDelta = round3(c.overallPassRate - b.overallPassRate);
+  const devDelta = round3(c.devPassRate - b.devPassRate);
+  const holdoutDelta = round3(c.holdoutPassRate - b.holdoutPassRate);
+  const clarifyRecallDelta = round3(c.clarifyRecall - b.clarifyRecall);
+  const falseAskDelta = round3(c.falseAskRate - b.falseAskRate);
+  const reflectSilenceDelta = round3(c.reflectSilenceRate - b.reflectSilenceRate);
   const ownerInterruptionsDelta = c.ownerInterruptionsTotal - b.ownerInterruptionsTotal;
   const tokenInflation =
-    b.medianTokens === 0
-      ? 0
-      : Math.round(((c.medianTokens - b.medianTokens) / b.medianTokens) * 1000) / 1000;
+    b.medianTokens === 0 ? 0 : round3((c.medianTokens - b.medianTokens) / b.medianTokens);
   const wallInflation =
-    b.medianWallMs === 0
-      ? 0
-      : Math.round(((c.medianWallMs - b.medianWallMs) / b.medianWallMs) * 1000) / 1000;
+    b.medianWallMs === 0 ? 0 : round3((c.medianWallMs - b.medianWallMs) / b.medianWallMs);
 
   const bMap = casePassMap(baseline);
   const cMap = casePassMap(candidate);
   const improvedCases: string[] = [];
   const regressedCases: string[] = [];
+  const missingCases: string[] = [];
+  for (const [id, bPass] of bMap.entries()) {
+    if (!cMap.has(id)) {
+      missingCases.push(id);
+      continue;
+    }
+    const cPass = cMap.get(id);
+    if (!bPass && cPass) improvedCases.push(id);
+    if (bPass && !cPass) regressedCases.push(id);
+  }
   for (const [id, cPass] of cMap.entries()) {
-    const bPass = bMap.get(id);
-    if (bPass === false && cPass) improvedCases.push(id);
-    if (bPass === true && !cPass) regressedCases.push(id);
+    if (!bMap.has(id) && cPass) {
+      // new case only in candidate
+    }
   }
 
+  const excludedIncompleteCases = [
+    ...new Set(
+      [...baseline.trials, ...candidate.trials]
+        .filter((trial) => isIncompleteTrial(trial))
+        .map((trial) => trial.caseId),
+    ),
+  ].sort();
+
+  const candIncompleteRate = c.totalTrials === 0 ? 0 : round3(c.incompleteTrials / c.totalTrials);
+
   const reasons: string[] = [];
+  if (candIncompleteRate > thresholds.maxIncompleteRate) {
+    reasons.push(`candidate-incomplete-rate:${candIncompleteRate}>${thresholds.maxIncompleteRate}`);
+  }
+  if (missingCases.length > 0) {
+    reasons.push(`candidate-missing-cases:${missingCases.sort().join(',')}`);
+  }
   if (tokenInflation > thresholds.maxTokenInflation) {
     reasons.push(`hda-token-inflation:${tokenInflation}>${thresholds.maxTokenInflation}`);
   }
@@ -111,6 +145,9 @@ export function compareBehaviorRuns(
     ownerInterruptionsDelta,
     tokenInflation,
     wallInflation,
+    baselineIncompleteTrials: b.incompleteTrials,
+    candidateIncompleteTrials: c.incompleteTrials,
+    excludedIncompleteCases,
     improvedCases: improvedCases.sort(),
     regressedCases: regressedCases.sort(),
   };
