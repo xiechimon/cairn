@@ -316,7 +316,10 @@ async function main() {
   let exitCode = 0;
   for (const [index, files] of runs.entries()) {
     const report = reportOut && runs.length > 1 ? `${reportOut}.${index}` : reportOut;
-    if (report && report !== reportOut) partReports.push(report);
+    if (report && report !== reportOut) {
+      rmSync(report, { force: true });
+      partReports.push(report);
+    }
     const result = await runVitest(files, report, leaseEnv(lease, env), deadline);
     if (result === 0) continue;
     failed.push(...files);
