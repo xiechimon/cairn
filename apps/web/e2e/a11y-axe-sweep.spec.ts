@@ -80,8 +80,8 @@ for (const theme of ['light', 'dark'] as const) {
     });
     await page.goto('/app/settings/routing');
     const row = page.locator('[data-instance-id="subscription:quota-account"]');
-    const badge = row.getByTestId('subscription-quota-mini');
-    await expect(badge).toHaveText(`剩 ${percent}`);
+    const badge = row.getByTestId('subscription-quota-value');
+    await expect(badge).toHaveText(percent);
     await expect(row).not.toHaveAttribute('aria-current');
     for (const state of ['normal', 'hover', 'selected'] as const) {
       if (state === 'hover') await row.hover();
@@ -91,7 +91,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
       await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
       expect(
-        await findLowContrast(page, '[data-instance-id="subscription:quota-account"] [data-testid="subscription-quota-mini"]'),
+        await findLowContrast(page, '[data-instance-id="subscription:quota-account"] [data-testid="subscription-quota-pool"]'),
         `A3: ${theme} ${state} ${percent} text meets WCAG 1.4.3`,
       ).toEqual([]);
     }
@@ -125,10 +125,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
     await page.goto('/app/settings/routing?scenario=model-routing');
     const selected = page.locator('[data-instance-id][aria-current="true"]');
-    const quota = selected.getByTestId('subscription-quota-mini');
+    const quota = selected.getByTestId('subscription-quota-value').first();
     await expect(selected.getByTestId('provider-subtitle')).toHaveCount(0);
-    await expect(quota).toHaveText(/^剩 \d+%$/);
-    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="subscription-quota-mini"]')).toEqual([]);
+    await expect(quota).toHaveText(/^\d+%$|恢复$/);
+    expect(await findLowContrast(page, '[data-instance-id][aria-current="true"] [data-testid="subscription-quota-pool"]')).toEqual([]);
   });
 }
 

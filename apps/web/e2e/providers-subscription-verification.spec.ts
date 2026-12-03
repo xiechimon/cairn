@@ -135,13 +135,12 @@ test('a check never reflows the page: the result pops up from Verify, closes on 
   const mode = { current: 'slow' as Verify };
   await open(page, mode);
   await expect(row(page).getByTestId('provider-subtitle')).toHaveCount(0);
-  const badge = row(page).getByTestId('subscription-quota-mini');
-  await expect(badge).toHaveText('剩 62%');
-  await expect(badge).toHaveAttribute('aria-label', '5 小时 剩 62%');
+  const badge = row(page).getByTestId('subscription-quota-value');
+  await expect(badge).toHaveText('88%');
+  await expect(row(page).getByTestId('subscription-quota-pool')).toHaveAttribute('aria-label', '全部模型 剩 88%');
   const remaining = detail(page).getByRole('img', { name: '5 小时 剩 62%', exact: true });
   await expect(remaining).toBeVisible();
   await expect(remaining).toHaveText('剩 62%');
-  await expect(badge).toHaveText((await remaining.textContent())!);
   await expect(detail(page).getByTestId('subscription-quota-reset').first()).toHaveText(
     /^· (59|60) 分钟后重置$/,
   );
@@ -293,7 +292,7 @@ test('a stored last check is not shown until the user runs one', async ({ page }
     },
   ]);
   await expect(row(page)).toContainText('Checked earlier');
-  await expect(row(page).getByTestId('subscription-quota-mini')).toHaveCount(0);
+  await expect(row(page).getByTestId('subscription-quota-value')).toHaveText('暂无');
   await expectNoCheckStatus(page);
   await expect(result(page)).toHaveCount(0);
 });

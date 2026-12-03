@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { ClaudeSubscriptionListEntry } from '@cairn/shared';
+import type { AntigravitySubscriptionListEntry, ClaudeSubscriptionListEntry } from '@cairn/shared';
 import { mockLive } from './chief-home-mock';
 
 const URL = '/app/settings/routing?scenario=model-routing';
@@ -33,7 +33,7 @@ for (const theme of ['light', 'dark'] as const) {
     'Claude',
     'Claude subscription — International Design and Engineering Workspace',
   ]) {
-    test(`R1: long upstream quota leaves the name and model count visible in a 17rem list (${theme}, ${label})`, async ({
+    test(`R1: long upstream quota leaves the name and model count visible in a 22rem list (${theme}, ${label})`, async ({
       page,
     }) => {
       const now = Date.now();
@@ -67,13 +67,14 @@ for (const theme of ['light', 'dark'] as const) {
       const list = page.getByTestId('provider-list');
       const row = list.getByTestId('provider-instance');
       const name = row.getByText(label, { exact: true });
-      const badge = row.getByTestId('subscription-quota-mini');
+      const badge = row.getByTestId('subscription-quota-summary');
+      const pool = row.getByTestId('subscription-quota-pool');
       await expect(name).toBeVisible();
       await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
-      await expect(badge).toHaveText('剩 7%');
+      await expect(row.getByTestId('subscription-quota-value')).toHaveText('7%');
       await expect(row).not.toContainText(/订阅 · \d+ 个模型|更新|新版|最近使用|尚未使用/);
-      await expect(badge).toHaveAccessibleName(`${windowLabel} 剩 7%`);
-      await expect(badge).toHaveAttribute('title', `${windowLabel} 剩 7%`);
+      await expect(pool).toHaveAccessibleName('全部模型 剩 7%');
+      await expect(pool).toHaveAttribute('title', '全部模型 剩 7%');
       await expect(
         page.getByTestId('subscription-detail').getByTestId('subscription-quota-remaining'),
       ).toHaveText('剩 7%');
@@ -90,8 +91,8 @@ for (const theme of ['light', 'dark'] as const) {
       );
       expect(
         listBox.width,
-        'R1: exercise the fixed 17rem list, not the full-width narrow layout',
-      ).toBeCloseTo(17 * rem, 0);
+        'R1: exercise the fixed 22rem list, not the full-width narrow layout',
+      ).toBeCloseTo(22 * rem, 0);
       const column = row.getByRole('button').first().locator('span.flex-1.flex-col');
       const columnBox = await column.boundingBox();
       if (columnBox === null) throw new Error('R1: the text column must have measurable geometry');
@@ -185,11 +186,10 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(name).toHaveAttribute('title', windowLabel);
       await expect(remaining).toHaveText(locale === 'zh' ? '剩 7%' : '7% left');
       await expect(reset).toHaveText(locale === 'zh' ? /· .+ 重置/ : /· Resets .+/);
-      const badge = page.getByTestId('subscription-quota-mini');
-      await expect(badge).toHaveText((await remaining.textContent())!);
-      await expect(remaining).toHaveAttribute(
+      await expect(page.getByTestId('subscription-quota-value')).toHaveText('7%');
+      await expect(page.getByTestId('subscription-quota-pool')).toHaveAttribute(
         'aria-label',
-        (await badge.getAttribute('aria-label')) ?? '',
+        locale === 'zh' ? '全部模型 剩 7%' : 'All models 7% left',
       );
       const nameBox = await name.boundingBox();
       const barBox = await detail.getByRole('progressbar').boundingBox();
@@ -450,7 +450,7 @@ test('the Devin subscription lists its catalog models and shows no quota section
   await page.goto(URL);
   const row = page.locator('[data-instance-id="subscription:sub-devin"]');
   await expect(row.getByTestId('provider-subtitle')).toHaveCount(0);
-  await expect(row.getByTestId('subscription-quota-mini')).toHaveCount(0);
+  await expect(row.getByTestId('subscription-quota-summary')).toHaveCount(0);
   await row.click();
   const detail = page.getByTestId('subscription-detail');
   await expect(detail.getByTestId('subscription-model')).toHaveCount(5);
@@ -518,3 +518,69 @@ test('an account nobody has used says so once, and still has a quota line of its
   await expect(detail).not.toContainText('近 24 小时');
   await expect(detail).not.toContainText('—');
 });
+
+for (const width of [1440, 390]) {
+  test(`a row with two quota pools is as tall as the one-pool row beside it (${width}px)`, async ({
+    page,
+  }) => {
+    const now = Date.now();
+    const reading = (name: string, utilization: number) => ({
+      name,
+      utilization,
+      resetsAt: now + 50 * 3_600_000,
+      observedAt: now,
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+      if (path === '/api/teams/t1/claude-subscriptions')
+        return json([
+          {
+            id: 'one-pool',
+            kind: 'claude-subscription',
+            label: 'Claude',
+            accountName: 'owner@example.com',
+            expiresAt: null,
+            createdAt: now,
+            windows: [reading('five_hour', 0.3), reading('seven_day', 0.46)],
+          } satisfies ClaudeSubscriptionListEntry,
+        ]);
+      if (path === '/api/teams/t1/antigravity-subscriptions')
+        return json([
+          {
+            id: 'two-pools',
+            kind: 'antigravity-subscription',
+            label: 'Antigravity',
+            accountName: 'owner@example.org',
+            hasToken: false,
+            runnerId: 'r1',
+            runnerLogin: 'ok',
+            expiresAt: null,
+            enabled: true,
+            createdAt: now,
+            windows: [
+              reading('gemini-5h', 0.68),
+              reading('gemini-weekly', 0.18),
+              reading('3p-5h', 0.36),
+              reading('3p-weekly', 0.5),
+            ],
+          } satisfies AntigravitySubscriptionListEntry,
+        ]);
+      if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
+      if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
+      return undefined;
+    });
+    await page.goto('/app/settings/routing');
+    const row = (id: string) => page.locator(`[data-instance-id="subscription:${id}"]`);
+    await expect(row('two-pools').getByTestId('subscription-quota-pool')).toHaveCount(2);
+    await expect(row('one-pool').getByTestId('subscription-quota-pool')).toHaveCount(1);
+    const height = async (id: string) =>
+      (await row(id).getByRole('button', { name: /owner@/ }).boundingBox())!.height;
+    expect(await height('two-pools')).toBeCloseTo(await height('one-pool'), 1);
+    const summary = (await row('two-pools').getByTestId('subscription-quota-summary').boundingBox())!;
+    const box = (await row('two-pools').boundingBox())!;
+    expect(summary.y, 'the summary stays inside its row').toBeGreaterThan(box.y);
+    expect(summary.y + summary.height, 'the summary stays inside its row').toBeLessThan(
+      box.y + box.height,
+    );
+  });
+}

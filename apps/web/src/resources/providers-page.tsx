@@ -107,9 +107,11 @@ import {
 import {
   FAILURE_SENTENCE,
   type ProviderEditActions,
+  providerKind,
   providerMark,
   TeamProviderEditor,
 } from './provider-editors.js';
+import { poolsExhausted, type QuotaPoolKey, quotaPools } from './quota-pools.js';
 import {
   needsSubscriptionSignIn,
   providerRowStatus,
@@ -121,7 +123,7 @@ import {
   subscriptionStatusView,
   teamProviderStatusView,
 } from './subscription-detail.js';
-import { QuotaMark } from './subscription-quota.js';
+import { QuotaSummary, type QuotaSummaryState } from './subscription-quota.js';
 import { groupAntigravityUpstream, groupDevinUpstream } from './upstream-model-groups.js';
 import { UpstreamModelPicker } from './upstream-model-picker.js';
 
@@ -181,7 +183,10 @@ function teamEntries(
       item: {
         id: `provider:${record.id}`,
         name: record.label,
-        secondary: distinctAccountName(record.label, record.accountName),
+        secondary:
+          providerKind(record) === 'API key'
+            ? t('按量计费')
+            : distinctAccountName(record.label, record.accountName),
         Mark: providerMark(record),
         ...status,
       },
@@ -199,6 +204,7 @@ function teamEntries(
 
 interface SubscriptionEntryDeps {
   now: number;
+  quotaReading?: boolean;
   models: readonly ModelSourceModel[];
   runtimeUpdate?: RuntimeUpdateSummary | null;
   verifications: Record<string, Verification>;
@@ -219,11 +225,45 @@ function displayedSubscriptionModels(
   return runtimeModels.map(({ id, name }) => ({ id, name }));
 }
 
+const QUOTA_POOL_KEYS: Partial<Record<AccountVendor, readonly QuotaPoolKey[]>> = {
+  claude: ['all'],
+  antigravity: ['gemini', '3p'],
+};
+
+function withQuotaSummary(
+  account: SubscriptionAccount,
+  now: number,
+  reading: boolean,
+): { account: SubscriptionAccount; summary: QuotaSummaryState | null } {
+  const pools = quotaPools(currentQuotaWindows(account.windows, now));
+  if (pools.length > 0) {
+    const exhausted = account.state === 'ok' ? poolsExhausted(pools) : null;
+    return {
+      account:
+        exhausted === null
+          ? account
+          : { ...account, state: 'exhausted', cooldownUntil: exhausted.resumesAt },
+      summary: { kind: 'pools', pools },
+    };
+  }
+  const keys = QUOTA_POOL_KEYS[account.vendor];
+  const readsQuota =
+    keys !== undefined &&
+    account.state !== 'expired' &&
+    account.enabled !== false &&
+    (account.vendor !== 'antigravity' || account.hasToken === false);
+  return {
+    account,
+    summary: readsQuota ? { kind: reading ? 'loading' : 'unknown', keys } : null,
+  };
+}
+
 function subscriptionEntries(
   accounts: readonly SubscriptionAccount[],
   deps: SubscriptionEntryDeps,
 ): Entry[] {
-  return accounts.map((account) => {
+  return accounts.map((listed) => {
+    const { account, summary } = withQuotaSummary(listed, deps.now, deps.quotaReading === true);
     const verification = deps.verifications[account.id];
     const relogin = deps.reloginFor?.(account);
     const view = subscriptionStatusView(account, deps.now, deps.t, deps.clock);
@@ -246,7 +286,7 @@ function subscriptionEntries(
         secondary: distinctAccountName(account.label, account.accountName),
         Mark: VENDORS[account.vendor].Mark,
         ...status,
-        aside: <QuotaMark windows={currentQuotaWindows(account.windows, deps.now)} />,
+        ...(summary === null ? {} : { aside: <QuotaSummary state={summary} now={deps.now} /> }),
       },
       editor: (
         <SubscriptionDetail
@@ -286,10 +326,12 @@ export function ProvidersSection() {
   const client = useQueryClient();
   const clock = useClock();
   const subscriptionsQ = useClaudeSubscriptions(teamId, live);
-  const refreshQuota = useRefreshClaudeQuota(teamId).mutate;
+  const claudeQuotaRefresh = useRefreshClaudeQuota(teamId);
+  const refreshQuota = claudeQuotaRefresh.mutate;
   const devinSubscriptionsQ = useDevinSubscriptions(teamId, live);
   const antigravitySubscriptionsQ = useAntigravitySubscriptions(teamId, live);
-  const refreshAntigravityQuota = useRefreshAntigravityQuota(teamId).mutate;
+  const antigravityQuotaRefresh = useRefreshAntigravityQuota(teamId);
+  const refreshAntigravityQuota = antigravityQuotaRefresh.mutate;
   const deleteSubscription = useDeleteClaudeSubscription(teamId);
   const deleteDevinSubscription = useDeleteDevinSubscription(teamId);
   const deleteAntigravitySubscription = useDeleteAntigravitySubscription(teamId);
@@ -889,6 +931,7 @@ export function ProvidersSection() {
       ...subscriptionDeps,
       models: claudeModels,
       runtimeUpdate: claudeUpdate,
+      quotaReading: claudeQuotaRefresh.isPending,
     }),
     ...subscriptionEntries(devinSubscriptions, {
       ...subscriptionDeps,
@@ -899,6 +942,7 @@ export function ProvidersSection() {
       ...subscriptionDeps,
       models: subscriptionModels(sources, 'antigravity'),
       reloginFor: antigravityReloginFor,
+      quotaReading: antigravityQuotaRefresh.isPending,
     }),
     ...teamEntries(providers, deadModelIds(sources), connections, providerChecks, actionsFor, t),
   ];

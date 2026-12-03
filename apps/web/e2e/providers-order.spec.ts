@@ -228,13 +228,13 @@ test('A10: hovering or focusing a provider row adds no move buttons and leaves q
   await page.goto('/app/settings/routing');
 
   const row = page.locator('[data-instance-id="subscription:sub-claude"]');
-  await expect(row.getByTestId('subscription-quota-mini')).toHaveText('剩 70%');
+  await expect(row.getByTestId('subscription-quota-value')).toHaveText('70%');
   await expect(row.getByTestId('provider-status-mark')).toBeVisible();
 
   await row.hover();
   await expect(row.getByTestId('sortable-move-up')).toHaveCount(0);
   await expect(row.getByTestId('sortable-move-down')).toHaveCount(0);
-  await expect(row.getByTestId('subscription-quota-mini')).toBeVisible();
+  await expect(row.getByTestId('subscription-quota-summary')).toBeVisible();
   await expect(row.getByTestId('provider-status-mark')).toBeVisible();
   const overflow = await row.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
   expect(overflow).toBe(false);

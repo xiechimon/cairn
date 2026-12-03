@@ -87,7 +87,7 @@ vi.mock('../src/components/providers/provider-panel.js', async (importOriginal) 
 }));
 const quotaCalls = vi.hoisted(() => ({ sections: [] as { id: string; kind: string }[] }));
 vi.mock('../src/resources/subscription-quota.js', () => ({
-  QuotaMark: () => null,
+  QuotaSummary: () => null,
   QuotaSection: (props: { id: string; kind: string }) => {
     quotaCalls.sections.push({ id: props.id, kind: props.kind });
     return null;

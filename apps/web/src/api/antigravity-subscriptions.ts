@@ -52,6 +52,7 @@ export function toAntigravityAccount(
     vendor: 'antigravity',
     label: wire.label,
     accountName: wire.accountName ?? null,
+    ...(wire.enabled !== undefined ? { enabled: wire.enabled } : {}),
     expiresAt: wire.expiresAt,
     createdAt: wire.createdAt,
     plan: null,
