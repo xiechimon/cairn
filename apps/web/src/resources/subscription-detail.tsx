@@ -1,5 +1,6 @@
 import {
   compareManagedVersions,
+  currentQuotaWindows,
   distinctAccountName,
   isNewerManagedVersion,
   type ManagedUpdateRuntime,
@@ -713,6 +714,11 @@ export function SubscriptionDetail({
       runtimeUpdating ||
       runtimeUpdate.phase === 'failed');
   const accountMeta = distinctAccountName(account.label, account.accountName);
+  const hideRedundantExhaustedStatus =
+    account.state === 'exhausted' &&
+    currentQuotaWindows(account.windows, now).some(
+      (window) => Math.round((1 - window.utilization) * 100) <= 0,
+    );
   return (
     <div
       data-testid="subscription-detail"
@@ -792,7 +798,7 @@ export function SubscriptionDetail({
               : t('有新版本 v{version} 可用', { version: runtimeUpdate.availableVersion ?? '' })}
         </p>
       )}
-      {(view.label !== null || view.reason !== null) && (
+      {!hideRedundantExhaustedStatus && (view.label !== null || view.reason !== null) && (
         <div className="-mt-3 flex flex-col gap-1">
           {view.label !== null && (
             <span data-testid="subscription-status" className={STATUS_CLS}>

@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SubscriptionAccount } from '../src/api/claude-accounts.js';
+import type { QuotaWindow, SubscriptionAccount } from '../src/api/claude-accounts.js';
 import {
   isVisibleProviderStatus,
   PROVIDER_STATUS,
@@ -334,5 +334,76 @@ describe('providers UI redesign invariants', () => {
     expect(withWindow).toContain('订阅额度');
     expect(withWindow).not.toContain('Cairn 记录');
     expect(withWindow).not.toContain('近 24 小时');
+  });
+
+  it('omits redundant exhausted status block in SubscriptionDetail when a live zero window already shows', () => {
+    const mockScenarioWithClaude = (windows: QuotaWindow[]) => {
+      vi.mocked(resolveScenario).mockReturnValue({
+        todos: [],
+        now: NOW,
+        resources: {
+          skills: [],
+          mcpServers: [],
+          machines: [],
+          providers: [],
+          providerSources: [],
+          accounts: {
+            subscriptions: [
+              {
+                id: 'claude-exhausted-live',
+                vendor: 'claude',
+                label: 'Claude 订阅',
+                expiresAt: null,
+                createdAt: NOW - 3_600_000,
+                plan: null,
+                state: 'exhausted',
+                cooldownUntil: NOW + 4 * 3_600_000,
+                windows,
+                lastUsedAt: NOW - 3_600_000,
+                stepsLast24h: 0,
+              },
+            ],
+            devinSubscriptions: [],
+            antigravitySubscriptions: [],
+            otherAccounts: [],
+            machines: [],
+            providers: [],
+            routing: { edges: [], connections: [], quota: [] },
+          },
+        },
+      });
+      return renderToStaticMarkup(
+        createElement(I18nProvider, {
+          initialLocale: 'zh',
+          children: createElement(QueryClientProvider, {
+            client: new QueryClient(),
+            children: createElement(MemoryRouter, {
+              children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
+            }),
+          }),
+        }),
+      );
+    };
+
+    const withZeroWindow = mockScenarioWithClaude([
+      {
+        name: 'seven_day',
+        utilization: 1,
+        resetsAt: NOW + 4 * 3_600_000,
+        observedAt: NOW,
+      },
+    ]);
+    expect(withZeroWindow).toContain('data-testid="subscription-quota"');
+    expect(withZeroWindow).not.toContain('data-testid="subscription-status"');
+    expect(withZeroWindow).not.toContain('data-testid="subscription-reason"');
+    expect(withZeroWindow).toContain('aria-label="Claude 订阅 额度用尽"');
+    expect(withZeroWindow).toContain('lucide-circle-minus');
+
+    const withoutWindow = mockScenarioWithClaude([]);
+    expect(withoutWindow).not.toContain('data-testid="subscription-quota"');
+    expect(withoutWindow).toContain('data-testid="subscription-status"');
+    expect(withoutWindow).toContain('额度用尽');
+    expect(withoutWindow).toContain('data-testid="subscription-reason"');
+    expect(withoutWindow).toContain('4 小时后恢复');
   });
 });
