@@ -1238,6 +1238,7 @@ export class PiBackend implements AgentBackend {
       const guarded = bound
         ? {
             ...options,
+            cacheRetention: options?.cacheRetention ?? resolveCacheRetentionTier(),
             onPayload: async (payload: unknown, payloadModel: typeof requestModel) =>
               binding.apply(bindingKey, (await onPayload?.(payload, payloadModel)) ?? payload),
           }

@@ -260,4 +260,91 @@ describe('Pi model rejection and thinking binding', () => {
       },
     );
   }, 20_000);
+
+  test('worker pi defaults custom anthropic-messages requests to 1h cache retention and preserves cacheWrite1h usage', async () => {
+    const directory = testTempDir('pi-1h-retention-');
+    const prevRetention = process.env.PI_CACHE_RETENTION;
+    delete process.env.PI_CACHE_RETENTION;
+    let seenPayload: Record<string, unknown> | undefined;
+    try {
+      await withServer(
+        async (req, res) => {
+          let raw = '';
+          for await (const chunk of req) raw += chunk;
+          seenPayload = JSON.parse(raw) as Record<string, unknown>;
+          const sse = [
+            {
+              type: 'message_start',
+              message: {
+                id: 'msg_worker_1h',
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-sonnet-5-5',
+                content: [],
+                stop_reason: null,
+                stop_sequence: null,
+                usage: {
+                  input_tokens: 12,
+                  cache_creation_input_tokens: 1800,
+                  cache_read_input_tokens: 0,
+                  cache_creation: {
+                    ephemeral_5m_input_tokens: 0,
+                    ephemeral_1h_input_tokens: 1800,
+                  },
+                  output_tokens: 1,
+                },
+              },
+            },
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn', stop_sequence: null },
+              usage: { output_tokens: 4 },
+            },
+            { type: 'message_stop' },
+          ]
+            .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+            .join('');
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.end(sse);
+        },
+        async (port) => {
+          const backend = createPiBackend({
+            agentDir: join(directory, 'agent'),
+            sessionDir: join(directory, 'sessions'),
+          });
+          const handle = await backend.createSession({
+            cwd: directory,
+            systemPrompt: 'Worker system prompt for cache verification.',
+            modelId: 'claude-sonnet-5-5',
+            prompt: 'Reply ok.',
+            readOnly: true,
+            provider: {
+              kind: 'http',
+              providerId: 'anthropic-ultra',
+              api: 'anthropic-messages',
+              baseUrl: `http://127.0.0.1:${port}`,
+              apiKey: 'synthetic-test-key',
+              models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+            },
+          });
+          try {
+            for await (const event of handle.events) void event;
+            expect(JSON.stringify(seenPayload?.system)).toContain('"ttl":"1h"');
+            expect(
+              handle.usage().find((u) => u.model === 'anthropic-ultra/claude-sonnet-5-5')
+                ?.cacheWrite1h,
+            ).toBe(1800);
+          } finally {
+            await handle.stop();
+          }
+        },
+      );
+    } finally {
+      if (prevRetention === undefined) delete process.env.PI_CACHE_RETENTION;
+      else process.env.PI_CACHE_RETENTION = prevRetention;
+    }
+  }, 20_000);
 });

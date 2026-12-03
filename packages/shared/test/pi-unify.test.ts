@@ -79,6 +79,17 @@ describe('pi-runtime helpers', () => {
       cacheWrite: 1,
       cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0, total: 0.3 },
     });
+    expect('cacheWrite1h' in second).toBe(false);
+
+    const longFirst = accumulateModelUsage(undefined, 'anthropic/m1', {
+      cacheWrite: 100,
+      cacheWrite1h: 100,
+    });
+    const longSecond = accumulateModelUsage(longFirst, 'anthropic/m1', {
+      cacheWrite: 40,
+      cacheWrite1h: 40,
+    });
+    expect(longSecond.cacheWrite1h).toBe(140);
   });
 
   test('extractTextBlocks and extractThinkingBlocks extract matching blocks cleanly', () => {

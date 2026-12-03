@@ -143,6 +143,7 @@ function suggestionUsage(message: AssistantMessage): ModelUsage {
     output: usage.output,
     cacheRead: usage.cacheRead,
     cacheWrite: usage.cacheWrite,
+    ...(usage.cacheWrite1h === undefined ? {} : { cacheWrite1h: usage.cacheWrite1h }),
     ...(usage.cost.total !== 0 ? { cost: usage.cost } : {}),
   });
 }

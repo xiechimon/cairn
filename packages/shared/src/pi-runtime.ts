@@ -64,6 +64,7 @@ export interface UsageDelta {
   output?: number;
   cacheRead?: number;
   cacheWrite?: number;
+  cacheWrite1h?: number;
   cost?: Partial<PiCostTotals>;
 }
 
@@ -86,6 +87,9 @@ export function accumulateModelUsage(
     cacheRead: base.cacheRead + (delta.cacheRead ?? 0),
     cacheWrite: base.cacheWrite + (delta.cacheWrite ?? 0),
   };
+  if (base.cacheWrite1h !== undefined || delta.cacheWrite1h !== undefined) {
+    next.cacheWrite1h = (base.cacheWrite1h ?? 0) + (delta.cacheWrite1h ?? 0);
+  }
   if (delta.cost !== undefined) {
     const pc = base.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
     next.cost = {

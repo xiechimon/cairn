@@ -72,7 +72,8 @@ export interface TurnDeps {
 
 function turnUsage(answer: AssistantMessage, entries: readonly EntryRecord[]): ModelUsage {
   const contextTokens = contextTokensOf(answer.usage);
-  const usage = {
+  let cacheWrite1h = 0;
+  const usage: ModelUsage = {
     model: `${answer.provider}/${answer.model}`,
     input: 0,
     output: 0,
@@ -87,6 +88,7 @@ function turnUsage(answer: AssistantMessage, entries: readonly EntryRecord[]): M
       usage.output += message.usage.output;
       usage.cacheRead += message.usage.cacheRead;
       usage.cacheWrite += message.usage.cacheWrite;
+      cacheWrite1h += message.usage.cacheWrite1h ?? 0;
       continue;
     }
     if (
@@ -106,6 +108,7 @@ function turnUsage(answer: AssistantMessage, entries: readonly EntryRecord[]): M
       } catch {}
     }
   }
+  if (cacheWrite1h > 0) usage.cacheWrite1h = cacheWrite1h;
   return usage;
 }
 
@@ -612,6 +615,9 @@ export async function runCoordinatorTurn(
       usage.output += suggestion.usage.output;
       usage.cacheRead += suggestion.usage.cacheRead;
       usage.cacheWrite += suggestion.usage.cacheWrite;
+      if (suggestion.usage.cacheWrite1h !== undefined && suggestion.usage.cacheWrite1h > 0) {
+        usage.cacheWrite1h = (usage.cacheWrite1h ?? 0) + suggestion.usage.cacheWrite1h;
+      }
       if (suggestion.replies.length > 0 && !suggestionSignal.aborted)
         await api.suggestReplies?.(stepId, suggestion.replies).catch(() => {});
     }

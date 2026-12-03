@@ -204,6 +204,82 @@ describe('runCoordinatorTurn', () => {
     }
   });
 
+  it('preserves Anthropic ephemeral 1h cache writes in reported coordinator turn usage', async () => {
+    let seenPayload: Record<string, unknown> | undefined;
+    const server = createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(Buffer.from(chunk));
+      seenPayload = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+      const sse = [
+        {
+          type: 'message_start',
+          message: {
+            id: 'msg_1h',
+            type: 'message',
+            role: 'assistant',
+            model: 'claude-sonnet-5-5',
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: {
+              input_tokens: 10,
+              cache_creation_input_tokens: 2400,
+              cache_read_input_tokens: 0,
+              cache_creation: {
+                ephemeral_5m_input_tokens: 0,
+                ephemeral_1h_input_tokens: 2400,
+              },
+              output_tokens: 1,
+            },
+          },
+        },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } },
+        { type: 'content_block_stop', index: 0 },
+        {
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: 8 },
+        },
+        { type: 'message_stop' },
+      ]
+        .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+        .join('');
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(sse);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') throw new Error('No test server port');
+      const models = createCoordinatorModels();
+      models.useStepProvider({
+        kind: 'http',
+        providerId: 'anthropic-custom',
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        api: 'anthropic-messages',
+        models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
+      });
+      await models.setApiKey('anthropic-custom', 'unused');
+      const harness = await openCoordinatorHarness(storagePath(), models.models, ctx);
+      const api = fakeMachineApi();
+      await runCoordinatorTurn(
+        { harness, models, api, context: ctx, heartbeatMs: 1000, now: () => 1 },
+        chiefStep('step-1h', 'hello', undefined, 'claude-sonnet-5-5', 'anthropic-custom'),
+      );
+      expect(api.dones[0]?.body.status).toBe('success');
+      const usage = api.dones[0]?.body.usage?.[0];
+      expect(usage?.cacheWrite).toBe(2400);
+      expect(usage?.cacheWrite1h).toBe(2400);
+      expect(JSON.stringify(seenPayload?.system)).toContain('"ttl":"1h"');
+      await harness.close(ctx);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error === undefined ? resolve() : reject(error))),
+      );
+    }
+  });
+
   it('predicts after cold and warm ordinary replies but skips every event trigger', async () => {
     const ordinary = setup();
     const ordinaryHarness = await openCoordinatorHarness(
