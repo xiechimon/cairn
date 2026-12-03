@@ -2274,8 +2274,7 @@ export const EN: Record<string, string> = {
   '添加于 {time}': 'Added {time}',
 
   配对新设备: 'Pair a new device',
-  '用手机扫描二维码，5 分钟内有效，只能用一次。':
-    'Scan with your phone. Valid for 5 minutes, works once.',
+  '5 分钟内有效，只能用一次。': 'Valid for 5 minutes, works once.',
   配对二维码: 'Pairing QR code',
   '手机将连接到 {origin}': 'Your phone will connect to {origin}',
   '生成配对码失败，请重试。': 'Could not create a pairing code. Try again.',

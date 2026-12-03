@@ -183,7 +183,7 @@ export function buildRemotePairingLink(input: {
   return { link, displayTarget };
 }
 
-function PairingDialog({
+export function PairingDialog({
   pairing,
   candidates,
   environmentId,
@@ -214,11 +214,10 @@ function PairingDialog({
   return (
     <DialogShell
       title={t('配对新设备')}
-      subtitle={t('用手机扫描二维码，5 分钟内有效，只能用一次。')}
+      hint={t('5 分钟内有效，只能用一次。')}
       onClose={onClose}
       footer={
         <Button
-          variant="outline"
           className={DIALOG_PRIMARY_BUTTON}
           onClick={() =>
             copyTextWithFeedback(
@@ -236,7 +235,9 @@ function PairingDialog({
       }
     >
       <div className="flex flex-col items-center gap-3">
-        <QrCode text={link} label={t('配对二维码')} />
+        <div className="rounded-xl border border-border bg-(--qr-light) p-3">
+          <QrCode text={link} label={t('配对二维码')} />
+        </div>
         {candidates.length > 1 && (
           <Select
             value={origin}
@@ -257,7 +258,10 @@ function PairingDialog({
             </SelectContent>
           </Select>
         )}
-        <p className="m-0 max-w-full text-center text-meta break-all text-content-tertiary">
+        <p
+          title={displayTarget}
+          className="m-0 max-w-full truncate rounded-lg border border-border bg-card px-2.5 py-1 font-mono text-caption text-content-secondary"
+        >
           {t('手机将连接到 {origin}', { origin: displayTarget })}
         </p>
       </div>

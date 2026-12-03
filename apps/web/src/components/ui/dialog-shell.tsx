@@ -34,15 +34,17 @@ export const VIEWPORT_POP_ANIM =
 export const DIALOG_FACE =
   'rounded-(--edge-radius) bg-dialog-surface shadow-(--dialog-shadow) ring-0';
 
+const DIALOG_CARD_FACE = 'rounded-(--edge-radius) bg-popover shadow-(--e3) ring-0';
+
 export type DialogSize = 's' | 'm' | 'l';
 
 export function dialogWidth(size: DialogSize): string {
   return `min(100% - 2rem, var(--dialog-w-${size}))`;
 }
 
-export const DIALOG_PANEL_CLS = `grid max-h-[calc(100vh-64px)] max-w-none gap-0 overflow-hidden p-0 text-ui text-popover-foreground sm:max-w-none ${DIALOG_FACE}`;
+export const DIALOG_PANEL_CLS = `grid max-h-[calc(100vh-64px)] max-w-none gap-0 overflow-hidden p-0 text-ui text-popover-foreground sm:max-w-none ${DIALOG_CARD_FACE}`;
 
-export const DIALOG_HEAD_CLS = 'flex items-start gap-3 pt-4 pr-13 pb-1 pl-4';
+export const DIALOG_HEAD_CLS = 'flex items-start gap-3 pt-6 pr-14 pb-1 pl-6';
 
 export const DIALOG_TITLE_CLS =
   'font-heading text-heading leading-[1.4] font-semibold text-foreground';
@@ -50,12 +52,12 @@ export const DIALOG_TITLE_CLS =
 export const DIALOG_SUBTITLE_CLS = 'mt-1 text-meta text-content-tertiary';
 
 export const DIALOG_CLOSE_CLS =
-  'absolute top-4 right-4 text-content-tertiary hover:text-foreground pointer-coarse:top-2 pointer-coarse:right-2 pointer-coarse:size-11';
+  'absolute top-5 right-5 text-content-tertiary hover:text-foreground pointer-coarse:top-2 pointer-coarse:right-2 pointer-coarse:size-11';
 
 export const DIALOG_BODY_CLS =
-  'min-h-0 overflow-y-auto [overflow-anchor:none] scrollbar-gutter-stable px-4 pt-4 pb-4';
+  'min-h-0 overflow-y-auto [overflow-anchor:none] scrollbar-gutter-stable px-6 pt-5 pb-6';
 
-export const DIALOG_FOOT_CLS = 'flex items-center gap-3 px-4 pt-4 pb-4';
+export const DIALOG_FOOT_CLS = 'flex items-center gap-3 px-6 pt-3 pb-6';
 
 export const DIALOG_HINT_CLS =
   'flex min-w-0 items-center gap-1.5 text-meta text-content-tertiary [&_svg]:size-3 [&_svg]:flex-none';
@@ -327,7 +329,7 @@ export function DialogShell({
       >
         <div
           data-testid="dialog-head"
-          className={cn(DIALOG_HEAD_CLS, headerCenter != null && 'items-center pl-13')}
+          className={cn(DIALOG_HEAD_CLS, headerCenter != null && 'items-center pl-14')}
         >
           {headerCenter != null ? (
             <div className="flex min-w-0 flex-1 justify-center">{headerCenter}</div>
@@ -374,7 +376,7 @@ export function DialogShell({
         </div>
         <div
           data-testid="dialog-body"
-          className={cn(DIALOG_BODY_CLS, (footer != null || hint != null) && 'pb-1')}
+          className={cn(DIALOG_BODY_CLS, (footer != null || hint != null) && 'pb-2')}
         >
           {children}
         </div>
