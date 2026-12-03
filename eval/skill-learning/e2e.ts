@@ -40,7 +40,8 @@ const IDLE_FLUSH_DUE_MS = 11 * MINUTE;
 const CONSOLIDATION_DUE_MS = 31 * MINUTE;
 const RETRY_STEP_MS = 31 * MINUTE;
 const NEXT_REVIEW_MS = 6 * 60 * MINUTE + MINUTE;
-const REVIEW_ATTEMPTS = 3;
+const REVIEW_ATTEMPTS = 4;
+const RATE_LIMIT_PAUSE_MS = 45_000;
 
 export interface E2eOptions {
   model: BrokeredModel;
@@ -446,7 +447,10 @@ async function executeE2eCase(
         (firstReview ? CONSOLIDATION_DUE_MS : NEXT_REVIEW_MS) - IDLE_FLUSH_DUE_MS,
       );
       for (let attempt = 0; attempt < REVIEW_ATTEMPTS; attempt += 1) {
-        if (attempt > 0) instruments.clock.advance(RETRY_STEP_MS);
+        if (attempt > 0) {
+          await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_PAUSE_MS * attempt));
+          instruments.clock.advance(RETRY_STEP_MS);
+        }
         running.tick();
         await collect();
         if (eventCount() > before) break;
