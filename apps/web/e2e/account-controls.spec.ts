@@ -325,6 +325,7 @@ test('settings account: section titles align with rows below and account name us
     const xOf = (selector: string) =>
       document.querySelector(selector)?.getBoundingClientRect().x ?? null;
     const head = document.querySelector('[data-testid="settings-head"]');
+    const crumbRoot = document.querySelector('[data-testid="settings-breadcrumb-root"]');
     const titleBar = document.querySelector('[data-testid="settings-title"]');
     const searchBar = document
       .querySelector('[data-testid="settings-search"]')
@@ -332,6 +333,7 @@ test('settings account: section titles align with rows below and account name us
     const accountName = document.querySelector('.account-header h2');
     const editIcon = document.querySelector('.account-header button svg');
     const headStyle = head ? getComputedStyle(head) : null;
+    const crumbStyle = crumbRoot ? getComputedStyle(crumbRoot) : null;
     const nameStyle = accountName ? getComputedStyle(accountName) : null;
     const editIconBox = editIcon?.getBoundingClientRect() ?? null;
     return {
@@ -343,8 +345,12 @@ test('settings account: section titles align with rows below and account name us
       appearanceRowX: xOf('[data-testid="account-appearance"] span[id]'),
       titleBarHeight: titleBar?.getBoundingClientRect().height ?? null,
       searchBarHeight: searchBar?.getBoundingClientRect().height ?? null,
-      titlePrefixCount:
-        titleBar?.querySelectorAll(':scope > span').length ?? 0,
+      crumbText: crumbRoot?.textContent?.trim() ?? null,
+      crumbHref: crumbRoot?.getAttribute('href') ?? null,
+      crumbSize: crumbStyle?.fontSize ?? null,
+      crumbWeight: crumbStyle?.fontWeight ?? null,
+      headSize: headStyle?.fontSize ?? null,
+      headWeight: headStyle?.fontWeight ?? null,
       editIconWidth: editIconBox?.width ?? null,
       editIconHeight: editIconBox?.height ?? null,
       headFont: headStyle?.fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? null,
@@ -361,14 +367,19 @@ test('settings account: section titles align with rows below and account name us
   const cardInset = (metrics.appearanceRowX ?? 0) - (metrics.accountCardX ?? 0);
   expect(cardInset).toBeGreaterThanOrEqual(15);
   expect(cardInset).toBeLessThanOrEqual(17);
-  expect(metrics.titlePrefixCount).toBe(0);
+  expect(metrics.crumbText).toBe('设置');
+  expect(metrics.crumbHref).toBe('/app/settings/account');
+  expect(metrics.crumbSize).toBe('14px');
+  expect(metrics.crumbWeight).toBe('400');
+  expect(metrics.headSize).toBe('14px');
+  expect(metrics.headWeight).toBe('500');
   expect(metrics.titleBarHeight).toBe(48);
   expect(Math.abs((metrics.titleBarHeight ?? 0) - (metrics.searchBarHeight ?? 0))).toBeLessThan(1);
   expect(metrics.editIconWidth).toBe(16);
   expect(metrics.editIconHeight).toBe(16);
 
-  expect(metrics.nameFont).toBe(metrics.headFont);
   expect(metrics.nameFont).not.toMatch(/sourceSerif4/i);
+  expect(metrics.headFont).not.toMatch(/sourceSerif4/i);
   expect(metrics.nameSize).toBe('18px');
   expect(metrics.nameWeight).toBe('600');
 
@@ -386,4 +397,30 @@ test('settings account: section titles align with rows below and account name us
   }));
   expect(Math.abs(backupWidths.runNow - backupWidths.exportAll)).toBeLessThanOrEqual(1);
   expect(Math.abs(backupWidths.exportAll - backupWidths.importBtn)).toBeLessThanOrEqual(1);
+
+  await page.goto('/app/settings/secrets?scenario=secrets-list');
+  const toolbar = page.getByTestId('secrets-toolbar');
+  const precedenceNote = page.getByTestId('secrets-precedence-note');
+  await expect(toolbar.getByTestId('secret-bulk')).toHaveText('批量添加');
+  await expect(toolbar.getByTestId('resource-new')).toHaveText('新建');
+  await expect(precedenceNote).toContainText('项目里的同名条目优先于团队条目');
+  const secretsBoxes = await page.evaluate(() => ({
+    toolbar: document.querySelector('[data-testid="secrets-toolbar"]')?.getBoundingClientRect() ?? null,
+    list: document.querySelector('[data-testid="resource-group"]')?.getBoundingClientRect() ?? null,
+    note: document.querySelector('[data-testid="secrets-precedence-note"]')?.getBoundingClientRect() ?? null,
+  }));
+  expect(secretsBoxes.toolbar?.height ?? 0).toBeGreaterThan(0);
+  expect(secretsBoxes.list?.height ?? 0).toBeGreaterThan(0);
+  expect(secretsBoxes.note?.height ?? 0).toBeGreaterThan(0);
+  expect(secretsBoxes.toolbar?.bottom ?? Infinity).toBeLessThanOrEqual(secretsBoxes.list?.top ?? 0);
+  expect(secretsBoxes.note?.top ?? 0).toBeGreaterThanOrEqual(secretsBoxes.list?.bottom ?? Infinity);
+
+  await page.getByTestId('settings-breadcrumb-root').click();
+  await expect(page).toHaveURL(/\/app\/settings\/account(?:\?|$)/);
+  await expect(page.getByTestId('settings-head')).toHaveText('账号');
+
+  await page.goto('/app/settings/routing?scenario=providers-fleet&item=provider%3Aprov-relay');
+  await expect(page.getByTestId('settings-head')).toHaveText('模型');
+  await page.getByTestId('settings-head').locator('a').click();
+  await expect(page).toHaveURL('/app/settings/routing?scenario=providers-fleet');
 });

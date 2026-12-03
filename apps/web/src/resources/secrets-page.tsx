@@ -125,48 +125,39 @@ export function SecretsPage() {
       route={SECRETS_HREF}
       title={t('密钥与环境变量')}
       selected={SECRETS_HREF}
-      actions={
-        <>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={TOPBAR_TEXT_BUTTON}
-            onClick={() => setBulkOpen(true)}
-            data-testid="secret-bulk"
-          >
-            {t('批量添加')}
-          </Button>
-          {showHeaderNew && <ResourceNewButton onClick={() => openDialog(null)} />}
-        </>
-      }
       fixture={fixture}
     >
-      <p className="m-0 mt-2 text-ui text-content-secondary">
-        {t('项目里的同名条目优先于团队条目')}{' '}
-        <InfoTip
-          info={t(
-            '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。',
-          )}
-        />
-      </p>
       <QueryBoundary
         query={live ? secretsQ : undefined}
         isEmpty={secrets.length === 0}
         loadingLabel={t('正在加载密钥')}
         errorTitle={t('密钥未能加载')}
-        className="mt-6"
+        className="mt-2"
         empty={
-          <EmptyState
-            testId="resource-empty"
-            className="mt-6"
-            icon={ShieldEllipsis}
-            title={t('暂无密钥或环境变量')}
-            action={{ label: t('添加'), onClick: () => openDialog(null) }}
-          />
+          <>
+            <EmptyState
+              testId="resource-empty"
+              className="mt-6"
+              icon={ShieldEllipsis}
+              title={t('暂无密钥或环境变量')}
+              action={{ label: t('添加'), onClick: () => openDialog(null) }}
+            />
+            <div className="mt-2 flex justify-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={TOPBAR_TEXT_BUTTON}
+                onClick={() => setBulkOpen(true)}
+                data-testid="secret-bulk"
+              >
+                {t('批量添加')}
+              </Button>
+            </div>
+          </>
         }
       >
-        <div className="mt-6">
-          <InputGroup className="pointer-coarse:h-11 sm:max-w-80">
+        <div data-testid="secrets-toolbar" className="mt-2 flex flex-wrap items-center gap-2">
+          <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11 sm:max-w-80">
             <InputGroupAddon>
               <Search className="size-5" />
             </InputGroupAddon>
@@ -179,6 +170,18 @@ export function SecretsPage() {
               aria-label={t('按名称筛选')}
             />
           </InputGroup>
+          <div className="ml-auto flex flex-none items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={TOPBAR_TEXT_BUTTON}
+              onClick={() => setBulkOpen(true)}
+              data-testid="secret-bulk"
+            >
+              {t('批量添加')}
+            </Button>
+            {showHeaderNew && <ResourceNewButton onClick={() => openDialog(null)} />}
+          </div>
         </div>
         <ResourceList>
           {shown.length > 0 ? (
@@ -320,6 +323,17 @@ export function SecretsPage() {
           })}
         </ResourceList>
       </QueryBoundary>
+      <p
+        data-testid="secrets-precedence-note"
+        className="m-0 mt-3 flex items-center gap-1.5 text-meta text-content-tertiary"
+      >
+        <span>{t('项目里的同名条目优先于团队条目')}</span>
+        <InfoTip
+          info={t(
+            '任务在执行机上运行时按需取用被授予的条目——取用走 get_secret 工具，每次都有记录，值不预置进 shell 环境。遥测导出这类进程级设置不走这里，放在执行机或服务器的环境变量。',
+          )}
+        />
+      </p>
       <SecretDialog
         key={`${dialog?.opened ?? 0}:${searchParams.get('project') ?? ''}`}
         open={dialog !== null}

@@ -8,7 +8,7 @@ import {
   type WebRtcConfigResponse,
 } from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { fetchWithSession, signOutSession } from '../api/auth.js';
@@ -66,10 +66,21 @@ export function formatDeviceActivity(device: PairedDevice, now: number, t: TFunc
   return t('添加于 {time}', { time: relativeTime(device.createdAt, now, t) || t('刚刚') });
 }
 
-export function RemoteRoutesSection({ routes }: { routes: readonly RemoteRoute[] }) {
+export function RemoteRoutesSection({
+  routes,
+  action,
+}: {
+  routes: readonly RemoteRoute[];
+  action?: ReactNode;
+}) {
   const { t } = useI18n();
   return (
-    <SettingsSection title={t('访问地址')} testId="remote-routes-section" className="mt-4">
+    <SettingsSection
+      title={t('访问地址')}
+      testId="remote-routes-section"
+      action={action}
+      className="mt-4"
+    >
       <ResourceList className="mt-0">
         {routes.map((route) => (
           <ResourceRow key={route.url}>
@@ -440,25 +451,29 @@ export function RemoteAccessPage() {
     }
   };
 
-  return (
-    <PageShell
-      route={REMOTE_ACCESS_ROUTE}
-      fixture={fixture}
-      selected="none"
-      title={t('远程访问')}
-      actions={
-        live ? (
-          <Button
-            className={DIALOG_PRIMARY_BUTTON}
-            disabled={mutations.createPairingCode.isPending || candidates.length === 0}
-            onClick={startPairing}
-            data-testid="pair-new-device"
-          >
-            {t('配对新设备')}
-          </Button>
-        ) : null
-      }
+  const pairButton = live ? (
+    <Button
+      className={DIALOG_PRIMARY_BUTTON}
+      disabled={mutations.createPairingCode.isPending || candidates.length === 0}
+      onClick={startPairing}
+      data-testid="pair-new-device"
     >
+      {t('配对新设备')}
+    </Button>
+  ) : null;
+  const routesLoaded = !live || routesQ.data !== undefined;
+  const webrtcLoaded = !live || !webrtcQ.isPending;
+  const pairInRoutes = routesLoaded && !pairingBlocked && routes.length > 0;
+  const pairInWebrtc = !pairInRoutes && live && webrtcConfig !== undefined;
+
+  return (
+    <PageShell route={REMOTE_ACCESS_ROUTE} fixture={fixture} selected="none" title={t('远程访问')}>
+      {pairButton !== null &&
+        routesLoaded &&
+        webrtcLoaded &&
+        !pairInRoutes &&
+        !pairInWebrtc &&
+        candidates.length > 0 && <div className="mt-2 flex justify-end">{pairButton}</div>}
       {passwordQ.data?.available === true && (
         <SettingsCard className="mt-3">
           <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
@@ -537,12 +552,13 @@ export function RemoteAccessPage() {
           />
         )
       ) : (
-        <RemoteRoutesSection routes={routes} />
+        <RemoteRoutesSection routes={routes} action={pairInRoutes ? pairButton : undefined} />
       )}
       {live && webrtcConfig !== undefined && (
         <WebRtcDirectSection
           status={displayStatus}
           statusDetail={webrtcErrorDetail}
+          action={pairInWebrtc ? pairButton : undefined}
           onToggleHost={allowManualToggle ? handleToggleWebRtcHost : undefined}
         />
       )}

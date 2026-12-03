@@ -3594,4 +3594,5 @@ export const EN: Record<string, string> = {
   '查看并登录 ({n})': 'View & sign in ({n})',
   '搜索执行机…': 'Search runners…',
   没有匹配的执行机: 'No matching runners',
+  设置路径: 'Settings breadcrumb',
 };

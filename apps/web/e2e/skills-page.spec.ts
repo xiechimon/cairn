@@ -109,9 +109,11 @@ test('regression #486/#494: skills list reachable by wheel, scrollbar hugs the p
   expect(widthBefore).toBeGreaterThanOrEqual(672);
 
   const before = await readScrollLayer();
-  const topbarBefore = await page.getByTestId('page-toolbar').boundingBox();
+  const titleBarBefore = await page.getByTestId('settings-title').boundingBox();
+  const toolbarBefore = await page.getByTestId('skills-toolbar').boundingBox();
 
   expect(before.host).not.toBeNull();
+  expect(toolbarBefore).not.toBeNull();
 
   expect(before.host?.right).toBeCloseTo(before.pane?.right ?? -1, 0);
   expect(before.host?.width ?? 0).toBeGreaterThan(before.col?.width ?? 0);
@@ -132,14 +134,15 @@ test('regression #486/#494: skills list reachable by wheel, scrollbar hugs the p
   );
 
   expect((await col.boundingBox())?.width).toBe(widthBefore);
-  const topbar = await page.getByTestId('page-toolbar').boundingBox();
-  expect(topbar?.y).toBe(topbarBefore?.y);
-  expect(topbar?.height).toBe(32);
+  const titleBar = await page.getByTestId('settings-title').boundingBox();
+  expect(titleBar?.y).toBe(titleBarBefore?.y);
+  expect(titleBar?.height).toBe(48);
   const head = await page.getByTestId('settings-head').boundingBox();
-  expect((topbar?.y ?? 0) + (topbar?.height ?? 0) / 2).toBeCloseTo(
-    (head?.y ?? -1) + (head?.height ?? 0) / 2,
-    0,
-  );
+  expect(
+    Math.abs(
+      (titleBar?.y ?? 0) + (titleBar?.height ?? 0) / 2 - ((head?.y ?? -1) + (head?.height ?? 0) / 2),
+    ),
+  ).toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 

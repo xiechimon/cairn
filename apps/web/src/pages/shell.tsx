@@ -11,9 +11,14 @@ import { useI18n } from '../i18n/provider.js';
 export const SHEET_PANEL =
   'relative isolate flex min-w-0 flex-1 overflow-hidden border-l border-border bg-background max-[640px]:border-0';
 
+export interface SettingsBreadcrumbTail {
+  label: string;
+  onBack?: () => void;
+}
+
 export const EmbeddedShell = createContext<{
-  toolbarSlot: HTMLElement | null;
   titleMetaSlot: HTMLElement | null;
+  setBreadcrumbTail?: (tail: SettingsBreadcrumbTail | null) => void;
 } | null>(null);
 
 export interface PageTab {
@@ -124,23 +129,9 @@ export function PageShell({
       >
         <div className="page-main-col flex min-h-0 min-w-0 flex-1 flex-col">
           {embedded ? (
-            <>
-              {info !== undefined &&
-                shell.titleMetaSlot !== null &&
-                createPortal(pageInfoTip(info), shell.titleMetaSlot)}
-              {shell.toolbarSlot !== null &&
-                createPortal(
-                  <div data-testid="page-toolbar" className="flex items-center gap-3 empty:hidden">
-                    {tabs != null && tab != null && (
-                      <TabGroup tabs={tabs} tab={tab} onTab={onTab} />
-                    )}
-                    <div className="flex flex-none items-center gap-0.5 empty:hidden">
-                      {actions}
-                    </div>
-                  </div>,
-                  shell.toolbarSlot,
-                )}
-            </>
+            info !== undefined &&
+            shell.titleMetaSlot !== null &&
+            createPortal(pageInfoTip(info), shell.titleMetaSlot)
           ) : (
             <PageTopbar
               title={title}

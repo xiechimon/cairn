@@ -1,4 +1,5 @@
 import { SKILL_PAGE_COPY } from '@cairn/shared';
+import { cn } from 'cn';
 import { ChevronDown, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -106,45 +107,42 @@ export function SkillsPage() {
   };
 
   return (
-    <PageShell
-      route={SKILLS_HREF}
-      title={t('技能')}
-      selected={SKILLS_HREF}
-      actions={
-        <>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={TOPBAR_TEXT_BUTTON}
-            onClick={() => setImportOpen(true)}
-            data-testid="resource-import"
-          >
-            <Download aria-hidden className="size-5 text-content-tertiary" />
-            {t('导入')}
-          </Button>
-          {!empty && <ResourceNewButton onClick={openCreate} />}
-        </>
-      }
-      fixture={fixture}
-    >
+    <PageShell route={SKILLS_HREF} title={t('技能')} selected={SKILLS_HREF} fixture={fixture}>
       <QueryBoundary
         query={live ? skillsQ : undefined}
         isEmpty={rows.length === 0}
         loadingLabel={t('正在加载技能')}
         errorTitle={t('技能未能加载')}
-        className="mt-6"
+        className="mt-2"
         empty={
-          <EmptyState
-            testId="resource-empty"
-            className="mt-6"
-            icon={Puzzle}
-            title={t(SKILL_PAGE_COPY.empty)}
-            action={{ label: t('新建技能'), onClick: openCreate }}
-          />
+          <>
+            <EmptyState
+              testId="resource-empty"
+              className="mt-6"
+              icon={Puzzle}
+              title={t(SKILL_PAGE_COPY.empty)}
+              action={{ label: t('新建技能'), onClick: openCreate }}
+            />
+            <div className="mt-2 flex justify-center">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={TOPBAR_TEXT_BUTTON}
+                onClick={() => setImportOpen(true)}
+                data-testid="resource-import"
+              >
+                <Download aria-hidden className="size-4 text-content-tertiary" />
+                {t('导入')}
+              </Button>
+            </div>
+          </>
         }
       >
-        <div className={RES_SEARCH_ROW_CLS}>
-          <InputGroup className="flex-1 pointer-coarse:h-11">
+        <div
+          data-testid="skills-toolbar"
+          className={cn(RES_SEARCH_ROW_CLS, 'mt-2 flex-wrap items-center')}
+        >
+          <InputGroup className="min-w-44 flex-1 pointer-coarse:h-11">
             <InputGroupAddon>
               <Search className="size-5" />
             </InputGroupAddon>
@@ -181,6 +179,19 @@ export function SkillsPage() {
               </DropdownMenuRadioGroup>
             </KeyedMenuContent>
           </DropdownMenu>
+          <div className="flex flex-none items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={TOPBAR_TEXT_BUTTON}
+              onClick={() => setImportOpen(true)}
+              data-testid="resource-import"
+            >
+              <Download aria-hidden className="size-4 text-content-tertiary" />
+              {t('导入')}
+            </Button>
+            {!empty && <ResourceNewButton onClick={openCreate} />}
+          </div>
         </div>
         {skills.length === 0 ? (
           <Empty

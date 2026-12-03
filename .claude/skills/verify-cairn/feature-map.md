@@ -667,7 +667,7 @@ Reach:
 
 - Web routes: `/app/settings/:section?`
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `account-about`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `server-version`, `settings-body`, `settings-content`, `settings-head`, `settings-title`, `settings-version-footer`
+- Test ids in its code: `account-about`, `account-desktop-update-action`, `account-desktop-update-row`, `account-desktop-update-status`, `server-version`, `settings-body`, `settings-breadcrumb-root`, `settings-breadcrumb-section`, `settings-content`, `settings-head`, `settings-title`, `settings-version-footer`
 - Verify recipes: [.claude/skills/verify-cairn/features/hotkeys.md](features/hotkeys.md), [.claude/skills/verify-cairn/features/persona-verify.md](features/persona-verify.md)
 - Research: [docs/research/ai-frontend-quality-2026-11-06.md](../../../docs/research/ai-frontend-quality-2026-11-06.md) (not on main), [docs/research/ui-ux-audit-2026-11-06.md](../../../docs/research/ui-ux-audit-2026-11-06.md) (not on main)
 - Frontend design: [docs/design/claude-ai-spec.md](../../../docs/design/claude-ai-spec.md), [docs/design/references/settings](../../../docs/design/references/settings)
@@ -991,7 +991,7 @@ Reach:
 - Web routes: `/app/resources/secrets`
 - Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `密钥与环境变量` (Secrets & env vars)
 - Keyboard shortcuts in its code: `D`, `E`, `S`
-- Test ids in its code: `bulk-secret-preview`, `chief-secret-request`, `chief-secret-request-input`, `resource-empty`, `secret-bulk`, `secret-convert-confirm`, `secret-kind`, `secret-menu`, `secret-menu-convert`, `secret-menu-delete`, `secret-menu-edit`, `secret-scope`, `secret-value`
+- Test ids in its code: `bulk-secret-preview`, `chief-secret-request`, `chief-secret-request-input`, `resource-empty`, `secret-bulk`, `secret-convert-confirm`, `secret-kind`, `secret-menu`, `secret-menu-convert`, `secret-menu-delete`, `secret-menu-edit`, `secret-scope`, `secret-value`, `secrets-precedence-note`, `secrets-toolbar`
 - Research: [docs/research/1775-gateway-prior-art.md](../../../docs/research/1775-gateway-prior-art.md)
 - Frontend design: [docs/design/secret-request-card.md](../../../docs/design/secret-request-card.md)
 - Backend design: [docs/research/1775-secret-gateway-design.md](../../../docs/research/1775-secret-gateway-design.md), [docs/design/secret-request-card.md](../../../docs/design/secret-request-card.md)
@@ -1053,7 +1053,7 @@ Reach:
 - Web routes: `/app/resources/skills`
 - Settings: `设置` (Settings) › `模型与执行` (Models & Execution) › `技能` (Skills)
 - Keyboard shortcuts in its code: `D`
-- Test ids in its code: `chief-skill-learning-notice`, `resource-empty`, `resource-import`, `skill-candidate`, `skill-candidate-all`, `skill-candidates`, `skill-candidates-empty`, `skill-dialog-loading`, `skill-github-connect`, `skill-github-loading`, `skill-github-repo-picker`, `skill-import-source`, `skill-learning-undo`, `skill-learning-view`, `skill-row-menu`, `skill-row-menu-delete`, `skill-search-empty`
+- Test ids in its code: `chief-skill-learning-notice`, `resource-empty`, `resource-import`, `skill-candidate`, `skill-candidate-all`, `skill-candidates`, `skill-candidates-empty`, `skill-dialog-loading`, `skill-github-connect`, `skill-github-loading`, `skill-github-repo-picker`, `skill-import-source`, `skill-learning-undo`, `skill-learning-view`, `skill-row-menu`, `skill-row-menu-delete`, `skill-search-empty`, `skills-toolbar`
 - Verify recipes: [.claude/skills/verify-cairn/features/skills-page.md](features/skills-page.md), [.claude/skills/verify-cairn/features/skill-import.md](features/skill-import.md), [.claude/skills/verify-cairn/features/skills-injection.md](features/skills-injection.md)
 - Research: **gap**: no current note on how Amp, t3code and Claude Code manage skills across machines
 - Frontend design: [docs/spec/13-resources-view-localization.md](../../../docs/spec/13-resources-view-localization.md), [docs/design/p1-3-background-skill-learning.md](../../../docs/design/p1-3-background-skill-learning.md)

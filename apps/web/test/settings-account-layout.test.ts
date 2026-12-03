@@ -165,15 +165,42 @@ describe('settings-account-layout Direction 1', () => {
     expect(navNoSearchHtml).not.toContain('border-b border-border');
 
     const settingsPage = readSrc('settings/settings-page.tsx');
-    expect(settingsPage).not.toContain("{t('设置')}</span>");
-    expect(settingsPage).toContain('orientation="vertical"');
-    expect(settingsPage).toContain('data-vertical:self-center');
-    expect(settingsPage).not.toContain('h-4 self-center');
-    expect(settingsPage).toContain('peer-has-[button,a,[role=tablist]]:block');
+    expect(settingsPage).toContain('data-testid="settings-breadcrumb-root"');
+    expect(settingsPage).toContain('sectionRootHref');
+    expect(settingsPage).toContain('setBreadcrumbTail');
+    expect(settingsPage).not.toContain('toolbarSlot');
+    expect(settingsPage).not.toContain('orientation="vertical"');
+    expect(settingsPage).not.toContain('peer-has-[button,a,[role=tablist]]:block');
+    expect(settingsPage).toMatch(
+      /data-testid="settings-title"[\s\S]*?data-testid="settings-breadcrumb-root"[\s\S]*?data-testid="settings-head"[^>]*text-ui font-medium/,
+    );
     expect(settingsPage).toContain("heading: null");
     expect(settingsPage).toContain("heading: '连接'");
     expect(settingsPage).not.toContain("heading: '通用'");
     expect(settingsPage).not.toContain("heading: '消息'");
+
+    const shell = readSrc('pages/shell.tsx');
+    expect(shell).not.toContain('toolbarSlot');
+    expect(shell).toContain('SettingsBreadcrumbTail');
+
+    const secretsPage = readSrc('resources/secrets-page.tsx');
+    expect(secretsPage).not.toMatch(/<PageShell[^>]*\bactions=/);
+    expect(secretsPage).toContain('data-testid="secrets-toolbar"');
+    expect(secretsPage).toContain('data-testid="secrets-precedence-note"');
+    expect(secretsPage).toMatch(
+      /data-testid="secrets-toolbar"[\s\S]*?<ResourceList>[\s\S]*?<\/QueryBoundary>[\s\S]*?data-testid="secrets-precedence-note"/,
+    );
+
+    const skillsPage = readSrc('resources/skills-page.tsx');
+    expect(skillsPage).not.toMatch(/<PageShell[^>]*\bactions=/);
+    expect(skillsPage).toContain('data-testid="skills-toolbar"');
+
+    const mcpPage = readSrc('resources/mcp-servers-page.tsx');
+    expect(mcpPage).not.toMatch(/<PageShell[^>]*\bactions=/);
+    expect(mcpPage).toMatch(/SettingsSection[\s\S]*?action=\{customMcpButton\}/);
+
+    const remotePage = readSrc('routes/remote-access-page.tsx');
+    expect(remotePage).not.toMatch(/<PageShell[^>]*\bactions=/);
   });
 
   it('keeps font-mono on commit hash only in ServerVersionLabel, uses size-4 edit icon, and merges theme into account card', () => {

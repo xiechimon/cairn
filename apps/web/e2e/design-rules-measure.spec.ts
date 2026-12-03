@@ -286,15 +286,35 @@ for (const theme of ['light', 'dark'] as const) {
         }
         return {
           title: style(document.querySelector('[data-testid=settings-head]')),
+          crumbRoot: style(document.querySelector('[data-testid=settings-breadcrumb-root]')),
+          accountName: style(document.querySelector('.account-header h2')),
           label: style(document.querySelector('[data-settings-label] span[id]')),
           inks: [...inks].sort(),
         };
       });
-      expect(measured.title, 'V32: a page title is 18px at weight 600').toMatchObject({
-        size: '18px',
-        weight: '600',
-        color: INKS[theme].ink,
-      });
+      if (width >= 768) {
+        expect(measured.crumbRoot, 'desktop settings breadcrumb root is 14px ink-2').toMatchObject({
+          size: '14px',
+          weight: '400',
+          color: INKS[theme].ink2,
+        });
+        expect(measured.title, 'desktop settings breadcrumb leaf is 14px ink').toMatchObject({
+          size: '14px',
+          weight: '500',
+          color: INKS[theme].ink,
+        });
+        expect(measured.accountName, 'V32: account heading is 18px at weight 600').toMatchObject({
+          size: '18px',
+          weight: '600',
+          color: INKS[theme].ink,
+        });
+      } else {
+        expect(measured.title, 'V32: a page title is 18px at weight 600').toMatchObject({
+          size: '18px',
+          weight: '600',
+          color: INKS[theme].ink,
+        });
+      }
       expect(measured.label, 'V32: a row label is 14px in the primary ink').toMatchObject({
         size: '14px',
         color: INKS[theme].ink,

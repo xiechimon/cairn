@@ -22,7 +22,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type To, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, type To, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useMediaQuery } from '../board/use-narrow.js';
@@ -38,7 +38,6 @@ import { SettingsMatchProvider } from '../components/settings-list.js';
 import { retryableLazy } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
-import { Separator } from '../components/ui/separator.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { prefetchSettingsSection } from '../lib/route-prefetch.js';
@@ -48,7 +47,7 @@ import {
   isEditableTarget,
   useTypeToFocus,
 } from '../overlay/hotkeys.js';
-import { EmbeddedShell } from '../pages/shell.js';
+import { EmbeddedShell, type SettingsBreadcrumbTail } from '../pages/shell.js';
 import { safeSetItem } from '../safe-storage.js';
 import {
   isSettingsSectionId,
@@ -285,7 +284,7 @@ function trapTab(root: HTMLElement, event: KeyboardEvent, hasLayerAbove: () => b
   }
 }
 
-const HIDDEN_EMBEDDED_SHELL = { toolbarSlot: null, titleMetaSlot: null };
+const HIDDEN_EMBEDDED_SHELL = { titleMetaSlot: null };
 
 interface ScrollPanelContainer {
   querySelector: (selector: string) => { scrollTop: number } | null;
@@ -333,8 +332,8 @@ export function SettingsDialog({
   const navigate = useNavigate();
   const tabs = useMediaQuery(SETTINGS_TABS_QUERY);
   const [matchLabel, setMatchLabel] = useState<string | null>(null);
-  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   const [titleMetaSlot, setTitleMetaSlot] = useState<HTMLElement | null>(null);
+  const [breadcrumbTail, setBreadcrumbTail] = useState<SettingsBreadcrumbTail | null>(null);
   const machineNote = useMachineNote();
   const [restoredSection] = useState(() => (sectionParam === '' ? storedSettingsSection() : null));
   const lastShown = useRef<SettingsSectionId | null>(null);
@@ -358,6 +357,7 @@ export function SettingsDialog({
   const shownId = shown?.id;
   useEffect(() => {
     lastShown.current = shownId ?? null;
+    setBreadcrumbTail(null);
     if (shownId === undefined) return;
     setVisitedSections((prev) => (prev.includes(shownId) ? prev : [...prev, shownId]));
   }, [shownId]);
@@ -403,6 +403,22 @@ export function SettingsDialog({
   }, []);
   useTypeToFocus(searchNow, layerAbove);
   const hrefFor = (id: string): To => ({ pathname: `${SETTINGS_HREF}/${id}`, search });
+  const sectionRootHref = (id: string): To => {
+    const scenario = new URLSearchParams(search).get('scenario');
+    return {
+      pathname: `${SETTINGS_HREF}/${id}`,
+      search: scenario === null ? '' : `?scenario=${encodeURIComponent(scenario)}`,
+    };
+  };
+  const hasSectionSubView = (() => {
+    const params = new URLSearchParams(search);
+    return params.has('item') || params.has('tab');
+  })();
+  const scrollActivePanelToTop = () => {
+    if (shownId === undefined) return;
+    const scroller = panelRefs.current.get(shownId)?.querySelector('.overflow-y-auto') ?? null;
+    if (scroller !== null) scroller.scrollTop = 0;
+  };
   useEffect(() => {
     if (movedTo !== null)
       navigate({ pathname: `${SETTINGS_HREF}/${movedTo}`, search, hash }, { replace: true, state });
@@ -478,7 +494,7 @@ export function SettingsDialog({
             className={active ? 'contents' : 'hidden'}
           >
             <EmbeddedShell.Provider
-              value={active ? { toolbarSlot, titleMetaSlot } : HIDDEN_EMBEDDED_SHELL}
+              value={active ? { titleMetaSlot, setBreadcrumbTail } : HIDDEN_EMBEDDED_SHELL}
             >
               <Suspense fallback={<SettingsPanelFallback />}>{entry.element()}</Suspense>
             </EmbeddedShell.Provider>
@@ -598,10 +614,6 @@ export function SettingsDialog({
                       className="flex flex-none items-center empty:hidden"
                     />
                   </div>
-                  <div
-                    ref={setToolbarSlot}
-                    className="-my-1.5 ml-auto flex flex-none items-center"
-                  />
                 </div>
               )}
             </>
@@ -610,26 +622,85 @@ export function SettingsDialog({
               data-testid="settings-title"
               className="flex h-12 flex-none items-center gap-2 border-b border-border pr-3 pl-4"
             >
-              {shown !== undefined && (
-                <h2
-                  data-testid="settings-head"
-                  className="m-0 min-w-0 truncate text-heading font-title text-foreground"
+              <nav aria-label={t('设置路径')} className="flex min-w-0 items-center gap-1.5 text-ui">
+                <Link
+                  to={sectionRootHref('account')}
+                  data-testid="settings-breadcrumb-root"
+                  onClick={() => {
+                    setMatchLabel(null);
+                    setBreadcrumbTail(null);
+                    safeSetItem(SETTINGS_SECTION_STORAGE_KEY, 'account');
+                    scrollActivePanelToTop();
+                  }}
+                  className="flex-none rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {t(shown.label)}
-                </h2>
-              )}
+                  {t('设置')}
+                </Link>
+                {shown !== undefined && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="flex-none text-ui text-content-tertiary select-none"
+                    >
+                      /
+                    </span>
+                    {breadcrumbTail === null ? (
+                      <h2
+                        data-testid="settings-head"
+                        aria-current={hasSectionSubView ? undefined : 'page'}
+                        className="m-0 min-w-0 truncate text-ui font-medium text-foreground"
+                      >
+                        {hasSectionSubView ? (
+                          <Link
+                            to={sectionRootHref(shown.id)}
+                            onClick={() => {
+                              setMatchLabel(null);
+                              safeSetItem(SETTINGS_SECTION_STORAGE_KEY, shown.id);
+                              scrollActivePanelToTop();
+                            }}
+                            className="rounded-sm text-inherit no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            {t(shown.label)}
+                          </Link>
+                        ) : (
+                          t(shown.label)
+                        )}
+                      </h2>
+                    ) : (
+                      <>
+                        <Link
+                          to={sectionRootHref(shown.id)}
+                          data-testid="settings-breadcrumb-section"
+                          onClick={() => {
+                            setMatchLabel(null);
+                            breadcrumbTail.onBack?.();
+                            setBreadcrumbTail(null);
+                            scrollActivePanelToTop();
+                          }}
+                          className="min-w-0 truncate rounded-sm text-ui font-normal text-content-secondary no-underline transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {t(shown.label)}
+                        </Link>
+                        <span
+                          aria-hidden="true"
+                          className="flex-none text-ui text-content-tertiary select-none"
+                        >
+                          /
+                        </span>
+                        <h2
+                          data-testid="settings-head"
+                          aria-current="page"
+                          className="m-0 min-w-0 truncate text-ui font-medium text-foreground"
+                        >
+                          {breadcrumbTail.label}
+                        </h2>
+                      </>
+                    )}
+                  </>
+                )}
+              </nav>
               <div ref={setTitleMetaSlot} className="flex flex-none items-center empty:hidden" />
-              <div className="ml-auto flex flex-none items-center gap-2">
-                <div
-                  ref={setToolbarSlot}
-                  className="peer flex flex-none items-center empty:hidden"
-                />
-                <Separator
-                  orientation="vertical"
-                  className="hidden h-4 data-vertical:self-center peer-has-[button,a,[role=tablist]]:block"
-                />
-                {closeButton}
-              </div>
+              <div className="ml-auto flex flex-none items-center">{closeButton}</div>
             </header>
           )}
           <div

@@ -1,4 +1,5 @@
 import { cn } from 'cn';
+import type { ReactNode } from 'react';
 import { SettingsCard, SettingsRow, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
@@ -47,15 +48,22 @@ export function WebRtcDirectSection({
   status,
   statusDetail,
   onToggleHost,
+  action,
 }: {
   status: WebRtcConnectionStatus;
   statusDetail?: string;
   onToggleHost?: () => void;
+  action?: ReactNode;
 }) {
   const { t } = useI18n();
   const active = status === 'online' || status === 'connecting';
   return (
-    <SettingsSection title={t('点对点直连')} testId="webrtc-remote-section" className="mt-4">
+    <SettingsSection
+      title={t('点对点直连')}
+      testId="webrtc-remote-section"
+      action={action}
+      className="mt-4"
+    >
       <SettingsCard>
         <SettingsRow label={t('连接状态')} testId="webrtc-status-row">
           <span

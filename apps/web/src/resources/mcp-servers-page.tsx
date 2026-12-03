@@ -428,33 +428,29 @@ export function McpServersPage() {
     setDialog({ kind: 'catalog', entry });
   };
 
-  return (
-    <PageShell
-      route={MCP_HREF}
-      title={t('应用')}
-      selected={MCP_HREF}
-      actions={
-        <Button
-          className={TOPBAR_PRIMARY_BUTTON}
-          onClick={() => setDialog({ kind: 'custom' })}
-          data-testid="mcp-add-server"
-        >
-          <Plus aria-hidden strokeWidth={1.75} className="size-4" />
-          {t('自定义 MCP 服务器')}
-        </Button>
-      }
-      fixture={fixture}
+  const customMcpButton = (
+    <Button
+      className={TOPBAR_PRIMARY_BUTTON}
+      onClick={() => setDialog({ kind: 'custom' })}
+      data-testid="mcp-add-server"
     >
+      <Plus aria-hidden strokeWidth={1.75} className="size-4" />
+      {t('自定义 MCP 服务器')}
+    </Button>
+  );
+
+  return (
+    <PageShell route={MCP_HREF} title={t('应用')} selected={MCP_HREF} fixture={fixture}>
       <QueryBoundary
         query={live ? mergeQueries(connectorsQ, mcpQ) : undefined}
         isEmpty={false}
         errorWins
         loadingLabel={t('正在加载应用')}
         errorTitle={t('应用未能加载')}
-        className="mt-6"
+        className="mt-2"
         empty={null}
       >
-        <div className="mt-6 flex flex-col gap-8">
+        <div className="mt-2 flex flex-col gap-6">
           {notice !== null && (
             <NoticeBanner
               tone="danger"
@@ -480,8 +476,11 @@ export function McpServersPage() {
               }
             />
           )}
+          {connectedItems.length === 0 && availableItems.length === 0 && (
+            <div className="flex justify-end">{customMcpButton}</div>
+          )}
           {connectedItems.length > 0 && (
-            <SettingsSection title={t('已接入')} testId="mcp-connected">
+            <SettingsSection title={t('已接入')} testId="mcp-connected" action={customMcpButton}>
               <SettingsCard>
                 {connectedItems.map(({ key, ...item }) => (
                   <IntegrationRow key={key} {...item} />
@@ -490,7 +489,11 @@ export function McpServersPage() {
             </SettingsSection>
           )}
           {availableItems.length > 0 && (
-            <SettingsSection title={t('可接入')} testId="mcp-catalog">
+            <SettingsSection
+              title={t('可接入')}
+              testId="mcp-catalog"
+              action={connectedItems.length === 0 ? customMcpButton : undefined}
+            >
               <SettingsCard>
                 {availableItems.map(({ key, ...item }) => (
                   <IntegrationRow key={key} {...item} />
