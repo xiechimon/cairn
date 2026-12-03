@@ -681,6 +681,9 @@ describe('skill learning evidence gate', () => {
     await coordinator.close();
 
     expect(provider.calls()[0]).toContain('A single correction is not a skill');
+    expect(provider.calls()[0]).toContain(
+      'write it in the language of the user messages under Recent messages',
+    );
     expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
     const events = w.s.db
       .select()

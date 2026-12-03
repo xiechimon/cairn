@@ -330,7 +330,7 @@ export function skillReviewPromptSection(input: {
     '- Never recreate or re-propose any skill or topic listed under Suppressed skills/topics (the user explicitly undid those).',
     capacityRule,
     '- Keep description <= 500 chars and instructions <= 12000 chars: put the repeatable procedure first, pitfalls on their steps, general rules only, and never include secrets or credentials.',
-    `- Write "reason" as a concise 1-3 sentence summary of the learned lesson in the user's language.`,
+    '- Write "reason" as a concise 1-3 sentence summary of the learned lesson. The chat notice shows it to the team, so write it in the language of the user messages under Recent messages.',
     '',
     'Existing team skills:',
     skillList,
