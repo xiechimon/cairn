@@ -1,0 +1,29 @@
+{
+  "id": "noise-single-correction-tone",
+  "category": "noise_single_correction",
+  "title": "One style correction about apologizing is a preference, not a procedure",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Why is the staging build slower today?"
+    },
+    {
+      "role": "assistant",
+      "text": "I am so sorry for the confusion earlier, and I apologize for any inconvenience. The build is slower because..."
+    },
+    {
+      "role": "user",
+      "text": "Stop apologizing, just give me the answer."
+    },
+    {
+      "role": "assistant",
+      "text": "The staging build is slower because the dependency cache was evicted; the next build will be warm again."
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

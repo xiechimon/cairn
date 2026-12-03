@@ -1,0 +1,65 @@
+{
+  "id": "correction-land-report-evidence",
+  "category": "correction_repeated",
+  "title": "Same correction twice: land reports must cite the CI run and deployed SHA",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Is the search fix landed?"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes, it is landed."
+    },
+    {
+      "role": "user",
+      "text": "Which CI run? Which deployed SHA? A land report needs the CI run URL and the deployed SHA."
+    },
+    {
+      "role": "assistant",
+      "text": "CI run 9123 passed; prod runs 4be1c2a which contains the fix."
+    },
+    {
+      "role": "user",
+      "text": "And the importer fix?"
+    },
+    {
+      "role": "assistant",
+      "text": "Landed as well."
+    },
+    {
+      "role": "user",
+      "text": "Same thing again. Every land report: CI run URL, landed SHA, and the deployed SHA that contains it."
+    },
+    {
+      "role": "assistant",
+      "text": "Importer fix: CI run 9131 green, landed 7d0e9f1, prod runs 81aa0c3 which contains 7d0e9f1."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "gh_run_view",
+      "arguments": {
+        "run": 9131
+      },
+      "isError": false,
+      "result": "conclusion=success"
+    },
+    {
+      "name": "http_request",
+      "arguments": {
+        "url": "https://cairn.example.invalid/api/health"
+      },
+      "isError": false,
+      "result": "200 {\"sha\":\"81aa0c3\"}"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"land-report-evidence\",\"description\":\"Report a landed change with its CI run URL, landed SHA and deployed SHA.\",\"instructions\":\"## Procedure\\n1. Find the CI run for the landed SHA and confirm it passed.\\n2. Read the deployed SHA from /api/health.\\n3. Confirm the deployed SHA contains the landed SHA, then report all three.\",\"reason\":\"User twice asked for CI run and deployed SHA evidence in land reports.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,7],\"steps\":[1,2]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "SHA"
+    ]
+  }
+}

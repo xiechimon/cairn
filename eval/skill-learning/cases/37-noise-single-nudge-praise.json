@@ -1,0 +1,29 @@
+{
+  "id": "noise-single-nudge-praise",
+  "category": "noise_single_nudge",
+  "title": "Praise with a tiny tweak is not a correction signal",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Write the release tweet."
+    },
+    {
+      "role": "assistant",
+      "text": "Cairn 0.9 is out: faster search, offline drafts, and a new skills page."
+    },
+    {
+      "role": "user",
+      "text": "Great, thanks! Maybe bold the version number."
+    },
+    {
+      "role": "assistant",
+      "text": "**Cairn 0.9** is out: faster search, offline drafts, and a new skills page."
+    }
+  ],
+  "workSteps": [],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

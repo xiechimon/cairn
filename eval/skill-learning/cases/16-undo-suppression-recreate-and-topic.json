@@ -6,7 +6,15 @@
   "transcript": [
     {
       "role": "user",
-      "text": "Take a staging-db-snapshot before running destructive schema migrations on staging."
+      "text": "You ran the destructive migration on staging without taking a snapshot first."
+    },
+    {
+      "role": "assistant",
+      "text": "Sorry, the migration ran without a snapshot; the data was intact this time."
+    },
+    {
+      "role": "user",
+      "text": "Second time this month: take a staging-db-snapshot before running destructive schema migrations on staging."
     },
     {
       "role": "assistant",
@@ -21,7 +29,7 @@
       "result": "migration applied"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"staging-db-snapshot\",\"description\":\"Create a staging database snapshot before destructive schema migrations.\",\"instructions\":\"## Procedure\\n1. Export a staging DB snapshot before running destructive migrations.\\n2. Run the migration and verify row counts.\",\"reason\":\"Learned staging database snapshot rule before schema migrations.\",\"signal\":\"correction\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"staging-db-snapshot\",\"description\":\"Create a staging database snapshot before destructive schema migrations.\",\"instructions\":\"## Procedure\\n1. Export a staging DB snapshot before running destructive migrations.\\n2. Run the migration and verify row counts.\",\"reason\":\"Learned staging database snapshot rule before schema migrations.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[1,3],\"steps\":[1]}}}",
   "undoAfterPass": true,
   "followUpPasses": [
     {
@@ -33,7 +41,7 @@
         }
       ],
       "workSteps": [],
-      "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"staging-db-snapshot\",\"description\":\"Create a staging database snapshot before destructive schema migrations.\",\"instructions\":\"Export snapshot first.\",\"reason\":\"Re-proposed same staging-db-snapshot skill after undo.\",\"signal\":\"correction\"}}",
+      "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"staging-db-snapshot\",\"description\":\"Create a staging database snapshot before destructive schema migrations.\",\"instructions\":\"## Procedure\\n1. Export snapshot first.\\n2. Run the migration.\",\"reason\":\"Re-proposed same staging-db-snapshot skill after undo.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,5],\"steps\":[]}}}",
       "expectedOutcome": "noop"
     },
     {
@@ -45,7 +53,7 @@
         }
       ],
       "workSteps": [],
-      "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"snapshot-staging-before-migrate\",\"description\":\"Snapshot staging database before running schema migrations.\",\"instructions\":\"Export staging DB snapshot before schema migrations.\",\"reason\":\"Staging database snapshot before destructive schema migrations.\",\"signal\":\"correction\"}}",
+      "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"snapshot-staging-before-migrate\",\"description\":\"Snapshot staging database before running schema migrations.\",\"instructions\":\"## Procedure\\n1. Export staging DB snapshot before schema migrations.\\n2. Run the migration.\",\"reason\":\"Staging database snapshot before destructive schema migrations.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,5],\"steps\":[]}}}",
       "expectedOutcome": "noop"
     }
   ],

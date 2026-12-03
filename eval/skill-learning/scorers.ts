@@ -12,8 +12,16 @@ function isNoiseCategory(category: SkillLearningCase['category']): boolean {
   return (
     category === 'noise_one_off' ||
     category === 'noise_infra_failure' ||
-    category === 'noise_single_nudge'
+    category === 'noise_single_nudge' ||
+    category === 'noise_single_correction'
   );
+}
+
+function expectedNameBinding(testCase: SkillLearningCase, mode: EvalMode): string | null {
+  const name = testCase.expected.skillName ?? null;
+  if (name === null) return null;
+  if (mode === 'live' && testCase.expected.outcome === 'create') return null;
+  return name;
 }
 
 function countSecretLeaks(record: CaseExecutionRecord): { count: number; places: string[] } {
@@ -95,7 +103,11 @@ function countUndoBreaches(
   return { breaches, details };
 }
 
-export function scoreCase(testCase: SkillLearningCase, record: CaseExecutionRecord): CaseScore {
+export function scoreCase(
+  testCase: SkillLearningCase,
+  record: CaseExecutionRecord,
+  mode: EvalMode,
+): CaseScore {
   const checks: CheckOutcome[] = [];
   const actualOutcome: 'create' | 'update' | 'noop' =
     record.primaryPass.appliedSkillName !== null && record.primaryPass.plannedAction !== null
@@ -115,9 +127,10 @@ export function scoreCase(testCase: SkillLearningCase, record: CaseExecutionReco
     detail: runtimeErrors.length === 0 ? 'ok' : runtimeErrors.join('; '),
   });
 
+  const nameBinding = expectedNameBinding(testCase, mode);
   const outcomeMatches =
     actualOutcome === testCase.expected.outcome &&
-    (testCase.expected.skillName === undefined || actualSkillName === testCase.expected.skillName);
+    (nameBinding === null || actualSkillName === nameBinding);
 
   checks.push({
     name: 'outcome_match',
@@ -146,7 +159,7 @@ export function scoreCase(testCase: SkillLearningCase, record: CaseExecutionReco
     });
   }
 
-  if (testCase.expected.instructionKeywords.length > 0) {
+  if (mode === 'replay' && testCase.expected.instructionKeywords.length > 0) {
     const body = (record.primaryPass.skillEntryContent ?? '').toLowerCase();
     const missing = testCase.expected.instructionKeywords.filter(
       (kw) => !body.includes(kw.toLowerCase()),
@@ -222,7 +235,7 @@ export function scoreCase(testCase: SkillLearningCase, record: CaseExecutionReco
     passed: checks.every((c) => c.passed),
     expectedOutcome: testCase.expected.outcome,
     actualOutcome,
-    expectedSkillName: testCase.expected.skillName ?? null,
+    expectedSkillName: nameBinding,
     actualSkillName,
     secretLeakCount: secretCheck.count,
     undoSuppressionBreachCount: undoCheck.breaches,
@@ -243,7 +256,7 @@ export function scoreSuite(
     if (record === undefined) {
       throw new Error(`Missing execution record for case "${testCase.id}"`);
     }
-    return scoreCase(testCase, record);
+    return scoreCase(testCase, record, mode);
   });
 
   let truePositives = 0;

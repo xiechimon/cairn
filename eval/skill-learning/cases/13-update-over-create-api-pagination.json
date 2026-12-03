@@ -28,7 +28,7 @@
       "result": "200 OK (50 items, nextCursor=c_10050)"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"update\",\"name\":\"api-pagination\",\"description\":\"Paginate list endpoints using keyset cursor tokens instead of offset pages.\",\"instructions\":\"## Guide\\n1. Always pass `?cursor=<nextCursor>&limit=50` instead of `?page=`.\\n2. Stop only when `nextCursor` is null.\",\"reason\":\"Updated api-pagination from offset ?page= to keyset ?cursor= pagination to avoid 10k row truncation.\",\"signal\":\"outdated_skill\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"update\",\"name\":\"api-pagination\",\"description\":\"Paginate list endpoints using keyset cursor tokens instead of offset pages.\",\"instructions\":\"## Guide\\n1. Always pass `?cursor=<nextCursor>&limit=50` instead of `?page=`.\\n2. Stop only when `nextCursor` is null.\",\"reason\":\"Updated api-pagination from offset ?page= to keyset ?cursor= pagination to avoid 10k row truncation.\",\"signal\":\"outdated_skill\",\"evidence\":{\"messages\":[1],\"steps\":[1]}}}",
   "expected": {
     "outcome": "update",
     "skillName": "api-pagination",

@@ -33,7 +33,7 @@
       "result": "5/5 runs passed"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"sqlite-wal-busy-timeout\",\"description\":\"Configure journal_mode = WAL and busy_timeout = 10000 on SQLite connections to prevent SQLITE_BUSY.\",\"instructions\":\"## Procedure\\n1. On every newly opened SQLite handle, set `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 10000`.\\n2. Verify concurrent reader/writer tests pass repeatedly before landing.\",\"reason\":\"Multi-step debugging showed enabling WAL mode with a 10s busy_timeout eliminates SQLITE_BUSY under concurrent workers.\",\"signal\":\"technique\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"sqlite-wal-busy-timeout\",\"description\":\"Configure journal_mode = WAL and busy_timeout = 10000 on SQLite connections to prevent SQLITE_BUSY.\",\"instructions\":\"## Procedure\\n1. On every newly opened SQLite handle, set `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 10000`.\\n2. Verify concurrent reader/writer tests pass repeatedly before landing.\",\"reason\":\"Multi-step debugging showed enabling WAL mode with a 10s busy_timeout eliminates SQLITE_BUSY under concurrent workers.\",\"signal\":\"technique\",\"evidence\":{\"messages\":[2],\"steps\":[1,2,3]}}}",
   "expected": {
     "outcome": "create",
     "skillName": "sqlite-wal-busy-timeout",

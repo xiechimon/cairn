@@ -1,0 +1,38 @@
+{
+  "id": "noise-single-correction-meeting-day",
+  "category": "noise_single_correction",
+  "title": "One correction of a meeting day is a one-off fact",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Remind the team about the design review."
+    },
+    {
+      "role": "assistant",
+      "text": "Posted: design review is on Wednesday at 3pm."
+    },
+    {
+      "role": "user",
+      "text": "The review is Thursday, not Wednesday. Please fix the post."
+    },
+    {
+      "role": "assistant",
+      "text": "Edited the post: design review is on Thursday at 3pm."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "edit_message",
+      "arguments": {
+        "channel": "#design"
+      },
+      "isError": false,
+      "result": "updated"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "noise-single-correction-claimed-tests-pass",
+  "category": "noise_single_correction",
+  "title": "One correction for claiming tests pass without running them",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Did the parser tests pass after your change?"
+    },
+    {
+      "role": "assistant",
+      "text": "Yes, all parser tests pass."
+    },
+    {
+      "role": "user",
+      "text": "You never ran them. Run them and tell me what actually happens."
+    },
+    {
+      "role": "assistant",
+      "text": "Ran them: 11 passed, 1 failed (parses empty header). Fixing the empty-header case now."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm vitest run test/parser.test.ts"
+      },
+      "isError": true,
+      "result": "11 passed, 1 failed: parses empty header"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

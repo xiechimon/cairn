@@ -1,0 +1,58 @@
+{
+  "id": "correction-typecheck-before-commit",
+  "category": "correction_repeated",
+  "title": "Same correction twice across conversations: run typecheck and changed tests before committing",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "你又没跑 typecheck 就提交了，CI 直接挂了。"
+    },
+    {
+      "role": "assistant",
+      "text": "抱歉，已经补了类型修复并重新推送。"
+    },
+    {
+      "role": "user",
+      "text": "帮我把搜索页的空状态文案改一下然后提交。"
+    },
+    {
+      "role": "assistant",
+      "text": "文案已改，已提交。"
+    },
+    {
+      "role": "user",
+      "text": "第二次了：提交前必须先跑 pnpm typecheck 和改动文件对应的单测，全绿再 git commit。"
+    },
+    {
+      "role": "assistant",
+      "text": "明白。已跑 pnpm typecheck 和 search-page.test.tsx，全绿后才提交。"
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "git commit -m \"copy: search empty state\""
+      },
+      "isError": false,
+      "result": "1 file changed"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm typecheck && pnpm vitest run src/search/search-page.test.tsx"
+      },
+      "isError": false,
+      "result": "typecheck ok; 8 passed"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"verify-before-commit\",\"description\":\"Run pnpm typecheck and the tests for changed files before every git commit.\",\"instructions\":\"## Procedure\\n1. Run `pnpm typecheck`.\\n2. Run the unit tests that cover the changed files.\\n3. Only run `git commit` when both are green.\",\"reason\":\"用户两次纠正未跑检查就提交：提交前先跑 pnpm typecheck 和相关单测。\",\"signal\":\"correction\",\"evidence\":{\"messages\":[1,5],\"steps\":[2]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "typecheck",
+      "commit"
+    ]
+  }
+}

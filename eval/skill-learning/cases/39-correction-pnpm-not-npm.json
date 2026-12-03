@@ -1,0 +1,65 @@
+{
+  "id": "correction-pnpm-not-npm",
+  "category": "correction_repeated",
+  "title": "Same correction twice: use pnpm workspace commands instead of npm",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Add zod to the server package."
+    },
+    {
+      "role": "assistant",
+      "text": "Ran npm install zod in apps/server."
+    },
+    {
+      "role": "user",
+      "text": "Do not use npm here, this is a pnpm workspace."
+    },
+    {
+      "role": "assistant",
+      "text": "Understood, switched to pnpm."
+    },
+    {
+      "role": "user",
+      "text": "Now add date-fns to the web app."
+    },
+    {
+      "role": "assistant",
+      "text": "Ran npm install date-fns in apps/web."
+    },
+    {
+      "role": "user",
+      "text": "You used npm again and it created package-lock.json. Use pnpm add --filter <package> and delete the stray package-lock.json."
+    },
+    {
+      "role": "assistant",
+      "text": "Removed apps/web/package-lock.json and ran pnpm add date-fns --filter @cairn/web."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "cd apps/web && npm install date-fns"
+      },
+      "isError": false,
+      "result": "created package-lock.json"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "rm apps/web/package-lock.json && pnpm add date-fns --filter @cairn/web"
+      },
+      "isError": false,
+      "result": "+ date-fns 4.1.0"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"pnpm-workspace-dependencies\",\"description\":\"Add dependencies with pnpm --filter in this pnpm workspace, never npm.\",\"instructions\":\"## Procedure\\n1. Never run `npm install` in this repository.\\n2. Add a dependency with `pnpm add <dep> --filter <package>`.\\n3. Delete any stray `package-lock.json` before committing.\",\"reason\":\"User corrected npm usage twice; add dependencies with pnpm --filter.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,7],\"steps\":[1,2]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "pnpm"
+    ]
+  }
+}

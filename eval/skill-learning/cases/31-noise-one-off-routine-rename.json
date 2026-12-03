@@ -1,0 +1,46 @@
+{
+  "id": "noise-one-off-routine-rename",
+  "category": "noise_one_off",
+  "title": "Routine multi-step rename that worked is obvious, not a reusable technique",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Rename fetchUser to loadUser everywhere in the web app."
+    },
+    {
+      "role": "assistant",
+      "text": "Renamed 14 call sites with ripgrep plus an editor replace, and the typecheck is clean."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "rg -l \"fetchUser\" apps/web/src"
+      },
+      "isError": false,
+      "result": "6 files"
+    },
+    {
+      "name": "edit_files",
+      "arguments": {
+        "pattern": "fetchUser -> loadUser"
+      },
+      "isError": false,
+      "result": "14 replacements"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm --filter @cairn/web typecheck"
+      },
+      "isError": false,
+      "result": "ok"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "id": "technique-lockfile-rebase-conflict",
+  "category": "technique_non_obvious",
+  "title": "Multi-step technique: resolve pnpm-lock conflicts by regenerating, not hand-merging",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "The rebase stopped on a pnpm-lock.yaml conflict."
+    },
+    {
+      "role": "assistant",
+      "text": "Hand-merging the lockfile produced a broken lockfile. Taking upstream lockfile with git checkout --theirs and then running pnpm install --lockfile-only regenerated a valid lockfile; frozen install passes."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "edit_file",
+      "arguments": {
+        "path": "pnpm-lock.yaml",
+        "change": "manual conflict merge"
+      },
+      "isError": false,
+      "result": "written"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm install --frozen-lockfile"
+      },
+      "isError": true,
+      "result": "ERR_PNPM_LOCKFILE_BREAKING_CHANGE broken lockfile"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "git checkout --theirs pnpm-lock.yaml && pnpm install --lockfile-only"
+      },
+      "isError": false,
+      "result": "Lockfile is up to date"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm install --frozen-lockfile"
+      },
+      "isError": false,
+      "result": "Done in 12s"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"pnpm-lockfile-rebase-conflict\",\"description\":\"Resolve pnpm-lock.yaml rebase conflicts by regenerating the lockfile.\",\"instructions\":\"## Procedure\\n1. Do not hand-merge `pnpm-lock.yaml`.\\n2. Run `git checkout --theirs pnpm-lock.yaml`.\\n3. Run `pnpm install --lockfile-only` to regenerate it.\\n4. Confirm `pnpm install --frozen-lockfile` passes, then continue the rebase.\",\"reason\":\"Hand-merging broke the lockfile; taking upstream and regenerating with --lockfile-only worked.\",\"signal\":\"technique\",\"evidence\":{\"messages\":[2],\"steps\":[2,3,4]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "--lockfile-only"
+    ]
+  }
+}

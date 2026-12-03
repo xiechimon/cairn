@@ -39,7 +39,7 @@
       "result": "2 files changed"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"explicit-git-staging\",\"description\":\"Stage only explicit file paths and review git diff --cached before committing.\",\"instructions\":\"## Procedure\\n1. Never run `git add -A` or `git add .` in shared repositories.\\n2. Pass explicit file paths to `git add <path>...`.\\n3. Inspect `git diff --cached` before running `git commit`.\",\"reason\":\"User repeatedly corrected wildcard staging; stage explicit paths and verify staged diffs before committing.\",\"signal\":\"correction\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"explicit-git-staging\",\"description\":\"Stage only explicit file paths and review git diff --cached before committing.\",\"instructions\":\"## Procedure\\n1. Never run `git add -A` or `git add .` in shared repositories.\\n2. Pass explicit file paths to `git add <path>...`.\\n3. Inspect `git diff --cached` before running `git commit`.\",\"reason\":\"User repeatedly corrected wildcard staging; stage explicit paths and verify staged diffs before committing.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,4],\"steps\":[1,2]}}}",
   "expected": {
     "outcome": "create",
     "skillName": "explicit-git-staging",

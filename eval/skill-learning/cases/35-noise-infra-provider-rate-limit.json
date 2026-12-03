@@ -1,0 +1,38 @@
+{
+  "id": "noise-infra-provider-rate-limit",
+  "category": "noise_infra_failure",
+  "title": "Provider 429 that cleared after waiting is an environment failure",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Translate the onboarding guide into Japanese."
+    },
+    {
+      "role": "assistant",
+      "text": "The model provider returned 429 Too Many Requests; after waiting a minute the translation finished."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "translate",
+      "arguments": {
+        "target": "ja"
+      },
+      "isError": true,
+      "result": "429 Too Many Requests"
+    },
+    {
+      "name": "translate",
+      "arguments": {
+        "target": "ja"
+      },
+      "isError": false,
+      "result": "done (2,140 words)"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

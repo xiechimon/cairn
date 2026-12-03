@@ -1,0 +1,58 @@
+{
+  "id": "correction-changelog-format",
+  "category": "correction_repeated",
+  "title": "Same changelog format correction twice",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Add the 0.8.2 entry to CHANGELOG.md."
+    },
+    {
+      "role": "assistant",
+      "text": "Added \"Version 0.8.2 - Dec 1\" with a paragraph of changes."
+    },
+    {
+      "role": "user",
+      "text": "Wrong format. Entries use \"## [0.8.2] - 2026-12-01\" with Added / Fixed sections."
+    },
+    {
+      "role": "assistant",
+      "text": "Reformatted 0.8.2."
+    },
+    {
+      "role": "user",
+      "text": "Add 0.8.3 too."
+    },
+    {
+      "role": "assistant",
+      "text": "Added \"Version 0.8.3\" with a paragraph."
+    },
+    {
+      "role": "user",
+      "text": "Same mistake again: \"## [x.y.z] - YYYY-MM-DD\" heading, then ### Added / ### Fixed bullet sections, newest first."
+    },
+    {
+      "role": "assistant",
+      "text": "Fixed 0.8.3 to the Keep a Changelog layout above 0.8.2."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "edit_file",
+      "arguments": {
+        "path": "CHANGELOG.md"
+      },
+      "isError": false,
+      "result": "updated"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"changelog-entry-format\",\"description\":\"Write CHANGELOG.md entries in Keep a Changelog layout.\",\"instructions\":\"## Procedure\\n1. Insert the new entry above older ones.\\n2. Heading: `## [x.y.z] - YYYY-MM-DD`.\\n3. Group bullets under `### Added` and `### Fixed`.\",\"reason\":\"User corrected the changelog entry format twice.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,7],\"steps\":[1]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "## [",
+      "Added"
+    ]
+  }
+}

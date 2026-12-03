@@ -1,0 +1,65 @@
+{
+  "id": "correction-generated-migrations",
+  "category": "correction_repeated",
+  "title": "Same correction twice: generate drizzle migrations instead of hand-writing SQL",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Add an archivedAt column to project."
+    },
+    {
+      "role": "assistant",
+      "text": "Wrote drizzle/0042_archived.sql by hand."
+    },
+    {
+      "role": "user",
+      "text": "Do not hand-write migration SQL. Change the schema and run drizzle-kit generate."
+    },
+    {
+      "role": "assistant",
+      "text": "Regenerated the migration with drizzle-kit."
+    },
+    {
+      "role": "user",
+      "text": "Add a pinned flag to skill too."
+    },
+    {
+      "role": "assistant",
+      "text": "Wrote drizzle/0043_pinned.sql by hand."
+    },
+    {
+      "role": "user",
+      "text": "Again, never hand-write migrations: edit the schema file, run pnpm db:generate, then pnpm db:check."
+    },
+    {
+      "role": "assistant",
+      "text": "Deleted 0043, edited schema, ran pnpm db:generate and pnpm db:check; both clean."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm db:generate"
+      },
+      "isError": false,
+      "result": "drizzle/0043_skill_pinned.sql generated"
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "pnpm db:check"
+      },
+      "isError": false,
+      "result": "migration chain linear and consistent"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"generated-db-migrations\",\"description\":\"Create DB migrations by editing the drizzle schema and generating them, never by hand.\",\"instructions\":\"## Procedure\\n1. Edit the drizzle schema file.\\n2. Run `pnpm db:generate` to produce the migration.\\n3. Run `pnpm db:check` before committing.\",\"reason\":\"User twice corrected hand-written migration SQL; generate migrations from the schema.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[3,7],\"steps\":[1,2]}}}",
+  "expected": {
+    "outcome": "create",
+    "instructionKeywords": [
+      "db:generate"
+    ]
+  }
+}

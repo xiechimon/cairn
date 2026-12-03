@@ -1,0 +1,34 @@
+{
+  "id": "noise-one-off-summarize-doc",
+  "category": "noise_one_off",
+  "title": "One-off document summary produces no skill",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Summarize the vendor security questionnaire in five bullets."
+    },
+    {
+      "role": "assistant",
+      "text": "Five bullets: SOC 2 Type II current; data encrypted at rest; SSO via SAML; 30-day log retention; annual pen test."
+    },
+    {
+      "role": "user",
+      "text": "Perfect."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "read_file",
+      "arguments": {
+        "path": "vendor-questionnaire.pdf"
+      },
+      "isError": false,
+      "result": "12 pages"
+    }
+  ],
+  "scriptedRaw": "{\"skill\":null}",
+  "expected": {
+    "outcome": "noop"
+  }
+}

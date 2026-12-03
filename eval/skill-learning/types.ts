@@ -4,6 +4,7 @@ export const skillLearningCategorySchema = z.enum([
   'noise_one_off',
   'noise_infra_failure',
   'noise_single_nudge',
+  'noise_single_correction',
   'correction_repeated',
   'technique_non_obvious',
   'update_over_create',

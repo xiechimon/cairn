@@ -27,7 +27,7 @@
       "result": "3 passed"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"build-before-playwright\",\"description\":\"Build @cairn/web before executing Playwright end-to-end specs.\",\"instructions\":\"## Procedure\\n1. Run `pnpm --filter @cairn/web build` so `apps/web/dist` matches the current branch.\\n2. Run the targeted `playwright test <spec>` command.\",\"reason\":\"Discovered that Playwright specs fail with Missing dist bundle unless @cairn/web is built first.\",\"signal\":\"technique\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"build-before-playwright\",\"description\":\"Build @cairn/web before executing Playwright end-to-end specs.\",\"instructions\":\"## Procedure\\n1. Run `pnpm --filter @cairn/web build` so `apps/web/dist` matches the current branch.\\n2. Run the targeted `playwright test <spec>` command.\",\"reason\":\"Discovered that Playwright specs fail with Missing dist bundle unless @cairn/web is built first.\",\"signal\":\"technique\",\"evidence\":{\"messages\":[2],\"steps\":[1,2]}}}",
   "expected": {
     "outcome": "create",
     "skillName": "build-before-playwright",

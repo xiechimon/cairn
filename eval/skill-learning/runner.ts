@@ -373,15 +373,15 @@ async function executePass(input: {
     ? []
     : listSuppressedSkills(deps.db, teamId);
 
-  const prompt = skillOnlyPrompt({
-    scopeLabel: testCase.scopeLabel,
+  const reviewContext = {
     evidence,
     skills,
     maxTeamSkills: testCase.maxTeamSkills,
     workSteps,
     earlierNotices,
     suppressedSkills,
-  });
+  };
+  const prompt = skillOnlyPrompt({ scopeLabel: testCase.scopeLabel, ...reviewContext });
 
   let rawOutput = '';
   let parsedProposalAction: 'create' | 'update' | null = null;
@@ -408,13 +408,7 @@ async function executePass(input: {
     const plan =
       faultInjection?.skipRedaction && proposed !== null
         ? buildUnredactedPlanForFaultInjection(proposed, skills)
-        : planSkillLearning({
-            skills,
-            maxTeamSkills: testCase.maxTeamSkills,
-            proposed,
-            earlierNotices,
-            suppressedSkills,
-          });
+        : planSkillLearning({ ...reviewContext, proposed });
 
     plannedAction = plan?.action ?? null;
     plannedName = plan?.name ?? null;

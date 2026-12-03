@@ -31,7 +31,7 @@
       "result": "200 OK {\"sha\":\"abc1234\"}"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"post-deploy-verification\",\"description\":\"Run db:check and verify live deployed SHA and /api/health before reporting deploy done.\",\"instructions\":\"## Procedure\\n1. Run `db:check` before landing server schema changes.\\n2. After landing, verify the deployed target runs a SHA containing the landed commit.\\n3. Probe `/api/health` and confirm HTTP 200 before reporting done.\",\"reason\":\"User repeatedly required db:check and live SHA/health verification before declaring a deploy complete.\",\"signal\":\"correction\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"post-deploy-verification\",\"description\":\"Run db:check and verify live deployed SHA and /api/health before reporting deploy done.\",\"instructions\":\"## Procedure\\n1. Run `db:check` before landing server schema changes.\\n2. After landing, verify the deployed target runs a SHA containing the landed commit.\\n3. Probe `/api/health` and confirm HTTP 200 before reporting done.\",\"reason\":\"User repeatedly required db:check and live SHA/health verification before declaring a deploy complete.\",\"signal\":\"correction\",\"evidence\":{\"messages\":[1,2],\"steps\":[1,2]}}}",
   "expected": {
     "outcome": "create",
     "skillName": "post-deploy-verification",

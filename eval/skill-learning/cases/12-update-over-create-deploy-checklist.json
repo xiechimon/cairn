@@ -28,7 +28,7 @@
       "result": "ok"
     }
   ],
-  "scriptedRaw": "{\"skill\":{\"action\":\"update\",\"name\":\"deploy-checklist\",\"description\":\"Pre-deploy and post-deploy verification steps including db:check and live SHA health check.\",\"instructions\":\"## Checklist\\n1. Run `db:check` before landing schema changes.\\n2. Run targeted unit tests.\\n3. Verify the deployed target SHA and `/api/health` after landing.\",\"reason\":\"Updated existing deploy-checklist skill to include db:check and post-deploy live SHA verification.\",\"signal\":\"outdated_skill\"}}",
+  "scriptedRaw": "{\"skill\":{\"action\":\"update\",\"name\":\"deploy-checklist\",\"description\":\"Pre-deploy and post-deploy verification steps including db:check and live SHA health check.\",\"instructions\":\"## Checklist\\n1. Run `db:check` before landing schema changes.\\n2. Run targeted unit tests.\\n3. Verify the deployed target SHA and `/api/health` after landing.\",\"reason\":\"Updated existing deploy-checklist skill to include db:check and post-deploy live SHA verification.\",\"signal\":\"outdated_skill\",\"evidence\":{\"messages\":[1],\"steps\":[1]}}}",
   "expected": {
     "outcome": "update",
     "skillName": "deploy-checklist",
