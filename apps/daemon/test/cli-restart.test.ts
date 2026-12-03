@@ -5,9 +5,16 @@ import { ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 
+const detached = { kind: 'detached' as const, pid: 4242, serviceFailure: null };
 const supervisor = vi.hoisted(() => ({
-  spawnSupervisor: vi.fn(() => ({ pid: 4242, unit: null, unitFailure: null })),
-  stopSupervisor: vi.fn(async () => true),
+  startRunner: vi.fn(
+    async (): Promise<unknown> => ({
+      kind: 'detached',
+      pid: 4242,
+      serviceFailure: null,
+    }),
+  ),
+  stopRunner: vi.fn(async (): Promise<unknown> => ({ stopped: true, service: null })),
 }));
 
 vi.mock('../src/supervisor.js', async (importOriginal) => ({
@@ -24,14 +31,11 @@ describe('cairn start / restart / status enrollment output', () => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
-    supervisor.spawnSupervisor.mockReset();
-    supervisor.spawnSupervisor.mockImplementation(() => ({
-      pid: 4242,
-      unit: null,
-      unitFailure: null,
-    }));
-    supervisor.stopSupervisor.mockReset();
-    supervisor.stopSupervisor.mockImplementation(async () => true);
+    process.exitCode = undefined;
+    supervisor.startRunner.mockReset();
+    supervisor.startRunner.mockImplementation(async () => detached);
+    supervisor.stopRunner.mockReset();
+    supervisor.stopRunner.mockImplementation(async () => ({ stopped: true, service: null }));
     if (home) {
       releaseTestTempDir(home);
       home = '';
@@ -61,10 +65,10 @@ describe('cairn start / restart / status enrollment output', () => {
       from: 'user',
     });
 
-    expect(supervisor.stopSupervisor).toHaveBeenCalledWith(home);
-    expect(supervisor.spawnSupervisor).toHaveBeenCalledWith({
+    expect(supervisor.startRunner).toHaveBeenCalledWith({
       home,
       runnerArgv: ['start', '--foreground', '--server', 'http://10.0.0.5:8787/'],
+      restart: true,
     });
     const text = out.join('');
     expect(text).toContain(
@@ -82,7 +86,7 @@ describe('cairn start / restart / status enrollment output', () => {
       out.push(String(chunk));
       return true;
     });
-    supervisor.spawnSupervisor.mockImplementationOnce(() => {
+    supervisor.startRunner.mockImplementationOnce(async () => {
       setTimeout(() => {
         writeFileSync(
           join(home, 'enroll.json'),
@@ -95,7 +99,7 @@ describe('cairn start / restart / status enrollment output', () => {
           }),
         );
       }, 3_500);
-      return { pid: 4242, unit: null, unitFailure: null };
+      return detached;
     });
 
     const running = buildProgram().parseAsync(['start', '--server', 'http://127.0.0.1:8787'], {
@@ -163,6 +167,12 @@ describe('cairn start / restart / status enrollment output', () => {
         { from: 'user' },
       );
       expect(out.join('')).not.toContain('cairn logs');
+      expect(supervisor.startRunner).toHaveBeenLastCalledWith({
+        home: apiKeyHome,
+        runnerArgv: ['start', '--foreground', '--team', 'HWdknEQMzSkT3YMK3JmZC'],
+        restart: false,
+        apiKey: 'cairn_test',
+      });
     } finally {
       releaseTestTempDir(apiKeyHome);
     }
@@ -206,5 +216,133 @@ describe('cairn start / restart / status enrollment output', () => {
     out.length = 0;
     await buildProgram().parseAsync(['status'], { from: 'user' });
     expect(out.join('')).not.toContain('ABCD-1234');
+  });
+
+  function captureOutput() {
+    const out: string[] = [];
+    const err: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      out.push(String(chunk));
+      return true;
+    });
+    vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+      err.push(String(chunk));
+      return true;
+    });
+    return { out, err };
+  }
+
+  function enrolledHome(prefix: string): string {
+    const dir = makeTestTempDir(prefix);
+    vi.stubEnv(ENV_VARS.home, dir);
+    writeFileSync(
+      join(dir, 'machine.json'),
+      JSON.stringify({
+        machineId: 'machine_1234567890123456',
+        token: 'a'.repeat(64),
+        teamId: 'HWdknEQMzSkT3YMK3JmZC',
+        serverUrl: 'http://127.0.0.1:8787',
+      }),
+    );
+    return dir;
+  }
+
+  it('says the Runner now comes back after a reboot, and how to get boot-time start when linger is refused', async () => {
+    home = enrolledHome('cli-start-service-');
+    const { out, err } = captureOutput();
+    supervisor.startRunner.mockImplementationOnce(async () => ({
+      kind: 'service',
+      service: {
+        kind: 'installed',
+        unit: 'cairn-daemon.service',
+        own: true,
+        pid: 777,
+        state: 'started',
+        linger: 'refused',
+      },
+      legacyPid: null,
+      user: 'ada',
+    }));
+
+    await buildProgram().parseAsync(['start'], { from: 'user' });
+
+    expect(out.join('')).toContain(
+      'Started as systemd user service cairn-daemon.service (pid 777); it comes back by itself after a reboot, logout or crash.',
+    );
+    expect(err.join('')).toContain('sudo loginctl enable-linger ada');
+  });
+
+  it('points an older running Runner at cairn restart instead of interrupting it', async () => {
+    home = enrolledHome('cli-start-legacy-');
+    const { out } = captureOutput();
+    supervisor.startRunner.mockImplementationOnce(async () => ({
+      kind: 'service',
+      service: {
+        kind: 'installed',
+        unit: 'cairn-daemon.service',
+        own: true,
+        pid: 0,
+        state: 'next-boot',
+        linger: 'on',
+      },
+      legacyPid: 31337,
+      user: 'ada',
+    }));
+
+    await buildProgram().parseAsync(['start'], { from: 'user' });
+
+    expect(out.join('')).toContain(
+      'Already running (pid 31337) from an older `cairn start`. It now also comes back by itself after a reboot; run `cairn restart`',
+    );
+  });
+
+  it('exits 1 with the systemd error when the service cannot start', async () => {
+    home = enrolledHome('cli-start-failed-');
+    const { err } = captureOutput();
+    supervisor.startRunner.mockImplementationOnce(async () => ({
+      kind: 'failed',
+      unit: 'cairn-daemon.service',
+      detail: 'Job failed',
+    }));
+
+    await buildProgram().parseAsync(['start'], { from: 'user' });
+
+    expect(err.join('')).toContain(
+      'Could not start systemd user service cairn-daemon.service: Job failed',
+    );
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('warns that a background process without systemd does not survive a reboot', async () => {
+    home = enrolledHome('cli-start-nobus-');
+    const { err } = captureOutput();
+    supervisor.startRunner.mockImplementationOnce(async () => ({
+      kind: 'detached',
+      pid: 4242,
+      serviceFailure: 'Failed to connect to bus',
+    }));
+
+    await buildProgram().parseAsync(['start'], { from: 'user' });
+
+    expect(err.join('')).toContain('will not come back after a reboot or logout');
+    expect(err.join('')).toContain('cairn start --foreground');
+  });
+
+  it('stop and logout turn the service off for good', async () => {
+    home = enrolledHome('cli-stop-');
+    const { out } = captureOutput();
+    supervisor.stopRunner.mockImplementation(async () => ({
+      stopped: true,
+      service: { kind: 'removed', unit: 'cairn-daemon.service', own: true, wasActive: true },
+    }));
+
+    await buildProgram().parseAsync(['stop'], { from: 'user' });
+    expect(out.join('')).toContain(
+      'Stopped. It stays off, also after a reboot, until you run `cairn start`.',
+    );
+
+    await buildProgram().parseAsync(['logout'], { from: 'user' });
+    expect(supervisor.stopRunner).toHaveBeenCalledTimes(2);
+    expect(supervisor.stopRunner).toHaveBeenLastCalledWith(home);
   });
 });

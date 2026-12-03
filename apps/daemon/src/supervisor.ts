@@ -1,11 +1,22 @@
-import { spawn, spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { sleep } from '@cairn/shared';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
 import { nextBackoffMs } from './machine-loop.js';
 import { ensurePrivateDir } from './private-fs.js';
+import {
+  installRunnerService,
+  realServiceHost,
+  removeRunnerService,
+  removeServiceEnv,
+  runnerServicePid,
+  type ServiceHost,
+  type ServiceInstall,
+  type ServiceRemoval,
+  writeServiceEnv,
+} from './runner-service.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
 
 function nodeCliArgv(cliPath: string, rest: string[]): string[] {
@@ -18,98 +29,76 @@ export interface SupervisorOpts {
   cliPath?: string;
 }
 
-export type SupervisorStart =
-  | { pid: number; unit: string }
-  | { pid: number; unit: null; unitFailure: string | null };
-
 export const DAEMON_LOG_REDIRECTED_ENV = 'CAIRN_DAEMON_LOG_REDIRECTED';
 
-const SYSTEMD_OWNED_ENV = new Set([
-  'INVOCATION_ID',
-  'JOURNAL_STREAM',
-  'SYSTEMD_EXEC_PID',
-  'MANAGERPID',
-  'NOTIFY_SOCKET',
-  'LISTEN_PID',
-  'LISTEN_FDS',
-  'LISTEN_FDNAMES',
-  'WATCHDOG_PID',
-  'WATCHDOG_USEC',
-]);
+export type RunnerStart =
+  | {
+      kind: 'service';
+      service: Extract<ServiceInstall, { kind: 'installed' }>;
+      legacyPid: number | null;
+      user: string;
+    }
+  | { kind: 'failed'; unit: string; detail: string }
+  | { kind: 'detached'; pid: number; serviceFailure: string | null };
 
-function userUnitArgv(unit: string, daemonLog: string, command: string[]): string[] {
-  const inherited = Object.keys(process.env).filter((name) => {
-    const value = process.env[name];
-    return (
-      name !== DAEMON_LOG_REDIRECTED_ENV &&
-      typeof value === 'string' &&
-      !/[\r\n\0]/.test(value) &&
-      /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
-      !SYSTEMD_OWNED_ENV.has(name)
-    );
-  });
-  return [
-    '--user',
-    `--unit=${unit}`,
-    '--description=Cairn daemon',
-    '--collect',
-    '--quiet',
-    '--same-dir',
-    `--property=StandardOutput=append:${daemonLog}`,
-    `--property=StandardError=append:${daemonLog}`,
-    `--setenv=${DAEMON_LOG_REDIRECTED_ENV}=1`,
-    ...inherited.map((name) => `--setenv=${name}`),
-    '--',
-    ...command,
-  ];
-}
-
-function startUserUnit(
-  daemonLog: string,
-  command: string[],
-): { pid: number; unit: string } | { failure: string } {
-  const unit = `cairn-daemon-${randomUUID().slice(0, 8)}.service`;
-  const started = spawnSync('systemd-run', userUnitArgv(unit, daemonLog, command), {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    encoding: 'utf8',
-    timeout: 15_000,
-  });
-  if (started.error !== undefined || started.status !== 0) {
-    const stderr = typeof started.stderr === 'string' ? started.stderr.trim() : '';
-    return { failure: started.error?.message ?? (stderr || `exit ${started.status}`) };
-  }
-  const shown = spawnSync('systemctl', ['--user', 'show', '--property=MainPID', '--value', unit], {
-    encoding: 'utf8',
-    timeout: 5_000,
-  });
-  const pid = Number.parseInt(typeof shown.stdout === 'string' ? shown.stdout : '', 10);
-  return { pid: Number.isInteger(pid) ? pid : 0, unit };
-}
-
-export function spawnSupervisor(opts: SupervisorOpts): SupervisorStart {
+export async function startRunner(
+  opts: SupervisorOpts & { restart: boolean; apiKey?: string; host?: ServiceHost },
+): Promise<RunnerStart> {
   const paths = statePaths(opts.home);
-  const existing = loadDaemonJson(paths);
-  if (existing && isAlive(existing.pid)) {
-    throw new Error(`daemon already running (pid ${existing.pid})`);
-  }
+  const host = opts.host ?? realServiceHost();
   ensurePrivateDir(paths.home);
+  const envChanged = writeServiceEnv(opts.home, host.env, opts.apiKey);
   const cliPath = opts.cliPath ?? process.argv[1] ?? '';
-  const argv = nodeCliArgv(cliPath, ['supervise', ...opts.runnerArgv]);
-  let unitFailure: string | null = null;
-  if (process.platform === 'linux') {
-    const started = startUserUnit(paths.daemonLog, [process.execPath, ...argv]);
-    if ('unit' in started) return started;
-    unitFailure = started.failure;
+  const command = [process.execPath, ...nodeCliArgv(cliPath, ['supervise', ...opts.runnerArgv])];
+  const daemon = loadDaemonJson(paths);
+  const runningPid = daemon && isAlive(daemon.pid) ? daemon.pid : null;
+  let serviceFailure: string | null = null;
+  if (host.platform === 'linux') {
+    const legacyPid =
+      runningPid !== null && runningPid !== runnerServicePid(host, opts.home) ? runningPid : null;
+    if (opts.restart && legacyPid !== null) await stopSupervisor(opts.home);
+    const installed = installRunnerService(host, {
+      home: opts.home,
+      command,
+      workingDir: dirname(cliPath),
+      activation: opts.restart ? 'restart' : legacyPid !== null ? 'next-boot' : 'now',
+      envChanged,
+    });
+    if (installed.kind === 'installed') {
+      return {
+        kind: 'service',
+        service: installed,
+        legacyPid: opts.restart ? null : legacyPid,
+        user: host.user,
+      };
+    }
+    if (installed.kind === 'failed') return installed;
+    serviceFailure = installed.reason;
+  }
+  if (runningPid !== null) {
+    if (!opts.restart) throw new Error(`daemon already running (pid ${runningPid})`);
+    await stopSupervisor(opts.home);
   }
   const logFd = openSync(paths.daemonLog, 'a');
-  const child = spawn(process.execPath, argv, {
+  const child = spawn(command[0] ?? process.execPath, command.slice(1), {
     detached: true,
     stdio: ['ignore', logFd, logFd],
     env: { ...process.env, [DAEMON_LOG_REDIRECTED_ENV]: '1' },
   });
   child.unref();
   if (child.pid === undefined) throw new Error('failed to spawn supervisor');
-  return { pid: child.pid, unit: null, unitFailure };
+  return { kind: 'detached', pid: child.pid, serviceFailure };
+}
+
+export async function stopRunner(
+  home: string,
+  host: ServiceHost = realServiceHost(),
+): Promise<{ stopped: boolean; service: ServiceRemoval | null }> {
+  const service = host.platform === 'linux' ? removeRunnerService(host, home) : null;
+  const legacyStopped = await stopSupervisor(home);
+  removeServiceEnv(home);
+  const serviceStopped = service?.kind === 'removed' && service.wasActive;
+  return { stopped: legacyStopped || serviceStopped, service };
 }
 
 export function isAlive(pid: number): boolean {

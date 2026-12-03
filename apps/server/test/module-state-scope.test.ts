@@ -40,7 +40,6 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/step-pass-events.ts:CHANGE_TOOLS': 'constant lookup table',
   'apps/daemon/src/team-skills.ts:heldCachePaths':
     'refcounted holds on cache views that steps in this daemon process are using; the process is the instance and every hold is released by its step cleanup',
-  'apps/daemon/src/supervisor.ts:SYSTEMD_OWNED_ENV': 'constant lookup table',
   'apps/server/src/coordinator/runtime/failure-report.ts:counts':
     'process-wide failure-report counters for the in-server coordinator runtime',
   'apps/server/src/coordinator/runtime/failure-report.ts:reportedTasks':

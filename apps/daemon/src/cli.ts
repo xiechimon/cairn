@@ -40,6 +40,7 @@ import { machineNameSuffix, pendingEnrollment, readPendingApproval } from './mac
 import { runMachine } from './machine-loop.js';
 import { yieldToServer } from './priority.js';
 import { ensurePrivateDir } from './private-fs.js';
+import { applyServiceEnv, realServiceHost, runnerServiceStatus } from './runner-service.js';
 import { claudeConfigHome } from './runtime-homes.js';
 import {
   classifyRunnerInstall,
@@ -59,10 +60,10 @@ import {
 import {
   DAEMON_LOG_REDIRECTED_ENV,
   isAlive,
+  type RunnerStart,
   runSupervisor,
-  type SupervisorStart,
-  spawnSupervisor,
-  stopSupervisor,
+  startRunner,
+  stopRunner,
 } from './supervisor.js';
 import { DAEMON_VERSION } from './version.js';
 import {
@@ -97,7 +98,6 @@ function configInput(opts: StartOptions): DaemonConfigInput {
 
 function passthroughArgv(opts: StartOptions): string[] {
   const argv = ['start', '--foreground'];
-  if (opts.apiKey) argv.push('--api-key', opts.apiKey);
   if (opts.team) argv.push('--team', opts.team);
   if (opts.name) argv.push('--name', opts.name);
   if (opts.server) argv.push('--server', opts.server);
@@ -106,20 +106,86 @@ function passthroughArgv(opts: StartOptions): string[] {
   return argv;
 }
 
-function reportStarted(started: SupervisorStart): void {
-  if (started.unit !== null) {
+function reportStarted(started: RunnerStart): void {
+  const cli = BRAND.cliCommandName;
+  if (started.kind === 'failed') {
+    process.stderr.write(
+      `Could not start systemd user service ${started.unit}: ${started.detail}\n` +
+        `See \`journalctl --user -u ${started.unit}\` and \`${cli} logs\`.\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (started.kind === 'detached') {
+    process.stdout.write(`Started in background (pid ${started.pid})\n`);
+    if (started.serviceFailure !== null) {
+      process.stderr.write(
+        `warning: it is not a service, so it will not come back after a reboot or logout (systemd user manager unavailable: ${started.serviceFailure}).\n` +
+          `To keep it running, run \`${cli} start --foreground\` under your own process manager (pm2, a container restart policy).\n`,
+      );
+    }
+    return;
+  }
+  const { unit, pid, own, state, linger } = started.service;
+  const lines = {
+    started: own
+      ? `Started as systemd user service ${unit} (pid ${pid}); it comes back by itself after a reboot, logout or crash.`
+      : `Started your own systemd user service ${unit} (pid ${pid}); ${cli} left its file unchanged.`,
+    'already-running': `Already running as systemd user service ${unit} (pid ${pid}).`,
+    'options-changed': `Already running as systemd user service ${unit} (pid ${pid}). Run \`${cli} restart\` to apply the new options.`,
+    'next-boot': `Already running (pid ${started.legacyPid}) from an older \`${cli} start\`. It now also comes back by itself after a reboot; run \`${cli} restart\` to move it under systemd user service ${unit} now.`,
+  };
+  process.stdout.write(`${lines[state]}\n`);
+  if (linger === 'enabled') {
     process.stdout.write(
-      `Started in background as systemd user unit ${started.unit} (pid ${started.pid})\n`,
+      `Enabled lingering for ${started.user} so it also starts at boot before you log in.\n`,
+    );
+  } else if (linger === 'refused') {
+    process.stderr.write(
+      `It starts when you log in. To start it at boot before anyone logs in, run: sudo loginctl enable-linger ${started.user}\n`,
+    );
+  }
+}
+
+function reportStopped(result: Awaited<ReturnType<typeof stopRunner>>): void {
+  const service = result.service;
+  if (service?.kind === 'removed' && !service.own) {
+    process.stdout.write(
+      `Stopped and disabled your systemd user service ${service.unit}; ${BRAND.cliCommandName} left its file in place.\n`,
     );
     return;
   }
-  process.stdout.write(`Started in background (pid ${started.pid})\n`);
-  if (started.unitFailure !== null) {
+  if (service?.kind === 'removed') {
+    process.stdout.write(
+      `Stopped. It stays off, also after a reboot, until you run \`${BRAND.cliCommandName} start\`.\n`,
+    );
+    return;
+  }
+  if (service?.kind === 'unavailable') {
     process.stderr.write(
-      `warning: could not start the daemon as a systemd user unit (${started.unitFailure}).\n` +
-        'Run it under systemd instead: https://github.com/xiechimon/cairn/blob/main/docs/getting-started.md#keep-the-daemon-running-on-linux\n',
+      service.removedFile
+        ? `warning: the systemd user manager was unreachable, so a Runner it already runs keeps running until the next reboot; ${service.unit} is removed and will not start again.\n`
+        : `warning: the systemd user manager was unreachable, so your ${service.unit} stays enabled and may start again after a reboot.\n`,
     );
   }
+  process.stdout.write(result.stopped ? 'Stopped\n' : 'Daemon was not running\n');
+}
+
+function serviceStatusLine(home: string): string | null {
+  const host = realServiceHost();
+  if (host.platform !== 'linux') return null;
+  const status = runnerServiceStatus(host, home);
+  if (status.kind === 'none') {
+    return `Service: none; this Runner does not come back after a reboot until you run \`${BRAND.cliCommandName} start\``;
+  }
+  if (status.kind === 'unavailable')
+    return `Service: ${status.unit} (systemd user manager unreachable)`;
+  if (status.active === 'failed') {
+    return `Service: ${status.unit} failed; see \`${BRAND.cliCommandName} logs\` and \`journalctl --user -u ${status.unit}\``;
+  }
+  if (status.enabled === 'enabled')
+    return `Service: ${status.unit} (${status.active}, starts after a reboot)`;
+  return `Service: ${status.unit} (${status.active}, ${status.enabled})`;
 }
 
 export { ensureDaemonShellEnv } from './shell-env.js';
@@ -200,7 +266,9 @@ export function buildProgram(): Command {
 
   program
     .command('start')
-    .description('Start the daemon in the background (a systemd user unit on Linux)')
+    .description(
+      'Start the daemon as a service that comes back after a reboot (systemd user unit on Linux)',
+    )
     .option('-f, --foreground', 'run attached (for pm2/systemd/containers)')
     .option('--api-key <k>', 'API key for non-interactive enroll (overrides existing enroll)')
     .option('--team <id>', 'team id for non-interactive enroll')
@@ -227,13 +295,16 @@ export function buildProgram(): Command {
       }
       const paths = statePaths(config.home, config.workspacesDir);
       const skipEnrollWait = opts.apiKey !== undefined || loadMachineJson(paths) !== null;
-      reportStarted(
-        spawnSupervisor({
-          home: config.home,
-          runnerArgv: passthroughArgv(opts),
-        }),
-      );
-      if (!skipEnrollWait) await printEnrollmentUrl(paths, config.serverUrl, config.name);
+      const started = await startRunner({
+        home: config.home,
+        runnerArgv: passthroughArgv(opts),
+        restart: false,
+        ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
+      });
+      reportStarted(started);
+      if (started.kind !== 'failed' && !skipEnrollWait) {
+        await printEnrollmentUrl(paths, config.serverUrl, config.name);
+      }
     });
 
   program
@@ -242,21 +313,21 @@ export function buildProgram(): Command {
     .allowExcessArguments(true)
     .helpOption(false)
     .action(async () => {
+      const { home } = loadDaemonConfig({});
+      applyServiceEnv(home, process.env);
       await ensureDaemonShellEnv();
       const argv = process.argv.slice(2);
       const idx = argv.indexOf('supervise');
       const runnerArgv = idx >= 0 ? argv.slice(idx + 1) : argv;
-      const config = loadDaemonConfig({});
-      await runSupervisor({ home: config.home, runnerArgv });
+      await runSupervisor({ home, runnerArgv });
     });
 
   program
     .command('stop')
-    .description('Stop the background daemon')
+    .description('Stop the daemon and keep it off, also after a reboot, until the next start')
     .action(async () => {
       const config = loadDaemonConfig({});
-      const stopped = await stopSupervisor(config.home);
-      process.stdout.write(stopped ? 'Stopped\n' : 'Daemon was not running\n');
+      reportStopped(await stopRunner(config.home));
     });
 
   program
@@ -269,14 +340,15 @@ export function buildProgram(): Command {
       const startOpts = cmd.opts<StartOptions>();
       const paths = statePaths(config.home, config.workspacesDir);
       const skipEnrollWait = startOpts.apiKey !== undefined || loadMachineJson(paths) !== null;
-      await stopSupervisor(config.home);
-      reportStarted(
-        spawnSupervisor({
-          home: config.home,
-          runnerArgv: passthroughArgv(startOpts),
-        }),
-      );
-      if (!skipEnrollWait) await printEnrollmentUrl(paths, config.serverUrl, config.name);
+      const started = await startRunner({
+        home: config.home,
+        runnerArgv: passthroughArgv(startOpts),
+        restart: true,
+      });
+      reportStarted(started);
+      if (started.kind !== 'failed' && !skipEnrollWait) {
+        await printEnrollmentUrl(paths, config.serverUrl, config.name);
+      }
     });
 
   program
@@ -313,7 +385,7 @@ export function buildProgram(): Command {
     .description('Forget this machine locally (server record is kept)')
     .action(async () => {
       const config = loadDaemonConfig({});
-      await stopSupervisor(config.home);
+      await stopRunner(config.home);
       const forgot = forgetMachine(statePaths(config.home, config.workspacesDir));
       process.stdout.write(
         forgot
@@ -350,6 +422,8 @@ export function buildProgram(): Command {
           ? `Running: pid ${daemon.pid} (since ${new Date(daemon.startedAt).toISOString()})\n`
           : 'Not running\n',
       );
+      const serviceLine = serviceStatusLine(config.home);
+      if (serviceLine !== null) process.stdout.write(`${serviceLine}\n`);
     });
 
   program

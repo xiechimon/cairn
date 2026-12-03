@@ -57,7 +57,7 @@ cairn start --server http://127.0.0.1:8787
 
 The script downloads the Runner archive (`cairn-runner-<version>-<os>-<arch>.tar.gz`, built for macOS arm64/x64 and Linux x64) from the latest GitHub release into `~/.cairn-runner` and puts a `cairn` command in `~/.local/bin`. The Runner then updates itself from the same releases; do not reinstall it to update. The `@xiechimon/cairn-cli` npm package is no longer recommended: it is stuck at 0.2.3 and cannot follow current builds.
 
-The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Machines → Add machine** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. Later, `cairn start` alone is enough; there are also `cairn stop`, `restart`, `logs -f` and `status`.
+The first start prints an authorization link and an 8-character approval code (`XXXX-XXXX`). Open the link in the browser where you use Cairn — or enter the 8-character code in **Settings → Machines → Add machine** — and approve the machine; the daemon then connects by itself and keeps its credentials in `~/.cairn/machine.json`. On a headless machine without a local browser, open that printed link or enter the 8-character code on another machine where you are signed in (or confirm its `enroll=` ID via `POST /api/machine/enroll/confirm` with your owner token as shown above). When the Runner is on another machine, use the address that reaches your server instead. On Linux the first `cairn start` also keeps the Runner running after reboots ([details](#keep-the-daemon-running-on-linux)); there are also `cairn stop`, `restart`, `logs -f` and `status`.
 
 
 ## Public webpages and optional platform channels
@@ -128,30 +128,11 @@ The watch-mode dev stack, one process each: `pnpm dev:web`, `pnpm dev:server`, `
 
 ## Keep the daemon running on Linux
 
-Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, `cairn start` and `cairn restart` try to launch the daemon as a transient systemd user unit (`cairn-daemon-<id>.service`) and print its name. When `systemd-run --user` is unavailable, they print a warning and fall back to a plain background process, which still claims and runs tasks normally.
+Tasks run directly on the Runner host in isolated git worktrees; no container runtime or bubblewrap sandbox is required. On Linux, the first `cairn start` installs the Runner as a systemd user service, `~/.config/systemd/user/cairn-daemon.service` (`cairn-daemon-<hash>.service` for another `CAIRN_HOME`), enables and starts it, and turns on lingering with `loginctl enable-linger` so it starts at boot before anyone logs in. The Runner then comes back by itself after a reboot, a logout or a crash. If lingering is refused, the service starts when you log in, and `cairn start` prints the `sudo loginctl enable-linger <user>` command for boot-time start.
 
-A transient unit or plain background process ends when you log out or reboot. To keep the daemon running across logouts and reboots, enroll the machine as in [Run builds on your own machines](#run-builds-on-your-own-machines), stop it with `cairn stop`, and create `~/.config/systemd/user/cairn-daemon.service`, using `command -v cairn` and `command -v node` for the two paths:
+`cairn start` again is safe: a running service is left alone, and changed options (such as `--server`) take effect with `cairn restart`. `cairn status` names the service. `cairn stop` stops and disables the service and deletes its unit file, so the Runner stays off, also after a reboot, until the next `cairn start`; it is also the first step to uninstall (then delete `~/.cairn-runner` and `~/.local/bin/cairn`, and run `loginctl disable-linger` if nothing else of yours needs to run while you are logged out). A unit file you wrote yourself under the same name is used as is and never rewritten or deleted.
 
-```ini
-[Unit]
-Description=Cairn daemon
-
-[Service]
-Environment=PATH=/directory/of/node:/usr/local/bin:/usr/bin:/bin
-ExecStart=/path/to/cairn start --foreground
-Restart=on-failure
-
-[Install]
-WantedBy=default.target
-```
-
-```sh
-systemctl --user daemon-reload
-systemctl --user enable --now cairn-daemon.service
-loginctl enable-linger "$USER"
-```
-
-`loginctl enable-linger` keeps the user manager, and with it the daemon, running after you log out.
+The service keeps `PATH`, locale, proxy and `CAIRN_*` variables from the shell that ran `cairn start` in `runner-service-env.json` inside `CAIRN_HOME` (mode 0600), and also reads your login shell's environment when it starts. Run `cairn start` again after changing them, or after moving Node.js (for example with nvm). Without a systemd user manager (most containers, WSL without systemd), `cairn start` runs the Runner as a plain background process and says it will not come back after a reboot; use `cairn start --foreground` under your own process manager instead.
 
 ## Next steps
 
