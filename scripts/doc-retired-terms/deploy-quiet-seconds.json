@@ -1,0 +1,6 @@
+{
+  "pattern": "CAIRN_DEPLOY_QUIET_SECONDS",
+  "canary": "CAIRN_DEPLOY_QUIET_SECONDS",
+  "reason": "the self-deploy watcher stopped waiting for a quiet window after Coordinator chat on 2026-12-03; a deploy drains the in-flight turn instead",
+  "baseline": {}
+}

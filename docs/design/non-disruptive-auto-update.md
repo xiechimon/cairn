@@ -10,7 +10,7 @@
 | 2 | Release `deploy_lease` (`draining`) in `background-update.ts` / `background-updater.ts` immediately after the restarted resident server passes its initial readiness probe instead of blocking Coordinator/Runner claims across the 30s health probation (re-acquiring lease only on rollback); enforce 12h auto-update cooldown in `background-updater.ts` unless `force: true` | Changing `app.cairn.host` plist layout, SQLite snapshot naming, or manual UI retry controls | `apps/desktop/src/background-update.ts`, `apps/desktop/src/background-updater.ts`, `apps/desktop/scripts/background-update.test.ts` | `apps/desktop/scripts/background-update.test.ts` |
 | 3 | Enforce a 12h per-runner automatic self-update cooldown (`lastAutoUpdatedAt` persisted in `<CAIRN_HOME>/self-update/state.json`) unless protocol compatibility requires immediate catch-up | Changing runner archive signing/extraction, exit code `75` launcher protocol, or read-only install refusal | `packages/shared/src/protocol/machine-wire.ts`, `apps/server/src/routes-machine.ts`, `apps/daemon/src/self-update.ts`, `apps/daemon/src/self-update-bootstrap.ts`, `apps/daemon/src/machine-loop.ts`, `apps/server/test/server-version.test.ts`, `apps/daemon/test/self-update.test.ts` | `apps/daemon/test/self-update.test.ts` |
 | 4 | Throttle automatic `desktop-release` promotion on `main` (`RELEASE_PROMOTE_INTERVAL_MS = 12h` since highest published `desktop-v*` release), keeping manual `workflow_dispatch` immediate for hotfixes | Splitting multiple public download channels or adding a channel dropdown to product Settings | `scripts/ops/release-decide.mjs`, `.github/workflows/desktop-release.yml`, `scripts/desktop-release.test.mjs` | `scripts/desktop-release.test.mjs` |
-| 5 | Owner dev self-deploy throttling & active-conversation avoidance: gate `deploy-watch.sh` (before acquiring `deploy_lease = 'draining'`) on `CAIRN_DEPLOY_MIN_INTERVAL_SECONDS` (default `7200`s) and `CAIRN_DEPLOY_QUIET_SECONDS` (default `300`s) with a `$STATE/deploy-now` bypass flag, wait for `chief_thread.activeRun` / `coordinator_input` in `deploy-self.sh` `active_work_count()`, and relax `install-self-deploy.sh` timer from `15s` to `5m` (`AccuracySec=30s`) | Surfacing owner dev self-deploy knobs in product UI/Settings or removing `deploy_lease` safety during swap | `scripts/ops/deploy-watch.sh`, `scripts/ops/deploy-self.sh`, `scripts/ops/install-self-deploy.sh`, `scripts/ops/deploy-self.test.mjs` | `scripts/ops/deploy-self.test.mjs` |
+| 5 | Owner dev self-deploy throttling & active-conversation avoidance: gate `deploy-watch.sh` (before acquiring `deploy_lease = 'draining'`) on `CAIRN_DEPLOY_MIN_INTERVAL_SECONDS` (default `7200`s) with a `$STATE/deploy-now` bypass flag, never skipping because the owner is chatting (a deploy drains the in-flight Coordinator turn through `chief_thread.activeRun` / `coordinator_input` in `deploy-self.sh` `active_work_count()`), and relax `install-self-deploy.sh` timer from `15s` to `5m` (`AccuracySec=30s`) | Surfacing owner dev self-deploy knobs in product UI/Settings or removing `deploy_lease` safety during swap | `scripts/ops/deploy-watch.sh`, `scripts/ops/deploy-self.sh`, `scripts/ops/install-self-deploy.sh`, `scripts/ops/deploy-self.test.mjs` | `scripts/ops/deploy-self.test.mjs` |
 
 ## User scenario
 
@@ -52,7 +52,7 @@ Background Release Discovery (Server & Desktop):
 Dev Self-Deploy (`tw-dev`, owner-only via deploy.env):
   timer (5m + jitter) ─▶ [new green main commit?]
                             ├─ manual (--now / $STATE/deploy-now) ─▶ drain active turns/steps ─▶ deploy
-                            └─ auto ─▶ [now - lastDeploy >= 2h AND quiet >= 5m AND activeWork == 0?]
+                            └─ auto ─▶ [now - lastDeploy >= interval AND claimed steps/computer calls == 0?]
                                           ├─ no  ─▶ skip without acquiring deploy_lease ('accepting' stays intact)
                                           └─ yes ─▶ acquire deploy_lease ─▶ build/swap/restart ─▶ release lease
 ```
@@ -66,7 +66,7 @@ Dev Self-Deploy (`tw-dev`, owner-only via deploy.env):
 | `deploy_lease` (`status = 'draining' \| 'accepting'`) in `server.db` | `background-update.ts` (released post-initial-readiness; re-acquired on rollback), `deploy-self.sh` | `coordinator/index.ts` (`claimHead`), `machine-claim.ts`, `step-queue.ts` |
 | `<CAIRN_HOME>/self-update/state.json` (`lastAutoUpdatedAt`) | `apps/daemon/src/self-update.ts`, `apps/daemon/src/self-update-bootstrap.ts` | `apps/daemon/src/self-update.ts` |
 | `desktop-latest.json` published releases cadence | `.github/workflows/desktop-release.yml` + `scripts/ops/release-decide.mjs` | `apps/server/src/services/release-watcher.ts`, `apps/desktop/src/update-core.ts` |
-| `$CAIRN_DEPLOY_STATE/{deployed.json,deploy-now}` & owner `deploy.env` (`CAIRN_DEPLOY_MIN_INTERVAL_SECONDS`, `CAIRN_DEPLOY_QUIET_SECONDS`) | `scripts/ops/deploy-watch.sh`, `scripts/ops/deploy-self.sh` | `scripts/ops/deploy-watch.sh` |
+| `$CAIRN_DEPLOY_STATE/{deployed.json,deploy-now}` & owner `deploy.env` (`CAIRN_DEPLOY_MIN_INTERVAL_SECONDS`) | `scripts/ops/deploy-watch.sh`, `scripts/ops/deploy-self.sh` | `scripts/ops/deploy-watch.sh` |
 
 ## Edge cases
 

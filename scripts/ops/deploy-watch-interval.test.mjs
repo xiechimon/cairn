@@ -52,7 +52,6 @@ exit 0
       CAIRN_DEPLOY_BUILD_CHECKOUT: checkout,
       CAIRN_DEPLOY_APP_ROOT: appRoot,
       CAIRN_DATA_DIR: dataDir,
-      CAIRN_DEPLOY_QUIET_SECONDS: '0',
     };
     delete env.CAIRN_DEPLOY_MIN_INTERVAL_SECONDS;
     return spawnSync('bash', [WATCH], { env, encoding: 'utf8', timeout: 10_000 });

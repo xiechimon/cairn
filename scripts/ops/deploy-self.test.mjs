@@ -1936,7 +1936,6 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
 
     const skipped = await f.run(WATCH, [], {
       CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-      CAIRN_DEPLOY_QUIET_SECONDS: '0',
     });
     assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
     assert.match(skipped.stdout, /min-interval|cooldown|throttl/i);
@@ -1958,7 +1957,6 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
     );
     const deployed = await f.run(WATCH, [], {
       CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-      CAIRN_DEPLOY_QUIET_SECONDS: '0',
     });
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -1976,9 +1974,7 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
         host: 'fixture-host',
       }),
     );
-    const defaultSkipped = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_QUIET_SECONDS: '0',
-    });
+    const defaultSkipped = await f.run(WATCH, [], {});
     assert.equal(defaultSkipped.status, 0, defaultSkipped.stderr + defaultSkipped.stdout);
     assert.match(defaultSkipped.stdout, /min-interval/i);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -1995,9 +1991,7 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
         host: 'fixture-host',
       }),
     );
-    const defaultDeployed = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_QUIET_SECONDS: '0',
-    });
+    const defaultDeployed = await f.run(WATCH, [], {});
     assert.equal(defaultDeployed.status, 0, defaultDeployed.stderr + defaultDeployed.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), defaultCooldownTarget);
   } finally {
@@ -2005,46 +1999,27 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
   }
 });
 
-test('deploy-watch waits out quiet conversation window and ignores archived threads', async () => {
+test('deploy-watch deploys while the owner is still chatting with the Coordinator', async () => {
   const f = await fixture();
   try {
     createConversationTables(f.db);
     const now = Date.now();
     sqlite(
       f.db,
-      `insert into chief_thread values ('t-arch', ${now - 10_000}, null, ${now - 20_000});
-       insert into chief_message values ('m-arch', 't-arch', ${now - 5_000});
-       insert into chief_thread values ('t-live', ${now - 60_000}, null, null);
-       insert into chief_message values ('m-live', 't-live', ${now - 90_000});`,
+      `insert into chief_thread values ('t-live', ${now - 5_000}, null, null);
+       insert into chief_message values ('m-live', 't-live', ${now - 5_000});`,
     );
-    const target = pushTarget(f, 'quiet-buffer');
-
-    const skipped = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0',
-      CAIRN_DEPLOY_QUIET_SECONDS: '300',
-    });
-    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
-    assert.match(skipped.stdout, /quiet|active/i);
-    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
-    assert.equal(f.log('lease-requests.log'), '');
-
-    sqlite(
-      f.db,
-      `update chief_thread set lastTurnAt=${now - 600_000} where id='t-live';
-       update chief_message set createdAt=${now - 600_000} where id='m-live';`,
-    );
-    const deployed = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0',
-      CAIRN_DEPLOY_QUIET_SECONDS: '300',
-    });
+    const target = pushTarget(f, 'owner-chatting');
+    const deployed = await f.run(WATCH, [], { CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0' });
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
+    assert.doesNotMatch(deployed.stdout, /quiet buffer/);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
   } finally {
     f.close();
   }
 });
 
-test('deploy-watch --now and $STATE/deploy-now bypass interval and quiet gates immediately', async () => {
+test('deploy-watch --now and $STATE/deploy-now bypass the interval gate immediately', async () => {
   const f = await fixture();
   try {
     createConversationTables(f.db);
@@ -2071,7 +2046,6 @@ test('deploy-watch --now and $STATE/deploy-now bypass interval and quiet gates i
     const firstTarget = pushTarget(f, 'now-flag');
     const byFlag = await f.run(WATCH, ['--now'], {
       CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-      CAIRN_DEPLOY_QUIET_SECONDS: '300',
     });
     assert.equal(byFlag.status, 0, byFlag.stderr + byFlag.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), firstTarget);
@@ -2080,7 +2054,6 @@ test('deploy-watch --now and $STATE/deploy-now bypass interval and quiet gates i
     writeFileSync(join(f.state, 'deploy-now'), '1\n');
     const byFile = await f.run(WATCH, [], {
       CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-      CAIRN_DEPLOY_QUIET_SECONDS: '300',
     });
     assert.equal(byFile.status, 0, byFile.stderr + byFile.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), secondTarget);

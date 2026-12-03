@@ -10,7 +10,6 @@ REPO="${CAIRN_REPO:-xiechimon/cairn}"
 REQUIRED_CHECKS="${CAIRN_REQUIRED_CHECKS:-check pack-smoke e2e-gate}"
 SCAN_COMMITS="${CAIRN_DEPLOY_SCAN_COMMITS:-50}"
 MIN_INTERVAL_SECONDS="${CAIRN_DEPLOY_MIN_INTERVAL_SECONDS:-900}"
-QUIET_SECONDS="${CAIRN_DEPLOY_QUIET_SECONDS:-300}"
 LAG_LIMIT_SECONDS="${CAIRN_DEPLOY_LAG_LIMIT_SECONDS:-7200}"
 MACHINE_NAME="${CAIRN_DEPLOY_MACHINE_NAME:-$(hostname -s)}"
 LAG_ISSUES="${CAIRN_DEPLOY_LAG_ISSUES:-0}"
@@ -52,7 +51,7 @@ has_table() {
   [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
 }
 
-precheck_cadence_and_quiet() {
+precheck_cadence_and_work() {
   if [ "$MIN_INTERVAL_SECONDS" -gt 0 ] 2>/dev/null && [ -s "$STATE/deployed.json" ]; then
     local elapsed_since_deploy
     elapsed_since_deploy="$(node -e '
@@ -79,34 +78,9 @@ precheck_cadence_and_quiet() {
   if has_table computer_call; then
     active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)))
   fi
-  if has_table chief_thread; then
-    active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || echo 0)))
-    if has_table coordinator_input; then
-      active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from coordinator_input i join chief_thread t on t.id=i.threadId where i.state='pending' and t.archivedAt is null" 2>/dev/null || echo 0)))
-    fi
-  fi
   if [ "$active_count" -gt 0 ]; then
     log "skipping auto deploy while active work is running (active=$active_count)"
     return 1
-  fi
-  if [ "$QUIET_SECONDS" -gt 0 ] 2>/dev/null && has_table chief_thread; then
-    local last_turn=0 last_msg=0 last_activity=0 quiet_elapsed=""
-    last_turn="$(sqlite_ro "$DB" "select coalesce(max(lastTurnAt), 0) from chief_thread where archivedAt is null" 2>/dev/null || echo 0)"
-    if has_table chief_message; then
-      last_msg="$(sqlite_ro "$DB" "select coalesce(max(m.createdAt), 0) from chief_message m join chief_thread t on t.id=m.threadId where t.archivedAt is null" 2>/dev/null || echo 0)"
-    fi
-    last_activity="$last_turn"
-    [ "${last_msg:-0}" -gt "${last_activity:-0}" ] 2>/dev/null && last_activity="$last_msg"
-    if [ "${last_activity:-0}" -gt 0 ] 2>/dev/null; then
-      quiet_elapsed="$(node -e '
-        const ts = Number(process.argv[1]);
-        if (Number.isFinite(ts) && ts > 0) process.stdout.write(String(Math.floor((Date.now() - ts) / 1000)));
-      ' "$last_activity" 2>/dev/null || true)"
-      if [ -n "$quiet_elapsed" ] && [ "$quiet_elapsed" -ge 0 ] && [ "$quiet_elapsed" -lt "$QUIET_SECONDS" ]; then
-        log "skipping auto deploy during quiet buffer (${quiet_elapsed}s < ${QUIET_SECONDS}s)"
-        return 1
-      fi
-    fi
   fi
   return 0
 }
@@ -183,7 +157,7 @@ if [ -e "$STATE/hold" ]; then
   log "holding: $(head -n1 "$STATE/hold")"
   exit 0
 fi
-if [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_quiet; then
+if [ "$DEPLOY_NOW" = 0 ] && ! precheck_cadence_and_work; then
   exit 0
 fi
 
