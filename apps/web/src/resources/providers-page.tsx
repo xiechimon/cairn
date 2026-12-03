@@ -235,7 +235,8 @@ function withQuotaSummary(
   now: number,
   reading: boolean,
 ): { account: SubscriptionAccount; summary: QuotaSummaryState | null } {
-  const pools = quotaPools(currentQuotaWindows(account.windows, now));
+  const inUse = account.state !== 'expired' && account.enabled !== false;
+  const pools = inUse ? quotaPools(currentQuotaWindows(account.windows, now)) : [];
   if (pools.length > 0) {
     const healthy =
       account.state === 'ok' &&
@@ -252,10 +253,7 @@ function withQuotaSummary(
   }
   const keys = QUOTA_POOL_KEYS[account.vendor];
   const readsQuota =
-    keys !== undefined &&
-    account.state !== 'expired' &&
-    account.enabled !== false &&
-    (account.vendor !== 'antigravity' || account.hasToken === false);
+    keys !== undefined && inUse && (account.vendor !== 'antigravity' || account.hasToken === false);
   return {
     account,
     summary: readsQuota ? { kind: reading ? 'loading' : 'unknown', keys } : null,

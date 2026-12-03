@@ -2031,6 +2031,7 @@ export const EN: Record<string, string> = {
   计费周期: 'Billing period',
   全部模型: 'All models',
   按量计费: 'Pay as you go',
+  暂无读数: 'No reading',
   '{window} 剩余': '{window} left',
   未上报: 'not reported',
   不可用: 'Unavailable',

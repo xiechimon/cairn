@@ -520,67 +520,90 @@ test('an account nobody has used says so once, and still has a quota line of its
 });
 
 for (const width of [1440, 390]) {
-  test(`a row with two quota pools is as tall as the one-pool row beside it (${width}px)`, async ({
-    page,
-  }) => {
-    const now = Date.now();
-    const reading = (name: string, utilization: number) => ({
-      name,
-      utilization,
-      resetsAt: now + 50 * 3_600_000,
-      observedAt: now,
-    });
-    await page.setViewportSize({ width, height: 900 });
-    await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
-      if (path === '/api/teams/t1/claude-subscriptions')
-        return json([
-          {
-            id: 'one-pool',
-            kind: 'claude-subscription',
-            label: 'Claude',
-            accountName: 'owner@example.com',
-            expiresAt: null,
-            createdAt: now,
-            windows: [reading('five_hour', 0.3), reading('seven_day', 0.46)],
-          } satisfies ClaudeSubscriptionListEntry,
-        ]);
-      if (path === '/api/teams/t1/antigravity-subscriptions')
-        return json([
-          {
-            id: 'two-pools',
-            kind: 'antigravity-subscription',
-            label: 'Antigravity',
-            accountName: 'owner@example.org',
-            hasToken: false,
-            runnerId: 'r1',
-            runnerLogin: 'ok',
-            expiresAt: null,
-            enabled: true,
-            createdAt: now,
-            windows: [
-              reading('gemini-5h', 0.68),
-              reading('gemini-weekly', 0.18),
-              reading('3p-5h', 0.36),
-              reading('3p-weekly', 0.5),
+  for (const accountLine of [true, false]) {
+    test(`one-pool, two-pool and API-key rows share one height ${accountLine ? 'with' : 'without'} an account line (${width}px)`, async ({
+      page,
+    }) => {
+      const now = Date.now();
+      const reading = (name: string, utilization: number) => ({
+        name,
+        utilization,
+        resetsAt: now + 50 * 3_600_000,
+        observedAt: now,
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await mockLive(page, { threads: [], messages: [] }, (path, _route, json) => {
+        if (path === '/api/teams/t1/claude-subscriptions')
+          return json([
+            {
+              id: 'one-pool',
+              kind: 'claude-subscription',
+              label: 'Claude',
+              ...(accountLine ? { accountName: 'owner@example.com' } : {}),
+              expiresAt: null,
+              createdAt: now,
+              windows: [reading('five_hour', 0.3), reading('seven_day', 0.46)],
+            } satisfies ClaudeSubscriptionListEntry,
+          ]);
+        if (path === '/api/teams/t1/antigravity-subscriptions')
+          return json([
+            {
+              id: 'two-pools',
+              kind: 'antigravity-subscription',
+              label: 'Antigravity',
+              ...(accountLine ? { accountName: 'owner@example.org' } : {}),
+              hasToken: false,
+              runnerId: 'r1',
+              runnerLogin: 'ok',
+              expiresAt: null,
+              enabled: true,
+              createdAt: now,
+              windows: [
+                reading('gemini-5h', 0.68),
+                reading('gemini-weekly', 0.18),
+                reading('3p-5h', 0.36),
+                reading('3p-weekly', 0.5),
+              ],
+            } satisfies AntigravitySubscriptionListEntry,
+          ]);
+        if (path === '/api/teams/t1/providers')
+          return json({
+            presets: [],
+            providers: [
+              {
+                id: 'metered',
+                providerId: 'anthropic',
+                label: 'Anthropic',
+                kind: 'preset',
+                baseUrl: 'https://api.anthropic.com',
+                api: 'anthropic-messages',
+                models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+              },
             ],
-          } satisfies AntigravitySubscriptionListEntry,
-        ]);
-      if (path === '/api/teams/t1/providers') return json({ presets: [], providers: [] });
-      if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-      return undefined;
+          });
+        if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
+        return undefined;
+      });
+      await page.goto('/app/settings/routing');
+      const rows = page.getByTestId('provider-instance');
+      await expect(rows).toHaveCount(3);
+      const row = (id: string) => page.locator(`[data-instance-id="subscription:${id}"]`);
+      await expect(row('two-pools').getByTestId('subscription-quota-pool')).toHaveCount(2);
+      await expect(row('one-pool').getByTestId('subscription-quota-pool')).toHaveCount(1);
+      await expect(row('one-pool').getByTestId('provider-secondary')).toHaveCount(accountLine ? 1 : 0);
+      await expect(
+        page.locator('[data-instance-id="provider:metered"]').getByTestId('provider-secondary'),
+      ).toHaveText('按量计费');
+      const heights = await rows.evaluateAll((list) =>
+        list.map((item) => item.getBoundingClientRect().height),
+      );
+      expect(new Set(heights).size, `row heights ${heights.join(', ')}`).toBe(1);
+      const summary = (await row('two-pools').getByTestId('subscription-quota-summary').boundingBox())!;
+      const box = (await row('two-pools').boundingBox())!;
+      expect(summary.y, 'the summary stays inside its row').toBeGreaterThan(box.y);
+      expect(summary.y + summary.height, 'the summary stays inside its row').toBeLessThan(
+        box.y + box.height,
+      );
     });
-    await page.goto('/app/settings/routing');
-    const row = (id: string) => page.locator(`[data-instance-id="subscription:${id}"]`);
-    await expect(row('two-pools').getByTestId('subscription-quota-pool')).toHaveCount(2);
-    await expect(row('one-pool').getByTestId('subscription-quota-pool')).toHaveCount(1);
-    const height = async (id: string) =>
-      (await row(id).getByRole('button', { name: /owner@/ }).boundingBox())!.height;
-    expect(await height('two-pools')).toBeCloseTo(await height('one-pool'), 1);
-    const summary = (await row('two-pools').getByTestId('subscription-quota-summary').boundingBox())!;
-    const box = (await row('two-pools').boundingBox())!;
-    expect(summary.y, 'the summary stays inside its row').toBeGreaterThan(box.y);
-    expect(summary.y + summary.height, 'the summary stays inside its row').toBeLessThan(
-      box.y + box.height,
-    );
-  });
+  }
 }
