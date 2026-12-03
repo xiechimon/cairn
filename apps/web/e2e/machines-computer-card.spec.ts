@@ -312,7 +312,9 @@ test('Take over is a click, not a hover: the pointer takes nothing, Take over pa
   await expect(enlarged.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'true', {
     timeout: 15_000,
   });
-  await expect.poll(() => screenOpens).toContainEqual({ kind: 'control', leaseId: 'lease-1' });
+  await expect
+    .poll(() => screenOpens)
+    .toEqual([{ kind: 'view' }, { kind: 'control', leaseId: 'lease-1' }]);
   const bar = enlarged.getByTestId('machine-screen-bar');
   await expect(bar).toHaveAttribute('data-shown', 'true');
   await expect(bar).toContainText('你在操作，Coordinator 先等着');

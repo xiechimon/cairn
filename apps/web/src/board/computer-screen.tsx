@@ -71,11 +71,13 @@ export function MachineScreenSurface({
   computer,
   leaseId,
   interactive,
+  awaitControl = false,
 }: {
   teamId: string;
   computer: ComputerRecord;
   leaseId: string | null;
   interactive: boolean;
+  awaitControl?: boolean;
 }) {
   const { t } = useI18n();
   const host = useRef<HTMLDivElement>(null);
@@ -100,6 +102,7 @@ export function MachineScreenSurface({
     let rfb: NovncRfb | null = null;
     setStatus('connecting');
     setRefusal(null);
+    if (awaitControl && controlLease === null) return;
     const connect = async () => {
       try {
         const opened = await openComputerScreen(
@@ -164,7 +167,15 @@ export function MachineScreenSurface({
       rfb?.disconnect();
       target.replaceChildren();
     };
-  }, [teamId, computer.id, computer.machine.online, interactive, controlLease, online]);
+  }, [
+    teamId,
+    computer.id,
+    computer.machine.online,
+    interactive,
+    controlLease,
+    online,
+    awaitControl,
+  ]);
 
   useEffect(() => {
     const rfb = rfbRef.current;

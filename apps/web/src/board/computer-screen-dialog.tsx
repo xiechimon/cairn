@@ -202,6 +202,7 @@ export function ComputerScreenDialog({
           computer={computer}
           leaseId={leaseId}
           interactive={leaseId !== null}
+          awaitControl={docked}
         />
         <div
           ref={reveal.bar}
