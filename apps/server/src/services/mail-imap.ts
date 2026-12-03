@@ -30,6 +30,8 @@ export type OpenMailbox = (config: MailboxConfig) => Promise<MailboxSession>;
 
 export class MailAuthError extends Error {}
 
+export class MailCommandError extends Error {}
+
 export const MAIL_SOURCE_MAX_BYTES = 256 * 1024;
 const IDLE_RESTART_MS = 5 * 60 * 1000;
 const CONNECT_TIMEOUT_MS = 30 * 1000;
@@ -186,6 +188,13 @@ async function withInbox<T>(config: MailboxConfig, run: (client: ImapFlow) => Pr
   try {
     await client.mailboxOpen('INBOX', { readOnly: true });
     return await run(client);
+  } catch (error) {
+    const reply = error as { responseStatus?: string; responseText?: string };
+    if (reply.responseStatus === 'NO' || reply.responseStatus === 'BAD')
+      throw new MailCommandError(
+        `${reply.responseStatus} ${clean(reply.responseText) ?? ''}`.trim().slice(0, 200),
+      );
+    throw error;
   } finally {
     try {
       await client.logout();

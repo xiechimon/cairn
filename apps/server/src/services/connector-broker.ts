@@ -38,7 +38,13 @@ import {
   recordEffect,
   settleEffectRow,
 } from './external-effects.js';
-import { imapMailReader, MailAuthError, type MailboxConfig, type MailReader } from './mail-imap.js';
+import {
+  imapMailReader,
+  MailAuthError,
+  type MailboxConfig,
+  MailCommandError,
+  type MailReader,
+} from './mail-imap.js';
 import { type SendMail, sendSmtpMail } from './mail-smtp.js';
 import {
   CONNECTOR_TOOL_HYDRATE_BOUND_MS,
@@ -504,9 +510,41 @@ function mailboxFor(
   };
 }
 
+function oneLine(value: string | null): string | null {
+  const text = value?.replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim();
+  return text === undefined || text === '' ? null : text;
+}
+
 function mailSender(name: string | null, address: string | null): string {
-  if (name !== null && address !== null) return `${name} <${address}>`;
-  return name ?? address ?? '(unknown sender)';
+  const shownName = oneLine(name);
+  const shownAddress = oneLine(address);
+  if (shownName !== null && shownAddress !== null) return `${shownName} <${shownAddress}>`;
+  return shownName ?? shownAddress ?? '(unknown sender)';
+}
+
+async function withMailServer<T>(
+  deps: ConnectorBrokerDeps,
+  ctx: ConnectorCallContext,
+  actionId: string,
+  params: unknown,
+  call: () => Promise<T>,
+): Promise<T> {
+  let result: T;
+  try {
+    result = await call();
+  } catch (err) {
+    journalRow(deps, ctx, actionId, MAIL_CONNECTOR_SLUG, params, 'error');
+    if (err instanceof MailCommandError)
+      throw new HttpError(502, `the mail server refused the request: ${err.message}`);
+    if (err instanceof MailAuthError)
+      throw new HttpError(
+        409,
+        'the mail server rejected the saved password; reconnect the mailbox in Settings',
+      );
+    throw new HttpError(502, 'could not reach the mail server; try again later');
+  }
+  ctx.assertTurnClaim?.();
+  return result;
 }
 
 async function executeMailRead(
@@ -517,61 +555,63 @@ async function executeMailRead(
 ): Promise<string> {
   const entry = connectorActionEntry(MAIL_CONNECTOR_SLUG, tool, { readOnlyHint: true });
   const reader = deps.readMail ?? imapMailReader;
-  try {
-    if (tool === MAIL_SEARCH_TOOL) {
-      const args = parseWith(mailSearchArgsSchema, params, 'args');
-      const box = mailboxFor(deps, ctx, args.account);
-      const limit = args.limit ?? MAIL_SEARCH_LIMIT_DEFAULT;
-      const hits = await reader.search(box.config, {
+  if (ctx.untrustedTurn === true) {
+    journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, params, 'error');
+    throw new HttpError(
+      403,
+      'mailbox search and read are not available in a turn woken by incoming mail or by an approval from one; the owner can ask for it in a message of their own',
+    );
+  }
+  if (tool === MAIL_SEARCH_TOOL) {
+    const args = parseWith(mailSearchArgsSchema, params, 'args');
+    const box = mailboxFor(deps, ctx, args.account);
+    const limit = args.limit ?? MAIL_SEARCH_LIMIT_DEFAULT;
+    const hits = await withMailServer(deps, ctx, entry.id, args, () =>
+      reader.search(box.config, {
         ...(args.query === undefined ? {} : { text: args.query }),
         ...(args.from === undefined ? {} : { from: args.from }),
         ...(args.subject === undefined ? {} : { subject: args.subject }),
         ...(args.since === undefined ? {} : { since: args.since }),
         limit,
-      });
-      journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, args, 'run');
-      if (hits.length === 0) return `No message in ${box.address} INBOX matches.`;
-      const lines = hits.map(
-        (hit) =>
-          `uid ${hit.uid} · ${hit.date ?? 'no date'} · ${mailSender(hit.fromName, hit.fromAddress)} · ${hit.subject ?? '(no subject)'}`,
-      );
-      return [
-        `${hits.length} message(s) in ${box.address} INBOX, newest first${hits.length === limit ? '; more may match, so narrow the search or raise limit' : ''}. Read one with connector_cairn-mail__read and its uid.`,
-        fenceMailText(`search@${box.address}`, lines.join('\n')),
-      ].join('\n');
-    }
-    const args = parseWith(mailReadArgsSchema, params, 'args');
-    const box = mailboxFor(deps, ctx, args.account);
-    const message = await reader.read(box.config, args.uid);
-    if (message === null)
-      throw new HttpError(404, `no message with uid ${args.uid} in ${box.address} INBOX`);
+      }),
+    );
     journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, args, 'run');
-    const chars = Array.from(message.text);
-    const body = chars.slice(0, MAIL_READ_TEXT_MAX).join('');
+    if (hits.length === 0) return `No message in ${box.address} INBOX matches.`;
+    const lines = hits.map(
+      (hit) =>
+        `uid ${hit.uid} · ${hit.date ?? 'no date'} · ${mailSender(hit.fromName, hit.fromAddress)} · ${oneLine(hit.subject) ?? '(no subject)'}`,
+    );
     return [
-      `Message uid ${message.uid} in ${box.address} INBOX.${chars.length > MAIL_READ_TEXT_MAX ? ` Body clipped to the first ${MAIL_READ_TEXT_MAX} characters.` : ''}`,
-      fenceMailText(
-        `uid-${message.uid}`,
-        [
-          `From: ${mailSender(message.fromName, message.fromAddress)}`,
-          `To: ${message.to ?? '(none)'}`,
-          `Date: ${message.date ?? '(none)'}`,
-          `Subject: ${message.subject ?? '(no subject)'}`,
-          '',
-          body === '' ? '(no text body)' : body,
-        ].join('\n'),
-      ),
+      `${hits.length} message(s) in ${box.address} INBOX, newest first${hits.length === limit ? '; more may match, so narrow the search or raise limit' : ''}. Read one with connector_cairn-mail__read and its uid.`,
+      fenceMailText(`search@${box.address}`, lines.join('\n')),
     ].join('\n');
-  } catch (err) {
-    journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, params, 'error');
-    if (err instanceof HttpError) throw err;
-    if (err instanceof MailAuthError)
-      throw new HttpError(
-        409,
-        'the mail server rejected the saved password; reconnect the mailbox in Settings',
-      );
-    throw new HttpError(502, 'could not reach the mail server; try again later');
   }
+  const args = parseWith(mailReadArgsSchema, params, 'args');
+  const box = mailboxFor(deps, ctx, args.account);
+  const message = await withMailServer(deps, ctx, entry.id, args, () =>
+    reader.read(box.config, args.uid),
+  );
+  if (message === null) {
+    journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, args, 'error');
+    throw new HttpError(404, `no message with uid ${args.uid} in ${box.address} INBOX`);
+  }
+  journalRow(deps, ctx, entry.id, MAIL_CONNECTOR_SLUG, args, 'run');
+  const chars = Array.from(message.text);
+  const body = chars.slice(0, MAIL_READ_TEXT_MAX).join('');
+  return [
+    `Message uid ${message.uid} in ${box.address} INBOX.${chars.length > MAIL_READ_TEXT_MAX ? ` Body clipped to the first ${MAIL_READ_TEXT_MAX} characters.` : ''}`,
+    fenceMailText(
+      `uid-${message.uid}`,
+      [
+        `From: ${mailSender(message.fromName, message.fromAddress)}`,
+        `To: ${oneLine(message.to) ?? '(none)'}`,
+        `Date: ${message.date ?? '(none)'}`,
+        `Subject: ${oneLine(message.subject) ?? '(no subject)'}`,
+        '',
+        body === '' ? '(no text body)' : body,
+      ].join('\n'),
+    ),
+  ].join('\n');
 }
 
 interface MailSendPayload {

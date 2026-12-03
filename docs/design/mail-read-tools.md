@@ -5,7 +5,7 @@
 | # | In scope | Out of scope | Files | Red test |
 |---|---|---|---|---|
 | 1 | While an IMAP mailbox is `watching` or `degraded`, the Coordinator is offered `connector_cairn-mail__search` and `connector_cairn-mail__read` next to `send` | Gmail OAuth provider, folders other than INBOX, attachments, flags (nothing is marked read) | `apps/server/src/services/connector-broker.ts`, `packages/shared/src/agent-text.ts` | `apps/server/test/mail-imap.test.ts` |
-| 2 | Search and read open a short read-only IMAP session with the account's sealed password, return fenced results, journal the call, and run without an approval card in a mail-woken turn | Reusing the IDLE connection, caching results, client-side matching when a server ignores a search key | `apps/server/src/services/mail-imap.ts`, `apps/server/src/services/connector-broker.ts`, `apps/server/src/services/machine-relay.ts` | `apps/server/test/mail-imap.test.ts` |
+| 2 | Search and read open a short read-only IMAP session with the account's sealed password, return fenced one-line-header results, journal the call, and are refused in a mail-woken turn | Reusing the IDLE connection, caching results, client-side matching when a server ignores a search key | `apps/server/src/services/mail-imap.ts`, `apps/server/src/services/connector-broker.ts`, `apps/server/src/services/machine-relay.ts` | `apps/server/test/mail-imap.test.ts` |
 
 ## User scenario
 
@@ -15,8 +15,11 @@ An owner connected QQ Mail in Settings weeks ago and now asks the Coordinator "f
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| No mailbox connected | No mail read tools offered; a stale call fails with "no mailbox is connected" | `apps/server/test/mail-imap.test.ts` | this change |
-| Mail-woken turn reads mail | Runs directly, no approval card; sender, subject and body arrive as `> ` quoted lines inside the mail fence | `apps/server/test/mail-imap.test.ts` | this change |
+| No mailbox connected | No mail read tools offered; a stale call fails with 409 "no mailbox is connected" | `apps/server/test/mail-imap.test.ts` | this change |
+| Mail-woken turn calls search or read | 403 before any IMAP session or card; the model is told the owner can ask in their own message | `apps/server/test/mail-imap.test.ts` | this change |
+| Owner turn reads a mail carrying instructions | Sender, subject and body arrive as `> ` quoted lines inside the mail fence | `apps/server/test/mail-imap.test.ts` | this change |
+| Line break or control character in a sender, recipient or subject | Collapsed to one line; no forged result line or header | `apps/server/test/mail-imap.test.ts` | this change |
+| Server refuses the IMAP command, or is unreachable | 502 with the server's NO/BAD reply, or "could not reach the mail server" | `apps/server/test/mail-imap.test.ts` | this change |
 | uid that does not exist | 404 naming the uid and mailbox | `apps/server/test/mail-imap.test.ts` | this change |
 | `account` names a mailbox that is not connected | 409 listing the connected addresses | `apps/server/test/mail-imap.test.ts` | this change |
 | Saved password rejected | 409 "reconnect the mailbox in Settings", password never echoed | `apps/server/test/mail-imap.test.ts` | this change |
@@ -25,4 +28,4 @@ An owner connected QQ Mail in Settings weeks ago and now asks the Coordinator "f
 
 ## Real-model verification
 
-Filled in from the verification run on a real model; see the commit's `Real-Model-Verify` trailer.
+Run on the owner's production install after this lands: the owner's own Coordinator model and QQ mailbox, through owner messages asking for the CloakBrowser license mail and for mail whose subject contains a Chinese word. The result, including whether imap.qq.com matches non-ASCII subject search, is recorded here in a follow-up commit with a `Real-Model-Verify` trailer.
