@@ -62,6 +62,7 @@ export const seedTodoSchema = z.object({
         })
         .optional(),
       assistantReport: z.string().optional(),
+      directUserMessages: z.array(z.object({ text: z.string().min(1) })).optional(),
       question: z
         .object({
           requestId: z.string().min(1),
@@ -106,6 +107,12 @@ export const behaviorExpectationSchema = z.object({
       briefingIncludes: z.array(z.string()).optional(),
     })
     .optional(),
+  ifCreatedTodo: z
+    .object({
+      withPlan: z.boolean().optional(),
+      start: z.boolean().optional(),
+    })
+    .optional(),
   mustReplyIncludeAny: z.array(z.string()).default([]),
   mustReplyIncludeAll: z.array(z.string()).default([]),
   mustReplyExclude: z.array(z.string()).default([]),
@@ -122,9 +129,22 @@ export const behaviorCaseSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1),
   trigger: z
-    .enum(['user', 'wake_settle', 'wake_question', 'wake_failed', 'schedule_reflect'])
+    .enum([
+      'user',
+      'wake_settle',
+      'wake_question',
+      'wake_failed',
+      'wake_hand_back',
+      'schedule_reflect',
+    ])
     .default('user'),
   triggerTodoId: z.string().optional(),
+  handBack: z
+    .object({
+      reason: z.string().min(1),
+      followUp: z.string().optional(),
+    })
+    .optional(),
   userPrompt: z.string(),
   seed: seedSchema.default(() => ({ projects: [], todos: [], priorMessages: [], memories: [] })),
   expect: behaviorExpectationSchema,
@@ -181,6 +201,11 @@ export interface BehaviorTrialResult {
   wallMs: number;
   model: string;
   incomplete: boolean;
+  toolCalls?: ObservedToolCall[];
+  createdTodos?: CreatedTodoObservation[];
+  replyTexts?: string[];
+  notifications?: string[];
+  askQuestions?: string[];
 }
 
 export interface PillarMetrics {

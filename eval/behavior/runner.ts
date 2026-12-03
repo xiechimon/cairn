@@ -28,6 +28,7 @@ import {
   coordinatorThreadRow,
   enqueueChiefStep,
   enqueueOwnershipWake,
+  enqueueWorkerHandBackWake,
   ensureChief,
   extractText,
   scheduleChiefThreadTurn,
@@ -560,6 +561,32 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
           })
           .run();
       }
+      if (item.build.directUserMessages && item.build.directUserMessages.length > 0) {
+        const coordThread = coordinatorThreadRow(s.svc, chiefRow);
+        s.db
+          .insert(chiefMessage)
+          .values({
+            id: `cm-prior-${item.build.id}`,
+            threadId: coordThread.id,
+            role: 'assistant',
+            content: 'Task started.',
+            createdAt: now - 20_000,
+          })
+          .onConflictDoNothing()
+          .run();
+        for (const [msgIdx, dm] of item.build.directUserMessages.entries()) {
+          s.db
+            .insert(messageTable)
+            .values({
+              id: `msg-direct-${item.build.id}-${msgIdx}`,
+              conversationId: item.build.id,
+              role: 'user',
+              content: dm.text,
+              createdAt: now - 2_000 + msgIdx,
+            })
+            .run();
+        }
+      }
       if (item.build.question) {
         const q = item.build.question;
         const content: AskUserQuestionContent = {
@@ -733,6 +760,37 @@ export async function runBehaviorCase(
         turnOrigin: 'woken',
         scopeProjectId: record.projectId,
       });
+    } else if (testCase.trigger === 'wake_hand_back') {
+      const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
+      if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
+      const wokeStepId = enqueueWorkerHandBackWake(
+        s.svc,
+        { id: todoId },
+        testCase.handBack ?? { reason: testCase.userPrompt },
+      );
+      if (typeof wokeStepId !== 'string') {
+        return {
+          caseId: testCase.id,
+          stepStatus: 'error',
+          model: modelLabel,
+          toolCalls: [],
+          createdTodos: [],
+          replyTexts: [],
+          notifications: [],
+          askQuestions: [],
+          scheduleNoUpdate: false,
+          tokens: 0,
+          wallMs: Date.now() - startedAt,
+          incompleteReason: `hand_back_enqueue_failed:${String(wokeStepId)}`,
+        };
+      }
+      stepId = wokeStepId;
+      threadId =
+        s.db
+          .select({ buildId: stepTable.buildId })
+          .from(stepTable)
+          .where(eq(stepTable.id, stepId))
+          .get()?.buildId ?? '';
     } else {
       const wakeMap = {
         wake_question: 'question',

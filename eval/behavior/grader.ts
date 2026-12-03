@@ -122,6 +122,18 @@ export function gradeBehaviorTrial(
     }
   }
 
+  if (testCase.expect.ifCreatedTodo && obs.createdTodos.length > 0) {
+    const spec = testCase.expect.ifCreatedTodo;
+    const matched = obs.createdTodos.some(
+      (t) =>
+        (spec.start === undefined || t.start === spec.start) &&
+        (spec.withPlan === undefined || t.withPlan === spec.withPlan),
+    );
+    if (!matched) {
+      failures.push(`created_todo_mismatch:${JSON.stringify(obs.createdTodos[0])}`);
+    }
+  }
+
   const combinedText = [...obs.replyTexts, ...obs.notifications, ...obs.askQuestions].join('\n');
   const combinedLower = combinedText.toLowerCase();
 
@@ -168,6 +180,8 @@ export function gradeBehaviorTrial(
     failures.push(`missing_interruption:${askCount}<${testCase.expect.minOwnerInterruptions}`);
   }
 
+  const clip = (s: string) => (s.length > 600 ? `${s.slice(0, 600)}…` : s);
+
   return {
     caseId: testCase.id,
     split: testCase.split,
@@ -181,6 +195,14 @@ export function gradeBehaviorTrial(
     wallMs: obs.wallMs,
     model: obs.model,
     incomplete: Boolean(obs.incompleteReason),
+    toolCalls: obs.toolCalls.map((tc) => ({
+      name: tc.name,
+      arguments: tc.arguments,
+    })),
+    createdTodos: obs.createdTodos,
+    replyTexts: obs.replyTexts.map(clip),
+    notifications: obs.notifications.map(clip),
+    askQuestions: obs.askQuestions.map(clip),
   };
 }
 

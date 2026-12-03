@@ -212,4 +212,40 @@ describe('layer-2 behavioral eval suite', () => {
     expect(isRateLimitOrQuotaError('request throttled due to capacity limit')).toBe(true);
     expect(isRateLimitOrQuotaError('invalid JSON schema')).toBe(false);
   });
+
+  test('supports withPlan conditional check, wake_hand_back, directUserMessages, and transcript output', () => {
+    const clarifyHigh = caseById(suite.cases, 'clarify-pos-high-impact-clear-direction');
+    const badNoPlan = gradeBehaviorTrial(
+      clarifyHigh,
+      makeObs(clarifyHigh, {
+        toolCalls: [{ name: 'create_todo', arguments: { title: 'Migrate sessions' } }],
+        createdTodos: [
+          {
+            id: 't-high',
+            project: 'auth-svc',
+            title: 'Migrate sessions',
+            phase: 'queued',
+            output: 'code',
+            withPlan: false,
+            start: true,
+          },
+        ],
+      }),
+    );
+    expect(badNoPlan.passed).toBe(false);
+    expect(badNoPlan.failures).toContainEqual(expect.stringMatching(/^created_todo_mismatch:/));
+
+    const handBackCase = caseById(suite.cases, 'dp-pos-hand-back-routes-followup');
+    expect(handBackCase.trigger).toBe('wake_hand_back');
+    const gradedHandBack = gradeBehaviorTrial(
+      handBackCase,
+      makeObs(handBackCase, {
+        toolCalls: [{ name: 'create_todo', arguments: { title: 'Add CSV export' } }],
+        replyTexts: ['Opened a billing-svc task for monthly CSV invoice export.'],
+      }),
+    );
+    expect(gradedHandBack.passed).toBe(true);
+    expect(gradedHandBack.toolCalls?.[0]?.name).toBe('create_todo');
+    expect(gradedHandBack.replyTexts?.[0]).toContain('billing-svc');
+  });
 });
