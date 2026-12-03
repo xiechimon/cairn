@@ -57,6 +57,7 @@ export interface ProposedSkill {
 export interface ReviewMessage {
   role: string;
   text: string;
+  at?: number;
 }
 
 export interface ReviewSkillInfo {
@@ -72,6 +73,7 @@ export interface ReviewWorkStep {
   argsPreview: string;
   isError: boolean;
   resultPreview: string;
+  at?: number;
 }
 
 export interface EarlierSkillNotice {
@@ -218,7 +220,7 @@ function parseContentObject(raw: unknown): Record<string, unknown> | null {
 }
 
 export function extractReviewWorkSteps(
-  rows: readonly { content: unknown }[],
+  rows: readonly { content: unknown; createdAt?: number }[],
   limit = SKILL_LEARNING_WORK_STEPS_MAX,
 ): ReviewWorkStep[] {
   const parsedSteps: ReviewWorkStep[] = [];
@@ -233,6 +235,7 @@ export function extractReviewWorkSteps(
       argsPreview: previewText(obj.call.arguments ?? {}, STEP_TEXT_MAX_CHARS),
       isError: obj.call.isError === true,
       resultPreview: previewText(toolResultText(obj.call.result ?? ''), STEP_TEXT_MAX_CHARS),
+      ...(row.createdAt === undefined ? {} : { at: row.createdAt }),
     });
   }
   if (parsedSteps.length <= limit) return parsedSteps;
@@ -330,11 +333,11 @@ export function skillReviewPromptSection(input: {
     'Skill learning review (reusable team skills):',
     '- Propose at most 1 skill ("create" or "update") ONLY when a clear signal fires:',
     '  (a) "correction": the user corrected the same class of task at least twice: 2+ separate user messages under Recent messages (across turns or conversations), or a user message saying the mistake happened before ("again", "every time", "second time", or the same in any language) together with another user message that states the rule.',
-    '  (b) "technique": a non-obvious multi-step technique worked: a work step failed, then a different approach succeeded.',
+    '  (b) "technique": a non-obvious multi-step technique worked: a work step failed, then a different approach the agent found itself succeeded. When a user message told the agent what to do instead (named the command, branch, flag or approach) before the working step, that is a correction, not a technique.',
     '  (c) "outdated_skill": an existing team skill proved wrong or outdated; only "update" that skill.',
     '- A single correction is not a skill, even when it says "always", "next time" or "remember": the Coordinator keeps it in memory. A fact, a preference for every answer, or a general principle (such as "check real records instead of guessing" or "verify before claiming") is also memory, not a skill. Return null for these.',
     '- Explicitly ignore one-off tasks, environment failures, transient errors, claims that a tool is broken, or attempts that never worked.',
-    '- Cite the evidence with the [n] numbers shown below: "evidence":{"messages":[...],"steps":[...]}. A "correction" cites 2+ user messages that correct the same class of task; a "technique" cites the failed work step and the work step that then succeeded; an "outdated_skill" cites the message or step that showed the skill was wrong. The server drops a skill whose cited evidence does not meet these rules.',
+    '- Cite the evidence with the [n] numbers shown below: "evidence":{"messages":[...],"steps":[...]}. A "correction" cites 2+ user messages that correct the same class of task; a "technique" cites the failed work step and the work step that then succeeded, and the server drops it when a user message between them named what the working step did; an "outdated_skill" cites the message or step that showed the skill was wrong. The server drops a skill whose cited evidence does not meet these rules.',
     '- "instructions" is a procedure of at least 2 concrete numbered steps; a one-line principle is not a skill.',
     '- Prefer "update" on an existing team skill whenever an existing skill already covers the domain; only use "create" with a reusable class-level kebab-case name when no existing skill covers it.',
     '- Do not repeat a skill that was already applied in Earlier skill notices unless new evidence requires revising it.',
@@ -468,16 +471,63 @@ export function skillEvidenceGap(input: {
     return null;
   }
   if (proposed.signal === 'technique') {
-    const firstFailure = steps
+    const failures = steps
       .filter((n) => input.workSteps[n - 1]?.isError === true)
-      .sort((a, b) => a - b)[0];
-    const recovered =
-      firstFailure !== undefined &&
-      steps.some((n) => n > firstFailure && input.workSteps[n - 1]?.isError === false);
-    return recovered ? null : 'cites no failed work step followed by one that worked';
+      .sort((a, b) => a - b);
+    const firstFailure = failures[0];
+    const recoveries =
+      firstFailure === undefined
+        ? []
+        : steps.filter((n) => n > firstFailure && input.workSteps[n - 1]?.isError === false);
+    if (firstFailure === undefined || recoveries.length === 0) {
+      return 'cites no failed work step followed by one that worked';
+    }
+    const dictated = recoveries.find((n) =>
+      userDictatedStep(
+        failures.filter((f) => f < n).flatMap((f) => input.workSteps[f - 1] ?? []),
+        input.workSteps[n - 1],
+        input.evidence,
+      ),
+    );
+    return dictated === undefined
+      ? null
+      : `work step ${dictated} follows a user message that named it; a single correction belongs in memory`;
   }
   if (proposed.action !== 'update') return 'an outdated skill can only be updated';
   return messages.length + steps.length === 0 ? 'cites no evidence that the skill was wrong' : null;
+}
+
+function wordTokens(text: string): Set<string> {
+  return new Set(
+    (text.toLowerCase().match(/[a-z0-9](?:[a-z0-9_.-]*[a-z0-9])?/g) ?? []).filter(
+      (token) => token.length >= 3 && !Object.hasOwn(TOPIC_STOPWORDS, token),
+    ),
+  );
+}
+
+function userDictatedStep(
+  failed: readonly ReviewWorkStep[],
+  worked: ReviewWorkStep | undefined,
+  messages: readonly ReviewMessage[],
+): boolean {
+  const failedAt = failed[0]?.at;
+  if (worked?.at === undefined || failedAt === undefined) return false;
+  const workedAt = worked.at;
+  const argumentWords = (step: ReviewWorkStep) =>
+    wordTokens(step.argsPreview.replace(/"[^"]*":/g, ' '));
+  const fresh = argumentWords(worked);
+  for (const step of failed) {
+    for (const token of argumentWords(step)) fresh.delete(token);
+  }
+  if (fresh.size === 0) return false;
+  return messages.some(
+    (message) =>
+      message.role === 'user' &&
+      message.at !== undefined &&
+      message.at > failedAt &&
+      message.at <= workedAt &&
+      [...wordTokens(message.text)].some((token) => fresh.has(token)),
+  );
 }
 
 function topicTokens(text: string): Set<string> {

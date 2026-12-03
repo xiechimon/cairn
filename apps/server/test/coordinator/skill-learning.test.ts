@@ -5,7 +5,7 @@ import {
   fauxAssistantMessage,
   fauxProvider,
 } from '@earendil-works/pi-ai';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import {
   chiefMessage,
@@ -61,6 +61,24 @@ function quiet(w: World): void {
     .set({ createdAt: past })
     .where(eq(chiefMessage.threadId, w.threadId))
     .run();
+  w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
+}
+
+function quietInOrder(w: World): void {
+  const rows = w.s.db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, w.threadId))
+    .orderBy(asc(chiefMessage.createdAt))
+    .all();
+  const start = Date.now() - 40 * MINUTE;
+  rows.forEach((row, index) => {
+    w.s.db
+      .update(chiefMessage)
+      .set({ createdAt: start + index * 1_000 })
+      .where(eq(chiefMessage.id, row.id))
+      .run();
+  });
   w.s.db.update(step).set({ status: 'done' }).where(eq(step.id, w.stepId)).run();
 }
 
@@ -729,5 +747,100 @@ describe('skill learning evidence gate', () => {
       provider.calls()[0]?.split('Recent work steps:')[1]?.split('Earlier skill notices:')[0] ?? '';
     expect(section).toContain('-> HEAD branch: main Remote: origin');
     expect(section).not.toContain('"type":"text"');
+  });
+
+  describe('a technique whose working step the user dictated', () => {
+    const technique = (prompt: string) =>
+      JSON.stringify({
+        skill: {
+          action: 'create',
+          name: 'git-branch-from-remote-default',
+          description: 'Branch from the remote default branch instead of assuming master.',
+          instructions:
+            '## Procedure\n1. Read the default branch with git remote show origin.\n2. Branch from origin/<default>.',
+          reason: 'Branching from master failed; origin/main worked.',
+          signal: 'technique',
+          evidence: { messages: [], steps: workStepNumbers(prompt) },
+        },
+      });
+
+    it('is recorded as a rejected review, not a skill, when the user named the working step', async () => {
+      const w = await world('Open a branch for the docs fix off the default branch.');
+      addThreadRow(
+        w,
+        toolRow('fail', 'git switch -c docs-fix master', true, "fatal: 'master' is not a commit"),
+      );
+      addThreadRow(w, { id: 'said', role: 'assistant', content: 'master does not exist here.' });
+      addThreadRow(w, {
+        id: 'told',
+        role: 'user',
+        content: 'This repo uses main, not master. Check the remote instead of assuming.',
+      });
+      addThreadRow(
+        w,
+        toolRow(
+          'works',
+          'git switch -c docs-fix origin/main',
+          false,
+          "Switched to a new branch 'docs-fix'",
+        ),
+      );
+      addThreadRow(w, {
+        id: 'done',
+        role: 'assistant',
+        content: 'Created docs-fix from origin/main.',
+      });
+      quietInOrder(w);
+
+      const provider = providerFor(technique);
+      const coordinator = await runOnce(w, provider);
+      await coordinator.close();
+
+      expect(provider.calls()[0]).toContain('that is a correction, not a technique');
+      expect(scanLocalSkills(w.s.skillsDir)).toEqual([]);
+      const events = w.s.db
+        .select()
+        .from(skillLearningEvent)
+        .where(eq(skillLearningEvent.teamId, w.teamId))
+        .all();
+      expect(events.map((e) => [e.status, e.summary])).toEqual([
+        [
+          'rejected',
+          'work step 2 follows a user message that named it; a single correction belongs in memory',
+        ],
+      ]);
+    });
+
+    it('still learns the technique when the agent found the working step itself', async () => {
+      const w = await world('Open a branch for the docs fix off the default branch.');
+      addThreadRow(
+        w,
+        toolRow('fail', 'git switch -c docs-fix master', true, "fatal: 'master' is not a commit"),
+      );
+      addThreadRow(
+        w,
+        toolRow(
+          'works',
+          'git switch -c docs-fix origin/main',
+          false,
+          "Switched to a new branch 'docs-fix'",
+        ),
+      );
+      addThreadRow(w, {
+        id: 'done',
+        role: 'assistant',
+        content: 'master does not exist; created docs-fix from origin/main.',
+      });
+      addThreadRow(w, { id: 'thanks', role: 'user', content: 'Thanks, main is right.' });
+      quietInOrder(w);
+
+      const provider = providerFor(technique);
+      const coordinator = await runOnce(w, provider);
+      await coordinator.close();
+
+      expect(scanLocalSkills(w.s.skillsDir).map((skill) => skill.id)).toEqual([
+        'git-branch-from-remote-default',
+      ]);
+    });
   });
 });
