@@ -185,6 +185,7 @@ export const modelSourceSchema = z.object({
   auth: claudeAuthStateSchema.optional(),
   version: z.string().nullable().optional(),
   runtimeUpdate: runtimeUpdateStatusSchema.optional(),
+  runnable: z.boolean().optional(),
 });
 export type ModelSource = z.infer<typeof modelSourceSchema>;
 

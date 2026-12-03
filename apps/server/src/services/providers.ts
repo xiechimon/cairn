@@ -212,10 +212,11 @@ export function listDevinSources(db: Db, teamId: string): ModelSourcesEnvelope['
       return devin?.installed === true || (provisionable && devin !== undefined);
     });
   const reported = machines.flatMap((row) => row.capabilities?.devin?.models ?? []);
-  const merged = withKnownThinkingLevels(
-    uniqueModels([...enabledDevinSubscriptionModels({ db }, teamId), ...reported]),
-    [...reported, ...DEFAULT_DEVIN_MODELS],
-  ).map((model) => {
+  const enabled = enabledDevinSubscriptionModels({ db }, teamId);
+  const merged = withKnownThinkingLevels(uniqueModels(enabled.length > 0 ? enabled : reported), [
+    ...reported,
+    ...DEFAULT_DEVIN_MODELS,
+  ]).map((model) => {
     if (model.thinkingLevels !== undefined) return model;
     const inferred = devinInferredThinking(model.id);
     return inferred.thinkingLevels === undefined ? model : { ...model, ...inferred };
@@ -245,10 +246,10 @@ export function listAntigravitySources(db: Db, teamId: string): ModelSourcesEnve
       const picked = source.models.filter((model) =>
         reported.some((entry) => entry.id === model.id),
       );
-      const models = withKnownThinkingLevels(uniqueModels([...picked, ...reported]), [
-        ...reported,
-        ...DEFAULT_ANTIGRAVITY_MODELS,
-      ]);
+      const models = withKnownThinkingLevels(
+        uniqueModels(source.models.length > 0 ? picked : reported),
+        [...reported, ...DEFAULT_ANTIGRAVITY_MODELS],
+      );
       return {
         runtime: 'antigravity' as const,
         installed: true,
@@ -366,6 +367,15 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
       ? subscriptions[source.runtime]
       : [];
   };
+  const added = {
+    'claude-code': hasActiveClaudeSubscription(deps, teamId),
+    devin: hasActiveDevinSubscription(deps, teamId),
+    antigravity: activeAntigravitySource(deps.db, teamId).kind !== 'none',
+  };
+  const runnable = (source: ModelSource): boolean =>
+    source.runtime === 'pi'
+      ? source.provider === undefined || stepRuntimeFor(source.provider) === 'pi'
+      : added[source.runtime];
   return {
     sources: orderByKeys(
       [
@@ -378,36 +388,23 @@ export function getModelSources(deps: CatalogDeps, teamId: string): ModelSources
       ],
       keysOf,
       readProviderOrder(deps.db, teamId),
-    ),
+    ).map((source) => ({ ...source, runnable: runnable(source) })),
   };
 }
 
 export function taskRunnableSources(deps: CatalogDeps, teamId: string): ModelSource[] {
-  const claudeActive = hasActiveClaudeSubscription(deps, teamId);
-  const devinActive = hasActiveDevinSubscription(deps, teamId);
   const antigravity = activeAntigravitySource(deps.db, teamId);
-  const antigravityActive = antigravity.kind !== 'none';
-  const sources = getModelSources(deps, teamId).sources;
+  const sources = getModelSources(deps, teamId).sources.filter((source) => source.runnable);
   if (antigravity.kind === 'host' && antigravity.login.status !== 'ok') {
     sources.push({
       runtime: 'antigravity',
       installed: false,
       hostname: '',
       models: antigravity.models,
+      runnable: true,
     });
   }
-  return sources.filter((source) => {
-    if (
-      source.runtime === 'pi' &&
-      source.provider !== undefined &&
-      stepRuntimeFor(source.provider) !== 'pi'
-    )
-      return false;
-    if (source.runtime === 'claude-code' && !claudeActive) return false;
-    if (source.runtime === 'devin' && !devinActive) return false;
-    if (source.runtime === 'antigravity' && !antigravityActive) return false;
-    return true;
-  });
+  return sources;
 }
 
 export function taskModelCandidates(deps: CatalogDeps, teamId: string) {

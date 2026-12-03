@@ -2,6 +2,8 @@
 
 Owner decision, 2026-11-30, on direction 1 of the `composer-model-picker` prototype: `agree，并且thread页面里的也要保持一致`. The context meter under the Coordinator composer and under a task thread's composer was initially replaced by a chip naming the model the next turn runs on. Owner decision, 2026-12-03, `我选择1` then `我觉得可以`: restore the context meter as an independent control on the Coordinator composer, to the left of the model chip on desktop and above the model row in the narrow `+` menu. The model chip stays. The chip carries no chevron and opens a two-pane picker (owner decision 2026-12-01, direction 2 `两栏常驻` of the `composer-model-picker-redesign` prototype): `跟随项目默认` across the top, the providers of the user's favourite models (`常用模型`, Settings → `模型` → `常用模型`) in a left column and the selected provider's favourite models in a right column; no other model is listed. A provider that cannot run stays in place, greyed, and opens to its models and resume time without being pickable. The footer reads `只改这个对话，下一轮起生效` with an `编辑常用模型 ›` link to the favourites in Settings. At 390px the narrow `+` menu carries the context line above a `模型` row on the Coordinator composer, and the model row opens the same two panes as a bottom sheet with the providers as a row of tabs. The per-conversation cost by model that only the meter's popover showed moves to the usage page (`/app/usage`). Cairn still never switches a model on its own (owner decision 2026-11-30, `docs/design/model-unavailable-inline.md`).
 
+Owner report, 2026-12-03 (screen recording): `只能选择我添加在服务商里面的那几个 provider 里面的模型，而不是显示多余的一些其他的模型`. The candidates for `常用模型`, and every model picker, come only from providers added under `服务商`; a runtime a Runner reports but nobody added there offers nothing, and a favourite whose provider was removed drops out of the chip. The chip still lists favourites only.
+
 ## Boundaries
 
 | # | In scope | Out of scope | Files | Red test |
@@ -56,6 +58,7 @@ A newcomer installs Cairn today, connects OpenCode Go and their Claude subscript
 | The window is 390px wide | The `+` menu's `模型` row opens the same two panes as a bottom sheet with the providers as tabs | `apps/web/e2e/chief-composer-model-chip.spec.ts` | this change |
 | The usage page | Each conversation lists its cost by model | `apps/server/test/conversation-usage.test.ts` | this change |
 | No favourites are saved | `跟随项目默认` still works; one line `暂无常用模型。在设置里加几个，之后在这里按服务商切换。` and `添加常用模型 ›` open Settings → `模型` → `常用模型` | `apps/web/e2e/chief-composer-model-chip.spec.ts` | this change |
+| A Runner reports Claude Code, Devin or Antigravity that nobody added under `服务商` | None of its models is offered as a favourite candidate or in any picker, and `PUT /model` refuses them | `apps/server/test/devin-claim.test.ts`, `apps/web/test/composer-model-chip.test.ts` | this change |
 | The conversation's model is no longer a favourite | It is listed under its provider and marked current | `apps/web/test/composer-model-chip.test.ts` | this change |
 | Keyboard | Up and Down move within a column, Right or Enter enters the models, Left goes back, Enter picks, Esc steps back before it closes | `apps/web/e2e/chief-composer-model-chip.spec.ts` | this change |
 

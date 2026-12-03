@@ -15,7 +15,11 @@ import {
 } from '../src/db/schema.js';
 import { devinUsable } from '../src/services/dispatch-eligibility.js';
 import { claimStep } from '../src/services/machines.js';
-import { listDevinSources } from '../src/services/providers.js';
+import {
+  getModelSources,
+  listDevinSources,
+  taskRunnableSources,
+} from '../src/services/providers.js';
 import { writeQuota } from '../src/services/step-groups/quota.js';
 import { stepQueueProjector } from '../src/services/step-queue.js';
 import {
@@ -459,7 +463,31 @@ describe('model sources', () => {
     ]);
   });
 
-  test('the enabled subscription selection leads, machine catalogs append, first-wins dedupe', async () => {
+  test('a runner reporting Devin without a Devin entry in providers offers no pickable model', async () => {
+    const { s } = await world();
+    insertMachine(s, {
+      name: 'devin-unadded',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        devin: { installed: true, models: [{ id: 'swe-2-high', name: 'SWE-2' }] },
+      },
+    });
+    const devin = getModelSources({ db: s.db }, s.team.id).sources.find(
+      (source) => source.runtime === 'devin',
+    );
+    expect(devin).toMatchObject({ installed: true, runnable: false });
+    expect(
+      taskRunnableSources({ db: s.db }, s.team.id).some((source) => source.runtime === 'devin'),
+    ).toBe(false);
+    insertDevinSubscription(s);
+    expect(
+      getModelSources({ db: s.db }, s.team.id).sources.find((source) => source.runtime === 'devin')
+        ?.runnable,
+    ).toBe(true);
+  });
+
+  test('the enabled subscription selection is the only offered catalog', async () => {
     const { s } = await world();
     const subscriptionId = insertDevinSubscription(s);
     s.db
@@ -495,12 +523,6 @@ describe('model sources', () => {
         models: [
           { id: 'swe-3', name: 'SWE-3 picked' },
           { id: 'gpt-5.5', name: 'GPT-5.5' },
-          {
-            id: 'swe-2',
-            name: 'SWE-2',
-            thinkingLevels: ['medium', 'high', 'max'],
-            thinkingDefault: 'high',
-          },
         ],
       },
     ]);

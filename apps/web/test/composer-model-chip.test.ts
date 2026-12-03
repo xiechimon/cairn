@@ -1,5 +1,6 @@
 import type { ConversationModel, TopModel } from '@cairn/shared';
 import { expect, test } from 'vitest';
+import { toModelOptions } from '../src/api/mappers.js';
 import { modelNameOf, needsModelSource, providerPanes } from '../src/chief/model-pane-data.js';
 import type { ModelOption } from '../src/fixtures/records.js';
 import { translate } from '../src/i18n/translate.js';
@@ -116,4 +117,38 @@ test('a conversation whose stored model has no source left asks to connect one',
   expect(needsModelSource(stale, [], true)).toBe(true);
   expect(needsModelSource(stale, [], false)).toBe(false);
   expect(needsModelSource(stale, OPTIONS, true)).toBe(false);
+});
+
+test('a runtime a runner reports but nobody added in providers offers no model', () => {
+  const options = toModelOptions([
+    {
+      runtime: 'pi',
+      provider: 'relay-a',
+      providerLabel: 'Relay A',
+      installed: true,
+      hostname: 'box',
+      models: [{ id: 'glm-5', name: 'GLM-5' }],
+      runnable: true,
+    },
+    {
+      runtime: 'devin',
+      installed: true,
+      hostname: 'box',
+      models: [{ id: 'swe-2-high', name: 'SWE-2' }],
+      runnable: false,
+    },
+  ]);
+  expect(options.map((o) => `${o.provider}/${o.modelId}`)).toEqual(['relay-a/glm-5']);
+});
+
+test('a favourite whose provider is no longer added is not listed', () => {
+  expect(
+    providerPanes({
+      model: model(),
+      options: OPTIONS.filter((o) => o.provider === 'relay-a'),
+      favorites: FAVORITES,
+      t,
+      now: NOW,
+    }).map((provider) => [provider.label, provider.models.map((row) => row.label)]),
+  ).toEqual([['Relay A', ['Kimi K3']]]);
 });

@@ -22,6 +22,7 @@ import { getModelSources } from '../src/services/providers.js';
 import { runnerProbeQueue } from '../src/services/runner-probe-queue.js';
 import {
   bootServer,
+  insertAntigravitySubscription,
   insertMachine,
   postProject,
   req,
@@ -482,6 +483,7 @@ describe('antigravity subscriptions REST & model sources', () => {
     const sources = getModelSources({ db: s.db, box: s.secretBox }, s.team.id).sources;
     expect(sources).toContainEqual({
       runtime: 'antigravity',
+      runnable: false,
       installed: true,
       hostname: 'agy-mac',
       machineId,
@@ -1685,6 +1687,7 @@ describe('antigravity upstream models', () => {
     const sources = getModelSources({ db: s.db, box: s.secretBox }, s.team.id).sources;
     expect(sources).toContainEqual({
       runtime: 'antigravity',
+      runnable: true,
       installed: true,
       hostname: 'agy-mac',
       machineId: 'machine-agy-mac',
@@ -1692,13 +1695,6 @@ describe('antigravity upstream models', () => {
         {
           id: 'gemini-4-carbon',
           name: 'Gemini 4 Carbon',
-          slot: 'builtin',
-          thinkingLevels: ['low', 'medium', 'high'],
-          thinkingDefault: 'high',
-        },
-        {
-          id: 'gemini-4-argon',
-          name: 'Gemini 4 Argon',
           slot: 'builtin',
           thinkingLevels: ['low', 'medium', 'high'],
           thinkingDefault: 'high',
@@ -1758,6 +1754,7 @@ describe('antigravity upstream models', () => {
     const sources = getModelSources({ db: s.db, box: s.secretBox }, s.team.id).sources;
     expect(sources).toContainEqual({
       runtime: 'antigravity',
+      runnable: false,
       installed: true,
       hostname: 'agy-asleep',
       machineId,
@@ -1913,5 +1910,42 @@ describe('antigravity upstream models', () => {
     }>;
     expect(offlineList[0]?.accountName).toBe('ian@gmail.com');
     expect(offlineList[0]?.runnerLogins?.[0]?.accountName).toBeUndefined();
+  });
+});
+
+describe('provider-scoped model catalog', () => {
+  test('host mode offers only the subscription models, not the runner catalog extras', async () => {
+    const s = bootServer();
+    disposables.push(() => s.dispose());
+    const runnerId = insertMachine(s, {
+      name: 'catalog-runner',
+      capabilities: {
+        mcpServers: [],
+        skills: [],
+        antigravity: {
+          installed: true,
+          authenticated: true,
+          models: [
+            { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+            { id: 'gpt-extra', name: 'GPT Extra' },
+          ],
+        },
+      },
+    });
+    const id = insertAntigravitySubscription(s, { token: null });
+    s.db
+      .update(antigravitySubscription)
+      .set({
+        enabledAt: 1,
+        runnerId,
+        models: [{ id: 'gemini-4-neon', name: 'Gemini 4 Neon' }],
+      })
+      .where(eq(antigravitySubscription.id, id))
+      .run();
+
+    const source = getModelSources({ db: s.db, box: s.secretBox }, s.team.id).sources.find(
+      (entry) => entry.runtime === 'antigravity' && entry.machineId === runnerId,
+    );
+    expect(source?.models.map((model) => model.id)).toEqual(['gemini-4-neon']);
   });
 });

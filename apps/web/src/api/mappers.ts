@@ -1754,7 +1754,8 @@ function thinkingOf(
   };
 }
 
-export function toModelOptions(sources: ModelSource[]): ModelOption[] {
+export function toModelOptions(all: ModelSource[]): ModelOption[] {
+  const sources = all.filter((source) => source.runnable !== false);
   const keyOf = (source: ModelSource, id: string) => {
     const provider = source.provider ?? source.runtime;
     return source.runtime === 'claude-code' && source.machineId !== undefined

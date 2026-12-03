@@ -42,6 +42,7 @@ function requireOfferedModel(db: Db, teamId: string, model: TopModel): void {
   const offered = getModelSources({ db }, teamId).sources.some(
     (source) =>
       (source.provider ?? source.runtime) === model.provider &&
+      source.runnable === true &&
       source.installed &&
       source.auth?.state !== 'not-logged-in' &&
       source.models.some(

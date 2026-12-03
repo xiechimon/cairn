@@ -4,6 +4,8 @@ import { bootLiveServer, type LiveServer } from './live-server';
 
 let server: LiveServer;
 let api: APIRequestContext;
+let teamId: string;
+let claudeSubscriptionId: string;
 
 test.setTimeout(120_000);
 
@@ -12,7 +14,7 @@ test.beforeAll(async () => {
   api = await request.newContext({ baseURL: server.base });
 
   const teams = (await (await api.get('/api/teams')).json()) as { id: string }[];
-  const teamId = teams[0]!.id;
+  teamId = teams[0]!.id;
 
   const started = await api.post('/api/machine/enroll/start', {
     data: { name: 'e2e-runner' },
@@ -35,6 +37,12 @@ test.beforeAll(async () => {
     },
   });
   expect(presence.status()).toBe(200);
+
+  const claude = await api.post(`/api/teams/${teamId}/claude-subscriptions`, {
+    data: { label: 'e2e claude', token: `sk-ant-oat01-${'e2e'.repeat(24)}` },
+  });
+  expect(claude.status()).toBe(201);
+  claudeSubscriptionId = ((await claude.json()) as { id: string }).id;
 
   const created = await api.post(`/api/teams/${teamId}/devin-subscriptions`, {
     data: { label: 'e2e devin', token: 'e2e-devin-subscription-token' },
@@ -111,4 +119,18 @@ test('a stored Claude Sonnet 5.5 row resolves against the live model sources', a
     'Xhigh',
     'Max',
   ]);
+});
+
+test('without a Claude subscription in providers the stored Claude Code row is not offered as usable', async ({
+  page,
+}) => {
+  const removed = await api.delete(`/api/teams/${teamId}/claude-subscriptions/${claudeSubscriptionId}`, {
+    headers: { origin: server.base },
+  });
+  expect(removed.ok()).toBe(true);
+  await page.goto(`${server.base}/app/settings/routing?tab=routing`);
+  const rows = page.getByRole('dialog', { name: '设置' }).getByTestId('frequent-model-row');
+  await expect(rows.filter({ hasText: 'SWE-2' })).toBeVisible();
+  const claudeRow = rows.filter({ hasText: /claude-sonnet-5-5|Claude Sonnet 5\.5/ });
+  await expect(claudeRow.and(page.locator(':not([data-unavailable])'))).toHaveCount(0);
 });
