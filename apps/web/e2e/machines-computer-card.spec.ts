@@ -675,8 +675,9 @@ test('while in control, dragging on the screen and pressing Escape go to the com
   });
   await page.goto('/app?pane=machines&machine=m1&screen=1');
   const enlarged = page.getByTestId('machine-screen-enlarged');
+  const docked = page.getByTestId('machine-screen-docked');
+  await docked.getByTestId('machine-screen-control').click();
   const control = enlarged.getByTestId('machine-screen-control');
-  await control.click();
   const screen = enlarged.getByTestId('machine-screen');
   await expect(screen).toHaveAttribute('data-interactive', 'true', { timeout: 15_000 });
   await expect(screen.locator('canvas').first()).toBeVisible();
@@ -696,10 +697,9 @@ test('while in control, dragging on the screen and pressing Escape go to the com
   await page.mouse.move(center.x, 1);
   await expect(enlarged.getByTestId('machine-screen-bar')).toHaveAttribute('data-shown', 'true');
   await control.click();
-  await expect(control).toHaveText('接管');
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE']);
-  await page.keyboard.press('Escape');
   await expect(enlarged).toHaveCount(0);
+  await expect(docked.getByTestId('machine-screen-control')).toHaveText('接管');
   confirmRelease();
   rfb.close();
 });
