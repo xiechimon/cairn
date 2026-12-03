@@ -1,15 +1,16 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { BRAND, ENV_VARS } from '@cairn/shared';
-import type {
-  Activation,
-  CommandResult,
-  ServiceHost,
-  ServiceInstall,
-  ServiceManager,
-  ServiceRemoval,
-  ServiceStatus,
+import {
+  type CommandResult,
+  type InstallOptions,
+  type ServiceHost,
+  type ServiceInstall,
+  type ServiceManager,
+  type ServiceRemoval,
+  type ServiceStatus,
+  writeServiceFile,
 } from './runner-service.js';
 
 const MARKER = '<!-- Managed by cairn start; cairn stop removes it. -->';
@@ -25,7 +26,9 @@ const plistPath = (host: ServiceHost, label: string) =>
   join(host.userHome, 'Library', 'LaunchAgents', `${label}.plist`);
 
 function xml(value: string): string {
-  if (/[\0]/.test(value)) throw new Error(`cannot put a NUL byte in a launchd agent: ${value}`);
+  if ([...value].some((char) => char < ' ' && char !== '\t' && char !== '\n' && char !== '\r')) {
+    throw new Error(`cannot put a control character in a launchd agent: ${JSON.stringify(value)}`);
+  }
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -69,6 +72,8 @@ export function renderRunnerPlist(opts: {
     '    <key>SuccessfulExit</key>',
     '    <false/>',
     '  </dict>',
+    '  <key>ExitTimeOut</key>',
+    `  <integer>${STOP_WAIT_MS / 1000}</integer>`,
     '  <key>ThrottleInterval</key>',
     '  <integer>5</integer>',
     '  <key>ProcessType</key>',
@@ -84,21 +89,28 @@ export function renderRunnerPlist(opts: {
 }
 
 function launchctl(host: ServiceHost, args: readonly string[], timeoutMs?: number): CommandResult {
-  return host.run('launchctl', args, host.env, timeoutMs);
+  return host.run('/bin/launchctl', args, host.env, timeoutMs);
 }
 
 const detail = (result: CommandResult) =>
   result.stderr.trim() || result.stdout.trim() || `exit ${result.status ?? 'unknown'}`;
 
 function isOwn(path: string): boolean {
-  return !lstatSync(path).isSymbolicLink() && readFileSync(path, 'utf8').includes(MARKER);
+  return !lstatSync(path).isSymbolicLink() && readFileSync(path, 'utf8').split('\n')[1] === MARKER;
 }
 
-function loadedPid(host: ServiceHost, target: string): number | null {
+function loaded(host: ServiceHost, target: string): { pid: number; lastExit: number } | null {
   const printed = launchctl(host, ['print', target]);
   if (printed.status !== 0) return null;
-  return Number.parseInt(/^\s*pid = (\d+)/m.exec(printed.stdout)?.[1] ?? '0', 10);
+  const pid = Number.parseInt(/^\s*pid = (\d+)/m.exec(printed.stdout)?.[1] ?? '0', 10);
+  const lastExit = Number.parseInt(
+    /^\s*last exit code = (-?\d+)/m.exec(printed.stdout)?.[1] ?? '0',
+    10,
+  );
+  return { pid, lastExit };
 }
+
+const loadedPid = (host: ServiceHost, target: string) => loaded(host, target)?.pid ?? null;
 
 function waitUntilUnloaded(host: ServiceHost, target: string): boolean {
   const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -116,16 +128,7 @@ function guiDomain(host: ServiceHost): { domain: string } | { failure: string } 
   return probe.status === 0 ? { domain } : { failure: detail(probe) };
 }
 
-function install(
-  host: ServiceHost,
-  opts: {
-    home: string;
-    command: readonly string[];
-    workingDir: string;
-    activation: Activation;
-    envChanged?: boolean;
-  },
-): ServiceInstall {
+function install(host: ServiceHost, opts: InstallOptions): ServiceInstall {
   const gui = guiDomain(host);
   if ('failure' in gui) return { kind: 'unavailable', reason: gui.failure };
   const label = runnerAgentLabel(opts.home, host.userHome);
@@ -135,17 +138,16 @@ function install(
   const existing = entry !== undefined && existsSync(path) ? readFileSync(path, 'utf8') : null;
   const own = entry === undefined || isOwn(path);
   let changed = false;
-  if (own) {
+  if (own && (opts.rewrite !== false || existing === null)) {
     const content = renderRunnerPlist({ ...opts, label });
     if (existing !== content) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, content);
+      writeServiceFile(path, content);
       changed = true;
     }
   }
   const wasLoaded = loadedPid(host, target) !== null;
   const steps: string[][] = [['enable', target]];
-  if (opts.activation === 'restart' && wasLoaded && changed) {
+  if (opts.activation === 'restart' && wasLoaded && own) {
     steps.push(['bootout', target], ['bootstrap', gui.domain, path]);
   } else if (opts.activation === 'restart' && wasLoaded) {
     steps.push(['kickstart', '-k', target]);
@@ -157,7 +159,9 @@ function install(
       return { kind: 'failed', unit: label, detail: 'the previous Runner did not stop in time' };
     }
     const result = launchctl(host, step, STOP_WAIT_MS);
-    if (result.status !== 0) return { kind: 'failed', unit: label, detail: detail(result) };
+    if (result.status !== 0 && step[0] !== 'bootout') {
+      return { kind: 'failed', unit: label, detail: detail(result) };
+    }
   }
   const state =
     opts.activation === 'next-boot'
@@ -201,17 +205,25 @@ function status(host: ServiceHost, home: string): ServiceStatus {
   if (!existsSync(plistPath(host, label))) return { kind: 'none' };
   const gui = guiDomain(host);
   if ('failure' in gui) return { kind: 'unavailable', unit: label };
-  const pid = loadedPid(host, `${gui.domain}/${label}`);
+  const job = loaded(host, `${gui.domain}/${label}`);
   return {
     kind: 'installed',
     unit: label,
-    enabled: pid === null ? 'not loaded' : 'enabled',
-    active: pid === null ? 'inactive' : pid > 0 ? 'active' : 'waiting to restart',
+    enabled: job === null ? 'not loaded' : 'enabled',
+    active:
+      job === null
+        ? 'inactive'
+        : job.pid > 0
+          ? 'active'
+          : job.lastExit !== 0
+            ? 'failed'
+            : 'waiting to restart',
   };
 }
 
 export const launchdManager: ServiceManager = {
   noun: 'launchd agent',
+  returns: 'starts at login',
   logsHint: (label) =>
     `\`${BRAND.cliCommandName} logs\` and \`launchctl print gui/$(id -u)/${label}\``,
   install,

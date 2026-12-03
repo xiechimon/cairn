@@ -428,6 +428,53 @@ describe('runner service (systemd user unit)', () => {
     });
   });
 
+  it('keeps the options the service was started with when start or restart get none', () => {
+    const root = tempDir('svc-keep-');
+    const home = join(root, 'h');
+    const { host, unitFile } = fakeHost(root);
+    const withServer = [...command, '--server', 'https://cairn.example', '--workspaces-dir', '/w'];
+    installRunnerService(host, {
+      home,
+      command: withServer,
+      workingDir: '/opt',
+      activation: 'now',
+    });
+
+    installRunnerService(host, {
+      home,
+      command,
+      workingDir: '/opt',
+      activation: 'restart',
+      rewrite: false,
+    });
+
+    expect(readFileSync(unitFile(runnerUnitName(home, host.userHome)), 'utf8')).toContain(
+      '--server https://cairn.example --workspaces-dir /w',
+    );
+  });
+
+  it('starts even when the saved environment file is corrupt', async () => {
+    const root = tempDir('svc-corrupt-');
+    const home = join(root, 'h');
+    const { host } = fakeHost(root);
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, SERVICE_ENV_FILE), '{not json');
+
+    const started = await startRunner({
+      home,
+      runnerArgv: ['start', '--foreground'],
+      cliPath: '/opt/cli.mjs',
+      restart: false,
+      host,
+    });
+
+    expect(started).toMatchObject({ kind: 'service', service: { state: 'started' } });
+    const env: NodeJS.ProcessEnv = {};
+    writeFileSync(join(home, SERVICE_ENV_FILE), '{not json');
+    applyServiceEnv(home, env);
+    expect(env).toEqual({});
+  });
+
   it('waits long enough for systemd to stop a busy Runner', () => {
     const root = tempDir('svc-timeout-');
     const { host, manager } = fakeHost(root);

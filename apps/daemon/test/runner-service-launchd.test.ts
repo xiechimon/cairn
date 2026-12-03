@@ -12,13 +12,14 @@ const fail = (stderr: string): CommandResult => ({ status: 113, stdout: '', stde
 
 function fakeMac(root: string, opts: { gui?: boolean; bootstrapFailure?: string } = {}) {
   const agents = new Map<string, number>();
+  const lastExit = new Map<string, number>();
   const unloading = new Map<string, number>();
   const calls: string[] = [];
   let nextPid = 7000;
   const host: ServiceHost = {
     run: (command, args) => {
       calls.push(`${command} ${args.join(' ')}`);
-      if (command !== 'launchctl') return fail(`unexpected ${command}`);
+      if (command !== '/bin/launchctl') return fail(`unexpected ${command}`);
       const [verb, first, second] = args;
       if (verb === 'print' && first === 'gui/501') {
         return opts.gui === false ? fail('Could not find domain for port identifier') : ok();
@@ -36,7 +37,11 @@ function fakeMac(root: string, opts: { gui?: boolean; bootstrapFailure?: string 
             if (left === 1) agents.delete(label);
           }
           return agents.has(label)
-            ? ok(`gui/501/${label} = {\n\tstate = running\n\tpid = ${agents.get(label)}\n}\n`)
+            ? ok(
+                agents.get(label) === 0
+                  ? `gui/501/${label} = {\n\tstate = not running\n\tlast exit code = ${lastExit.get(label) ?? 0}\n}\n`
+                  : `gui/501/${label} = {\n\tstate = running\n\tpid = ${agents.get(label)}\n}\n`,
+              )
             : fail(`Could not find service "${label}" in domain for port`);
         }
         case 'enable':
@@ -66,7 +71,7 @@ function fakeMac(root: string, opts: { gui?: boolean; bootstrapFailure?: string 
     runtimeDir: null,
   };
   const plist = (label: string) => join(host.userHome, 'Library', 'LaunchAgents', `${label}.plist`);
-  return { host, agents, calls, plist };
+  return { host, agents, lastExit, calls, plist };
 }
 
 describe('runner service (macOS LaunchAgent)', () => {
@@ -98,7 +103,7 @@ describe('runner service (macOS LaunchAgent)', () => {
     expect(text).toContain('<key>RunAtLoad</key>\n  <true/>');
     expect(text).toContain('<key>SuccessfulExit</key>\n    <false/>');
     expect(text).toContain(`<string>${home}</string>`);
-    expect(calls).toContain(`launchctl bootstrap gui/501 ${plist(label)}`);
+    expect(calls).toContain(`/bin/launchctl bootstrap gui/501 ${plist(label)}`);
 
     calls.length = 0;
     const again = await startRunner({ ...base, restart: false });
@@ -109,25 +114,32 @@ describe('runner service (macOS LaunchAgent)', () => {
     expect(agents.get(label)).toBe(7000);
   });
 
-  it('restart kickstarts the agent, and reloads it when the options changed', async () => {
+  it('restart reloads the agent so options written by an earlier start take effect', async () => {
     const root = tempDir('agent-restart-');
     const home = join(root, 'h');
-    const { host, calls } = fakeMac(root);
+    const { host, calls, plist } = fakeMac(root);
     const base = { home, cliPath: '/opt/cli.mjs', host };
     await startRunner({ ...base, runnerArgv: ['start', '--foreground'], restart: false });
-    const target = `gui/501/${runnerAgentLabel(home, host.userHome)}`;
+    const label = runnerAgentLabel(home, host.userHome);
+    const target = `gui/501/${label}`;
+    const moved = ['start', '--foreground', '--server', 'https://cairn.example'];
 
-    await startRunner({ ...base, runnerArgv: ['start', '--foreground'], restart: true });
-    expect(calls).toContain(`launchctl kickstart -k ${target}`);
+    const noted = await startRunner({ ...base, runnerArgv: moved, restart: false });
+    expect(noted).toMatchObject({ service: { state: 'options-changed', pid: 7000 } });
+    expect(readFileSync(plist(label), 'utf8')).toContain('https://cairn.example');
 
     calls.length = 0;
-    const moved = await startRunner({
+    const restarted = await startRunner({
       ...base,
-      runnerArgv: ['start', '--foreground', '--server', 'https://cairn.example'],
+      runnerArgv: ['start', '--foreground'],
       restart: true,
+      rewrite: false,
     });
-    expect(calls).toContain(`launchctl bootout ${target}`);
-    expect(moved).toMatchObject({ service: { state: 'started', pid: 7002 } });
+    expect(calls).toContain(`/bin/launchctl bootout ${target}`);
+    expect(calls).toContain(`/bin/launchctl bootstrap gui/501 ${plist(label)}`);
+    expect(restarted).toMatchObject({ service: { state: 'started', pid: 7001 } });
+    expect(readFileSync(plist(label), 'utf8')).toContain('https://cairn.example');
+    expect(readFileSync(plist(label), 'utf8')).toContain('<key>ExitTimeOut</key>');
   });
 
   it('stop boots the agent out and deletes it, so the next login does not start it', async () => {
@@ -176,7 +188,7 @@ describe('runner service (macOS LaunchAgent)', () => {
     expect(readFileSync(mine, 'utf8')).toContain('<plist><!--');
     expect(launchdManager.remove(host, home)).toMatchObject({ kind: 'removed', own: false });
     expect(existsSync(mine)).toBe(true);
-    expect(calls).toContain('launchctl disable gui/501/app.cairn.runner');
+    expect(calls).toContain('/bin/launchctl disable gui/501/app.cairn.runner');
   });
 
   it('falls back to a background process without a GUI login session', async () => {
@@ -236,5 +248,35 @@ describe('runner service (macOS LaunchAgent)', () => {
     writeFileSync(file, text);
     const lint = spawnSync('plutil', ['-lint', file], { encoding: 'utf8' });
     if (lint.error === undefined) expect(lint.status).toBe(0);
+  });
+
+  it('status reports a crash-looping agent as failed with where to look', async () => {
+    const root = tempDir('agent-status-');
+    const home = join(root, 'h');
+    const { host, agents, lastExit } = fakeMac(root);
+    await startRunner({
+      home,
+      runnerArgv: ['start', '--foreground'],
+      cliPath: '/opt/cli.mjs',
+      restart: false,
+      host,
+    });
+    const label = runnerAgentLabel(home, host.userHome);
+    expect(launchdManager.status(host, home)).toMatchObject({ active: 'active' });
+
+    agents.set(label, 0);
+    lastExit.set(label, 1);
+    expect(launchdManager.status(host, home)).toMatchObject({ active: 'failed' });
+  });
+
+  it('refuses control characters that would make the plist invalid', () => {
+    expect(() =>
+      renderRunnerPlist({
+        label: 'app.cairn.runner.x',
+        home: '/Users/ada/\u0007cairn',
+        command: ['/usr/bin/node'],
+        workingDir: '/opt',
+      }),
+    ).toThrow(/control character/);
   });
 });

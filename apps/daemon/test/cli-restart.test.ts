@@ -69,6 +69,7 @@ describe('cairn start / restart / status enrollment output', () => {
       home,
       runnerArgv: ['start', '--foreground', '--server', 'http://10.0.0.5:8787/'],
       restart: true,
+      rewrite: true,
     });
     const text = out.join('');
     expect(text).toContain(
@@ -171,6 +172,7 @@ describe('cairn start / restart / status enrollment output', () => {
         home: apiKeyHome,
         runnerArgv: ['start', '--foreground', '--team', 'HWdknEQMzSkT3YMK3JmZC'],
         restart: false,
+        rewrite: true,
         apiKey: 'cairn_test',
       });
     } finally {
@@ -253,6 +255,7 @@ describe('cairn start / restart / status enrollment output', () => {
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'service',
       noun: 'systemd user service',
+      returns: 'starts after a reboot',
       service: {
         kind: 'installed',
         unit: 'cairn-daemon.service',
@@ -279,6 +282,7 @@ describe('cairn start / restart / status enrollment output', () => {
     supervisor.startRunner.mockImplementationOnce(async () => ({
       kind: 'service',
       noun: 'systemd user service',
+      returns: 'starts after a reboot',
       service: {
         kind: 'installed',
         unit: 'cairn-daemon.service',
@@ -294,7 +298,7 @@ describe('cairn start / restart / status enrollment output', () => {
     await buildProgram().parseAsync(['start'], { from: 'user' });
 
     expect(out.join('')).toContain(
-      'Already running (pid 31337) from an older `cairn start`. It now also comes back by itself after a reboot; run `cairn restart`',
+      'Already running (pid 31337) from an older `cairn start`. It now also starts after a reboot; run `cairn restart`',
     );
   });
 
@@ -338,6 +342,7 @@ describe('cairn start / restart / status enrollment output', () => {
     supervisor.stopRunner.mockImplementation(async () => ({
       stopped: true,
       noun: 'systemd user service',
+      returns: 'starts after a reboot',
       service: { kind: 'removed', unit: 'cairn-daemon.service', own: true, wasActive: true },
     }));
 

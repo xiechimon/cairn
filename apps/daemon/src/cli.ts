@@ -134,7 +134,7 @@ function reportStarted(started: RunnerStart): void {
       : `Started your own ${noun} ${unit} (pid ${pid}); ${cli} left its file unchanged.`,
     'already-running': `Already running as ${noun} ${unit} (pid ${pid}).`,
     'options-changed': `Already running as ${noun} ${unit} (pid ${pid}). Run \`${cli} restart\` to apply the new options.`,
-    'next-boot': `Already running (pid ${started.legacyPid}) from an older \`${cli} start\`. It now also comes back by itself after a reboot; run \`${cli} restart\` to move it under ${noun} ${unit} now.`,
+    'next-boot': `Already running (pid ${started.legacyPid}) from an older \`${cli} start\`. It now also ${started.returns}; run \`${cli} restart\` to move it under ${noun} ${unit} now.`,
   };
   process.stdout.write(`${lines[state]}\n`);
   if (linger === 'enabled') {
@@ -189,7 +189,7 @@ function serviceStatusLine(home: string): string | null {
     return `Service: ${status.unit} failed; see ${manager.logsHint(status.unit)}`;
   }
   if (status.enabled === 'enabled')
-    return `Service: ${status.unit} (${status.active}, starts after a reboot)`;
+    return `Service: ${status.unit} (${status.active}, ${manager.returns})`;
   return `Service: ${status.unit} (${status.active}, ${status.enabled})`;
 }
 
@@ -304,6 +304,7 @@ export function buildProgram(): Command {
         home: config.home,
         runnerArgv: passthroughArgv(opts),
         restart: false,
+        rewrite: passthroughArgv(opts).length > 2,
         ...(opts.apiKey !== undefined ? { apiKey: opts.apiKey } : {}),
       });
       reportStarted(started);
@@ -337,8 +338,13 @@ export function buildProgram(): Command {
 
   program
     .command('restart')
-    .description('Restart the background daemon')
+    .description(
+      'Restart the daemon; with options, replace the ones it was started with (none keeps them)',
+    )
     .option('--server <url>', 'server URL (default: the one this machine enrolled with)')
+    .option('--name <name>', 'machine name (default hostname)')
+    .option('--team <id>', 'team id for non-interactive enroll')
+    .option('--workspaces-dir <dir>', 'persistent workspaces root (parent must exist)')
     .action(async (_opts: StartOptions, cmd: Command) => {
       await ensureDaemonShellEnv();
       const config = loadDaemonConfig(configInput(cmd.opts<StartOptions>()));
@@ -349,6 +355,7 @@ export function buildProgram(): Command {
         home: config.home,
         runnerArgv: passthroughArgv(startOpts),
         restart: true,
+        rewrite: passthroughArgv(startOpts).length > 2,
       });
       reportStarted(started);
       if (started.kind !== 'failed' && !skipEnrollWait) {

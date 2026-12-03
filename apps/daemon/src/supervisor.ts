@@ -35,6 +35,7 @@ export type RunnerStart =
   | {
       kind: 'service';
       noun: string;
+      returns: string;
       service: Extract<ServiceInstall, { kind: 'installed' }>;
       legacyPid: number | null;
       user: string;
@@ -49,7 +50,12 @@ export function serviceManagerFor(platform: NodeJS.Platform): ServiceManager | n
 }
 
 export async function startRunner(
-  opts: SupervisorOpts & { restart: boolean; apiKey?: string; host?: ServiceHost },
+  opts: SupervisorOpts & {
+    restart: boolean;
+    rewrite?: boolean;
+    apiKey?: string;
+    host?: ServiceHost;
+  },
 ): Promise<RunnerStart> {
   const paths = statePaths(opts.home);
   const host = opts.host ?? realServiceHost();
@@ -71,11 +77,13 @@ export async function startRunner(
       workingDir: dirname(cliPath),
       activation: opts.restart ? 'restart' : legacyPid !== null ? 'next-boot' : 'now',
       envChanged,
+      rewrite: opts.rewrite !== false,
     });
     if (installed.kind === 'installed') {
       return {
         kind: 'service',
         noun: manager.noun,
+        returns: manager.returns,
         service: installed,
         legacyPid: opts.restart ? null : legacyPid,
         user: host.user,

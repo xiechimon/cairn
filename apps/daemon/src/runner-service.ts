@@ -1,6 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { BRAND, ENV_VARS } from '@cairn/shared';
@@ -187,10 +196,12 @@ export interface InstallOptions {
   workingDir: string;
   activation: Activation;
   envChanged?: boolean;
+  rewrite?: boolean;
 }
 
 export interface ServiceManager {
   noun: string;
+  returns: string;
   logsHint: (unit: string) => string;
   install: (host: ServiceHost, opts: InstallOptions) => ServiceInstall;
   remove: (host: ServiceHost, home: string) => ServiceRemoval;
@@ -208,11 +219,10 @@ export function installRunnerService(host: ServiceHost, opts: InstallOptions): S
   const own = entry === undefined || isOwnUnit(path);
   const wasActive = isActive(host, unit);
   let changed = false;
-  if (own) {
+  if (own && (opts.rewrite !== false || existing === null)) {
     const content = renderRunnerUnit(opts);
     if (existing !== content) {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, content);
+      writeServiceFile(path, content);
       changed = true;
       systemctl(host, ['daemon-reload']);
     }
@@ -329,7 +339,12 @@ function writeEnvFile(home: string, values: Record<string, string>): void {
 
 export function writeServiceEnv(home: string, env: NodeJS.ProcessEnv, apiKey?: string): boolean {
   const path = serviceEnvPath(home);
-  const before: unknown = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+  let before: unknown = null;
+  try {
+    before = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null;
+  } catch {
+    before = null;
+  }
   const previousKey =
     before !== null && typeof before === 'object'
       ? (before as Record<string, unknown>)[ENV_VARS.apiKey]
@@ -348,7 +363,12 @@ export function removeServiceEnv(home: string): void {
 export function applyServiceEnv(home: string, env: NodeJS.ProcessEnv): void {
   const path = serviceEnvPath(home);
   if (!existsSync(path)) return;
-  const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return;
+  }
   if (parsed === null || typeof parsed !== 'object') return;
   const values = parsed as Record<string, unknown>;
   const apiKey = values[ENV_VARS.apiKey];
@@ -362,8 +382,17 @@ export function applyServiceEnv(home: string, env: NodeJS.ProcessEnv): void {
   env[ENV_VARS.apiKey] = apiKey;
 }
 
+export function writeServiceFile(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, content, { mode: 0o644, flag: 'wx' });
+  chmodSync(temp, 0o644);
+  renameSync(temp, path);
+}
+
 export const systemdManager: ServiceManager = {
   noun: 'systemd user service',
+  returns: 'starts after a reboot',
   logsHint: (unit) => `\`${BRAND.cliCommandName} logs\` and \`journalctl --user -u ${unit}\``,
   install: installRunnerService,
   remove: removeRunnerService,
