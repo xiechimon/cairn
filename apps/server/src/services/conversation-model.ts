@@ -17,7 +17,11 @@ import {
   withoutTaskModel,
 } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
-import { stoppedBuildModel, stoppedChiefModel } from './model-pick.js';
+import {
+  rerunProviderFailedChiefTurn,
+  stoppedBuildModel,
+  stoppedChiefModel,
+} from './model-pick.js';
 import { getModelSources } from './providers.js';
 import { parkedStepCondition, releaseParkedSteps } from './quota-wait.js';
 import { coordinatorProfile, type RoutedTodo, ruleProfileForStep } from './routing-rules.js';
@@ -120,9 +124,13 @@ export function setThreadModel(
     deps.db.update(chiefThread).set({ sessionId: '' }).where(eq(chiefThread.id, threadId)).run();
   }
   const parked = parkedStepIds(deps.db, threadId);
-  if (parked.length > 0 && after !== null && !sameModel(before, after)) {
-    releaseParkedSteps(deps, teamId, parked, after);
-    wakeCoordinator(threadId);
+  if (after !== null && !sameModel(before, after)) {
+    if (parked.length > 0) {
+      releaseParkedSteps(deps, teamId, parked, after);
+      wakeCoordinator(threadId);
+    } else {
+      rerunProviderFailedChiefTurn(deps, teamId, threadId);
+    }
   }
   deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
   return threadModel(deps.db, teamId, requireThread(deps, teamId, threadId));

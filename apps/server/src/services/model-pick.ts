@@ -305,6 +305,27 @@ export async function pickBuildModel(
   return { mode: 'restarted' };
 }
 
+export function rerunProviderFailedChiefTurn(
+  deps: ChiefDeps,
+  teamId: string,
+  threadId: string,
+): void {
+  const latest = deps.db
+    .select()
+    .from(step)
+    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
+    .orderBy(desc(step.createdAt), sql`rowid desc`)
+    .get();
+  const ownerMessageId = latest?.ownerMessageIds?.at(-1);
+  if (latest?.status !== 'failed' || ownerMessageId === undefined) return;
+  const reason = classifyRetryFailureWithCode(
+    turnErrorOf(deps.db, latest.id) ?? '',
+    latest.failureCode,
+  ).reasonCode;
+  if (reason !== 'network' && !isModelStop(reason)) return;
+  rewindChiefThread(deps, teamId, threadId, { messageId: ownerMessageId });
+}
+
 export function pickChiefTurnModel(
   deps: ChiefDeps,
   teamId: string,

@@ -208,6 +208,41 @@ describe('a Coordinator conversation runs on the model picked under its composer
     expect(rerun?.agent).toMatchObject({ provider: 'relay-b', modelId: 'm' });
   });
 
+  test('a turn failed on an unreachable provider reruns itself when the composer model changes', async () => {
+    const w = await setupWorld();
+    await w.send('第一句');
+    const running = await w.claim();
+    await w.done(running!.step.id, { status: 'failed', errorMessage: 'fetch failed' });
+    expect((await w.choose(RELAY_B)).status).toBe(200);
+    const rerun = await w.claim();
+    expect(rerun).not.toBeNull();
+    expect(rerun?.step.id).not.toBe(running!.step.id);
+    expect(rerun?.agent).toMatchObject({ provider: 'relay-b', modelId: 'm' });
+  });
+
+  test('a turn that failed for a reason the model does not cause stays failed after a pick', async () => {
+    const w = await setupWorld();
+    await w.send('第一句');
+    const running = await w.claim();
+    await w.done(running!.step.id, {
+      status: 'failed',
+      errorMessage: "TypeError: Cannot read properties of undefined (reading 'map')",
+    });
+    expect((await w.choose(RELAY_B)).status).toBe(200);
+    expect(await w.claim()).toBeNull();
+  });
+
+  test('an unchanged composer model does not rerun a failed turn', async () => {
+    const w = await setupWorld();
+    await w.send('第一句');
+    const running = await w.claim();
+    await w.done(running!.step.id, { status: 'failed', errorMessage: 'fetch failed' });
+    expect(
+      (await w.choose({ provider: 'relay-a', modelId: 'model-a', thinkingLevel: null })).status,
+    ).toBe(200);
+    expect(await w.claim()).toBeNull();
+  });
+
   test('a subscription model can be picked like a keyed one', async () => {
     const w = await setupWorld();
     w.s.db
