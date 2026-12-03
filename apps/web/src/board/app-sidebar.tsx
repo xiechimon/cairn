@@ -1,5 +1,5 @@
 import { PanelLeft } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useApiMutations, useProjects, useSearchResults, useTodos } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
@@ -22,6 +22,7 @@ import { safeLocalStorage, safeSetItem } from '../safe-storage.js';
 import { toastArchived } from './archive-toast.js';
 import { routeTitleLabel, useAttentionTitle } from './attention-title.js';
 import { setDrawerOpen, useDrawerOpen } from './narrow-drawer.js';
+import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import {
   BoardSidebar,
   type SidebarProject,
@@ -39,10 +40,30 @@ import { PANE_PARAM, paneOf } from './work-panel.js';
 
 export const SIDEBAR_STORAGE_KEY = 'cairn.sidebar-collapsed';
 
-export function sidePanelOpen(pathname: string, search: string): boolean {
+export function conversationOf(search: string): string {
+  return conversationPanelKey(new URLSearchParams(search).get('project'));
+}
+
+export function storedPaneShown(conversation: string): boolean {
+  if (!sidePanelStore.isShown()) return false;
+  const selected = sidePanelStore.stateOf(conversation).selected;
+  return selected !== null && selected !== 'artifact';
+}
+
+export function sidePanelOpen(pathname: string, search: string, paneStored: boolean): boolean {
   if (pathname !== '/app') return false;
   const params = new URLSearchParams(search);
-  return paneOf(params.get(PANE_PARAM)) !== null || params.get(THREAD_PARAM) !== null;
+  return paneStored || paneOf(params.get(PANE_PARAM)) !== null || params.get(THREAD_PARAM) !== null;
+}
+
+export function useSidePanelOpen(pathname: string, search: string): boolean {
+  const conversation = conversationOf(search);
+  const paneStored = useSyncExternalStore(
+    sidePanelStore.subscribe,
+    () => storedPaneShown(conversation),
+    () => false,
+  );
+  return sidePanelOpen(pathname, search, paneStored);
 }
 
 function readCollapsed(storage: Storage | null): boolean {
@@ -145,12 +166,13 @@ export function AppSidebar({
   useEffect(() => {
     setDrawerOpen(false);
   }, [locationKey]);
-  const panelOpen = docked && sidePanelOpen(location.pathname, location.search);
-  const [panelSeen, setPanelSeen] = useState(panelOpen);
+  const panelOpen = useSidePanelOpen(location.pathname, location.search) && docked;
+  const conversation = conversationOf(location.search);
+  const [panelSeen, setPanelSeen] = useState({ open: panelOpen, conversation });
   const [folded, setFolded] = useState(panelOpen);
-  if (panelSeen !== panelOpen) {
-    setPanelSeen(panelOpen);
-    setFolded(panelOpen);
+  if (panelSeen.open !== panelOpen || panelSeen.conversation !== conversation) {
+    setPanelSeen({ open: panelOpen, conversation });
+    if (panelSeen.conversation === conversation) setFolded(panelOpen);
   }
   const railed = collapsed || folded;
   const [collapsedByHand, setCollapsedByHand] = useState(false);

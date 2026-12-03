@@ -199,6 +199,40 @@ test.describe('wide screens', () => {
     await expectFull(page);
   });
 
+  test('switching projects never folds a sidebar expanded beside an open panel', async ({
+    page,
+  }) => {
+    await page.goto(`${HOME}&pane=tasks`);
+    await reopen(page).click();
+    const rows = docked(page).locator('[data-slot="sidebar-project-row"]');
+    await rows.nth(1).click();
+    await tasksToggle(page).click();
+    await expect(page).toHaveURL(/pane=tasks/);
+    await expectCollapsed(page);
+    await reopen(page).click();
+    await expectFull(page);
+    await rows.nth(0).click();
+    await expect(page).not.toHaveURL(/pane=/);
+    await expectFull(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { sidebarFolded: boolean };
+      w.sidebarFolded = false;
+      new MutationObserver(() => {
+        if (document.querySelector('.board-shell > .board-sidebar') === null) w.sidebarFolded = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await rows.nth(1).click();
+    await expect(page).toHaveURL(/pane=tasks/);
+    await expect(
+      page.locator('.side-panel [data-testid="side-panel-tab"][data-pane="tasks"]'),
+    ).toHaveAttribute('data-active', 'true');
+    await page.waitForTimeout(300);
+    expect(
+      await page.evaluate(() => (window as unknown as { sidebarFolded: boolean }).sidebarFolded),
+    ).toBe(false);
+    await expectFull(page);
+  });
+
   test('a sidebar collapsed by hand stays collapsed after a panel opens and closes', async ({
     page,
   }) => {

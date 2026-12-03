@@ -219,9 +219,8 @@ test.describe('unified side panel lifecycle and persistence', () => {
       sidePanel.locator('[data-testid="side-panel-tab"][data-pane="machines"]'),
     ).toHaveAttribute('data-active', 'true');
 
-    await expect(reopenSidebar).toBeVisible();
-    await reopenSidebar.click();
     await expect(sidebar).toBeVisible();
+    await expect(reopenSidebar).toHaveCount(0);
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
 

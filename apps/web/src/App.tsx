@@ -8,7 +8,7 @@ import {
   useLocation,
 } from 'react-router';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
-import { sidePanelOpen } from './board/app-sidebar.js';
+import { useSidePanelOpen } from './board/app-sidebar.js';
 import { THREAD_PARAM } from './board/thread-copy.js';
 import { useNarrow, usePanelDocked } from './board/use-narrow.js';
 import { ChiefRoot } from './chief/chief-root.js';
@@ -138,13 +138,12 @@ function PanelAwareToaster() {
   const location = useSyncExternalStore(router.subscribe, () => router.state.location);
   const docked = usePanelDocked();
   const narrow = useNarrow();
+  const panelOpen = useSidePanelOpen(location.pathname, location.search);
   if (narrow) return <Toaster />;
   const dialogOpen =
     matchRoutes(DIALOG_ROUTES, location) !== null || settingsSectionOf(location.pathname) !== null;
   const panelOnly =
-    docked &&
-    sidePanelOpen(location.pathname, location.search) &&
-    new URLSearchParams(location.search).get(THREAD_PARAM) === null;
+    docked && panelOpen && new URLSearchParams(location.search).get(THREAD_PARAM) === null;
   return (
     <Toaster
       position="bottom-right"
