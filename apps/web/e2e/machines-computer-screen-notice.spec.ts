@@ -118,9 +118,9 @@ async function openScreen(
     },
   );
   await page.goto('/app?pane=machines&machine=m1&screen=1');
-  const enlarged = page.getByTestId('machine-screen-enlarged');
-  await expect(enlarged).toBeVisible();
-  return enlarged;
+  const docked = page.getByTestId('machine-screen-docked');
+  await expect(docked).toBeVisible();
+  return docked;
 }
 
 async function shot(page: Page, name: string) {
@@ -202,9 +202,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.mouse.move(400, 20);
       await shot(page, `${scheme}-watching`);
       await enlarged.getByTestId('machine-screen-control').click();
-      await expect(enlarged.getByTestId('machine-screen-control')).toHaveText('交还', {
+      const held = page.getByTestId('machine-screen-enlarged');
+      await expect(held.getByTestId('machine-screen-control')).toHaveText('交还', {
         timeout: 15_000,
       });
+      await expect(held.getByTestId('machine-screen')).toHaveAttribute('data-status', 'connected');
       await page.mouse.move(420, 24);
       await shot(page, `${scheme}-held`);
     });
@@ -237,7 +239,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(enlarged).toHaveCount(0);
       await page.getByTestId('machine-menu').click();
       await page.getByTestId('machine-watch').click();
-      const reopened = page.getByTestId('machine-screen-enlarged');
+      const reopened = page.getByTestId('machine-screen-docked');
       await expect(reopened.getByTestId('machine-screen-last-frame')).toBeVisible();
       await expect(reopened.getByTestId('machine-screen-notice')).toHaveText('这台电脑已锁屏或在休眠');
       await shot(page, `${scheme}-dimmed`);

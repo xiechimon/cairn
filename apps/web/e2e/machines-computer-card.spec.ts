@@ -242,7 +242,8 @@ test('while an agent acts the row shows only the latest step screenshot, then fo
   await expect(panel.getByTestId('machine-screen')).toHaveCount(0);
   await shot(page, 'acting');
   await panelStep.getByTestId('machine-step-watch').click();
-  await expect(page.getByTestId('machine-screen-enlarged')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-docked')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-enlarged')).toHaveCount(0);
   expect(feed.controlCalls).toEqual([]);
   await page.getByTestId('machine-screen-exit').click();
   feed.steps = [];
@@ -293,38 +294,41 @@ test('Take over is a click, not a hover: the pointer takes nothing, Take over pa
   });
   const feed: Feed = { computers: [computer()], controlCalls: [] };
   await open(page, feed, [SCREEN_MACHINE], '/app?pane=machines&machine=m1&screen=1');
+  const docked = page.getByTestId('machine-screen-docked');
   const enlarged = page.getByTestId('machine-screen-enlarged');
-  await expect(enlarged).toBeVisible();
-  const center = await screenCenter(enlarged.getByTestId('machine-screen'));
+  await expect(docked).toBeVisible();
+  await expect(enlarged).toHaveCount(0);
+  const center = await screenCenter(docked.getByTestId('machine-screen'));
   await page.mouse.move(center.x, center.y);
   await page.mouse.move(center.x + 6, center.y + 4);
   await page.waitForTimeout(1_000);
   expect(feed.controlCalls).toEqual([]);
-  const bar = enlarged.getByTestId('machine-screen-bar');
-  await expect(bar).toHaveAttribute('data-shown', 'true');
-  await expect(bar).toContainText('只看画面，Coordinator 照常工作');
-  const control = bar.getByTestId('machine-screen-control');
+  await expect(docked.getByTestId('machine-screen-status')).toHaveText('只看画面，Coordinator 照常工作');
+  const control = page.getByTestId('machine-screen-control');
   await expect(control).toHaveText('接管');
-  await shot(page, 'dialog-watching');
+  await shot(page, 'docked-watching');
   await control.click();
   await expect.poll(() => feed.controlCalls).toEqual(['POST']);
   await expect(enlarged.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'true', {
     timeout: 15_000,
   });
   await expect.poll(() => screenOpens).toContainEqual({ kind: 'control', leaseId: 'lease-1' });
-  await page.mouse.move(center.x, 20);
+  const bar = enlarged.getByTestId('machine-screen-bar');
+  await expect(bar).toHaveAttribute('data-shown', 'true');
   await expect(bar).toContainText('你在操作，Coordinator 先等着');
   await expect(control).toHaveText('交还');
   await shot(page, 'dialog-held');
   await control.click();
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE']);
-  await expect(enlarged.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'false');
+  await expect(enlarged).toHaveCount(0);
+  await expect(docked.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'false');
   await expect(control).toHaveText('接管');
   await control.click();
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE', 'POST']);
   await bar.getByRole('button', { name: '缩小' }).click();
-  await expect(enlarged).toHaveCount(0);
   await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE', 'POST', 'DELETE']);
+  await expect(enlarged).toHaveCount(0);
+  await expect(docked).toBeVisible();
 });
 
 test('Take over and Give back pressed 50ms apart on a slow network: the last press wins', async ({
@@ -385,7 +389,7 @@ test('opening the screen while a user lease exists elsewhere does not take contr
     controlCalls: [],
   };
   await open(page, feed, [SCREEN_MACHINE], '/app?pane=machines&machine=m1&screen=1');
-  await expect(page.getByTestId('machine-screen-enlarged')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-docked')).toBeVisible();
   await expect(page.getByTestId('machine-screen')).toHaveAttribute('data-interactive', 'false');
   await page.waitForTimeout(400);
   expect(feed.controlCalls).toEqual([]);
@@ -396,7 +400,8 @@ test('the menu opens the screen of an idle computer without taking control', asy
   const panel = await open(page, feed, [SCREEN_MACHINE]);
   await panel.getByTestId('machine-menu').click();
   await page.getByTestId('machine-watch').click();
-  await expect(page.getByTestId('machine-screen-enlarged')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-docked')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-enlarged')).toHaveCount(0);
   await page.waitForTimeout(400);
   expect(feed.controlCalls).toEqual([]);
 });
@@ -446,7 +451,9 @@ test('a starting computer says so on its row and a stopped one is a quiet row', 
   await expect(panel.getByTestId('machine-screen')).toHaveCount(0);
 });
 
-test('the push link opens the machine with its screen enlarged', async ({ page }) => {
+test('the screen link opens the machine with its screen docked beside Coordinator', async ({
+  page,
+}) => {
   const feed: Feed = {
     computers: [computer({ handoffReason: 'login' })],
     controlCalls: [],
@@ -457,9 +464,10 @@ test('the push link opens the machine with its screen enlarged', async ({ page }
     [{ id: 'm1', name: 'omarchy', online: true, runningSteps: 0 }],
     '/app?pane=machines&machine=m1&screen=1',
   );
-  const enlarged = page.getByTestId('machine-screen-enlarged');
-  await expect(enlarged).toBeVisible();
-  await expect(enlarged.getByTestId('machine-screen')).toBeVisible();
+  const docked = page.getByTestId('machine-screen-docked');
+  await expect(docked).toBeVisible();
+  await expect(docked.getByTestId('machine-screen')).toBeVisible();
+  await expect(page.getByTestId('machine-screen-enlarged')).toHaveCount(0);
 });
 
 test.describe('on a touch phone', () => {
@@ -477,6 +485,7 @@ test.describe('on a touch phone', () => {
       controlCalls: [],
     };
     await open(page, feed, [SCREEN_MACHINE], '/app?pane=machines&machine=m1&screen=1');
+    await page.getByTestId('machine-screen-docked').getByTestId('machine-screen-control').tap();
     const enlarged = page.getByTestId('machine-screen-enlarged');
     await expect(enlarged).toBeVisible();
     const screen = await enlarged.getByTestId('machine-screen').boundingBox();
@@ -490,28 +499,35 @@ test.describe('on a touch phone', () => {
     expect(exit.y).toBeGreaterThanOrEqual(59);
   });
 
-  test('a tap on the screen takes nothing; Take over and Shrink are 44px touch targets', async ({
+  test('a tap on the screen takes nothing; Take over, Close, Give back and Shrink are 44px touch targets', async ({
     page,
   }) => {
     const feed: Feed = { computers: [computer()], controlCalls: [] };
     await open(page, feed, [SCREEN_MACHINE], '/app?pane=machines&machine=m1&screen=1');
-    const enlarged = page.getByTestId('machine-screen-enlarged');
-    await expect(enlarged).toBeVisible();
-    await enlarged.getByTestId('machine-screen').tap({ position: { x: 195, y: 500 } });
+    const docked = page.getByTestId('machine-screen-docked');
+    await expect(docked).toBeVisible();
+    await docked.getByTestId('machine-screen').tap();
     await page.waitForTimeout(400);
     expect(feed.controlCalls).toEqual([]);
-    const bar = page.getByTestId('machine-screen-bar');
-    await expect.poll(() => bar.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
-    for (const target of [bar.getByTestId('machine-screen-control'), bar.getByRole('button', { name: '缩小' })]) {
+    const minSide = async (target: ReturnType<Page['getByTestId']>) => {
       const box = await target.boundingBox();
       expect(box).not.toBeNull();
-      if (box) expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    }
-    await bar.getByTestId('machine-screen-control').tap();
+      return box ? Math.min(box.width, box.height) : 0;
+    };
+    expect(await minSide(docked.getByTestId('machine-screen-control'))).toBeGreaterThanOrEqual(44);
+    expect(await minSide(docked.getByRole('button', { name: '关闭' }))).toBeGreaterThanOrEqual(44);
+    await docked.getByTestId('machine-screen-control').tap();
     await expect.poll(() => feed.controlCalls).toEqual(['POST']);
+    const enlarged = page.getByTestId('machine-screen-enlarged');
+    await expect(enlarged).toBeVisible();
+    const bar = page.getByTestId('machine-screen-bar');
+    await expect.poll(() => bar.evaluate((element) => getComputedStyle(element).opacity)).toBe('1');
+    expect(await minSide(bar.getByTestId('machine-screen-control'))).toBeGreaterThanOrEqual(44);
+    expect(await minSide(bar.getByRole('button', { name: '缩小' }))).toBeGreaterThanOrEqual(44);
     await bar.getByTestId('machine-screen-control').tap();
     await expect.poll(() => feed.controlCalls).toEqual(['POST', 'DELETE']);
-    await expect(enlarged).toBeVisible();
+    await expect(enlarged).toHaveCount(0);
+    await expect(docked).toBeVisible();
   });
 
   test('the login note on the card sits above the bottom navigation without scrolling', async ({
@@ -566,9 +582,10 @@ test('every screen-capable machine row leads with its own screen tile that opens
   await tile.hover();
   await expect(page.locator('[data-slot="tooltip-content"]')).toHaveText('查看 omarchy 的屏幕');
   await tile.click();
-  const enlarged = page.getByTestId('machine-screen-enlarged');
-  await expect(enlarged).toBeVisible();
-  await expect(enlarged.getByTestId('machine-screen-bar')).toContainText('只看画面，Coordinator 照常工作');
+  const docked = page.getByTestId('machine-screen-docked');
+  await expect(docked).toBeVisible();
+  await expect(docked.getByTestId('machine-screen-status')).toHaveText('只看画面，Coordinator 照常工作');
+  await expect(page.getByTestId('machine-screen-enlarged')).toHaveCount(0);
   expect(feed.controlCalls).toEqual([]);
 });
 

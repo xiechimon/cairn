@@ -301,7 +301,7 @@ function MachineCard({
   openScreen: boolean;
 }) {
   const { t } = useI18n();
-  const [fullscreen, setFullscreen] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [screenRequested, setScreenRequested] = useState(openScreen);
   const control = useComputerControl({ teamId, computer });
@@ -318,19 +318,19 @@ function MachineCard({
     computer,
     controlFailed: control.failed,
   });
-  const watch = screenLive ? () => setFullscreen(true) : null;
+  const watch = screenLive ? () => setViewing(true) : null;
   const takeOver = () => {
     screen.want(true);
-    setFullscreen(true);
+    setViewing(true);
   };
 
   useEffect(() => {
-    if (!screenLive) setFullscreen(false);
+    if (!screenLive) setViewing(false);
   }, [screenLive]);
 
   useEffect(() => {
     if (!screenRequested || !screenLive) return;
-    setFullscreen(true);
+    setViewing(true);
     setScreenRequested(false);
   }, [screenRequested, screenLive]);
 
@@ -395,9 +395,10 @@ function MachineCard({
           growOnMount={stepsSettled}
         />
       )}
-      {fullscreen && screenLive && (
+      {viewing && screenLive && (
         <ComputerScreenDialog
-          onClose={() => setFullscreen(false)}
+          docked
+          onClose={() => setViewing(false)}
           title={name}
           teamId={teamId}
           computer={computer}

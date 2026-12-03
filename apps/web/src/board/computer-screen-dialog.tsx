@@ -1,6 +1,6 @@
 import type { ComputerRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { Minimize2 } from 'lucide-react';
+import { Minimize2, X } from 'lucide-react';
 import {
   type FocusEvent,
   type PointerEvent as ReactPointerEvent,
@@ -49,6 +49,7 @@ function useRevealBar(pinned: boolean) {
 
   return {
     bar,
+    show,
     shown: near || focused || coarse || pinned,
     onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
       if (event.pointerType === 'touch') return;
@@ -72,6 +73,7 @@ export function ComputerScreenDialog({
   control,
   screen,
   note,
+  docked = false,
 }: {
   onClose: () => void;
   title: string;
@@ -80,6 +82,7 @@ export function ComputerScreenDialog({
   control: ComputerControl;
   screen: ScreenControl;
   note?: string;
+  docked?: boolean;
 }) {
   const { t } = useI18n();
   const root = useRef<HTMLDivElement>(null);
@@ -92,6 +95,12 @@ export function ComputerScreenDialog({
     setDesktopWindowControlsVisible(reveal.shown);
   }, [reveal.shown]);
 
+  const revealOnTakeOver = useRef(reveal.show);
+  revealOnTakeOver.current = reveal.show;
+  useEffect(() => {
+    if (screen.held) revealOnTakeOver.current();
+  }, [screen.held]);
+
   useEffect(
     () => () => {
       setDesktopWindowControlsVisible(true);
@@ -99,6 +108,65 @@ export function ComputerScreenDialog({
     },
     [],
   );
+
+  const controlButton = (
+    <Button
+      type="button"
+      size="sm"
+      variant={screen.held ? 'outline' : 'default'}
+      data-testid="machine-screen-control"
+      data-held={screen.held ? 'true' : 'false'}
+      className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
+      onClick={() => screen.want(!screen.held)}
+    >
+      {screen.held ? t('交还') : t('接管')}
+    </Button>
+  );
+  const status = joinMeta([screenControlStatus(control, screen.held, t), note]);
+
+  if (docked && !screen.held) {
+    return (
+      <section
+        aria-label={title}
+        data-testid="machine-screen-docked"
+        className="flex flex-col gap-2 border-t border-border px-4 py-3"
+      >
+        <div className="aspect-[16/10] w-full overflow-hidden rounded-(--radius-tile) bg-(--screen-letterbox)">
+          <MachineScreenSurface
+            teamId={teamId}
+            computer={computer}
+            leaseId={leaseId}
+            interactive={false}
+          />
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            data-testid="machine-screen-status"
+            className="min-w-0 flex-1 truncate text-meta text-content-tertiary"
+          >
+            {status}
+          </span>
+          {controlButton}
+          <IconTooltip
+            label={t('关闭')}
+            trigger={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-testid="machine-screen-exit"
+                className="flex-none text-content-tertiary hover:text-foreground pointer-coarse:size-11"
+                aria-label={t('关闭')}
+                onClick={onClose}
+              />
+            }
+          >
+            <X aria-hidden="true" className="size-5" />
+          </IconTooltip>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <DialogShell
@@ -144,20 +212,10 @@ export function ComputerScreenDialog({
               data-testid="machine-screen-status"
               className="truncate text-meta text-content-tertiary"
             >
-              {joinMeta([screenControlStatus(control, screen.held, t), note])}
+              {status}
             </span>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant={screen.held ? 'outline' : 'default'}
-            data-testid="machine-screen-control"
-            data-held={screen.held ? 'true' : 'false'}
-            className="flex-none px-3 pointer-coarse:h-11 pointer-coarse:px-4"
-            onClick={() => screen.want(!screen.held)}
-          >
-            {screen.held ? t('交还') : t('接管')}
-          </Button>
+          {controlButton}
           <IconTooltip
             label={t('缩小')}
             side="bottom"
@@ -169,7 +227,7 @@ export function ComputerScreenDialog({
                 data-testid="machine-screen-exit"
                 className="flex-none text-content-tertiary hover:text-foreground pointer-coarse:size-11"
                 aria-label={t('缩小')}
-                onClick={onClose}
+                onClick={docked ? () => screen.want(false) : onClose}
               />
             }
           >
