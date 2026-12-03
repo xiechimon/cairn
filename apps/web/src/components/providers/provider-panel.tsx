@@ -136,7 +136,7 @@ export function ProviderInstanceRow({
       data-dragging={dragging ? 'true' : undefined}
       aria-current={selected ? 'true' : undefined}
       className={cn(
-        'group/row relative flex items-center gap-3 px-3.5 py-3',
+        'group/row relative flex min-h-16.5 items-center gap-3 px-3.5 py-1.5',
         grip !== undefined && 'pl-1.5',
         dragging
           ? 'z-10 cursor-grabbing bg-popover shadow-(--e2)'

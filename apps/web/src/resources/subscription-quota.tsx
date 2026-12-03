@@ -94,14 +94,14 @@ export function QuotaSummary({ state, now }: { state: QuotaSummaryState; now: nu
         })
       : state.keys.map((key) => {
           const label = poolLabel(key, t);
-          const name = state.kind === 'unknown' ? `${label} ${t('暂无')}` : label;
+          const name = state.kind === 'unknown' ? `${label} ${t('暂无读数')}` : label;
           return { key, label, value: null, warn: false, left: 0, name };
         });
   return (
     <span
       data-testid="subscription-quota-summary"
       data-state={state.kind}
-      className="-my-1.5 flex w-38 flex-none flex-col justify-center gap-2"
+      className="flex w-38 flex-none flex-col justify-center gap-2"
     >
       {rows.map((row) => (
         <span
@@ -127,11 +127,11 @@ export function QuotaSummary({ state, now }: { state: QuotaSummaryState; now: nu
                 row.value === null
                   ? 'font-normal text-content-secondary'
                   : row.warn
-                    ? 'text-tint-wait-ink'
-                    : 'text-foreground',
+                    ? 'font-medium text-tint-wait-ink'
+                    : 'font-medium text-foreground',
               )}
             >
-              {row.value ?? t('暂无')}
+              {row.value ?? t('暂无读数')}
             </span>
           )}
           <span className="col-span-full h-0.5 overflow-hidden rounded-full bg-secondary">

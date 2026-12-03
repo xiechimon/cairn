@@ -292,7 +292,7 @@ test('a stored last check is not shown until the user runs one', async ({ page }
     },
   ]);
   await expect(row(page)).toContainText('Checked earlier');
-  await expect(row(page).getByTestId('subscription-quota-value')).toHaveText('暂无');
+  await expect(row(page).getByTestId('subscription-quota-value')).toHaveText('暂无读数');
   await expectNoCheckStatus(page);
   await expect(result(page)).toHaveCount(0);
 });

@@ -46,7 +46,7 @@ function windowOf(name: string, utilization: number, resetsAt: number | null): Q
 }
 
 const unreadQuota = (vendor: SubscriptionAccount['vendor'], state: SubscriptionAccount['state'] = 'ok') =>
-  vendor === 'claude' && state !== 'expired' ? '全部模型暂无' : '';
+  vendor === 'claude' && state !== 'expired' ? '全部模型暂无读数' : '';
 
 function renderAccount(
   account: SubscriptionAccount | null,
@@ -98,10 +98,10 @@ function renderAccount(
   };
 }
 
-function renderProviderPage(client: QueryClient) {
+function renderProviderPage(client: QueryClient, locale: 'zh' | 'en' = 'zh') {
   return renderToStaticMarkup(
     createElement(I18nProvider, {
-      initialLocale: 'zh',
+      initialLocale: locale,
       children: createElement(QueryClientProvider, {
         client,
         children: createElement(MemoryRouter, {
@@ -1007,10 +1007,24 @@ it.each([
   expect(row).toContain('data-state="unknown"');
   expect([...row.matchAll(/data-pool="([^"]+)"/g)].map((m) => m[1])).toEqual(pools);
   expect(row).not.toMatch(/>0%</);
-  expect(row.match(/>暂无</g)).toHaveLength(pools.length);
+  expect(row.match(/>暂无读数</g)).toHaveLength(pools.length);
 });
 
-it('leaves a disabled or expired subscription without a quota summary', () => {
-  expect(renderAccount({ ...CLAUDE, enabled: false }).row).not.toContain('subscription-quota-summary');
-  expect(renderAccount({ ...CLAUDE, state: 'expired' }).row).not.toContain('subscription-quota-summary');
+it('names an unread reading in English as a missing reading, not as none left', () => {
+  renderAccount({ ...CLAUDE, windows: [] });
+  const html = renderProviderPage(new QueryClient(), 'en');
+  expect(html.match(/data-testid="subscription-quota-value"[^>]*>([^<]+)</)?.[1]).toBe('No reading');
+  expect(html).toContain('aria-label="All models No reading"');
+});
+
+it.each([
+  { name: 'disabled', patch: { enabled: false } },
+  { name: 'expired', patch: { state: 'expired' } },
+] as const)('leaves a $name subscription without a quota summary, with or without stored windows', ({ patch }) => {
+  const stored = [windowOf('five_hour', 1, NOW + 2 * HOUR), windowOf('seven_day', 0.46, NOW + 50 * HOUR)];
+  for (const windows of [[], stored]) {
+    const { row } = renderAccount({ ...CLAUDE, ...patch, windows });
+    expect(row).not.toContain('subscription-quota-summary');
+    expect(row).not.toContain('data-status="exhausted"');
+  }
 });
