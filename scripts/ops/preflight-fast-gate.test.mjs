@@ -409,7 +409,7 @@ test('fastGatePlan puts previously failed vitest files first and runFastGate cle
   }
 });
 
-test('cached failures that this machine refuses to run together do not block the gate', async () => {
+test('cached failures rerun one file at a time on a machine that refuses multi-file runs', async () => {
   const root = makeTestTempDir('preflight-cached-multi-');
   try {
     mkdirSync(join(root, 'apps/web/test'), { recursive: true });
@@ -426,13 +426,18 @@ test('cached failures that this machine refuses to run together do not block the
       listPaths: () => ['apps/web/src/App.tsx'],
       cachePath,
       spawn: (command, args) => {
-        calls.push([command, ...args].join(' '));
-        return { status: args.includes('vitest') ? 1 : 0 };
+        const display = [command, ...args].join(' ');
+        calls.push(display);
+        return { status: display.endsWith('two.test.ts') ? 1 : 0 };
       },
       log: () => {},
     });
-    assert.equal(result.ok, true, result.error);
-    assert.ok(calls.includes('pnpm test:changed'));
+    assert.equal(result.ok, false);
+    assert.ok(calls.includes('pnpm exec vitest run apps/web/test/one.test.ts'));
+    assert.ok(calls.includes('pnpm exec vitest run apps/web/test/two.test.ts'));
+    assert.deepEqual(JSON.parse(readFileSync(cachePath, 'utf8')).failedTests, [
+      'apps/web/test/two.test.ts',
+    ]);
   } finally {
     releaseTestTempDir(root);
   }

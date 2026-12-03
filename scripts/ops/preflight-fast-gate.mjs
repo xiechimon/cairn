@@ -696,9 +696,7 @@ export async function runFastGate({
       ? []
       : readLastFailedTests(cachePath, cwd);
   const authorized = hasWrapper || heavyRunAuthorized(gateEnv);
-  const resolvedFailed =
-    !explicitFailed && !authorized && cachedFailed.length > 1 ? [] : cachedFailed;
-  const plan = fastGatePlan(listPaths(cwd), resolvedFailed, {
+  const plan = fastGatePlan(listPaths(cwd), cachedFailed, {
     allowMultiVitest: authorized,
     cwd,
     exists,

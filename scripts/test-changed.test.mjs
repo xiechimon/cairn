@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { scrubGitEnv } from './scrub-git-env.mjs';
@@ -240,13 +247,27 @@ test('stem matching prioritizes exact filename match and caps broad fan-out', ()
   assert.equal(report.dropped.length, 5);
 });
 
+const FAILING_PNPM = '#!/bin/sh\necho "vitest started: $*"\nexit 1\n';
+const REPORTING_PNPM = `#!/bin/sh
+echo "vitest started: $*"
+status=passed
+case "$*" in *i18n-coverage*) status=failed ;; esac
+for arg in "$@"; do
+  case "$arg" in
+    --outputFile=*) printf '{"testResults":[{"name":"%s/%s","status":"%s"}]}' "$PWD" "$4" "$status" >"\${arg#--outputFile=}" ;;
+  esac
+done
+[ "$status" = passed ]
+`;
+
 function runOnMachineWithoutHeavyRuns(
   testFiles,
-  { base = 'refs/remotes/origin/main', args = [] } = {},
+  { base = 'refs/remotes/origin/main', args = [], pnpm = FAILING_PNPM, extraEnv = {} } = {},
 ) {
   const root = makeTestTempDir('test-changed-local-');
   const env = scrubGitEnv({ ...process.env });
-  for (const name of ['CI', 'CAIRN_MINI_TEST', 'CAIRN_LOCAL_HEAVY']) delete env[name];
+  for (const name of ['CI', 'CAIRN_MINI_TEST', 'CAIRN_LOCAL_HEAVY', 'CAIRN_TEST_CHANGED_JSON_OUT'])
+    delete env[name];
   const git = (...args) =>
     execFileSync(
       'git',
@@ -263,7 +284,7 @@ function runOnMachineWithoutHeavyRuns(
     );
   try {
     git('init', '-q');
-    writeFileSync(join(root, '.gitignore'), 'bin/\n');
+    writeFileSync(join(root, '.gitignore'), 'bin/\nreport.json*\n');
     mkdirSync(join(root, 'apps/server/test'), { recursive: true });
     writeFileSync(join(root, 'apps/server/test/migration.test.ts'), 'migrateUpTo(1);\n');
     git('add', '.gitignore', 'apps/server/test/migration.test.ts');
@@ -272,33 +293,123 @@ function runOnMachineWithoutHeavyRuns(
     mkdirSync(join(root, 'apps/web/test'), { recursive: true });
     for (const name of testFiles) writeFileSync(join(root, 'apps/web/test', name), 'export {};\n');
     mkdirSync(join(root, 'bin'));
-    writeFileSync(join(root, 'bin/pnpm'), '#!/bin/sh\necho "vitest started: $*"\nexit 1\n');
+    writeFileSync(join(root, 'bin/pnpm'), pnpm);
     chmodSync(join(root, 'bin/pnpm'), 0o755);
-    return spawnSync(process.execPath, [join(import.meta.dirname, 'test-changed.mjs'), ...args], {
-      cwd: root,
-      encoding: 'utf8',
-      env: {
-        ...env,
-        PATH: `${join(root, 'bin')}${delimiter}${env.PATH}`,
-        CAIRN_HEAVY_GATE_BYPASS: '1',
+    const run = spawnSync(
+      process.execPath,
+      [join(import.meta.dirname, 'test-changed.mjs'), ...args],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...env,
+          ...extraEnv,
+          PATH: `${join(root, 'bin')}${delimiter}${env.PATH}`,
+          CAIRN_HEAVY_GATE_BYPASS: '1',
+        },
       },
-    });
+    );
+    const started = [...run.stdout.matchAll(/^vitest started: exec vitest run (.+)$/gm)].map(
+      (match) => match[1],
+    );
+    const reportPath = join(root, 'report.json');
+    return {
+      ...run,
+      started,
+      root,
+      report: existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')) : null,
+      leftovers: readdirSync(root).filter((name) => name.startsWith('report.json.')),
+    };
   } finally {
     releaseTestTempDir(root);
   }
 }
 
-test('a machine that refuses multi-file runs defers them to CI instead of failing', () => {
+test('a machine that refuses multi-file runs runs each source-scanning audit alone and is red when one fails', () => {
+  const run = runOnMachineWithoutHeavyRuns(['i18n-coverage.test.ts', 'unslop-signs.test.ts']);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.deepEqual(run.started, [
+    'apps/web/test/i18n-coverage.test.ts',
+    'apps/web/test/unslop-signs.test.ts',
+  ]);
+  assert.match(run.stdout, /test:changed: 2 of 2 file\(s\) failed/);
+});
+
+test('that machine names the audit that failed and still runs the ones after it', () => {
+  const run = runOnMachineWithoutHeavyRuns(
+    ['gallery-coverage.test.ts', 'i18n-coverage.test.ts', 'unslop-signs.test.ts'],
+    { pnpm: REPORTING_PNPM },
+  );
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.equal(run.started.length, 3);
+  assert.match(
+    run.stdout,
+    /test:changed: 1 of 3 file\(s\) failed\napps\/web\/test\/i18n-coverage\.test\.ts\n/,
+  );
+});
+
+test('that machine is green when every source-scanning audit passes', () => {
+  const run = runOnMachineWithoutHeavyRuns(['gallery-coverage.test.ts', 'unslop-signs.test.ts'], {
+    pnpm: REPORTING_PNPM,
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.equal(run.started.length, 2);
+});
+
+test('that machine leaves related files that are not source scans to CI and says which', () => {
+  const run = runOnMachineWithoutHeavyRuns(
+    ['a-first.test.ts', 'b-second.test.ts', 'unslop-signs.test.ts'],
+    { pnpm: REPORTING_PNPM },
+  );
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(run.started, ['apps/web/test/unslop-signs.test.ts']);
+  assert.match(
+    run.stdout,
+    /CI runs the other 2 file\(s\)[^\n]*\napps\/web\/test\/a-first\.test\.ts\napps\/web\/test\/b-second\.test\.ts\n/,
+  );
+});
+
+test('that machine runs nothing and stays green when no related file is a source scan', () => {
   const run = runOnMachineWithoutHeavyRuns(['one.test.ts', 'two.test.ts']);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.doesNotMatch(run.stdout, /vitest started/);
-  assert.match(run.stdout, /none ran here/);
+  assert.deepEqual(run.started, []);
+  assert.match(run.stdout, /CI runs the other 2 file\(s\)/);
+});
+
+test('the per-file reports of that machine reach the last-failed cache as one report', () => {
+  const run = runOnMachineWithoutHeavyRuns(['i18n-coverage.test.ts', 'unslop-signs.test.ts'], {
+    pnpm: REPORTING_PNPM,
+    extraEnv: { CAIRN_TEST_CHANGED_JSON_OUT: 'report.json' },
+  });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.deepEqual(
+    run.report.testResults.map((suite) => [suite.name.slice(run.root.length + 1), suite.status]),
+    [
+      ['apps/web/test/i18n-coverage.test.ts', 'failed'],
+      ['apps/web/test/unslop-signs.test.ts', 'passed'],
+    ],
+  );
+  assert.deepEqual(run.leftovers, []);
 });
 
 test('a single related test file still runs on that machine', () => {
   const run = runOnMachineWithoutHeavyRuns(['one.test.ts']);
   assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(run.stdout, /vitest started: exec vitest run apps\/web\/test\/one\.test\.ts/);
+  assert.deepEqual(run.started, ['apps/web/test/one.test.ts']);
+});
+
+test('a machine allowed to run heavy work still runs every related file in one Vitest run', () => {
+  for (const name of ['CI', 'CAIRN_MINI_TEST', 'CAIRN_LOCAL_HEAVY']) {
+    const run = runOnMachineWithoutHeavyRuns(['one.test.ts', 'unslop-signs.test.ts'], {
+      extraEnv: { [name]: '1' },
+    });
+    assert.equal(run.status, 1, name + run.stdout + run.stderr);
+    assert.deepEqual(
+      run.started,
+      ['apps/web/test/one.test.ts apps/web/test/unslop-signs.test.ts'],
+      name,
+    );
+  }
 });
 
 test('a base ref given as the first argument is the one compared against', () => {
