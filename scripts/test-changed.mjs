@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { acquireSlot, leaseEnv } from './heavy-slots.mjs';
@@ -63,6 +63,11 @@ const AUDIT_TESTS = [
   [/^scripts\/brand\//, ['apps/web/test/brand-assets.test.ts']],
   [/\.test\.[cm]?[jt]sx?$|^scripts\//, ['packages/shared/test/test-tmp-ratchet.test.ts']],
 ];
+const TREE_CHECK_TESTS = new Set([
+  ...CONTRACT_TESTS,
+  ...AUDIT_TESTS.flatMap(([, tests]) => tests),
+  'apps/server/test/schema.test.ts',
+]);
 
 export function declaredIdentifiers(content, changedLines = null) {
   const lines = content.split('\n');
@@ -287,38 +292,80 @@ async function main() {
     return;
   }
   console.log(`test:changed: ${selected.length} file(s)\n${selected.join('\n')}`);
-  if (selected.length > 1 && !heavyRunAuthorized()) {
-    console.log(
-      'test:changed: this machine runs at most one test file at a time, so none ran here; CI runs the full suite. To run them before pushing, use a test host (CAIRN_PREFLIGHT_GATE_WRAPPER for preflight) or set CAIRN_LOCAL_HEAVY=1.',
-    );
-    return;
+  const together = selected.length === 1 || heavyRunAuthorized();
+  const runs = together
+    ? [selected]
+    : selected.filter((file) => TREE_CHECK_TESTS.has(file)).map((file) => [file]);
+  if (!together) {
+    const left = selected.filter((file) => !TREE_CHECK_TESTS.has(file));
+    if (left.length > 0)
+      console.log(
+        `test:changed: this machine runs one test file at a time, so only the source-scanning audit and contract tests run here; CI runs the other ${left.length} file(s). To run them before pushing, use a test host (CAIRN_PREFLIGHT_GATE_WRAPPER for preflight) or set CAIRN_LOCAL_HEAVY=1.\n${left.join('\n')}`,
+      );
+    if (runs.length === 0) return;
   }
   const env =
     process.platform === 'darwin' && !process.env.CAIRN_TEST_TEMP_ROOT
       ? { ...process.env, CAIRN_TEST_TEMP_ROOT: '/tmp' }
       : process.env;
   const lease = await acquireSlot({ label: 'test:changed' });
-  const vitestArgs = ['exec', 'vitest', 'run', ...selected];
-  if (process.env.CAIRN_TEST_CHANGED_JSON_OUT) {
-    vitestArgs.push(
-      '--reporter=default',
-      '--reporter=json',
-      `--outputFile=${process.env.CAIRN_TEST_CHANGED_JSON_OUT}`,
-    );
+  const deadline = Date.now() + BUDGET_MS;
+  const reportOut = process.env.CAIRN_TEST_CHANGED_JSON_OUT;
+  const partReports = [];
+  const failed = [];
+  let exitCode = 0;
+  for (const [index, files] of runs.entries()) {
+    const report = reportOut && runs.length > 1 ? `${reportOut}.${index}` : reportOut;
+    if (report && report !== reportOut) partReports.push(report);
+    const result = await runVitest(files, report, leaseEnv(lease, env), deadline);
+    if (result === 0) continue;
+    failed.push(...files);
+    exitCode ||= result === 'over-budget' ? 1 : result;
+    if (result === 'over-budget') {
+      console.error(
+        `test:changed: over the ${BUDGET_MS / 60_000}-minute budget; stopped. Run the slow file alone and fix it.`,
+      );
+      break;
+    }
   }
-  const child = spawn('pnpm', vitestArgs, {
-    stdio: 'inherit',
-    env: leaseEnv(lease, env),
-  });
-  const timer = setTimeout(() => {
-    console.error(
-      `test:changed: over the ${BUDGET_MS / 60_000}-minute budget; stopped. Run the slow file alone and fix it.`,
+  if (partReports.length > 0) mergeReports(partReports, reportOut);
+  if (runs.length > 1 && failed.length > 0)
+    console.log(
+      `test:changed: ${failed.length} of ${runs.length} file(s) failed\n${failed.join('\n')}`,
     );
-    child.kill('SIGTERM');
-  }, BUDGET_MS);
-  child.on('exit', (code, signal) => {
-    clearTimeout(timer);
-    process.exit(signal ? 1 : (code ?? 1));
+  process.exit(exitCode);
+}
+
+function mergeReports(reports, out) {
+  const testResults = [];
+  for (const report of reports) {
+    try {
+      testResults.push(...(JSON.parse(readFileSync(report, 'utf8')).testResults ?? []));
+    } catch (error) {
+      console.log(`test:changed: no JSON report from ${report}: ${error.message}`);
+    }
+    rmSync(report, { force: true });
+  }
+  writeFileSync(out, JSON.stringify({ testResults }));
+}
+
+function runVitest(files, reportOut, env, deadline) {
+  const args = ['exec', 'vitest', 'run', ...files];
+  if (reportOut) args.push('--reporter=default', '--reporter=json', `--outputFile=${reportOut}`);
+  const child = spawn('pnpm', args, { stdio: 'inherit', env });
+  return new Promise((resolve) => {
+    let overBudget = false;
+    const timer = setTimeout(
+      () => {
+        overBudget = true;
+        child.kill('SIGTERM');
+      },
+      Math.max(0, deadline - Date.now()),
+    );
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve(overBudget ? 'over-budget' : signal ? 1 : (code ?? 1));
+    });
   });
 }
 

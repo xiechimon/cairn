@@ -121,8 +121,15 @@ A lane verifies on GitHub before it lands on `main`:
   `scripts/regression-inversion-gate.mjs` proves those tests fail against the
   parent product source. On a machine that refuses multi-file test runs
   (no `CI`, `CAIRN_MINI_TEST` or `CAIRN_LOCAL_HEAVY`), `pnpm test:changed`
-  runs a single related file, and with two or more it lists them, runs none and
-  leaves them to the `ci` run. Setting `CAIRN_PREFLIGHT_GATE_WRAPPER`
+  runs a single related file as it is. With two or more it runs, each in its
+  own Vitest run, the related tests whose verdict depends on the tree alone:
+  the source-scanning audits and contract tests it selects by path, plus
+  `apps/server/test/schema.test.ts` (owner decision, ian 2026-12-03: run the
+  source-scanning tests locally before the push, one file at a time). It is
+  red when any of them fails or the run passes its 10-minute budget, and it
+  lists the other related files and leaves them to the `ci` run. The
+  last-failed rerun runs one file per Vitest run there as well. Setting
+  `CAIRN_PREFLIGHT_GATE_WRAPPER`
   (whitespace-split command prefix) combines that plan into a single
   `<wrapper...> sh -c "..."` call so hosts can offload the gate to a dedicated
   test runner without hardcoding host-specific paths in the repository. That
@@ -131,10 +138,9 @@ A lane verifies on GitHub before it lands on `main`:
   stop at the first failure as an `&&` chain would. Exit `255` is reserved for
   the wrapper itself (ssh's transport code): it means the wrapper lost its test
   host and the gate judged nothing. `preflight.mjs` then runs the same fast
-  gate on the local machine without the wrapper (one test file at a time;
-  `test:changed` runs only when it selects a single file) and continues on its
-  verdict, so no lane depends on reaching one test host; GitHub CI runs
-  everything the local gate skips.
+  gate on the local machine without the wrapper (one test file at a time) and
+  continues on its verdict, so no lane depends on reaching one test host;
+  GitHub CI runs everything the local gate skips.
 - Preflight counts judged rounds per lane and task branch until one of the
   branch's heads lands: a red fast gate and a pushed `ci` run each count once
   per `HEAD`, an unchanged rerun does not. The third round
