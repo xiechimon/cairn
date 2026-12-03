@@ -97,8 +97,8 @@ test('picked models render as chips with free badge, tier and context', async ({
   await mount(page, subscription(picked()));
   await page.goto('/app/resources/providers');
   await expect(detail(page)).toBeVisible();
-  await expect(detail(page).getByTestId('subscription-quota')).toContainText('2 次运行');
-  await expect(detail(page).getByTestId('subscription-quota')).toContainText('Cairn 记录');
+  await expect(detail(page).getByTestId('subscription-quota')).toHaveCount(0);
+  await expect(detail(page)).not.toContainText(/Cairn 记录|2 次运行/);
   await expect(detail(page).getByTestId('subscription-models-summary')).toHaveText('2 个');
   await expect(pickedChip(page, 'swe-2-flash-medium')).toContainText('免费');
   await expect(pickedChip(page, 'swe-2-flash-medium')).toContainText('262K');

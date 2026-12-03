@@ -526,6 +526,7 @@ function VerifyResultPopover({
         anchor={anchor}
         open={open}
         onClose={() => setOpen(false)}
+        side="top"
         tone="checking"
         sentence={
           vendor === 'antigravity' && checkingRunner !== null
@@ -544,6 +545,7 @@ function VerifyResultPopover({
       anchor={anchor}
       open={open}
       onClose={() => setOpen(false)}
+      side="top"
       tone={
         verification.phase === 'passed' ? 'ok' : verification.phase === 'failed' ? 'fail' : 'off'
       }
@@ -806,13 +808,7 @@ export function SubscriptionDetail({
         </div>
       )}
       {relogin}
-      <QuotaSection
-        id={account.id}
-        kind={account.vendor}
-        windows={account.windows}
-        stepsLast24h={account.stepsLast24h}
-        now={now}
-      />
+      <QuotaSection id={account.id} kind={account.vendor} windows={account.windows} now={now} />
       <VerifyResultPopover
         vendor={account.vendor}
         expired={account.state === 'expired'}
@@ -884,7 +880,7 @@ export function SubscriptionDetail({
               : t('尚未勾选模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-(--radius-card) border border-border bg-card">
+          <div className="divide-y divide-border border-t border-border">
             {models.map((model) => (
               <ModelChip
                 key={model.id}

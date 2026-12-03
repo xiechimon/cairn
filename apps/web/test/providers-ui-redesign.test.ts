@@ -8,6 +8,7 @@ import {
   isVisibleProviderStatus,
   PROVIDER_STATUS,
   ProviderInstanceRow,
+  SortableGrip,
 } from '../src/components/providers/provider-panel.js';
 import { TooltipProvider } from '../src/components/ui/tooltip.js';
 import { resolveScenario } from '../src/fixtures/scenario.js';
@@ -17,6 +18,7 @@ import { remoteLoginPresentation } from '../src/resources/antigravity-subscripti
 import { resolveModelRoutingTab } from '../src/resources/model-routing-page.js';
 import { ProvidersSection } from '../src/resources/providers-page.js';
 import { subscriptionStatusView } from '../src/resources/subscription-detail.js';
+import { QuotaSection } from '../src/resources/subscription-quota.js';
 
 vi.mock('../src/fixtures/scenario.js', { spy: true });
 afterEach(() => vi.restoreAllMocks());
@@ -225,5 +227,112 @@ describe('providers UI redesign invariants', () => {
     expect(listHtml).not.toContain('data-testid="provider-subtitle"');
     expect(listHtml).not.toMatch(/(订阅|自定义端点|API key) · \d+ 个模型/);
     expect(listHtml).toContain('xmon235@gmail.com');
+  });
+
+  it('keeps SortableGrip visible at rest and aligns aside badges inline on one row', () => {
+    const gripHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(
+          TooltipProvider,
+          null,
+          createElement(SortableGrip, { dragging: false, testId: 'provider-drag-grip' }),
+        ),
+      }),
+    );
+    expect(gripHtml).toContain('data-testid="provider-drag-grip"');
+    expect(gripHtml).not.toContain('opacity-0');
+
+    const rowHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(
+          TooltipProvider,
+          null,
+          createElement(ProviderInstanceRow, {
+            item: {
+              id: 'claude-exhausted',
+              name: 'Claude 订阅',
+              Mark: () => createElement('svg'),
+              statusLabel: '额度用尽',
+              statusGlyph: 'exhausted',
+              tone: 'off',
+              aside: createElement('span', { 'data-testid': 'aside-badge' }, '剩 0%'),
+            },
+            selected: false,
+            onSelect: () => undefined,
+          }),
+        ),
+      }),
+    );
+    expect(rowHtml).toContain('flex-row items-center');
+    expect(rowHtml).not.toContain('flex-col items-end');
+  });
+
+  it('hides QuotaSection when no upstream windows exist and omits Cairn 记录 / 近 24 小时', () => {
+    vi.mocked(resolveScenario).mockReturnValue({
+      todos: [],
+      now: NOW,
+      resources: {
+        skills: [],
+        mcpServers: [],
+        machines: [],
+        providers: [],
+        providerSources: [],
+        accounts: {
+          subscriptions: [],
+          devinSubscriptions: [
+            {
+              id: 'devin-1',
+              vendor: 'devin',
+              label: 'Devin 订阅',
+              expiresAt: null,
+              createdAt: NOW,
+              plan: null,
+              state: 'ok',
+              cooldownUntil: null,
+              windows: [],
+              lastUsedAt: null,
+              stepsLast24h: 9,
+              models: [{ id: 'swe-2', name: 'SWE-2' }],
+            },
+          ],
+          antigravitySubscriptions: [],
+          otherAccounts: [],
+          machines: [],
+          providers: [],
+          routing: { edges: [], connections: [], quota: [] },
+        },
+      },
+    });
+    const devinHtml = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QueryClientProvider, {
+          client: new QueryClient(),
+          children: createElement(MemoryRouter, {
+            children: createElement(TooltipProvider, null, createElement(ProvidersSection)),
+          }),
+        }),
+      }),
+    );
+    expect(devinHtml).not.toContain('data-testid="subscription-quota"');
+    expect(devinHtml).not.toContain('Cairn 记录');
+    expect(devinHtml).not.toContain('近 24 小时');
+
+    const withWindow = renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(QuotaSection, {
+          id: 'claude-1',
+          kind: 'claude',
+          now: NOW,
+          windows: [{ name: 'five_hour', utilization: 0.4, resetsAt: NOW + 3_600_000, observedAt: NOW }],
+        }),
+      }),
+    );
+    expect(withWindow).toContain('订阅额度');
+    expect(withWindow).not.toContain('Cairn 记录');
+    expect(withWindow).not.toContain('近 24 小时');
   });
 });

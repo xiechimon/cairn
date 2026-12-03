@@ -53,47 +53,52 @@ for (const [kind, id, bars] of [['Claude reported window', 'subscription:claude'
     await open(page);
     await select(page, id);
     await expect(quota(page)).toContainText('订阅额度');
-    if (id !== 'provider:chatgpt') await expect(quota(page)).toContainText('5 次运行');
+    await expect(quota(page)).not.toContainText('近 24 小时');
+    await expect(quota(page)).not.toContainText('5 次运行');
     await expect(quota(page).getByRole('progressbar')).toHaveCount(bars);
     await expect(quota(page).getByTestId('subscription-quota-reset')).toHaveCount(bars);
   });
 }
 
 for (const kind of ['devin', 'expired']) {
-  test(`${kind}: recorded activity replaces missing or expired snapshot`, async ({ page }) => {
+  test(`${kind}: missing or expired snapshot hides the quota section instead of showing Cairn fallback`, async ({
+    page,
+  }) => {
     await open(page);
     await select(page, `subscription:${kind}`);
-    await expect(quota(page)).toContainText('Cairn 记录');
-    await expect(quota(page)).toContainText('8 次运行');
-    await expect(quota(page)).toContainText('3 次限流');
-    await expect(quota(page).getByRole('progressbar')).toHaveCount(0);
-    await expect(quota(page).getByTestId('subscription-quota-reset')).toHaveCount(1);
+    await expect(page.getByTestId('subscription-detail')).not.toContainText('订阅额度');
+    await expect(quota(page)).toHaveCount(0);
+    await expect(page.getByTestId('subscription-detail')).not.toContainText(
+      /Cairn 记录|近 24 小时|8 次运行|3 次限流/,
+    );
   });
 }
 
-test('live detail retires a window when its reset arrives', async ({ page }) => {
+test('live detail hides the quota section when its reset arrives', async ({ page }) => {
   await page.clock.install({ time: new Date(now) });
   await open(page);
   await select(page, 'subscription:claude');
   await expect(quota(page).getByRole('progressbar')).toHaveCount(1);
   await page.clock.fastForward(hour + 1000);
-  await expect(quota(page)).toContainText('Cairn 记录');
-  await expect(quota(page).getByRole('progressbar')).toHaveCount(0);
+  await expect(quota(page)).toHaveCount(0);
+  await expect(page.getByTestId('subscription-detail')).not.toContainText('Cairn 记录');
 });
 
-test('switch during read on a narrow dark screen', async ({ page }) => {
+test('switch during read on a narrow dark screen without showing loading fallback card', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 812 });
   await page.addInitScript(() => localStorage.setItem('cairn-theme', 'dark'));
   const { promise, resolve } = Promise.withResolvers<void>();
   await open(page, { slowDevin: promise });
   await select(page, 'subscription:devin');
-  await expect(quota(page)).toContainText('正在读取额度');
-  await page.getByTestId('subscription-detail').waitFor();
+  await expect(page.getByTestId('subscription-detail')).not.toContainText('正在读取额度');
+  await expect(quota(page)).toHaveCount(0);
   await page.goBack();
   await select(page, 'subscription:devin-idle');
   resolve();
-  await expect(quota(page)).toContainText('0 次运行');
-  await expect(quota(page)).not.toContainText('2 次运行');
+  await expect(quota(page)).toHaveCount(0);
+  await expect(page.getByTestId('subscription-detail')).not.toContainText(/正在读取额度|0 次运行|2 次运行/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -112,15 +117,17 @@ test('old server returns successful but unrecognized quota data', async ({ page 
     opts.quotaResponse = response;
     await page.goto('/app/resources/providers');
     await select(page, 'subscription:devin');
-    await expect(page.getByTestId('subscription-detail')).toBeVisible();
-    await expect(quota(page)).toContainText('读取额度失败');
-    await expect(quota(page)).not.toContainText('0 次运行');
+    await expect(page.getByTestId('subscription-detail')).not.toContainText('读取额度失败');
+    await expect(quota(page)).toHaveCount(0);
+    await expect(page.getByTestId('subscription-detail')).not.toContainText(/读取额度失败|0 次运行/);
   }
 });
 
-test('old server: failed read is not zero usage', async ({ page }) => {
+test('old server: failed read hides the quota section instead of showing zero usage', async ({
+  page,
+}) => {
   await open(page, { old: true });
   await select(page, 'subscription:devin');
-  await expect(quota(page)).toContainText('读取额度失败');
-  await expect(quota(page)).not.toContainText('0 次运行');
+  await expect(quota(page)).toHaveCount(0);
+  await expect(page.getByTestId('subscription-detail')).not.toContainText(/读取额度失败|0 次运行/);
 });

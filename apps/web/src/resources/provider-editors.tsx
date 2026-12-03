@@ -194,6 +194,7 @@ export function CheckResultPopover({
   testId,
   detailTestId,
   phase,
+  side = 'bottom',
 }: {
   anchor: Element | null;
   open: boolean;
@@ -204,6 +205,7 @@ export function CheckResultPopover({
   testId: string;
   detailTestId?: string;
   phase?: string;
+  side?: 'top' | 'bottom';
 }) {
   if (anchor === null) return null;
   return (
@@ -216,6 +218,7 @@ export function CheckResultPopover({
       <PopoverContent
         anchor={anchor}
         align="end"
+        side={side}
         sideOffset={8}
         initialFocus={false}
         finalFocus={false}
@@ -642,7 +645,7 @@ export function ModelChip({
       data-check={
         check === undefined ? 'none' : running ? check.phase : failure === null ? 'ok' : 'failed'
       }
-      className="flex min-h-10 w-full min-w-0 items-center gap-2 bg-card px-3 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
+      className="flex min-h-10 w-full min-w-0 items-center gap-2 px-0 py-1.5 text-ui text-foreground pointer-coarse:min-h-11"
     >
       <ModelMark modelId={id} />
       <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -949,7 +952,7 @@ export function TeamProviderEditor({
             {t('尚未选择模型。从上游获取模型清单后勾选。')}
           </p>
         ) : (
-          <div className="divide-y divide-border overflow-hidden rounded-(--radius-card) border border-border bg-card">
+          <div className="divide-y divide-border border-t border-border">
             {models.map((model) => (
               <ModelChip
                 key={model.id}

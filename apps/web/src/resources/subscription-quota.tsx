@@ -1,18 +1,12 @@
-import {
-  currentQuotaWindows,
-  type SubscriptionQuota,
-  type SubscriptionQuotaBalance,
-} from '@cairn/shared';
+import { currentQuotaWindows, type SubscriptionQuotaBalance } from '@cairn/shared';
 import { cn } from 'cn';
 import { useEffect, useState } from 'react';
 import type { AccountVendor, QuotaWindow } from '../api/claude-accounts.js';
 import { useLiveData } from '../api/provider.js';
 import { useSubscriptionQuota } from '../api/subscription-quota.js';
 import { useClock } from '../components/accounts/account-parts.js';
-import { DelayedGate } from '../components/loading-frames.js';
 import { isLowQuota } from '../components/settings/quota-row.js';
 import { SettingsCard, SettingsSection } from '../components/settings-list.js';
-import { Skeleton } from '../components/ui/skeleton.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 
@@ -70,7 +64,7 @@ export function QuotaMark({ windows }: { windows: readonly QuotaWindow[] }) {
       aria-label={remaining}
       title={remaining}
       className={cn(
-        'flex-none whitespace-nowrap pt-1 text-caption text-content-secondary tabular-nums',
+        'flex-none whitespace-nowrap text-caption text-content-secondary tabular-nums',
         isLowQuota(left) && 'text-tint-wait-ink',
       )}
     >
@@ -100,31 +94,27 @@ export function QuotaSection({
   kind,
   now,
   windows = [],
-  stepsLast24h = null,
   revision = null,
 }: {
   id: string;
   kind: AccountVendor | string;
   now: number;
   windows?: readonly QuotaWindow[];
-  stepsLast24h?: number | null;
   revision?: string | number | null;
 }) {
   const { live, teamId } = useLiveData();
   const at = useQuotaTime(now, live, windows);
   const ordered = currentQuotaWindows(windows, at);
-  if (ordered.length)
-    return <QuotaReadings now={at} windows={ordered} stepsLast24h={stepsLast24h} />;
+  if (ordered.length) return <QuotaReadings now={at} windows={ordered} />;
   if (live && teamId) {
     return (
       <LiveQuota
         key={`${teamId}/${kind}/${id}/${revision}`}
-        {...{ teamId, id, kind, now: at, revision, stepsLast24h }}
+        {...{ teamId, id, kind, now: at, revision }}
       />
     );
   }
-  if (stepsLast24h == null) return null;
-  return <QuotaReadings now={at} stepsLast24h={stepsLast24h} />;
+  return null;
 }
 
 function useQuotaTime(
@@ -155,10 +145,10 @@ export function quotaSourceLabel(
   windows: readonly QuotaWindow[],
   balances: readonly SubscriptionQuotaBalance[],
   t: TFunc,
-): string {
+): string | null {
   if (windows.length > 0) return t('订阅额度');
   if (balances.length > 0) return t('账户余额');
-  return t('Cairn 记录');
+  return null;
 }
 
 function formatBalance(balance: SubscriptionQuotaBalance): string {
@@ -179,100 +169,37 @@ function LiveQuota({
   id,
   now,
   revision,
-  stepsLast24h,
 }: {
   teamId: string;
   kind: AccountVendor | string;
   id: string;
   now: number;
   revision: string | number | null;
-  stepsLast24h: number | null;
 }) {
   const query = useSubscriptionQuota(teamId, kind, id, revision);
   const at = useQuotaTime(now, true, query.data?.windows ?? [], query.data?.activity.resetsAt);
-  return (
-    <QuotaReadings
-      now={at}
-      windows={currentQuotaWindows(query.data?.windows ?? [], at)}
-      balances={query.data?.balances ?? []}
-      activity={query.data?.activity}
-      loading={query.isPending}
-      stepsLast24h={stepsLast24h}
-    />
-  );
+  const ordered = currentQuotaWindows(query.data?.windows ?? [], at);
+  const balances = query.data?.balances ?? [];
+  if (query.isPending || (ordered.length === 0 && balances.length === 0)) return null;
+  return <QuotaReadings now={at} windows={ordered} balances={balances} />;
 }
 
 function QuotaReadings({
   now,
   windows = [],
   balances = [],
-  activity,
-  loading,
-  stepsLast24h,
 }: {
   now: number;
   windows?: readonly QuotaWindow[];
   balances?: readonly SubscriptionQuotaBalance[];
-  activity?: SubscriptionQuota['activity'] | undefined;
-  loading?: boolean;
-  stepsLast24h?: number | null;
 }) {
   const { t } = useI18n();
   const clock = useClock();
   const ordered = quotaWindows(windows);
-  const reset =
-    activity?.resetsAt != null && activity.resetsAt > now
-      ? resetsIn(activity.resetsAt, now, t, clock)
-      : null;
-  const lastDay =
-    stepsLast24h == null ? null : (
-      <div className="settings-row col-span-full flex min-h-11 items-center justify-between gap-2 py-2 text-meta text-content-secondary tabular-nums">
-        <span>{t('近 24 小时')}</span>
-        <span>{t('{n} 次运行', { n: stepsLast24h })}</span>
-      </div>
-    );
-  const counts = loading ? (
-    <div className="settings-row flex min-h-11 items-center py-2" role="status">
-      <span className="sr-only">{t('正在读取额度')}</span>
-      <DelayedGate active>
-        <Skeleton className="h-4 w-full" />
-      </DelayedGate>
-    </div>
-  ) : activity === undefined ? (
-    <div className="settings-row flex min-h-11 items-center justify-between gap-2 py-2 text-meta text-content-secondary tabular-nums">
-      {t('读取额度失败')}
-    </div>
-  ) : (
-    <>
-      {(
-        [
-          ['近 5 小时', activity.fiveHour],
-          ['近 7 天', activity.sevenDay],
-        ] as const
-      ).map(([label, values]) => (
-        <div
-          key={label}
-          className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
-        >
-          <span className="text-content-secondary">{t(label)}</span>
-          <span>
-            {t('{n} 次运行', { n: values.runs })} · {t('{n} 次限流', { n: values.limited })}
-          </span>
-        </div>
-      ))}
-      {reset !== null && (
-        <div
-          data-testid="subscription-quota-reset"
-          className="settings-row flex min-h-11 flex-wrap items-center justify-between gap-x-2 py-2 text-meta tabular-nums"
-        >
-          <span className="text-content-secondary">{t('最近限流')}</span>
-          <span>{reset}</span>
-        </div>
-      )}
-    </>
-  );
+  const title = quotaSourceLabel(ordered, balances, t);
+  if (title === null) return null;
   return (
-    <SettingsSection title={quotaSourceLabel(ordered, balances, t)} testId="subscription-quota">
+    <SettingsSection title={title} testId="subscription-quota">
       {ordered.length ? (
         <SettingsCard className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_max-content_max-content] gap-x-2">
           {ordered.map((window) => {
@@ -332,9 +259,8 @@ function QuotaReadings({
               </div>
             );
           })}
-          {lastDay}
         </SettingsCard>
-      ) : balances.length ? (
+      ) : (
         <SettingsCard>
           {balances.map((balance) => (
             <div
@@ -346,12 +272,6 @@ function QuotaReadings({
               <span className="text-foreground">{formatBalance(balance)}</span>
             </div>
           ))}
-          {lastDay}
-        </SettingsCard>
-      ) : (
-        <SettingsCard>
-          {counts}
-          {lastDay}
         </SettingsCard>
       )}
     </SettingsSection>

@@ -461,8 +461,9 @@ test('the Devin subscription lists its catalog models and shows no quota section
   await expect(models.nth(3)).toContainText('Claude Opus 5.5');
   await expect(models.nth(4)).toContainText('Gemini 4 Carbon');
   await expect(models.first()).not.toContainText('swe-2-high');
-  await expect(detail.getByTestId('subscription-quota')).toContainText('Cairn 记录');
-  await expect(detail.getByTestId('subscription-quota').getByRole('progressbar')).toHaveCount(0);
+  await expect(detail.getByTestId('subscription-quota')).toHaveCount(0);
+  await expect(detail).not.toContainText('Cairn 记录');
+  await expect(detail).not.toContainText('近 24 小时');
   await expect(detail).not.toContainText('—');
 });
 
@@ -512,6 +513,8 @@ test('an account nobody has used says so once, and still has a quota line of its
   await expect(detail).toContainText('尚未勾选模型。从上游获取模型清单后勾选。');
   await expect(detail.getByTestId('subscription-status')).toHaveCount(0);
   await expect(detail.getByTestId('subscription-verify-feedback')).toHaveCount(0);
-  await expect(detail.getByTestId('subscription-quota').getByRole('progressbar')).toHaveCount(0);
+  await expect(detail.getByTestId('subscription-quota')).toHaveCount(0);
+  await expect(detail).not.toContainText('Cairn 记录');
+  await expect(detail).not.toContainText('近 24 小时');
   await expect(detail).not.toContainText('—');
 });

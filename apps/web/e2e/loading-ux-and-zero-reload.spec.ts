@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { mockLive, PROJECT, TASK, taskEntry, THREAD } from './chief-home-mock.js';
+import { mockLive, PROJECT, READY_PROVIDER, TASK, taskEntry, THREAD } from './chief-home-mock.js';
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -50,6 +50,20 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
           return json({
             messages: [{ id: 'tm-1', role: 'assistant', content: 'Cached thread reply', createdAt: 5 }],
             nextCursor: null,
+          });
+        }
+        if (path === '/api/teams/t1/providers') {
+          return json({
+            presets: [],
+            providers: [
+              {
+                ...READY_PROVIDER,
+                models: Array.from({ length: 8 }, (_, index) => ({
+                  id: `model-${index + 1}`,
+                  name: `Model ${index + 1}`,
+                })),
+              },
+            ],
           });
         }
         return undefined;

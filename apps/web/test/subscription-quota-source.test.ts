@@ -70,7 +70,7 @@ describe('quota source label', () => {
     expect(quotaSourceLabel([], [{ currency: 'USD', total: 12 }], t)).toBe('账户余额');
   });
 
-  test('Cairn count says it is Cairn recording, not the vendor', () => {
-    expect(quotaSourceLabel([], [], t)).toBe('Cairn 记录');
+  test('missing windows and balances yields null so no fallback section renders', () => {
+    expect(quotaSourceLabel([], [], t)).toBeNull();
   });
 });

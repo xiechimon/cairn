@@ -183,7 +183,7 @@ export function ProviderInstanceRow({
           </span>
         </span>
         {(item.aside !== undefined || showStatusMark) && (
-          <span className="flex flex-none flex-col items-end justify-center gap-1 self-stretch">
+          <span className="flex flex-none flex-row items-center justify-end gap-1.5 self-stretch">
             {item.aside}
             {showStatusMark && (
               <span
@@ -236,8 +236,8 @@ export function SortableGrip({ dragging, testId }: { dragging: boolean; testId: 
             aria-hidden
             data-testid={testId}
             className={cn(
-              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-dim opacity-0 transition-opacity duration-(--dur-fast) motion-reduce:transition-none group-hover/row:text-content-secondary group-hover/row:opacity-100 group-focus-within/row:opacity-100',
-              dragging ? 'cursor-grabbing text-content-secondary opacity-100' : 'cursor-grab',
+              '-mr-2 flex h-5 w-4 flex-none items-center justify-center rounded-(--cds-radius-xs) text-content-dim group-hover/row:text-content-secondary',
+              dragging ? 'cursor-grabbing text-content-secondary' : 'cursor-grab',
             )}
           />
         }
@@ -495,7 +495,7 @@ export function ProviderPanel({
               onReorder={onReorder}
             />
           )}
-          {footer !== undefined && <div className="mt-auto p-1.5">{footer}</div>}
+          {footer !== undefined && <div className="p-1.5">{footer}</div>}
         </div>
         <div
           data-testid="provider-editor"

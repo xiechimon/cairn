@@ -131,7 +131,8 @@ for (const width of [1440, 390]) {
         }
         if (id === 'devin') {
           await expect(row('subscription:devin').getByTestId('subscription-quota-mini')).toHaveCount(0);
-          await expect(detail.getByTestId('subscription-quota')).toContainText('Cairn 记录');
+          await expect(detail.getByTestId('subscription-quota')).toHaveCount(0);
+          await expect(detail).not.toContainText('Cairn 记录');
         }
         if (id === 'update') await expect(detail).toContainText('1 个模型需要新版 Cairn');
         await detail.screenshot({ path: `${prefix}-${id}-detail.png` });
