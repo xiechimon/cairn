@@ -55,6 +55,16 @@ export function registerImRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ requests: requireIm(ctx).listPairingRequests(ctx.team.id) });
   });
 
+  app.get('/api/teams/:id/im/diagnostics', conditionalGet(), (c) => {
+    requireTeam(ctx, c.req.param('id'));
+    const connId = c.req.query('connId');
+    const rawLimit = c.req.query('limit');
+    const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+    return c.json({
+      events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
+    });
+  });
+
   app.post('/api/teams/:id/im/pairing-requests/:requestId/approve', async (c) => {
     requireTeam(ctx, c.req.param('id'));
     const record = await requireIm(ctx).decidePairingRequest(

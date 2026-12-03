@@ -2677,6 +2677,7 @@
           "/api/teams/:id/im/connections",
           "/api/teams/:id/im/connections/:connId",
           "/api/teams/:id/im/connections/:connId/reconnect",
+          "/api/teams/:id/im/diagnostics",
           "/api/teams/:id/im/pairing-requests",
           "/api/teams/:id/im/pairing-requests/:requestId/approve",
           "/api/teams/:id/im/pairing-requests/:requestId/reject",

@@ -5,6 +5,8 @@ import type {
   AskUserQuestion,
   ImConnectionRecord,
   ImConnectionStatus,
+  ImDiagnosticEvent,
+  ImDiagnosticEventKind,
   ImPairedSender,
   ImPairingRequestRecord,
   ImPlatform,
@@ -120,6 +122,7 @@ export interface ImService {
   deleteConnection(teamId: string, connId: string): Promise<{ ok: true }>;
   reconnectConnection(teamId: string, connId: string): Promise<ImConnectionRecord>;
   listPairingRequests(teamId: string): ImPairingRequestRecord[];
+  listDiagnostics(teamId: string, opts?: { connId?: string; limit?: number }): ImDiagnosticEvent[];
   decidePairingRequest(
     teamId: string,
     requestId: string,
@@ -133,6 +136,7 @@ const isSupportedPlatform = (platform: string): platform is ImPlatform =>
   (IM_PLATFORMS as readonly string[]).includes(platform);
 
 const SEND_ATTEMPTS = 4;
+const IM_DIAGNOSTICS_MAX_EVENTS = 50;
 const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
   [/ACP initialization timed out/i, 'im_failure_timeout'],
   [/MCP servers did not become ready in time/i, 'im_failure_tools'],
@@ -280,10 +284,53 @@ export function createImService(deps: ImServiceDeps): ImService {
   const imOwnedMessageIds = new Set<string>();
   const queueChains = new Map<string, Promise<void>>();
   const activeStatusByChat = new Map<string, ImCardMessageRef>();
+  const diagnosticsByTeam = new Map<string, ImDiagnosticEvent[]>();
   const stepInboundRefs = new Map<
     string,
     { connId: string; chatKey: string; messageId: string }[]
   >();
+
+  const recordDiagnostic = (
+    row: Pick<ConnectionRow, 'id' | 'teamId' | 'platform'> | undefined,
+    kind: ImDiagnosticEventKind,
+    detail: string | null,
+    status: ImConnectionStatus | null = null,
+  ): void => {
+    if (row === undefined || !isSupportedPlatform(row.platform)) return;
+    const trimmed = detail === null ? null : redactPostText(detail).slice(0, 500);
+    const list = diagnosticsByTeam.get(row.teamId) ?? [];
+    list.push({
+      id: newRecordId(),
+      teamId: row.teamId,
+      connId: row.id,
+      platform: row.platform,
+      kind,
+      status,
+      detail: trimmed,
+      at: nowMs(),
+    });
+    if (list.length > IM_DIAGNOSTICS_MAX_EVENTS) {
+      list.splice(0, list.length - IM_DIAGNOSTICS_MAX_EVENTS);
+    }
+    diagnosticsByTeam.set(row.teamId, list);
+  };
+
+  const safeReact = async (
+    connId: string,
+    session: LiveSession,
+    chatKey: string,
+    messageId: string,
+    emoji: string,
+    action: 'add' | 'remove',
+  ): Promise<void> => {
+    if (session.react === undefined) return;
+    try {
+      await session.react(chatKey, messageId, emoji, action);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      recordDiagnostic(connRow(connId), 'react_error', `${action}:${emoji} ${msg}`);
+    }
+  };
 
   const chainChatTask = (connId: string, chatKey: string, task: () => Promise<void>): void => {
     const key = `${connId}\n${chatKey}`;
@@ -348,13 +395,14 @@ export function createImService(deps: ImServiceDeps): ImService {
   const markStatus = (connId: string, status: ImConnectionStatus, detail: string | null): void => {
     const row = connRow(connId);
     if (row === undefined) return;
-    const trimmed = detail === null ? null : detail.slice(0, 500);
+    const trimmed = detail === null ? null : redactPostText(detail).slice(0, 500);
     if (row.status === status && row.statusDetail === trimmed) return;
     deps.db
       .update(imConnection)
       .set({ status, statusDetail: trimmed, updatedAt: nowMs() })
       .where(eq(imConnection.id, connId))
       .run();
+    recordDiagnostic(row, 'status', trimmed, status);
   };
 
   const noticeTargets = (teamId: string): { connId: string; chatKey: string }[] =>
@@ -407,7 +455,10 @@ export function createImService(deps: ImServiceDeps): ImService {
       if (opts?.allowReplaceStatus === true && !hasButtons && session.replaceStatus !== undefined) {
         const replaced = await session.replaceStatus(statusRef, safeMsg).catch(() => false);
         if (replaced) {
-          if (live.get(connId) === session) clearSendFailure(connId);
+          if (live.get(connId) === session) {
+            clearSendFailure(connId);
+            recordDiagnostic(connRow(connId), 'outbound_ok', 'replaced');
+          }
           return 'delivered';
         }
       }
@@ -416,20 +467,31 @@ export function createImService(deps: ImServiceDeps): ImService {
     for (let attempt = 0; attempt < SEND_ATTEMPTS; attempt += 1) {
       try {
         await session.send(safeMsg);
-        if (live.get(connId) === session) clearSendFailure(connId);
+        if (live.get(connId) === session) {
+          clearSendFailure(connId);
+          recordDiagnostic(connRow(connId), 'outbound_ok', 'sent');
+        }
         return 'delivered';
       } catch (err) {
         const sendErr = asSendError(err);
         const current = live.get(connId) === session;
         if (current && sendErr.authExpired) markStatus(connId, 'expired', sendErr.message);
-        if (sendErr.kind === 'drop') return 'dropped';
+        if (sendErr.kind === 'drop') {
+          if (current)
+            recordDiagnostic(connRow(connId), 'outbound_error', `dropped: ${sendErr.message}`);
+          return 'dropped';
+        }
         if (sendErr.kind === 'permanent') {
-          if (current) recordSendFailure(connId, sendErr);
+          if (current) {
+            recordSendFailure(connId, sendErr);
+            recordDiagnostic(connRow(connId), 'outbound_error', `permanent: ${sendErr.message}`);
+          }
           return 'permanent';
         }
         if (!current) return 'offline';
         if (attempt === SEND_ATTEMPTS - 1) {
           recordSendFailure(connId, sendErr);
+          recordDiagnostic(connRow(connId), 'outbound_error', `failed: ${sendErr.message}`);
           return 'failed';
         }
         await deps.env.sleep(sendErr.retryAfterMs ?? sendBackoffMs(attempt));
@@ -991,7 +1053,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     chainChatTask(connId, msg.chat.key, async () => {
       const session = live.get(connId);
       if (session === undefined) return;
-      await session.react?.(msg.chat.key, msg.messageId, 'eyes', 'add').catch(() => {});
+      await safeReact(connId, session, msg.chat.key, msg.messageId, 'eyes', 'add');
       const chatStateKey = `${connId}\n${msg.chat.key}`;
       if (!activeStatusByChat.has(chatStateKey) && session.postStatus !== undefined) {
         const ref = await session
@@ -1047,6 +1109,11 @@ export function createImService(deps: ImServiceDeps): ImService {
     persistPollOffset(connId, row);
     if (!rememberInbound(connId, msg.messageId)) return;
     const paired = row.pairedSenders.some((sender) => sender.id === msg.sender.id);
+    recordDiagnostic(
+      row,
+      'inbound',
+      `kind=${msg.chat.kind} paired=${paired ? 'yes' : 'no'} files=${msg.images.length + msg.files.length}`,
+    );
     if (!paired) {
       recordPairingRequest(row, msg);
       return;
@@ -1591,7 +1658,9 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (session === undefined || row === undefined) return;
     persistPollOffset(connId, row);
     if (!rememberInbound(connId, action.messageId)) return;
-    if (!row.pairedSenders.some((sender) => sender.id === action.sender.id)) return;
+    const paired = row.pairedSenders.some((sender) => sender.id === action.sender.id);
+    recordDiagnostic(row, 'action', `kind=${action.chat.kind} paired=${paired ? 'yes' : 'no'}`);
+    if (!paired) return;
     answerCard(connId, row, action);
   };
 
@@ -1712,10 +1781,8 @@ export function createImService(deps: ImServiceDeps): ImService {
               await session.clearStatus?.(statusRef).catch(() => {});
             }
             for (const ref of inboundRefs) {
-              await session.react?.(ref.chatKey, ref.messageId, 'eyes', 'remove').catch(() => {});
-              await session
-                .react?.(ref.chatKey, ref.messageId, terminalEmoji, 'add')
-                .catch(() => {});
+              await safeReact(connId, session, ref.chatKey, ref.messageId, 'eyes', 'remove');
+              await safeReact(connId, session, ref.chatKey, ref.messageId, terminalEmoji, 'add');
             }
           });
         };
@@ -1920,6 +1987,25 @@ export function createImService(deps: ImServiceDeps): ImService {
         requestedAt: request.requestedAt,
         decidedAt: request.decidedAt,
       }));
+    },
+
+    listDiagnostics(
+      teamId: string,
+      opts?: { connId?: string; limit?: number },
+    ): ImDiagnosticEvent[] {
+      const all = diagnosticsByTeam.get(teamId) ?? [];
+      const connFilter = opts?.connId?.trim();
+      const filtered =
+        connFilter !== undefined && connFilter !== ''
+          ? all.filter((ev) => ev.connId === connFilter)
+          : all;
+      const rawLimit = opts?.limit ?? IM_DIAGNOSTICS_MAX_EVENTS;
+      const truncated = Math.trunc(rawLimit);
+      const limit =
+        Number.isFinite(rawLimit) && truncated >= 1
+          ? Math.min(truncated, IM_DIAGNOSTICS_MAX_EVENTS)
+          : IM_DIAGNOSTICS_MAX_EVENTS;
+      return filtered.slice(-limit).reverse();
     },
 
     async decidePairingRequest(

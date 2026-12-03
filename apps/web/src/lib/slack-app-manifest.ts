@@ -5,7 +5,7 @@ export const SLACK_APP_MANIFEST = {
     app_home: { messages_tab_enabled: true, messages_tab_read_only_enabled: false },
   },
   oauth_config: {
-    scopes: { bot: ['chat:write', 'files:read', 'im:history', 'users:read'] },
+    scopes: { bot: ['chat:write', 'files:read', 'im:history', 'reactions:write', 'users:read'] },
   },
   settings: {
     event_subscriptions: { bot_events: ['message.im'] },

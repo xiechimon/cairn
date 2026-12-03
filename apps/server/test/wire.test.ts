@@ -96,6 +96,7 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{id}/im/connections/{connId}',
   'POST /api/teams/{id}/im/connections/{connId}/reconnect',
   'GET /api/teams/{id}/im/pairing-requests',
+  'GET /api/teams/{id}/im/diagnostics',
   'POST /api/teams/{id}/im/pairing-requests/{requestId}/approve',
   'POST /api/teams/{id}/im/pairing-requests/{requestId}/reject',
   'GET /api/teams/{id}/mail/accounts',

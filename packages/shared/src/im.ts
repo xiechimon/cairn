@@ -130,3 +130,30 @@ export const imWechatLoginPollSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('done'), connection: imConnectionRecordSchema }),
 ]);
 export type ImWechatLoginPoll = z.infer<typeof imWechatLoginPollSchema>;
+
+export const IM_DIAGNOSTIC_EVENT_KINDS = [
+  'status',
+  'inbound',
+  'action',
+  'react_error',
+  'outbound_ok',
+  'outbound_error',
+] as const;
+export type ImDiagnosticEventKind = (typeof IM_DIAGNOSTIC_EVENT_KINDS)[number];
+
+export const imDiagnosticEventSchema = z.object({
+  id: z.string(),
+  teamId: z.string(),
+  connId: z.string(),
+  platform: z.enum(IM_PLATFORMS),
+  kind: z.enum(IM_DIAGNOSTIC_EVENT_KINDS),
+  status: z.enum(IM_CONNECTION_STATUSES).nullable(),
+  detail: z.string().nullable(),
+  at: z.number().int(),
+});
+export type ImDiagnosticEvent = z.infer<typeof imDiagnosticEventSchema>;
+
+export const imDiagnosticsResponseSchema = z.object({
+  events: z.array(imDiagnosticEventSchema),
+});
+export type ImDiagnosticsResponse = z.infer<typeof imDiagnosticsResponseSchema>;

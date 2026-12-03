@@ -791,15 +791,13 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           action: 'add' | 'remove',
         ): Promise<void> => {
           if (stopped || messageRef === '') return;
-          try {
-            await slackApi(
-              env,
-              botToken,
-              action === 'add' ? 'reactions.add' : 'reactions.remove',
-              { channel: chatKey, timestamp: messageRef, name: emoji },
-              stopping.signal,
-            );
-          } catch {}
+          await slackApi(
+            env,
+            botToken,
+            action === 'add' ? 'reactions.add' : 'reactions.remove',
+            { channel: chatKey, timestamp: messageRef, name: emoji },
+            stopping.signal,
+          );
         },
         postStatus: async (chatKey: string, rawText: string): Promise<ImCardMessageRef | null> => {
           const text = redactPostText(rawText);
