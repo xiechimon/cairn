@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { mockLive, THREAD, type MockState } from './chief-home-mock';
 
 const failure = (id: string, createdAt: number, facts: Record<string, unknown>) => ({
@@ -34,6 +34,75 @@ async function open(
     return undefined;
   });
   await page.goto('/app');
+}
+
+const favorite = (provider: string, modelId: string) => ({
+  provider,
+  modelId,
+  thinkingLevel: null,
+  name: modelId,
+  wireModelId: modelId,
+});
+
+const firstLineMiddle = (text: Locator) =>
+  text.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const line = range.getClientRects()[0]!;
+    return line.top + line.height / 2;
+  });
+
+async function expectRowsEndAtColumnEdge(buttons: Locator[], sentence: Locator) {
+  const column = (await sentence.boundingBox())!;
+  const rows: { middle: number; right: number }[] = [];
+  for (const button of buttons) {
+    const box = (await button.boundingBox())!;
+    const middle = box.y + box.height / 2;
+    const row = rows.find((candidate) => Math.abs(candidate.middle - middle) <= 4);
+    if (row === undefined) rows.push({ middle, right: box.x + box.width });
+    else row.right = Math.max(row.right, box.x + box.width);
+  }
+  for (const row of rows) {
+    expect(
+      Math.abs(row.right - (column.x + column.width)),
+      'each row of buttons ends at the right edge of the text column',
+    ).toBeLessThanOrEqual(1);
+  }
+  return rows.length;
+}
+
+async function expectButtonsUnderOneLineTitle(page: Page, card: Locator, buttons: Locator[]) {
+  const title = card.locator('p').first();
+  const sentence = card.locator('p').nth(1);
+  await page.evaluate(() => document.fonts.ready);
+  const titleBox = (await title.boundingBox())!;
+  const sentenceBox = (await sentence.boundingBox())!;
+  const frame = (await card.boundingBox())!;
+  expect(
+    await title.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    }),
+    'the title keeps one line instead of wrapping beside its buttons',
+  ).toBe(1);
+  for (const button of buttons) {
+    const box = (await button.boundingBox())!;
+    expect(box.y, 'the buttons drop under the title').toBeGreaterThanOrEqual(
+      titleBox.y + titleBox.height,
+    );
+    expect(box.y + box.height, 'and stay above the sentence').toBeLessThanOrEqual(sentenceBox.y);
+    expect(box.x).toBeGreaterThanOrEqual(frame.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+  }
+  await expectRowsEndAtColumnEdge(buttons, sentence);
+  expect(
+    Math.abs(sentenceBox.x - titleBox.x),
+    'the sentence starts under the title',
+  ).toBeLessThanOrEqual(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
 }
 
 test.beforeEach(async ({ page }) => {
@@ -547,13 +616,51 @@ for (const width of [1440, 390]) {
       card.getByRole('link', { name: '换 Coordinator 模型' }),
     ];
     const boxes = await Promise.all(controls.map(async (c) => (await c.boundingBox())!));
-    const middles = boxes.map((box) => box.y + box.height / 2);
-    if (width === 1440)
-      expect(
-        Math.abs(middles[0]! - middles[1]!),
-        'the two actions share one row',
-      ).toBeLessThanOrEqual(1);
     const frame = (await card.boundingBox())!;
+    const whyBox = (await label.boundingBox())!;
+    const titleBox = (await card.getByTestId('chief-turn-error-title').boundingBox())!;
+    const titleMiddle = titleBox.y + titleBox.height / 2;
+    expect(
+      Math.abs(whyBox.x - titleBox.x),
+      'the reason starts under the title',
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await expectRowsEndAtColumnEdge([...controls, card.getByTestId('failure-marker-detail')], label),
+      'the actions and Details share one row',
+    ).toBe(1);
+    if (width === 1440) {
+      for (const box of boxes) {
+        expect(
+          Math.abs(box.y + box.height / 2 - titleMiddle),
+          'at desktop width each action shares the title row',
+        ).toBeLessThanOrEqual(1);
+        expect(box.x, 'the actions sit right of the title').toBeGreaterThanOrEqual(
+          titleBox.x + titleBox.width,
+        );
+      }
+      expect(
+        whyBox.width,
+        'the reason spans the full text column under the title row',
+      ).toBeGreaterThanOrEqual(titleBox.width);
+    } else {
+      for (const box of boxes) {
+        expect(box.y, 'at phone width the actions drop under the title').toBeGreaterThanOrEqual(
+          titleBox.y + titleBox.height,
+        );
+        expect(box.y + box.height, 'and stay above the reason').toBeLessThanOrEqual(whyBox.y);
+      }
+    }
+    const glyphs = {
+      'the tone icon': card.locator('svg').first(),
+      'the dismiss X': card.getByTestId('chief-turn-error-card-dismiss'),
+    };
+    for (const [name, glyph] of Object.entries(glyphs)) {
+      const box = (await glyph.boundingBox())!;
+      expect(
+        Math.abs(box.y + box.height / 2 - titleMiddle),
+        `${name} centres on the title line`,
+      ).toBeLessThanOrEqual(1);
+    }
     for (const box of boxes) {
       expect(box.x).toBeGreaterThanOrEqual(frame.x);
       expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
@@ -575,6 +682,202 @@ for (const width of [1440, 390]) {
       .toBeGreaterThanOrEqual((await label.boundingBox())!.width * 0.95);
   });
 }
+
+test('buttons too wide for one row wrap onto right-aligned rows under the title at 390px in English', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('cairn.locale', 'en'));
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, [
+    { id: 'm1', role: 'user', content: 'hello', createdAt: 10 },
+    failure('m2', 11, TIMEOUT),
+  ]);
+  const card = page.getByTestId('chief-turn-error-card');
+  await expect(card).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const buttons = [
+    card.getByTestId('chief-turn-retry'),
+    card.getByRole('link'),
+    card.getByTestId('failure-marker-detail'),
+  ];
+  const titleBox = (await card.getByTestId('chief-turn-error-title').boundingBox())!;
+  const why = card.getByTestId('chief-turn-error-why');
+  for (const button of buttons) {
+    const box = (await button.boundingBox())!;
+    expect(box.y, 'the buttons sit under the title').toBeGreaterThanOrEqual(
+      titleBox.y + titleBox.height,
+    );
+    expect(box.y + box.height, 'and above the reason').toBeLessThanOrEqual(
+      (await why.boundingBox())!.y,
+    );
+  }
+  expect(
+    await expectRowsEndAtColumnEdge(buttons, why),
+    'the buttons need more than one row here',
+  ).toBeGreaterThan(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+  ).toBe(true);
+});
+
+test('the outage notice keeps its title on one line and drops three model buttons under it at 1440px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await mockLive(
+    page,
+    {
+      threads: [{ ...THREAD, activeRun: { phase: 'chief' } }],
+      messages: [{ id: 'm1', role: 'user', content: '你好', createdAt: 10 }],
+    } as MockState,
+    (path, _route, json) => {
+      if (path === `/api/teams/t1/chief/threads/${THREAD.id}/model-choices`)
+        return json({
+          models: [
+            favorite('prov-cog', 'SWE-2.1'),
+            favorite('prov-anth', 'claude-opus-5-5'),
+            favorite('prov-ocg', 'GLM-5 Turbo'),
+          ],
+        });
+      if (path === '/api/teams/t1/chief')
+        return json({
+          chief: {
+            id: 'chief-u1-t1',
+            userId: 'u1',
+            teamId: 't1',
+            agent: { agentId: 'agent-1' },
+            lastTurnAt: null,
+            createdAt: 0,
+            tz: null,
+          },
+          agentActor: { id: 'agent-1', kind: 'agent', displayName: 'Coordinator' },
+          context: null,
+          watches: [],
+          wakes: [],
+          outage: {
+            reason: 'quota',
+            model: 'relay-a/claude-opus',
+            retryAt: new Date(2026, 10, 1, 9, 0).getTime(),
+          },
+        });
+      return undefined;
+    },
+  );
+  await page.goto('/app');
+  const card = page.getByTestId('chief-outage');
+  await expect(card).toContainText('Coordinator 暂时不可用');
+  const choices = card.getByTestId('model-choice');
+  await expect(choices).toHaveCount(3);
+  await expectButtonsUnderOneLineTitle(page, card, await choices.all());
+});
+
+test('the queue-wait notice keeps its title on one line and drops its button under it at 390px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await mockLive(page, {
+    threads: [
+      {
+        ...THREAD,
+        activeRun: { phase: 'chief' },
+        turnQueue: { position: 1, waitingFor: null, blocked: { kind: 'no-computer', missing: [] } },
+      },
+    ],
+    messages: [{ id: 'm1', role: 'user', content: '你好', createdAt: 10 }],
+  } as Parameters<typeof mockLive>[1]);
+  await page.goto('/app');
+  const card = page.getByTestId('chief-queue-wait-card');
+  await expect(card).toContainText('Coordinator 的电脑尚未就绪');
+  await expectButtonsUnderOneLineTitle(page, card, [card.getByRole('link', { name: '打开电脑' })]);
+});
+
+for (const width of [1024, 390]) {
+  test.describe(`on a ${width}px touch screen`, () => {
+    test.use({ hasTouch: true, isMobile: true, viewport: { width, height: 800 } });
+
+    test('the failure card keeps 44px controls inside it, the icon on the title line and the X clear of the buttons', async ({
+      page,
+    }) => {
+      await open(page, [
+        { id: 'm1', role: 'user', content: '你好', createdAt: 10 },
+        failure('m2', 11, TIMEOUT),
+      ]);
+      const card = page.getByTestId('chief-turn-error-card');
+      await expect(card).toBeVisible();
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+      await page.evaluate(() => document.fonts.ready);
+      const frame = (await card.boundingBox())!;
+      const dismiss = (await card.getByTestId('chief-turn-error-card-dismiss').boundingBox())!;
+      const buttons = [
+        card.getByTestId('chief-turn-retry'),
+        card.getByRole('link', { name: '换 Coordinator 模型' }),
+        card.getByTestId('failure-marker-detail'),
+      ];
+      for (const box of [
+        dismiss,
+        ...(await Promise.all(buttons.map(async (button) => (await button.boundingBox())!))),
+      ]) {
+        expect(box.height, 'every control is a 44px touch target').toBeGreaterThanOrEqual(44);
+        expect(box.x).toBeGreaterThanOrEqual(frame.x);
+        expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+        expect(box.y).toBeGreaterThanOrEqual(frame.y);
+        expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+        if (box !== dismiss)
+          expect(box.x + box.width, 'the X never covers a button').toBeLessThanOrEqual(dismiss.x);
+      }
+      const icon = (await card.locator('svg').first().boundingBox())!;
+      expect(
+        Math.abs(
+          icon.y + icon.height / 2 - (await firstLineMiddle(card.getByTestId('chief-turn-error-title'))),
+        ),
+        "the tone icon centres on the title's first line",
+      ).toBeLessThanOrEqual(1);
+      await expectRowsEndAtColumnEdge(buttons, card.getByTestId('chief-turn-error-why'));
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    });
+  });
+}
+
+test('a busy provider card says one short sentence and offers retry and swap, never model buttons', async ({
+  page,
+}) => {
+  await mockLive(
+    page,
+    {
+      threads: [THREAD],
+      messages: [
+        { id: 'm1', role: 'user', content: '帮我把待办列表按优先级重新排一下', createdAt: 10 },
+        failure('m2', 11, {
+          message: 'Coordinator turn ended: model_error "529 overloaded: the service is busy"',
+          providerId: 'prov-ocg',
+          provider: 'OpenCode Go',
+          model: 'GLM-5 Turbo',
+        }),
+      ],
+    },
+    (path, _route, json) =>
+      path === `/api/teams/t1/chief/threads/${THREAD.id}/model-choices`
+        ? json({ models: [favorite('prov-cog', 'SWE-2.1'), favorite('prov-anth', 'claude-opus-5-5')] })
+        : undefined,
+  );
+  await page.goto('/app');
+  const card = page.getByTestId('chief-turn-error-card');
+  await expect(card).toHaveAttribute('data-kind', 'busy');
+  await expect(card.getByTestId('chief-turn-error-title')).toHaveText('OpenCode Go 当前繁忙');
+  await expect(card.getByTestId('chief-turn-retry')).toHaveText('重试');
+  await expect(card.getByRole('link', { name: '换 Coordinator 模型' })).toHaveAttribute(
+    'href',
+    /\/app\/settings\/routing#route-coordinator/,
+  );
+  await card.getByRole('button', { name: '详情', exact: true }).click();
+  await expect(card.getByTestId('chief-turn-error-raw')).toContainText('529 overloaded');
+  await expect(card.getByTestId('model-choice')).toHaveCount(0);
+  await expect(card.getByTestId('chief-turn-error-why')).toHaveText(
+    '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。',
+  );
+});
 
 test('an MCP server startup failure renders the dedicated mcp-startup card in zh and en and retries cleanly', async ({
   page,

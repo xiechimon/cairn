@@ -129,3 +129,22 @@ test.each([
   expect(enNotice.kind).toBe('mcp-startup');
   expect(enNotice.title).toBe('The MCP tools did not load');
 });
+
+test('a busy provider is one short sentence in zh and en, with retry ahead of the model swap', () => {
+  const error = {
+    message: 'Coordinator turn ended: model_error "529 overloaded: the service is busy"',
+    provider: 'OpenCode Go',
+  };
+  const zhNotice = failureCardNotice(error, translateFor('zh'));
+  expect(zhNotice).toMatchObject({
+    kind: 'busy',
+    title: 'OpenCode Go 当前繁忙',
+    why: '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。',
+    actions: ['retry', 'swap'],
+  });
+  const enNotice = failureCardNotice(error, translateFor('en'));
+  expect(enNotice.title).toBe('OpenCode Go is busy');
+  expect(enNotice.why).toBe(
+    'Your settings are fine. Retry shortly, or switch the Coordinator to another model.',
+  );
+});

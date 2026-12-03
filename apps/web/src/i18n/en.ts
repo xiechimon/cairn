@@ -1706,8 +1706,8 @@ export const EN: Record<string, string> = {
     'This account has used up its quota. Top up or wait for it to reset, or switch the Coordinator to another model for now.',
   '{provider} 当前繁忙': '{provider} is busy',
   服务商当前繁忙: 'The provider is busy',
-  '服务商暂时无法处理这个请求，与你的设置无关。请几分钟后重试，或为 Coordinator 更换模型。':
-    'The provider cannot take this request right now; your settings are fine. Retry in a few minutes, or switch the Coordinator to another model.',
+  '这与你的设置无关。稍后重试，或为 Coordinator 更换模型。':
+    'Your settings are fine. Retry shortly, or switch the Coordinator to another model.',
   '{model} 不可用': '{model} is unavailable',
   这个模型不可用: 'This model is unavailable',
   '服务商已下线这个模型，或这个账号无法使用它。请为 Coordinator 更换一个可用的模型。':

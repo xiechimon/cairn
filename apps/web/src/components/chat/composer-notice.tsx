@@ -105,44 +105,55 @@ export function ComposerNotice({
       {...rest}
     >
       <div className="flex items-start gap-2">
-        <Icon aria-hidden="true" className={cn('mt-0.5 size-4 flex-none', TONE_INK[tone])} />
         <div className="min-w-0 flex-1">
-          <p
-            data-testid={titleTestId}
-            className="m-0 font-semibold text-pretty [overflow-wrap:anywhere]"
-          >
-            {title}
-          </p>
-          <p
-            data-testid={whyTestId}
-            className="m-0 mt-1 text-pretty text-content-secondary [overflow-wrap:anywhere]"
-          >
-            {why}
-          </p>
-          {command != null && <CommandLine command={command} />}
-          {detail !== undefined && (
-            <Disclosure open={open}>
-              <RawError
-                id={detailId}
-                text={detail.raw}
-                lines={detail.lines}
-                testId={detailTestId ?? 'fail-raw-error'}
-              />
-            </Disclosure>
-          )}
-          {(actions != null || detail !== undefined) && (
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {actions}
-              {detail !== undefined && (
-                <NoticeDetailToggle
-                  open={open}
-                  controls={detailId}
-                  onToggle={() => setOpen((value) => !value)}
-                  className="h-7 flex-none"
-                />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div
+              className={cn(
+                'flex min-w-0 flex-auto items-start gap-2',
+                onDismiss !== undefined && 'py-1',
               )}
+            >
+              <Icon aria-hidden="true" className={cn('mt-0.5 size-4 flex-none', TONE_INK[tone])} />
+              <p
+                data-testid={titleTestId}
+                className="m-0 min-w-0 flex-1 font-semibold text-pretty [overflow-wrap:anywhere]"
+              >
+                {title}
+              </p>
             </div>
-          )}
+            {(actions != null || detail !== undefined) && (
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {actions}
+                {detail !== undefined && (
+                  <NoticeDetailToggle
+                    open={open}
+                    controls={detailId}
+                    onToggle={() => setOpen((value) => !value)}
+                    className="h-7 flex-none"
+                  />
+                )}
+              </div>
+            )}
+          </div>
+          <div className="pl-6">
+            <p
+              data-testid={whyTestId}
+              className="m-0 mt-1 text-pretty text-content-secondary [overflow-wrap:anywhere]"
+            >
+              {why}
+            </p>
+            {command != null && <CommandLine command={command} />}
+            {detail !== undefined && (
+              <Disclosure open={open}>
+                <RawError
+                  id={detailId}
+                  text={detail.raw}
+                  lines={detail.lines}
+                  testId={detailTestId ?? 'fail-raw-error'}
+                />
+              </Disclosure>
+            )}
+          </div>
         </div>
         {onDismiss !== undefined && (
           <Tooltip>
@@ -153,7 +164,7 @@ export function ComposerNotice({
                   size="icon-xs"
                   aria-label={t('收起')}
                   data-testid={dismissTestId}
-                  className="-my-0.5 flex-none text-content-secondary pointer-coarse:size-11"
+                  className="-mb-0.5 mt-0.5 flex-none text-content-secondary pointer-coarse:size-11"
                   onClick={onDismiss}
                 >
                   <X aria-hidden="true" className="size-4" />
