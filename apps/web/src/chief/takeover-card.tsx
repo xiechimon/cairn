@@ -28,8 +28,8 @@ const COMPUTERS_REFRESH_MS = 3_000;
 
 function takeoverComputer(computers: readonly ComputerRecord[]): ComputerRecord | null {
   return (
-    computers.find((computer) => computer.handoffReason !== null) ??
-    computers.find((computer) => computer.kind !== 'browser') ??
+    computers.find((computer) => computer.kind !== 'machine' && computer.handoffReason !== null) ??
+    computers.find((computer) => computer.kind !== 'browser' && computer.kind !== 'machine') ??
     computers[0] ??
     null
   );

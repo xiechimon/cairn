@@ -199,6 +199,10 @@ What stays: noVNC, `screen-channel.ts`, `screen-provider.ts`, `view-input.ts`, `
 3. Main display only.
 4. Go: build all nine rows to the end state.
 
+## Owner decision (ian, 2026-12-03)
+
+The owner approved the merged machine-screen-grid direction with "I agree" after asking for one small screen per computer with click-to-take-over, and asking whether headless Linux can automatically receive a desktop. The owner lines are translated because repository content is English. For the end state, `machine-screen-grid-2026-12-03.md` supersedes two narrower autonomous decisions above: panel-open low-quality thumbnails are intended, and headless Linux may get one explicitly named Cairn virtual desktop. Real-display machines still use only their real display, and Cairn still does not install a full desktop environment.
+
 ## Spike S1 result (2026-12-01)
 
 Measured on an Apple Silicon Mac with Screen Recording granted; the host was loaded (load average 20 to 30), so CPU figures are pessimistic. Licences were read from the registries and the LICENSE files.

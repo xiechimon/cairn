@@ -124,6 +124,30 @@ describe('screen capabilities and control leases', () => {
     );
   });
 
+  test('a machine-scoped screen target opens for its machine without taking the Coordinator computer identity', () => {
+    const requests = boot();
+    s.db
+      .insert(computer)
+      .values({
+        id: 'machine-screen-target',
+        teamId: s.team.id,
+        machineId: 'screen-machine',
+        scopeKey: 'machine:screen-machine',
+        kind: 'machine',
+        providerRef: 'machine-screen-provider',
+        createdAt: 2,
+        updatedAt: 2,
+      })
+      .run();
+    const opened = gateway.open(s.team.id, s.user.id, 'machine-screen-target', { kind: 'view' });
+    expect(opened.kind).toBe('view');
+    expect(requests.at(-1)).toMatchObject({
+      computerId: 'machine-screen-target',
+      scopeKey: 'machine:screen-machine',
+      kind: 'view',
+    });
+  });
+
   test('control and PTY require the exact live user lease', () => {
     boot();
     for (const kind of ['control', 'terminal'] as const) {

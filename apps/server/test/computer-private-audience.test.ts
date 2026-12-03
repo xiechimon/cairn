@@ -200,16 +200,26 @@ async function rawStream(app: string, teamId: string) {
 }
 
 describe('private computer principal boundary with two server-bound AppContexts', () => {
-  test('each current user lists and reads only its private computer; a client cookie cannot choose the principal', async () => {
+  test('each current user reads only its private Coordinator computer plus the shared machine screen records', async () => {
     const { s, bob, aliceApp, bobApp } = await world();
     expect((await fetch(`${aliceApp}/api/computers`)).status).toBe(401);
     expect((await fetch(`${bobApp}/api/teams/${s.team.id}/stream`)).status).toBe(401);
-    for (const [app, owner] of [
-      [aliceApp, s.user],
-      [bobApp, bob],
+    for (const [app, owner, foreign] of [
+      [aliceApp, s.user, bob],
+      [bobApp, bob, s.user],
     ] as const) {
       const response = await get(app, '/api/computers');
-      expect(await response.json()).toMatchObject({ computers: [{ id: `computer-${owner.id}` }] });
+      const body = (await response.json()) as {
+        computers: { id: string; kind: string; scopeKey: string }[];
+      };
+      expect(body.computers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: `computer-${owner.id}` }),
+          expect.objectContaining({ kind: 'machine', scopeKey: 'machine:worker' }),
+        ]),
+      );
+      expect(body.computers.some((row) => row.id === `computer-${foreign.id}`)).toBe(false);
+      expect(body.computers.filter((row) => row.kind === 'machine')).toHaveLength(1);
     }
     expect(await (await get(aliceApp, '/api/user/me', 'cairn_session=bob')).json()).toMatchObject({
       id: s.user.id,

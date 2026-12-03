@@ -236,19 +236,80 @@ describe('computer feed routes', () => {
     const first = (await (await req(s.app, 'GET', '/api/computers')).json()) as {
       computers: { id: string; scopeKey: string; state: string; machine: { id: string } }[];
     };
-    expect(first.computers).toHaveLength(1);
-    expect(first.computers[0]).toMatchObject({
-      scopeKey: `chief:${chiefIdFormat(s.user.id, s.team.id)}`,
-      state: 'stopped',
-      machine: { id: 'mac' },
-    });
+    expect(first.computers).toHaveLength(2);
+    expect(first.computers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scopeKey: `chief:${chiefIdFormat(s.user.id, s.team.id)}`,
+          state: 'stopped',
+          machine: expect.objectContaining({ id: 'mac' }),
+        }),
+        expect.objectContaining({
+          kind: 'machine',
+          scopeKey: 'machine:mac',
+          state: 'stopped',
+          machine: expect.objectContaining({ id: 'mac' }),
+        }),
+      ]),
+    );
     const again = (await (await req(s.app, 'GET', '/api/computers')).json()) as {
       computers: { id: string }[];
     };
-    expect(again.computers.map((row) => row.id)).toEqual([first.computers[0]?.id]);
+    expect(again.computers.map((row) => row.id)).toEqual(first.computers.map((row) => row.id));
   });
 
-  test('no Coordinator computer appears without an online computer machine', async () => {
+  test('every machine that reports a computer gets its own stable screen computer', async () => {
+    const s = boot();
+    addMachine(s, s.team.id, 'plain');
+    for (const row of [
+      { id: 'mac', online: true, lastSeenAt: 4 },
+      { id: 'linux', online: false, lastSeenAt: 3 },
+    ]) {
+      s.db
+        .insert(machineTable)
+        .values({
+          id: row.id,
+          teamId: s.team.id,
+          name: `name-${row.id}`,
+          online: row.online,
+          lastSeenAt: row.lastSeenAt,
+          capabilities: { mcpServers: [], skills: [], computer: true },
+        })
+        .run();
+    }
+    const first = (await (await req(s.app, 'GET', '/api/computers')).json()) as {
+      computers: {
+        id: string;
+        kind: string;
+        scopeKey: string;
+        machine: { id: string; online: boolean };
+      }[];
+    };
+    const machineRows = first.computers.filter((row) => row.scopeKey.startsWith('machine:'));
+    expect(machineRows).toHaveLength(2);
+    expect(machineRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'machine',
+          scopeKey: 'machine:mac',
+          machine: expect.objectContaining({ id: 'mac', online: true }),
+        }),
+        expect.objectContaining({
+          kind: 'machine',
+          scopeKey: 'machine:linux',
+          machine: expect.objectContaining({ id: 'linux', online: false }),
+        }),
+      ]),
+    );
+    const again = (await (await req(s.app, 'GET', '/api/computers')).json()) as {
+      computers: { id: string; scopeKey: string }[];
+    };
+    expect(
+      again.computers.filter((row) => row.scopeKey.startsWith('machine:')).map((row) => row.id),
+    ).toEqual(machineRows.map((row) => row.id));
+  });
+
+  test('no Coordinator computer appears without an online computer machine, but the offline machine keeps its screen record', async () => {
     const s = boot();
     s.db
       .insert(machineTable)
@@ -261,7 +322,16 @@ describe('computer feed routes', () => {
         capabilities: { mcpServers: [], skills: [], computer: true },
       })
       .run();
-    expect(await (await req(s.app, 'GET', '/api/computers')).json()).toEqual({ computers: [] });
+    const body = (await (await req(s.app, 'GET', '/api/computers')).json()) as {
+      computers: { kind: string; scopeKey: string; machine: { id: string; online: boolean } }[];
+    };
+    expect(body.computers).toEqual([
+      expect.objectContaining({
+        kind: 'machine',
+        scopeKey: 'machine:offline',
+        machine: expect.objectContaining({ id: 'offline', online: false }),
+      }),
+    ]);
   });
 
   test('a pending login handoff is listed so the panel can ask the owner to log in', async () => {

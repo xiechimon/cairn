@@ -427,7 +427,11 @@ export function MachinesPanel({
   const host = coordinatorMachine(machines);
   const ordered = host === null ? machines : [host, ...machines.filter((m) => m !== host)];
   const computerFor = (machine: MachineRow): ComputerRecord | null =>
-    computers.find((computer) => computer.machine.id === machine.id) ?? null;
+    computers.find(
+      (computer) => computer.kind === 'machine' && computer.machine.id === machine.id,
+    ) ??
+    computers.find((computer) => computer.machine.id === machine.id) ??
+    null;
   const stepFor = (machine: MachineRow): ComputerStep | null =>
     stepsQ.data?.find((step) => step.machineId === machine.id) ?? null;
   const keyOf = (machine: MachineRow) => machine.id ?? machine.name;

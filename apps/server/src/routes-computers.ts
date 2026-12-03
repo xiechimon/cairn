@@ -2,12 +2,17 @@ import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
 import { HttpError } from './lib/errors.js';
-import { ensureCoordinatorComputer, listComputers } from './services/computer-feed.js';
+import {
+  ensureCoordinatorComputer,
+  ensureMachineComputers,
+  listComputers,
+} from './services/computer-feed.js';
 import { computerStepShot, listComputerSteps } from './services/computer-steps.js';
 
 export function registerComputerRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/computers', conditionalGet(), (c) => {
     ensureCoordinatorComputer(ctx.db, ctx.team.id, ctx.user.id);
+    ensureMachineComputers(ctx.db, ctx.team.id);
     return c.json({ computers: listComputers(ctx.db, ctx.team.id, ctx.user.id) });
   });
 

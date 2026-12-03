@@ -7,6 +7,38 @@ import { privateComputerWhere } from './computer-access.js';
 import { computerActivity } from './computer-activity.js';
 import { computerMachineName } from './machine-computer.js';
 
+export function machineComputerScopeKey(machineId: string): string {
+  return `machine:${machineId}`;
+}
+
+export function ensureMachineComputers(db: Db, teamId: string): void {
+  const rows = db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, teamId), isNull(machine.retiredAt)))
+    .all()
+    .filter((row) => row.capabilities?.computer === true);
+  if (rows.length === 0) return;
+  const now = nowMs();
+  for (const row of rows) {
+    const scopeKey = machineComputerScopeKey(row.id);
+    db.insert(computer)
+      .values({
+        id: newRecordId(),
+        teamId,
+        scopeKey,
+        machineId: row.id,
+        kind: 'machine',
+        providerRef: computerMachineName(scopeKey),
+        state: 'stopped',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+  }
+}
+
 export function ensureCoordinatorComputer(db: Db, teamId: string, userId: string): void {
   const scopeKey = `chief:${chiefIdFormat(userId, teamId)}`;
   if (db.select({ id: computer.id }).from(computer).where(eq(computer.scopeKey, scopeKey)).get())

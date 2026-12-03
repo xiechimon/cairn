@@ -9,7 +9,8 @@ export function privateComputerWhere(teamId: string, userId: string): SQL {
   const chiefId = chiefIdFormat(userId, teamId);
   return sql`${computer.scope} = 'private'
     and ${computer.teamId} = ${teamId}
-    and ${inArray(computer.scopeKey, [`chief:${chiefId}`, `browser:${chiefId}`])}`;
+    and (${inArray(computer.scopeKey, [`chief:${chiefId}`, `browser:${chiefId}`])}
+      or (${computer.kind} = 'machine' and ${computer.scopeKey} like 'machine:%'))`;
 }
 
 export function ownedPrivateComputer(
