@@ -11,6 +11,7 @@ import {
 import {
   applyPlainInput,
   createPlainHistory,
+  followExternalValue,
   type PlainEditKind,
   type PlainSnapshot,
   plainDomText,
@@ -18,7 +19,6 @@ import {
   readPlainValue,
   recordPlainEdit,
   redoPlain,
-  resetPlainHistory,
   undoPlain,
 } from './plain-text.js';
 
@@ -204,8 +204,7 @@ export function PlainEditor({
     shownRef.current = value;
     caretRef.current = value.length;
     if (field.ownerDocument.activeElement === field) setPlainSelection(field, value.length);
-    if (first || value === '') resetPlainHistory(historyRef.current);
-    else recordPlainEdit(historyRef.current, before, 'other', Date.now());
+    followExternalValue(historyRef.current, first ? null : before, Date.now());
   }, [value]);
 
   useEffect(() => {

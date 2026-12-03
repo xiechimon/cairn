@@ -104,6 +104,7 @@ async function setup(page: Page, phase = 'building', archivedAt: number | null =
     if (path.startsWith('/api/teams/team-archive/drafts/'))
       return route.fulfill({ json: { content: '', updatedAt: null } });
     const responses: Record<string, unknown> = {
+      '/api/teams/team-archive/composer-history': { entries: [] },
       '/api/user/me': { id: 'user-archive', displayName: 'Owner', avatarUrl: null },
       '/api/teams': [
         { id: 'team-archive', name: 'Team', createdAt: 0, plan: 'free', avatarStyle: null },

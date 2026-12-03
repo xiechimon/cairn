@@ -91,6 +91,7 @@ const DETAIL = [
   'chief-stream-markdown',
   'mermaid-',
   'composer-wire-reject',
+  'composer-history',
   'user-menu-',
   'phase-chip-words',
   'queued-action',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyPlainInput,
   createPlainHistory,
+  followExternalValue,
   plainDomText,
   plainValueOfDom,
   recordPlainEdit,
@@ -77,6 +78,16 @@ describe('plain text history', () => {
     expect(undoPlain(history, { value: '', caret: 0 })).toBeNull();
     expect(redoPlain(history, { value: '', caret: 0 })).toEqual({ value: 'ab', caret: 2 });
     expect(redoPlain(history, { value: 'ab', caret: 2 })).toEqual(afterList);
+  });
+
+  it('an outside clear after send is one undo step back to the sent text; the first value is not undoable', () => {
+    const history = createPlainHistory();
+    followExternalValue(history, null, 0);
+    expect(undoPlain(history, { value: 'restored draft', caret: 14 })).toBeNull();
+    recordPlainEdit(history, { value: '', caret: 0 }, 'type', 100);
+    followExternalValue(history, { value: 'send this', caret: 9 }, 200);
+    expect(undoPlain(history, { value: '', caret: 0 })).toEqual({ value: 'send this', caret: 9 });
+    expect(redoPlain(history, { value: 'send this', caret: 9 })).toEqual({ value: '', caret: 0 });
   });
 
   it('starts a new undo step after a pause in typing', () => {

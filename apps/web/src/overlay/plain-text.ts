@@ -164,6 +164,15 @@ export function resetPlainHistory(history: PlainHistory): void {
   history.lastAt = 0;
 }
 
+export function followExternalValue(
+  history: PlainHistory,
+  before: PlainSnapshot | null,
+  now: number,
+): void {
+  if (before === null) resetPlainHistory(history);
+  else recordPlainEdit(history, before, 'other', now);
+}
+
 export function undoPlain(history: PlainHistory, current: PlainSnapshot): PlainSnapshot | null {
   const previous = history.past.pop();
   if (previous === undefined) return null;

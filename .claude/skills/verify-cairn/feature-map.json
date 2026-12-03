@@ -2015,12 +2015,14 @@
         ],
         "server": [
           "apps/server/src/routes-drafts.ts",
-          "apps/server/src/services/composer-drafts.ts"
+          "apps/server/src/services/composer-drafts.ts",
+          "apps/server/src/services/composer-history.ts"
         ]
       },
       "routes": {
         "server": [
-          "/api/teams/:id/drafts/:scope"
+          "/api/teams/:id/drafts/:scope",
+          "/api/teams/:id/composer-history"
         ]
       },
       "reach": [

@@ -1252,6 +1252,20 @@ export const skillsQuery = (teamId: string | undefined) => ({
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
+export const composerHistoryQuery = (teamId: string | undefined) => ({
+  queryKey: ['composer-history', teamId] as const,
+  queryFn: () => api.get<{ entries: string[] }>(`/api/teams/${teamId}/composer-history`),
+  staleTime: STREAM_KEPT_FRESH_MS,
+});
+
+export const useComposerHistory = (teamId: string | undefined, enabled: boolean) => {
+  const waitingForBootstrap = useBootstrapWaiting();
+  return useQuery({
+    ...composerHistoryQuery(teamId),
+    enabled: enabled && teamId !== undefined && !waitingForBootstrap,
+  });
+};
+
 export const useSkills = (teamId: string | undefined, enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({

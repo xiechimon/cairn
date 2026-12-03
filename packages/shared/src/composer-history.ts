@@ -1,0 +1,1 @@
+export const COMPOSER_HISTORY_LIMIT = 100;

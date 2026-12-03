@@ -10,7 +10,7 @@ import {
   useState,
 } from 'react';
 import { useThreadModelControl } from '../api/conversation-model.js';
-import { useChief } from '../api/hooks.js';
+import { useChief, useComposerHistory } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { coordinatorCanAnswer } from '../board/first-run-checklist-model.js';
 import { useNarrow } from '../board/use-narrow.js';
@@ -139,6 +139,7 @@ export function ComposerSurface({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const chiefQ = useChief(teamId, live, threadId);
+  const historyQ = useComposerHistory(teamId, live && editable);
   const shownContext = live ? chiefQ.data?.context : context;
   const contextPercent = contextPercentOf(shownContext);
   const meterContext = contextPercent == null ? null : (shownContext ?? null);
@@ -153,6 +154,7 @@ export function ComposerSurface({
     ...(onPickProject !== undefined ? { onPickProject } : {}),
     ...(stop !== undefined ? { stop } : {}),
     sendEmpty,
+    ...(historyQ.data !== undefined ? { history: historyQ.data.entries } : {}),
   });
   const {
     handlePaste,

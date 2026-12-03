@@ -1,3 +1,4 @@
+import { COMPOSER_HISTORY_LIMIT } from '@cairn/shared';
 import type {
   ChangeEvent,
   ClipboardEvent,
@@ -35,6 +36,13 @@ import {
   detectCompletionToken,
   MENTION_COMPLETION_SPEC,
 } from './completion.js';
+import {
+  caretOnFirstLine,
+  caretOnLastLine,
+  type HistoryCursor,
+  mergeHistory,
+  stepHistory,
+} from './composer-history.js';
 import {
   createMentionRegistry,
   insertMentionDisplay,
@@ -76,6 +84,7 @@ export interface ComposerWireOptions {
   };
   onPickProject?: (project: { id: string; label: string }) => void;
   sendEmpty?: boolean;
+  history?: readonly string[];
 }
 
 export interface ComposerWire {
@@ -134,6 +143,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     stop: stopOptions,
     onPickProject,
     sendEmpty = false,
+    history,
   } = options;
 
   const { t } = useI18n();
@@ -305,6 +315,13 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     setSuppressedListLines(null);
   }, []);
   const sending = useRef(false);
+  const sentRef = useRef<string[]>([]);
+  const historyCursorRef = useRef<HistoryCursor | null>(null);
+  const rememberSent = (text: string) => {
+    historyCursorRef.current = null;
+    if (text !== '')
+      sentRef.current = mergeHistory([text], sentRef.current, COMPOSER_HISTORY_LIMIT);
+  };
   const sendAfterUploadRef = useRef<typeof onSend>(undefined);
   const uploadFailedRef = useRef(false);
   const submit = (callback: typeof onSend) => {
@@ -332,6 +349,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
       void result
         .then(() => {
           clearFailedPending();
+          rememberSent(text);
           if (fullDraftRef.current === fullDraft) writeFull('');
         })
         .catch((error) => {
@@ -342,6 +360,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
         });
     } else {
       clearFailedPending();
+      rememberSent(text);
       writeFull('');
     }
   };
@@ -498,6 +517,7 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
     insertFileAt(path, inlineOpen ? inlineRangeRef.current : null);
   };
   const handleValueChange = (next: string, composing: boolean) => {
+    historyCursorRef.current = null;
     if (!composing) resetComposition();
     setDraft(next);
     if (!editable) return;
@@ -524,6 +544,41 @@ export function useComposerWire(options: ComposerWireOptions): ComposerWire {
       const picked = inlineRows[intent.index];
       if (picked !== undefined) acceptInlineRow(picked);
       return;
+    }
+    if (
+      (event.key === 'ArrowUp' || event.key === 'ArrowDown') &&
+      editable &&
+      !isComposing &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      const field = editorRef.current;
+      const selection = field != null ? plainSelection(field) : null;
+      if (field != null && selection !== null && selection.start === selection.end) {
+        const value = readPlainValue(field);
+        const older = event.key === 'ArrowUp';
+        const cursor = historyCursorRef.current;
+        const blank = value.trim() === '' && tokens.length === 0;
+        const allowed = older
+          ? caretOnFirstLine(value, selection.start) && (cursor !== null || blank)
+          : cursor !== null && caretOnLastLine(value, selection.start);
+        const step = allowed
+          ? stepHistory(
+              mergeHistory(sentRef.current, history ?? [], COMPOSER_HISTORY_LIMIT),
+              cursor,
+              fullDraftRef.current,
+              older ? 'older' : 'newer',
+            )
+          : null;
+        if (step !== null) {
+          event.preventDefault();
+          historyCursorRef.current = step.cursor;
+          writeFull(step.cursor === null ? step.text : toDisplay(step.text, registry));
+          return;
+        }
+      }
     }
     if (
       event.key === 'Escape' &&

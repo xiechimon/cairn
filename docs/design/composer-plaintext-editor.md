@@ -30,6 +30,6 @@ Someone who installed Cairn today opens the Coordinator, types `1. 你好` with 
 | Empty field | The placeholder shows; it hides on the first character | `apps/web/e2e/chief-composer-tools.spec.ts` | this change |
 | Long draft | The field grows to its max height, then scrolls and keeps the caret in view | `apps/web/e2e/chat-text-column.spec.ts` | this change |
 | Focus by Tab, type-to-compose, the attachment strip or a parent ref | The caret returns to where it was, or to the end of the draft | `apps/web/e2e/attachment-strip.spec.ts` | this change |
-| Send, failed send, draft restored on thread switch or reload | Sent text clears and cannot be undone back; a failed send keeps the text; a switched thread shows its own draft | `apps/web/e2e/composer-wire-reject.spec.ts` | this change |
+| Send, failed send, draft restored on thread switch or reload | Sent text clears and Cmd+Z brings it back into the composer (owner decision 2026-12-03, `docs/design/composer-history.md`); a failed send keeps the text; a switched thread shows its own draft | `apps/web/e2e/composer-wire-reject.spec.ts` | this change |
 | Read-only composer | Text can be selected and copied but not edited | `apps/web/e2e/chief-composer-tools.spec.ts` | this change |
 | Safari and the desktop app's WebKit, iOS PWA autocorrect and dictation | Same model; autocorrect replacements arrive as `insertReplacementText` and apply through it | `apps/web/test/plain-text.test.ts` | this change |
