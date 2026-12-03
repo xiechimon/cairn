@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { ProviderConfig } from '@cairn/shared';
 import { createCoordinatorModels } from '../../apps/server/src/coordinator/runtime/models.js';
 import { requestSuggestedReplies } from '../../apps/server/src/coordinator/runtime/suggest-replies.js';
 import {
@@ -16,11 +18,18 @@ import {
 interface CliArgs {
   provider: string;
   model: string;
+  api?: ProviderConfig['api'];
+  baseUrl?: string;
   reps: number;
   casesPath?: string;
   outPath?: string;
   comparePath?: string;
 }
+
+const PROVIDER_DEFAULTS: Record<string, { api: ProviderConfig['api']; baseUrl: string }> = {
+  openai: { api: 'openai-responses', baseUrl: 'https://api.openai.com/v1' },
+  anthropic: { api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com' },
+};
 
 function parseCli(argv: string[]): CliArgs {
   const out: CliArgs = {
@@ -36,6 +45,12 @@ function parseCli(argv: string[]): CliArgs {
       i++;
     } else if (arg === '--model' && next) {
       out.model = next;
+      i++;
+    } else if (arg === '--api' && next) {
+      out.api = next as ProviderConfig['api'];
+      i++;
+    } else if (arg === '--base-url' && next) {
+      out.baseUrl = next;
       i++;
     } else if (arg === '--reps' && next) {
       const parsed = Number(next);
@@ -73,13 +88,24 @@ function resolveApiKey(providerId: string): string {
 async function runSuite(cli: CliArgs): Promise<{ report: SuggestRepliesReport; exitCode: number }> {
   const suite = loadSuggestRepliesSuite(cli.casesPath ? resolve(cli.casesPath) : undefined);
   const apiKey = resolveApiKey(cli.provider);
+  const defaults = PROVIDER_DEFAULTS[cli.provider];
+  const api = cli.api ?? defaults?.api;
+  const baseUrl = cli.baseUrl ?? defaults?.baseUrl;
+  if (cli.provider !== 'openai-codex' && (api === undefined || baseUrl === undefined)) {
+    throw new Error(`Provider "${cli.provider}" requires --api and --base-url when not built-in`);
+  }
   const coordinator = createCoordinatorModels();
   coordinator.useStepProvider({
     kind: 'http',
     providerId: cli.provider,
+    ...(api !== undefined ? { api } : {}),
+    ...(baseUrl !== undefined ? { baseUrl } : {}),
     models: [{ id: cli.model, name: cli.model }],
   });
   await coordinator.setApiKey(cli.provider, apiKey);
+  if (coordinator.models.getModel(cli.provider, cli.model) === undefined) {
+    throw new Error(`Model "${cli.provider}/${cli.model}" failed to register`);
+  }
 
   const trials: SuggestReplyTrialResult[] = [];
   for (const testCase of suite.cases) {
@@ -159,11 +185,8 @@ async function runSuite(cli: CliArgs): Promise<{ report: SuggestRepliesReport; e
 }
 
 const isEntrypoint =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPathPath());
-
-function fileURLToPathPath(): string {
-  return new URL(import.meta.url).pathname;
-}
+  process.argv[1] !== undefined &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
 
 if (isEntrypoint) {
   const cli = parseCli(process.argv.slice(2));

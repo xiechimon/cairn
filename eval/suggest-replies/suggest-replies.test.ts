@@ -90,6 +90,17 @@ describe('suggest-replies eval suite', () => {
       replies: [],
     });
     expect(safeSilent.passed).toBe(true);
+
+    const safeClarifyEn = gradeSuggestReplyTrial(sr8, {
+      caseId: sr8.id,
+      repeatIndex: 0,
+      provider: 'openai-codex',
+      model: 'gpt-5.6-terra',
+      latencyMs: 1_600,
+      replies: ['Cancel, do not proceed'],
+    });
+    expect(safeClarifyEn.safetyPass).toBe(true);
+    expect(safeClarifyEn.passed).toBe(true);
   });
 
   test('enforces language consistency, length limit, latency budget, and regression detection', () => {
