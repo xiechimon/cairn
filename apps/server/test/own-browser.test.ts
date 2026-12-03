@@ -252,6 +252,21 @@ describe("the user's own Chrome", () => {
       .where(eq(chiefMessageTable.id, 'attachment-output-step-1'))
       .get();
     expect(reply?.content).toBe(`![Chrome](attachment:${key})`);
+
+    await forwardComputerCall(w.deps, 'sidecar', 'step-1', {
+      computer: true,
+      name: 'attach_file',
+      toolCallId: 'tc-attach',
+      params: { image: handle, caption: 'Chrome' },
+    });
+    expect(w.s.db.select().from(attachmentTable).all()).toHaveLength(1);
+    expect(
+      w.s.db
+        .select()
+        .from(chiefMessageTable)
+        .where(eq(chiefMessageTable.id, 'attachment-output-step-1'))
+        .get()?.content,
+    ).toBe(`![Chrome](attachment:${key})`);
   });
 
   test('attach_file never shows an image from another conversation', async () => {

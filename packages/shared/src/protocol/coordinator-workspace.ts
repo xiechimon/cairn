@@ -47,7 +47,7 @@ export const COORDINATOR_WORKSPACE_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'read',
-    description: `Read a text file, with line numbers, or an image file (PNG, JPEG, GIF, WebP), which comes back as an image you can show the user with attach_file. ${WHERE}`,
+    description: `Read a text file, with line numbers, or a PNG, JPEG or WebP image up to about 3 MiB, which comes back as an image you can show the user with attach_file. ${WHERE}`,
     parameters: obj(
       {
         path: str('File path, relative to the working folder or absolute.'),

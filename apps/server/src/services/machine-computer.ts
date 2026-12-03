@@ -1035,7 +1035,7 @@ async function relayComputerCall(
         filePath.includes('\0') ||
         filePath.length > 4096
       ) {
-        throw new HttpError(400, 'attach_file requires a non-empty path string');
+        throw new HttpError(400, 'attach_file requires an image id or a non-empty path string');
       }
       if (
         body.params.caption !== undefined &&

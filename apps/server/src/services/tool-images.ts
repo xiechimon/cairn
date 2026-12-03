@@ -1,7 +1,7 @@
 import { type ComputerRelayResult, OWN_COMPUTER_NOT_OWNER } from '@cairn/shared';
-import { and, eq, like } from 'drizzle-orm';
+import { and, desc, eq, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefThread, computerCall, step } from '../db/schema.js';
+import { attachment, chiefThread, computerCall, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
 import { isOwner } from './instance-owner.js';
@@ -31,6 +31,7 @@ export function withImageHandles(
     .select({ id: computerCall.id, resultImages: computerCall.resultImages })
     .from(computerCall)
     .where(and(eq(computerCall.stepId, stepRow.id), eq(computerCall.toolCallId, toolCallId)))
+    .orderBy(desc(computerCall.createdAt), desc(computerCall.id))
     .all()
     .find((candidate) => (candidate.resultImages ?? []).length > 0);
   if (row === undefined) return result;
@@ -81,8 +82,29 @@ export function attachToolImage(
     .find((candidate) => candidate !== undefined);
   const ext = image === undefined ? undefined : EXT_BY_MIME[image.mimeType];
   if (image === undefined || ext === undefined) return notFound;
+  const fileName = `${handle}.${ext}`;
+  const earlier = db
+    .select({ id: attachment.id, storageKey: attachment.storageKey, sha256: attachment.sha256 })
+    .from(attachment)
+    .where(
+      and(
+        eq(attachment.teamId, threadRow.teamId),
+        eq(attachment.createdBy, `step:${stepRow.id}`),
+        eq(attachment.fileName, fileName),
+      ),
+    )
+    .get();
+  if (earlier !== undefined)
+    return {
+      text: JSON.stringify({
+        id: earlier.id,
+        key: earlier.storageKey,
+        sha256: earlier.sha256,
+        note: 'already in this reply',
+      }),
+    };
   const attached = attachCoordinatorFile(deps, stepRow, threadRow, {
-    fileName: `${handle}.${ext}`,
+    fileName,
     caption: typeof caption === 'string' && caption.trim() !== '' ? caption : 'Screenshot',
     bytes: Buffer.from(image.data, 'base64'),
   });

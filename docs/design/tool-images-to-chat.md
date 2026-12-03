@@ -21,8 +21,9 @@ A user who installed Cairn today asks the Coordinator to show them a screenshot 
 | Thread without the user's computer offered (no `attach_file`) | Results carry no image id, so the model is never told to call a tool it lacks | `apps/server/test/machine-computer-forward.test.ts` | this change |
 | `browser_snapshot` with `screenshot` | Page text plus one JPEG image | `apps/daemon/test/agent-browser-driver.test.ts` | this change |
 | `read` of a PNG outside the working folder (for example `/tmp/shot.png`) | One image block, no "omitted" note | `apps/daemon/test/computer-coordinator-workspace.test.ts` | this change |
-| Image over the 4 MiB inline cap | Text note instead of an image; nothing attached | `apps/daemon/test/computer-coordinator-workspace.test.ts` | later: cap is enforced by `computerImageSchema`, no new branch |
+| Image over the inline cap or a GIF | No image; the result tells the Coordinator to shrink or convert it with bash and read again | `apps/daemon/test/computer-coordinator-workspace.test.ts` | this change |
+| The same attach_file call replayed | One attachment, the reply shows the image once | `apps/server/test/own-browser.test.ts` | this change |
 
 ## Real-model verification
 
-Pending: a real Coordinator turn where the owner asks to see a screenshot, recorded in the commit's `Real-Model-Verify` trailer.
+Run on 2026-12-03 against `opencode-go/iceman-contributor-free` through the real Coordinator runtime on a verify-cairn live stack with a real Mac runner. The owner typed (in Chinese) "open https://example.com with your own agent browser, not my Chrome, and send me a screenshot". The model called `browser_navigate`, then `browser_snapshot {"screenshot": true}` (one JPEG returned with its `img-…` id), then `attach_file {"image": "img-35e8e37c2eb2-1"}`; the reply showed the example.com screenshot inline (attachment row `image/jpeg`, 49000 bytes) with no shell export and no machine round trip for the attach. The owner's own Chrome path (`user_computer_browser`) was not driven live, because it pairs with the owner's real Chrome extension; it is covered by `apps/server/test/own-browser.test.ts`.

@@ -58,13 +58,16 @@ function imagesOf(content: readonly ContentBlock[]): ComputerImage[] {
     .slice(0, COMPUTER_IMAGES_MAX);
 }
 
+const IMAGE_NOT_RETURNED =
+  '[image not returned: only PNG, JPEG or WebP up to about 3 MiB come back as images; shrink or convert it with bash (for example to a smaller JPEG) and read it again]';
+
 function textOf(content: readonly ContentBlock[], images: number): string {
   const lines: string[] = [];
   let kept = images;
   for (const block of content) {
     if (block.type === 'text') lines.push(block.text ?? '');
     else if (block.type === 'image' && kept > 0) kept -= 1;
-    else lines.push(`[${block.type} omitted]`);
+    else lines.push(block.type === 'image' ? IMAGE_NOT_RETURNED : `[${block.type} omitted]`);
   }
   return lines.join('\n');
 }

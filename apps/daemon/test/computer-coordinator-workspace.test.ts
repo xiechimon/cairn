@@ -92,4 +92,38 @@ describe('Coordinator workspace tools on the runner', () => {
     ]);
     await dispatcher.close();
   });
+
+  test('read tells the Coordinator how to fix an image it cannot return', async () => {
+    const root = realpathSync(testTempDir('coordinator-workspace-'));
+    const shotDir = realpathSync(testTempDir('coordinator-shot-'));
+    const gif = join(shotDir, 'dot.gif');
+    writeFileSync(
+      gif,
+      Buffer.from(
+        '47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b',
+        'hex',
+      ),
+    );
+    const frames: ComputerFrame[] = [];
+    const dispatcher = createComputerDispatcher({
+      client: {
+        computerFrames: async (_callId, body) => {
+          frames.push(...body.frames);
+          return { ok: true, cancelled: false };
+        },
+      },
+      cairnOrigins: [],
+      coordinatorWorkspace: createCoordinatorWorkspaceRunner({
+        workspace: undefined,
+        workspacesRoot: root,
+        machineName: 'test',
+      }),
+    });
+
+    await dispatcher.dispatch(callOf('read', { path: gif }));
+    const done = frames.find((frame) => frame.kind === 'done');
+    expect(done?.kind === 'done' ? done.images : undefined).toBeUndefined();
+    expect(done?.kind === 'done' ? done.text : '').toContain('shrink or convert it with bash');
+    await dispatcher.close();
+  });
 });
