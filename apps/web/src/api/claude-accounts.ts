@@ -22,6 +22,7 @@ export interface SubscriptionAccount {
   vendor: AccountVendor;
   label: string;
   accountName?: string | null;
+  enabled?: boolean;
   expiresAt: number | null;
   createdAt: number;
   plan: string | null;
@@ -54,6 +55,7 @@ export function toClaudeAccount(
     vendor: 'claude',
     label: wire.label,
     accountName: wire.accountName ?? null,
+    ...(wire.enabled !== undefined ? { enabled: wire.enabled } : {}),
     expiresAt: wire.expiresAt,
     createdAt: wire.createdAt,
     plan: null,

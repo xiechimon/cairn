@@ -189,7 +189,7 @@ export function ProviderInstanceRow({
         {(item.aside !== undefined || showStatusMark) && (
           <span className="flex flex-none flex-row items-center justify-end gap-1.5 self-stretch">
             {item.aside}
-            {showStatusMark && (
+            {showStatusMark ? (
               <span
                 data-testid="provider-status-mark"
                 data-status={item.statusGlyph}
@@ -200,6 +200,8 @@ export function ProviderInstanceRow({
               >
                 <StatusIcon aria-hidden className="size-4" />
               </span>
+            ) : (
+              <span data-testid="provider-status-slot" aria-hidden className="size-4 flex-none" />
             )}
           </span>
         )}
@@ -565,7 +567,7 @@ export function ProviderPanel({
     );
   return (
     <SettingsPanel header={header}>
-      <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[17rem_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-col @3xl:grid @3xl:grid-cols-[22rem_minmax(0,1fr)]">
         <div
           data-testid="provider-list"
           className="flex flex-col divide-y divide-border border-b border-border @3xl:border-r @3xl:border-b-0"

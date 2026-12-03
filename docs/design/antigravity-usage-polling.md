@@ -5,7 +5,7 @@
 When someone installs Cairn and connects an Antigravity subscription in **Settings → Providers** (either through a host runner sign-in with `agy acp --login` or portable Google OAuth sign-in), they immediately want to know how much 5-hour and weekly quota remains across their Gemini and Claude/GPT model pools before starting tasks.
 
 - **Where you meet it**:
-  - **Settings → Providers**: each Antigravity subscription row shows a compact remaining-quota badge (`剩 X%`) for its tightest active window, and its detail panel displays the **Quota** (`额度`) card with separate bars and reset countdowns for `gemini-5h`, `gemini-weekly`, `3p-5h`, and `3p-weekly`.
+  - **Settings → Providers**: each Antigravity subscription row shows one summary line per pool (`Gemini`, `Claude / GPT`) with the weekly remaining share and a thin bar, or the recovery time when that pool's window is exhausted (see [subscription-quota-summary.md](subscription-quota-summary.md)), and its detail panel displays the **Quota** (`额度`) card with separate bars and reset countdowns for `gemini-5h`, `gemini-weekly`, `3p-5h`, and `3p-weekly`.
   - **Desktop Tray**: when today's token usage is non-zero and an enabled subscription reports quota windows, the tray usage row surfaces the tightest remaining/used quota summary alongside Claude.
 - **What you must already know**:
   - Only **host-login** and **portable Google OAuth** Antigravity subscriptions expose subscription quota windows. API-key-only connections (`AIza...`) are skipped and continue to display the 24-hour run count only.
@@ -20,7 +20,7 @@ When someone installs Cairn and connects an Antigravity subscription in **Settin
 
 | Situation | What the user sees | What the system does | Wait & cost |
 |---|---|---|---|
-| Enabled OAuth or Host subscription with online runner | 4 quota windows (`Gemini · 5 小时`, `Gemini · 每周`, `Claude / GPT · 5 小时`, `Claude / GPT · 每周`) and tightest row badge | Server dispatches `antigravity.usage` over runner SSE, runner claims single-use payload, spawns `agy --output-format json -p "/usage"`, posts parsed windows, persists `quotaWindows` | ~5–7s on probe; 0 tokens |
+| Enabled OAuth or Host subscription with online runner | 4 quota windows (`Gemini · 5 小时`, `Gemini · 每周`, `Claude / GPT · 5 小时`, `Claude / GPT · 每周`) and a two-pool row summary | Server dispatches `antigravity.usage` over runner SSE, runner claims single-use payload, spawns `agy --output-format json -p "/usage"`, posts parsed windows, persists `quotaWindows` | ~5–7s on probe; 0 tokens |
 | API-key Antigravity subscription | 24h run count only (`用量`), no quota bars | `refreshAntigravityQuota` skips API-key rows without dispatching a probe | 0ms, 0 cost |
 | Fresh windows already stored (`observedAt` < 5m old, `force` false) | Existing quota bars immediately | Returns DB-cached windows without dispatching to runner | < 5ms |
 | Repeated refresh within 60s cooldown (`force` false) | Same quota bars | Deduplicates concurrent calls via in-flight promise or returns cached list within 60s window | < 5ms |

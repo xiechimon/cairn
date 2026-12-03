@@ -45,6 +45,9 @@ function windowOf(name: string, utilization: number, resetsAt: number | null): Q
   return { name, utilization, resetsAt, observedAt: NOW };
 }
 
+const unreadQuota = (vendor: SubscriptionAccount['vendor'], state: SubscriptionAccount['state'] = 'ok') =>
+  vendor === 'claude' && state !== 'expired' ? '全部模型暂无' : '';
+
 function renderAccount(
   account: SubscriptionAccount | null,
   models: ModelSourceModel[] = [],
@@ -154,7 +157,7 @@ it.each([false, true].flatMap((metadata) =>
     const html = renderProviderPage(client);
     expect(html.match(/data-testid="provider-instance"/g)).toHaveLength(1);
     expect(html).toContain('data-instance-id="provider:provider-a"');
-    expect(html).toContain('aria-label="Engineering provider 未检查"');
+    expect(html).toContain('aria-label="Engineering provider 按量计费 未检查"');
     expect(html).not.toContain('data-testid="provider-subtitle"');
     expect(html).toContain('data-testid="provider-editor"');
     expect(html).toContain('data-model-id="current"');
@@ -235,8 +238,8 @@ it.each(['Claude', CLAUDE.label])(
     expect(content?.split(' ')).toEqual(
       expect.arrayContaining(['min-w-0', 'flex-1', 'flex-col']),
     );
-    const badge = row.match(/data-testid="subscription-quota-mini"[^>]*class="([^"]+)"/)?.[1];
-    expect(badge?.split(' ')).toContain('flex-none');
+    const summary = row.match(/data-testid="subscription-quota-summary"[^>]*class="([^"]+)"/)?.[1];
+    expect(summary?.split(' ')).toEqual(expect.arrayContaining(['flex-none', 'w-38']));
   },
 );
 
@@ -311,17 +314,16 @@ it.each([
     expect(row).not.toContain('data-testid="provider-subtitle"');
     expect(stripHtmlTags(row)).not.toMatch(/订阅 · \d+ 个模型|更新|新版|最近使用|尚未使用/);
     const badge = row.match(
-      /data-testid="subscription-quota-mini"[^>]*>([^<]+)<\/span>/,
+      /data-testid="subscription-quota-value"[^>]*>([^<]+)<\/span>/,
     )?.[1];
     const remaining = detail.match(
       /data-testid="subscription-quota-remaining"[^>]*aria-label="每周 剩 [^"]+"[^>]*>([^<]+)<\/span>/,
     )?.[1];
-    expect(badge).toBe(remaining);
+    expect(`剩 ${badge}`).toBe(remaining);
     expect(remaining).toBe(`剩 ${percent}`);
-    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}${badge}`);
+    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}全部模型${badge}`);
     expect(row).not.toMatch(/>5h \d+%/);
-    expect(row).toContain('data-window="seven_day"');
-    expect(row).toContain(`aria-label="每周 剩 ${percent}"`);
+    expect(row).toContain(`aria-label="全部模型 剩 ${percent}"`);
     expect(detail).toMatch(/· [^<>]+ 重置<\/span>/);
   },
 );
@@ -334,7 +336,7 @@ it.each(['five_hour', 'seven_day', 'billing_period', 'monthly_limit'])(
       windows: [windowOf(name, 0.93, null)],
     });
     for (const [html, testId] of [
-      [row, 'subscription-quota-mini'],
+      [row, 'subscription-quota-value'],
       [detail, 'subscription-quota-remaining'],
     ]) {
       const classes = html?.match(new RegExp(`data-testid="${testId}"[^>]*class="([^"]+)"`))?.[1];
@@ -349,8 +351,8 @@ it('shows billing-period quota even when neither a five-hour nor weekly window i
     ...CLAUDE,
     windows: [windowOf('billing_period', 0.4, null)],
   });
-  expect(row).toContain('>剩 60%<');
-  expect(row).toContain('aria-label="计费周期 剩 60%"');
+  expect(row).toContain('>60%<');
+  expect(row).toContain('aria-label="全部模型 剩 60%"');
   expect(detail).toContain('>计费周期</span>');
   expect(detail).toContain('aria-label="计费周期 剩 60%"');
   expect(detail).toContain('>剩 60%</span>');
@@ -377,17 +379,15 @@ it.each([
   expect(detail).toContain('aria-label="Monthly limit 剩 7%"');
   expect(detail).toContain(`aria-label="${label} 剩余"`);
   expect(detail).toContain('aria-label="Monthly limit 剩余"');
-  expect(row).toContain(`data-window="${name}"`);
-  const badge = row.match(/data-testid="subscription-quota-mini"[^>]*>([^<]+)<\/span>/)?.[1];
-  expect(badge).toBe('剩 7%');
+  const badge = row.match(/data-testid="subscription-quota-value"[^>]*>([^<]+)<\/span>/)?.[1];
+  expect(badge).toBe('7%');
   const values = [...detail.matchAll(
     /data-testid="subscription-quota-remaining"[^>]*>(剩 \d+%)<\/span>/g,
   )];
   expect(values).toHaveLength(2);
-  expect(values.map((value) => value[1])).toEqual([badge, badge]);
+  expect(values.map((value) => value[1])).toEqual([`剩 ${badge}`, `剩 ${badge}`]);
   expect(detail).toContain(`aria-label="${remaining}"`);
-  expect(row).toContain(`aria-label="${remaining}"`);
-  expect(row).toContain(`title="${remaining}"`);
+  expect(row).toContain('aria-label="全部模型 剩 7%"');
   expect(row).not.toContain('data-testid="provider-subtitle"');
   expect(stripHtmlTags(row)).not.toMatch(/需要新版 Cairn|最近使用/);
 });
@@ -438,14 +438,14 @@ it.each((['claude', 'antigravity', 'devin'] as const).flatMap((vendor) => [
       models,
     );
     expect(row).toMatch(new RegExp(`<svg(?=[^>]*aria-hidden="true")[^>]*class="[^"]*lucide-${icon}[^"]*"`));
-    expect(stripHtmlTags(row)).toBe(CLAUDE.label);
+    expect(stripHtmlTags(row)).toBe(`${CLAUDE.label}${unreadQuota(vendor, state)}`);
   }
 });
 
 it('uses existing readable ink only inside provider rows and details', () => {
   const { row, detail } = renderAccount({ ...CLAUDE, windows: [windowOf('seven_day', 0.4, null)] });
-  const classes = row.match(/data-testid="subscription-quota-mini"[^>]*class="([^"]+)"/)?.[1];
-  expect(classes?.split(' ')).toContain('text-content-secondary');
+  const classes = row.match(/data-testid="subscription-quota-value"[^>]*class="([^"]+)"/)?.[1];
+  expect(classes?.split(' ')).toContain('text-foreground');
   expect(detail).toContain('[&amp;_.text-content-tertiary]:text-content-secondary');
   expect(detail).toContain('[&amp;_[data-variant=destructive]]:text-foreground');
 });
@@ -535,7 +535,7 @@ it.each(['anthropic', 'custom-endpoint'])(
       if (status === 'empty') {
         const glyph = row.match(/data-testid="provider-status-mark"[^>]*aria-label="([^"]*)"/)?.[1];
         expect(glyph).toBe('未检查 · 需要处理');
-        expect(label).toBe(`${record.label} ${glyph}`);
+        expect(label).toBe(`${record.label} ${providerId === 'anthropic' ? '按量计费 ' : ''}${glyph}`);
       } else expect(label).toContain(status === 'healthy' ? '未检查' : '已下架');
       if (status === 'retired') expect(label).toContain('1 个模型');
       for (const field of [record.label, kind, '协议', 'Anthropic Messages', '地址', record.baseUrl, '从上游选择', '全部测试', 'provider-more-actions']) expect(detail).toContain(field);
@@ -554,7 +554,7 @@ it.each((['claude', 'antigravity', 'devin'] as const).flatMap((vendor) => [
   const { row } = renderAccount({ ...CLAUDE, vendor, state, label: 'Claude' });
   const label = row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1];
   expect(label).toBe(`Claude${status}`);
-  expect(stripHtmlTags(row)).toBe('Claude');
+  expect(stripHtmlTags(row)).toBe(`Claude${unreadQuota(vendor, state)}`);
 });
 
 it.each(['claude', 'antigravity', 'devin'] as const)(
@@ -566,7 +566,7 @@ it.each(['claude', 'antigravity', 'devin'] as const)(
     expect(status).toBe('需要处理');
     expect(name).toBe(`Work subscription ${status}`);
     expect(row).toContain('data-status="warn"');
-    expect(stripHtmlTags(row)).toBe('Work subscription');
+    expect(stripHtmlTags(row)).toBe(`Work subscription${unreadQuota(vendor)}`);
   },
 );
 
@@ -906,7 +906,7 @@ it('leaves Devin without a balance badge or fallback quota section', () => {
     label: 'Devin',
   });
   expect(row).not.toContain('data-testid="provider-subtitle"');
-  expect(row).not.toContain('subscription-quota-mini');
+  expect(row).not.toContain('subscription-quota-summary');
   expect(detail).not.toContain('data-testid="subscription-quota"');
   expect(detail).not.toContain('Cairn 记录');
   expect(detail).not.toContain('role="progressbar"');
@@ -926,9 +926,10 @@ it('renders Antigravity quota pools and hides quota section without them', () =>
       windowOf('3p-weekly', 0.35, NOW + 72 * HOUR),
     ],
   });
-  expect(withWindows.row).toContain('data-testid="subscription-quota-mini"');
-  expect(withWindows.row).toContain('data-window="3p-weekly"');
-  expect(withWindows.row).toContain('剩 65%');
+  const pools = [...withWindows.row.matchAll(
+    /data-testid="subscription-quota-pool" data-pool="([^"]+)" role="img" aria-label="([^"]+)"/g,
+  )].map((match) => [match[1], match[2]]);
+  expect(pools).toEqual([['gemini', 'Gemini 剩 95%'], ['3p', 'Claude / GPT 剩 65%']]);
   expect(withWindows.detail).toContain('Gemini · 5 小时');
   expect(withWindows.detail).toContain('Gemini · 每周');
   expect(withWindows.detail).toContain('Claude / GPT · 5 小时');
@@ -945,4 +946,57 @@ it('renders Antigravity quota pools and hides quota section without them', () =>
   });
   expect(withoutWindows.detail).not.toContain('data-testid="subscription-quota"');
   expect(withoutWindows.detail).not.toContain('Cairn 记录');
+  expect(withoutWindows.row).not.toContain('subscription-quota-summary');
+});
+
+const AGY = { ...CLAUDE, id: 'agy-host', vendor: 'antigravity', label: 'Antigravity', hasToken: false, runnerLogin: 'ok' } as const;
+const AGY_MODELS: ModelSourceModel[] = [{ id: 'gemini-3-pro', name: 'Gemini 3 Pro' }];
+const agyModels = pickedModels('antigravity', AGY_MODELS);
+
+it('reads each pool weekly and turns an exhausted five-hour window into its recovery time', () => {
+  const { row } = renderAccount({
+    ...AGY,
+    ...agyModels,
+    windows: [
+      windowOf('gemini-5h', 0.68, NOW + 2 * HOUR),
+      windowOf('gemini-weekly', 0.18, NOW + 48 * HOUR),
+      windowOf('3p-5h', 1, NOW + 2 * HOUR),
+      windowOf('3p-weekly', 0.5, NOW + 72 * HOUR),
+    ],
+  }, AGY_MODELS);
+  const values = [...row.matchAll(/data-testid="subscription-quota-value"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  expect(values).toEqual(['82%', '18:00 恢复']);
+  expect(row).not.toContain('data-testid="provider-status-mark"');
+  expect(row).toContain('data-testid="provider-status-slot"');
+});
+
+it.each([
+  { name: 'two Antigravity pools', account: { ...AGY, ...agyModels }, windows: [
+    windowOf('gemini-weekly', 1, NOW + 40 * HOUR), windowOf('3p-5h', 1, NOW + 2 * HOUR),
+  ], values: ['11/18 恢复', '18:00 恢复'] },
+  { name: 'the single Claude pool', account: CLAUDE, windows: [
+    windowOf('five_hour', 1, NOW + 2 * HOUR), windowOf('seven_day', 0.69, NOW + 50 * HOUR),
+  ], values: ['18:00 恢复'] },
+])('shows the exhausted mark only when every pool of $name is out', ({ account, windows, values }) => {
+  const { row } = renderAccount({ ...account, windows }, AGY_MODELS);
+  const shown = [...row.matchAll(/data-testid="subscription-quota-value"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  expect(shown).toEqual(values);
+  expect(row).toContain('data-status="exhausted"');
+  expect(row.match(/<button\b[^>]*aria-label="([^"]*)"/)?.[1]).toContain('额度用尽');
+});
+
+it.each([
+  { name: 'Claude', account: CLAUDE, pools: ['all'] },
+  { name: 'host Antigravity', account: { ...AGY, ...agyModels }, pools: ['gemini', '3p'] },
+])('says an unread $name reading is unknown, not zero, and keeps the final row shape', ({ account, pools }) => {
+  const { row } = renderAccount({ ...account, windows: [] });
+  expect(row).toContain('data-state="unknown"');
+  expect([...row.matchAll(/data-pool="([^"]+)"/g)].map((m) => m[1])).toEqual(pools);
+  expect(row).not.toMatch(/>0%</);
+  expect(row.match(/>暂无</g)).toHaveLength(pools.length);
+});
+
+it('leaves a disabled or expired subscription without a quota summary', () => {
+  expect(renderAccount({ ...CLAUDE, enabled: false }).row).not.toContain('subscription-quota-summary');
+  expect(renderAccount({ ...CLAUDE, state: 'expired' }).row).not.toContain('subscription-quota-summary');
 });

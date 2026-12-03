@@ -16,12 +16,13 @@ import { r7 } from '../fixtures/core.js';
 import { useI18n } from '../i18n/provider.js';
 import { OnlineStatus } from '../resources/parts.js';
 import { TeamProviderEditor } from '../resources/provider-editors.js';
+import { quotaPools } from '../resources/quota-pools.js';
 import {
   providerRowStatus,
   SubscriptionDetail,
   subscriptionStatusView,
 } from '../resources/subscription-detail.js';
-import { QuotaMark } from '../resources/subscription-quota.js';
+import { QuotaSummary } from '../resources/subscription-quota.js';
 import { Section, Specimen } from './specimen.js';
 
 const NOW = r7(13, 14);
@@ -106,7 +107,10 @@ function SubscriptionPanelSpecimen() {
         name: account.label,
         Mark: ClaudeMark,
         ...status,
-        aside: <QuotaMark windows={account.windows} />,
+        aside:
+          account.windows.length === 0 ? undefined : (
+            <QuotaSummary state={{ kind: 'pools', pools: quotaPools(account.windows) }} now={NOW} />
+          ),
       };
     }),
     {

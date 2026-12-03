@@ -125,12 +125,12 @@ for (const width of [1440, 390]) {
         const detail = page.getByTestId('subscription-detail');
         await expect(detail).toHaveAttribute('data-account-id', id);
         if (id === 'weekly' || id === 'low') {
-          const badge = row(`subscription:${id}`).getByTestId('subscription-quota-mini');
-          await expect(badge).toHaveText(id === 'weekly' ? '剩 30%' : '剩 7%');
-          await expect(detail.getByTestId('subscription-quota-remaining')).toHaveText((await badge.textContent())!);
+          const badge = row(`subscription:${id}`).getByTestId('subscription-quota-value');
+          await expect(badge).toHaveText(id === 'weekly' ? '30%' : '7%');
+          await expect(detail.getByTestId('subscription-quota-remaining')).toHaveText(`剩 ${await badge.textContent()}`);
         }
         if (id === 'devin') {
-          await expect(row('subscription:devin').getByTestId('subscription-quota-mini')).toHaveCount(0);
+          await expect(row('subscription:devin').getByTestId('subscription-quota-summary')).toHaveCount(0);
           await expect(detail.getByTestId('subscription-quota')).toHaveCount(0);
           await expect(detail).not.toContainText('Cairn 记录');
         }
