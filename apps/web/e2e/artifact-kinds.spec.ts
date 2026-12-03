@@ -180,6 +180,12 @@ test('a PDF in a Coordinator reply shows its first page and page count, and open
   await page.goto('/app');
   const card = page.getByTestId('chat-artifact-card');
   await expect(card.getByTestId('chat-artifact-meta')).toHaveText('文件 · PDF · 3 页');
+  const edge = await card.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const border = parseFloat(style.borderTopWidth) > 0 && !/rgba\(.*, 0\)$|transparent/.test(style.borderTopColor);
+    return border || style.boxShadow !== 'none';
+  });
+  expect(edge).toBe(true);
   await expect
     .poll(() => card.getByTestId('chat-artifact-cover').evaluate((c: HTMLCanvasElement) => c.width))
     .toBeGreaterThan(0);
@@ -212,6 +218,43 @@ test('a PDF renders its pages with selectable text and zooms from fit to a set p
   await expect.poll(async () => (await pages.first().boundingBox())?.width ?? 0).toBeGreaterThan(fitWidth);
   await fit.click();
   await expect(fit).toHaveText('适应');
+});
+
+test('a ctrl+wheel pinch burst on a PDF re-rasters each page once after the gesture settles', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel } = await openArtifact(page, 'att-resume.pdf', 'resume.pdf');
+  const pdfPage = panel.getByTestId('artifact-pdf-page').first();
+  await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
+  const fitWidth = (await pdfPage.boundingBox())?.width ?? 0;
+  const rasters = await panel.getByTestId('artifact-pdf').evaluate(async (stage) => {
+    const canvas = stage.querySelector('[data-testid="artifact-pdf-page"] canvas');
+    if (canvas === null) throw new Error('no page canvas');
+    let count = 0;
+    new MutationObserver((records) => {
+      count += records.length;
+    }).observe(canvas, { attributes: true, attributeFilter: ['width'] });
+    const box = stage.getBoundingClientRect();
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    for (let step = 0; step < 8; step++) {
+      stage.dispatchEvent(
+        new WheelEvent('wheel', {
+          ctrlKey: true,
+          deltaY: -20,
+          clientX: box.left + box.width / 2,
+          clientY: box.top + box.height / 2,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      await frame();
+      await frame();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return count;
+  });
+  expect(rasters).toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await pdfPage.boundingBox())?.width ?? 0).toBeGreaterThan(fitWidth * 1.5);
+  await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
 });
 
 test('a Mermaid file draws its diagram and keeps the source one toggle away', async ({ page }) => {

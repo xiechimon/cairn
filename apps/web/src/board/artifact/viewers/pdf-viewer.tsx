@@ -17,6 +17,23 @@ type PdfJs = typeof import('pdfjs-dist');
 const CSS_UNITS = 96 / 72;
 const PAGE_GAP = 16;
 const MAX_PAGES = 300;
+const RASTER_SETTLE_MS = 150;
+const MAX_CANVAS_PIXELS = 2 ** 25;
+
+export function rasterRatio(viewport: { width: number; height: number }, ratio: number): number {
+  const cap = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, viewport.width * viewport.height));
+  return Math.min(ratio, cap);
+}
+
+function useSettled(value: number, delayMs: number): number {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    if (value === settled) return;
+    const timer = window.setTimeout(() => setSettled(value), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [value, settled, delayMs]);
+  return settled;
+}
 
 let pdfjsModule: Promise<PdfJs> | null = null;
 
@@ -363,6 +380,7 @@ function PdfPage({
   const textRef = useRef<HTMLDivElement | null>(null);
   const [drawn, setDrawn] = useState(false);
   const cssScale = scale * CSS_UNITS;
+  const rasterScale = useSettled(cssScale, RASTER_SETTLE_MS);
   useEffect(() => {
     const canvas = canvasRef.current;
     const text = textRef.current;
@@ -371,12 +389,13 @@ function PdfPage({
     let task: ReturnType<PDFPageProxy['render']> | null = null;
     void doc.getPage(number).then(async (page) => {
       if (!live) return;
-      const viewport = page.getViewport({ scale: cssScale });
-      const ratio = window.devicePixelRatio || 1;
-      canvas.width = Math.floor(viewport.width * ratio);
-      canvas.height = Math.floor(viewport.height * ratio);
+      const viewport = page.getViewport({ scale: rasterScale });
+      const ratio = rasterRatio(viewport, window.devicePixelRatio || 1);
+      const buffer = document.createElement('canvas');
+      buffer.width = Math.floor(viewport.width * ratio);
+      buffer.height = Math.floor(viewport.height * ratio);
       task = page.render({
-        canvas,
+        canvas: buffer,
         viewport,
         ...(ratio === 1 ? {} : { transform: [ratio, 0, 0, ratio, 0, 0] }),
       });
@@ -386,6 +405,9 @@ function PdfPage({
         return;
       }
       if (!live) return;
+      canvas.width = buffer.width;
+      canvas.height = buffer.height;
+      canvas.getContext('2d')?.drawImage(buffer, 0, 0);
       setDrawn(true);
       text.replaceChildren();
       if (!textLayer) return;
@@ -399,7 +421,7 @@ function PdfPage({
       live = false;
       task?.cancel();
     };
-  }, [pdfjs, doc, number, cssScale, textLayer]);
+  }, [pdfjs, doc, number, rasterScale, textLayer]);
   const style = {
     width: size.width * cssScale,
     height: size.height * cssScale,
