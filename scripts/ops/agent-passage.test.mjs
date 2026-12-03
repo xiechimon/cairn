@@ -952,6 +952,53 @@ test('runCli top-journeys triggers diagnose when Coordinator loses tools or runn
   assert.match(res2.report.errors.join('\n'), /cairn-runner HEAD/);
 });
 
+test('health --wait-deploy keeps checking until the expected SHA is deployed and exits by that verdict', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const clientAt = (sha) => createMockClient({ target: 'prod', deploySha: sha, runnerSha: sha });
+  const stages = [clientAt(OLD), clientAt(OLD), clientAt(NEW)];
+  let polls = 0;
+  const current = () => stages[Math.min(polls, stages.length - 1)];
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => current().requestJson(...args),
+    readDeployArtifacts: () => {
+      const artifacts = current().readDeployArtifacts();
+      polls += 1;
+      return artifacts;
+    },
+    isAncestor: (_expected, deployed) => deployed === NEW,
+    tailLogs: () => ({}),
+    async cleanup() {},
+  };
+  let clock = 0;
+  const deps = {
+    createClient: async () => client,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+  };
+
+  const landed = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', NEW, '--wait-deploy'],
+    deps,
+  );
+  assert.equal(landed.exitCode, 0);
+  assert.equal(polls, 3);
+
+  polls = 0;
+  stages.splice(0, stages.length, clientAt(OLD));
+  clock = 0;
+  const stuck = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', NEW, '--wait-deploy', '--timeout-ms', '180000'],
+    deps,
+  );
+  assert.equal(stuck.exitCode, 1);
+  assert.match(stuck.report.errors.join('\n'), /not an ancestor/);
+});
+
 test('api passes method, path and JSON body through and exits non-zero on an HTTP error', async () => {
   const calls = [];
   const okClient = {

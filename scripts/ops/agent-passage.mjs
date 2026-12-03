@@ -30,6 +30,8 @@ const DEFAULT_PROD_SSH_HOST = 'tw-dev';
 const DEFAULT_PROD_PORT = 8787;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 1_500;
+const DEPLOY_POLL_MS = 60_000;
+const DEFAULT_DEPLOY_WAIT_MS = 45 * 60_000;
 
 const USAGE = `agent-passage: node scripts/ops/agent-passage.mjs <command> [options]
 
@@ -48,6 +50,8 @@ Commands:
 Options:
   --target <local|prod>   Target stack (default: local); prod accepts only health and api GET
   --expect-sha <sha>      Require deployed SHA to contain <sha> as an ancestor
+  --wait-deploy           With health --expect-sha: re-check every 60s until <sha> is deployed or
+                          --timeout-ms passes (default 45 min); exit code is the final verdict
   --machine <name|id>     Target runner machine name or id
   --todo <id>             Todo id to inspect or drive
   --build <id>            Build id to inspect or drive
@@ -85,6 +89,7 @@ const VALUE_FLAGS = new Set([
 ]);
 
 const BOOL_FLAGS = new Set([
+  '--wait-deploy',
   '--live',
   '--own-stack',
   '--real-mac-runner',
@@ -106,6 +111,8 @@ export function parseArgs(argv) {
     projectId: undefined,
     outDir: undefined,
     timeoutMs: DEFAULT_TIMEOUT_MS,
+    timeoutSet: false,
+    waitDeploy: false,
     pagePath: '/app',
     script: undefined,
     message: undefined,
@@ -152,7 +159,8 @@ export function parseArgs(argv) {
       if (inlineValue !== undefined) {
         throw new Error(`Flag ${flag} does not take a value`);
       }
-      if (flag === '--live') opts.live = true;
+      if (flag === '--wait-deploy') opts.waitDeploy = true;
+      else if (flag === '--live') opts.live = true;
       else if (flag === '--own-stack') opts.ownStack = true;
       else if (flag === '--real-mac-runner') opts.realMacRunner = true;
       else if (flag === '--json') opts.json = true;
@@ -228,6 +236,7 @@ export function parseArgs(argv) {
           throw new Error(`Invalid --timeout-ms ${value}`);
         }
         opts.timeoutMs = Math.trunc(parsed);
+        opts.timeoutSet = true;
         break;
       }
       default:
@@ -1431,6 +1440,22 @@ export async function runHealth(client, opts) {
   };
 }
 
+async function waitForDeploy(client, opts, deps = {}) {
+  if (!opts.expectSha) throw new Error('--wait-deploy needs --expect-sha <sha>');
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
+  const deadline = now() + (opts.timeoutSet ? opts.timeoutMs : DEFAULT_DEPLOY_WAIT_MS);
+  for (;;) {
+    const report = await runHealth(client, opts);
+    const deployed = report.checks.some((c) => c.id === 'expect-sha-ancestor' && c.ok);
+    if (deployed || now() >= deadline) return report;
+    console.log(
+      `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
+    );
+    await sleep(DEPLOY_POLL_MS);
+  }
+}
+
 async function resolveProjectForProbe(client, teamId, opts, allowCreate) {
   if (opts.projectId) {
     return { projectId: opts.projectId, createdProjectId: null };
@@ -2209,9 +2234,10 @@ function printHumanSummary(report) {
     for (const c of report.checks ?? []) {
       console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.id}  ${c.detail}`);
     }
-    if (!report.ok) {
-      for (const err of report.errors ?? []) console.error(`ERROR ${err}`);
-    }
+    for (const err of report.errors ?? []) console.log(`ERROR ${err}`);
+    console.log(
+      report.ok ? 'RESULT PASS' : `RESULT FAIL (${(report.errors ?? []).length} error(s))`,
+    );
     return;
   }
   if (report.command === 'top-journeys') {
@@ -2290,7 +2316,9 @@ export async function runCli(argv, deps = {}) {
   try {
     switch (opts.command) {
       case 'health':
-        rawReport = await runHealth(client, opts);
+        rawReport = opts.waitDeploy
+          ? await waitForDeploy(client, opts, deps)
+          : await runHealth(client, opts);
         break;
       case 'coordinator-task':
         rawReport = await runCoordinatorTask(client, opts);
