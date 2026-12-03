@@ -86,9 +86,10 @@ export function defaultSlotCount(cores = availableParallelism(), totalBytes = to
 
 export const LIVE_STACK_POOL = {
   countEnv: 'CAIRN_LIVE_STACK_SLOTS',
-  defaultCount: Math.max(1, Math.floor(defaultSlotCount() / 2)),
+  defaultCount: defaultSlotCount(),
   dirName: 'live-stack',
   label: 'live-stack-slots',
+  reserveBytes: 2 * GIB,
   weight: 1,
 };
 
@@ -445,7 +446,7 @@ export async function acquireSlot({
   weight,
   label,
 } = {}) {
-  const { countEnv, defaultCount = defaultSlotCount(), dirName = '' } = pool;
+  const { countEnv, defaultCount = defaultSlotCount(), dirName = '', reserveBytes = 0 } = pool;
   const effectiveLabel = label ?? pool.label ?? 'heavy-slots';
   const dir = join(slotLockDir(env), dirName);
   const bypass = bypassName(env);
@@ -463,7 +464,7 @@ export async function acquireSlot({
   const saturation = cpuSaturationPercent(env);
   if (saturation.warning) log(`[${effectiveLabel}] ${saturation.warning}`);
   const cpuMaxWait = cpuMaxWaitMs(env);
-  const minFreeMemory = minFreeMemoryBytes(effectiveWeight, totalMemoryBytes);
+  const minFreeMemory = minFreeMemoryBytes(effectiveWeight, totalMemoryBytes) + reserveBytes;
   const checkMemory = memProbe !== undefined || saturation.percent > 0;
   const readFreeMemory = memProbe ?? availableMemoryBytes;
   let saturatedPercent = null;

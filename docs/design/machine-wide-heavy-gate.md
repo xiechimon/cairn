@@ -14,7 +14,7 @@ One directory (`CAIRN_HEAVY_SLOTS_DIR`, else the Darwin user temp directory or `
 | `slot-<n>.lock.guard` | a permanent inode; every claimant flocks it through Python 3 before touching the lock. Never unlinked. |
 | `budget.lock.guard` | a permanent inode; flocked during the final budget-sum check and slot lock write so concurrent slot claims never exceed total weight. Never unlinked. |
 | `queue-<ts>-<pid>-<token>` | a waiting ticket, oldest name first. |
-| `live-stack/slot-<n>.lock` | the same protocol for verify-cairn live stacks (`CAIRN_LIVE_STACK_SLOTS`, default `max(1, floor(budget/2))`, weight 1). The slot caps concurrency; ports are allocated free per worktree and recorded in its `ports.json`. |
+| `live-stack/slot-<n>.lock` | the same protocol for verify-cairn live stacks (`CAIRN_LIVE_STACK_SLOTS`, default the full budget, weight 1). Admission also needs the weight-1 memory watermark plus 2 GiB for the stack itself, so measured memory, not the count, is the usual limit; ports are allocated free per worktree and recorded in its `ports.json`. |
 
 Capacity budget is `max(1, min(floor(cores/2), floor(totalMemory/4GiB)))`, derived from hardware at admission time with workload weights (`1` for `desktop:build`/`test:changed`/`typecheck`/`live-stack-slots`/`heavy-slots`, `2` for `vitest`/`prepush`, `3` for `playwright`/`desktop:pack`); no setting overrides it. The probe socket is a unix listener bound at `probePath(token)`, which keeps the path under 100 bytes: connecting to it proves the holder is alive even when its pid was recycled.
 

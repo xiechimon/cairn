@@ -1523,7 +1523,7 @@ lease.release();
 });
 
 test('LIVE_STACK_POOL scales with defaultSlotCount and every launch allocates two distinct free ports', async () => {
-  assert.equal(LIVE_STACK_POOL.defaultCount, Math.max(1, Math.floor(defaultSlotCount() / 2)));
+  assert.equal(LIVE_STACK_POOL.defaultCount, defaultSlotCount());
   const first = await allocateStackPorts();
   const second = await allocateStackPorts();
   assert.notEqual(first.serverPort, first.webPort);
@@ -1691,6 +1691,36 @@ test('memory watermark reads macOS vm_stat reclaimable pages and blocks when fre
     assert.match(lines.join('\n'), /memory/i);
   } finally {
     lease?.release();
+    cleanup();
+  }
+});
+
+test('a live stack is admitted by measured memory with room for the stack itself, not by a halved count', async () => {
+  const { env, cleanup } = sandbox(4);
+  const leases = [];
+  try {
+    const pool = { ...LIVE_STACK_POOL, defaultCount: 4 };
+    const tight = await acquireSlot({
+      env,
+      wait: false,
+      pool,
+      totalMemoryBytes: 32 * GIB,
+      memProbe: async () => 3 * GIB,
+    });
+    assert.equal(tight, null);
+    for (let i = 0; i < 3; i++) {
+      const lease = await acquireSlot({
+        env,
+        wait: false,
+        pool,
+        totalMemoryBytes: 32 * GIB,
+        memProbe: async () => 8 * GIB,
+      });
+      assert.ok(lease, `stack ${i + 1} refused with 8 GiB free`);
+      leases.push(lease);
+    }
+  } finally {
+    for (const lease of leases) lease.release();
     cleanup();
   }
 });
