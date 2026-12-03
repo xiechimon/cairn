@@ -76,6 +76,13 @@ export function resolveModelSequence(
   return [...new Set([primary.trim(), ...fallbacks].filter(Boolean))];
 }
 
+export function resolveCreatedTodoWithPlan(
+  todoHasPlan: boolean,
+  latestBuildWithPlan: boolean | undefined,
+): boolean {
+  return todoHasPlan || latestBuildWithPlan === true;
+}
+
 export function isRateLimitOrQuotaError(message: string): boolean {
   return /(?:429|rate[_ -]?limit|quota|too many requests|throttl|overloaded|timed out|capacity)/i.test(
     message,
@@ -912,6 +919,13 @@ export async function runBehaviorCase(
     }
 
     const todosAfter = s.db.select().from(todoTable).all();
+    const buildById = new Map(
+      s.db
+        .select({ id: buildTable.id, withPlan: buildTable.withPlan })
+        .from(buildTable)
+        .all()
+        .map((b) => [b.id, b.withPlan] as const),
+    );
     const projectById = new Map(
       s.db
         .select({ id: projectTable.id, name: projectTable.name })
@@ -932,7 +946,10 @@ export async function runBehaviorCase(
           title: t.title,
           phase: t.phase,
           output: t.output,
-          withPlan: t.hasPlan,
+          withPlan: resolveCreatedTodoWithPlan(
+            t.hasPlan,
+            t.latestBuildId ? buildById.get(t.latestBuildId) : undefined,
+          ),
           ...(arg.start !== undefined
             ? { start: Boolean(arg.start) }
             : { start: t.phase !== 'todo' || t.latestBuildId !== null }),

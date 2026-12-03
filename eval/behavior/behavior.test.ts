@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { compareBehaviorRuns } from './compare.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
-import { isRateLimitOrQuotaError, loadBehaviorSuite, resolveModelSequence } from './runner.js';
+import {
+  isRateLimitOrQuotaError,
+  loadBehaviorSuite,
+  resolveCreatedTodoWithPlan,
+  resolveModelSequence,
+} from './runner.js';
 import type { BehaviorCase, BehaviorObservation, BehaviorRunReport } from './schema.js';
 
 function makeObs(
@@ -247,5 +252,9 @@ describe('layer-2 behavioral eval suite', () => {
     expect(gradedHandBack.passed).toBe(true);
     expect(gradedHandBack.toolCalls?.[0]?.name).toBe('create_todo');
     expect(gradedHandBack.replyTexts?.[0]).toContain('billing-svc');
+
+    expect(resolveCreatedTodoWithPlan(false, true)).toBe(true);
+    expect(resolveCreatedTodoWithPlan(false, false)).toBe(false);
+    expect(resolveCreatedTodoWithPlan(true, false)).toBe(true);
   });
 });
