@@ -29,19 +29,62 @@ function collapsing(
   return { ...data, id: JSON.stringify([kind, title, description]) };
 }
 
+const liveToastIds = new Map<string | number, string>();
+let toastGeneration = 0;
+
+function retireToastId(base: string | number, id: string): void {
+  if (liveToastIds.get(base) === id) liveToastIds.delete(base);
+}
+
+function generational(data?: ExternalToast): ExternalToast | undefined {
+  const base = data?.id;
+  if (data === undefined || base === undefined) return data;
+  let id = liveToastIds.get(base);
+  if (id === undefined) {
+    toastGeneration += 1;
+    id = `${String(base)}#${toastGeneration}`;
+    liveToastIds.set(base, id);
+  }
+  const liveId = id;
+  return {
+    ...data,
+    id: liveId,
+    onDismiss: (shown) => {
+      retireToastId(base, liveId);
+      data.onDismiss?.(shown);
+    },
+    onAutoClose: (shown) => {
+      retireToastId(base, liveId);
+      data.onAutoClose?.(shown);
+    },
+  };
+}
+
+function shown(kind: ToastKind, title: ToastTitle, data?: ExternalToast) {
+  return generational(collapsing(kind, title, data));
+}
+
 export const toast = Object.assign(
-  (title: ToastTitle, data?: ExternalToast) =>
-    sonnerToast(title, collapsing('message', title, data)),
+  (title: ToastTitle, data?: ExternalToast) => sonnerToast(title, shown('message', title, data)),
   {
     error: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.error(title, collapsing('error', title, data)),
+      sonnerToast.error(title, shown('error', title, data)),
     success: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.success(title, collapsing('success', title, data)),
+      sonnerToast.success(title, shown('success', title, data)),
     info: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.info(title, collapsing('info', title, data)),
+      sonnerToast.info(title, shown('info', title, data)),
     warning: (title: ToastTitle, data?: ExternalToast) =>
-      sonnerToast.warning(title, collapsing('warning', title, data)),
-    dismiss: (id?: string | number) => sonnerToast.dismiss(id),
+      sonnerToast.warning(title, shown('warning', title, data)),
+    dismiss: (id?: string | number) => {
+      if (id === undefined) {
+        liveToastIds.clear();
+        return sonnerToast.dismiss();
+      }
+      const liveId = liveToastIds.get(id);
+      if (liveId === undefined) return sonnerToast.dismiss(id);
+      liveToastIds.delete(id);
+      return sonnerToast.dismiss(liveId);
+    },
   },
 );
 

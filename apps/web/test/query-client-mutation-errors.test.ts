@@ -98,7 +98,33 @@ test('toasts that carry an action or an explicit id are never merged', () => {
   toast('任务已删除', { action: undo });
   for (const [, data] of vi.mocked(sonnerToast).mock.calls) expect(data?.id).toBeUndefined();
   toast.error('有一条消息尚未确认发出', { id: 'unsent-1' });
-  expect(vi.mocked(sonnerToast.error).mock.calls[0]?.[1]?.id).toBe('unsent-1');
+  expect(vi.mocked(sonnerToast.error).mock.calls[0]?.[1]?.id).toMatch(/^unsent-1#\d+$/);
+});
+
+test('a toast shown again after it closed gets a new id so the closing one cannot take it down', () => {
+  toast.error('远程主机无法连接更新服务', { id: 'remote' });
+  toast.error('远程主机无法连接更新服务', { id: 'remote' });
+  const [first, update] = vi.mocked(sonnerToast.error).mock.calls.map(([, data]) => data);
+  expect(update?.id).toBe(first?.id);
+
+  first?.onDismiss?.({ id: first.id as string });
+  toast.error('远程主机无法连接更新服务', { id: 'remote' });
+  const reshown = vi.mocked(sonnerToast.error).mock.calls[2]?.[1];
+  expect(reshown?.id).not.toBe(first?.id);
+
+  reshown?.onAutoClose?.({ id: reshown.id as string });
+  toast('已复制');
+  const copied = vi.mocked(sonnerToast).mock.calls[0]?.[1];
+  copied?.onDismiss?.({ id: copied.id as string });
+  toast('已复制');
+  expect(vi.mocked(sonnerToast).mock.calls[1]?.[1]?.id).not.toBe(copied?.id);
+
+  toast.dismiss('remote');
+  expect(sonnerToast.dismiss).toHaveBeenLastCalledWith('remote');
+  toast.error('远程主机无法连接更新服务', { id: 'remote' });
+  const live = vi.mocked(sonnerToast.error).mock.calls[3]?.[1];
+  toast.dismiss('remote');
+  expect(sonnerToast.dismiss).toHaveBeenLastCalledWith(live?.id);
 });
 
 test('a mutation error already surfaced locally does not duplicate the fallback toast', async () => {

@@ -1,6 +1,6 @@
 {
   "frozenFrom": {
-    "sha": "f9caaba5da1c477a43e021e2930073724f50b1eb",
+    "sha": "9e215e20ce9df1db705749fffd42242bfe8740a9",
     "date": "2026-12-03"
   },
   "scope": "apps/web/src/components/ui (#989, map #980). kind registry = shadcn base-nova registry item (upstreamItem names it; status pristine = hash must equal the vendored snapshot in scripts/ui-upstream-snapshots.json, deviated = registered divergence with reason). kind adapter = local composition over registry items or a repo-specific primitive (reason required). hash = sha256 over the comment-stripped, line-normalized file content (scripts/ui-normalize.mjs); comment-only edits do not move it, code edits always do. Scope is exactly this directory — domain-directory skins are ui-debt-gate/ui-drift-gate territory.",
@@ -233,8 +233,8 @@
     },
     "toaster.tsx": {
       "kind": "adapter",
-      "reason": "#631: sonner official recipe adapted to the repo theme inversion (MutationObserver on the root class; dark is the :root default) + popover-family token skin, zero new color values. #1236: toastSuccess helper next to toastError (delegated-action receipts). Foundation C5: toastError maps errors through lib/error-copy.ts so raw server/network strings do not leak to users. The official recipe's lucide status icons, tinted with the status tokens, and the popover radius. #2565: toasts anchor top-center (below the narrow menu button on phones), so they never cover navigation or the composer. Motion pick: the dormant loading icon is the shared RingSpinner (ring-spinner.tsx), not a lucide loader. C13/C4: toastError marks mutation errors already surfaced so the QueryClient fallback does not duplicate them; the close button gets the close label as its native tooltip because sonner exposes aria text but no title hook.",
-      "hash": "d132718a7ff9ad1513ecf18d3afd711618d148b10eaef47af95af92e00f4a39d"
+      "reason": "#631: sonner official recipe adapted to the repo theme inversion (MutationObserver on the root class; dark is the :root default) + popover-family token skin, zero new color values. #1236: toastSuccess helper next to toastError (delegated-action receipts). Foundation C5: toastError maps errors through lib/error-copy.ts so raw server/network strings do not leak to users. The official recipe's lucide status icons, tinted with the status tokens, and the popover radius. #2565: toasts anchor top-center (below the narrow menu button on phones), so they never cover navigation or the composer. Motion pick: the dormant loading icon is the shared RingSpinner (ring-spinner.tsx), not a lucide loader. C13/C4: toastError marks mutation errors already surfaced so the QueryClient fallback does not duplicate them; the close button gets the close label as its native tooltip because sonner exposes aria text but no title hook. A toast re-shown with a fixed or collapsed id after it closed gets a fresh generation id, so sonner's exit cleanup of the closing copy cannot remove it.",
+      "hash": "cff08d1e664636c489f3eb00ad865013d0cfb8255454b888a9d385ca75c2cd86"
     },
     "tooltip.tsx": {
       "kind": "registry",
