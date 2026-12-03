@@ -18,14 +18,14 @@ describe('trace ledger model', () => {
     expect(model.toolTarget('read', { path: 'CONTRIBUTING.md' })).toBe('read CONTRIBUTING.md');
     expect(model.toolTarget('notify_user', null)).toBe('notify_user');
   });
-  it('rejects a foreign run and orders filtered runs chronologically', () => {
+  it('rejects a foreign run and orders filtered runs newest first', () => {
     const rows = [
       { id: 'b', kind: 'coordinator', threadId: 't', at: 2, status: 'failed', firstLine: 'second', woke: true },
       { id: 'a', kind: 'coordinator', threadId: 't', at: 1, status: 'done', firstLine: 'first', woke: false },
       { id: 'foreign', kind: 'coordinator', threadId: 'other', at: 3, status: 'done', firstLine: 'first', woke: false },
     ] as any;
     const scope = { kind: 'coordinator', threadId: 't' } as const;
-    expect(model.selectLedgerRuns(rows, scope, 'all', false, '').map((r) => r.id)).toEqual(['a', 'b']);
+    expect(model.selectLedgerRuns(rows, scope, 'all', false, '').map((r) => r.id)).toEqual(['b', 'a']);
     expect(model.selectLedgerRuns(rows, scope, 'all', true, '').map((r) => r.id)).toEqual(['b']);
     expect(model.selectLedgerRuns(rows, scope, 'all', false, 'first').map((r) => r.id)).toEqual(['a']);
     expect(model.scopedRunId(rows, scope, 'foreign')).toBeNull();

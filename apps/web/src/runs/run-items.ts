@@ -227,7 +227,7 @@ export function selectLedgerRuns(
         (!problems || RUN_PROBLEM_STATUSES.includes(row.status)) &&
         (!needle || row.firstLine.toLocaleLowerCase().includes(needle)),
     )
-    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+    .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id));
 }
 export function scopedRunId(
   rows: readonly RunListRow[],
@@ -237,4 +237,46 @@ export function scopedRunId(
   return id !== null && selectLedgerRuns(rows, scope, 'all', false, '').some((row) => row.id === id)
     ? id
     : null;
+}
+
+export type GroupedRunEntry =
+  | { kind: 'run'; row: RunListRow }
+  | { kind: 'wake-group'; id: string; rows: RunListRow[]; startAt: number; endAt: number };
+
+export function groupQuietWakeRuns(
+  rows: readonly RunListRow[],
+  pinnedRunId: string | null,
+): GroupedRunEntry[] {
+  const out: GroupedRunEntry[] = [];
+  let batch: RunListRow[] = [];
+  const flush = () => {
+    if (batch.length >= 2) {
+      const first = batch[0];
+      const last = batch.at(-1);
+      if (first !== undefined && last !== undefined) {
+        out.push({
+          kind: 'wake-group',
+          id: `wake-group-${first.id}`,
+          rows: [...batch],
+          startAt: Math.min(first.at, last.at),
+          endAt: Math.max(first.at, last.at),
+        });
+      }
+    } else {
+      for (const row of batch) out.push({ kind: 'run', row });
+    }
+    batch = [];
+  };
+  for (const row of rows) {
+    const collapsible =
+      row.woke && row.quiet === true && row.status === 'done' && row.id !== pinnedRunId;
+    if (collapsible) {
+      batch.push(row);
+    } else {
+      flush();
+      out.push({ kind: 'run', row });
+    }
+  }
+  flush();
+  return out;
 }

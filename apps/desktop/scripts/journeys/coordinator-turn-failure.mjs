@@ -53,8 +53,8 @@ async function openRunTrace(window, mode, evidenceDir) {
   assert.doesNotMatch(new URL(window.url()).search, /[?&]trace=1/, 'Escape leaves the trace');
   await window.getByTestId('chief-status-mark-button').first().click();
   await view.waitFor({ timeout: 30_000 });
-  const newest = window.locator('[data-run-row]').last().locator('button').first();
-  assert.equal(await newest.getAttribute('aria-expanded'), 'true', 'the newest turn is open');
+  const newest = window.locator('[data-run-row]').first().locator('button').first();
+  assert.equal(await newest.getAttribute('aria-current'), 'true', 'the newest turn is open');
   await window.keyboard.press('Escape');
   await view.waitFor({ state: 'detached', timeout: 30_000 });
 }

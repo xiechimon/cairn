@@ -559,6 +559,24 @@ const busyRuns: RunListRow[] = [
     durationMs: 21_000,
   }),
   busyTurn({
+    id: 'turn-r-q2',
+    at: R - 2.4 * HOUR,
+    firstLine: '',
+    woke: true,
+    quiet: true,
+    toolCount: 0,
+    durationMs: 4_200,
+  }),
+  busyTurn({
+    id: 'turn-r-q1',
+    at: R - 2.5 * HOUR,
+    firstLine: '',
+    woke: true,
+    quiet: true,
+    toolCount: 0,
+    durationMs: 3_800,
+  }),
+  busyTurn({
     id: 'turn-r2',
     at: R - 3 * HOUR,
     firstLine: '',
@@ -590,6 +608,18 @@ export const RUN_TRACE_SCENARIOS: Record<string, FixtureSet> = {
     runs: busyRuns,
     runTraces: {
       'turn-r': busyTrace,
+      'turn-r-q1': {
+        ...busyTrace,
+        id: 'turn-r-q1',
+        title: '',
+        status: 'done',
+        startedAt: R - 2.5 * HOUR,
+        finishedAt: R - 2.5 * HOUR + 3_800,
+        models: ['gemini-4-carbon'],
+        usage: { input: 2_400, output: 40, cacheRead: 2_000, cacheWrite: 0 },
+        failure: null,
+        items: [{ kind: 'wake', id: 'wake-r-q1', at: R - 2.5 * HOUR, reason: 'wake' }],
+      },
       'turn-r6': {
         ...busyTrace,
         id: 'turn-r6',

@@ -1,4 +1,5 @@
 import {
+  type ProjectIcon,
   RUN_PROBLEM_STATUSES,
   type RunListRow,
   type RunTrace,
@@ -8,11 +9,10 @@ import {
 import { cn } from 'cn';
 import {
   Check,
+  ChevronDown,
   ChevronRight,
-  ChevronsDownUp,
   Download,
   ScrollText,
-  Timer,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -23,19 +23,23 @@ import { useLiveData } from '../api/provider.js';
 import { splitProjectsByArchive } from '../board/project-archive.js';
 import { useNarrow } from '../board/use-narrow.js';
 import { imPlatformLabel } from '../chief/im-channel.js';
+import { BrandGlyph } from '../components/brand-glyph.js';
 import { TraceRowButton } from '../components/chat/trace-parts.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { SegmentedTabs } from '../components/segmented.js';
+import { ProjectGlyph } from '../components/shell/sidebar-project.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
+import { Separator } from '../components/ui/separator.js';
 import { Skeleton } from '../components/ui/skeleton.js';
 import { toastError } from '../components/ui/toaster.js';
 import { fixtureProjects, useFixtureArchiveEdits } from '../fixtures/project-archive-edits.js';
 import { resolveScenario } from '../fixtures/scenario.js';
+import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { RouteDialog, RouteDialogCloseProvider } from '../overlay/route-dialog.js';
@@ -45,6 +49,7 @@ import {
   formatRunHeader,
   formatRunTime,
   fullText,
+  groupQuietWakeRuns,
   isProblemItem,
   isWaitTool,
   ledgerItems,
@@ -55,7 +60,6 @@ import {
   selectLedgerRuns,
   spanOf,
   stepTimeText,
-  type TraceLane,
   type TraceScope,
   type TriggerFilter,
   toolTarget,
@@ -121,36 +125,36 @@ function itemVerb(item: RunTraceItem, t: TFunc): string {
       return t('错误');
     case 'stopped':
       return t('已停止');
-    case 'compaction':
-      return t('上下文');
     case 'note':
       return t('记录');
+    case 'compaction':
+      return t('上下文');
     case 'step':
       return t('步骤');
   }
 }
 
-function itemTarget(item: RunTraceItem, t: (key: string) => string): string {
+function itemTarget(item: RunTraceItem, t: TFunc): string {
   switch (item.kind) {
-    case 'wake':
-      return wakeLabel(item.reason, t);
-    case 'tool':
-      return toolTarget(item.name, item.arguments);
-    case 'model':
-      return item.model === null ? t('模型') : modelLabel(item.model);
-    case 'compaction':
-      return compactionLabel(item, t);
-    case 'step':
-      return item.stepKind;
-    case 'error':
-    case 'note':
     case 'user':
     case 'prompt':
     case 'thinking':
     case 'reply':
-      return oneLine(item.text);
+    case 'error':
+    case 'note':
+      return oneLine(withoutWakeLine(item.text));
+    case 'wake':
+      return wakeLabel(item.reason, t);
+    case 'model':
+      return item.model === null ? t('模型') : modelLabel(item.model);
+    case 'tool':
+      return toolTarget(item.name, item.arguments);
     case 'stopped':
       return '';
+    case 'compaction':
+      return compactionLabel(item, t);
+    case 'step':
+      return item.stepKind;
   }
 }
 
@@ -167,16 +171,17 @@ function useDelayed(active: boolean, ms = 200): boolean {
   return shown;
 }
 
-interface RailEntry {
+interface ScopeEntry {
   key: string;
   threadId: string | null;
   projectId: string | null;
   name: string;
+  icon: ProjectIcon | null | undefined;
   count: number;
   tasks: string[];
 }
 
-function useRailEntries(): { general: RailEntry; projects: RailEntry[] } {
+function useScopeEntries(): { general: ScopeEntry; projects: ScopeEntry[] } {
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const [params] = useSearchParams();
@@ -190,7 +195,12 @@ function useRailEntries(): { general: RailEntry; projects: RailEntry[] } {
   const counted = new Map(
     (firstPage?.problemCounts ?? []).map((entry) => [entry.threadId, entry.count]),
   );
-  const entry = (projectId: string | null, name: string | null, label: string): RailEntry => {
+  const entry = (
+    projectId: string | null,
+    name: string | null,
+    label: string,
+    icon: ProjectIcon | null | undefined,
+  ): ScopeEntry => {
     const threadId = live
       ? ((threads.data ?? []).find((thread) => (thread.projectId ?? null) === projectId)?.id ??
         null)
@@ -206,81 +216,189 @@ function useRailEntries(): { general: RailEntry; projects: RailEntry[] } {
     const tasks = [
       ...new Set(owned.filter((row) => row.kind === 'task').map((row) => row.firstLine)),
     ].slice(0, 3);
-    return { key: projectId ?? 'general', threadId, projectId, name: label, count, tasks };
+    return { key: projectId ?? 'general', threadId, projectId, name: label, icon, count, tasks };
   };
   const listed = live
     ? splitProjectsByArchive(projects.data ?? []).active
     : fixtureProjects(fixture, edits).filter((project) => project.archivedAt == null);
   return {
-    general: entry(null, null, t('Coordinator')),
-    projects: listed.map((project) => entry(project.id, project.name, project.name)),
+    general: entry(null, null, t('Coordinator'), null),
+    projects: listed.map((project) =>
+      entry(
+        project.id,
+        project.name,
+        project.name,
+        'icon' in project ? project.icon : (fixture.projectAvatars?.[project.id]?.icon ?? null),
+      ),
+    ),
   };
 }
 
-function RailHeading({ children }: { children: ReactNode }) {
-  return (
-    <h3 className="m-0 px-2 pt-2 pb-1 text-meta font-normal text-content-tertiary">{children}</h3>
-  );
+function ScopeIcon({ entry, className = 'size-4' }: { entry: ScopeEntry; className?: string }) {
+  if (entry.projectId === null) {
+    return <BrandGlyph className={cn('flex-none text-sidebar-ink', className)} />;
+  }
+  return <ProjectGlyph icon={entry.icon} name={entry.name} className={className} />;
 }
 
-function ConversationRail({
+function ScopePicker({
   scope,
   onOpen,
 }: {
   scope: TraceScope;
   onOpen: ((projectId: string | null) => void) | undefined;
 }) {
+  if (scope.kind !== 'coordinator' || onOpen === undefined) return null;
+  return <CoordinatorScopePicker scope={scope} onOpen={onOpen} />;
+}
+
+function ScopePickerList({
+  general,
+  projects,
+  activeThreadId,
+  onSelect,
+}: {
+  general: ScopeEntry;
+  projects: ScopeEntry[];
+  activeThreadId: string | null;
+  onSelect: (projectId: string | null) => void;
+}) {
   const { t } = useI18n();
-  const { general, projects } = useRailEntries();
-  if (onOpen === undefined) return null;
-  const current = scope.kind === 'coordinator' ? scope.threadId : null;
-  const row = (entry: RailEntry) => {
-    const selected = current !== null && entry.threadId === current;
+  const listRef = useRef<HTMLDivElement>(null);
+  useScrollFade(listRef, { fadeSize: 20 });
+
+  const renderEntry = (entry: ScopeEntry) => {
+    const selected = activeThreadId !== null && entry.threadId === activeThreadId;
     return (
       <Fragment key={entry.key}>
         <Button
           variant="ghost"
           aria-current={selected ? 'true' : undefined}
           data-rail-entry={entry.key}
-          className="h-8 min-h-8 w-full justify-between gap-2 px-2 text-ui font-normal text-content-secondary aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
-          onClick={() => onOpen(entry.projectId)}
+          className="h-8 min-h-8 pointer-coarse:h-11 w-full justify-start gap-2 rounded-(--radius-menu-item) px-2.5 text-ui font-normal text-foreground hover:bg-menu-hover dark:hover:bg-menu-hover aria-[current=true]:bg-menu-hover aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+          onClick={() => onSelect(entry.projectId)}
         >
-          <span className="min-w-0 truncate">{entry.name}</span>
+          <ScopeIcon entry={entry} className={cn('size-4', selected && 'text-foreground')} />
+          <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
           {entry.count > 0 && (
             <Badge
-              variant="outline"
+              variant="destructive"
               aria-label={t('{n} 条出问题', { n: entry.count })}
-              className="h-5 min-w-5 rounded-sm px-1 font-normal tabular-nums"
+              className="h-5 flex-none rounded-(--cds-radius-md) px-1.5 text-caption font-medium tabular-nums"
             >
-              {entry.count}
+              {t('异常 {n}', { n: entry.count })}
             </Badge>
           )}
+          <span aria-hidden="true" className="flex size-4 flex-none items-center justify-center">
+            {selected && <Check className="size-3.5 text-foreground" strokeWidth={2} />}
+          </span>
         </Button>
-        {selected &&
-          entry.tasks.map((task) => (
-            <p
-              key={task}
-              data-rail-task=""
-              className="m-0 flex h-7 min-w-0 items-center gap-2 pr-2 pl-5 text-meta text-content-tertiary"
-            >
-              <span className="flex-none">{t('任务')}</span>
-              <span className="min-w-0 truncate text-content-secondary">{task}</span>
-            </p>
-          ))}
+        {selected && entry.tasks.length > 0 && (
+          <div className="my-0.5 ml-4.5 flex flex-col gap-0.5 border-l border-border py-0.5 pl-3">
+            {entry.tasks.map((task) => (
+              <p
+                key={task}
+                data-rail-task=""
+                title={task}
+                className="m-0 flex h-6.5 min-w-0 items-center gap-1.5 pr-2 text-caption text-content-secondary"
+              >
+                <span className="flex-none rounded-(--cds-radius-sm) bg-(--hover-1) px-1 py-0.5 text-caption leading-none font-medium text-content-tertiary">
+                  {t('任务')}
+                </span>
+                <span className="min-w-0 truncate">{task}</span>
+              </p>
+            ))}
+          </div>
+        )}
       </Fragment>
     );
   };
+
   return (
-    <nav
-      aria-label={t('对话')}
-      data-testid="run-trace-rail"
-      className="hidden w-52 flex-none flex-col gap-0.5 overflow-auto border-r border-border p-2 lg:flex"
+    <div
+      ref={listRef}
+      className={cn(
+        scrollFadeClassName(),
+        'flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain',
+      )}
     >
-      <RailHeading>{t('通用')}</RailHeading>
-      {row(general)}
-      {projects.length > 0 && <RailHeading>{t('项目')}</RailHeading>}
-      {projects.map(row)}
-    </nav>
+      <h3 className="m-0 px-2.5 pt-1.5 pb-1 text-caption font-medium text-content-tertiary">
+        {t('通用')}
+      </h3>
+      {renderEntry(general)}
+      {projects.length > 0 && (
+        <>
+          <Separator className="mx-2 my-1.5" />
+          <h3 className="m-0 px-2.5 pt-1 pb-1 text-caption font-medium text-content-tertiary">
+            {t('项目')}
+          </h3>
+          {projects.map(renderEntry)}
+        </>
+      )}
+    </div>
+  );
+}
+
+function CoordinatorScopePicker({
+  scope,
+  onOpen,
+}: {
+  scope: Extract<TraceScope, { kind: 'coordinator' }>;
+  onOpen: (projectId: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const { general, projects } = useScopeEntries();
+  const [open, setOpen] = useState(false);
+  const allEntries = [general, ...projects];
+  const active =
+    allEntries.find((entry) => scope.threadId !== null && entry.threadId === scope.threadId) ??
+    general;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="run-trace-scope"
+            aria-label={t('切换对话范围')}
+            className="h-7 min-w-0 max-w-full shrink gap-1.5 rounded-(--radius-control) px-2 text-ui font-normal text-foreground hover:bg-menu-hover aria-expanded:bg-menu-hover"
+          />
+        }
+      >
+        <ScopeIcon entry={active} className="size-3.5" />
+        <span className="truncate">{active.name}</span>
+        {active.count > 0 && (
+          <Badge
+            variant="destructive"
+            className="h-5 flex-none rounded-(--cds-radius-md) px-1.5 text-caption font-medium tabular-nums"
+          >
+            {t('异常 {n}', { n: active.count })}
+          </Badge>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 flex-none text-content-tertiary transition-transform duration-150 group-aria-expanded/button:rotate-180 motion-reduce:transition-none"
+        />
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        collisionPadding={12}
+        className="w-72 max-w-(--available-width) gap-0 p-(--menu-pad)"
+        data-testid="run-trace-rail"
+      >
+        <ScopePickerList
+          general={general}
+          projects={projects}
+          activeThreadId={scope.threadId}
+          onSelect={(projectId) => {
+            setOpen(false);
+            onOpen(projectId);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -288,7 +406,7 @@ function KindBadge({ item }: { item: RunTraceItem }) {
   const { t } = useI18n();
   return (
     <Badge
-      variant={isProblemItem(item) ? 'default' : 'secondary'}
+      variant={isProblemItem(item) ? 'destructive' : 'secondary'}
       data-kind-badge={isProblemItem(item) ? 'problem' : item.kind}
       className="h-5 min-w-9 rounded-sm px-1.5 font-normal"
     >
@@ -327,200 +445,69 @@ function matches(item: RunTraceItem, needle: string, t: TFunc): boolean {
   return raw.toLocaleLowerCase().includes(needle);
 }
 
-const LANES: { lane: TraceLane; label: string }[] = [
-  { lane: 'input', label: '输入' },
-  { lane: 'model', label: '模型' },
-  { lane: 'tool', label: '工具' },
-];
-
-function Overview({
+function DurationStrip({
   items,
-  actual,
   selectedId,
   needle,
   onSelect,
 }: {
   items: readonly RunTraceItem[];
-  actual: boolean;
   selectedId: string | null;
   needle: string;
   onSelect: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const placed = placeSpans(items, actual);
+  if (items.length <= 1) return null;
   const total = traceWindow(items);
+  const placed = placeSpans(items, total > 0);
   const byId = new Map(items.map((item) => [item.id, item]));
   return (
-    <div className="flex flex-none flex-col gap-1 py-2" data-testid="run-trace-overview">
-      {LANES.map(({ lane, label }) => (
-        <div key={lane} className="flex items-center gap-2">
-          <span className="w-11 flex-none whitespace-nowrap text-meta text-content-tertiary">
-            {t(label)}
-          </span>
-          <div className="relative h-3 min-w-0 flex-1 rounded-sm bg-(--hover-1)">
-            {placed
-              .filter(({ span }) => span.lane === lane)
-              .map(({ span, left, width }) => {
-                const item = byId.get(span.id);
-                if (item === undefined) return null;
-                const point = width === 0;
-                const problem = isProblemItem(item);
-                return (
-                  <Button
-                    key={span.id}
-                    variant="ghost"
-                    data-overview-item={span.id}
-                    aria-label={`${itemVerb(item, t)} ${itemText(item, t)}`}
-                    aria-current={selectedId === span.id ? 'true' : undefined}
-                    onClick={() => onSelect(span.id)}
-                    style={{
-                      left: `${left * 100}%`,
-                      width: point ? undefined : `max(4px, ${width * 100}%)`,
-                    }}
-                    className={cn(
-                      'absolute top-0 h-3 min-w-0 cursor-pointer rounded-sm border-0 p-0 shadow-none outline-offset-1 hover:opacity-80 aria-[current=true]:outline-2 aria-[current=true]:outline-foreground',
-                      point && 'top-0.5 size-2 -translate-x-1/2 rounded-full',
-                      point &&
-                        !problem &&
-                        'rounded-full border border-content-tertiary bg-background hover:bg-background',
-                      !point &&
-                        !problem &&
-                        (lane === 'tool'
-                          ? 'bg-content-secondary hover:bg-content-secondary'
-                          : 'bg-content-tertiary hover:bg-content-tertiary'),
-                      isWaitTool(item) &&
-                        'border border-dashed border-content-secondary bg-transparent hover:bg-transparent',
-                      problem && 'bg-destructive hover:bg-destructive',
-                      !matches(item, needle, t) && 'opacity-25',
-                    )}
-                  />
-                );
-              })}
-          </div>
-        </div>
-      ))}
-      {actual && total > 0 && (
-        <div className="flex justify-between pl-13 text-meta text-content-tertiary tabular-nums">
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <span key={f}>{f === 0 ? '0' : durationText(total * f)}</span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-type LedgerEntry =
-  | { kind: 'item'; item: RunTraceItem }
-  | { kind: 'calls'; id: string; tools: RunTraceItem[] };
-
-function ledgerEntries(items: readonly RunTraceItem[], foldCalls: boolean): LedgerEntry[] {
-  if (!foldCalls) return items.map((item) => ({ kind: 'item', item }));
-  const out: LedgerEntry[] = [];
-  for (const item of items) {
-    const last = out.at(-1);
-    if (item.kind === 'tool' && !isProblemItem(item)) {
-      if (last?.kind === 'calls') last.tools.push(item);
-      else out.push({ kind: 'calls', id: `calls-${item.id}`, tools: [item] });
-    } else out.push({ kind: 'item', item });
-  }
-  return out;
-}
-
-function StepRows({
-  items,
-  selectedId,
-  problems,
-  needle,
-  foldCalls,
-  onSelect,
-}: {
-  items: readonly RunTraceItem[];
-  selectedId: string | null;
-  problems: boolean;
-  needle: string;
-  foldCalls: boolean;
-  onSelect: (stepId: string) => void;
-}) {
-  const { t } = useI18n();
-  const [limit, setLimit] = useState(100);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const visible = items.filter(
-    (item) => (!problems || isProblemItem(item)) && matches(item, needle, t),
-  );
-  const entries = ledgerEntries(visible.slice(0, limit), foldCalls).flatMap(
-    (entry): LedgerEntry[] =>
-      entry.kind === 'calls' && opened.has(entry.id)
-        ? entry.tools.map((item) => ({ kind: 'item', item }))
-        : [entry],
-  );
-  return (
-    <div className="flex flex-col py-1" data-testid="run-trace-steps">
-      {entries.map((entry) => {
-        if (entry.kind === 'calls')
+    <div className="flex flex-col gap-1" data-testid="run-trace-overview">
+      <div className="flex h-2.5 w-full items-stretch gap-0.5 overflow-hidden rounded-sm bg-(--hover-1)">
+        {placed.map(({ span, width }) => {
+          const item = byId.get(span.id);
+          if (item === undefined) return null;
+          const problem = isProblemItem(item);
+          const weight = Math.max(0.06, width);
           return (
-            <div key={entry.id} data-run-calls={entry.id}>
-              <TraceRowButton
-                compact
-                verb={
-                  <Badge variant="secondary" className="h-5 min-w-9 rounded-sm px-1.5 font-normal">
-                    {t('工具')}
-                  </Badge>
-                }
-                target={t('{n} 次工具调用 · {names}', {
-                  n: entry.tools.length,
-                  names: [
-                    ...new Set(entry.tools.map((tool) => (tool.kind === 'tool' ? tool.name : ''))),
-                  ].join(', '),
-                })}
-                expandable
-                className={STEP_ROW}
-                onClick={() => setOpened((prev) => new Set([...prev, entry.id]))}
-              />
-            </div>
-          );
-        const { item } = entry;
-        return (
-          <div key={item.id} data-run-item={item.id}>
-            <TraceRowButton
-              compact
-              verb={<KindBadge item={item} />}
-              target={<StepText item={item} />}
-              onClick={() => onSelect(item.id)}
-              aria-current={selectedId === item.id ? 'true' : undefined}
-              className={STEP_ROW}
-              trailing={itemTrailing(item, t)}
+            <Button
+              key={span.id}
+              variant="ghost"
+              data-overview-item={span.id}
+              aria-label={`${itemVerb(item, t)} ${itemText(item, t)}`}
+              aria-current={selectedId === span.id ? 'true' : undefined}
+              onClick={() => onSelect(span.id)}
+              style={{ flex: `${weight} 1 0%` }}
+              className={cn(
+                'h-full min-w-0 cursor-pointer rounded-xs p-0 shadow-none hover:opacity-80 aria-[current=true]:outline-2 aria-[current=true]:outline-foreground aria-[current=true]:-outline-offset-1',
+                problem
+                  ? 'bg-destructive hover:bg-destructive'
+                  : item.kind === 'tool'
+                    ? 'bg-content-secondary hover:bg-content-secondary'
+                    : 'bg-content-tertiary/70 hover:bg-content-tertiary/70',
+                !matches(item, needle, t) && 'opacity-25',
+              )}
             />
-          </div>
-        );
-      })}
-      {visible.length > limit && (
-        <Button variant="ghost" className="w-full" onClick={() => setLimit((n) => n + 100)}>
-          {t('显示更多')}
-        </Button>
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 }
-
-const STEP_ROW =
-  'relative h-7.5 min-h-7.5 gap-2 rounded-none shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:shadow-[inset_2px_0_0_var(--foreground)]';
 
 function StepText({ item }: { item: RunTraceItem }) {
   const { t } = useI18n();
   if (item.kind === 'tool') {
-    const args = oneLine(item.arguments);
-    const result = oneLine(item.result).slice(0, 120);
+    const target = toolTarget(item.name, item.arguments);
+    const argSummary = target.startsWith(`${item.name} `) ? target.slice(item.name.length + 1) : '';
     return (
       <span className="font-mono text-code font-normal">
         <span className="text-foreground">{item.name}</span>
-        {args !== '' && args !== '{}' && (
-          <span className="text-content-secondary"> {args.slice(0, 80)}</span>
+        {argSummary !== '' && <span className="text-content-secondary"> {argSummary}</span>}
+        {isWaitTool(item) && (
+          <span className="font-sans text-content-secondary"> · {t('等你回答')}</span>
         )}
-        <span className="text-content-tertiary"> → </span>
-        {isWaitTool(item) && <span className="font-sans text-foreground">{t('等你回答')} · </span>}
-        {item.isError && <span className="font-sans text-foreground">{t('报错')} · </span>}
-        <span className="text-content-tertiary">{result === '' ? t('没有输出') : result}</span>
+        {item.isError && <span className="font-sans text-destructive"> · {t('报错')}</span>}
       </span>
     );
   }
@@ -549,13 +536,33 @@ const TAB_WORDS: Record<InspectorTab, string> = {
   timing: '时间',
 };
 
-function Block({ label, value }: { label: string; value: string }) {
+function Block({
+  label,
+  value,
+  tone = 'neutral',
+}: {
+  label: string;
+  value: string;
+  tone?: 'neutral' | 'error';
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <h3 className="m-0 text-meta font-normal text-content-tertiary">{label}</h3>
+      <h3
+        className={cn(
+          'm-0 text-meta font-normal',
+          tone === 'error' ? 'text-destructive' : 'text-content-tertiary',
+        )}
+      >
+        {label}
+      </h3>
       <pre
         translate="no"
-        className="m-0 max-h-64 overflow-auto rounded-md bg-card p-2 font-mono text-code whitespace-pre-wrap text-content-secondary shadow-(--edge-ring) [overflow-wrap:anywhere]"
+        className={cn(
+          'm-0 max-h-60 overflow-auto p-2.5 font-mono text-code whitespace-pre-wrap [overflow-wrap:anywhere]',
+          tone === 'error'
+            ? 'rounded-md border border-destructive/25 bg-destructive/5 text-destructive'
+            : 'rounded-md bg-card text-content-secondary shadow-(--edge-ring)',
+        )}
       >
         {value}
       </pre>
@@ -610,14 +617,15 @@ function Inspector({
       ? (items.find((candidate) => candidate.id === item.parentId) ??
         items.slice(0, index).findLast((candidate) => candidate.kind === 'model'))
       : undefined;
-  const state = isProblemItem(item)
+  const problem = isProblemItem(item);
+  const state = problem
     ? t('报错')
     : isWaitTool(item)
       ? t('等你回答')
       : item.kind === 'tool' && item.endedAt === null
         ? t('没有结束')
         : t('完成');
-  const summary: [string, ReactNode][] = [[t('状态'), state]];
+  const summary: [string, ReactNode][] = [];
   if (parent !== undefined)
     summary.push([
       t('属于'),
@@ -630,8 +638,6 @@ function Inspector({
         {`${itemVerb(parent, t)} ${itemTarget(parent, t)}`}
       </Button>,
     ]);
-  summary.push([t('开始'), formatRunHeader(span.start, locale)]);
-  if (took !== null) summary.push([t('用时'), took]);
   if (item.kind === 'model') {
     if (item.model !== null) summary.push([t('模型'), item.model]);
     summary.push([t('用量'), item.usage === null ? t('未记录') : usageText(item.usage, t)]);
@@ -656,18 +662,31 @@ function Inspector({
       )}
       {tab === 'summary' && (
         <>
-          <Facts rows={summary} />
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-meta text-content-tertiary tabular-nums">
+            <span className={cn(problem ? 'font-medium text-destructive' : 'text-foreground')}>
+              {state}
+            </span>
+            {took !== null && (
+              <>
+                <span>·</span>
+                <span className="text-content-secondary">{took}</span>
+              </>
+            )}
+            <span>·</span>
+            <span>{formatRunHeader(span.start, locale)}</span>
+          </div>
+          {summary.length > 0 && <Facts rows={summary} />}
           {item.kind === 'error' && (
-            <p className="m-0 text-ui text-foreground">
+            <p className="m-0 rounded-md bg-card px-3 py-2 text-ui text-foreground shadow-(--edge-ring)">
               {t('再发一条消息，Coordinator 会接着这一轮继续。')}
             </p>
           )}
+          {item.kind === 'tool' && item.isError && (
+            <Block label={t('错误')} value={fullText(item.result) || t('没有输出')} tone="error" />
+          )}
           {item.kind === 'tool' && <Block label={t('参数')} value={fullText(item.arguments)} />}
-          {item.kind === 'tool' && (
-            <Block
-              label={item.isError ? t('错误') : t('结果')}
-              value={fullText(item.result) || t('没有输出')}
-            />
+          {item.kind === 'tool' && !item.isError && (
+            <Block label={t('结果')} value={fullText(item.result) || t('没有输出')} />
           )}
           {item.kind === 'tool' && item.truncated && (
             <p className="m-0 text-meta text-content-tertiary">
@@ -689,6 +708,7 @@ function Inspector({
         <Block
           label={item.isError ? t('错误') : t('结果')}
           value={fullText(item.result) || t('没有输出')}
+          tone={item.isError ? 'error' : 'neutral'}
         />
       )}
       {tab === 'raw' && <Block label={t('原文')} value={raw} />}
@@ -713,110 +733,90 @@ function Inspector({
   );
 }
 
-function StatsBar({ trace, items }: { trace: RunTrace; items: readonly RunTraceItem[] }) {
+function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTraceItem[] }) {
   const { t } = useI18n();
   const stats = traceStats(trace, items);
-  const pace = stats.tokensPerSecond === null ? '' : ` · ${stats.tokensPerSecond} tok/s`;
-  const cache = stats.cacheHit === null ? '' : ` · ${t('缓存命中 {n}%', { n: stats.cacheHit })}`;
   const modelsText = [...new Set(trace.models.map(modelLabel))].join(' · ');
+  const cache = stats.cacheHit === null ? '' : ` · ${t('缓存命中 {n}%', { n: stats.cacheHit })}`;
   return (
     <div
-      className="flex min-w-0 flex-none flex-nowrap items-center gap-0.5 overflow-hidden pt-2 whitespace-nowrap"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-content-secondary tabular-nums"
       data-testid="run-trace-stats"
     >
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-1.5 flex-none px-1.5 whitespace-nowrap text-meta text-content-tertiary tabular-nums"
-            />
-          }
-        >
-          {t('本轮 {steps} 步 · {tools} 次工具', { steps: stats.steps, tools: stats.tools })}
-          {pace}
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-64">
-          <Facts
-            rows={[
-              [t('模型时间'), durationText(stats.modelMs)],
-              [t('工具时间'), durationText(stats.toolMs)],
-              [
-                t('吞吐'),
-                stats.tokensPerSecond === null ? t('未记录') : `${stats.tokensPerSecond} tok/s`,
-              ],
-            ]}
-          />
-        </PopoverContent>
-      </Popover>
+      {modelsText !== '' && <span className="min-w-0 break-all">{modelsText}</span>}
+      {modelsText !== '' && <span className="text-content-tertiary">·</span>}
+      <span>
+        {t('本轮 {steps} 步 · {tools} 次工具', { steps: stats.steps, tools: stats.tools })}
+      </span>
+      {trace.finishedAt !== null && trace.finishedAt > trace.startedAt && (
+        <>
+          <span className="text-content-tertiary">·</span>
+          <span>{durationText(trace.finishedAt - trace.startedAt)}</span>
+        </>
+      )}
       {stats.tokens > 0 && (
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-w-0 shrink justify-start overflow-hidden px-1.5 whitespace-nowrap text-meta text-content-tertiary tabular-nums"
-              />
-            }
-          >
-            <span className="truncate">
+        <>
+          <span className="text-content-tertiary">·</span>
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-mx-1.5 h-6 px-1.5 text-meta font-normal text-content-secondary tabular-nums"
+                />
+              }
+            >
               {t('{n} tokens', { n: stats.tokens })}
               {cache}
-            </span>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-64">
-            <Facts
-              rows={[
-                [t('未缓存输入'), String(stats.usage.input)],
-                [t('缓存读'), String(stats.usage.cacheRead)],
-                [t('缓存写'), String(stats.usage.cacheWrite)],
-                [t('输出'), String(stats.usage.output)],
-              ]}
-            />
-          </PopoverContent>
-        </Popover>
-      )}
-      {trace.models.length > 0 && (
-        <span className="min-w-0 truncate px-2 text-meta text-content-tertiary" title={modelsText}>
-          {modelsText}
-        </span>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-64">
+              <Facts
+                rows={[
+                  [t('模型时间'), durationText(stats.modelMs)],
+                  [t('工具时间'), durationText(stats.toolMs)],
+                  [
+                    t('吞吐'),
+                    stats.tokensPerSecond === null ? t('未记录') : `${stats.tokensPerSecond} tok/s`,
+                  ],
+                  [t('未缓存输入'), String(stats.usage.input)],
+                  [t('缓存读'), String(stats.usage.cacheRead)],
+                  [t('缓存写'), String(stats.usage.cacheWrite)],
+                  [t('输出'), String(stats.usage.output)],
+                ]}
+              />
+            </PopoverContent>
+          </Popover>
+        </>
       )}
     </div>
   );
 }
 
-function ViewToggle({
-  label,
-  pressed,
-  onToggle,
-  testId,
-  children,
-}: {
-  label: string;
-  pressed: boolean;
-  onToggle: () => void;
-  testId: string;
-  children: ReactNode;
-}) {
+export function RunTraceExportButton({ trace }: { trace: RunTrace | null }) {
+  const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  if (trace === null) return null;
   return (
     <IconTooltip
-      label={label}
+      label={t('导出 JSON')}
       side="bottom"
       trigger={
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label={label}
-          aria-pressed={pressed}
-          data-testid={testId}
-          className="aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
-          onClick={onToggle}
+          aria-label={t('导出 JSON')}
+          data-testid="run-trace-export"
+          className="text-content-tertiary hover:text-foreground"
+          onClick={() =>
+            void downloadRunTrace(live ? teamId : undefined, trace).catch((error) =>
+              toastError(t('下载失败，请重试。'), error),
+            )
+          }
         />
       }
     >
-      {children}
+      <Download />
     </IconTooltip>
   );
 }
@@ -827,6 +827,8 @@ export function RunTraceView({
   stepId,
   onSelect,
   onOpenConversation,
+  onLoadedTrace,
+  scopeInHeader = false,
   compact = false,
 }: {
   scope: TraceScope;
@@ -834,25 +836,24 @@ export function RunTraceView({
   stepId: string | null;
   onSelect: (runId: string | null, stepId: string | null) => void;
   onOpenConversation?: ((projectId: string | null) => void) | undefined;
+  onLoadedTrace?: ((trace: RunTrace | null) => void) | undefined;
+  scopeInHeader?: boolean;
   compact?: boolean;
 }) {
   const { t, locale } = useI18n();
-  const { live, teamId } = useLiveData();
   const narrow = useNarrow() || compact;
   const [trigger, setTrigger] = useState<TriggerFilter>('all');
   const [problems, setProblems] = useState(false);
   const [search, setSearch] = useState('');
-  const [actual, setActual] = useState(true);
-  const [foldCalls, setFoldCalls] = useState(false);
-  const [inspecting, setInspecting] = useState(false);
-  const [closed, setClosed] = useState(false);
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(new Set());
+  const [inspecting, setInspecting] = useState(runId !== null && runId !== TRACE_NONE);
   const problemsId = useId();
   const list = useRunList(scope, false, true);
   const rows: RunListRow[] = list.data?.pages.flatMap((page) => page.runs) ?? [];
   const selectedId = scopedRunId(rows, scope, runId);
   const turns = selectLedgerRuns(rows, scope, 'all', false, '');
   const ledger = selectLedgerRuns(rows, scope, trigger, problems, '');
-  const latest = ledger.at(-1)?.id ?? null;
+  const latest = ledger[0]?.id ?? null;
   const activeId = selectedId ?? (runId === null ? latest : runId === TRACE_NONE ? null : runId);
   const detail = useRunTrace(activeId);
   const trace =
@@ -862,112 +863,193 @@ export function RunTraceView({
       : detail.data.kind === 'task' && detail.data.todoId === scope.todoId)
       ? detail.data
       : null;
+
+  useEffect(() => {
+    onLoadedTrace?.(trace);
+  }, [onLoadedTrace, trace]);
+
+  const scopeKey = scope.kind === 'coordinator' ? `c:${scope.threadId ?? ''}` : `t:${scope.todoId}`;
+  useEffect(() => {
+    setInspecting(runId !== null && runId !== TRACE_NONE);
+  }, [runId, scopeKey]);
+
   const items = useMemo(() => (trace === null ? [] : ledgerItems(trace)), [trace]);
   const selected = items.find((item) => item.id === stepId) ?? defaultItem(items);
   const needle = search.trim().toLocaleLowerCase();
-  const steps = useDelayed(list.isLoading);
+  const loadingList = useDelayed(list.isLoading);
   const ledgerRef = useRef<HTMLElement | null>(null);
   const scrolledRef = useRef<string | null>(null);
+  const stepsRef = useRef<HTMLDivElement | null>(null);
+  const scrolledStepRef = useRef<string | null>(null);
   const loadedRun = trace?.id ?? null;
+
   useEffect(() => {
     if (activeId === null || scrolledRef.current === activeId || loadedRun !== activeId) return;
     const row = ledgerRef.current?.querySelector(`[data-run-row="${activeId}"]`);
     if (row == null) return;
     scrolledRef.current = activeId;
-    const frame = requestAnimationFrame(() => row.scrollIntoView({ block: 'start' }));
+    const frame = requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest' }));
     return () => cancelAnimationFrame(frame);
   }, [activeId, loadedRun]);
+
+  useEffect(() => {
+    if (selected === undefined || loadedRun === null) return;
+    const key = `${loadedRun}:${selected.id}`;
+    if (scrolledStepRef.current === key) return;
+    const row = stepsRef.current?.querySelector(`[data-run-item="${selected.id}"]`);
+    if (row == null) return;
+    scrolledStepRef.current = key;
+    const frame = requestAnimationFrame(() => row.scrollIntoView({ block: 'nearest' }));
+    return () => cancelAnimationFrame(frame);
+  }, [selected, loadedRun]);
+
   const selectRun = (id: string) => {
-    setInspecting(false);
-    setClosed(false);
+    setInspecting(true);
     onSelect(id, null);
   };
+
   const selectStep = (id: string) => {
     if (activeId !== null) onSelect(activeId, id);
-    setClosed(false);
     setInspecting(true);
   };
-  const turnOf = (id: string) =>
-    list.hasNextPage ? null : turns.findIndex((row) => row.id === id) + 1;
+
+  const turnOf = (id: string) => {
+    if (list.hasNextPage) return null;
+    const index = turns.findIndex((row) => row.id === id);
+    return index === -1 ? null : turns.length - index;
+  };
+
   const searching = needle !== '';
   const visibleRuns = ledger.filter(
     (row) =>
       !searching || row.id === activeId || row.firstLine.toLocaleLowerCase().includes(needle),
   );
+  const groupedEntries = useMemo(
+    () =>
+      searching || problems || trigger === 'sent'
+        ? visibleRuns.map((row) => ({ kind: 'run' as const, row }))
+        : groupQuietWakeRuns(visibleRuns, activeId),
+    [searching, problems, trigger, visibleRuns, activeId],
+  );
+
+  const visibleSteps = items.filter((item) => matches(item, needle, t));
+
+  const renderRunRow = (row: RunListRow) => {
+    const open = row.id === activeId;
+    const isProblem = RUN_PROBLEM_STATUSES.includes(row.status);
+    const first = row.firstLine === '' ? t('自动唤醒') : row.firstLine;
+    const turnNumber = turnOf(row.id);
+    const metaParts = [
+      formatRunTime(row.at, locale),
+      row.quiet === true ? t('无更新') : '',
+      row.durationMs === null ? '' : durationText(row.durationMs),
+      row.toolCount > 0 ? t('{n} 次工具', { n: row.toolCount }) : '',
+    ].filter((part) => part !== '');
+    return (
+      <li key={row.id} data-run-row={row.id} className="min-w-0">
+        <Button
+          variant="ghost"
+          aria-current={open ? 'true' : undefined}
+          data-trace-state={row.status === 'running' ? 'running' : isProblem ? 'failed' : 'done'}
+          className="flex h-auto min-h-12 w-full flex-col items-stretch gap-0.5 rounded-md px-2.5 py-2 text-left text-ui font-normal text-content-secondary aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
+          onClick={() => selectRun(row.id)}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            {turnNumber !== null && (
+              <span className="flex-none text-meta text-content-tertiary tabular-nums">
+                {t('第 {n} 轮', { n: turnNumber })}
+              </span>
+            )}
+            {row.status === 'running' ? (
+              <span className="size-4 flex-none rounded-full border border-content-tertiary" />
+            ) : isProblem ? (
+              <X
+                aria-label={t(STATUS_WORDS[row.status] ?? '')}
+                className="size-4 flex-none text-destructive"
+              />
+            ) : (
+              <Check aria-hidden="true" className="size-4 flex-none text-content-tertiary" />
+            )}
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate',
+                isProblem && 'font-medium text-foreground',
+                row.status === 'running' && 'shimmer motion-reduce:shimmer-none',
+              )}
+            >
+              {first}
+            </span>
+            {isProblem && (
+              <Badge variant="destructive" className="h-5 flex-none rounded-sm px-1.5 font-normal">
+                {t(STATUS_WORDS[row.status] ?? '报错')}
+              </Badge>
+            )}
+          </div>
+          <div className="pl-5 text-meta text-content-tertiary tabular-nums">
+            {metaParts.join(' · ')}
+          </div>
+        </Button>
+      </li>
+    );
+  };
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1" data-testid="run-trace-view">
-      {!narrow && <ConversationRail scope={scope} onOpen={onOpenConversation} />}
       {(!narrow || !inspecting) && (
         <section
           ref={ledgerRef}
-          className="flex min-h-0 min-w-0 flex-1 flex-col p-4"
+          className={cn(
+            'flex min-h-0 min-w-0 flex-col',
+            narrow ? 'flex-1' : 'w-96 flex-none border-r border-border',
+          )}
           aria-label={t('轨迹')}
         >
-          <div className="flex flex-none flex-wrap items-center gap-2">
-            <SegmentedTabs
-              quiet
-              value={trigger}
-              onChange={setTrigger}
-              label={t('筛选轨迹')}
-              options={[
-                { value: 'all', label: t('全部'), testId: 'trace-filter-all' },
-                { value: 'sent', label: t('你发的'), testId: 'trace-filter-sent' },
-                { value: 'wake', label: t('自动唤醒'), testId: 'trace-filter-wake' },
-              ]}
-            />
-            <label
-              htmlFor={problemsId}
-              className="flex items-center gap-2 text-ui text-content-secondary"
-            >
-              <ToggleSwitch
-                id={problemsId}
-                checked={problems}
-                onCheckedChange={setProblems}
-                data-testid="trace-filter-problems"
+          <div className="flex flex-none flex-col gap-2 border-b border-border px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {!scopeInHeader && <ScopePicker scope={scope} onOpen={onOpenConversation} />}
+              <SegmentedTabs
+                quiet
+                value={trigger}
+                onChange={setTrigger}
+                label={t('筛选轨迹')}
+                options={[
+                  { value: 'all', label: t('全部'), testId: 'trace-filter-all' },
+                  { value: 'sent', label: t('你发的'), testId: 'trace-filter-sent' },
+                  { value: 'wake', label: t('自动唤醒'), testId: 'trace-filter-wake' },
+                ]}
               />
-              {t('只看出问题的')}
-            </label>
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t('在这个对话里搜索')}
-              aria-label={t('搜索轨迹')}
-              className="h-8 min-w-36 flex-1"
-            />
-            <ViewToggle
-              label={t('按实际时长')}
-              pressed={actual}
-              onToggle={() => setActual((on) => !on)}
-              testId="trace-toggle-duration"
-            >
-              <Timer />
-            </ViewToggle>
-            <ViewToggle
-              label={t('折叠工具调用')}
-              pressed={foldCalls}
-              onToggle={() => setFoldCalls((on) => !on)}
-              testId="trace-toggle-calls"
-            >
-              <ChevronsDownUp />
-            </ViewToggle>
+              {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t('在这个对话里搜索')}
+                aria-label={t('搜索轨迹')}
+                className="h-8 min-w-0 flex-1"
+              />
+              <label
+                htmlFor={problemsId}
+                className="flex flex-none items-center gap-1.5 text-ui text-content-secondary"
+              >
+                <ToggleSwitch
+                  id={problemsId}
+                  checked={problems}
+                  onCheckedChange={setProblems}
+                  data-testid="trace-filter-problems"
+                />
+                {t('仅异常')}
+              </label>
+            </div>
           </div>
-          {trace !== null && items.length > 0 && (
-            <Overview
-              items={items}
-              actual={actual}
-              selectedId={closed ? null : (selected?.id ?? null)}
-              needle={needle}
-              onSelect={selectStep}
-            />
-          )}
           <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-            {steps && (
-              <div className="mt-3 flex flex-col gap-2" aria-busy="true">
+            {loadingList && (
+              <div className="flex flex-col gap-2 p-3" aria-busy="true">
                 <span role="status" className="sr-only">
                   {t('正在加载轨迹…')}
                 </span>
                 {[0, 1, 2].map((n) => (
-                  <Skeleton key={n} className="h-9" />
+                  <Skeleton key={n} className="h-11" />
                 ))}
               </div>
             )}
@@ -983,7 +1065,7 @@ export function RunTraceView({
                 }}
               />
             )}
-            {!steps &&
+            {!loadingList &&
               !list.isPending &&
               !list.isError &&
               visibleRuns.length === 0 &&
@@ -998,120 +1080,46 @@ export function RunTraceView({
                   }
                 />
               )}
-            {!steps && !list.isError && visibleRuns.length > 0 && (
-              <ul className="m-0 mt-1 flex list-none flex-col p-0">
-                {visibleRuns.map((row) => {
-                  const open = row.id === activeId;
-                  const first = row.firstLine === '' ? t('自动唤醒') : row.firstLine;
+            {!loadingList && !list.isError && groupedEntries.length > 0 && (
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-1.5">
+                {groupedEntries.map((entry) => {
+                  if (entry.kind === 'run') return renderRunRow(entry.row);
+                  const expanded = expandedGroups.has(entry.id);
+                  const toggle = () =>
+                    setExpandedGroups((prev) => {
+                      const next = new Set(prev);
+                      if (next.has(entry.id)) next.delete(entry.id);
+                      else next.add(entry.id);
+                      return next;
+                    });
                   return (
-                    <li
-                      key={row.id}
-                      data-run-row={row.id}
-                      className="min-w-0 border-t border-border first:border-t-0"
-                    >
-                      <Button
-                        variant="ghost"
-                        aria-expanded={open}
-                        data-trace-state={
-                          row.status === 'running'
-                            ? 'running'
-                            : RUN_PROBLEM_STATUSES.includes(row.status)
-                              ? 'failed'
-                              : 'done'
-                        }
-                        title={first}
-                        className="h-8 min-h-8 w-full justify-start gap-2 rounded-none px-2 text-ui font-normal text-content-secondary"
-                        onClick={() => (open ? onSelect(TRACE_NONE, null) : selectRun(row.id))}
-                      >
-                        {(() => {
-                          const n = turnOf(row.id);
-                          return n === null ? null : (
-                            <span className="flex-none text-meta text-content-tertiary tabular-nums">
-                              {t('第 {n} 轮', { n })}
-                            </span>
-                          );
-                        })()}
-                        <ChevronRight
-                          aria-hidden="true"
-                          className={cn(
-                            'size-4 flex-none text-content-tertiary transition-transform',
-                            open && 'rotate-90',
-                          )}
-                        />
-                        {row.status === 'running' ? (
-                          <span className="size-4 flex-none" />
-                        ) : RUN_PROBLEM_STATUSES.includes(row.status) ? (
-                          <X
-                            aria-label={t(STATUS_WORDS[row.status] ?? '')}
-                            className="size-4 flex-none text-foreground"
-                          />
-                        ) : (
-                          <Check
-                            aria-hidden="true"
-                            className="size-4 flex-none text-content-tertiary"
-                          />
-                        )}
-                        <span
-                          className={cn(
-                            'min-w-0 truncate',
-                            open && 'text-foreground',
-                            row.status === 'running' && 'shimmer motion-reduce:shimmer-none',
-                          )}
+                    <Fragment key={entry.id}>
+                      <li className="min-w-0">
+                        <Button
+                          variant="ghost"
+                          data-testid="wake-fold-row"
+                          aria-expanded={expanded}
+                          className="h-9 min-h-9 w-full justify-start gap-2 rounded-md px-2.5 text-meta font-normal text-content-tertiary hover:bg-(--hover-1) hover:text-foreground"
+                          onClick={toggle}
                         >
-                          {first}
-                        </span>
-                        <span className="ml-auto flex-none pl-2 text-meta text-content-tertiary tabular-nums">
-                          {formatRunTime(row.at, locale)}
-                          <span className="max-sm:hidden">
-                            {[
-                              row.quiet === true ? t('无更新') : '',
-                              row.durationMs === null ? '' : durationText(row.durationMs),
-                              row.toolCount > 0 ? t('{n} 次工具', { n: row.toolCount }) : '',
-                            ]
-                              .filter((part) => part !== '')
-                              .map((part) => ` · ${part}`)
-                              .join('')}
+                          <ChevronRight
+                            aria-hidden="true"
+                            className={cn(
+                              'size-4 flex-none transition-transform',
+                              expanded && 'rotate-90',
+                            )}
+                          />
+                          <span className="truncate">
+                            {t('已折叠 {n} 次无更新自动唤醒 · {start} – {end}', {
+                              n: entry.rows.length,
+                              start: formatRunTime(entry.startAt, locale),
+                              end: formatRunTime(entry.endAt, locale),
+                            })}
                           </span>
-                        </span>
-                      </Button>
-                      {open && (
-                        <div>
-                          {trace === null && detail.isLoading && (
-                            <p className="m-0 px-3 py-2 text-meta text-content-tertiary">
-                              {t('正在加载…')}
-                            </p>
-                          )}
-                          {trace === null && detail.isError && (
-                            <div className="px-3 py-2">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => void detail.refetch()}
-                              >
-                                {t('未能加载，重试')}
-                              </Button>
-                            </div>
-                          )}
-                          {trace === null && !detail.isLoading && !detail.isError && (
-                            <EmptyState
-                              icon={ScrollText}
-                              title={t('找不到这条运行记录')}
-                              className="py-2"
-                            />
-                          )}
-                          {trace !== null && (
-                            <StepRows
-                              items={items}
-                              selectedId={closed ? null : (selected?.id ?? null)}
-                              problems={problems}
-                              needle={needle}
-                              foldCalls={foldCalls}
-                              onSelect={selectStep}
-                            />
-                          )}
-                        </div>
-                      )}
-                    </li>
+                        </Button>
+                      </li>
+                      {expanded && entry.rows.map(renderRunRow)}
+                    </Fragment>
                   );
                 })}
               </ul>
@@ -1119,7 +1127,7 @@ export function RunTraceView({
             {list.hasNextPage && (
               <Button
                 variant="ghost"
-                className="mt-3"
+                className="m-2"
                 disabled={list.isFetchingNextPage}
                 onClick={() => void list.fetchNextPage()}
               >
@@ -1127,91 +1135,130 @@ export function RunTraceView({
               </Button>
             )}
           </div>
-          {trace !== null && <StatsBar trace={trace} items={items} />}
         </section>
       )}
-      {(!narrow || inspecting) && !closed && (trace !== null || detail.isLoading) && (
-        <aside
-          className="flex min-h-0 w-full flex-col gap-3 overflow-auto border-l border-border p-4 lg:w-84 lg:flex-none lg:pr-6"
-          aria-label={t('步骤详情')}
-          data-testid="run-trace-inspector"
-        >
+      {(narrow
+        ? inspecting
+        : trace !== null ||
+          detail.isLoading ||
+          detail.isError ||
+          (activeId !== null && !list.isLoading)) && (
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={t('步骤详情')}>
           {narrow && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-1 w-fit"
-              onClick={() => setInspecting(false)}
-            >
-              {t('返回轨迹')}
-            </Button>
+            <div className="flex flex-none items-center gap-2 border-b border-border px-3 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-1"
+                onClick={() => setInspecting(false)}
+              >
+                {t('返回轨迹')}
+              </Button>
+              <span className="flex-1" />
+              {onLoadedTrace === undefined && <RunTraceExportButton trace={trace} />}
+            </div>
+          )}
+          {trace === null && detail.isLoading && (
+            <div className="flex flex-col gap-2 p-5">
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-4 w-72" />
+              <Skeleton className="h-24" />
+            </div>
+          )}
+          {trace === null && detail.isError && (
+            <EmptyState
+              icon={TriangleAlert}
+              title={t('未能加载，重试')}
+              action={{ label: t('重试'), onClick: () => void detail.refetch() }}
+            />
+          )}
+          {trace === null && !detail.isLoading && !detail.isError && (
+            <EmptyState icon={ScrollText} title={t('找不到这条运行记录')} />
           )}
           {trace !== null && (
             <>
-              <div className="flex items-center gap-2">
-                {selected !== undefined && <KindBadge item={selected} />}
-                <h2 className="m-0 min-w-0 flex-1 truncate text-ui font-normal text-foreground tabular-nums">
-                  {(() => {
-                    if (selected === undefined) return trace.title || t('自动唤醒');
-                    const step = items.findIndex((item) => item.id === selected.id) + 1;
-                    const turn = activeId === null ? null : turnOf(activeId);
-                    return turn === null
-                      ? t('第 {step} 步', { step })
-                      : t('第 {turn} 轮 · 第 {step} 步', { turn, step });
-                  })()}
-                </h2>
-                <div className="flex flex-none items-center">
-                  <IconTooltip
-                    label={t('导出 JSON')}
-                    side="bottom"
-                    trigger={
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t('导出 JSON')}
-                        data-testid="run-trace-export"
-                        onClick={() =>
-                          void downloadRunTrace(live ? teamId : undefined, trace).catch((error) =>
-                            toastError(t('下载失败，请重试。'), error),
-                          )
-                        }
-                      />
+              <div className="flex flex-none flex-col gap-2 border-b border-border px-5 py-3.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground">
+                    {(() => {
+                      const turn = activeId === null ? null : turnOf(activeId);
+                      const title = trace.title === '' ? t('自动唤醒') : trace.title;
+                      return turn === null ? title : `${t('第 {n} 轮', { n: turn })} · ${title}`;
+                    })()}
+                  </h2>
+                  <Badge
+                    variant={
+                      (RUN_PROBLEM_STATUSES as readonly string[]).includes(trace.status)
+                        ? 'destructive'
+                        : 'secondary'
                     }
+                    className="h-5 flex-none rounded-sm px-1.5 font-normal"
                   >
-                    <Download />
-                  </IconTooltip>
-                  {!narrow && (
-                    <IconTooltip
-                      label={t('收起详情')}
-                      side="bottom"
-                      trigger={
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t('收起详情')}
-                          data-testid="run-trace-inspector-close"
-                          onClick={() => setClosed(true)}
-                        />
-                      }
-                    >
-                      <X />
-                    </IconTooltip>
-                  )}
+                    {t(STATUS_WORDS[trace.status] ?? '完成')}
+                  </Badge>
+                  <span className="flex-none text-meta text-content-tertiary tabular-nums">
+                    {formatRunHeader(trace.startedAt, locale)}
+                  </span>
                 </div>
-              </div>
-              {selected !== undefined && (
-                <Inspector
-                  key={selected.id}
-                  item={selected}
+                <TurnFacts trace={trace} items={items} />
+                <DurationStrip
                   items={items}
-                  trace={trace}
-                  locale={locale}
+                  selectedId={selected?.id ?? null}
+                  needle={needle}
                   onSelect={selectStep}
                 />
-              )}
+              </div>
+              <div
+                ref={stepsRef}
+                className="flex max-h-56 flex-none flex-col gap-0.5 overflow-y-auto border-b border-border px-3 py-2"
+                data-testid="run-trace-steps"
+              >
+                {visibleSteps.map((item) => (
+                  <div key={item.id} data-run-item={item.id}>
+                    <TraceRowButton
+                      compact
+                      verb={<KindBadge item={item} />}
+                      target={<StepText item={item} />}
+                      onClick={() => selectStep(item.id)}
+                      aria-current={selected?.id === item.id ? 'true' : undefined}
+                      className="relative h-8 min-h-8 gap-2 rounded-md shadow-none aria-[current=true]:bg-(--hover-1) aria-[current=true]:text-foreground"
+                      trailing={itemTrailing(item, t)}
+                    />
+                  </div>
+                ))}
+              </div>
+              <div
+                className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-3.5"
+                data-testid="run-trace-inspector"
+              >
+                {selected !== undefined && (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <KindBadge item={selected} />
+                      <h3 className="m-0 min-w-0 flex-1 truncate text-ui font-medium text-foreground tabular-nums">
+                        {(() => {
+                          const step = items.findIndex((item) => item.id === selected.id) + 1;
+                          const turn = activeId === null ? null : turnOf(activeId);
+                          return turn === null
+                            ? t('第 {step} 步', { step })
+                            : t('第 {turn} 轮 · 第 {step} 步', { turn, step });
+                        })()}
+                      </h3>
+                    </div>
+                    <Inspector
+                      key={selected.id}
+                      item={selected}
+                      items={items}
+                      trace={trace}
+                      locale={locale}
+                      onSelect={selectStep}
+                    />
+                  </>
+                )}
+              </div>
             </>
           )}
-        </aside>
+        </section>
       )}
     </div>
   );
@@ -1227,9 +1274,17 @@ export function RunTraceDialog({
   onOpenConversation?: ((projectId: string | null) => void) | undefined;
 }) {
   const { t } = useI18n();
+  const [activeTrace, setActiveTrace] = useState<RunTrace | null>(null);
   return (
     <RouteDialogCloseProvider value={nav.close}>
-      <RouteDialog title={t('运行记录')} size="page" bleed lightDismiss>
+      <RouteDialog
+        title={t('运行记录')}
+        titleExtra={<ScopePicker scope={scope} onOpen={onOpenConversation} />}
+        size="page"
+        actions={<RunTraceExportButton trace={activeTrace} />}
+        bleed
+        lightDismiss
+      >
         <div className="flex h-full min-h-0">
           <RunTraceView
             scope={scope}
@@ -1237,6 +1292,8 @@ export function RunTraceDialog({
             stepId={nav.stepId}
             onSelect={nav.select}
             onOpenConversation={onOpenConversation}
+            onLoadedTrace={setActiveTrace}
+            scopeInHeader
           />
         </div>
       </RouteDialog>

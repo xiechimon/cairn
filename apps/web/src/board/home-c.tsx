@@ -1,4 +1,4 @@
-import { ListChecks, MessageSquareWarning, PackageCheck, Plus } from 'lucide-react';
+import { ListChecks, MessageSquareWarning, PackageCheck, Plus, ScrollText } from 'lucide-react';
 import {
   type ReactNode,
   useCallback,
@@ -685,8 +685,14 @@ export function HomeC({
 
   const tracing = trace.tracing && chiefThreadId !== null;
   const openTrace = () => trace.open();
+  const traceProblems = useMemo(
+    () => stream.filter((item) => item.kind === 'error').length,
+    [stream],
+  );
   const openConversation = (target: string | null) => {
     const next = new URLSearchParams();
+    const scenario = searchParams.get('scenario');
+    if (scenario !== null) next.set('scenario', scenario);
     if (target !== null) {
       next.set('project', target);
       next.set('chat', '1');
@@ -775,6 +781,34 @@ export function HomeC({
         <PackageCheck aria-hidden="true" />
       </IconTooltip>
       {browserGlobe(false)}
+      <IconTooltip
+        label={traceProblems > 0 ? t('运行记录，{n} 条异常', { n: traceProblems }) : t('运行记录')}
+        side="bottom"
+        trigger={
+          <Button
+            variant="ghost"
+            size="icon"
+            data-testid="trace-toggle"
+            aria-pressed={tracing}
+            onClick={() => (tracing ? trace.close() : openTrace())}
+            className="relative text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
+          />
+        }
+      >
+        <ScrollText aria-hidden="true" />
+        {traceProblems > 0 && (
+          <>
+            <span
+              aria-hidden="true"
+              data-slot="trace-problem-dot"
+              className="absolute top-1 right-1 size-1.75 rounded-full bg-destructive"
+            />
+            <span data-testid="trace-badge" className="sr-only">
+              {traceProblems}
+            </span>
+          </>
+        )}
+      </IconTooltip>
       <MachineChip
         machines={computers}
         open={pane === 'machines' && threadId === null}

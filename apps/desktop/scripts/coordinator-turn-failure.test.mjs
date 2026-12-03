@@ -77,7 +77,7 @@ test('coordinatorTurnFailure walks the trace tab in place and waits for persiste
         }),
       }),
       locator: () => ({
-        last: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
+        first: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
       }),
       waitForURL: async (pattern) => {
         assert.match(href, pattern);
@@ -216,7 +216,7 @@ test('coordinatorTurnFailure verifies centered separator failure card in local-s
     getByTestId: (testId) => control(testId),
     getByText: () => ({ first: () => ({ waitFor: async () => {} }) }),
     locator: () => ({
-      last: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
+      first: () => ({ locator: () => ({ first: () => control('run-trace-row') }) }),
     }),
     waitForURL: async (pattern) => {
       assert.match(href, pattern);

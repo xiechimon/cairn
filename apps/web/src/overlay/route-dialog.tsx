@@ -16,6 +16,7 @@ const ignoreBackdropClick = () => undefined;
 
 export function RouteDialog({
   title,
+  titleExtra,
   size,
   actions,
   bleed = false,
@@ -24,6 +25,7 @@ export function RouteDialog({
   children,
 }: {
   title: string;
+  titleExtra?: ReactNode;
   size: 'form' | 'page';
   actions?: ReactNode;
   bleed?: boolean;
@@ -61,9 +63,19 @@ export function RouteDialog({
           size === 'page' && 'desktop-titlebar-head',
         )}
       >
-        <DialogTitle className="m-0 min-w-0 flex-1 truncate text-card-title font-semibold text-foreground">
+        <DialogTitle
+          className={cn(
+            'm-0 min-w-0 truncate text-card-title font-semibold text-foreground',
+            titleExtra === undefined ? 'flex-1' : 'flex-none',
+          )}
+        >
           {title}
         </DialogTitle>
+        {titleExtra !== undefined && (
+          <div className="desktop-titlebar-no-drag flex min-w-0 flex-1 items-center gap-2">
+            {titleExtra}
+          </div>
+        )}
         {actions}
       </header>
       <div
