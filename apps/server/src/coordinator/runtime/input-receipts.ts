@@ -22,7 +22,7 @@ export function createInputReceipts(
   report: (error: unknown) => void,
 ) {
   type Work =
-    | { kind: 'receipt'; record: SubmissionRecord; placedAt?: number }
+    | { kind: 'receipt'; record: SubmissionRecord }
     | {
         kind: 'run';
         conversationId: ConversationId;
@@ -81,7 +81,6 @@ export function createInputReceipts(
               record.requestId,
               key(String(record.conversationId)),
               String(record.entry),
-              work.placedAt,
             );
           else if (record.status === 'unanswered')
             await channel.release(record.requestId, key(String(record.conversationId)));
@@ -149,18 +148,8 @@ export function createInputReceipts(
       if (entryId === undefined && record.status !== 'unanswered') continue;
       const seen = submissions.get(record.id);
       if (seen?.status === record.status && seen?.entry === record.entry) continue;
-      let placedAt: number | undefined;
-      if (entryId !== undefined) {
-        try {
-          const entry = await harness.commit((tx) => tx.entry(entryId), context);
-          const message = entry?.model?.[0];
-          if (message?.role === 'user') placedAt = message.timestamp;
-        } catch (error) {
-          report(error);
-        }
-      }
       submissions.set(record.id, record);
-      pending.push({ kind: 'receipt', record, placedAt });
+      pending.push({ kind: 'receipt', record });
     }
   };
 
@@ -210,13 +199,6 @@ export function createInputReceipts(
             }
             if (change.type === 'submission') submissions.set(change.value.id, change.value);
           }
-          const placedAt = new Map(
-            publication.changes.flatMap((change) =>
-              change.type === 'entry' && change.value.model?.[0]?.role === 'user'
-                ? [[change.value.id, change.value.model[0].timestamp] as const]
-                : [],
-            ),
-          );
           for (const change of publication.changes) {
             if (
               change.type === 'submission' &&
@@ -225,12 +207,7 @@ export function createInputReceipts(
               !taskOwnedConversations.has(change.value.conversationId) &&
               !isSubagentRequestId(change.value.requestId)
             )
-              pending.push({
-                kind: 'receipt',
-                record: change.value,
-                placedAt:
-                  change.value.entry === undefined ? undefined : placedAt.get(change.value.entry),
-              });
+              pending.push({ kind: 'receipt', record: change.value });
           }
           for (const change of publication.changes) {
             if (
@@ -311,18 +288,8 @@ export function createInputReceipts(
           );
         }
         if (record !== undefined) {
-          const entryId = record.entry;
-          const entry =
-            entryId === undefined
-              ? undefined
-              : await harness.commit((tx) => tx.entry(entryId), context);
-          const message = entry?.model?.[0];
           submissions.set(record.id, record);
-          pending.push({
-            kind: 'receipt',
-            record,
-            placedAt: message?.role === 'user' ? message.timestamp : undefined,
-          });
+          pending.push({ kind: 'receipt', record });
         } else if (!batch.live) await channel.release(batch.id, batch.conversationId);
       }
       const conversations = new Set(

@@ -28,7 +28,7 @@ import {
   SHOW_DIFF_TOOL,
   serverText,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import {
@@ -719,8 +719,26 @@ export function createImService(deps: ImServiceDeps): ImService {
     return true;
   };
 
-  const lastAssistantText = (stepRow: ImStepRow): string | null => {
+  const turnRowsSince = (stepRow: ImStepRow) => {
     const since = stepRow.claimedAt ?? stepRow.createdAt;
+    const previousTurnEndedAtClaim =
+      deps.db
+        .select({ id: step.id })
+        .from(step)
+        .where(
+          and(
+            eq(step.buildId, stepRow.buildId),
+            ne(step.id, stepRow.id),
+            eq(step.finishedAt, since),
+          ),
+        )
+        .get() !== undefined;
+    return previousTurnEndedAtClaim
+      ? gt(chiefMessage.createdAt, since)
+      : gte(chiefMessage.createdAt, since);
+  };
+
+  const lastAssistantText = (stepRow: ImStepRow): string | null => {
     const rows = deps.db
       .select({ content: chiefMessage.content })
       .from(chiefMessage)
@@ -728,7 +746,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         and(
           eq(chiefMessage.threadId, stepRow.buildId),
           eq(chiefMessage.role, 'assistant'),
-          gte(chiefMessage.createdAt, since),
+          turnRowsSince(stepRow),
           sql`CASE WHEN json_valid(${chiefMessage.content}) THEN json_type(${chiefMessage.content}) != 'object' ELSE 0 END`,
         ),
       )
@@ -763,7 +781,6 @@ export function createImService(deps: ImServiceDeps): ImService {
   };
 
   const blockFallbacks = (stepRow: ImStepRow): string[] => {
-    const since = stepRow.claimedAt ?? stepRow.createdAt;
     const rows = deps.db
       .select({ content: chiefMessage.content })
       .from(chiefMessage)
@@ -771,7 +788,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         and(
           eq(chiefMessage.threadId, stepRow.buildId),
           eq(chiefMessage.role, 'assistant'),
-          gte(chiefMessage.createdAt, since),
+          turnRowsSince(stepRow),
           sql`json_valid(${chiefMessage.content}) AND json_extract(${chiefMessage.content}, '$.call.name') IN (${SHOW_DIFF_TOOL}, ${SHOW_CHART_TOOL})`,
         ),
       )
@@ -1426,7 +1443,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         lastEffectIsCard = requestId !== null;
       }
     }
-    const since = stepRow.claimedAt ?? stepRow.createdAt;
+    const sinceClaim = turnRowsSince(stepRow);
     if (!lastEffectIsCard) {
       const turnCalls = deps.db
         .select({ content: chiefMessage.content, createdAt: chiefMessage.createdAt })
@@ -1435,7 +1452,7 @@ export function createImService(deps: ImServiceDeps): ImService {
           and(
             eq(chiefMessage.threadId, stepRow.buildId),
             eq(chiefMessage.role, 'assistant'),
-            gte(chiefMessage.createdAt, since),
+            sinceClaim,
             sql`json_valid(${chiefMessage.content}) AND json_extract(${chiefMessage.content}, '$.kind') = 'toolcall'`,
           ),
         )
@@ -1458,7 +1475,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         and(
           eq(chiefMessage.threadId, stepRow.buildId),
           eq(chiefMessage.role, 'system'),
-          gte(chiefMessage.createdAt, since),
+          sinceClaim,
           sql`json_valid(${chiefMessage.content}) AND json_extract(${chiefMessage.content}, '$.kind') = 'chief_notice'`,
         ),
       )
@@ -1476,7 +1493,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         and(
           eq(chiefMessage.threadId, stepRow.buildId),
           eq(chiefMessage.role, 'assistant'),
-          gte(chiefMessage.createdAt, since),
+          sinceClaim,
           sql`CASE WHEN json_valid(${chiefMessage.content}) THEN json_type(${chiefMessage.content}) != 'object' ELSE 0 END`,
         ),
       )

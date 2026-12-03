@@ -133,12 +133,12 @@ test('consumption atomically records the exact batch and a repeated old receipt 
   );
 });
 
-test('a steered message waits below the reply until read, then sits where the model read it', () => {
+test('a steered message keeps the time it was sent when the model reads it', () => {
   const sentAt = (id: string) =>
     H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get()!.createdAt;
   const startedAt = sentAt(parentId);
   prepareCoordinatorInput(H.s.db, parentId, 'conversation-1', 'Start.');
-  consumeCoordinatorInput(H.s.db, parentId, 'conversation-1', '1', startedAt + 60_000);
+  consumeCoordinatorInput(H.s.db, parentId, 'conversation-1', '1');
   expect(sentAt(parentId)).toBe(startedAt);
   const first = queue('First.');
   const second = queue('Second.');
@@ -147,20 +147,16 @@ test('a steered message waits below the reply until read, then sits where the mo
     { messageId: second, state: 'steering' },
   ]);
   pull();
-  const readAt = sentAt(second) + 5_000;
-  const result = consumeCoordinatorInput(H.s.db, first, 'conversation-1', '3', readAt);
-  expect(sentAt(first)).toBe(readAt);
-  expect(sentAt(second)).toBeLessThan(readAt);
-  expect(result.placed.map((message) => message.id)).toEqual([first]);
+  const firstSentAt = sentAt(first);
+  const result = consumeCoordinatorInput(H.s.db, first, 'conversation-1', '3');
+  expect(sentAt(first)).toBe(firstSentAt);
   expect(result.retired?.id).toBe(first);
   expect(chiefPendingMessages(H.s.db, H.threadId)).toEqual([
     { messageId: second, state: 'steering' },
   ]);
-  expect(consumeCoordinatorInput(H.s.db, first, 'conversation-1', '3', readAt + 1)).toEqual({
-    placed: [],
+  expect(consumeCoordinatorInput(H.s.db, first, 'conversation-1', '3')).toEqual({
     retired: undefined,
   });
-  expect(sentAt(first)).toBe(readAt);
 });
 
 test('receipt write failure rolls back attribution and leaves the batch retryable', () => {

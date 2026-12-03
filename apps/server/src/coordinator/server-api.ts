@@ -312,11 +312,10 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
           live: coordinatorInputIsLive(deps.db, input.id) === true,
         };
       },
-      consume: async (requestId, conversationId, entryId, placedAt) => {
-        const { placed, retired } = inputTransition(() =>
-          consumeCoordinatorInput(deps.db, requestId, conversationId, entryId, placedAt),
+      consume: async (requestId, conversationId, entryId) => {
+        const { retired } = inputTransition(() =>
+          consumeCoordinatorInput(deps.db, requestId, conversationId, entryId),
         );
-        for (const message of placed) deps.convHub?.publishMessage(message.threadId, message);
         if (retired !== undefined) publishStepRow(deps, retired);
       },
       release: async (requestId, conversationId) =>

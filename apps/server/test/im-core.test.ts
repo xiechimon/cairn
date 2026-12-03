@@ -2005,6 +2005,79 @@ describe('honest IM turn failures', () => {
 });
 
 describe('one message per chat turn', () => {
+  test('a turn claimed the millisecond the previous answer finished does not resend that answer', async () => {
+    await connectAndPair('55');
+    const session = sessions[0]!;
+
+    session.handlers.onMessage(inbound('55', 'first question'));
+    const first = latestChiefStep();
+    const firstClaimedAt = nowMs();
+    const finishedAt = firstClaimedAt + 5;
+    s.db
+      .update(step)
+      .set({ status: 'claimed', claimedAt: firstClaimedAt })
+      .where(eq(step.id, first.id))
+      .run();
+    upsertChiefRow(
+      { db: s.db },
+      {
+        id: 'asst-first-answer',
+        threadId: first.buildId,
+        role: 'assistant',
+        content: 'first answer',
+        createdAt: finishedAt,
+      },
+    );
+    upsertChiefRow(
+      { db: s.db },
+      {
+        id: 'asst-first-chart',
+        threadId: first.buildId,
+        role: 'assistant',
+        content: {
+          kind: 'toolcall',
+          call: {
+            id: 'call-first-chart',
+            name: 'show_chart',
+            input: {},
+            result: JSON.stringify({
+              block: 'chart',
+              chart: {
+                type: 'bar',
+                title: 'First',
+                categories: ['a'],
+                series: [{ name: 's', values: [1] }],
+              },
+              fallbackMarkdown: 'first chart',
+            }),
+          },
+        },
+        createdAt: finishedAt,
+      },
+    );
+    s.db.update(step).set({ status: 'done', finishedAt }).where(eq(step.id, first.id)).run();
+    service.runtime.turnFinished(stepById(first.id));
+    await vi.waitFor(() => expect(session.sent).toHaveLength(1));
+    session.sent.splice(0);
+
+    session.handlers.onMessage(inbound('55', 'second question'));
+    const second = latestChiefStep();
+    s.db
+      .update(step)
+      .set({ status: 'claimed', claimedAt: finishedAt })
+      .where(eq(step.id, second.id))
+      .run();
+    s.db.update(step).set({ status: 'done' }).where(eq(step.id, second.id)).run();
+    service.runtime.turnFinished(stepById(second.id));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(session.sent.map((sent) => sent.text)).not.toContainEqual(
+      expect.stringContaining('first answer'),
+    );
+    expect(session.sent.map((sent) => sent.text)).not.toContainEqual(
+      expect.stringContaining('first chart'),
+    );
+  });
+
   test('the closing narration after a message already sent in the same turn is dropped', async () => {
     await connectAndPair('55');
     const session = sessions[0]!;

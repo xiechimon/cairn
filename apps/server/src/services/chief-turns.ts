@@ -609,7 +609,6 @@ export function ackChiefSteer(
   teamId: string,
   running: StepRow,
   messageIds?: readonly string[],
-  steerSentAt?: number,
 ): void {
   const threadId = running.buildId;
   const native = new Set(
@@ -627,7 +626,6 @@ export function ackChiefSteer(
       !native.has(row.id) &&
       (messageIds === undefined || messageIds.includes(row.id)),
   );
-  const now = nowMs();
   const retired = deps.db.transaction(() =>
     sent.flatMap((row) => {
       const current = deps.db
@@ -642,32 +640,14 @@ export function ackChiefSteer(
         )
         .get();
       if (current === undefined) return [];
-      const placedAt =
-        steerSentAt !== undefined ? Math.min(now, Math.max(current.createdAt, steerSentAt)) : now;
       const snapshot = snapshotRetiredStep(deps.db, current);
       traceDeliveredSteer(deps.db, running.id, current);
       deps.db.delete(step).where(eq(step.id, current.id)).run();
       deps.db.delete(imTurnOrigin).where(eq(imTurnOrigin.stepId, current.id)).run();
-      deps.db
-        .update(chiefMessage)
-        .set({
-          createdAt: placedAt,
-          typedAt: sql`coalesce(${chiefMessage.typedAt}, ${chiefMessage.createdAt})`,
-        })
-        .where(eq(chiefMessage.id, current.id))
-        .run();
-      const message = deps.db
-        .select()
-        .from(chiefMessage)
-        .where(eq(chiefMessage.id, current.id))
-        .get();
-      return [{ snapshot, message }];
+      return [snapshot];
     }),
   );
-  for (const { snapshot, message } of retired) {
-    if (message) deps.convHub?.publishMessage(threadId, message);
-    publishRetiredStep(deps, snapshot);
-  }
+  for (const snapshot of retired) publishRetiredStep(deps, snapshot);
   const next = deps.db
     .select()
     .from(steerPending)

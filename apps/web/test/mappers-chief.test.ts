@@ -682,3 +682,140 @@ describe('a notice and the same answer restated show once', () => {
     ]);
   });
 });
+
+describe('a message sent while a turn is still writing does not end that turn', () => {
+  const FIRST = 'CzyJuW8IdPrT2LuddSbv_';
+  const SECOND = 'dkFnM1ha3n-SmdvOsrPC';
+  const WAKE = 'w4keTurn_7Yb-0settle';
+  const native = (step: string, part: string) => `native-store_one:${step}-${part}`;
+  const modelCall = (step: string, entry: number, at: number) =>
+    row(native(step, `m${entry}`), 'assistant', { kind: 'modelCall', model: 'm', usage: null }, at);
+  const text = (step: string, entry: number, words: string, at: number) =>
+    row(native(step, `e${entry}`), 'assistant', [{ type: 'text', text: words }], at);
+  const tool = (id: string, name: string, at: number): MessageRow => ({
+    ...call(`native-store_one:${id}`, name, {}, 'ok'),
+    createdAt: at,
+  });
+  const owner = (id: string, words: string, at: number): MessageRow => ({
+    ...row(id, 'user', words, at),
+    origin: 'user',
+  });
+  const prompt = (step: string, words: string, at: number): MessageRow => ({
+    ...row(`user-${step}`, 'user', words, at),
+    origin: 'task-prompt',
+  });
+  const imPrompt = (step: string, at: number) =>
+    prompt(step, '[wake:wake] provenance=im:wechat:conn-1:chat-1\nThe owner wrote on WeChat.', at);
+  const robots = (rows: MessageRow[]) =>
+    mapChiefStream(rows).flatMap((item) =>
+      item.kind === 'robot' ? [{ text: item.markdown, tools: item.tools?.length ?? 0 }] : [],
+    );
+
+  test('a WeChat message sent after a lookup finished leaves the lookup tag on the reply being written', () => {
+    const rows = [
+      owner(`im-wechat-${FIRST}`, 'What tasks are running?', 1_000),
+      imPrompt(FIRST, 1_010),
+      modelCall(FIRST, 1, 1_100),
+      tool('call-1', 'list_todos', 3_000),
+      modelCall(FIRST, 2, 3_200),
+      owner(`im-wechat-${SECOND}`, 'And what time is it?', 4_000),
+      text(FIRST, 2, 'Two tasks are running.', 6_000),
+      imPrompt(SECOND, 6_100),
+      modelCall(SECOND, 1, 6_200),
+      text(SECOND, 1, 'It is 3pm.', 7_000),
+    ];
+    expect(mapChiefStream(rows).map((item) => item.kind)).toEqual([
+      'user',
+      'user',
+      'robot',
+      'robot',
+    ]);
+    expect(robots(rows)).toEqual([
+      { text: 'Two tasks are running.', tools: 1 },
+      { text: 'It is 3pm.', tools: 0 },
+    ]);
+  });
+
+  test('a message typed on the web keeps the tag on the reply before its own turn has written anything', () => {
+    const waiting = [
+      owner(FIRST, 'What tasks are running?', 1_000),
+      modelCall(FIRST, 1, 1_100),
+      tool('call-1', 'list_todos', 3_000),
+      modelCall(FIRST, 2, 3_200),
+      owner(SECOND, 'And what time is it?', 4_000),
+      text(FIRST, 2, 'Two tasks are running.', 6_000),
+    ];
+    expect(robots(waiting)).toEqual([{ text: 'Two tasks are running.', tools: 1 }]);
+    expect(
+      robots([...waiting, modelCall(SECOND, 1, 6_200), text(SECOND, 1, 'It is 3pm.', 7_000)]),
+    ).toEqual([
+      { text: 'Two tasks are running.', tools: 1 },
+      { text: 'It is 3pm.', tools: 0 },
+    ]);
+  });
+
+  test('a message sent during a quiet event turn does not reveal the rest of that turn', () => {
+    const rows = [
+      prompt(WAKE, '[wake:settle] provenance=watch:todo-1\nTask settled.', 1_000),
+      modelCall(WAKE, 1, 1_100),
+      tool('call-1', 'list_todos', 3_000),
+      modelCall(WAKE, 2, 3_200),
+      owner(`im-wechat-${SECOND}`, 'What time is it?', 4_000),
+      text(WAKE, 2, 'Nothing to tell the owner.', 6_000),
+      imPrompt(SECOND, 6_100),
+      modelCall(SECOND, 1, 6_200),
+      text(SECOND, 1, 'It is 3pm.', 7_000),
+    ];
+    expect(robots(rows)).toEqual([{ text: 'It is 3pm.', tools: 0 }]);
+  });
+
+  test('a web message queued behind a quiet event turn still shows its own reply', () => {
+    const rows = [
+      owner(FIRST, 'What tasks are running?', 1_000),
+      modelCall(FIRST, 1, 1_100),
+      owner(SECOND, 'And what time is it?', 2_000),
+      text(FIRST, 1, 'Two tasks are running.', 3_000),
+      prompt(WAKE, '[wake:settle] provenance=watch:todo-1\nTask settled.', 3_100),
+      modelCall(WAKE, 1, 3_200),
+      text(WAKE, 1, 'Nothing to tell the owner.', 4_000),
+      modelCall(SECOND, 1, 4_200),
+      text(SECOND, 1, 'It is 3pm.', 5_000),
+    ];
+    expect(robots(rows).map((item) => item.text)).toEqual(['Two tasks are running.', 'It is 3pm.']);
+  });
+
+  test('a message sent between a notice and its closing restatement keeps the restatement hidden', () => {
+    const rows = [
+      owner(`im-wechat-${FIRST}`, '1+1?', 1_000),
+      imPrompt(FIRST, 1_010),
+      modelCall(FIRST, 1, 1_100),
+      tool('call-1', 'notify_user', 2_000),
+      row(
+        'n1',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message: '2', provenance: 'wake' }),
+        2_050,
+      ),
+      modelCall(FIRST, 2, 2_100),
+      owner(`im-wechat-${SECOND}`, '2+2?', 2_500),
+      text(FIRST, 2, 'The answer is 2.', 3_000),
+      imPrompt(SECOND, 3_100),
+      modelCall(SECOND, 1, 3_200),
+      text(SECOND, 1, '4', 4_000),
+    ];
+    expect(robots(rows).map((item) => item.text)).toEqual(['2', '4']);
+  });
+
+  test('a message steered into a quiet event turn still shows the reply written after it', () => {
+    const rows = [
+      prompt(WAKE, '[wake:settle] provenance=watch:todo-1\nTask settled.', 1_000),
+      modelCall(WAKE, 1, 1_100),
+      owner('steer-9', 'What time is it?', 2_000),
+      tool('call-1', 'list_todos', 3_000),
+      modelCall(WAKE, 2, 3_200),
+      text(WAKE, 2, 'It is 3pm.', 4_000),
+    ];
+    expect(robots(rows).map((item) => item.text)).toEqual(['It is 3pm.']);
+  });
+});
+

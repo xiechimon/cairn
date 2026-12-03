@@ -45,6 +45,10 @@ export function parseCoordinatorTextSourceId(
     : null;
 }
 
+export function coordinatorStepOfSourceId(value: string): string | null {
+  return /^native-[A-Za-z0-9_-]+:(.+)-[emt]\d+$/.exec(value)?.[1] ?? null;
+}
+
 export function coordinatorToolSourceId(storeId: string, callId: string): string {
   return `native-${storeId}:${callId}`;
 }

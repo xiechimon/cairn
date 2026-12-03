@@ -87,3 +87,33 @@ test('blank thinking stores nothing; an aborted entry keeps thinking only when i
     'native-store_one:producer-t6',
   ]);
 });
+
+test('a reply lands when the model finished writing it, not when it started', () => {
+  const message = { ...fauxAssistantMessage('Answer.'), timestamp: 1_000, durationMs: 18_000 };
+  const rows = entryRowSources('producer', [{ ...entry, model: [message] }], 'store_one');
+  const text = rows.find(({ row }) => Array.isArray(row.content));
+  expect(text?.row.createdAt).toBe(19_000);
+  expect(rows[0]?.row.createdAt).toBe(1_000);
+});
+
+test('a reply and the tools it called land together when the call finished, the text first', () => {
+  const message = {
+    ...fauxAssistantMessage([fauxText('Let me check.'), fauxToolCall('todos', {})], {
+      stopReason: 'toolUse',
+    }),
+    timestamp: 1_000,
+    durationMs: 18_000,
+  };
+  const rows = entryRowSources('producer', [{ ...entry, model: [message] }], 'store_one');
+  const kinds = rows.map(({ row }) => [
+    Array.isArray(row.content) ? 'text' : (row.content as { kind: string }).kind,
+    row.createdAt,
+  ]);
+  expect(kinds).toEqual([
+    ['modelCall', 1_000],
+    ['text', 19_000],
+    ['toolcall', 19_000],
+  ]);
+  const tool = rows.at(-1)?.row.content as { call: { startedAt: number } };
+  expect(tool.call.startedAt).toBe(1_000);
+});

@@ -1129,7 +1129,7 @@ test.each(['runner', 'server'])(
         })
         .run();
       expect(pullCoordinatorInput(H.s.db, running.stepId, 'c1')?.id).toBe(waitingId);
-      consumeCoordinatorInput(H.s.db, waitingId, 'c1', '1', Date.now());
+      consumeCoordinatorInput(H.s.db, waitingId, 'c1', '1');
     }
     const written = await reportRepeat(running);
     expect(written.correction).toContain('not recorded');

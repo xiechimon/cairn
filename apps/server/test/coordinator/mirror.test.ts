@@ -102,4 +102,20 @@ describe('mirror into chief_message', () => {
     expect(api.deltas.length).toBeGreaterThan(1);
     expect(api.deltas.map((d) => d.text).join('')).toContain('two todos are open');
   });
+
+  it('stamps a streamed answer when it finished and streams it exactly once', async () => {
+    const api = await runToolTurn(300);
+    const latest = new Map(api.rows.map((r) => [r.row.id, r.row]));
+    const answer = [...latest.values()].find(
+      (r) =>
+        Array.isArray(r.content) &&
+        (r.content[0] as { text?: string }).text?.startsWith('two todos are open'),
+    );
+    const call = latest.get(answer?.id.replace(/-e(\d+)$/, '-m$1') ?? '');
+    const startedAt = (call?.content as { startedAt?: number } | undefined)?.startedAt;
+    expect(startedAt).toEqual(expect.any(Number));
+    expect(answer?.createdAt).toBeGreaterThan(startedAt!);
+    const streamed = api.deltas.map((d) => d.text).join('');
+    expect(streamed.split('two todos are open')).toHaveLength(2);
+  });
 });

@@ -42,6 +42,7 @@ import {
   chiefTurnMachineContentSchema,
   chiefTurnStoppedContentSchema,
   classifyStepFailure,
+  coordinatorStepOfSourceId,
   DONE_ROW,
   derivePlaceholderTitle,
   extractPlainMessageText,
@@ -50,6 +51,7 @@ import {
   GATE_ANNOUNCEMENTS,
   GIT_CREDENTIAL_ROW_KIND,
   imPlatformOfTranscriptRow,
+  imTranscriptRowId,
   infoReportMessageSchema,
   isChannelGreetingPrompt,
   isChiefPromptEcho,
@@ -2327,6 +2329,53 @@ function isQuickRepliesRow(m: MessageRow): boolean {
   }
 }
 
+function turnsAnsweringLater(
+  messages: readonly MessageRow[],
+  pendingIds: ReadonlyMap<string, ChiefPendingMessage['state']>,
+): Map<number, number | null> {
+  const turnOf = messages.map((m) =>
+    m.role === 'assistant' && toolCallOfContent(m.content) === null
+      ? coordinatorStepOfSourceId(m.id)
+      : m.role === 'user' &&
+          isChiefPromptEcho(m) &&
+          m.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
+        ? m.id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)
+        : null,
+  );
+  const turnStart = new Map<string, number>();
+  const nextTurnRow: (number | null)[] = [];
+  let upcoming: number | null = null;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    nextTurnRow[index] = upcoming;
+    const step = turnOf[index];
+    if (step == null) continue;
+    upcoming = index;
+    turnStart.set(step, index);
+  }
+  const answeredAt = new Map<number, number | null>();
+  let running: string | null = null;
+  for (const [index, m] of messages.entries()) {
+    const step = turnOf[index];
+    if (step != null) {
+      running = step;
+      continue;
+    }
+    const after = nextTurnRow[index];
+    if (m.role !== 'user' || isChiefPromptEcho(m) || pendingIds.has(m.id) || after == null)
+      continue;
+    const platform = imPlatformOfTranscriptRow(m.id);
+    const imStep = platform === null ? null : m.id.slice(imTranscriptRowId(platform, '').length);
+    const own =
+      imStep === null
+        ? turnStart.get(m.id)
+        : (turnStart.get(imStep) ?? turnStart.get(imStep.replace(/-\d+$/, '')));
+    if (own !== undefined && own > index) {
+      if (after < own) answeredAt.set(index, own);
+    } else if (running !== null && turnOf[after] === running) answeredAt.set(index, null);
+  }
+  return answeredAt;
+}
+
 function collectChiefStream(
   messages: MessageRow[],
   pendingIds: ReadonlyMap<string, ChiefPendingMessage['state']> = new Map(),
@@ -2381,9 +2430,28 @@ function collectChiefStream(
   let noticeCallAt: number | null = null;
   let lastWorkAt: number | null = null;
   let sawUser = false;
-  for (const m of messages) {
+  const answeredAt = turnsAnsweringLater(messages, pendingIds);
+  const turnStarts = new Map<number, { id: string; shown: boolean }[]>();
+  for (const [index, m] of messages.entries()) {
     while (itemsAt.length < items.length) itemsAt.push(lastAt);
     lastAt = m.createdAt;
+    for (const owner of turnStarts.get(index) ?? []) {
+      if (fallback !== null && fallback.stepId !== owner.id) fallback = null;
+      eventTurn = false;
+      if (!owner.shown) continue;
+      noticeAnswered = false;
+      noticeCallAt = null;
+      lastWorkAt = null;
+      pendingTools = [];
+      turnMachineIds = [];
+      flushCards();
+    }
+    const ownTurnAt = m.role === 'user' ? answeredAt.get(index) : undefined;
+    let answeredLater: { id: string; shown: boolean } | null = null;
+    if (typeof ownTurnAt === 'number') {
+      answeredLater = { id: m.id, shown: false };
+      turnStarts.set(ownTurnAt, [...(turnStarts.get(ownTurnAt) ?? []), answeredLater]);
+    }
     if (
       m.role === 'system' &&
       m.content === '' &&
@@ -2399,7 +2467,7 @@ function collectChiefStream(
       flushCards();
       continue;
     }
-    if (m.role === 'user' && fallback !== null) {
+    if (m.role === 'user' && fallback !== null && ownTurnAt === undefined) {
       const stepOfRow = m.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
         ? m.id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)
         : m.id;
@@ -2416,7 +2484,7 @@ function collectChiefStream(
       continue;
     }
     const pendingState = m.role === 'user' ? pendingIds.get(m.id) : undefined;
-    if (m.role === 'user' && pendingState === undefined) {
+    if (m.role === 'user' && pendingState === undefined && answeredLater === null) {
       eventTurn = false;
     }
     if (pendingState === 'queued' || pendingState === 'held') {
@@ -2718,12 +2786,17 @@ function collectChiefStream(
       if (visible === null) continue;
       finishOpening();
       sawUser = true;
-      noticeAnswered = false;
-      noticeCallAt = null;
-      lastWorkAt = null;
-      pendingTools = [];
-      turnMachineIds = [];
-      flushCards();
+      if (answeredLater !== null) answeredLater.shown = true;
+      else {
+        noticeAnswered = false;
+        noticeCallAt = null;
+        lastWorkAt = null;
+      }
+      if (ownTurnAt === undefined) {
+        pendingTools = [];
+        turnMachineIds = [];
+        flushCards();
+      }
       const channel = imPlatformOfTranscriptRow(m.id);
       items.push({
         kind: 'user',

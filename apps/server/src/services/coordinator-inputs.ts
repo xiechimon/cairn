@@ -19,7 +19,6 @@ import { readSkillInjection, type StepSkillInjection } from './step-groups/skill
 export const STEER_WITHDRAW_HOLD = 'steer_withdraw';
 
 type StepRow = typeof step.$inferSelect;
-type ChiefMessageRow = typeof chiefMessage.$inferSelect;
 export type CoordinatorInput = typeof coordinatorInput.$inferSelect;
 
 export function coordinatorInputs(db: Db, threadId: string): CoordinatorInput[] {
@@ -320,9 +319,8 @@ export function consumeCoordinatorInput(
   requestId: string,
   conversationId: string,
   entryId: string,
-  placedAt?: number,
-): { placed: ChiefMessageRow[]; retired: (StepRow & StepQuota & StepSkillInjection) | undefined } {
-  const unchanged = { placed: [], retired: undefined };
+): { retired: (StepRow & StepQuota & StepSkillInjection) | undefined } {
+  const unchanged = { retired: undefined };
   const { batch, stale } = inputForRequestId(db, requestId);
   if (batch === undefined || stale) return unchanged;
   if (
@@ -341,7 +339,6 @@ export function consumeCoordinatorInput(
   return db.transaction(() => {
     const producer = db.select().from(step).where(eq(step.id, batch.stepId)).get();
     const owners: string[] = [];
-    const placed: ChiefMessageRow[] = [];
     for (const id of batch.ownerMessageIds) {
       const source = db
         .select()
@@ -349,16 +346,6 @@ export function consumeCoordinatorInput(
         .where(and(eq(chiefMessage.id, id), eq(chiefMessage.threadId, batch.threadId)))
         .get();
       if (source === undefined) continue;
-      if (batch.kind === 'steer' && placedAt !== undefined && placedAt > source.createdAt) {
-        db.update(chiefMessage)
-          .set({
-            createdAt: placedAt,
-            typedAt: sql`coalesce(${chiefMessage.typedAt}, ${chiefMessage.createdAt})`,
-          })
-          .where(eq(chiefMessage.id, id))
-          .run();
-        placed.push({ ...source, createdAt: placedAt });
-      }
       db.insert(coordinatorEntry)
         .values({ chiefMessageId: id, threadId: batch.threadId, conversationId, entryId })
         .onConflictDoUpdate({
@@ -383,7 +370,7 @@ export function consumeCoordinatorInput(
       .set({ state: 'consumed', entryId })
       .where(eq(coordinatorInput.id, batch.id))
       .run();
-    if (batch.kind !== 'steer') return { placed, retired: undefined };
+    if (batch.kind !== 'steer') return { retired: undefined };
     // RETURNING cannot join side tables; snapshot event fields before cascade.
     const retiredGroups = { ...readQuota(db, batch.id), ...readSkillInjection(db, batch.id) };
     const retired = db
@@ -395,7 +382,6 @@ export function consumeCoordinatorInput(
       db.delete(imTurnOrigin).where(eq(imTurnOrigin.stepId, batch.id)).run();
     }
     return {
-      placed,
       retired: retired === undefined ? undefined : { ...retired, ...retiredGroups },
     };
   });

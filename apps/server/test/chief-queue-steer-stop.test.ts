@@ -282,7 +282,7 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
     expect(stripTurnContext(next?.instruction ?? '')).toBe('第二句');
   });
 
-  test('a message the running reply never read reloads below that reply, keeping when it was typed', async () => {
+  test('a message sent while a reply is being written lands where it was sent, above that reply', async () => {
     const w = await setupWorld();
     const first = await w.send('马上要压缩了');
     const turn = await w.claim();
@@ -307,8 +307,8 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
     ).messages
       .filter((m) => m.id === first || m.id === second || m.id === `${turn!.step.id}-reply`)
       .map((m) => m.id);
-    expect(shown).toEqual([first, `${turn!.step.id}-reply`, second]);
-    expect(w.messages().find((m) => m.id === second)!.typedAt).toBe(typedAt);
+    expect(shown).toEqual([first, second, `${turn!.step.id}-reply`]);
+    expect(w.messages().find((m) => m.id === second)!.createdAt).toBe(typedAt);
   });
 
   test('a message from outside the composer while a turn runs waits as queued', async () => {
@@ -459,7 +459,7 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
       )
       .map((m) => m.id);
     expect(ids).toEqual([first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`]);
-    expect(w.messages().find((m) => m.id === steer)!.typedAt).toBe(typedAt);
+    expect(w.messages().find((m) => m.id === steer)!.createdAt).toBe(typedAt);
   });
 
   test('acknowledged mid-turn steer without steerSentAt in body still uses steerPending.sentAt ordering', async () => {
@@ -501,32 +501,6 @@ describe('chief turn queue (T5): one turn per thread, oldest first', () => {
       )
       .map((m) => m.id);
     expect(ids).toEqual([first, `${turn!.step.id}-pre`, steer, `${turn!.step.id}-merged`]);
-  });
-
-  test('stale or future steerSentAt clamps within current.createdAt and ack now', async () => {
-    const w = await setupWorld();
-    const first = await w.send('先查构建状态');
-    const turn = await w.claim();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const earlySteer = await w.send('再补查构建耗时');
-    const typedAt = w.messages().find((m) => m.id === earlySteer)!.createdAt;
-    const stepCreatedAt = w.stepRow(earlySteer)!.createdAt;
-    const earlyBatch = await w.fetchBatch(turn!.step.id);
-    await w.ackBatch(turn!.step.id, earlyBatch.messageIds!, typedAt - 60_000);
-    const clampedEarly = w.messages().find((m) => m.id === earlySteer)!;
-    expect(clampedEarly.createdAt).toBe(stepCreatedAt);
-    expect(clampedEarly.createdAt).toBeGreaterThanOrEqual(typedAt);
-    expect(clampedEarly.typedAt).toBe(typedAt);
-
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    const futureSteer = await w.send('顺便列失败原因');
-    const futureBatch = await w.fetchBatch(turn!.step.id);
-    const ackAt = Date.now();
-    await w.ackBatch(turn!.step.id, futureBatch.messageIds!, ackAt + 60_000);
-    const clampedFuture = w.messages().find((m) => m.id === futureSteer)!;
-    expect(clampedFuture.createdAt).toBeGreaterThanOrEqual(ackAt);
-    expect(clampedFuture.createdAt).toBeLessThanOrEqual(Date.now());
-    expect([first, earlySteer, futureSteer]).toHaveLength(3);
   });
 });
 

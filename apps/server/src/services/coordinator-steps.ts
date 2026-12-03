@@ -28,7 +28,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  ne,
   notLike,
   or,
   type SQL,
@@ -166,60 +165,13 @@ export function claimPendingChiefStep(
     });
     if (lease === null) return null;
     foldQueuedChiefSteps(db, stepRow, claimedAt);
-    const claimedRow = db.select().from(step).where(eq(step.id, stepRow.id)).get() ?? null;
-    if (claimedRow !== null) placeOwnersAfterEarlierTurns(db, claimedRow, claimedAt);
-    return claimedRow;
+    return db.select().from(step).where(eq(step.id, stepRow.id)).get() ?? null;
   });
   if (claimed !== null) {
     openTurnCapture(stepRow.id);
     trackRelayResponsivenessClaim(db, claimed, options.machineId);
   }
   return claimed;
-}
-
-function placeOwnersAfterEarlierTurns(db: Db, head: StepRow, claimedAt: number): void {
-  const owners = head.ownerMessageIds ?? [];
-  if (owners.length === 0) return;
-  const earlierTurns = db
-    .select({ claimedAt: step.claimedAt, finishedAt: step.finishedAt })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, head.buildId),
-        eq(step.kind, 'chief'),
-        isNotNull(step.claimedAt),
-        ne(step.id, head.id),
-      ),
-    )
-    .all();
-  for (const id of owners) {
-    const owner = db
-      .select({ createdAt: chiefMessage.createdAt })
-      .from(chiefMessage)
-      .where(
-        and(
-          eq(chiefMessage.id, id),
-          eq(chiefMessage.threadId, head.buildId),
-          eq(chiefMessage.role, 'user'),
-        ),
-      )
-      .get();
-    if (owner === undefined || owner.createdAt >= claimedAt) continue;
-    const waitedBehindTurn = earlierTurns.some(
-      (turn) =>
-        turn.claimedAt !== null &&
-        turn.claimedAt < claimedAt &&
-        (turn.finishedAt ?? claimedAt) > owner.createdAt,
-    );
-    if (!waitedBehindTurn) continue;
-    db.update(chiefMessage)
-      .set({
-        createdAt: claimedAt,
-        typedAt: sql`coalesce(${chiefMessage.typedAt}, ${chiefMessage.createdAt})`,
-      })
-      .where(eq(chiefMessage.id, id))
-      .run();
-  }
 }
 
 function foldQueuedChiefSteps(db: MachineDeps['db'], head: StepRow, now: number): void {

@@ -43,12 +43,7 @@ export interface InputChannel {
     existingEntryId?: string,
     renew?: boolean,
   ): Promise<NativeInput>;
-  consume(
-    requestId: string,
-    conversationId: string,
-    entryId: string,
-    placedAt?: number,
-  ): Promise<void>;
+  consume(requestId: string, conversationId: string, entryId: string): Promise<void>;
   release(requestId: string, conversationId: string | null): Promise<void>;
   checkpoint(threadId: string, conversationId: string, entryId: string): Promise<void>;
 }

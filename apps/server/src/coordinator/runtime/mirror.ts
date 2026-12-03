@@ -20,6 +20,7 @@ import type { MachineApi } from './machine-api.js';
 export interface EntryRow {
   row: TranscriptRow;
   entryId: string;
+  messageAt: number;
   lastOfEntry: boolean;
 }
 
@@ -61,7 +62,8 @@ export function entryRowSources(
       results.set(message.toolCallId, message);
     }
   }
-  const rows: Omit<EntryRow, 'lastOfEntry'>[] = [];
+  const rows: Omit<EntryRow, 'lastOfEntry' | 'messageAt'>[] = [];
+  const messageAt = new Map<string, number>();
   for (const entry of entries) {
     const message = entry.model?.[0];
     if (
@@ -71,6 +73,7 @@ export function entryRowSources(
     ) {
       continue;
     }
+    messageAt.set(String(entry.id), message.timestamp);
     if (message.stopReason !== 'aborted') {
       rows.push({
         entryId: String(entry.id),
@@ -94,6 +97,7 @@ export function entryRowSources(
         },
       });
     }
+    const finishedAt = message.timestamp + (message.durationMs ?? 0);
     const text = extractTextBlocks(message.content);
     if (text !== '') {
       rows.push({
@@ -102,7 +106,7 @@ export function entryRowSources(
           id: coordinatorTextSourceId(stepId, String(entry.id), storeId),
           role: 'assistant',
           content: [{ type: 'text', text }],
-          createdAt: message.timestamp,
+          createdAt: finishedAt,
         },
       });
     }
@@ -127,13 +131,14 @@ export function entryRowSources(
                 : { result: result.content, isError: result.isError, endedAt: result.timestamp }),
             },
           },
-          createdAt: message.timestamp,
+          createdAt: finishedAt,
         },
       });
     }
   }
   return rows.map((row, index) => ({
     ...row,
+    messageAt: messageAt.get(row.entryId) ?? row.row.createdAt,
     lastOfEntry: rows[index + 1]?.entryId !== row.entryId,
   }));
 }
@@ -178,7 +183,7 @@ export function createTurnMirror(
   let activeView: Promise<void> = Promise.resolve();
   const post = async (entries: readonly EntryRecord[], stoppedEntry?: EntryId) => {
     let assistantTextTs: number | undefined;
-    for (const { row, entryId, lastOfEntry } of entryRowSources(
+    for (const { row, entryId, messageAt, lastOfEntry } of entryRowSources(
       stepId,
       entries,
       storeId,
@@ -193,7 +198,7 @@ export function createTurnMirror(
         Array.isArray(row.content) &&
         row.content[0]?.type === 'text'
       ) {
-        assistantTextTs = row.createdAt;
+        assistantTextTs = messageAt;
       }
     }
     return assistantTextTs;

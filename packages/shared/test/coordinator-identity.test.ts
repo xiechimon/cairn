@@ -1,7 +1,10 @@
 import { expect, test } from 'vitest';
 import {
   coordinatorConversationKey,
+  coordinatorModelCallSourceId,
+  coordinatorStepOfSourceId,
   coordinatorTextSourceId,
+  coordinatorThinkingSourceId,
   coordinatorToolSourceId,
   parseCoordinatorConversationKey,
   parseCoordinatorTextSourceId,
@@ -45,4 +48,15 @@ test('tool call keys cannot collide across store replacement', () => {
   expect(coordinatorToolSourceId('store_one', 'call')).not.toBe(
     coordinatorToolSourceId('store_two', 'call'),
   );
+});
+
+test('text, thinking and model-call rows of a native turn name the step that wrote them', () => {
+  const step = 'dkFnM1ha3n-SmdvOsrPC_';
+  expect(coordinatorStepOfSourceId(coordinatorTextSourceId(step, '7', 'store_one'))).toBe(step);
+  expect(coordinatorStepOfSourceId(coordinatorThinkingSourceId(step, '7', 'store_one'))).toBe(step);
+  expect(coordinatorStepOfSourceId(coordinatorModelCallSourceId(step, '7', 'store_one'))).toBe(
+    step,
+  );
+  expect(coordinatorStepOfSourceId(coordinatorToolSourceId('store_one', 'call_1'))).toBeNull();
+  expect(coordinatorStepOfSourceId(coordinatorTextSourceId(step, '7'))).toBeNull();
 });
