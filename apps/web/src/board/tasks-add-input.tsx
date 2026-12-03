@@ -142,7 +142,7 @@ export function TasksAddInput({
           readOnly={sending}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
+          className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
         />
         <div className="flex flex-none items-center gap-1">
           {projectPickerShown && (

@@ -130,7 +130,7 @@ export function QueuedCapsules({
                       setEditing(null);
                     }
                   }}
-                  className="h-auto min-w-0 flex-1 outline-hidden border-0 bg-transparent p-0 text-meta text-foreground focus-visible:border-transparent focus-visible:ring-0 md:text-meta dark:bg-transparent"
+                  className="h-auto min-w-0 flex-1 outline-hidden -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-meta text-foreground focus-visible:border-transparent focus-visible:ring-0 md:text-meta dark:bg-transparent"
                 />
                 <IconTooltip
                   label={t('保存')}

@@ -122,7 +122,11 @@ test('the plus button opens the add field under the tabs, with the reference met
       tile: `${tile.width}x${tile.height}`,
       tileInset: [Math.round(tile.left - fieldBox.left), Math.round(tile.top - fieldBox.top)],
       glyph: glyph.width,
-      textOnRowTitles: Math.round(text.left - row.left),
+      textOnRowTitles: Math.round(
+        text.left +
+          Number.parseFloat(getComputedStyle(root.querySelector('[data-testid="tasks-add-input"]')!).paddingLeft) -
+          row.left,
+      ),
       arrow: `${arrow.width}x${arrow.height}`,
       arrowGlyph: arrowGlyph.width,
       arrowCentreFromRight: Math.round(fieldBox.right - (arrow.left + arrow.width / 2)),

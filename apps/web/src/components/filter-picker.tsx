@@ -262,7 +262,7 @@ export function FilterPicker({
                 placeholder={placeholder}
                 aria-label={filterLabel ?? t('筛选{noun}', { noun })}
                 readOnly={!filterable}
-                className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-foreground outline-hidden placeholder:text-content-tertiary"
+                className="h-full min-w-0 flex-1 -ml-0.5 border-0 bg-transparent py-0 pr-0 pl-0.5 text-ui text-foreground outline-hidden placeholder:text-content-tertiary"
               />
               {filterable && !loading && (
                 <span className="flex-none text-caption text-content-tertiary">

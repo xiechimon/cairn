@@ -248,7 +248,7 @@ export function SelectionReply({
                   value={text}
                   onChange={(event) => setText(event.target.value)}
                   onKeyDown={onBoxKey}
-                  className="max-h-30 min-h-6 resize-none border-0 bg-transparent p-0 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
+                  className="max-h-30 min-h-6 -ml-0.5 resize-none border-0 bg-transparent py-0 pr-0 pl-0.5 outline-hidden text-ui text-foreground placeholder:text-content-tertiary focus-visible:ring-0 md:text-ui dark:bg-transparent"
                 />
                 <div
                   data-testid="selection-quote-hint"

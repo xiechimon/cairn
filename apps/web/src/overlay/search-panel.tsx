@@ -485,7 +485,7 @@ export function SearchPanel({
           ))}
           <Input
             ref={attachInput}
-            className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 p-0 text-card-title md:text-card-title leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
+            className="flex-1 min-w-24 h-auto border-none shadow-none ring-0 -ml-0.5 py-0 pr-0 pl-0.5 text-card-title md:text-card-title leading-5 rounded-none bg-transparent dark:bg-transparent text-foreground placeholder:text-content-tertiary focus-visible:border-transparent focus-visible:!ring-0 focus-visible:outline-none"
             value={text}
             aria-label={t('搜索')}
             placeholder={t(
