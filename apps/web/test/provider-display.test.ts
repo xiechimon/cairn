@@ -986,6 +986,20 @@ it.each([
 });
 
 it.each([
+  { name: 'runner offline', patch: { runnerOffline: true } },
+  { name: 'runner signed out', patch: { runnerLogin: 'missing_local_login' } },
+] as const)('keeps the $name warning when every pool is out', ({ patch }) => {
+  const { row } = renderAccount({
+    ...AGY,
+    ...agyModels,
+    ...patch,
+    windows: [windowOf('gemini-weekly', 1, NOW + 40 * HOUR), windowOf('3p-5h', 1, NOW + 2 * HOUR)],
+  }, AGY_MODELS);
+  expect(row).toContain('data-status="warn"');
+  expect(row).not.toContain('data-status="exhausted"');
+});
+
+it.each([
   { name: 'Claude', account: CLAUDE, pools: ['all'] },
   { name: 'host Antigravity', account: { ...AGY, ...agyModels }, pools: ['gemini', '3p'] },
 ])('says an unread $name reading is unknown, not zero, and keeps the final row shape', ({ account, pools }) => {

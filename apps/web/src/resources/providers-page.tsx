@@ -237,7 +237,11 @@ function withQuotaSummary(
 ): { account: SubscriptionAccount; summary: QuotaSummaryState | null } {
   const pools = quotaPools(currentQuotaWindows(account.windows, now));
   if (pools.length > 0) {
-    const exhausted = account.state === 'ok' ? poolsExhausted(pools) : null;
+    const healthy =
+      account.state === 'ok' &&
+      account.runnerOffline !== true &&
+      (account.runnerLogin === undefined || account.runnerLogin === 'ok');
+    const exhausted = healthy ? poolsExhausted(pools) : null;
     return {
       account:
         exhausted === null
