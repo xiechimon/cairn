@@ -204,7 +204,7 @@ export async function signInWithPassword(password: string): Promise<PasswordSign
       body: JSON.stringify({ password }),
     });
     if (response.status === 204) {
-      applyVerdict('authenticated', 'waiting', true);
+      await startRecovery('confirming', async () => applyVerdict('authenticated', 'waiting', true));
       return 'ok';
     }
     if (response.status === 401) return 'wrong-password';

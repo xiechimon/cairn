@@ -16,6 +16,7 @@ const SESSION = '/api/auth/session';
 const ACCESS = '/api/auth/access';
 const DESCRIPTOR = '/api/remote/descriptor';
 const PAIR = '/api/remote/pair';
+const PASSWORD = '/api/auth/password';
 const PROJECTS = '/api/projects';
 const TEAMS = '/api/teams';
 const POLL = '/api/machine/enroll/poll';
@@ -207,6 +208,28 @@ describe('the sign-in gate', () => {
       stopObserving();
       stopWatching();
     }
+  });
+
+  it('keeps a password sign-in when a probe sent before it answers 401 afterwards', async () => {
+    const staleProbe = deferred<Response>();
+    let signedIn = false;
+    const { calls } = transport({
+      [PROJECTS]: () => (signedIn ? Response.json([]) : unauthorized()),
+      [SESSION]: () => staleProbe.promise,
+      [PASSWORD]: () => {
+        signedIn = true;
+        return authenticated();
+      },
+    });
+    const projects = request(PROJECTS);
+    await vi.waitFor(() => expect(calls()).toContain(SESSION), { timeout: 250 });
+
+    await expect(auth.signInWithPassword('correct horse battery')).resolves.toBe('ok');
+    staleProbe.resolve(unauthorized());
+
+    await expect(projects).resolves.toEqual([]);
+    await turn();
+    expect(auth.authSnapshot()).toMatchObject({ gateOpen: false, rejected: false });
   });
 
   it('makes concurrent 401s wait for one probe and retry once each', async () => {
