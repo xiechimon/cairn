@@ -161,7 +161,7 @@ export function moveQueueToReplacement(
   else apply();
 }
 
-export function cacheUserMessage(
+export function cacheMessage(
   qc: QueryClient,
   conversationId: string,
   value: unknown,
@@ -173,7 +173,7 @@ export function cacheUserMessage(
     ? conversationMessagesResponseSchema.shape.queuedMessages.unwrap().element.safeParse(value).data
     : undefined;
   const message = queued ? undefined : transcriptRowSchema.safeParse(value).data;
-  if (capsule === undefined && message?.role !== 'user') return;
+  if (capsule === undefined && message === undefined) return;
   trackQueueConfirmations(qc);
   const deliveredFrom = message?.role === 'user' ? source : undefined;
   const queryKey = ['messages', conversationId, 'pages'];
@@ -202,6 +202,7 @@ export function cacheUserMessage(
       queueIds.get(target)?.confirmed.has(capsule.id)
     )
       return data;
+    if (data === undefined && message !== undefined && message.role !== 'user') return data;
     const current = data ?? emptyPages();
     const alreadyLoaded =
       message !== undefined &&

@@ -656,16 +656,20 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
             className={`${BUBBLE_COL_CLS} items-end pe-1.5`}
             data-testid="chief-msg-col"
           >
-            {sentFiles.length > 0 && (
-              <div className={`relative max-w-full ${showBubble ? 'mb-2' : ''}`}>
+            {sentFiles.length > 0 && showBubble && (
+              <div className="relative mb-2 max-w-full">
                 <SentAttachments files={sentFiles} />
               </div>
             )}
-            {showBubble && (
-              <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
-                {bubble}
-              </MessageMeta>
-            )}
+            <MessageMeta side="owner" actions={actions} note={channelNote} disabled={sending}>
+              {showBubble ? (
+                bubble
+              ) : (
+                <div className="max-w-full">
+                  <SentAttachments files={sentFiles} />
+                </div>
+              )}
+            </MessageMeta>
             {failed && (
               <UnsentSendRetry
                 onRetry={

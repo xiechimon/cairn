@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { refreshQueriesOnGateClose, STREAM_REFRESH_QUIET_MS } from '../src/api/invalidate.js';
-import { cacheUserMessage, moveQueueToReplacement } from '../src/api/message-cache.js';
+import { cacheMessage, moveQueueToReplacement } from '../src/api/message-cache.js';
 import { SSE_BIZ_SILENCE_BASE_MS } from '../src/api/sse-connection.js';
 import { startConversationStream, startTeamStream } from '../src/api/sse.js';
 import { applyTeamStreamEvent, optimisticTodo } from '../src/api/team-stream-cache.js';
@@ -225,7 +225,7 @@ const matrix: {
   { event: 'queued message rollover → cancel source and target reads', base: ['transcript', 'target'],
     effect: 'cancel', fire: () => moveQueueToReplacement(qc, buildId, 'build-next') },
   { event: 'saved user message cache patch → cancel its earlier read', base: ['transcript'],
-    effect: 'cancel', fire: () => cacheUserMessage(qc, buildId, request) },
+    effect: 'cancel', fire: () => cacheMessage(qc, buildId, request) },
 ];
 
 beforeEach(() => {

@@ -41,7 +41,7 @@ import {
 import { invalidateEventQueries, recoverQueries, refreshQueries } from './invalidate.js';
 import { liveThinkingStore } from './live-thinking.js';
 import { thinkingOfContent } from './mappers.js';
-import { cacheUserMessage, trackQueueConfirmations } from './message-cache.js';
+import { cacheMessage, trackQueueConfirmations } from './message-cache.js';
 import { notificationDisplayFor } from './notification-display.js';
 import { connect, SSE_SILENCE_WATCHDOG_MS, type StreamTarget } from './sse-connection.js';
 import { hasInFlightWork } from './sse-guards.js';
@@ -457,7 +457,7 @@ function connectConversation(
               deliveredFromId: delivered?.conversationId,
               todoId: [...listeners].find((listener) => listener.todoId !== undefined)?.todoId,
             },
-            legacy ? undefined : () => cacheUserMessage(qc, targetConversationId, row, delivered),
+            legacy ? undefined : () => cacheMessage(qc, targetConversationId, row, delivered),
           );
           const clientMessageId = conversationMessageEventSchema.shape.clientMessageId.safeParse(
             ev.clientMessageId,

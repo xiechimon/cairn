@@ -89,3 +89,70 @@ for (const width of [1440, 390]) {
     expect(mark.x + mark.width).toBeGreaterThan(last.x + last.width - 24);
   });
 }
+
+const IMAGE_ONLY_WECHAT_TURN: Row[] = [
+  { id: 'im-wechat-img-1', role: 'user', content: '![wechat-shot.png](attachment:wechat-shot.png)', createdAt: 100 },
+  {
+    id: 'msg-img-reply-1',
+    role: 'assistant',
+    content: [{ type: 'text', text: '收到图片，我来看一下。' }],
+    createdAt: 101,
+  },
+];
+
+for (const theme of ['light', 'dark'] as const) {
+  for (const width of [1440, 390]) {
+    test(`an image-only IM turn shows its channel marker underneath the attachment · ${width} · ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
+      await mockLive(page, { threads: [THREAD], messages: IMAGE_ONLY_WECHAT_TURN }, (path, route) => {
+        if (path.startsWith('/api/attachments/')) return route.fulfill({ status: 404, body: '' });
+        return undefined;
+      });
+      await page.goto('/app');
+
+      const home = page.getByTestId('home-c');
+      const attachments = home.getByTestId('chief-sent-attachments');
+      await expect(attachments).toHaveCount(1);
+      const marker = home.getByTestId('chief-user-channel');
+      await expect(marker).toHaveCount(1);
+      await expect(marker).toHaveText('来自微信');
+      const attBox = await attachments.boundingBox();
+      const markBox = await marker.boundingBox();
+      if (attBox === null || markBox === null) throw new Error('attachment or mark not laid out');
+      expect(markBox.y).toBeGreaterThanOrEqual(attBox.y + attBox.height);
+      expect(markBox.x + markBox.width).toBeGreaterThan(attBox.x + attBox.width - 24);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    });
+  }
+}
+
+const WECHAT_TEXT_THEN_IMAGE: Row[] = [
+  { id: 'im-wechat-seq-1', role: 'user', content: '先发一句说明', createdAt: 100 },
+  { id: 'im-wechat-seq-2', role: 'user', content: '![wechat-shot.png](attachment:wechat-shot.png)', createdAt: 101 },
+];
+
+test('a same-channel run ending with an image-only message shows the channel marker once under the image', async ({
+  page,
+}) => {
+  await mockLive(page, { threads: [THREAD], messages: WECHAT_TEXT_THEN_IMAGE }, (path, route) => {
+    if (path.startsWith('/api/attachments/')) return route.fulfill({ status: 404, body: '' });
+    return undefined;
+  });
+  await page.goto('/app');
+
+  const home = page.getByTestId('home-c');
+  const attachments = home.getByTestId('chief-sent-attachments');
+  await expect(attachments).toHaveCount(1);
+  const marks = home.getByTestId('chief-user-channel');
+  await expect(marks).toHaveCount(1);
+  await expect(marks).toHaveText('来自微信');
+  const attBox = await attachments.boundingBox();
+  const markBox = await marks.first().boundingBox();
+  if (attBox === null || markBox === null) throw new Error('attachment or mark not laid out');
+  expect(markBox.y).toBeGreaterThanOrEqual(attBox.y + attBox.height);
+});

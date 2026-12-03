@@ -154,7 +154,7 @@ import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
 import {
-  cacheUserMessage,
+  cacheMessage,
   confirmQueuedMessageRemoval,
   moveQueueToReplacement,
 } from './message-cache.js';
@@ -1990,7 +1990,7 @@ export function useApiMutations(teamId: string | undefined) {
         qc.setQueryData<ChiefThread[]>(threadsKey, (threads) =>
           upsertChiefThread(threads, result.thread),
         );
-        cacheUserMessage(qc, result.thread.id, result.message);
+        cacheMessage(qc, result.thread.id, result.message);
         invalidateChiefScope(result.thread.id);
       },
     }),
@@ -2497,7 +2497,7 @@ export function useApiMutations(teamId: string | undefined) {
         if (input.cancelQueued === true && input.queuedMessageId !== undefined)
           confirmQueuedMessageRemoval(qc, input.conversationId, input.queuedMessageId);
         else
-          cacheUserMessage(qc, data.conversationId ?? input.conversationId, data.message, {
+          cacheMessage(qc, data.conversationId ?? input.conversationId, data.message, {
             conversationId: input.conversationId,
             messageId: input.queuedMessageId,
           });
