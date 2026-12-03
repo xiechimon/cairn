@@ -1,7 +1,6 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { AppSidebar } from '../board/app-sidebar.js';
-import { RemoteUpdateBar } from '../board/remote-update-bar.js';
 import type { SidebarSelected } from '../board/sidebar.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -157,7 +156,6 @@ export function PageShell({
             )}
           </div>
         </div>
-        {!embedded && <RemoteUpdateBar />}
       </div>
     </div>
   );

@@ -53,13 +53,6 @@ const emitRemote = (page: Page, state: Record<string, unknown>) =>
 const calls = (page: Page) =>
   page.evaluate(() => ({ ...(window as unknown as { __updateCalls: Calls }).__updateCalls }));
 
-function boxesOverlap(
-  a: { x: number; y: number; width: number; height: number },
-  b: { x: number; y: number; width: number; height: number },
-): boolean {
-  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-}
-
 test.describe('desktop shell', () => {
   test.use({ userAgent: `Mozilla/5.0 ${DESKTOP_SHELL_USER_AGENT}` });
 
@@ -257,7 +250,7 @@ test.describe('desktop shell', () => {
   });
 
   for (const theme of ['light', 'dark'] as const) {
-    test(`remote update bar never overlaps sidebar footer, composer, or desktop update button in ${theme}`, async ({
+    test(`remote update states use one toast and never render a bottom bar in ${theme}`, async ({
       page,
     }, testInfo) => {
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
@@ -273,79 +266,88 @@ test.describe('desktop shell', () => {
       });
       await page.goto('/app?scenario=board-inbox');
 
-      const bar = page.getByTestId('remote-update-bar');
-      const footer = page.getByTestId('sidebar-footer');
-      const update = footer.getByTestId('desktop-update');
-      const settings = footer.getByTestId('sidebar-settings');
-      const composer = page.locator('[data-testid="home-c"] .chief-composer');
-
-      await expect(bar).toBeVisible();
-      await emit(page, { status: 'error', message: '下载中断' });
-      await expect(update).toBeVisible();
-      await expect(composer).toBeVisible();
-
-      for (const state of [
-        { phase: 'old-server', serverVersion: null, serverCommit: null, updaterState: 'unsupported', percent: null, reason: 'no-updater' },
-        { phase: 'unsupported', serverVersion: '0.42.0', serverCommit: 'abc1234', updaterState: 'unsupported', percent: null, reason: 'no-updater' },
-        { phase: 'failed', serverVersion: '0.42.0', serverCommit: 'abc1234', updaterState: 'failed', percent: null, reason: 'offline' },
-        { phase: 'updating', serverVersion: '0.42.0', serverCommit: 'abc1234', updaterState: 'downloading', percent: 45, reason: null },
-      ]) {
-        await emitRemote(page, { appVersion: '0.43.0', targetVersion: '0.43.0', ...state });
-        await expect(bar).toBeVisible();
-
-        const barBox = await bar.boundingBox();
-        const footerBox = await footer.boundingBox();
-        const updateBox = await update.boundingBox();
-        const settingsBox = await settings.boundingBox();
-        const composerBox = await composer.boundingBox();
-
-        expect(barBox).not.toBeNull();
-        expect(footerBox).not.toBeNull();
-        expect(updateBox).not.toBeNull();
-        expect(settingsBox).not.toBeNull();
-        expect(composerBox).not.toBeNull();
-
-        expect(boxesOverlap(barBox!, footerBox!)).toBe(false);
-        expect(boxesOverlap(barBox!, updateBox!)).toBe(false);
-        expect(boxesOverlap(barBox!, settingsBox!)).toBe(false);
-        expect(boxesOverlap(barBox!, composerBox!)).toBe(false);
-      }
+      const toast = page.locator('[data-sonner-toast]').first();
+      await expect(page.getByTestId('remote-update-bar')).toHaveCount(0);
+      await expect(toast).toContainText('这台远程主机版本较旧');
+      await expect(toast.getByRole('button', { name: '重新检查' })).toBeVisible();
+      await toast.getByRole('button', { name: '重新检查' }).click();
+      expect((await calls(page)).remoteRetry).toBe(1);
 
       await emitRemote(page, {
-        phase: 'old-server',
-        serverVersion: null,
-        serverCommit: null,
+        phase: 'updating',
+        serverVersion: '0.42.0',
+        serverCommit: 'abc1234',
         appVersion: '0.43.0',
         targetVersion: '0.43.0',
-        updaterState: 'unsupported',
-        percent: null,
-        reason: 'no-updater',
+        updaterState: 'downloading',
+        percent: 45,
+        reason: null,
       });
-      await update.click();
-      expect((await calls(page)).check).toBe(1);
+      await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+      await expect(toast).toContainText('正在把远程主机更新到 0.43.0（45%）');
+      await expect(toast).not.toContainText('重新检查');
+      await expect(toast.getByRole('button', { name: '重新检查' })).toHaveCount(0);
+      await expect(page.getByTestId('remote-update-bar')).toHaveCount(0);
 
-      const shot = testInfo.outputPath(`remote-update-bar-1440-${theme}.png`);
+      const shot = testInfo.outputPath(`remote-update-toast-1440-${theme}.png`);
       await page.screenshot({ path: shot });
-      await testInfo.attach(`remote-update-bar-1440-${theme}`, {
+      await testInfo.attach(`remote-update-toast-1440-${theme}`, {
         path: shot,
         contentType: 'image/png',
       });
-
-      await page.getByTestId('remote-update-action').click();
-      expect((await calls(page)).remoteRetry).toBe(1);
-
-      await settings.click();
-      await expect(page.getByRole('dialog')).toBeVisible();
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog')).toHaveCount(0);
     });
   }
 
-  test('remote update bar stays below peek sidebar footer when sidebar is collapsed', async ({
+  test('closing a remote update toast suppresses repeats for the same state but not the next phase', async ({
     page,
-  }, testInfo) => {
-    await page.addInitScript(() => localStorage.setItem('cairn.sidebar-collapsed', '1'));
+  }) => {
     await fakeBridge(page, {
+      phase: 'updating',
+      serverVersion: '0.42.0',
+      serverCommit: 'abc1234',
+      appVersion: '0.43.0',
+      targetVersion: '0.43.0',
+      updaterState: 'downloading',
+      percent: 45,
+      reason: null,
+    });
+    await page.goto('/app?scenario=board-inbox');
+    const toast = page.locator('[data-sonner-toast]').first();
+    await expect(toast).toContainText('正在把远程主机更新到 0.43.0（45%）');
+    await toast.locator('[data-close-button]').click();
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+
+    await emitRemote(page, {
+      phase: 'updating',
+      serverVersion: '0.42.0',
+      serverCommit: 'abc1234',
+      appVersion: '0.43.0',
+      targetVersion: '0.43.0',
+      updaterState: 'downloading',
+      percent: 46,
+      reason: null,
+    });
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
+
+    await emitRemote(page, {
+      phase: 'restarting',
+      serverVersion: '0.42.0',
+      serverCommit: 'abc1234',
+      appVersion: '0.43.0',
+      targetVersion: '0.43.0',
+      updaterState: 'restarting',
+      percent: null,
+      reason: null,
+    });
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+    await expect(page.locator('[data-sonner-toast]').first()).toContainText('远程主机正在重启');
+    await expect(page.getByTestId('remote-update-bar')).toHaveCount(0);
+  });
+
+  test('a closed remote failure toast comes back when the same failure recurs after a new attempt', async ({
+    page,
+  }) => {
+    const offline = {
       phase: 'failed',
       serverVersion: '0.42.0',
       serverCommit: 'abc1234',
@@ -354,29 +356,30 @@ test.describe('desktop shell', () => {
       updaterState: 'failed',
       percent: null,
       reason: 'offline',
-    });
+    };
+    await fakeBridge(page, offline);
     await page.goto('/app?scenario=board-inbox');
+    const failure = page.locator('[data-sonner-toast]').filter({ hasText: '远程主机无法连接更新服务' });
+    await expect(failure).toHaveCount(1);
+    await failure.locator('[data-close-button]').click();
+    await expect(failure).toHaveCount(0);
 
-    const bar = page.getByTestId('remote-update-bar');
-    await expect(bar).toBeVisible();
-    await emit(page, { status: 'error', message: '下载中断' });
-    await page.getByTestId('sidebar-reopen').hover();
-    const peek = page.getByTestId('sidebar-peek');
-    await expect(peek).toHaveAttribute('data-open', '');
-
-    const update = peek.getByTestId('desktop-update');
-    await expect(update).toBeVisible();
-    const shot = testInfo.outputPath('remote-update-bar-peek-collapsed.png');
-    await page.screenshot({ path: shot });
-    await testInfo.attach('remote-update-bar-peek-collapsed', {
-      path: shot,
-      contentType: 'image/png',
+    await emitRemote(page, {
+      ...offline,
+      phase: 'updating',
+      updaterState: 'downloading',
+      percent: 10,
+      reason: null,
     });
-    await update.click();
-    expect((await calls(page)).check).toBe(1);
+    await expect(page.locator('[data-sonner-toast]').first()).toContainText('正在把远程主机更新到 0.43.0（10%）');
+
+    await emitRemote(page, offline);
+    await expect(failure).toHaveCount(1);
+    await failure.getByRole('button', { name: '重试' }).click();
+    expect((await calls(page)).remoteRetry).toBe(1);
   });
 
-  test('remote update bar does not overlap phone tabs or overflow on 390px narrow viewports', async ({
+  test('remote update toast leaves the phone shell without a bottom bar on 390px', async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -392,35 +395,20 @@ test.describe('desktop shell', () => {
     });
     await page.goto('/app?scenario=board-inbox');
 
-    const bar = page.getByTestId('remote-update-bar');
-    const phoneTabs = page.locator('[data-slot="phone-tabs"]');
-    const composer = page.locator('[data-testid="home-c"] .chief-composer');
-
-    await expect(bar).toBeVisible();
-    await expect(phoneTabs).toBeVisible();
-    await expect(composer).toBeVisible();
-
-    const barBox = await bar.boundingBox();
-    const tabsBox = await phoneTabs.boundingBox();
-    const composerBox = await composer.boundingBox();
-    expect(barBox).not.toBeNull();
-    expect(tabsBox).not.toBeNull();
-    expect(composerBox).not.toBeNull();
-
-    expect(boxesOverlap(barBox!, tabsBox!)).toBe(false);
-    expect(boxesOverlap(barBox!, composerBox!)).toBe(false);
-    expect(boxesOverlap(tabsBox!, composerBox!)).toBe(false);
-
+    await expect(page.getByTestId('remote-update-bar')).toHaveCount(0);
+    const toast = page.locator('[data-sonner-toast]').first();
+    await expect(toast).toContainText('这台远程主机版本较旧');
+    await expect(page.locator('[data-slot="phone-tabs"]')).toBeVisible();
+    await expect(page.locator('[data-testid="home-c"] .chief-composer')).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     expect(overflow).toBe(false);
 
-    const shot = testInfo.outputPath('remote-update-bar-390.png');
+    const shot = testInfo.outputPath('remote-update-toast-390.png');
     await page.screenshot({ path: shot });
-    await testInfo.attach('remote-update-bar-390', { path: shot, contentType: 'image/png' });
-
-    await page.getByTestId('remote-update-action').click();
+    await testInfo.attach('remote-update-toast-390', { path: shot, contentType: 'image/png' });
+    await toast.getByRole('button', { name: '重新检查' }).click();
     expect((await calls(page)).remoteRetry).toBe(1);
   });
 });

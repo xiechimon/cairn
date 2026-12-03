@@ -2586,13 +2586,14 @@
       "id": "server-status",
       "name": "Server backup and deploy status",
       "summary": "Banners that warn when backups are stale or the deployed server lags main.",
-      "states": "Hidden while healthy; a warning banner when backups are stale or the deploy lags.",
+      "states": "Hidden while healthy; backup/deploy warnings appear in their owning surfaces, web deploy pending appears as a small sidebar refresh button, and remote-host update state appears as a toast.",
       "centrality": 3,
       "status": "shipped",
       "code": {
         "web": [
           "apps/web/src/board/backup-banner.tsx",
-          "apps/web/src/board/remote-update-bar.tsx",
+          "apps/web/src/board/remote-update-toast.tsx",
+          "apps/web/src/board/web-deploy-refresh-button.tsx",
           "apps/web/src/routes/backup-page.tsx",
           "apps/web/src/resources/backup-settings-section.tsx"
         ],

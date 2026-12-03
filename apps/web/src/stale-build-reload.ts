@@ -1,25 +1,11 @@
 const RELOADED_AT_KEY = 'cairn.staleBuildReloadAt';
 const RELOAD_GUARD_MS = 30_000;
 
-interface NewDeploySnapshot {
-  availableEntry: string | null;
-  dismissedEntry: string | null;
-}
-
 const deployListeners = new Set<() => void>();
-let deployState: NewDeploySnapshot = { availableEntry: null, dismissedEntry: null };
-let visibleDeployEntry: string | null = null;
+let availableDeployEntry: string | null = null;
 let refreshDeployAction: (() => void) | null = null;
 
-function syncVisibleDeployEntry(): void {
-  visibleDeployEntry =
-    deployState.availableEntry !== null && deployState.availableEntry !== deployState.dismissedEntry
-      ? deployState.availableEntry
-      : null;
-}
-
 function notifyDeployListeners(): void {
-  syncVisibleDeployEntry();
   for (const listener of deployListeners) listener();
 }
 
@@ -29,21 +15,15 @@ export const newDeployPrompt = {
       actions.prepareReload?.();
       actions.refresh();
     };
-    if (deployState.availableEntry === entry) return;
-    deployState = { ...deployState, availableEntry: entry };
-    notifyDeployListeners();
-  },
-  dismiss(): void {
-    if (deployState.availableEntry === null) return;
-    if (deployState.dismissedEntry === deployState.availableEntry) return;
-    deployState = { ...deployState, dismissedEntry: deployState.availableEntry };
+    if (availableDeployEntry === entry) return;
+    availableDeployEntry = entry;
     notifyDeployListeners();
   },
   refresh(): void {
     refreshDeployAction?.();
   },
   availableEntry(): string | null {
-    return visibleDeployEntry;
+    return availableDeployEntry;
   },
   subscribe(listener: () => void): () => void {
     deployListeners.add(listener);
@@ -54,7 +34,7 @@ export const newDeployPrompt = {
 };
 
 export function resetNewDeployPromptForTest(): void {
-  deployState = { availableEntry: null, dismissedEntry: null };
+  availableDeployEntry = null;
   refreshDeployAction = null;
   notifyDeployListeners();
 }

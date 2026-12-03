@@ -1001,7 +1001,7 @@ Reach:
 
 **Server backup and deploy status** (shipped, centrality 3). Banners that warn when backups are stale or the deployed server lags main.
 
-States: Hidden while healthy; a warning banner when backups are stale or the deploy lags.
+States: Hidden while healthy; backup/deploy warnings appear in their owning surfaces, web deploy pending appears as a small sidebar refresh button, and remote-host update state appears as a toast.
 
 Reach:
 
@@ -1011,7 +1011,7 @@ Reach:
 - Web routes: none
 - Settings: `设置` (Settings) › `安全与数据` (Security & Data) › `数据与备份` (Data and backups)
 - Keyboard shortcuts in its code: none
-- Test ids in its code: `account-backup`, `backup-export-all`, `backup-history-list`, `backup-history-toggle`, `backup-import-confirm`, `backup-import-progress`, `backup-import-trigger`, `backup-restore-confirm`, `backup-run-now`, `backup-snapshot-row`, `backup-status-text`, `backup-warning`, `new-deploy-dismiss`, `remote-update-action`, `remote-update-bar`
+- Test ids in its code: `account-backup`, `backup-export-all`, `backup-history-list`, `backup-history-toggle`, `backup-import-confirm`, `backup-import-progress`, `backup-import-trigger`, `backup-restore-confirm`, `backup-run-now`, `backup-snapshot-row`, `backup-status-text`, `backup-warning`, `new-deploy-refresh`
 - Research: [docs/research/deploy-drain-2026-11-09.md](../../../docs/research/deploy-drain-2026-11-09.md)
 - Frontend design: **gap**: the banners have no design
 - Backend design: [docs/ops/deploy-drain-design.md](../../../docs/ops/deploy-drain-design.md)

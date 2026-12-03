@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { useServerVersion } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { formatServerVersion } from '../board/remote-update-bar.js';
+import { formatServerVersion } from '../board/remote-update-toast.js';
 import { SettingsPanel } from '../components/settings-list.js';
 import { ToggleSwitch } from '../components/toggle-switch.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';

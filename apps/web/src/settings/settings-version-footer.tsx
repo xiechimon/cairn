@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useServerVersion } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useDesktopUpdateControl } from '../board/desktop-update.js';
-import { formatServerVersion } from '../board/remote-update-bar.js';
+import { formatServerVersion } from '../board/remote-update-toast.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
 

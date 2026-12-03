@@ -144,14 +144,14 @@ probing ──200, remote >= app──▶ current
 | `<CAIRN_HOME>/host-update-request.json` | `apps/server` (`POST /api/server/update`) | `apps/server` (dedupe/idle re-kick), `apps/desktop/src/main.ts`, `apps/desktop/src/background-updater.ts` |
 | `<CAIRN_HOME>/host-update-status.json` | `apps/desktop/src/main.ts` (local mode), `apps/desktop/src/background-updater.ts` | `apps/server` (`GET /api/server/version`, `POST /api/server/update`) |
 | `<userData>/update-state.json` & `update.lock` | Existing `updater.ts`, `launch-update.ts`, `background-update.ts` (unchanged) | Existing updater modules (unchanged) |
-| `RemoteVersionState` (in-memory in client `main.ts`) | `createRemoteVersionController` in `apps/desktop/src/main.ts` | `app.setAboutPanelOptions`, `appMenuTemplate`, `desktop-update:state` & `desktop-update:remote-state` IPC, `preload.ts` fallback bar |
-| `GET /api/server/version` (in web UI) | `apps/server` | `AccountPage`, `DesktopHostPanel`, `DesktopUpdateButton`, `RemoteUpdateBar` |
+| `RemoteVersionState` (in-memory in client `main.ts`) | `createRemoteVersionController` in `apps/desktop/src/main.ts` | `app.setAboutPanelOptions`, `appMenuTemplate`, `desktop-update:state` & `desktop-update:remote-state` IPC, `preload.ts` fallback floating notice |
+| `GET /api/server/version` (in web UI) | `apps/server` | `AccountPage`, `DesktopHostPanel`, `DesktopUpdateButton`, `RemoteUpdateToasts` |
 
 ## Failure behavior and compatibility
 
 | Failure / compatibility case | System behavior | User-facing copy & action |
 |---|---|---|
-| Old server without `/api/server/version` (404) | Client records `old-server`, sets About to Unknown, stops auto-trigger; `preload.ts` renders quiet fallback bar if loaded old web bundle did not mount `RemoteUpdateBar` | `这台远程主机版本较旧，无法自动更新，请在该电脑上更新 Cairn。` / `This remote host is too old to update automatically. Update Cairn on that computer.` + `重新检查` / `Check again` |
+| Old server without `/api/server/version` (404) | Client records `old-server`, sets About to Unknown, stops auto-trigger; `preload.ts` renders a quiet floating fallback notice if the loaded old web bundle did not mount `RemoteUpdateToasts` | `这台远程主机版本较旧，无法自动更新，请在该电脑上更新 Cairn。` / `This remote host is too old to update automatically. Update Cairn on that computer.` + `重新检查` / `Check again` |
 | Server has `/api/server/version` but `updater.supported === false` | Client displays actual server version, records `unsupported`, does not trigger update | `这台远程主机无法自动更新，请在该电脑上手动更新 Cairn。` / `This remote host cannot update automatically. Update Cairn on that computer.` + `重新检查` / `Check again` |
 | Remote host cannot reach GitHub Releases (`reason: 'offline'`) | Stops auto-retry for this version pair | `远程主机无法连接更新服务，请稍后重试。` / `The remote host could not reach the update service.` + `重试` / `Retry` |
 | Client app version is newer than latest published release (`reason: 'no-release'` or `up-to-date` while still older) | Stops auto-retry for this version pair so no loop occurs | `远程主机尚无可用的新版本。` / `No newer release is available for the remote host yet.` + `重新检查` / `Check again` |

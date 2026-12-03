@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, test, vi } from 'vitest';
-import { RemoteUpdateBar } from '../src/board/remote-update-bar.js';
+import { WebDeployRefreshButton } from '../src/board/web-deploy-refresh-button.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   entryScriptOf,
@@ -167,11 +167,8 @@ test('notifies only when a newer distinct build deploys and refreshes explicitly
   await tab.tick();
   expect(newDeployPrompt.availableEntry()).toBe('/assets/index-NEW-1.js');
 
-  newDeployPrompt.dismiss();
-  expect(newDeployPrompt.availableEntry()).toBeNull();
-
   await tab.show();
-  expect(newDeployPrompt.availableEntry()).toBeNull();
+  expect(newDeployPrompt.availableEntry()).toBe('/assets/index-NEW-1.js');
 
   latestEntry = '/assets/index-NEW-2.js';
   await tab.tick();
@@ -182,28 +179,29 @@ test('notifies only when a newer distinct build deploys and refreshes explicitly
   tab.dispose();
 });
 
-test('renders the quiet web deploy prompt inside RemoteUpdateBar only when a deploy is pending', () => {
+test('renders a pending web deploy as a small sidebar refresh button, never a bottom bar', () => {
   vi.stubGlobal('window', {});
-  const emptyHtml = renderToStaticMarkup(
-    createElement(I18nProvider, {
-      initialLocale: 'zh',
-      children: createElement(RemoteUpdateBar),
-    }),
-  );
-  expect(emptyHtml).toBe('');
+  const renderButton = () =>
+    renderToStaticMarkup(
+      createElement(I18nProvider, {
+        initialLocale: 'zh',
+        children: createElement(WebDeployRefreshButton, {
+          iconClassName: 'icon',
+          idleClassName: 'idle',
+        }),
+      }),
+    );
+  expect(renderButton()).toBe('');
 
   newDeployPrompt.mark('/assets/index-NEW.js', {
     refresh: () => {},
   });
-  const activeHtml = renderToStaticMarkup(
-    createElement(I18nProvider, {
-      initialLocale: 'zh',
-      children: createElement(RemoteUpdateBar),
-    }),
-  );
+  const activeHtml = renderButton();
+  expect(activeHtml).toContain('data-testid="new-deploy-refresh"');
+  expect(activeHtml).toContain('data-slot="new-deploy-mark"');
   expect(activeHtml).toContain('页面已有新版本');
   expect(activeHtml).toContain('刷新页面');
-  expect(activeHtml).toContain('data-testid="remote-update-bar"');
+  expect(activeHtml).not.toContain('remote-update-bar');
 });
 
 test('the entry script is read from the served index page, not from other scripts', () => {

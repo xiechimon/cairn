@@ -85,6 +85,7 @@ import {
   type ProjectStatus,
   sidebarProjects,
 } from './sidebar-projects.js';
+import { WebDeployRefreshButton } from './web-deploy-refresh-button.js';
 import { PANE_PARAM, TASKS_TAB_PARAM } from './work-panel.js';
 
 export type SidebarSelected =
@@ -707,6 +708,7 @@ export function BoardSidebar({
           <SidebarAccount />
         </div>
         <div className="flex flex-none items-center gap-0.5">
+          <WebDeployRefreshButton iconClassName={ICON} idleClassName={ICON_BTN} />
           <DesktopUpdateButton iconClassName={ICON} idleClassName={ICON_BTN} />
           <SidebarTip label={t('反馈')} side="top">
             <Button

@@ -38,7 +38,6 @@ import { NotificationBanner, useNotificationBanner } from '../board/notify-banne
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { type SuggestableProject, suggestProjects } from '../board/project-suggestions.js';
 import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
-import { RemoteUpdateBar } from '../board/remote-update-bar.js';
 import { SideChat } from '../board/side-chat.js';
 import { THREAD_PARAM } from '../board/thread-copy.js';
 import { useCloseThread } from '../board/thread-link.js';
@@ -303,7 +302,6 @@ export function BoardPage() {
         <div className="min-h-0 flex-1">
           <FirstRunFrame />
         </div>
-        <RemoteUpdateBar />
       </div>
     );
   }
@@ -313,7 +311,6 @@ export function BoardPage() {
         <div className="min-h-0 flex-1">
           <FirstRunSetup setup={setup} />
         </div>
-        <RemoteUpdateBar />
       </div>
     );
   }
@@ -387,7 +384,6 @@ export function BoardPage() {
           </div>
           {threadId !== null && !threadDocked && !artifactOpen && sideChat(false)}
         </div>
-        <RemoteUpdateBar />
       </div>
       <SearchPanel
         open={search.open}

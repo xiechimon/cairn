@@ -117,28 +117,26 @@ function startRemoteUpdateFallback(): void {
       remove();
       return;
     }
-    const sidebarRight =
-      document
-        .querySelector('.board-shell > .board-sidebar, .page-shell > .board-sidebar')
-        ?.getBoundingClientRect().right ?? 0;
     if (bar === null) {
       bar = document.createElement('div');
       bar.dataset.cairnRemoteFallback = 'true';
       bar.setAttribute('role', 'status');
       bar.style.position = 'fixed';
-      bar.style.right = '0';
-      bar.style.bottom = '0';
+      bar.style.right = '16px';
+      bar.style.bottom = '112px';
       bar.style.zIndex = '2147483000';
       bar.style.display = 'flex';
-      bar.style.justifyContent = 'center';
-      bar.style.padding = '8px 16px';
+      bar.style.alignItems = 'center';
+      bar.style.maxWidth = 'min(420px, calc(100vw - 32px))';
+      bar.style.padding = '10px 12px';
+      bar.style.borderRadius = '12px';
+      bar.style.boxShadow = '0 8px 28px rgb(0 0 0 / 0.16)';
       bar.style.font = '13px -apple-system, BlinkMacSystemFont, sans-serif';
       bar.style.color = '#343633';
-      bar.style.borderTop = '1px solid rgb(0 0 0 / 0.1)';
+      bar.style.border = '1px solid rgb(0 0 0 / 0.1)';
       document.body.append(bar);
     }
-    bar.style.left = `${sidebarRight}px`;
-    bar.style.background = copy.quiet ? '#ecebe6' : '#f9e8e3';
+    bar.style.background = copy.quiet ? '#f7f6f2' : '#f9e8e3';
     bar.textContent = copy.message;
     if (copy.action !== null) {
       const action = document.createElement('button');

@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formatServerVersion,
-  RemoteUpdateBar,
+  RemoteUpdateToasts,
   remoteUpdatePresentation,
-} from '../src/board/remote-update-bar.js';
+  remoteUpdateToastKey,
+} from '../src/board/remote-update-toast.js';
 import { EN } from '../src/i18n/en.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import { translate, type TFunc } from '../src/i18n/translate.js';
@@ -150,6 +151,29 @@ describe('remoteUpdatePresentation', () => {
     expect(rolledBack?.message).toContain('0.1.720');
   });
 
+  it('keeps one toast key across download percentages but changes it for a new phase or failure', () => {
+    const downloading = {
+      ...base,
+      phase: 'updating' as const,
+      targetVersion: '0.1.721',
+      updaterState: 'downloading' as const,
+      percent: 42,
+    };
+    expect(remoteUpdateToastKey(downloading)).toBe(
+      remoteUpdateToastKey({ ...downloading, percent: 43 }),
+    );
+    expect(remoteUpdateToastKey(downloading)).not.toBe(
+      remoteUpdateToastKey({ ...downloading, phase: 'restarting' as const }),
+    );
+    expect(remoteUpdateToastKey(downloading)).not.toBe(
+      remoteUpdateToastKey({
+        ...downloading,
+        phase: 'failed' as const,
+        reason: 'offline' as const,
+      }),
+    );
+  });
+
   it('provides singular Version translation key and preserves DraftSync text on immediate flush', async () => {
     expect(EN['当前版本']).toBe('Version');
     const store = new Map<string, string>();
@@ -196,7 +220,7 @@ describe('remoteUpdatePresentation', () => {
     const oldShellHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'en',
-        children: createElement(RemoteUpdateBar),
+        children: createElement(RemoteUpdateToasts),
       }),
     );
     expect(oldShellHtml).toBe('');
@@ -205,7 +229,7 @@ describe('remoteUpdatePresentation', () => {
     const plainBrowserHtml = renderToStaticMarkup(
       createElement(I18nProvider, {
         initialLocale: 'en',
-        children: createElement(RemoteUpdateBar),
+        children: createElement(RemoteUpdateToasts),
       }),
     );
     expect(plainBrowserHtml).toBe('');

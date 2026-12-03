@@ -12,6 +12,7 @@ import { type RouteObject, useLocation, useNavigate, useRoutes } from 'react-rou
 import { useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
 import { coordinatorSearch, useOpenComposer, useOpenNewTask } from '../board/open-composer.js';
+import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
 import { useTaskOutboxResume } from '../board/task-delivery.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
@@ -162,6 +163,7 @@ export function ChiefRoot({
   const dialogMeta = routeDialogFallbackMeta(routeLocation.pathname, t);
   return (
     <ChiefRootContext.Provider value={api}>
+      <RemoteUpdateToasts />
       <ArtifactHost>
         <div className="contents" inert={settings.open}>
           <Suspense fallback={<DelayedRouteFrame />}>{page}</Suspense>

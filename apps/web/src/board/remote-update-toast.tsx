@@ -1,12 +1,15 @@
 import type { RemoteVersionState } from '@cairn/shared';
-import { cn } from 'cn';
-import { X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Button } from '../components/ui/button.js';
+import { useEffect, useState } from 'react';
+import { toast } from '../components/ui/toaster.js';
 import { desktopUpdates } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
-import { newDeployPrompt } from '../stale-build-reload.js';
+
+const REMOTE_UPDATE_TOAST_ID = 'cairn-remote-update';
+const QUIET_TOAST_DURATION_MS = 5_000;
+const closedToastKeys = new Set<string>();
+let activeToastKey: string | null = null;
+let activeToastId: string | null = null;
 
 export function formatServerVersion(
   version: string | null,
@@ -106,29 +109,38 @@ export function remoteUpdatePresentation(
   return null;
 }
 
-export function RemoteUpdateBar() {
+export function remoteUpdateToastKey(state: RemoteVersionState): string {
+  return JSON.stringify([
+    state.phase,
+    state.updaterState,
+    state.targetVersion,
+    state.reason,
+    state.rollbackNotice?.failedVersion ?? null,
+    state.rollbackNotice?.restoredVersion ?? null,
+  ]);
+}
+
+export function RemoteUpdateToasts() {
   const { t } = useI18n();
   const [bridge] = useState(desktopUpdates);
   const [state, setState] = useState<RemoteVersionState | null>(null);
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const deployEntry = useSyncExternalStore(
-    newDeployPrompt.subscribe,
-    newDeployPrompt.availableEntry,
-    newDeployPrompt.availableEntry,
-  );
 
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.cairnRemoteBar = 'mounted';
     document.querySelector('[data-cairn-remote-fallback]')?.remove();
+    return () => {
+      delete root.dataset.cairnRemoteBar;
+    };
+  }, []);
+
+  useEffect(() => {
     if (
       bridge === null ||
       typeof bridge.remoteState !== 'function' ||
       typeof bridge.subscribeRemote !== 'function'
     ) {
-      return () => {
-        delete root.dataset.cairnRemoteBar;
-      };
+      return;
     }
     let active = true;
     void bridge.remoteState().then((initial) => {
@@ -138,97 +150,50 @@ export function RemoteUpdateBar() {
     return () => {
       active = false;
       unsubscribe();
-      delete root.dataset.cairnRemoteBar;
     };
   }, [bridge]);
 
-  const remotePresentation =
+  const presentation =
     bridge === null || state === null ? null : remoteUpdatePresentation(state, t);
-  const deployPresentation: (RemoteUpdatePresentation & { kind: 'web-deploy' }) | null =
-    remotePresentation !== null || deployEntry === null
-      ? null
-      : {
-          kind: 'web-deploy',
-          message: t('页面已有新版本'),
-          tone: 'quiet',
-          actionLabel: t('刷新页面'),
-        };
-  const presentation = remotePresentation ?? deployPresentation;
-  const isWebDeploy = deployPresentation !== null;
+  const message = presentation?.message ?? null;
+  const tone = presentation?.tone ?? null;
+  const actionLabel = presentation?.actionLabel ?? null;
 
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    const node = barRef.current;
-    if (presentation === null || node === null) {
-      root.style.removeProperty('--remote-update-bar-h');
+  useEffect(() => {
+    if (state === null || message === null || tone === null) {
+      activeToastKey = null;
+      closedToastKeys.clear();
+      if (activeToastId !== null) toast.dismiss(activeToastId);
+      activeToastId = null;
       return;
     }
-    document.querySelector('[data-cairn-remote-fallback]')?.remove();
-    const syncHeight = () => {
-      root.style.setProperty(
-        '--remote-update-bar-h',
-        `${Math.ceil(node.getBoundingClientRect().height)}px`,
-      );
+    const key = remoteUpdateToastKey(state);
+    const id = `${REMOTE_UPDATE_TOAST_ID}:${key}`;
+    if (activeToastId !== null && activeToastId !== id) toast.dismiss(activeToastId);
+    if (activeToastKey !== key) closedToastKeys.clear();
+    activeToastKey = key;
+    activeToastId = id;
+    if (closedToastKeys.has(key)) return;
+    const close = () => {
+      if (activeToastKey === key) closedToastKeys.add(key);
     };
-    syncHeight();
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        root.style.removeProperty('--remote-update-bar-h');
-      };
-    }
-    const observer = new ResizeObserver(syncHeight);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty('--remote-update-bar-h');
+    const data = {
+      id,
+      duration: tone === 'error' ? Number.POSITIVE_INFINITY : QUIET_TOAST_DURATION_MS,
+      onDismiss: close,
+      onAutoClose: close,
+      ...(actionLabel === null
+        ? {}
+        : {
+            action: {
+              label: actionLabel,
+              onClick: () => void bridge?.retryRemote?.(),
+            },
+          }),
     };
-  }, [presentation]);
+    if (tone === 'error') toast.error(message, data);
+    else toast.info(message, data);
+  }, [state, message, tone, actionLabel, bridge]);
 
-  if (presentation === null) return null;
-
-  return (
-    <div
-      ref={barRef}
-      data-testid="remote-update-bar"
-      data-kind={isWebDeploy ? 'web-deploy' : 'remote'}
-      data-tone={presentation.tone}
-      role="status"
-      className={cn(
-        'flex flex-none justify-center border-t border-border px-4 py-2 text-meta',
-        presentation.tone === 'error'
-          ? 'bg-(--tint-fail-soft) text-tint-fail-ink'
-          : 'bg-popover text-content-secondary',
-      )}
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="min-w-0 tabular-nums sm:truncate">{presentation.message}</span>
-        {presentation.actionLabel !== null && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 flex-none px-2 text-caption pointer-coarse:h-11 pointer-coarse:px-4"
-            data-testid="remote-update-action"
-            onClick={() => {
-              if (isWebDeploy) newDeployPrompt.refresh();
-              else void bridge?.retryRemote?.();
-            }}
-          >
-            {presentation.actionLabel}
-          </Button>
-        )}
-        {isWebDeploy && (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={t('关闭')}
-            data-testid="new-deploy-dismiss"
-            className="size-7 flex-none text-content-tertiary hover:text-foreground pointer-coarse:size-11"
-            onClick={() => newDeployPrompt.dismiss()}
-          >
-            <X className="size-4" strokeWidth={1.75} aria-hidden />
-          </Button>
-        )}
-      </div>
-    </div>
-  );
+  return null;
 }
