@@ -68,6 +68,7 @@ interface MockOptions {
   memories?: typeof MEMORIES;
   edit?: Record<string, unknown> | null;
   editReply?: 'done' | 'clarify' | 'fail';
+  editReceipt?: { before: string; after: string };
   candidates?: { projectId: string; projectName: string; file: string; imported: boolean }[];
 }
 
@@ -139,8 +140,8 @@ async function mockMemory(page: Page, options: MockOptions = {}) {
                 file: '验证命令',
                 beforeVersion: 'v1',
                 afterVersion: 'v2',
-                before: '推送代码前先跑受影响的测试。',
-                after: '推送代码前只跑 vitest。',
+                before: options.editReceipt?.before ?? '推送代码前先跑受影响的测试。',
+                after: options.editReceipt?.after ?? '推送代码前只跑 vitest。',
                 summary: '更新验证命令',
                 createdAt: NOV_8,
               },
@@ -652,11 +653,61 @@ test('memory edit composer submits an instruction and shows the applied result',
   await expect.poll(() => control.editPosts).toHaveLength(1);
   expect(control.editPosts[0].text).toBe('把验证命令改成只跑 vitest');
   await expect(page.getByText('已按你的话改了 1 处')).toBeVisible();
-  await expect(page.getByText('- 推送代码前先跑受影响的测试。')).toBeVisible();
-  await expect(page.getByText('+ 推送代码前只跑 vitest。')).toBeVisible();
+  await expect(page.getByTestId('memory-edit-composer').getByText('推送代码前只跑 vitest。')).toHaveCount(0);
   await expect(memoryRow(page, '验证命令')).toContainText('刚刚更新');
+  await page.getByTestId('memory-edit-show-changes').click();
+  const changed = page.locator('li[data-memory-id="m-verify"]');
+  await expect(changed).toHaveAttribute('data-revealed', '');
+  await expect(changed.getByText('- 推送代码前先跑受影响的测试。')).toBeVisible();
+  await expect(changed.getByText('+ 推送代码前只跑 vitest。')).toBeVisible();
   await expect(input).toHaveValue('');
   await evidenceShot(page, 'memory-edit-applied.png');
+});
+
+
+test('a one-line change to a long memory file keeps the composer one line and shows only that change on its row', async ({
+  page,
+}) => {
+  const rules = Array.from({ length: 60 }, (_, i) => `- 第 ${i + 1} 条团队约定：保持原样。`);
+  const after = [...rules.slice(0, 30), '- 发布前先跑 lint。', ...rules.slice(30)];
+  await openMemory(page, {
+    editReceipt: { before: `${rules.join('\n')}\n`, after: `${after.join('\n')}\n` },
+  });
+  const dialog = page.getByRole('dialog', { name: '记忆' });
+  await page.getByPlaceholder('告诉 Coordinator 要记住或改什么').fill('记一条：发布前先跑 lint');
+  await page.getByRole('button', { name: '发送' }).click();
+  await expect(dialog.getByText('已按你的话改了 1 处')).toBeVisible();
+  const dialogBox = await dialog.boundingBox();
+  const composerBox = await dialog.getByTestId('memory-edit-composer').boundingBox();
+  expect(composerBox?.height ?? Infinity).toBeLessThan((dialogBox?.height ?? 0) / 4);
+  await dialog.getByTestId('memory-edit-show-changes').click();
+  const diff = dialog.locator('li[data-memory-id="m-verify"] [data-slot="memory-edit-diff"]');
+  await expect(diff.getByText('+ - 发布前先跑 lint。')).toBeVisible();
+  await expect(diff.getByText('第 30 条团队约定', { exact: false })).toBeVisible();
+  await expect(diff.getByText('第 1 条团队约定', { exact: false })).toHaveCount(0);
+  await expect(diff.getByText('第 60 条团队约定', { exact: false })).toHaveCount(0);
+  await expect(diff).toBeInViewport();
+  await evidenceShot(page, 'memory-edit-long-file.png');
+});
+
+
+test('opening from a 已记住 receipt lands on that memory with only its change', async ({ page }) => {
+  const memories = structuredClone(MEMORIES);
+  const verify = memories[0];
+  if (verify === undefined) throw new Error('fixture');
+  Object.assign(verify, {
+    history: [{ title: '验证命令', content: '推送代码前跑全部测试。\n- 单测用 --changed\n- 界面改动再跑受影响的 e2e', updatedAt: NOV_8 - DAY }],
+  });
+  await mockMemory(page, { memories });
+  await page.goto('/app?memories=1&memoryId=m-verify');
+  const dialog = page.getByRole('dialog', { name: '记忆' });
+  const changed = dialog.locator('li[data-memory-id="m-verify"]');
+  await expect(changed).toHaveAttribute('data-revealed', '');
+  await expect(changed.getByText('- 推送代码前跑全部测试。')).toBeVisible();
+  await expect(changed.getByText('+ 推送代码前先跑受影响的测试。')).toBeVisible();
+  await expect(changed.getByText('- 界面改动再跑受影响的 e2e', { exact: false })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '验证命令' })).toHaveCount(0);
+  await evidenceShot(page, 'memory-receipt-deep-link.png');
 });
 
 
@@ -688,6 +739,7 @@ test('import card lists CLAUDE.md and AGENTS.md candidates and imports one', asy
     ],
   });
   await expect(page.getByText('从仓库导入记忆')).toBeVisible();
+  await page.getByText('从仓库导入记忆').click();
   await expect(page.getByText('Field Notes · CLAUDE.md')).toBeVisible();
   await expect(page.getByText('Harbor API · docs/AGENTS.md')).toBeVisible();
   const item = page.locator('li').filter({ hasText: 'Field Notes · CLAUDE.md' });
@@ -707,7 +759,7 @@ test('import card dismisses itself and stays dismissed', async ({ page }) => {
       { projectId: 'p-notes', projectName: 'Field Notes', file: 'CLAUDE.md', imported: false },
     ],
   });
-  await expect(page.getByText('从仓库导入记忆')).toBeVisible();
+  await page.getByText('从仓库导入记忆').click();
   await page.getByRole('button', { name: '以后再说' }).click();
   await expect(page.getByText('从仓库导入记忆')).toHaveCount(0);
   await page.reload();
@@ -766,6 +818,11 @@ for (const memories of [[], MANY_TEAM]) {
     await expect(body.getByRole('textbox')).toHaveCount(1);
     await expect(body.getByRole('textbox', { name: '告诉 Coordinator 要记住或改什么' })).toBeVisible();
     await settled(page);
+    const surface = (selector: string) =>
+      page.locator(selector).first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await surface('[data-testid="memory-edit-composer"]')).toBe(
+      await surface('[data-slot="dialog-content"]'),
+    );
     const box = async () => {
       const [outer, field, inner] = await Promise.all([
         body.boundingBox(),

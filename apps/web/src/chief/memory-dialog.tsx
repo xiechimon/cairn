@@ -24,7 +24,7 @@ export function ChiefMemoryDialog({
       info={t('Coordinator 的长期记忆')}
       initialFocus={contentRef}
       width="var(--settings-w)"
-      className="h-(--settings-h) [&_[data-testid=dialog-body]]:pb-0"
+      className="h-(--settings-h) bg-dialog-surface [&_[data-testid=dialog-body]]:pb-0"
     >
       <div
         ref={contentRef}

@@ -1,4 +1,4 @@
-import type { MemoryEditReceiptRecord, MemoryEditRecord } from '@cairn/shared';
+import type { MemoryEditRecord } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { diffLines } from 'diff';
@@ -16,48 +16,44 @@ import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { COMPOSER_FIELD_CLS } from './composer-surface.js';
 
-interface DiffLine {
-  sign: '-' | '+' | ' ';
-  text: string;
-}
+type DiffLine = { sign: '-' | '+' | ' '; text: string } | { sign: 'gap' };
 
-function receiptDiffLines(receipt: MemoryEditReceiptRecord): DiffLine[] {
-  const before = receipt.before ?? '';
-  const after = receipt.after ?? '';
+export function changedLines(before: string, after: string, context = 1): DiffLine[] {
   if (before === after) return [];
-  const out: DiffLine[] = [];
+  const all: { sign: '-' | '+' | ' '; text: string }[] = [];
   for (const part of diffLines(before, after)) {
     const sign = part.added ? '+' : part.removed ? '-' : ' ';
-    const lines = part.value.replace(/\n$/, '').split('\n');
-    for (const text of lines) out.push({ sign, text });
+    for (const text of part.value.replace(/\n$/, '').split('\n')) all.push({ sign, text });
   }
+  const keep = all.map(() => false);
+  all.forEach((line, index) => {
+    if (line.sign === ' ') return;
+    for (let k = Math.max(0, index - context); k <= Math.min(all.length - 1, index + context); k++)
+      keep[k] = true;
+  });
+  const out: DiffLine[] = [];
+  all.forEach((line, index) => {
+    if (keep[index]) out.push(line);
+    else if (out.length > 0 && out.at(-1)?.sign !== 'gap' && keep.slice(index).includes(true))
+      out.push({ sign: 'gap' });
+  });
   return out;
 }
 
-function scopeTag(receipt: MemoryEditReceiptRecord, projectName: string | null, t: TFunc) {
-  return receipt.scope === 'team' || receipt.scope === null
-    ? t('团队')
-    : (projectName ?? t('项目'));
-}
-
-function ReceiptDiff({
-  receipt,
-  projectName,
-}: {
-  receipt: MemoryEditReceiptRecord;
-  projectName: string | null;
-}) {
-  const { t } = useI18n();
-  const lines = receiptDiffLines(receipt);
+export function MemoryChangeDiff({ before, after }: { before: string; after: string }) {
+  const lines = changedLines(before, after);
   if (lines.length === 0) return null;
   return (
-    <div data-slot="memory-edit-diff" className="mt-3">
-      <p className="text-meta text-content-secondary">
-        {receipt.file ?? 'MEMORY.md'}
-        <span className="ml-2 text-content-tertiary">{scopeTag(receipt, projectName, t)}</span>
-      </p>
-      <div className="mt-1 overflow-x-auto font-mono text-meta leading-5 whitespace-pre-wrap break-words">
-        {lines.map((line, index) => (
+    <div
+      data-slot="memory-edit-diff"
+      className="mt-2 font-mono text-meta leading-5 whitespace-pre-wrap break-words"
+    >
+      {lines.map((line, index) =>
+        line.sign === 'gap' ? (
+          <div key={`${index}-gap`} className="px-1 text-content-tertiary">
+            ⋯
+          </div>
+        ) : (
           <div
             key={`${index}-${line.sign}`}
             className={cn(
@@ -70,42 +66,31 @@ function ReceiptDiff({
             {line.sign === ' ' ? '  ' : `${line.sign} `}
             {line.text}
           </div>
-        ))}
-      </div>
+        ),
+      )}
     </div>
   );
 }
 
-function statusLine(
-  edit: MemoryEditRecord,
-  elapsed: number | null,
-  t: TFunc,
-): { head: string; showDiffs: boolean } {
+function statusLine(edit: MemoryEditRecord, elapsed: number | null, t: TFunc): string {
   const changes = edit.receipts.length;
   switch (edit.status) {
     case 'working':
-      return {
-        head: t('Coordinator 正在改记忆{elapsed}', {
-          elapsed: elapsed === null ? '' : ` · ${formatClock(elapsed)}`,
-        }),
-        showDiffs: false,
-      };
+      return t('Coordinator 正在改记忆{elapsed}', {
+        elapsed: elapsed === null ? '' : ` · ${formatClock(elapsed)}`,
+      });
     case 'done':
-      return {
-        head:
-          changes === 0
-            ? t('Coordinator 看过了，记忆没有要改的。')
-            : t('已按你的话改了 {count} 处', { count: changes }),
-        showDiffs: changes > 0,
-      };
+      return changes === 0
+        ? t('Coordinator 看过了，记忆没有要改的。')
+        : t('已按你的话改了 {count} 处', { count: changes });
     case 'awaiting_input':
-      return { head: edit.reply ?? t('Coordinator 需要确认后再修改。'), showDiffs: false };
+      return edit.reply ?? t('Coordinator 需要确认后再修改。');
     case 'partial':
-      return { head: t('已修改 {count} 处，其余未完成', { count: changes }), showDiffs: true };
+      return t('已修改 {count} 处，其余未完成', { count: changes });
     case 'stopped':
-      return { head: t('已停止，记忆没有变'), showDiffs: false };
+      return t('已停止，记忆没有变');
     case 'failed':
-      return { head: t('Coordinator 本次未能修改，记忆未改变。'), showDiffs: false };
+      return t('Coordinator 本次未能修改，记忆未改变。');
   }
 }
 
@@ -122,15 +107,15 @@ export function memoryEditTouchedFiles(edit: MemoryEditRecord | null | undefined
 export function MemoryEditComposer({
   teamId,
   projectId = null,
-  projectName = null,
   file = null,
   embedded = false,
+  onShowChanges,
 }: {
   teamId: string | undefined;
   projectId?: string | null;
-  projectName?: string | null;
   file?: string | null;
   embedded?: boolean;
+  onShowChanges?: (edit: MemoryEditRecord) => void;
 }) {
   const { t } = useI18n();
   const connected = useConnected();
@@ -180,7 +165,6 @@ export function MemoryEditComposer({
   const sending = mutations.submitMemoryEdit.isPending;
   const stopping = mutations.stopMemoryEdit.isPending;
   const canSend = connected && !sending && !otherScopeWorking && draft.trim() !== '';
-  const showCard = edit !== null;
   const line = edit !== null ? statusLine(edit, elapsed, t) : null;
 
   const send = () => {
@@ -222,24 +206,35 @@ export function MemoryEditComposer({
           'rounded-(--radius-composer) border-0 bg-(--composer-fill) px-3.5 py-2.5',
         )}
       >
-        {showCard && edit !== null && line !== null && (
-          <div data-testid="memory-edit-card" className="mb-1.5 border-b border-border pb-2.5">
-            <p className="text-ui text-content-secondary break-words">
-              {t('你：{text}', { text: edit.instruction })}
-            </p>
+        {edit !== null && line !== null && (
+          <div
+            data-testid="memory-edit-status"
+            className="mb-1.5 flex min-w-0 items-baseline gap-3 border-b border-border pb-2"
+          >
             <p
               className={cn(
-                'mt-0.5 text-ui',
-                edit.status === 'awaiting_input' ? 'text-(--accent-ink)' : 'text-foreground',
+                'min-w-0 flex-1 text-ui',
+                edit.status === 'awaiting_input'
+                  ? 'break-words text-(--accent-ink)'
+                  : 'truncate text-content-secondary',
               )}
+              title={edit.instruction}
               role={edit.status === 'failed' ? 'alert' : undefined}
             >
-              {line.head}
+              {line}
             </p>
-            {line.showDiffs &&
-              edit.receipts.map((receipt) => (
-                <ReceiptDiff key={receipt.id} receipt={receipt} projectName={projectName} />
-              ))}
+            {onShowChanges !== undefined && edit.receipts.length > 0 && !working && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid="memory-edit-show-changes"
+                className="h-auto flex-none p-0 text-ui font-normal text-foreground underline underline-offset-4 hover:bg-transparent"
+                onClick={() => onShowChanges(edit)}
+              >
+                {t('看改动')}
+              </Button>
+            )}
           </div>
         )}
         {!connected && (

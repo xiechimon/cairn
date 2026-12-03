@@ -1,11 +1,14 @@
 import type {
   MemoryConsolidationRecord,
+  MemoryEditRecord,
   MemoryImportCandidate,
   MemoryRecord,
   PatchMemoryBody,
   ProjectRecord,
 } from '@cairn/shared';
 import { cn } from 'cn';
+import { ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useConnected } from '../api/connection-state.js';
 import {
@@ -22,6 +25,11 @@ import { ProjectInstructionsField } from '../board/project-instructions-field.js
 import { DelayedGate } from '../components/loading-frames.js';
 import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Button } from '../components/ui/button.js';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '../components/ui/collapsible.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
 import { Separator } from '../components/ui/separator.js';
@@ -31,7 +39,11 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { safeLocalStorage } from '../safe-storage.js';
-import { MemoryEditComposer, memoryEditTouchedFiles } from './memory-edit-composer.js';
+import {
+  MemoryChangeDiff,
+  MemoryEditComposer,
+  memoryEditTouchedFiles,
+} from './memory-edit-composer.js';
 import { isAutoInjected, memoriesByLayer, splitMemoryContent } from './memory-list.js';
 
 const ROW_GRID_CLS =
@@ -64,16 +76,19 @@ function MemoryImportCard({
     setDismissed(true);
   };
   return (
-    <div className="mt-4 rounded-lg border border-border px-4 py-3">
+    <MoreSection
+      testId="memory-import"
+      label={t('从仓库导入记忆')}
+      meta={t('{n} 个说明文件', { n: pending.length })}
+    >
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-ui font-normal text-foreground">{t('从仓库导入记忆')}</p>
+        <p className="m-0 text-meta text-content-secondary">
+          {t('这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。')}
+        </p>
         <Button variant="ghost" size="sm" onClick={dismiss}>
           {t('以后再说')}
         </Button>
       </div>
-      <p className="mt-1 text-meta text-content-secondary">
-        {t('这些仓库里有给 Coordinator 看的说明文件，可以导入成可检索记忆；导入后不会自动注入。')}
-      </p>
       <ul className="mt-2 divide-y divide-border">
         {pending.map((c) => (
           <li key={`${c.projectId}:${c.file}`} className="flex items-center gap-3 py-2 text-ui">
@@ -96,7 +111,7 @@ function MemoryImportCard({
           </li>
         ))}
       </ul>
-    </div>
+    </MoreSection>
   );
 }
 
@@ -154,9 +169,16 @@ function MemoryConsolidationList({
     records.find((record) => record.status === 'applied' && record.undoneAt === null)?.id ?? null;
   if (records.length === 0) return null;
   return (
-    <div className="mt-6" data-testid="memory-consolidation">
-      <h3 className={HEAD_CLS}>{t('自动整理')}</h3>
-      <p className={HINT_CLS}>
+    <MoreSection
+      testId="memory-consolidation"
+      label={t('自动整理')}
+      meta={
+        records[0] === undefined
+          ? null
+          : t('上次 {date}', { date: editedOn(records[0].startedAt, t) })
+      }
+    >
+      <p className="m-0 text-meta text-content-secondary">
         {t(
           '空闲时 Coordinator 会把这里的笔记和最近的对话对照一遍，合并重复、改写被推翻的说法、删掉没用的条目。每次改动都能撤销。',
         )}
@@ -243,9 +265,38 @@ function MemoryConsolidationList({
           );
         })}
       </ul>
-    </div>
+    </MoreSection>
   );
 }
+
+function MoreSection({
+  label,
+  meta,
+  testId,
+  children,
+}: {
+  label: string;
+  meta: string | null;
+  testId: string;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible data-testid={testId} className="border-b border-border">
+      <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-0 py-2.5 text-left text-ui text-content-secondary outline-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-(--focus-ring)">
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {meta !== null && <span className="flex-none text-content-tertiary">{meta}</span>}
+        <ChevronRight
+          aria-hidden
+          className="size-4 flex-none transition-transform group-data-[panel-open]:rotate-90"
+          strokeWidth={1.75}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pb-4 [&>:first-child]:mt-0">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+type Revealed = Record<string, { before: string; after: string }>;
 
 function useCloseBeforeOpen<Layer>(layer: Layer | null): Layer | null {
   const [committed, setCommitted] = useState(layer);
@@ -273,10 +324,9 @@ export function MemoryPanel({
   const editQ = useCurrentMemoryEdit(teamId, live && teamId !== undefined);
   const importQ = useMemoryImportCandidates(teamId, live && connected);
   const mutations = useApiMutations(teamId);
-  const [openId, setOpenId] = useState<string | null>(() => initialMemoryId ?? null);
-  useEffect(() => {
-    if (initialMemoryId != null) setOpenId(initialMemoryId);
-  }, [initialMemoryId]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [revealed, setRevealed] = useState<Revealed>({});
+  const revealedFor = useRef<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [editing, setEditing] = useState<{ title: string; content: string } | null>(null);
@@ -287,6 +337,35 @@ export function MemoryPanel({
   const memories = memoriesQ.data ?? [];
   const { injected, lookup } = memoriesByLayer(memories, project?.id ?? null);
   const touchedFiles = memoryEditTouchedFiles(editQ.data);
+  const reveal = (next: Revealed) => {
+    setRevealed(next);
+    const first = Object.keys(next)[0];
+    if (first === undefined) return;
+    requestAnimationFrame(() =>
+      listRef.current
+        ?.querySelector(`[data-memory-id="${CSS.escape(first)}"]`)
+        ?.scrollIntoView({ block: 'center' }),
+    );
+  };
+  const showEditChanges = (edit: MemoryEditRecord) => {
+    const next: Revealed = {};
+    for (const receipt of edit.receipts) {
+      const key = `${receipt.scope ?? 'team'}:${receipt.file ?? 'MEMORY.md'}`;
+      const memory = memories.find((m) => `${m.projectId ?? 'team'}:${m.title}` === key);
+      if (memory !== undefined)
+        next[memory.id] = { before: receipt.before ?? '', after: receipt.after ?? '' };
+    }
+    reveal(next);
+  };
+  useEffect(() => {
+    if (initialMemoryId == null || revealedFor.current === initialMemoryId) return;
+    const memory = memoriesQ.data?.find((m) => m.id === initialMemoryId);
+    if (memory === undefined) return;
+    revealedFor.current = initialMemoryId;
+    reveal({
+      [memory.id]: { before: memory.history?.at(-1)?.content ?? '', after: memory.content },
+    });
+  });
   const rowDate = (memory: MemoryRecord) =>
     touchedFiles.has(`${memory.projectId ?? 'team'}:${memory.title}`)
       ? t('刚刚更新')
@@ -378,7 +457,12 @@ export function MemoryPanel({
         <Separator className="-mx-3 mt-2 w-auto" />
         <ul className="-mx-3">
           {list.map((memory) => (
-            <li key={memory.id} className="border-b border-border">
+            <li
+              key={memory.id}
+              data-memory-id={memory.id}
+              data-revealed={revealed[memory.id] !== undefined ? '' : undefined}
+              className="border-b border-border data-revealed:bg-(--menu-hover)"
+            >
               <Button
                 variant="ghost"
                 data-slot="memory-row"
@@ -407,6 +491,14 @@ export function MemoryPanel({
                   </span>
                 </span>
               </Button>
+              {revealed[memory.id] !== undefined && (
+                <div className="px-3 pb-3">
+                  <MemoryChangeDiff
+                    before={revealed[memory.id]?.before ?? ''}
+                    after={revealed[memory.id]?.after ?? ''}
+                  />
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -467,9 +559,14 @@ export function MemoryPanel({
       ...usage.recalledMemoryIds.map((id) => ({ id, tag: t('按消息召回') })),
     ];
     return (
-      <div className="mt-6" data-testid="memory-usage">
-        <h3 className={HEAD_CLS}>{t('本轮使用')}</h3>
-        <p className={HINT_CLS}>{t('最近一轮对话实际注入给 Coordinator 的记忆。')}</p>
+      <MoreSection
+        testId="memory-usage"
+        label={t('本轮使用')}
+        meta={t('注入了 {n} 条', { n: ids.length })}
+      >
+        <p className="m-0 text-meta text-content-secondary">
+          {t('最近一轮对话实际注入给 Coordinator 的记忆。')}
+        </p>
         {ids.length === 0 ? (
           <p className="mt-2 text-ui text-content-secondary">{t('这一轮没有注入记忆。')}</p>
         ) : (
@@ -520,7 +617,7 @@ export function MemoryPanel({
             </ul>
           </>
         )}
-      </div>
+      </MoreSection>
     );
   })();
   const corrections = (correctionsQ.data?.corrections ?? []).filter(
@@ -555,46 +652,6 @@ export function MemoryPanel({
   };
   return (
     <div ref={listRef} data-testid="memory-list" className="flex flex-auto flex-col">
-      {corrections.length > 0 && (
-        <div className="mt-6" data-testid="memory-corrections">
-          <h3 className={HEAD_CLS}>{t('纠正与规则固化')}</h3>
-          <p className={HINT_CLS}>
-            {t('Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。')}
-          </p>
-          <Separator className="-mx-3 mt-2 w-auto" />
-          <ul className="-mx-3">
-            {corrections.map((correction) => (
-              <li
-                key={correction.id}
-                className="flex items-center gap-3 border-b border-border px-3 py-3 text-ui"
-                data-slot="correction-row"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-foreground">{correction.ownerWords}</p>
-                  <p className="m-0 mt-0.5 truncate text-meta text-content-secondary">
-                    {(correction.pointedRule ?? correction.pointedFile) !== null
-                      ? `${correction.pointedRule ?? correction.pointedFile} · ${updatedOn(correction.createdAt, t)}`
-                      : updatedOn(correction.createdAt, t)}
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    !connected || mutations.createTodo.isPending || mutations.chiefSend.isPending
-                  }
-                  data-testid="create-correction-check-btn"
-                  onClick={() => createCorrectionCheck(correction)}
-                >
-                  {t('创建检查任务')}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {usageRows}
       {project !== null && live && (
         <div className="mt-6">
           <h3 className={HEAD_CLS}>{t('项目说明')}</h3>
@@ -638,21 +695,66 @@ export function MemoryPanel({
         )}
       </div>
       {autoMemory}
-      {live && (
-        <MemoryConsolidationList
-          teamId={teamId}
-          projectId={project?.id ?? null}
-          connected={connected}
-        />
-      )}
-      {live && teamId !== undefined && importQ.data !== undefined && (
-        <MemoryImportCard teamId={teamId} candidates={importQ.data} />
-      )}
+      <div className="mt-6 [&>[data-slot=collapsible]:first-child]:border-t">
+        {corrections.length > 0 && (
+          <MoreSection
+            testId="memory-corrections"
+            label={t('纠正与规则固化')}
+            meta={t('{n} 条', { n: corrections.length })}
+          >
+            <p className="m-0 text-meta text-content-secondary">
+              {t('Coordinator 记录到的重复纠正，可以直接转成检查任务长期守住。')}
+            </p>
+            <Separator className="-mx-3 mt-2 w-auto" />
+            <ul className="-mx-3">
+              {corrections.map((correction) => (
+                <li
+                  key={correction.id}
+                  className="flex items-center gap-3 border-b border-border px-3 py-3 text-ui"
+                  data-slot="correction-row"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-foreground">{correction.ownerWords}</p>
+                    <p className="m-0 mt-0.5 truncate text-meta text-content-secondary">
+                      {(correction.pointedRule ?? correction.pointedFile) !== null
+                        ? `${correction.pointedRule ?? correction.pointedFile} · ${updatedOn(correction.createdAt, t)}`
+                        : updatedOn(correction.createdAt, t)}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !connected || mutations.createTodo.isPending || mutations.chiefSend.isPending
+                    }
+                    data-testid="create-correction-check-btn"
+                    onClick={() => createCorrectionCheck(correction)}
+                  >
+                    {t('创建检查任务')}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </MoreSection>
+        )}
+        {usageRows}
+        {live && (
+          <MemoryConsolidationList
+            teamId={teamId}
+            projectId={project?.id ?? null}
+            connected={connected}
+          />
+        )}
+        {live && teamId !== undefined && importQ.data !== undefined && (
+          <MemoryImportCard teamId={teamId} candidates={importQ.data} />
+        )}
+      </div>
       {live && (
         <MemoryEditComposer
           teamId={teamId}
           projectId={project?.id ?? null}
-          projectName={project?.name ?? null}
+          onShowChanges={showEditChanges}
         />
       )}
       <DialogShell
@@ -699,7 +801,6 @@ export function MemoryPanel({
               embedded
               teamId={teamId}
               projectId={open.projectId}
-              projectName={openProjectName}
               file={isAutoInjected(open.layer) ? 'MEMORY.md' : open.title}
             />
           ) : undefined

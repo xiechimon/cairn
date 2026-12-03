@@ -125,7 +125,7 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
     expect(html).toContain('撤销');
   });
 
-  test('sidebar keeps memory button hover-revealed and MemoryPanel renders recurring corrections with Create Check Task', () => {
+  test('sidebar keeps memory button hover-revealed and MemoryPanel folds recurring corrections into a counted row', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['memories', 'team-1'], [
       {
@@ -178,8 +178,8 @@ describe('UI-05 & UI-06 memory learning loop and search', () => {
       ),
     );
     expect(panelHtml).toContain('data-testid="memory-corrections"');
-    expect(panelHtml).toContain('Always run typecheck before commit');
-    expect(panelHtml).toContain('创建检查任务');
+    expect(panelHtml).toContain('纠正与规则固化');
+    expect(panelHtml).toContain('1 条');
   });
 
   test('Cmd+K search indexes Memory & Rules navigation and matching saved memories', () => {

@@ -17,10 +17,10 @@ Baseline `bc4ead8dd`. The page layout follows the #3666 restyle: a `每个线程
 | Moment | What the owner sees |
 |---|---|
 | Input | A composer pinned under the page, placeholder `告诉 Coordinator 要记住或改什么`. It is the Coordinator composer surface without attachments, mentions or slash commands. In a file's detail dialog the same composer sits in the footer, scoped to that file. |
-| Working | A card attached above the composer, like the question card (#3580). It shows the owner's sentence and `Coordinator 正在改记忆 · 0:04`. Stop takes the send slot. |
-| Applied | The page refreshes in place: changed lines and files show `刚刚更新`. The card shows `已按你的话改了 N 处` and a read-only word diff of each change (the `MEMORY.md` lines and files touched). The card has no buttons. It stays until the next sentence or until the owner leaves the page. |
-| Question back | When the instruction is ambiguous, the card shows the Coordinator's short question. Persisted status is `awaiting_input`; the next sentence continues the same edit record in a fresh execution attempt. |
-| Partial | If any writes committed before failure, stop or restart, show `已修改 N 处，其余未完成` with the committed diffs and the uncompleted work. Keep the instruction on the card; do not automatically resend it. |
+| Working | One status line above the input: `Coordinator 正在改记忆 · 0:04` (the owner's sentence is its tooltip, not repeated on screen). Stop takes the send slot. |
+| Applied | The page refreshes in place: changed lines and files show `刚刚更新`. The status line reads `已按你的话改了 N 处` with `看改动`, which highlights each changed row and shows only its changed lines with one line of context under it; the composer never holds a diff (owner decision 2026-12-03, [plan](memory-dialog-one-line-receipt.md)). It stays until the next sentence or until the owner leaves the page. |
+| Question back | When the instruction is ambiguous, the status line shows the Coordinator's short question. Persisted status is `awaiting_input`; the next sentence continues the same edit record in a fresh execution attempt. |
+| Partial | If any writes committed before failure, stop or restart, show `已修改 N 处，其余未完成` with `看改动` for the committed changes. Keep the instruction in the record; do not automatically resend it. |
 | Stopped | With no committed writes, show `已停止，记忆没有变`. A new send starts a new edit record. |
 | Error | Only when zero writes committed: `Coordinator 这次没有改成，记忆没有变。` The owner's sentence is put back in the composer so a second send retries. Raw error text never shows (C5). Offline: the composer is disabled with `离线中。重新连接后才能让 Coordinator 修改。` (C7). |
 
