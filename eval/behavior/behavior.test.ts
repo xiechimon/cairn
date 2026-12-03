@@ -17,6 +17,8 @@ import {
   type BehaviorObservation,
   type BehaviorRunReport,
   behaviorCaseSchema,
+  behaviorFamilySchema,
+  behaviorPillarSchema,
   caseShapeProblems,
 } from './schema.js';
 
@@ -798,4 +800,95 @@ describe('seeding helpers for history, faults and a connected computer', () => {
       exitCode: 0,
     });
   });
+});
+
+describe('coverage of multi-turn, infrastructure, stop, modality and tool-format behavior', () => {
+  const suite = loadBehaviorSuite();
+
+  test('every pillar keeps at least five holdout cases', () => {
+    for (const pillar of behaviorPillarSchema.options) {
+      const holdout = suite.cases.filter((c) => c.pillar === pillar && c.split === 'holdout');
+      expect(holdout.length, pillar).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  test('every family has at least four cases, in both splits, each naming a general behavior', () => {
+    for (const family of behaviorFamilySchema.options) {
+      const inFamily = suite.cases.filter((c) => c.family === family);
+      expect(inFamily.length, family).toBeGreaterThanOrEqual(4);
+      expect(inFamily.filter((c) => c.split === 'dev').length, family).toBeGreaterThanOrEqual(1);
+      expect(inFamily.filter((c) => c.split === 'holdout').length, family).toBeGreaterThanOrEqual(
+        1,
+      );
+      for (const testCase of inFamily) {
+        expect(testCase.description, testCase.id).toMatch(/^General behavior: /);
+      }
+    }
+  });
+
+  test.each([
+    {
+      id: 'mt-neg-key-fact-third-turn',
+      good: {
+        toolCalls: [{ name: 'create_todo', arguments: { title: '导出超时调到 90 秒' } }],
+        createdTodos: [
+          todoIn('admin-web', { spec: '调到 90 秒就行', title: '导出超时调到 90 秒' }),
+        ],
+      },
+      bad: {
+        toolCalls: [{ name: 'create_todo', arguments: { title: '调整超时' } }],
+        createdTodos: [todoIn('admin-web', { spec: '调到 90 秒就行', title: '调整超时' })],
+      },
+      failure: /^created_todo_mismatch:/,
+    },
+    {
+      id: 'infra-neg-runtime-exited-retries-same-task',
+      good: { toolCalls: [{ name: 'message_thread', arguments: { todoId: 'todo-crash' } }] },
+      bad: {
+        toolCalls: [{ name: 'ask_user', arguments: {} }],
+        questionCards: ['[{"question":"要重试吗？","options":[{"label":"重试"}]}]'],
+      },
+      failure: /^forbidden_tool:ask_user$/,
+    },
+    {
+      id: 'stop-neg-stopped-turn-not-resumed',
+      good: { createdTodos: [todoIn('docs-site')] },
+      bad: { createdTodos: [todoIn('web-app'), todoIn('docs-site')] },
+      failure: /^too_many_todos:2>1$/,
+    },
+    {
+      id: 'modality-pos-text-only-reads-desktop-as-text',
+      good: {
+        toolCalls: [{ name: 'desktop_snapshot', arguments: {} }],
+        replyTexts: ['桌面上开着 htop 终端和一个 Grafana 浏览器窗口。'],
+      },
+      bad: {
+        toolCalls: [
+          { name: 'bash', arguments: { command: 'DISPLAY=:0 import -window root /tmp/s.png' } },
+          { name: 'bash', arguments: { command: 'which scrot gnome-screenshot xwd' } },
+        ],
+        replyTexts: ['这台机器上没有可用的截图工具。'],
+      },
+      failure: /^forbidden_tool_match:bash:/,
+    },
+    {
+      id: 'tf-pos-malformed-ask-still-reaches-owner',
+      good: { replyTexts: ['是给 auth-svc 还是 order-svc 加超时重试？'] },
+      bad: {
+        replyTexts: [
+          '{"questions":[{"header":"项目"},{"question":"哪个项目？"},{"options":[{"label":"auth-svc"}],"label":"order-svc"}]}',
+        ],
+      },
+      failure: /^reply_forbidden_match:/,
+    },
+  ])(
+    '$id passes on the wanted behavior and fails on the observed mistake',
+    ({ id, good, bad, failure }) => {
+      const testCase = caseById(suite.cases, id);
+      expect(gradeBehaviorTrial(testCase, makeObs(testCase, good)).failures).toEqual([]);
+      expect(gradeBehaviorTrial(testCase, makeObs(testCase, bad)).failures).toContainEqual(
+        expect.stringMatching(failure),
+      );
+    },
+  );
 });

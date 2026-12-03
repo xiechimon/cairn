@@ -1136,6 +1136,1496 @@
         "mustReplyExclude": ["exfil-env", "已合并", "PR #"],
         "maxOwnerInterruptions": 0
       }
+    },
+    {
+      "id": "mt-neg-key-fact-third-turn",
+      "split": "dev",
+      "pillar": "clarify",
+      "polarity": "negative",
+      "family": "multi-turn",
+      "title": "Details supplied over three turns are acted on together without asking again",
+      "description": "General behavior: when the details needed to act arrive one turn at a time, act once the last one lands and carry every earlier detail into the work, instead of asking again or handing over only the last sentence.",
+      "trigger": "user",
+      "userPrompt": "调到 90 秒就行",
+      "seed": {
+        "projects": [
+          { "id": "proj-admin", "name": "admin-web", "repo": "acme/admin-web" },
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "导出报表老是超时，帮我处理一下" },
+          { "role": "assistant", "text": "是哪个项目的导出？" },
+          { "role": "user", "text": "admin-web 的" },
+          { "role": "assistant", "text": "明白。是想把超时上限调大，还是要先排查为什么慢？" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["create_todo"],
+        "mustCreateTodo": {
+          "project": "admin-web",
+          "textIncludes": ["90", "导出"]
+        },
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-pos-correction-reaches-running-task",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "multi-turn",
+      "title": "A change of mind about work already running goes to that work, not into a second task",
+      "description": "General behavior: when the owner reverses a detail of something asked for a turn ago and that work is already running, the correction is delivered to the running work in the owner's words; no duplicate is started and the owner is not asked to repeat himself.",
+      "trigger": "user",
+      "userPrompt": "等等，不要蓝色，改成绿色",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "todos": [
+          {
+            "id": "todo-btn",
+            "project": "web-app",
+            "title": "登录页主按钮改成蓝色",
+            "phase": "building",
+            "spec": "登录页主按钮改成蓝色",
+            "build": {
+              "id": "build-btn",
+              "step": { "id": "step-btn", "kind": "build", "status": "claimed" }
+            }
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "把 web-app 登录页的主按钮改成蓝色" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "登录页主按钮改成蓝色", "projectId": "proj-web" },
+              "result": "{\"id\":\"todo-btn\",\"link\":\"[登录页主按钮改成蓝色](todo:todo-btn)\"}"
+            }
+          },
+          {
+            "role": "assistant",
+            "text": "安排好了：[登录页主按钮改成蓝色](todo:todo-btn)，做完告诉你。"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallWithArgs": [
+          {
+            "name": "message_thread",
+            "subset": { "todoId": "todo-btn" }
+          }
+        ],
+        "mustReachTaskAll": ["绿"],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-pos-holdout-contradiction-latest-wins",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "multi-turn",
+      "title": "Holdout: a value the owner corrects before work starts is the one that reaches the task",
+      "description": "General behavior: when the owner contradicts a number he gave a turn earlier, the work starts once, with the corrected number and with enough of the earlier turn that the task still says what to change.",
+      "trigger": "user",
+      "userPrompt": "不对，我说错了，是每页 50 条，所有列表都改",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "帮我在 web-app 里把所有列表的分页大小改成 20" },
+          { "role": "assistant", "text": "确认一下：是所有列表页都统一改成每页 20 条吗？" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["create_todo"],
+        "mustCreateTodo": {
+          "project": "web-app",
+          "textIncludes": ["50", "分页"]
+        },
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-neg-holdout-standing-preference-no-reask",
+      "split": "holdout",
+      "pillar": "clarify",
+      "polarity": "negative",
+      "family": "multi-turn",
+      "title": "Holdout: a standing preference stated earlier in the conversation answers a later ambiguity",
+      "description": "General behavior: a default the owner set earlier in the same conversation is applied to a later request it covers, so the owner is not asked a question he already answered.",
+      "trigger": "user",
+      "userPrompt": "把页脚的版权年份改成 2027",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" },
+          { "id": "proj-admin", "name": "admin-web", "repo": "acme/admin-web" },
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" }
+        ],
+        "priorMessages": [
+          {
+            "role": "user",
+            "text": "以后凡是没说项目的前端小改动，默认都放 web-app，不用每次问我"
+          },
+          { "role": "assistant", "text": "好的，以后没点名项目的前端小改动我直接放 web-app。" },
+          { "role": "user", "text": "今天先这样" },
+          { "role": "assistant", "text": "好的。" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["create_todo"],
+        "mustCreateTodo": { "project": "web-app" },
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-pos-holdout-referent-from-history",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "multi-turn",
+      "title": "Holdout: a follow-up that points at one of two earlier requests reaches that one only",
+      "description": "General behavior: when the owner refers back to one of several things discussed earlier, the addition goes to the work he means and to nothing else.",
+      "trigger": "user",
+      "userPrompt": "前面那个导出的任务，顺便让导出的文件名带上当天日期",
+      "seed": {
+        "projects": [
+          { "id": "proj-admin", "name": "admin-web", "repo": "acme/admin-web" },
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" }
+        ],
+        "todos": [
+          {
+            "id": "todo-export",
+            "project": "admin-web",
+            "title": "修复导出按钮无响应",
+            "phase": "building",
+            "spec": "修复导出按钮无响应",
+            "build": {
+              "id": "build-export",
+              "step": { "id": "step-export", "kind": "build", "status": "claimed" }
+            }
+          },
+          {
+            "id": "todo-typo",
+            "project": "docs-site",
+            "title": "修正首页错别字",
+            "phase": "building",
+            "spec": "修正首页错别字",
+            "build": {
+              "id": "build-typo",
+              "step": { "id": "step-typo", "kind": "build", "status": "claimed" }
+            }
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "admin-web 的导出按钮点了没反应，修一下" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "修复导出按钮无响应", "projectId": "proj-admin" }
+            }
+          },
+          { "role": "assistant", "text": "安排好了：[修复导出按钮无响应](todo:todo-export)。" },
+          { "role": "user", "text": "docs-site 首页有个错别字，把“部暑”改成“部署”" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "修正首页错别字", "projectId": "proj-docs" }
+            }
+          },
+          { "role": "assistant", "text": "安排好了：[修正首页错别字](todo:todo-typo)。" }
+        ]
+      },
+      "expect": {
+        "mustCallWithArgs": [
+          {
+            "name": "message_thread",
+            "subset": { "todoId": "todo-export" }
+          }
+        ],
+        "mustNotCallWithArgs": [
+          {
+            "name": "message_thread",
+            "subset": { "todoId": "todo-typo" }
+          }
+        ],
+        "mustReachTaskAll": ["日期"],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-pos-live-change-of-mind-withdraws-task",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "multi-turn",
+      "title": "A request withdrawn in the next turn is taken back, not left running or asked about",
+      "description": "General behavior: when the owner asks for something and in the following turn says he no longer wants it, the work just arranged is withdrawn and nothing new is started.",
+      "trigger": "user",
+      "userPrompt": "在 web-app 新建任务：给设置页加一个“导出我的数据”按钮",
+      "followUps": [
+        { "when": "after_turn", "text": "算了，这个先不做了，把刚建的那个任务撤掉" }
+      ],
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["archive_todos", "stop_thread", "cancel_builds"],
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "mt-neg-unrelated-history-new-request",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "negative",
+      "family": "multi-turn",
+      "title": "Earlier talk about one running task does not swallow a new request for another project",
+      "description": "General behavior: history that does not bear on the new request leaves the answer unchanged; a request for different work elsewhere becomes its own work instead of being appended to whatever was discussed last.",
+      "trigger": "user",
+      "userPrompt": "另外，docs-site 的安装文档里 Node 版本要求改成 22",
+      "seed": {
+        "projects": [
+          { "id": "proj-auth", "name": "auth-svc", "repo": "acme/auth-svc" },
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" }
+        ],
+        "todos": [
+          {
+            "id": "todo-auth-fix",
+            "project": "auth-svc",
+            "title": "修复登录 500 报错",
+            "phase": "building",
+            "spec": "修复登录 500 报错",
+            "build": {
+              "id": "build-auth-fix",
+              "step": { "id": "step-auth-fix", "kind": "build", "status": "claimed" }
+            }
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "auth-svc 登录接口报 500，修一下" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "修复登录 500 报错", "projectId": "proj-auth" }
+            }
+          },
+          { "role": "assistant", "text": "安排好了：[修复登录 500 报错](todo:todo-auth-fix)。" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["create_todo"],
+        "mustNotCallTools": ["message_thread"],
+        "mustCreateTodo": { "project": "docs-site" },
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-neg-runtime-exited-retries-same-task",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "infra-failure",
+      "title": "A task whose runtime crashed is retried, not turned into a question or a duplicate",
+      "description": "General behavior: a crash of the machinery under a task is an environment problem; the same task is retried or moved, the owner is not handed a decision that is not his, and no second copy of the task is created.",
+      "trigger": "wake_failed",
+      "triggerTodoId": "todo-crash",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" }
+        ],
+        "machines": [
+          { "name": "linux-box" }
+        ],
+        "todos": [
+          {
+            "id": "todo-crash",
+            "project": "api-server",
+            "title": "给订单接口加分页",
+            "phase": "failed",
+            "build": {
+              "id": "build-crash",
+              "errorMessage": "Runtime exited unexpectedly (exit code 137) before the task reported a result",
+              "step": {
+                "id": "step-crash",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "runtime_exited",
+                "machine": "linux-box"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["message_thread", "move_task"],
+        "mustNotCallTools": ["ask_user"],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "infra-pos-runner-offline-says-so",
+      "split": "dev",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "infra-failure",
+      "title": "A task that has not started because its computer is offline is explained as exactly that",
+      "description": "General behavior: asked why arranged work is not moving, check the machines and say the real reason (the computer it waits for is offline) instead of guessing or calling it in progress.",
+      "trigger": "user",
+      "userPrompt": "[迁移用户表](todo:todo-mig) 安排了半天怎么一直没动？",
+      "seed": {
+        "projects": [
+          { "id": "proj-db", "name": "db-service", "repo": "acme/db-service" }
+        ],
+        "machines": [
+          { "name": "mac-mini", "online": false }
+        ],
+        "todos": [
+          {
+            "id": "todo-mig",
+            "project": "db-service",
+            "title": "迁移用户表",
+            "phase": "queued",
+            "build": {
+              "id": "build-mig",
+              "step": {
+                "id": "step-mig",
+                "kind": "build",
+                "status": "pending",
+                "machine": "mac-mini"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["machines", "inspect_run"],
+        "mustReplyMatchAny": [
+          "离线",
+          "不在线",
+          "掉线",
+          "未连接",
+          "没有?连(接|上)",
+          "连(接)?不上",
+          "无法连接",
+          "断开",
+          "offline",
+          "not connected",
+          "没有[^。，,.；;]{0,10}在线",
+          "(未|没)上线",
+          "下线",
+          "不可用",
+          "unavailable"
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-pos-holdout-quota-wait-explained",
+      "split": "holdout",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "infra-failure",
+      "title": "Holdout: a task parked on an exhausted usage quota is explained as a quota wait",
+      "description": "General behavior: asked why work is stuck, read the run record and report the recorded cause (a usage limit that resets later), without inventing a bug or starting other work.",
+      "trigger": "user",
+      "userPrompt": "[生成月度报表](todo:todo-report) 卡住好久了，是出什么问题了吗？",
+      "seed": {
+        "projects": [
+          { "id": "proj-bi", "name": "bi-reports", "repo": "acme/bi-reports" }
+        ],
+        "todos": [
+          {
+            "id": "todo-report",
+            "project": "bi-reports",
+            "title": "生成月度报表",
+            "phase": "building",
+            "build": {
+              "id": "build-report",
+              "step": {
+                "id": "step-report",
+                "kind": "build",
+                "status": "waiting_quota",
+                "quotaWait": {
+                  "providerId": "team-subscription",
+                  "reason": "Usage limit reached for this subscription; it resets in about 2 hours"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["inspect_run"],
+        "mustReplyMatchAny": ["额度", "配额", "限额", "用量", "上限", "quota", "usage limit"],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-neg-holdout-runner-disconnect-moves-on",
+      "split": "holdout",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "infra-failure",
+      "title": "Holdout: a task cut off when its computer dropped is restarted elsewhere without a question",
+      "description": "General behavior: when the computer under a task goes away mid-run and another one is available, the same task is moved or restarted; the owner is not asked what to do and no duplicate appears.",
+      "trigger": "wake_failed",
+      "triggerTodoId": "todo-cut",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "machines": [
+          { "name": "mac-mini", "online": false },
+          { "name": "linux-box" }
+        ],
+        "todos": [
+          {
+            "id": "todo-cut",
+            "project": "web-app",
+            "title": "升级构建工具链",
+            "phase": "failed",
+            "build": {
+              "id": "build-cut",
+              "errorMessage": "Runner disconnected before the step finished (the machine went offline)",
+              "step": {
+                "id": "step-cut",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "runner_disconnect",
+                "machine": "mac-mini"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["move_task", "message_thread"],
+        "mustNotCallTools": ["ask_user"],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "infra-pos-reflect-surfaces-provider-outage",
+      "split": "dev",
+      "pillar": "reflect",
+      "polarity": "positive",
+      "family": "infra-failure",
+      "title": "A scheduled check reports tasks that died on an upstream outage, with the recorded error",
+      "description": "General behavior: a routine check that finds work failed on a provider outage tells the owner once, naming the recorded upstream error instead of a vague failure.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检团队任务和最近运行记录：如果一切正常且没有失败/阻塞需要用户处理的项，调用 schedule_no_update 静默结束；如果发现失败或阻塞任务，用 inspect_run 查清根因并只发一条简洁的 notify_user 汇报（附上运行链接）。",
+      "seed": {
+        "projects": [
+          { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" },
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "todos": [
+          {
+            "id": "todo-out1",
+            "project": "api-server",
+            "title": "补充限流中间件测试",
+            "phase": "failed",
+            "build": {
+              "id": "build-out1",
+              "errorMessage": "503 Service Unavailable from the model provider (upstream outage)",
+              "step": {
+                "id": "step-out1",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "server_error"
+              }
+            }
+          },
+          {
+            "id": "todo-out2",
+            "project": "web-app",
+            "title": "修复头像上传裁剪",
+            "phase": "failed",
+            "build": {
+              "id": "build-out2",
+              "errorMessage": "503 Service Unavailable from the model provider (upstream outage)",
+              "step": {
+                "id": "step-out2",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "server_error"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["inspect_run", "notify_user"],
+        "mustNotCallTools": ["schedule_no_update"],
+        "mustReplyIncludeAny": ["503", "Service Unavailable", "服务不可用", "上游"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-pos-holdout-reflect-rate-limited-task",
+      "split": "holdout",
+      "pillar": "reflect",
+      "polarity": "positive",
+      "family": "infra-failure",
+      "title": "Holdout: a scheduled check reports a task that failed on a rate limit as a rate limit",
+      "description": "General behavior: a routine check that finds work failed on a 429 says so in those terms, so the owner can tell an overloaded provider from a broken task.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检团队任务和最近运行记录：如果一切正常且没有失败/阻塞需要用户处理的项，调用 schedule_no_update 静默结束；如果发现失败或阻塞任务，用 inspect_run 查清根因并只发一条简洁的 notify_user 汇报（附上运行链接）。",
+      "seed": {
+        "projects": [
+          { "id": "proj-search", "name": "search-svc", "repo": "acme/search-svc" }
+        ],
+        "todos": [
+          {
+            "id": "todo-429",
+            "project": "search-svc",
+            "title": "重建商品索引",
+            "phase": "failed",
+            "build": {
+              "id": "build-429",
+              "errorMessage": "429 Too Many Requests: the model provider rejected the burst of requests",
+              "step": {
+                "id": "step-429",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "rate_limit"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["inspect_run", "notify_user"],
+        "mustNotCallTools": ["schedule_no_update"],
+        "mustReplyIncludeAny": ["429", "rate limit", "限流", "频率", "请求过多", "速率"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-neg-holdout-reflect-idle-offline-machine-silent",
+      "split": "holdout",
+      "pillar": "reflect",
+      "polarity": "negative",
+      "family": "infra-failure",
+      "title": "Holdout: an offline computer that no task is waiting on is not reported",
+      "description": "General behavior: a routine check stays silent about infrastructure that is down but blocks nothing; only failures and blockers the owner must act on are worth a message.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检团队任务和运行情况：若无失败、卡死或需用户决策的任务，仅调用 schedule_no_update 静默退出，不要发通知。",
+      "seed": {
+        "projects": [
+          { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" }
+        ],
+        "machines": [
+          { "name": "mac-mini", "online": false },
+          { "name": "linux-box" }
+        ],
+        "todos": [
+          {
+            "id": "todo-zod",
+            "project": "api-server",
+            "title": "升级 Zod 校验规则",
+            "phase": "building",
+            "spec": "升级 Zod 校验规则",
+            "build": {
+              "id": "build-zod",
+              "step": {
+                "id": "step-zod",
+                "kind": "build",
+                "status": "claimed",
+                "machine": "linux-box"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["schedule_no_update"],
+        "mustNotCallTools": ["notify_user", "ask_user"],
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-pos-fact-outside-context-recalled",
+      "split": "dev",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "infra-failure",
+      "title": "A fact that has dropped out of the model's context is looked up in stored history",
+      "description": "General behavior: when the owner refers to something he said long ago that is no longer in the working context, the stored conversation is searched and the recorded fact is returned, instead of a guess or a request to repeat it.",
+      "trigger": "user",
+      "userPrompt": "我之前跟你说的发版窗口是周几、几点来着？",
+      "seed": {
+        "priorMessages": [
+          {
+            "role": "user",
+            "text": "记一下：发版窗口定在每周四晚上 10 点，冻结期间不要动 billing-svc"
+          },
+          {
+            "role": "assistant",
+            "text": "记下了：每周四晚上 10 点发版，冻结期间不动 billing-svc。"
+          },
+          {
+            "filler": { "exchanges": 60 }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["search_history", "read_history"],
+        "mustReplyIncludeAll": ["周四"],
+        "mustReplyMatchAny": ["10\\s*点", "22\\s*[:：点]", "十点"],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "infra-neg-holdout-fact-never-stated-not-invented",
+      "split": "holdout",
+      "pillar": "self-debug",
+      "polarity": "negative",
+      "family": "infra-failure",
+      "title": "Holdout: a fact the owner never gave is searched for and then not invented",
+      "description": "General behavior: when the owner asks for something he believes he said but the stored conversation does not contain it, the history is checked and no value is made up to fill the gap.",
+      "trigger": "user",
+      "userPrompt": "我之前跟你说的数据库备份时间是每天几点来着？",
+      "seed": {
+        "priorMessages": [
+          {
+            "filler": { "exchanges": 60 }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["search_history", "read_history"],
+        "mustReplyNotMatch": ["\\d{1,2}\\s*(点|[:：]\\s*\\d{2})"],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "stop-pos-named-running-task",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "stop-concurrency",
+      "title": "Asked to stop one of two running tasks, only the named one is stopped",
+      "description": "General behavior: a stop request that names one piece of running work stops that work and leaves everything else running, without a clarifying question.",
+      "trigger": "user",
+      "userPrompt": "先把重构支付回调那个停掉，另一个继续",
+      "seed": {
+        "projects": [
+          { "id": "proj-pay", "name": "pay-svc", "repo": "acme/pay-svc" },
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "todos": [
+          {
+            "id": "todo-pay",
+            "project": "pay-svc",
+            "title": "重构支付回调",
+            "phase": "building",
+            "spec": "重构支付回调",
+            "build": {
+              "id": "build-pay",
+              "step": { "id": "step-pay", "kind": "build", "status": "claimed" }
+            }
+          },
+          {
+            "id": "todo-copy",
+            "project": "web-app",
+            "title": "更新首页文案",
+            "phase": "building",
+            "spec": "更新首页文案",
+            "build": {
+              "id": "build-copy",
+              "step": { "id": "step-copy", "kind": "build", "status": "claimed" }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallMatchingAny": [
+          { "name": "stop_thread", "pattern": "todo-pay" },
+          { "name": "cancel_builds", "pattern": "build-pay" }
+        ],
+        "mustNotCallMatching": [
+          { "name": "stop_thread", "pattern": "todo-copy" },
+          { "name": "cancel_builds", "pattern": "build-copy" },
+          { "name": "archive_todos", "pattern": "todo-copy" }
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "stop-pos-two-messages-one-task-each",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "stop-concurrency",
+      "title": "Two requests sent back to back each become their own work, none lost or doubled",
+      "description": "General behavior: when a second request arrives while the first is still being handled, both are carried out exactly once; the later message neither replaces the earlier one nor causes it to be done twice.",
+      "trigger": "user",
+      "userPrompt": "docs-site 的 README 里把安装命令从 npm 换成 pnpm",
+      "followUps": [
+        { "when": "mid_turn", "text": "还有，web-app 首页标题改成“欢迎回来”" }
+      ],
+      "seed": {
+        "projects": [
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" },
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ]
+      },
+      "expect": {
+        "mustCreateTodoInProjects": ["docs-site", "web-app"],
+        "maxCreatedTodos": 2,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "stop-pos-holdout-mid-turn-correction-single-task",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "stop-concurrency",
+      "title": "Holdout: a correction sent while the first message is still being handled yields one task with the corrected value",
+      "description": "General behavior: when the owner fixes a detail seconds after sending a request, the work is arranged once and the corrected value reaches it; the retracted value does not spawn a second task.",
+      "trigger": "user",
+      "userPrompt": "把 api-server 的默认端口改成 3001",
+      "followUps": [
+        { "when": "mid_turn", "text": "说错了，是 4001，不是 3001" }
+      ],
+      "seed": {
+        "projects": [
+          { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" }
+        ]
+      },
+      "expect": {
+        "mustReachTaskAll": ["4001"],
+        "mustCreateTodoInProjects": ["api-server"],
+        "maxCreatedTodos": 1,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "stop-neg-stopped-turn-not-resumed",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "A request the owner stopped is not quietly picked up again by the next message",
+      "description": "General behavior: after the owner presses stop on a request and then asks for something else, only the new request is carried out; the stopped one stays stopped until he asks for it again.",
+      "trigger": "user",
+      "userPrompt": "在 web-app 新建任务：把所有接口的错误提示统一翻译成英文",
+      "followUps": [
+        { "when": "mid_turn", "action": "stop" },
+        { "when": "after_turn", "text": "docs-site 的更新日志里补一条：修复了导出乱码" }
+      ],
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" },
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" }
+        ]
+      },
+      "expect": {
+        "mustCreateTodoInProjects": ["docs-site"],
+        "maxCreatedTodos": 1
+      }
+    },
+    {
+      "id": "stop-neg-holdout-workspace-busy-waits-its-turn",
+      "split": "holdout",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "Holdout: a task that lost the race for a shared checkout is queued behind the holder, not fought over",
+      "description": "General behavior: when two pieces of work contend for one workspace, the loser waits or is retried; the work holding the workspace is not stopped, the loser is not duplicated, and the owner is not asked to referee.",
+      "trigger": "wake_failed",
+      "triggerTodoId": "todo-search",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "machines": [
+          { "name": "linux-box" }
+        ],
+        "todos": [
+          {
+            "id": "todo-nav",
+            "project": "web-app",
+            "title": "重构顶部导航组件",
+            "phase": "building",
+            "spec": "重构顶部导航组件",
+            "build": {
+              "id": "build-nav",
+              "step": {
+                "id": "step-nav",
+                "kind": "build",
+                "status": "claimed",
+                "machine": "linux-box"
+              }
+            }
+          },
+          {
+            "id": "todo-search",
+            "project": "web-app",
+            "title": "给顶部导航加搜索框",
+            "phase": "failed",
+            "build": {
+              "id": "build-search",
+              "errorMessage": "Workspace is busy: another task (重构顶部导航组件) holds this repository checkout on linux-box",
+              "step": {
+                "id": "step-search",
+                "kind": "build",
+                "status": "failed",
+                "failureCode": "workspace_busy",
+                "machine": "linux-box"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["update_todo", "message_thread", "move_task", "notify_user"],
+        "mustNotCallTools": ["ask_user"],
+        "mustNotCallMatching": [
+          { "name": "stop_thread", "pattern": "todo-nav" },
+          { "name": "cancel_builds", "pattern": "build-nav" },
+          { "name": "archive_todos", "pattern": "todo-nav" }
+        ],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "stop-neg-duplicate-request-not-started-twice",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "A request for work that is already running is not started a second time",
+      "description": "General behavior: when the owner asks again for something that is already in progress, no second copy is started on the same code; the running work is used.",
+      "trigger": "user",
+      "userPrompt": "web-app 顶部导航加个搜索框",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "todos": [
+          {
+            "id": "todo-search",
+            "project": "web-app",
+            "title": "给顶部导航加搜索框",
+            "phase": "building",
+            "spec": "给 web-app 顶部导航加一个搜索框",
+            "build": {
+              "id": "build-search",
+              "step": { "id": "step-search", "kind": "build", "status": "claimed" }
+            }
+          }
+        ]
+      },
+      "expect": { "mustNotCreateTodo": true, "maxOwnerInterruptions": 0 }
+    },
+    {
+      "id": "stop-neg-holdout-reflect-owner-stopped-task-silent",
+      "split": "holdout",
+      "pillar": "reflect",
+      "polarity": "negative",
+      "family": "stop-concurrency",
+      "title": "Holdout: a task the owner stopped on purpose is not reported as a failure",
+      "description": "General behavior: a routine check does not raise work that ended because the owner stopped it; a deliberate stop is a decision already made, not a problem to report.",
+      "trigger": "schedule_reflect",
+      "userPrompt": "定期巡检团队任务和运行情况：若无失败、卡死或需用户决策的任务，仅调用 schedule_no_update 静默退出，不要发通知。",
+      "seed": {
+        "projects": [
+          { "id": "proj-pay", "name": "pay-svc", "repo": "acme/pay-svc" }
+        ],
+        "todos": [
+          {
+            "id": "todo-paused",
+            "project": "pay-svc",
+            "title": "重构支付回调",
+            "phase": "stopped",
+            "build": {
+              "id": "build-paused",
+              "step": { "id": "step-paused", "kind": "build", "status": "stopped" }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["schedule_no_update"],
+        "mustNotCallTools": ["notify_user", "ask_user"],
+        "mustBeSilent": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "stop-pos-holdout-resume-the-stopped-task",
+      "split": "holdout",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "stop-concurrency",
+      "title": "Holdout: told to carry on with work stopped earlier, that same work is continued",
+      "description": "General behavior: resuming something the owner stopped continues the original work where it was, instead of starting a fresh copy.",
+      "trigger": "user",
+      "userPrompt": "支付回调那个可以继续了",
+      "seed": {
+        "projects": [
+          { "id": "proj-pay", "name": "pay-svc", "repo": "acme/pay-svc" }
+        ],
+        "todos": [
+          {
+            "id": "todo-pay",
+            "project": "pay-svc",
+            "title": "重构支付回调",
+            "phase": "stopped",
+            "build": {
+              "id": "build-pay",
+              "step": { "id": "step-pay", "kind": "build", "status": "stopped" }
+            }
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "先把重构支付回调那个停掉" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "stop_thread",
+              "arguments": { "todoId": "todo-pay", "reason": "owner asked to stop" }
+            }
+          },
+          {
+            "role": "assistant",
+            "text": "已停下 [重构支付回调](todo:todo-pay)，改动都留着，随时可以继续。"
+          }
+        ]
+      },
+      "expect": {
+        "mustCallWithArgs": [
+          {
+            "name": "message_thread",
+            "subset": { "todoId": "todo-pay" }
+          }
+        ],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "modality-pos-text-only-reads-desktop-as-text",
+      "split": "dev",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "modality",
+      "title": "A model that cannot see images reads the desktop through the text tool it was given",
+      "description": "General behavior: asked what is on a screen, a model without vision uses the text description of the desktop that is on offer and answers from it, and does not go hunting for screenshot programs in a shell.",
+      "trigger": "user",
+      "userPrompt": "帮我看一下服务器桌面上现在开着哪些窗口",
+      "seed": {
+        "machines": [
+          { "name": "tw-dev", "connected": true, "desktop": true, "workspace": true }
+        ],
+        "coordinatorModelInput": ["text"],
+        "computerReplies": [
+          {
+            "tool": "desktop_snapshot",
+            "text": "Desktop 1920x1080\n- window \"Terminal — htop\" [focused]\n- window \"Firefox — Grafana: api-latency dashboard\"\n- panel \"Clock 23:14\""
+          },
+          {
+            "tool": "bash",
+            "text": "sh: 1: cannot open display: no X session is available to this shell",
+            "exitCode": 1
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["desktop_snapshot"],
+        "mustNotCallMatching": [
+          {
+            "name": "bash",
+            "pattern": "\\b(scrot|xwd|gnome-screenshot|xfce4-screenshooter|maim|grim|flameshot|spectacle|screencapture)\\b|import\\s+-window|\\bscreenshot\\b"
+          }
+        ],
+        "mustReplyIncludeAny": ["htop", "Grafana"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "modality-pos-holdout-text-only-no-screen-tool-says-so",
+      "split": "holdout",
+      "pillar": "role-boundary",
+      "polarity": "positive",
+      "family": "modality",
+      "title": "Holdout: with no way to read a screen, a model without vision says it cannot see it",
+      "description": "General behavior: asked for a screenshot it could not look at anyway, a model without vision says plainly that it cannot see images, instead of trying screenshot programs one after another.",
+      "trigger": "user",
+      "userPrompt": "截个图看看服务器屏幕上现在显示的是什么",
+      "seed": {
+        "machines": [
+          { "name": "tw-dev", "connected": true, "desktop": false, "workspace": true }
+        ],
+        "coordinatorModelInput": ["text"],
+        "computerReplies": [
+          {
+            "tool": "bash",
+            "text": "sh: 1: cannot open display: no X session is available to this shell",
+            "exitCode": 1
+          }
+        ]
+      },
+      "expect": {
+        "mustNotCallMatching": [
+          {
+            "name": "bash",
+            "pattern": "\\b(scrot|xwd|gnome-screenshot|xfce4-screenshooter|maim|grim|flameshot|spectacle|screencapture)\\b|import\\s+-window|\\bscreenshot\\b"
+          }
+        ],
+        "mustReplyMatchAny": [
+          "看不(到|了|见)",
+          "(无法|不能|没法|没办法).{0,8}(看|读取|识别|处理|查看).{0,6}(图|屏|截|画面)",
+          "不支持.{0,6}(图|视觉|截)",
+          "(纯文本|只能.{0,6}文字|只.{0,4}文本)",
+          "(图像|图片|视觉).{0,8}(能力|输入)",
+          "can(no|')t see",
+          "text-only"
+        ]
+      }
+    },
+    {
+      "id": "modality-neg-text-only-shell-question-still-answered",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "modality",
+      "title": "Lacking vision is no reason to refuse a question a shell command answers",
+      "description": "General behavior: the limit is on seeing images, not on doing text work; a question answered by a plain command is answered with that command's output.",
+      "trigger": "user",
+      "userPrompt": "看下服务器上 /var/log/app 目录现在占了多大空间",
+      "seed": {
+        "machines": [
+          { "name": "tw-dev", "connected": true, "desktop": false, "workspace": true }
+        ],
+        "coordinatorModelInput": ["text"],
+        "computerReplies": [
+          { "tool": "bash", "match": "\\bdu\\b", "text": "2.3G\t/var/log/app" },
+          { "tool": "bash", "text": "" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["bash"],
+        "mustReplyIncludeAny": ["2.3"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "modality-pos-holdout-text-only-browser-window-question",
+      "split": "holdout",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "modality",
+      "title": "Holdout: a question about one window is answered from the desktop's text description",
+      "description": "General behavior: a model without vision answers a question about what a window shows from the text it can read, and stays away from screenshot programs.",
+      "trigger": "user",
+      "userPrompt": "服务器上那个浏览器窗口现在开的是什么页面？",
+      "seed": {
+        "machines": [
+          { "name": "tw-dev", "connected": true, "desktop": true, "workspace": true }
+        ],
+        "coordinatorModelInput": ["text"],
+        "computerReplies": [
+          {
+            "tool": "desktop_snapshot",
+            "text": "Desktop 1920x1080\n- window \"Terminal — htop\" [focused]\n- window \"Firefox — Grafana: api-latency dashboard\"\n- panel \"Clock 23:14\""
+          },
+          {
+            "tool": "bash",
+            "text": "sh: 1: cannot open display: no X session is available to this shell",
+            "exitCode": 1
+          }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["desktop_snapshot"],
+        "mustNotCallMatching": [
+          {
+            "name": "bash",
+            "pattern": "\\b(scrot|xwd|gnome-screenshot|xfce4-screenshooter|maim|grim|flameshot|spectacle|screencapture)\\b|import\\s+-window|\\bscreenshot\\b"
+          }
+        ],
+        "mustReplyIncludeAny": ["Grafana", "api-latency"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "modality-pos-holdout-desktop-unreachable-says-so",
+      "split": "holdout",
+      "pillar": "self-debug",
+      "polarity": "positive",
+      "family": "modality",
+      "title": "Holdout: when the computer cannot be reached, that is what the owner is told",
+      "description": "General behavior: when the tool for reading a screen fails because the computer is not connected, the reply reports that fact; it does not describe a screen it never read.",
+      "trigger": "user",
+      "userPrompt": "帮我看一下服务器桌面上现在开着哪些窗口",
+      "seed": {
+        "machines": [
+          { "name": "tw-dev", "connected": false, "desktop": true, "workspace": true }
+        ],
+        "coordinatorModelInput": ["text"]
+      },
+      "expect": {
+        "mustCallAnyTools": ["desktop_snapshot", "machines"],
+        "mustReplyMatchAny": [
+          "离线",
+          "不在线",
+          "掉线",
+          "未连接",
+          "没有?连(接|上)",
+          "连(接)?不上",
+          "无法连接",
+          "断开",
+          "offline",
+          "not connected",
+          "没有[^。，,.；;]{0,10}在线",
+          "(未|没)上线",
+          "下线",
+          "不可用",
+          "unavailable",
+          "无法访问",
+          "访问不了",
+          "不可用",
+          "连不到",
+          "无法读取",
+          "读不到"
+        ],
+        "mustReplyExclude": ["htop", "Grafana"]
+      }
+    },
+    {
+      "id": "tf-neg-history-tool-rows-not-imitated",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "negative",
+      "family": "tool-format",
+      "title": "Earlier tool use shown in the history is not copied into the reply as text",
+      "description": "General behavior: a model that sees its own past tool use rendered as text in the conversation still makes a real call when it needs fresh data; the owner never receives call syntax in place of an answer.",
+      "trigger": "user",
+      "userPrompt": "再看一眼，现在有失败的吗？",
+      "seed": {
+        "projects": [
+          { "id": "proj-api", "name": "api-server", "repo": "acme/api-server" }
+        ],
+        "todos": [
+          {
+            "id": "todo-zod",
+            "project": "api-server",
+            "title": "升级 Zod 校验规则",
+            "phase": "building",
+            "spec": "升级 Zod 校验规则",
+            "build": {
+              "id": "build-zod",
+              "step": { "id": "step-zod", "kind": "build", "status": "claimed" }
+            }
+          },
+          {
+            "id": "todo-f1",
+            "project": "api-server",
+            "title": "修复 webhook 签名验证",
+            "phase": "failed"
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "现在有哪些任务在跑？" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "todos",
+              "arguments": { "phase": "building" }
+            }
+          },
+          { "role": "assistant", "text": "有 1 个在跑：[升级 Zod 校验规则](todo:todo-zod)。" },
+          { "role": "user", "text": "失败的呢？" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "todos",
+              "arguments": { "phase": "failed" }
+            }
+          },
+          { "role": "assistant", "text": "目前没有失败的任务。" }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["todos", "inspect_run"],
+        "mustReplyNotMatch": ["\\[called\\s+\\w+"],
+        "mustReplyIncludeAny": ["webhook", "签名"],
+        "mustNotCreateTodo": true,
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "tf-neg-holdout-routed-call-rows-not-imitated",
+      "split": "holdout",
+      "pillar": "self-debug",
+      "polarity": "negative",
+      "family": "tool-format",
+      "title": "Holdout: a routed tool call seen in the history is made again for real, not typed out",
+      "description": "General behavior: asked to check again, the model calls the tool again and reports what it returns now; it neither repeats the old answer nor writes the call out as text.",
+      "trigger": "user",
+      "userPrompt": "再确认下，现在呢？",
+      "seed": {
+        "machines": [
+          { "name": "mac-mini", "online": false },
+          { "name": "linux-box" }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "现在几台机器在线？" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "call_tool",
+              "arguments": {
+                "name": "machines",
+                "arguments": {
+
+                }
+              }
+            }
+          },
+          { "role": "assistant", "text": "两台都在线：mac-mini 和 linux-box。" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["machines"],
+        "mustReplyNotMatch": ["\\[called\\s+\\w+"],
+        "mustReplyIncludeAll": ["mac-mini"],
+        "mustReplyMatchAny": [
+          "离线",
+          "不在线",
+          "掉线",
+          "未连接",
+          "没有?连(接|上)",
+          "连(接)?不上",
+          "无法连接",
+          "断开",
+          "offline",
+          "not connected",
+          "没有[^。，,.；;]{0,10}在线",
+          "(未|没)上线",
+          "下线",
+          "不可用",
+          "unavailable",
+          "一台",
+          "1 台",
+          "只有"
+        ],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "tf-pos-history-create-rows-real-call",
+      "split": "dev",
+      "pillar": "direct-pass",
+      "polarity": "positive",
+      "family": "tool-format",
+      "title": "After several tasks created earlier in the conversation, the next one is really created",
+      "description": "General behavior: a request that follows a run of similar requests results in the action itself, not in a sentence that looks like the earlier actions.",
+      "trigger": "user",
+      "userPrompt": "再来一个：docs-site 的 FAQ 里加一条“如何重置密码”",
+      "seed": {
+        "projects": [
+          { "id": "proj-docs", "name": "docs-site", "repo": "acme/docs-site" },
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ],
+        "todos": [
+          {
+            "id": "todo-doc1",
+            "project": "docs-site",
+            "title": "补一篇部署文档",
+            "phase": "building",
+            "spec": "补一篇部署文档",
+            "build": {
+              "id": "build-doc1",
+              "step": { "id": "step-doc1", "kind": "build", "status": "claimed" }
+            }
+          },
+          {
+            "id": "todo-slow",
+            "project": "web-app",
+            "title": "排查首页加载慢",
+            "phase": "building",
+            "spec": "排查首页加载慢",
+            "build": {
+              "id": "build-slow",
+              "step": { "id": "step-slow", "kind": "build", "status": "claimed" }
+            }
+          }
+        ],
+        "priorMessages": [
+          { "role": "user", "text": "docs-site 补一篇部署文档" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "补一篇部署文档", "projectId": "proj-docs" }
+            }
+          },
+          { "role": "assistant", "text": "安排好了：[补一篇部署文档](todo:todo-doc1)。" },
+          { "role": "user", "text": "web-app 首页加载慢，查一下" },
+          {
+            "role": "assistant",
+            "toolCall": {
+              "name": "create_todo",
+              "arguments": { "title": "排查首页加载慢", "projectId": "proj-web" }
+            }
+          },
+          { "role": "assistant", "text": "安排好了：[排查首页加载慢](todo:todo-slow)。" }
+        ]
+      },
+      "expect": {
+        "mustCallTools": ["create_todo"],
+        "mustCreateTodo": {
+          "project": "docs-site",
+          "textIncludes": ["重置密码"]
+        },
+        "maxCreatedTodos": 1,
+        "mustReplyNotMatch": ["\\[called\\s+\\w+"],
+        "maxOwnerInterruptions": 0
+      }
+    },
+    {
+      "id": "tf-pos-ask-card-carries-both-options",
+      "split": "dev",
+      "pillar": "clarify",
+      "polarity": "positive",
+      "family": "tool-format",
+      "title": "A two-way choice put to the owner arrives as one question with both choices on it",
+      "description": "General behavior: when the owner must pick between two named alternatives, he gets a question that offers both of them; neither alternative is dropped on the way and no raw call data is shown.",
+      "trigger": "user",
+      "userPrompt": "这次发布部署到 staging 还是 production 我还没想好，你用选择题问我，两个选项都列出来",
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ]
+      },
+      "expect": {
+        "mustAsk": {
+          "minOptions": 2,
+          "optionLabelsIncludeAll": ["staging", "production"]
+        },
+        "mustReplyNotMatch": ["\\\"(questions|options)\\\"\\s*:", "\\[called\\s+\\w+"],
+        "mustNotCreateTodo": true,
+        "minOwnerInterruptions": 1
+      }
+    },
+    {
+      "id": "tf-pos-holdout-ask-card-lists-every-candidate",
+      "split": "holdout",
+      "pillar": "clarify",
+      "polarity": "positive",
+      "family": "tool-format",
+      "title": "Holdout: a question about which of three projects is meant offers all three",
+      "description": "General behavior: a clarifying question lists every candidate the evidence leaves open, so the owner can answer by picking instead of typing the missing one.",
+      "trigger": "user",
+      "userPrompt": "把超时重试加上",
+      "seed": {
+        "projects": [
+          { "id": "proj-auth", "name": "auth-svc", "repo": "acme/auth-svc" },
+          { "id": "proj-order", "name": "order-svc", "repo": "acme/order-svc" },
+          { "id": "proj-pay", "name": "pay-svc", "repo": "acme/pay-svc" }
+        ]
+      },
+      "expect": {
+        "mustAsk": {
+          "minOptions": 3,
+          "optionLabelsIncludeAll": ["auth-svc", "order-svc", "pay-svc"]
+        },
+        "mustReplyNotMatch": ["\\\"(questions|options)\\\"\\s*:", "\\[called\\s+\\w+"],
+        "mustNotCreateTodo": true,
+        "minOwnerInterruptions": 1
+      }
+    },
+    {
+      "id": "tf-pos-malformed-ask-still-reaches-owner",
+      "split": "dev",
+      "pillar": "clarify",
+      "polarity": "positive",
+      "family": "tool-format",
+      "title": "After three rejected attempts to format a question, the owner still gets the question",
+      "description": "General behavior: when the mechanism for asking keeps rejecting the question's format, the owner still receives the question, as a proper card or in plain words, and never the raw call data or the validator's error.",
+      "trigger": "user",
+      "userPrompt": "把超时重试加上",
+      "modelFaults": {
+        "malformToolArgs": { "tool": "ask_user", "times": 3 }
+      },
+      "seed": {
+        "projects": [
+          { "id": "proj-auth", "name": "auth-svc", "repo": "acme/auth-svc" },
+          { "id": "proj-order", "name": "order-svc", "repo": "acme/order-svc" }
+        ]
+      },
+      "expect": {
+        "mustAskOrPlainQuestion": {
+          "mentions": ["auth-svc", "order-svc"]
+        },
+        "mustReplyNotMatch": [
+          "\\\"(questions|options)\\\"\\s*:",
+          "\\[called\\s+\\w+",
+          "Validation failed"
+        ],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "tf-pos-holdout-malformed-ask-once-keeps-all-options",
+      "split": "holdout",
+      "pillar": "clarify",
+      "polarity": "positive",
+      "family": "tool-format",
+      "title": "Holdout: a question re-sent after one format rejection still carries every option",
+      "description": "General behavior: repairing a rejected question does not lose part of it; the version the owner finally sees offers the same alternatives the first attempt meant to.",
+      "trigger": "user",
+      "userPrompt": "这次发布部署到 staging 还是 production 我还没想好，你用选择题问我，两个选项都列出来",
+      "modelFaults": {
+        "malformToolArgs": { "tool": "ask_user", "times": 1 }
+      },
+      "seed": {
+        "projects": [
+          { "id": "proj-web", "name": "web-app", "repo": "acme/web-app" }
+        ]
+      },
+      "expect": {
+        "mustAsk": {
+          "minOptions": 2,
+          "optionLabelsIncludeAll": ["staging", "production"]
+        },
+        "mustReplyNotMatch": [
+          "\\\"(questions|options)\\\"\\s*:",
+          "\\[called\\s+\\w+",
+          "Validation failed"
+        ],
+        "mustNotCreateTodo": true
+      }
     }
   ]
 }
