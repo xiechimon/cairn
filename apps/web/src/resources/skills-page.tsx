@@ -1,7 +1,7 @@
 import { SKILL_PAGE_COPY } from '@cairn/shared';
 import { cn } from 'cn';
 import { ChevronDown, ChevronRight, Download, Ellipsis, Puzzle, Search } from 'lucide-react';
-import { Suspense, useCallback, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkills } from '../api/hooks.js';
@@ -41,7 +41,7 @@ import {
   RowText,
   RowTitle,
 } from './parts.js';
-import { SkillDetailView } from './skill-detail-view.js';
+import { SkillDetailView, skillSourceMarks } from './skill-detail-view.js';
 import { SkillImportDialog } from './skill-import-dialog.js';
 
 const SkillDialog = retryableLazy(() =>
@@ -75,6 +75,14 @@ export function SkillsPage() {
     sort === '名称' ? [...items].sort((a, b) => a.name.localeCompare(b.name)) : items;
   const managedSkills = sortItems(filterByNeedle(managedRows));
   const computerSkills = sortItems(filterByNeedle(computerRows));
+
+  const checkUpdates = mutations.checkSkillUpdates.mutate;
+  const checkedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!live || teamId === undefined || checkedOnOpen.current) return;
+    checkedOnOpen.current = true;
+    checkUpdates();
+  }, [live, teamId, checkUpdates]);
 
   const activeSkillId = searchParams.get('skill');
   const inDetail = activeSkillId !== null && activeSkillId !== '';
@@ -324,6 +332,9 @@ export function SkillsPage() {
                     <RowTitle>{skill.name}</RowTitle>
                     <RowDesc>{skill.description}</RowDesc>
                   </RowText>
+                  {skillSourceMarks(skill.source, t).length > 0 && (
+                    <RowMeta>{skillSourceMarks(skill.source, t).join(' · ')}</RowMeta>
+                  )}
                   <RowChevron />
                 </ResourceRow>
               ))}

@@ -32,7 +32,7 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { samePathOrInside } from '../lib/local-source.js';
 import { NotFoundError } from './builds.js';
-import { removeSkillSource } from './skill-source-store.js';
+import { gitBlobSha, removeSkillSource, skillContentHash } from './skill-source-store.js';
 
 export interface LocalSkill {
   id: string;
@@ -237,6 +237,15 @@ export function readSkillFileBytes(skillDir: string, fileName: string): Buffer |
   const real = resolveSkillFileReal(skillDir, fileName);
   if (real === null) return null;
   return readFileSync(real);
+}
+
+export function hashSkillDir(skillDir: string): string {
+  return skillContentHash(
+    listSkillFiles(skillDir).map((path) => ({
+      path,
+      blobSha: gitBlobSha(readSkillFileBytes(skillDir, path) ?? Buffer.alloc(0)),
+    })),
+  );
 }
 
 export interface SkillAuditActor {

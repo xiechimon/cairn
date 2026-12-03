@@ -1,11 +1,16 @@
-import { MAX_SKILL_FILE_BYTES, SKILL_DIR_NAME_RE, SKILL_ENTRY_FILE } from '@cairn/shared';
+import {
+  MAX_SKILL_FILE_BYTES,
+  SKILL_DIR_NAME_RE,
+  SKILL_ENTRY_FILE,
+  type SkillSourceStatus,
+} from '@cairn/shared';
 import {
   buildSkillEntry,
   parseSkillFrontmatter,
   splitSkillEntry,
 } from '@cairn/shared/skill-frontmatter';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Folder } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkillDetail, useSkillFile } from '../api/hooks.js';
@@ -14,6 +19,7 @@ import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layou
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SettingsCard } from '../components/settings-list.js';
+import { AlertDialogActions, AlertDialogShell } from '../components/ui/alert-dialog-shell.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { FieldError } from '../components/ui/field.js';
@@ -30,13 +36,63 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { blockDemoWrite } from '../demo/demo-gate.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
+import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { EmbeddedShell } from '../pages/shell.js';
+import { GithubMark } from './mcp-connector-icon.js';
 import { FORM_TEXTAREA_CLS } from './parts.js';
 
 export interface SkillDetailItem {
   name: string;
   description: string;
   computerName?: string;
+  source?: SkillSourceStatus;
+}
+
+export function skillSourceMarks(
+  source: SkillSourceStatus | undefined,
+  t: (s: string) => string,
+): string[] {
+  if (source === undefined) return [];
+  return [
+    ...(source.updateAvailable ? [t('有更新')] : []),
+    ...(source.modified ? [t('已修改')] : []),
+  ];
+}
+
+function SkillSourceLine({ source }: { source: SkillSourceStatus }) {
+  const { t } = useI18n();
+  const cls = 'flex min-w-0 items-center gap-1 text-meta text-content-tertiary';
+  if (source.kind === 'localPath') {
+    return (
+      <span className={cls}>
+        <Folder aria-hidden className="size-4 flex-none" />
+        {t('本地导入')}
+      </span>
+    );
+  }
+  const parts = (
+    <>
+      <span className="flex flex-none" aria-hidden>
+        <GithubMark size={16} />
+      </span>
+      <span className="sr-only">GitHub</span>
+      <span className="min-w-0 truncate">{source.repo}</span>
+    </>
+  );
+  return source.url === undefined ? (
+    <span className={cls}>{parts}</span>
+  ) : (
+    <a
+      href={source.url}
+      target="_blank"
+      rel="noreferrer"
+      translate="no"
+      data-testid="skill-detail-source"
+      className={`${cls} underline-offset-4 hover:text-foreground hover:underline`}
+    >
+      {parts}
+    </a>
+  );
 }
 
 interface Fields {
@@ -117,6 +173,7 @@ export function SkillDetailView({
   const [editing, setEditing] = useState(false);
   const [fields, setFields] = useState<Fields | null>(null);
   const [error, setError] = useState<{ headline: string; detail: string } | null>(null);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
 
   const displayName = skill?.name ?? skillId;
 
@@ -137,6 +194,7 @@ export function SkillDetailView({
   const fileQ = useSkillFile(teamId, skillId, live && activeFile !== SKILL_ENTRY_FILE, activeFile);
   const computerName = live ? detailQ.data?.computerName : skill?.computerName;
   const isComputer = computerName !== undefined;
+  const source = live ? detailQ.data?.source : skill?.source;
   const kindKnown = !live || detailQ.isSuccess;
 
   useEffect(() => {
@@ -226,6 +284,43 @@ export function SkillDetailView({
         },
       },
     );
+  };
+
+  const updateFromSource = (replaceModified: boolean) => {
+    setConfirmOverwrite(false);
+    if (!live) {
+      blockDemoWrite();
+      return;
+    }
+    mutations.refreshSkill.mutate(
+      { id: skillId, replaceModified },
+      {
+        onSuccess: () => {
+          setActiveFile(SKILL_ENTRY_FILE);
+          toastSuccess(t('已更新到来源的最新版本'));
+        },
+        onError: (err) => {
+          if (
+            err instanceof ApiError &&
+            err.status === 409 &&
+            (err.data as { code?: unknown } | undefined)?.code === 'skill_modified'
+          ) {
+            markErrorSurfaced(err);
+            setConfirmOverwrite(true);
+            return;
+          }
+          toastError(t('更新技能失败，请重试。'), err);
+        },
+      },
+    );
+  };
+
+  const requestUpdate = () => {
+    if (source?.modified === true || source?.localChangesUnknown === true) {
+      setConfirmOverwrite(true);
+      return;
+    }
+    updateFromSource(false);
   };
 
   const copyToCairn = () => {
@@ -332,13 +427,14 @@ export function SkillDetailView({
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col-reverse gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2 className="m-0 truncate text-heading font-title text-foreground">{displayName}</h2>
             {isComputer && (
               <Badge variant="secondary">{t('来自 {name}', { name: computerName })}</Badge>
             )}
+            {source !== undefined && <SkillSourceLine source={source} />}
             {isComputer && (
               <InfoTip
                 info={t(
@@ -357,7 +453,7 @@ export function SkillDetailView({
           )}
         </div>
         {!missingError && kindKnown && (
-          <div className="flex flex-none items-center gap-2">
+          <div className="flex flex-none items-center justify-end gap-2">
             {isComputer ? (
               <Button
                 size="sm"
@@ -387,6 +483,17 @@ export function SkillDetailView({
                 >
                   {t('删除')}
                 </Button>
+                {source?.updateAvailable === true && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid="skill-detail-update"
+                    disabled={mutations.refreshSkill.isPending}
+                    onClick={requestUpdate}
+                  >
+                    {t('更新')}
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
@@ -487,6 +594,28 @@ export function SkillDetailView({
       ) : (
         renderedBody
       )}
+      <AlertDialogShell
+        title={t('覆盖本地修改？')}
+        ariaLabel={t('覆盖本地修改')}
+        open={confirmOverwrite}
+        onClose={() => setConfirmOverwrite(false)}
+        footer={
+          <AlertDialogActions
+            cancelLabel={t('取消')}
+            confirmLabel={t('覆盖并更新')}
+            onCancel={() => setConfirmOverwrite(false)}
+            onConfirm={() => updateFromSource(true)}
+          />
+        }
+      >
+        <p className="m-0 text-ui text-foreground">
+          {source?.localChangesUnknown === true
+            ? t('无法确认「{name}」导入后是否改过，更新会用来源的版本覆盖它。', {
+                name: displayName,
+              })
+            : t('「{name}」导入后改过，更新会用来源的版本替换这些修改。', { name: displayName })}
+        </p>
+      </AlertDialogShell>
     </div>
   );
 }

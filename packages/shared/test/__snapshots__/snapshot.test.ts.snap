@@ -12713,8 +12713,13 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "POST",
-    "note": "#1170：按记录的来源重拉（技能 id 不变，复用 updateLocalSkill 覆写语义）；无来源记录 = 409",
+    "note": "#1170：按记录的来源重拉（技能 id 不变，复用 updateLocalSkill 覆写语义）；无来源记录 = 404；本地已修改时 409 code=skill_modified，body {replaceModified:true} 才覆盖",
     "path": "/api/teams/{id}/skills/{sid}/refresh",
+  },
+  {
+    "method": "POST",
+    "note": "检查导入技能的上游版本（10 分钟内查过的跳过，GitHub 限流时静默停止）；→ 技能列表，含 source.updateAvailable / source.modified",
+    "path": "/api/teams/{id}/skills/check-updates",
   },
   {
     "method": "POST",

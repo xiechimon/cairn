@@ -95,6 +95,12 @@ import { createScheduler } from './services/scheduler.js';
 import { syncRegisteredTeamSecrets } from './services/secrets.js';
 import { maybeRetriggerIdleHostUpdate } from './services/server-version.js';
 import { runShutdownSteps, SHUTDOWN_TURN_DRAIN_MS } from './services/shutdown-sequence.js';
+import {
+  checkSkillUpdates,
+  SKILL_UPDATE_BACKGROUND_CHECK_MS,
+  SKILL_UPDATE_BACKGROUND_TICK_MS,
+  skillImportOptsOf,
+} from './services/skill-import.js';
 import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
@@ -648,6 +654,15 @@ const computerHandoffWatch = setInterval(() => {
 }, 15_000);
 computerHandoffWatch.unref();
 
+const skillUpdateWatch = setInterval(() => {
+  void checkSkillUpdates(skillImportOptsOf(ctx, ctx.team.id), {
+    minIntervalMs: SKILL_UPDATE_BACKGROUND_CHECK_MS,
+  }).catch((error: unknown) => {
+    logger.warn({ err: error }, 'skill update check failed');
+  });
+}, SKILL_UPDATE_BACKGROUND_TICK_MS);
+skillUpdateWatch.unref();
+
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
 const TAILSCALE_WITHDRAW_MS = 3_000;
 const SHUTDOWN_STEP_MS = 3_000;
@@ -658,6 +673,7 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   releaseWatcher.stop();
   clearInterval(hostUpdateIdleWatch);
+  clearInterval(skillUpdateWatch);
   backupService?.stop();
   scheduler.stop();
   killInFlightPick();

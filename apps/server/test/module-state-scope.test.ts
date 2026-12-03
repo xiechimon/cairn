@@ -7,6 +7,9 @@ const SCANNED = ['apps/server/src', 'apps/daemon/src'];
 const DECL = /^(?:export )?(?:const|let) ([A-Za-z_$][\w$]*) = new (Map|Set)\s*[<(]/;
 
 const ALLOWED: Record<string, string> = {
+  'apps/server/src/services/skill-source-store.ts:OS_METADATA_FILES': 'constant lookup table',
+  'apps/server/src/services/skill-import.ts:checksInFlight':
+    'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/backend/acp-permission-gate.ts:PERMISSIVE_MODES': 'constant lookup table',
   'apps/daemon/src/backend/acp-permission-gate.ts:READ_KINDS': 'constant lookup table',
   'apps/daemon/src/backend/antigravity-hooks.ts:activeHooks':

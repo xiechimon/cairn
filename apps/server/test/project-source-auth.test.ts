@@ -134,7 +134,9 @@ describe('project repository source authorization', () => {
         switch (new URL(input).pathname) {
           case '/repos/octo/demo':
             return Response.json({ default_branch: 'main' });
-          case '/repos/octo/demo/git/trees/main':
+          case '/repos/octo/demo/commits/main':
+            return new Response('d'.repeat(40));
+          case `/repos/octo/demo/git/trees/${'d'.repeat(40)}`:
             return Response.json({ tree: [{ path: 'SKILL.md', type: 'blob', size: 60 }] });
           case '/repos/octo/demo/contents/SKILL.md':
             return new Response('---\nname: demo\ndescription: Workspace isolation\n---\n');

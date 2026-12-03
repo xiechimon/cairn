@@ -28,12 +28,28 @@ export const skillLearningNoticeContentSchema = z.object({
 });
 export type SkillLearningNoticeContent = z.infer<typeof skillLearningNoticeContentSchema>;
 
+export const skillSourceStatusSchema = z.object({
+  kind: z.enum(['github', 'localPath']),
+  repo: z.string().optional(),
+  commit: z.string().optional(),
+  url: z.string().optional(),
+  updateAvailable: z.boolean(),
+  modified: z.boolean(),
+  localChangesUnknown: z.boolean(),
+});
+export type SkillSourceStatus = z.infer<typeof skillSourceStatusSchema>;
+
 export const skillRecordSchema = z.object({
   id: recordId,
   teamId: recordId,
   name: z.string(),
   description: z.string().nullable(),
   computerName: z.string().optional(),
+  source: skillSourceStatusSchema.optional(),
+});
+
+export const refreshSkillBodySchema = z.object({
+  replaceModified: z.boolean().optional(),
 });
 export type SkillRecord = z.infer<typeof skillRecordSchema>;
 

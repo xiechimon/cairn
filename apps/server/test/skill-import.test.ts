@@ -74,6 +74,7 @@ async function call(
 
 type GhHandlers = {
   repo?: (owner: string, repo: string) => { status: number; body: unknown };
+  commit?: (owner: string, repo: string, ref: string) => { status: number; body: string };
   tree?: (owner: string, repo: string, ref: string) => { status: number; body: unknown };
   raw?: (
     owner: string,
@@ -102,6 +103,15 @@ function githubMock(
         body: { default_branch: 'main' },
       };
       return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status }));
+    }
+    const apiCommit =
+      /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/commits\/([^/?]+)$/.exec(u);
+    if (apiCommit) {
+      const r = handlers.commit?.(apiCommit[1]!, apiCommit[2]!, apiCommit[3]!) ?? {
+        status: 200,
+        body: 'c0ffee'.padEnd(40, '0'),
+      };
+      return Promise.resolve(new Response(r.body, { status: r.status }));
     }
     const apiTree =
       /^https:\/\/api\.github\.com\/repos\/([^/]+)\/([^/]+)\/git\/trees\/([^/?]+)\?recursive=1$/.exec(
@@ -1386,7 +1396,9 @@ describe('local-directory import authorization (the source is owner data)', () =
       teamId: s.team.id,
     });
     try {
-      const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/inside-src/refresh`, {});
+      const res = await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/inside-src/refresh`, {
+        replaceModified: true,
+      });
       expect(res.status).toBe(400);
       expect(await errorText(res)).toContain('cannot refresh');
       expect(readFileSync(join(skillsDir, 'inside-src', 'SKILL.md'), 'utf8')).toContain('v1');

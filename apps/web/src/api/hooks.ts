@@ -2407,6 +2407,24 @@ export function useApiMutations(teamId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ['skills'] });
       },
     }),
+    refreshSkill: useMutation({
+      meta: { action: '更新技能' },
+      mutationFn: (input: { id: string; replaceModified: boolean }) =>
+        api.post<SkillRecord>(
+          `/api/teams/${teamId}/skills/${encodeURIComponent(input.id)}/refresh`,
+          input.replaceModified ? { replaceModified: true } : {},
+        ),
+      onSuccess: invalidateSkillScope,
+    }),
+    checkSkillUpdates: useMutation({
+      meta: { action: '检查技能更新' },
+      mutationFn: () => api.post<SkillRecord[]>(`/api/teams/${teamId}/skills/check-updates`, {}),
+      onSuccess: (rows) => {
+        qc.setQueryData<SkillRecord[]>(['skills', teamId], rows);
+        void qc.invalidateQueries({ queryKey: ['skillDetail', teamId] });
+      },
+      onError: markErrorSurfaced,
+    }),
     importSkill: useMutation({
       meta: { action: '导入技能' },
       mutationFn: (body: ImportSkillBody) =>

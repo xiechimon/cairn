@@ -2,6 +2,7 @@ import {
   type MachineRunningThread,
   machineStrain,
   prPanelListSchema,
+  type SkillSourceStatus,
   skillRecordSchema,
   tasksQuerySchema,
 } from '@cairn/shared';
@@ -30,6 +31,7 @@ import { listedProjects } from './personal-space.js';
 import { getModelSources, getProvidersEnvelope } from './providers.js';
 import { routingRuleIssues } from './routing-rule-issues.js';
 import { listRoutingSettings } from './routing-rules.js';
+import { skillSourceStatus } from './skill-import.js';
 import { queuedThreadsByMachine } from './step-queue.js';
 import { listTasks } from './tasks.js';
 import { listThreadPrs } from './thread-pr.js';
@@ -139,8 +141,19 @@ export function listTeamSkills(ctx: AppContext, teamId: string) {
       name: s.name,
       description: s.description,
       ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
+      ...withSkillSource(ctx, teamId, s),
     }),
   );
+}
+
+export function withSkillSource(
+  ctx: AppContext,
+  teamId: string,
+  skill: { id: string; dir: string; computerName?: string },
+): { source?: SkillSourceStatus } {
+  if (skill.computerName !== undefined) return {};
+  const source = skillSourceStatus(ctx.skillSourcesPath, teamId, skill.id, skill.dir);
+  return source === undefined ? {} : { source };
 }
 
 export function readTeamRoutingSettings(ctx: AppContext, teamId: string) {

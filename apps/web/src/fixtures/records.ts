@@ -30,6 +30,7 @@ import {
   type RunTrace,
   type SecretListEntry,
   type ServerTextKey,
+  type SkillSourceStatus,
   type StepPromptOrigin,
   type StepQueueBlocked,
   type TaskRequest,
@@ -294,6 +295,7 @@ export interface SkillRow {
   name: string;
   description: string;
   computerName?: string;
+  source?: SkillSourceStatus;
 }
 
 export interface McpRow {

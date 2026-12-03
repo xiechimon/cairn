@@ -1716,6 +1716,7 @@ export function mapSkills(rows: SkillRecord[]): SkillRow[] {
     name: s.name,
     description: s.description ?? '',
     ...(s.computerName !== undefined ? { computerName: s.computerName } : {}),
+    ...(s.source !== undefined ? { source: s.source } : {}),
   }));
 }
 

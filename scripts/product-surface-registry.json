@@ -604,6 +604,11 @@
       "type": "setting",
       "key": "importSkillBodySchema.computerSkillId",
       "userScenario": "In Settings, Skills, open a skill from a runner's skills folder (under 来自执行机) or the Import dialog's 执行机 tab and choose 复制为 Cairn 技能; the copy becomes an editable Cairn skill and the runner's folder is left untouched."
+    },
+    {
+      "type": "setting",
+      "key": "refreshSkillBodySchema.replaceModified",
+      "userScenario": "In Settings, Skills, open a skill imported from GitHub or a folder that you or background learning changed since import and press Update; the confirm says your local changes will be overwritten, and only confirming sends this flag so the server replaces the edited files."
     }
   ]
 }

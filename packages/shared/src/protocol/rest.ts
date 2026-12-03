@@ -367,7 +367,12 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   {
     method: 'POST',
     path: '/api/teams/{id}/skills/{sid}/refresh',
-    note: '#1170：按记录的来源重拉（技能 id 不变，复用 updateLocalSkill 覆写语义）；无来源记录 = 409',
+    note: '#1170：按记录的来源重拉（技能 id 不变，复用 updateLocalSkill 覆写语义）；无来源记录 = 404；本地已修改时 409 code=skill_modified，body {replaceModified:true} 才覆盖',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/skills/check-updates',
+    note: '检查导入技能的上游版本（10 分钟内查过的跳过，GitHub 限流时静默停止）；→ 技能列表，含 source.updateAvailable / source.modified',
   },
   { method: 'POST', path: '/api/schedules' },
   { method: 'PATCH', path: '/api/teams/{id}/providers/{pid}' },

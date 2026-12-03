@@ -58,6 +58,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
   'resources/create-machine-dialog.tsx::XXXX-XXXX': 'pairing code shape',
   'resources/create-provider-dialog.tsx::https://api.example.com/v1': 'URL placeholder',
   'resources/mail-connectors.tsx::imap.example.com': 'hostname placeholder',
+  'resources/skill-detail-view.tsx::GitHub': 'screen-reader product name before the owner/repo source link',
   'resources/mail-connectors.tsx::smtp.example.com': 'hostname placeholder',
   'resources/mail-connectors.tsx::boss@example.com': 'address placeholder',
   'resources/mcp-connector-dialog.tsx::Authorization': 'HTTP header name',

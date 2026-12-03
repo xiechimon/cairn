@@ -24,6 +24,7 @@ import {
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
   redactSecrets,
+  refreshSkillBodySchema,
   registerSecretValue,
   renameAntigravitySubscriptionSchema,
   renameClaudeSubscriptionSchema,
@@ -82,6 +83,7 @@ import {
   listTeamMachines,
   listTeamSkills,
   isOwnerSession as ownerSessionOf,
+  withSkillSource,
 } from './services/bootstrap.js';
 import { AUTH_COOKIE } from './services/browser-session.js';
 import {
@@ -117,7 +119,6 @@ import {
   readGithubConnectionStatus,
   refreshingGithubFetch,
   teamGithubToken,
-  userTokenOrNull,
 } from './services/github-connection.js';
 import {
   cancelGithubConnectionDevice,
@@ -207,10 +208,13 @@ import {
   updateSecret,
 } from './services/secrets.js';
 import {
+  checkSkillUpdates,
   importSkill,
   listGithubSkillCandidates,
   refreshSkill,
+  SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
   type SkillImportOpts,
+  skillImportOptsOf,
 } from './services/skill-import.js';
 import { type SkillLearningEventDeps, undoSkillLearningEvent } from './services/skill-learning.js';
 import {
@@ -234,24 +238,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     }
   };
 
-  const importOpts = (teamId: string): SkillImportOpts => ({
-    db: ctx.db,
-    skillsDir: ctx.skillsDir,
-    skillSourcesPath: ctx.skillSourcesPath,
-    homeDir: ctx.homeDir,
-    dataDir: ctx.dataDir,
-    get workspacesDir() {
-      return ctx.workspacesDir;
-    },
-    reposDir: ctx.reposDir,
-    attachmentsDir: ctx.attachmentsDir,
-    logger: ctx.logger,
-    teamId,
-    actor: { type: 'member', id: ctx.user.id },
-    fetch: ctx.skillImportFetch ?? globalThis.fetch,
-    githubToken: () => userTokenOrNull({ db: ctx.db, box: ctx.secretBox }, teamId),
-    ...(ctx.skillImportTimeoutMs !== undefined ? { timeoutMs: ctx.skillImportTimeoutMs } : {}),
-  });
+  const importOpts = (teamId: string): SkillImportOpts => skillImportOptsOf(ctx, teamId);
 
   app.get('/api/teams/:id/mcp-servers', (c) => {
     const teamId = c.req.param('id');
@@ -557,6 +544,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         ...(resolved.skill.computerName !== undefined
           ? { computerName: resolved.skill.computerName }
           : {}),
+        ...withSkillSource(ctx, teamId, resolved.skill),
       }),
       fileNames: listSkillFiles(resolved.dir),
     });
@@ -587,8 +575,19 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     requireOwnerSession(c, 'refresh skills on this machine');
     refuseComputerSkill(ctx, c.req.param('sid'));
-    const record = await refreshSkill(importOpts(teamId), c.req.param('sid'));
+    const body = parseWith(refreshSkillBodySchema, (await jsonBody(c)) ?? {}, 'body');
+    const record = await refreshSkill(importOpts(teamId), c.req.param('sid'), body);
     return c.json(record);
+  });
+
+  app.post('/api/teams/:id/skills/check-updates', async (c) => {
+    const teamId = c.req.param('id');
+    requireTeam(ctx, teamId);
+    requireOwnerSession(c, 'check skills for updates on this machine');
+    await checkSkillUpdates(importOpts(teamId), {
+      minIntervalMs: SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
+    });
+    return c.json(listTeamSkills(ctx, teamId));
   });
 
   const skillLearningDeps = (): SkillLearningEventDeps => ({

@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { basename, dirname } from 'node:path';
 
 export type SkillSourceKind = 'localPath' | 'github';
 
@@ -10,6 +11,36 @@ export interface SkillSourceRecord {
   importedAt: number;
   refreshedAt: number | null;
   teamId?: string;
+  commit?: string;
+  sourceHash?: string;
+  installedHash?: string;
+  latest?: SkillSourceLatest;
+}
+
+export interface SkillSourceLatest {
+  hash: string;
+  commit?: string;
+  checkedAt: number;
+}
+
+export interface SkillContentEntry {
+  path: string;
+  blobSha: string;
+}
+
+export function gitBlobSha(bytes: Buffer): string {
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
+const OS_METADATA_FILES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+
+export function skillContentHash(entries: SkillContentEntry[]): string {
+  const hash = createHash('sha256');
+  const counted = entries.filter((entry) => !OS_METADATA_FILES.has(basename(entry.path)));
+  for (const entry of counted.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
+    hash.update(`${entry.path}\0${entry.blobSha}\n`);
+  }
+  return hash.digest('hex');
 }
 
 interface SkillSourcesFile {

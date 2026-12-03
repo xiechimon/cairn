@@ -12,8 +12,10 @@ import {
   type SkillGithubCandidate,
   type SkillGithubCandidatesResponse,
   type SkillRecord,
+  type SkillSourceStatus,
 } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
+import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
 import { HttpError } from '../lib/errors.js';
 import { githubApiBaseUrl } from '../lib/github-api-base.js';
@@ -26,9 +28,19 @@ import {
 } from '../lib/local-source.js';
 import { NotFoundError } from './builds.js';
 import { copyComputerSkillToManaged } from './computer-skills.js';
-import { readSkillSource, writeSkillSource } from './skill-source-store.js';
+import { userTokenOrNull } from './github-connection.js';
+import {
+  gitBlobSha,
+  readSkillSource,
+  type SkillContentEntry,
+  type SkillSourceLatest,
+  type SkillSourceRecord,
+  skillContentHash,
+  writeSkillSource,
+} from './skill-source-store.js';
 import {
   createLocalSkill,
+  hashSkillDir,
   resolveLocalSkill,
   rollbackLocalSkillCreate,
   type SkillAuditActor,
@@ -84,6 +96,8 @@ export interface SkillImportOpts {
 interface Collected {
   sourceRef: string;
   files: SkillFileBody[];
+  blobs: SkillContentEntry[];
+  commit?: string;
 }
 
 const utf8Strict = new TextDecoder('utf-8', { fatal: true });
@@ -176,6 +190,7 @@ function collectFromLocalPath(
     logger: opts.logger,
   });
   const files: SkillFileBody[] = [];
+  const blobs: SkillContentEntry[] = [];
   let total = 0;
   const walk = (dir: string): void => {
     let entries: Dirent[];
@@ -202,6 +217,7 @@ function collectFromLocalPath(
       assertFileBytes(rel, fileSt.size);
       const bytes = readFileSync(full);
       files.push({ path: rel, content: decodeUtf8Strict(bytes, rel) });
+      blobs.push({ path: rel, blobSha: gitBlobSha(bytes) });
       total += fileSt.size;
       if (total > MAX_SKILL_TOTAL_BYTES) {
         throw new HttpError(
@@ -212,7 +228,7 @@ function collectFromLocalPath(
     }
   };
   walk(real);
-  return { sourceRef: real, files };
+  return { sourceRef: real, files, blobs };
 }
 
 interface GithubTarget {
@@ -444,6 +460,45 @@ interface GhTreeEntry {
   path: string;
   type: string;
   size?: number;
+  sha?: string;
+}
+
+const GH_COMMIT_SHA_RE = /^[0-9a-f]{40}$/;
+
+async function resolveGithubCommit(
+  opts: SkillImportOpts,
+  owner: string,
+  repo: string,
+  ref: string,
+): Promise<string> {
+  const res = await fetchBytes(
+    opts,
+    `${githubApiBaseUrl()}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(ref)}`,
+    1024,
+    { accept: 'application/vnd.github.sha' },
+  );
+  if (!res.ok || res.bytes === null)
+    throw githubApiError(`ref ${ref} of ${owner}/${repo}`, res.status === 422 ? 404 : res.status);
+  const sha = res.bytes.toString('utf8').trim();
+  if (!GH_COMMIT_SHA_RE.test(sha)) {
+    throw new HttpError(
+      502,
+      `GitHub API returned an unexpected commit for ${owner}/${repo}@${ref}`,
+    );
+  }
+  return sha;
+}
+
+async function fetchGithubTree(
+  opts: SkillImportOpts,
+  owner: string,
+  repo: string,
+  commit: string,
+): Promise<{ status: number; body: { truncated?: boolean; tree?: GhTreeEntry[] } | null }> {
+  return fetchGithubJson<{ truncated?: boolean; tree?: GhTreeEntry[] }>(
+    opts,
+    `${githubApiBaseUrl()}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(commit)}?recursive=1`,
+  );
 }
 
 async function collectFromGithubUrl(rawUrl: string, opts: SkillImportOpts): Promise<Collected> {
@@ -463,10 +518,8 @@ async function collectFromGithubUrl(rawUrl: string, opts: SkillImportOpts): Prom
   if (!isValidGithubRef(ref)) {
     throw new HttpError(400, `invalid GitHub ref for ${target.owner}/${target.repo}`);
   }
-  const tree = await fetchGithubJson<{ truncated?: boolean; tree?: GhTreeEntry[] }>(
-    opts,
-    `${githubApiBaseUrl()}/repos/${encodedOwner}/${encodedRepo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,
-  );
+  const commit = await resolveGithubCommit(opts, target.owner, target.repo, ref);
+  const tree = await fetchGithubTree(opts, target.owner, target.repo, commit);
   if (tree.status !== 200)
     throw githubApiError(`ref ${ref} of ${target.owner}/${target.repo}`, tree.status);
   if (tree.body?.truncated === true) {
@@ -508,6 +561,7 @@ async function collectFromGithubUrl(rawUrl: string, opts: SkillImportOpts): Prom
   }
   const deadline = Date.now() + SKILL_IMPORT_DEADLINE_MS;
   const files: SkillFileBody[] = [];
+  const blobs: SkillContentEntry[] = [];
   for (const entry of entries) {
     if (Date.now() > deadline) {
       throw new HttpError(
@@ -516,7 +570,7 @@ async function collectFromGithubUrl(rawUrl: string, opts: SkillImportOpts): Prom
       );
     }
     const encoded = `${prefix}${entry.path}`.split('/').map(encodeURIComponent).join('/');
-    const contentsUrl = `${githubApiBaseUrl()}/repos/${target.owner}/${target.repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`;
+    const contentsUrl = `${githubApiBaseUrl()}/repos/${target.owner}/${target.repo}/contents/${encoded}?ref=${commit}`;
     const res = await fetchBytes(opts, contentsUrl, MAX_SKILL_FILE_BYTES, {
       accept: 'application/vnd.github.raw',
     });
@@ -527,9 +581,11 @@ async function collectFromGithubUrl(rawUrl: string, opts: SkillImportOpts): Prom
       throw new HttpError(502, `GitHub file fetch failed (status ${res.status}): ${entry.path}`);
     }
     // biome-ignore lint/style/noNonNullAssertion: res.ok guard above; fetchBytes returns bytes on the ok path
-    files.push({ path: entry.path, content: decodeUtf8Strict(res.bytes!, entry.path) });
+    const bytes = res.bytes!;
+    files.push({ path: entry.path, content: decodeUtf8Strict(bytes, entry.path) });
+    blobs.push({ path: entry.path, blobSha: gitBlobSha(bytes) });
   }
-  return { sourceRef: target.canonicalUrl, files };
+  return { sourceRef: target.canonicalUrl, files, blobs, commit };
 }
 
 const GITHUB_SKILL_DISCOVERY_LIMIT = 50;
@@ -698,6 +754,7 @@ export async function importSkill(
       importedAt: nowMs(),
       refreshedAt: null,
       teamId: opts.teamId,
+      ...installedVersion(opts.skillsDir, record.id, collected),
     });
   } catch (err) {
     try {
@@ -716,7 +773,51 @@ export async function importSkill(
   return record;
 }
 
-export async function refreshSkill(opts: SkillImportOpts, sid: string): Promise<SkillRecord> {
+function installedVersion(
+  skillsDir: string,
+  skillId: string,
+  collected: Collected,
+): Pick<SkillSourceRecord, 'commit' | 'sourceHash' | 'installedHash' | 'latest'> {
+  const resolved = resolveLocalSkill(skillsDir, skillId);
+  const sourceHash = skillContentHash(collected.blobs);
+  return {
+    ...(collected.commit !== undefined ? { commit: collected.commit } : {}),
+    sourceHash,
+    ...(resolved !== null ? { installedHash: hashSkillDir(resolved.dir) } : {}),
+    latest: {
+      hash: sourceHash,
+      ...(collected.commit !== undefined ? { commit: collected.commit } : {}),
+      checkedAt: nowMs(),
+    },
+  };
+}
+
+function skillModifiedError(sid: string, source: SkillSourceRecord): HttpError {
+  const why =
+    source.installedHash === undefined
+      ? 'was imported before Cairn recorded installed files, so local changes cannot be ruled out'
+      : 'has local changes';
+  return new HttpError(
+    409,
+    `skill ${JSON.stringify(sid)} ${why}; updating from its source would overwrite them — send replaceModified: true to overwrite`,
+    undefined,
+    { code: 'skill_modified' },
+  );
+}
+
+export function isSkillModified(source: SkillSourceRecord, skillDir: string): boolean {
+  return source.installedHash !== undefined && hashSkillDir(skillDir) !== source.installedHash;
+}
+
+function mayOverwriteLocalChanges(source: SkillSourceRecord, skillDir: string): boolean {
+  return source.installedHash === undefined || isSkillModified(source, skillDir);
+}
+
+export async function refreshSkill(
+  opts: SkillImportOpts,
+  sid: string,
+  refreshOpts: { replaceModified?: boolean } = {},
+): Promise<SkillRecord> {
   const resolved = resolveLocalSkill(opts.skillsDir, sid);
   if (!resolved) throw new NotFoundError(`skill ${sid}`);
   let insideRoot = false;
@@ -729,6 +830,9 @@ export async function refreshSkill(opts: SkillImportOpts, sid: string): Promise<
   const source = readSkillSource(opts.skillSourcesPath, sid);
   if (source === null || source.teamId !== opts.teamId) {
     throw new NotFoundError(`skill ${sid}`);
+  }
+  if (refreshOpts.replaceModified !== true && mayOverwriteLocalChanges(source, resolved.dir)) {
+    throw skillModifiedError(sid, source);
   }
   let collected: Collected;
   try {
@@ -744,6 +848,9 @@ export async function refreshSkill(opts: SkillImportOpts, sid: string): Promise<
     throw err;
   }
   const update = assembleCreateBody(collected.files, source.ref);
+  if (refreshOpts.replaceModified !== true && mayOverwriteLocalChanges(source, resolved.dir)) {
+    throw skillModifiedError(sid, source);
+  }
   if (update.name !== sid) {
     throw new HttpError(
       409,
@@ -759,6 +866,171 @@ export async function refreshSkill(opts: SkillImportOpts, sid: string): Promise<
     ...source,
     teamId: opts.teamId,
     refreshedAt: nowMs(),
+    ...installedVersion(opts.skillsDir, sid, collected),
   });
   return record;
+}
+
+class GithubRateLimited extends Error {}
+
+export const SKILL_UPDATE_CHECK_MIN_INTERVAL_MS = 10 * 60_000;
+
+export const SKILL_UPDATE_BACKGROUND_CHECK_MS = 24 * 60 * 60_000;
+
+export const SKILL_UPDATE_BACKGROUND_TICK_MS = 60 * 60_000;
+
+async function latestGithubVersion(
+  opts: SkillImportOpts,
+  source: SkillSourceRecord,
+): Promise<SkillSourceLatest | null> {
+  const target = parseGithubUrl(source.ref);
+  const commit = await resolveGithubCommit(opts, target.owner, target.repo, target.ref ?? 'HEAD');
+  if (commit === source.commit && source.sourceHash !== undefined) {
+    return { hash: source.sourceHash, commit, checkedAt: nowMs() };
+  }
+  const tree = await fetchGithubTree(opts, target.owner, target.repo, commit);
+  if (tree.status === 403 || tree.status === 429) throw new GithubRateLimited();
+  if (tree.status !== 200 || tree.body === null || tree.body.truncated === true) return null;
+  const prefix = target.subPath === '' ? '' : `${target.subPath}/`;
+  const entries: SkillContentEntry[] = [];
+  for (const e of tree.body.tree ?? []) {
+    if (e.type !== 'blob' || !e.path.startsWith(prefix)) continue;
+    if (typeof e.sha !== 'string') return null;
+    entries.push({ path: e.path.slice(prefix.length), blobSha: e.sha });
+  }
+  if (entries.length === 0) return null;
+  return { hash: skillContentHash(entries), commit, checkedAt: nowMs() };
+}
+
+async function latestVersionOf(
+  opts: SkillImportOpts,
+  source: SkillSourceRecord,
+): Promise<SkillSourceLatest | null> {
+  try {
+    if (source.kind === 'localPath') {
+      const collected = collectFromLocalPath(source.ref, opts);
+      return { hash: skillContentHash(collected.blobs), checkedAt: nowMs() };
+    }
+    return await latestGithubVersion(opts, source);
+  } catch (err) {
+    if (err instanceof GithubRateLimited) throw err;
+    if (err instanceof HttpError && err.status === 502 && /status (403|429)\b/.test(err.message)) {
+      throw new GithubRateLimited();
+    }
+    return null;
+  }
+}
+
+const checksInFlight = new Map<string, Promise<void>>();
+
+export function checkSkillUpdates(
+  opts: SkillImportOpts,
+  checkOpts: { minIntervalMs?: number } = {},
+): Promise<void> {
+  const key = `${opts.skillSourcesPath}\0${opts.teamId}`;
+  const running = checksInFlight.get(key);
+  if (running !== undefined) return running;
+  const run = runSkillUpdateCheck(opts, checkOpts.minIntervalMs ?? 0).finally(() => {
+    checksInFlight.delete(key);
+  });
+  checksInFlight.set(key, run);
+  return run;
+}
+
+async function runSkillUpdateCheck(opts: SkillImportOpts, minIntervalMs: number): Promise<void> {
+  let githubBlocked = false;
+  for (const local of scanLocalSkills(opts.skillsDir)) {
+    const source = readSkillSource(opts.skillSourcesPath, local.id);
+    if (source === null || source.teamId !== opts.teamId) continue;
+    if (source.latest !== undefined && nowMs() - source.latest.checkedAt < minIntervalMs) continue;
+    if (source.kind === 'github' && githubBlocked) continue;
+    let latest: SkillSourceLatest | null;
+    try {
+      latest = await latestVersionOf(opts, source);
+    } catch (err) {
+      if (!(err instanceof GithubRateLimited)) throw err;
+      githubBlocked = true;
+      continue;
+    }
+    if (latest === null) continue;
+    const current = readSkillSource(opts.skillSourcesPath, local.id);
+    if (
+      current === null ||
+      current.importedAt !== source.importedAt ||
+      current.refreshedAt !== source.refreshedAt
+    ) {
+      continue;
+    }
+    const legacyBaseline = current.sourceHash === undefined ? hashSkillDir(local.dir) : null;
+    const baseline = legacyBaseline === null ? {} : { sourceHash: legacyBaseline };
+    const sourceHash = legacyBaseline ?? current.sourceHash;
+    const advanceCommit =
+      latest.commit !== undefined && latest.hash === sourceHash ? { commit: latest.commit } : {};
+    await writeSkillSource(opts.skillSourcesPath, {
+      ...current,
+      ...baseline,
+      ...advanceCommit,
+      latest,
+    });
+  }
+}
+
+export function skillSourceStatus(
+  skillSourcesPath: string,
+  teamId: string,
+  skillId: string,
+  skillDir: string,
+): SkillSourceStatus | undefined {
+  const source = readSkillSource(skillSourcesPath, skillId);
+  if (source === null || source.teamId !== teamId) return undefined;
+  const updateAvailable =
+    source.latest !== undefined &&
+    source.sourceHash !== undefined &&
+    source.latest.hash !== source.sourceHash;
+  const modified = isSkillModified(source, skillDir);
+  const localChangesUnknown = source.installedHash === undefined;
+  if (source.kind === 'localPath') {
+    return { kind: 'localPath', updateAvailable, modified, localChangesUnknown };
+  }
+  let target: GithubTarget;
+  try {
+    target = parseGithubUrl(source.ref);
+  } catch {
+    return { kind: 'github', updateAvailable, modified, localChangesUnknown };
+  }
+  const repoUrl = `https://github.com/${target.owner}/${target.repo}`;
+  const pathSuffix = target.subPath === '' ? '' : `/${target.subPath}`;
+  return {
+    kind: 'github',
+    repo: `${target.owner}/${target.repo}`,
+    ...(source.commit !== undefined ? { commit: source.commit } : {}),
+    url:
+      source.commit !== undefined
+        ? `${repoUrl}/tree/${source.commit}${pathSuffix}`
+        : target.canonicalUrl,
+    updateAvailable,
+    modified,
+    localChangesUnknown,
+  };
+}
+
+export function skillImportOptsOf(ctx: AppContext, teamId: string): SkillImportOpts {
+  return {
+    db: ctx.db,
+    skillsDir: ctx.skillsDir,
+    skillSourcesPath: ctx.skillSourcesPath,
+    homeDir: ctx.homeDir,
+    dataDir: ctx.dataDir,
+    get workspacesDir() {
+      return ctx.workspacesDir;
+    },
+    reposDir: ctx.reposDir,
+    attachmentsDir: ctx.attachmentsDir,
+    logger: ctx.logger,
+    teamId,
+    actor: { type: 'member', id: ctx.user.id },
+    fetch: ctx.skillImportFetch ?? globalThis.fetch,
+    githubToken: () => userTokenOrNull({ db: ctx.db, box: ctx.secretBox }, teamId),
+    ...(ctx.skillImportTimeoutMs !== undefined ? { timeoutMs: ctx.skillImportTimeoutMs } : {}),
+  };
 }

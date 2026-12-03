@@ -56,8 +56,10 @@ const Context7 = brandMark('5 5 18 18', [
   'M17.4276 12.7435C17.4276 10.4975 18.3387 8.62224 19.822 6.89532L16.3681 6.89532L16.3681 5.22138L21.6654 5.22138V6.81056C20.0444 8.64343 19.4194 10.1373 19.4194 12.7435H17.4276Z',
 ]);
 
+export const GithubMark = lobehubMark(LOBEHUB_MONO.github);
+
 const BRAND_ICONS: Record<string, BrandIcon> = {
-  github: lobehubMark(LOBEHUB_MONO.github),
+  github: GithubMark,
   cloudflare: lobehubMark(LOBEHUB_MONO.cloudflare),
   huggingface: lobehubMark(LOBEHUB_MONO.huggingface),
   notion: lobehubMark(LOBEHUB_MONO.notion),

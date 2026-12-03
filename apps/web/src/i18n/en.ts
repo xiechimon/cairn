@@ -943,6 +943,19 @@ export const EN: Record<string, string> = {
   '这个技能在 {name} 的技能文件夹里，Cairn 不会改写它；复制为 Cairn 技能后可编辑。':
     'This skill lives in the skills folder on {name}. Cairn does not change it there; copy it to Cairn to edit.',
   '没有匹配的技能。': 'No matching skills.',
+  有更新: 'Update available',
+  已修改: 'Modified',
+  本地导入: 'Imported from a folder',
+  检查技能更新: 'Check skill updates',
+  已更新到来源的最新版本: 'Updated to the latest version from its source',
+  '更新技能失败，请重试。': 'Update failed. Try again.',
+  '覆盖本地修改？': 'Overwrite local changes?',
+  覆盖本地修改: 'Overwrite local changes',
+  覆盖并更新: 'Overwrite and update',
+  '「{name}」导入后改过，更新会用来源的版本替换这些修改。':
+    '“{name}” was changed after it was imported. Updating replaces those changes with the version from its source.',
+  '无法确认「{name}」导入后是否改过，更新会用来源的版本覆盖它。':
+    'Cairn cannot tell whether “{name}” was changed after it was imported. Updating overwrites it with the version from its source.',
   添加密钥: 'Add secret',
   较早: 'earlier',
   空值: 'Empty',
