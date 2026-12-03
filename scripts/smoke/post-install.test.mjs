@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
@@ -373,4 +374,121 @@ test('checkModels opens the routing tab where frequent-models is rendered', asyn
   await smoke.checkModels(page, { base: 'http://127.0.0.1:54400', lang: 'zh' });
   assert.equal(visitedUrl?.pathname, '/app/settings/routing');
   assert.equal(visitedUrl?.searchParams.get('tab'), 'routing');
+});
+
+async function withRemoteRoutesServer(routes, fn) {
+  const server = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/api/remote/routes') {
+      assert.equal(req.headers.authorization, 'Bearer smoke-token');
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ environmentId: 'env-smoke', routes }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  const base = `http://127.0.0.1:${address.port}`;
+  try {
+    return await fn(base);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+function matchesRemoteSelector(element, selector) {
+  return selector
+    .split(',')
+    .map((part) => part.trim())
+    .some((part) => {
+      const match = /^\[data-testid="([^"]+)"\](:not\(\[disabled\]\))?$/.exec(part);
+      if (!match) return false;
+      if (element.testId !== match[1]) return false;
+      if (match[2] && element.disabled) return false;
+      return true;
+    });
+}
+
+function makeRemoteSettingsPage(elements) {
+  let visitedUrl = null;
+  return {
+    get visitedUrl() {
+      return visitedUrl;
+    },
+    goto: async (url) => {
+      visitedUrl = new URL(url);
+    },
+    getByRole: (role, opts) => {
+      if (role === 'dialog' && opts?.name === '设置') {
+        return { waitFor: async () => {} };
+      }
+      throw new Error(`unexpected getByRole(${role}, ${JSON.stringify(opts)})`);
+    },
+    locator: (selector) => ({
+      first: () => {
+        const matched =
+          visitedUrl?.pathname === '/app/settings/remote'
+            ? elements.find((element) => matchesRemoteSelector(element, selector))
+            : undefined;
+        return {
+          waitFor: async () => {
+            if (matched === undefined) {
+              throw new Error(`timed out waiting for ${selector}`);
+            }
+          },
+          getAttribute: async (attr) => (attr === 'data-testid' ? (matched?.testId ?? null) : null),
+        };
+      },
+    }),
+  };
+}
+
+test('checkRemote accepts pair-new-device when routes are empty and default signal is active', async () => {
+  await withRemoteRoutesServer([], async (base) => {
+    const page = makeRemoteSettingsPage([
+      { testId: 'webrtc-remote-section' },
+      { testId: 'pair-new-device', disabled: false },
+    ]);
+    const detail = await smoke.checkRemote(page, { base, token: 'smoke-token', lang: 'zh' });
+    assert.equal(page.visitedUrl?.pathname, '/app/settings/remote');
+    assert.equal(detail, '0 remote route(s); pairing ready');
+  });
+});
+
+test('checkRemote waits past disabled pair-new-device and supports blocked/empty/route states', async () => {
+  await withRemoteRoutesServer([], async (base) => {
+    const loadingOnlyPage = makeRemoteSettingsPage([{ testId: 'pair-new-device', disabled: true }]);
+    await assert.rejects(
+      () => smoke.checkRemote(loadingOnlyPage, { base, token: 'smoke-token', lang: 'zh' }),
+      /timed out waiting for/,
+    );
+
+    const blockedPage = makeRemoteSettingsPage([
+      { testId: 'pairing-blocked' },
+      { testId: 'remote-routes-empty' },
+      { testId: 'pair-new-device', disabled: true },
+    ]);
+    assert.equal(
+      await smoke.checkRemote(blockedPage, { base, token: 'smoke-token', lang: 'zh' }),
+      '0 remote route(s); pairing blocked',
+    );
+
+    const emptyPage = makeRemoteSettingsPage([{ testId: 'remote-routes-empty' }]);
+    assert.equal(
+      await smoke.checkRemote(emptyPage, { base, token: 'smoke-token', lang: 'zh' }),
+      '0 remote route(s); empty',
+    );
+  });
+
+  await withRemoteRoutesServer([{ url: 'http://192.168.1.10:8787', kind: 'lan' }], async (base) => {
+    const routePage = makeRemoteSettingsPage([
+      { testId: 'remote-routes-section' },
+      { testId: 'pair-new-device', disabled: false },
+    ]);
+    assert.equal(
+      await smoke.checkRemote(routePage, { base, token: 'smoke-token', lang: 'zh' }),
+      '1 remote route(s); pairing ready',
+    );
+  });
 });

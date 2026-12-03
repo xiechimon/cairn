@@ -887,15 +887,27 @@ async function checkAttachment(page, ctx) {
   return `${IMAGE_NAMES[0]}, ${IMAGE_NAMES[1]} and notes.txt opened as artifact panel tabs`;
 }
 
-async function checkRemote(page, ctx) {
+const REMOTE_STATE_LABELS = {
+  'pair-new-device': 'pairing ready',
+  'pairing-blocked': 'pairing blocked',
+  'remote-routes-empty': 'empty',
+};
+
+export async function checkRemote(page, ctx) {
   const routes = await api(ctx, 'GET', '/api/remote/routes');
   assert.ok(Array.isArray(routes.routes), 'remote routes response missing routes array');
   await openSettings(page, ctx, 'remote');
-  await page
-    .locator('[data-testid="remote-routes-empty"], [data-testid="pairing-blocked"]')
-    .first()
-    .waitFor({ timeout: UI_WAIT_MS });
-  return `${routes.routes.length} remote route(s)`;
+  const ready = page
+    .locator(
+      '[data-testid="pair-new-device"]:not([disabled]), [data-testid="remote-routes-empty"], [data-testid="pairing-blocked"]',
+    )
+    .first();
+  await ready.waitFor({ timeout: UI_WAIT_MS });
+  const matched = await ready.getAttribute('data-testid');
+  const stateLabel = matched === null ? undefined : REMOTE_STATE_LABELS[matched];
+  return stateLabel === undefined
+    ? `${routes.routes.length} remote route(s)`
+    : `${routes.routes.length} remote route(s); ${stateLabel}`;
 }
 
 async function checkServeApp(_page, ctx) {
