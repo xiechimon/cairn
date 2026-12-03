@@ -258,7 +258,11 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     const messages = ['messages', CONV, 'pages'];
     const plans = ['plans', CONV];
     const otherPlans = ['plans', 'build-other'];
-    for (const key of [messages, plans, otherPlans]) qc.setQueryData(key, []);
+    qc.setQueryData(messages, {
+      pages: [{ messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null }],
+      pageParams: [null],
+    });
+    for (const key of [plans, otherPlans]) qc.setQueryData(key, []);
     const es = startStream(qc);
     es.push({
       type: 'message',
