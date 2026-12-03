@@ -9,6 +9,7 @@ import { GenerationTask, hook } from '@earendil-works/pi-durable';
 export {
   argumentsErrorText,
   INVALID_ARGUMENT_STREAK_CAP,
+  repairScatteredToolArguments,
   repairToolCallArguments,
 } from '@cairn/shared';
 

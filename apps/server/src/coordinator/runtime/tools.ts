@@ -34,7 +34,7 @@ import {
 import { boundCoordinatorImages, prepareCoordinatorImage } from './images.js';
 import type { MachineApi } from './machine-api.js';
 import { deferToolsOf } from './models.js';
-import { createToolArgsRepair } from './tool-args-repair.js';
+import { createToolArgsRepair, repairScatteredToolArguments } from './tool-args-repair.js';
 import type { ToolSteerYieldController, ToolSteerYieldMode } from './tool-steer-yield.js';
 
 export class ShutdownInterrupt extends Error {
@@ -217,11 +217,16 @@ export function coordinatorTool(
   imageTextCache?: Map<string, ImageTextCacheEntry>,
   toolSteer?: ToolSteerYieldController,
 ): ToolRegistration {
+  const parameters = (def.parameters ?? EMPTY_PARAMETERS) as object;
+  const replay = def.replaySafe === true || def.name === 'ask_user' ? 'safe' : 'unsafe';
   return defineTool({
     name: def.name,
     description: def.description,
-    parameters: (def.parameters ?? EMPTY_PARAMETERS) as object,
-    replay: def.replaySafe === true || def.name === 'ask_user' ? 'safe' : 'unsafe',
+    parameters,
+    ...(replay === 'safe' && {
+      prepareArguments: (args: unknown) => repairScatteredToolArguments(args, parameters) as object,
+    }),
+    replay,
     outputLimits: { maxBytes: COORDINATOR_TOOL_OUTPUT_MAX_BYTES, retain: 'head' },
     execute: async (args, api, context) => {
       const conversationId = String(api.conversationId);
@@ -698,6 +703,14 @@ export function coordinatorToolsExtension(
           return { messages: boundCoordinatorImages(messages) };
         },
         afterResponse: (message, api) => {
+          const asked = new Set<string>();
+          message.content = message.content.filter((block) => {
+            if (block.type !== 'toolCall' || block.name !== 'ask_user') return true;
+            const call = JSON.stringify([block.arguments, block.argumentsError]);
+            if (asked.has(call)) return false;
+            asked.add(call);
+            return true;
+          });
           if (
             message.stopReason === 'toolUse' &&
             message.content.some(

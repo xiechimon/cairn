@@ -1,6 +1,12 @@
 import { join } from 'node:path';
+import { CHIEF_REMOTE_TOOLS, type MachineAskBody } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { fauxAssistantMessage, fauxProvider, type ToolCall } from '@earendil-works/pi-ai';
+import {
+  fauxAssistantMessage,
+  fauxProvider,
+  fauxToolCall,
+  type ToolCall,
+} from '@earendil-works/pi-ai';
 import { createModels } from '@earendil-works/pi-ai/models';
 import { afterEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
@@ -8,6 +14,7 @@ import { openCoordinatorHarness } from '../../src/coordinator/runtime/harness.js
 import {
   argumentsErrorText,
   INVALID_ARGUMENT_STREAK_CAP,
+  repairScatteredToolArguments,
   repairToolCallArguments,
 } from '../../src/coordinator/runtime/tool-args-repair.js';
 import {
@@ -23,6 +30,26 @@ const INCIDENT_ERROR = `Unexpected token '先', ..."esearch": 先读 t3-code"...
 function badCall(name: string, argumentsError: string, id = 'call-1'): ToolCall {
   return { type: 'toolCall', id, name, arguments: {}, argumentsError };
 }
+
+const ASK_USER_PARAMETERS = CHIEF_REMOTE_TOOLS.find((def) => def.name === 'ask_user')?.parameters;
+
+const SCATTERED_ASK: Parameters<typeof fauxToolCall>[1] = {
+  questions: [
+    { header: 'Deploy' },
+    { question: 'Deploy to staging or production?' },
+    { options: [{ label: 'staging' }], label: 'production' },
+  ],
+};
+
+const WHOLE_ASK = {
+  questions: [
+    {
+      header: 'Deploy',
+      question: 'Deploy to staging or production?',
+      options: [{ label: 'staging' }, { label: 'production' }],
+    },
+  ],
+};
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -61,6 +88,98 @@ describe('repairToolCallArguments', () => {
   it('refuses text it cannot repair', () => {
     expect(repairToolCallArguments('totally not json')).toBeUndefined();
     expect(repairToolCallArguments('{')).toEqual({});
+  });
+});
+
+describe('repairScatteredToolArguments', () => {
+  it('joins a list item whose fields arrived as separate items and returns the option left beside its list', () => {
+    expect(repairScatteredToolArguments(SCATTERED_ASK, ASK_USER_PARAMETERS)).toEqual(WHOLE_ASK);
+  });
+
+  it('returns an option written beside the options list of a whole question', () => {
+    const lossy = {
+      questions: [
+        {
+          header: 'Deploy',
+          question: 'Deploy to staging or production?',
+          options: [{ label: 'staging' }],
+          label: 'production',
+        },
+      ],
+    };
+    expect(repairScatteredToolArguments(lossy, ASK_USER_PARAMETERS)).toEqual(WHOLE_ASK);
+  });
+
+  it('joins each of two scattered questions into its own question', () => {
+    const scattered = {
+      questions: [
+        { header: 'Deploy' },
+        { question: 'Where to?' },
+        { options: [{ label: 'staging' }, { description: 'the test site' }] },
+        { header: 'Notify' },
+        { question: 'Who hears about it?' },
+        { options: [] },
+        { multiSelect: true },
+      ],
+    };
+    expect(repairScatteredToolArguments(scattered, ASK_USER_PARAMETERS)).toEqual({
+      questions: [
+        {
+          header: 'Deploy',
+          question: 'Where to?',
+          options: [{ label: 'staging', description: 'the test site' }],
+        },
+        { header: 'Notify', question: 'Who hears about it?', options: [], multiSelect: true },
+      ],
+    });
+  });
+
+  it('hands back well-formed arguments as they came', () => {
+    expect(repairScatteredToolArguments(WHOLE_ASK, ASK_USER_PARAMETERS)).toBe(WHOLE_ASK);
+  });
+
+  it('leaves items that do not add up to whole ones for validation to reject', () => {
+    const halves = { questions: [{ header: 'Deploy' }, { header: 'Notify', question: 'Who?' }] };
+    expect(repairScatteredToolArguments(halves, ASK_USER_PARAMETERS)).toBe(halves);
+  });
+
+  it('leaves an unknown key that is not one item of exactly one list where it is', () => {
+    const [question] = WHOLE_ASK.questions;
+    const unknown = { questions: [{ ...question, label: 'canary', colour: 'red' }] };
+    expect(repairScatteredToolArguments(unknown, ASK_USER_PARAMETERS)).toBe(unknown);
+  });
+
+  it('leaves an unknown key where it is when the schema refuses unknown keys', () => {
+    const parameters = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        tags: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+          },
+        },
+      },
+    };
+    const args = { tags: [{ name: 'a' }], name: 'b' };
+    expect(repairScatteredToolArguments(args, parameters)).toBe(args);
+  });
+
+  it('leaves an unknown key alone when the list names no field its items must have', () => {
+    const parameters = {
+      type: 'object',
+      properties: {
+        tags: {
+          type: 'array',
+          items: { type: 'object', properties: { name: { type: 'string' } } },
+        },
+      },
+    };
+    const args = { tags: [{ name: 'a' }, { name: 'b' }], name: 'c' };
+    expect(repairScatteredToolArguments(args, parameters)).toBe(args);
   });
 });
 
@@ -201,5 +320,41 @@ describe('tool arguments repair in a Coordinator turn', () => {
     expect(calls).toHaveLength(0);
     expect(faux.state.callCount).toBe(INVALID_ARGUMENT_STREAK_CAP);
     expect(settled.status).not.toBe('done');
+  });
+
+  it('a response that repeats one scattered question four times opens one whole question card', async () => {
+    const asks: MachineAskBody[] = [];
+    const channel = {
+      relayTool: async () => {
+        throw new Error('no relay');
+      },
+      relayComputer: async () => {
+        throw new Error('no computer');
+      },
+      askUser: async (_step: string, body: MachineAskBody) => {
+        asks.push(body);
+        return {
+          status: 'answered',
+          requestId: body.requestId,
+          answers: [{ header: 'Deploy', choices: ['production'] }],
+          reason: null,
+        };
+      },
+      transcriptRow: async () => {
+        throw new Error('no transcript');
+      },
+    } as ToolChannel;
+    const { settled } = await runTurn(
+      [
+        fauxAssistantMessage(
+          Array.from({ length: 4 }, () => fauxToolCall('ask_user', SCATTERED_ASK)),
+          { stopReason: 'toolUse' },
+        ),
+        fauxAssistantMessage('done'),
+      ],
+      channel,
+    );
+    expect(settled.status).toBe('done');
+    expect(asks.map((ask) => ask.questions)).toEqual([WHOLE_ASK.questions]);
   });
 });
