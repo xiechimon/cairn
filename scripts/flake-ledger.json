@@ -1,4 +1,11 @@
 {
   "version": 1,
-  "flakes": []
+  "flakes": [
+    {
+      "path": "eval/harness/cairn-product-ab.test.ts",
+      "owner": "xiechimon",
+      "expires": "2026-12-10",
+      "reason": "The end-to-end pair asserts accept on a 20% wall-clock ratio between two runs of about 100 ms, so scheduler noise rejects it (median wall inflation 24-27% in 2 of 8 repeats, token ratio 0, both arms pass); 2026-12-03 preflight, passed on retry. Tracked in #5429; remove after the pair stops judging wall time from the real clock."
+    }
+  ]
 }
