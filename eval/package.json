@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "eval:skill-learning": "node --import tsx skill-learning/run.ts"
+    "eval:skill-learning": "node --import tsx skill-learning/run.ts",
+    "eval:suggest-replies": "node --import tsx suggest-replies/run.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",
