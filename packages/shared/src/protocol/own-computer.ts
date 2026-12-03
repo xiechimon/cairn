@@ -486,12 +486,12 @@ export function ownComputerTools(
 export const COORDINATOR_ATTACH_FILE_TOOL: RemoteToolDef = {
   name: 'attach_file',
   description:
-    "Attach a file from the user's own computer to your reply (up to 10 MiB; PNG, JPEG, GIF, WebP, PDF, or UTF-8 text/JSON/XML). Pass the file path on the user's computer (for example a PNG exported with user_computer_shell). Credential directories are refused. The attachment is added to your reply automatically; do not repeat the attachment markdown token in your text.",
-  parameters: obj(
-    {
-      path: str("Path to the file on the user's computer."),
-      caption: str('Optional caption or display name for the attachment.'),
-    },
-    ['path'],
-  ),
+    "Show the user a file or image in your reply; the user never sees tool results, so this is the only way an image you captured reaches them. Pass exactly one of: image, the id a tool result printed as [image img-…] (a screenshot from user_computer_browser, browser_snapshot, a screen tool, or a picture read with read); or path, a file on the user's own computer (up to 10 MiB; PNG, JPEG, GIF, WebP, PDF, or UTF-8 text/JSON/XML, for example a PNG exported with user_computer_shell; credential directories are refused). The attachment is added to your reply automatically; do not repeat the attachment markdown token in your text.",
+  parameters: obj({
+    image: str(
+      'Image id from an earlier tool result in this conversation, for example img-3f9a0c2b71de-1.',
+    ),
+    path: str("Path to the file on the user's computer."),
+    caption: str('Optional caption or display name for the attachment.'),
+  }),
 };

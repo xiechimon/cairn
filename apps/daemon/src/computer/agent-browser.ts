@@ -1,8 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   type BrowserSecretGrantItem,
+  COMPUTER_IMAGE_MAX_BASE64_CHARS,
+  type ComputerImage,
   LOGIN_SIGNALS,
   type LoginForm,
   type LoginSignal,
@@ -18,6 +22,7 @@ export type BrowserToolName = 'browser_navigate' | 'browser_snapshot' | 'browser
 export interface BrowserToolResult {
   text: string;
   loginForm?: LoginForm;
+  images?: ComputerImage[];
 }
 
 export interface AgentBrowserInstall {
@@ -484,6 +489,70 @@ async function refuseIfCairn(
   return page;
 }
 
+async function readElement(session: Session, selector: string): Promise<BrowserToolResult> {
+  const answer = await session.call(['get', 'text', selector], false);
+  if (!answer.ok) throw failure(answer.error, false);
+  const element = tidy(typeof answer.data.text === 'string' ? answer.data.text : '');
+  return {
+    text:
+      element === ''
+        ? '(element has no text)'
+        : capText(clearInputValues(element), ELEMENT_TEXT_TRUNCATED),
+  };
+}
+
+async function readPage(session: Session): Promise<BrowserToolResult> {
+  const tree = await session.call(['snapshot', '-i'], false);
+  if (!tree.ok) throw failure(tree.error, false);
+  const snapshot = typeof tree.data.snapshot === 'string' ? tree.data.snapshot : '';
+  const login = await session.evaluate(LOGIN_DETECTION_SCRIPT);
+  const pageText = await session.evaluate(PAGE_TEXT_SCRIPT);
+  const detected = withLogin(snapshot === '' ? '(empty snapshot)' : snapshot, loginSignals(login));
+  const text = typeof pageText === 'string' ? tidy(pageText) : '';
+  return {
+    ...detected,
+    text:
+      detected.text +
+      (text === ''
+        ? ''
+        : `\n\n[page text]\n${capText(clearInputValues(text), PAGE_TEXT_TRUNCATED)}`),
+  };
+}
+
+async function withScreenshot(
+  session: Session,
+  selector: string,
+  read: BrowserToolResult,
+): Promise<BrowserToolResult> {
+  const dir = await mkdtemp(join(tmpdir(), 'cairn-browser-shot-'));
+  try {
+    const path = join(dir, 'screenshot.jpg');
+    const shot = await session.call(
+      [
+        'screenshot',
+        '--screenshot-format',
+        'jpeg',
+        '--screenshot-quality',
+        '80',
+        ...(selector !== '' ? [selector] : []),
+        path,
+      ],
+      false,
+    );
+    if (!shot.ok)
+      return { ...read, text: `${read.text}\n[screenshot failed: ${shot.error.slice(0, 300)}]` };
+    const data = (await readFile(path)).toString('base64');
+    if (data.length > COMPUTER_IMAGE_MAX_BASE64_CHARS)
+      return {
+        ...read,
+        text: `${read.text}\n[screenshot omitted: larger than the image size cap]`,
+      };
+    return { ...read, images: [{ data, mimeType: 'image/jpeg' }] };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export function runAgentBrowserTool(
   tool: BrowserToolName,
   params: Record<string, unknown>,
@@ -566,35 +635,10 @@ async function executeBrowserTool(
   if (tool === 'browser_snapshot') {
     const selector = typeof params.selector === 'string' ? params.selector.trim() : '';
     await refuseIfCairn(await session.evaluate(WHERE_SCRIPT), options, 'browser_snapshot');
-    if (selector !== '') {
-      const answer = await session.call(['get', 'text', selector], false);
-      if (!answer.ok) throw failure(answer.error, false);
-      const element = tidy(typeof answer.data.text === 'string' ? answer.data.text : '');
-      return scrubResult({
-        text:
-          element === ''
-            ? '(element has no text)'
-            : capText(clearInputValues(element), ELEMENT_TEXT_TRUNCATED),
-      });
-    }
-    const tree = await session.call(['snapshot', '-i'], false);
-    if (!tree.ok) throw failure(tree.error, false);
-    const snapshot = typeof tree.data.snapshot === 'string' ? tree.data.snapshot : '';
-    const login = await session.evaluate(LOGIN_DETECTION_SCRIPT);
-    const pageText = await session.evaluate(PAGE_TEXT_SCRIPT);
-    const detected = withLogin(
-      snapshot === '' ? '(empty snapshot)' : snapshot,
-      loginSignals(login),
+    const read = selector !== '' ? await readElement(session, selector) : await readPage(session);
+    return scrubResult(
+      params.screenshot === true ? await withScreenshot(session, selector, read) : read,
     );
-    const text = typeof pageText === 'string' ? tidy(pageText) : '';
-    return scrubResult({
-      ...detected,
-      text:
-        detected.text +
-        (text === ''
-          ? ''
-          : `\n\n[page text]\n${capText(clearInputValues(text), PAGE_TEXT_TRUNCATED)}`),
-    });
   }
 
   const actions = agentBrowserActionPlan(params.actions);

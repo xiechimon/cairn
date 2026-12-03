@@ -1,4 +1,9 @@
-import type { CoordinatorWorkspaceTool } from '@cairn/shared';
+import {
+  COMPUTER_IMAGES_MAX,
+  type ComputerImage,
+  type CoordinatorWorkspaceTool,
+  computerImageSchema,
+} from '@cairn/shared';
 import {
   createBashTool,
   createEditTool,
@@ -11,6 +16,7 @@ import { runtimeChildEnv } from './otel.js';
 export interface WorkspaceToolOutcome {
   text: string;
   isError: boolean;
+  images?: ComputerImage[];
 }
 
 const BASH_TIMEOUT_DEFAULT_MS = 5 * 60_000;
@@ -40,10 +46,27 @@ function parsed<T>(schema: z.ZodType<T>, tool: string, params: unknown): T {
   return result.data;
 }
 
-function textOf(content: readonly { type: string; text?: string }[]): string {
+type ContentBlock = { type: string; text?: string; data?: string; mimeType?: string };
+
+function imagesOf(content: readonly ContentBlock[]): ComputerImage[] {
   return content
-    .map((block) => (block.type === 'text' ? (block.text ?? '') : `[${block.type} omitted]`))
-    .join('\n');
+    .flatMap((block) => {
+      if (block.type !== 'image') return [];
+      const parsed = computerImageSchema.safeParse({ data: block.data, mimeType: block.mimeType });
+      return parsed.success ? [parsed.data] : [];
+    })
+    .slice(0, COMPUTER_IMAGES_MAX);
+}
+
+function textOf(content: readonly ContentBlock[], images: number): string {
+  const lines: string[] = [];
+  let kept = images;
+  for (const block of content) {
+    if (block.type === 'text') lines.push(block.text ?? '');
+    else if (block.type === 'image' && kept > 0) kept -= 1;
+    else lines.push(`[${block.type} omitted]`);
+  }
+  return lines.join('\n');
 }
 
 export async function runCoordinatorWorkspaceTool(
@@ -70,7 +93,11 @@ export async function runCoordinatorWorkspaceTool(
         );
       }
       case 'read':
-        return createReadTool(cwd).execute(callId, parsed(readParams, tool, params), signal);
+        return createReadTool(cwd, { autoResizeImages: false }).execute(
+          callId,
+          parsed(readParams, tool, params),
+          signal,
+        );
       case 'edit':
         return createEditTool(cwd).execute(callId, parsed(editParams, tool, params), signal);
       case 'write':
@@ -78,11 +105,13 @@ export async function runCoordinatorWorkspaceTool(
     }
   };
   try {
-    const result = (await run()) as {
-      content: readonly { type: string; text?: string }[];
-      isError?: boolean;
+    const result = (await run()) as { content: readonly ContentBlock[]; isError?: boolean };
+    const images = imagesOf(result.content);
+    return {
+      text: textOf(result.content, images.length),
+      isError: result.isError === true,
+      ...(images.length > 0 ? { images } : {}),
     };
-    return { text: textOf(result.content), isError: result.isError === true };
   } catch (error) {
     if (error instanceof WorkspaceToolArgumentsError) throw error;
     return { text: error instanceof Error ? error.message : String(error), isError: true };

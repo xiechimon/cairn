@@ -10,6 +10,8 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  attachment as attachmentTable,
+  chiefMessage as chiefMessageTable,
   chief as chiefTable,
   chiefThread as chiefThreadTable,
   machine as machineTable,
@@ -208,5 +210,102 @@ describe("the user's own Chrome", () => {
         forwardComputerCall(w.deps, 'sidecar', 'step-1', browse(commands)),
       ).rejects.toThrow(/commands/);
     expect(w.pushed).toEqual([]);
+  });
+
+  test("a screenshot of the user's Chrome reaches the chat with one attach_file call", async () => {
+    const w = world();
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+    const pending = forwardComputerCall(w.deps, 'sidecar', 'step-1', browse('screenshot'));
+    const call = await until(() => w.pushed.at(-1));
+    receiveComputerFrames(w.s.db, w.s.hub, 'users-mac', call.callId, [
+      {
+        kind: 'done',
+        seq: 1,
+        text: 'screenshot — 2940×1332 JPEG',
+        images: [{ data: jpeg.toString('base64'), mimeType: 'image/jpeg' }],
+      },
+    ]);
+    const shot = await pending;
+    expect(shot.images).toHaveLength(1);
+    const handle = /attach_file \{"image": "([^"]+)"\}/.exec(shot.text)?.[1];
+    expect(handle).toBeDefined();
+    const pushedBefore = w.pushed.length;
+
+    const attached = await forwardComputerCall(w.deps, 'sidecar', 'step-1', {
+      computer: true,
+      name: 'attach_file',
+      toolCallId: 'tc-attach',
+      params: { image: handle, caption: 'Chrome' },
+    });
+
+    expect(w.pushed).toHaveLength(pushedBefore);
+    const { key } = JSON.parse(attached.text) as { key: string };
+    const row = w.s.db
+      .select()
+      .from(attachmentTable)
+      .all()
+      .find((r) => r.storageKey === key);
+    expect(row).toMatchObject({ mimeType: 'image/jpeg', status: 'ready', scope: 'message' });
+    const reply = w.s.db
+      .select()
+      .from(chiefMessageTable)
+      .where(eq(chiefMessageTable.id, 'attachment-output-step-1'))
+      .get();
+    expect(reply?.content).toBe(`![Chrome](attachment:${key})`);
+  });
+
+  test('attach_file never shows an image from another conversation', async () => {
+    const w = world();
+    const pending = forwardComputerCall(w.deps, 'sidecar', 'step-1', browse('screenshot'));
+    const call = await until(() => w.pushed.at(-1));
+    const png = Buffer.from(
+      '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc000000301010018dd8db00000000049454e44ae426082',
+      'hex',
+    );
+    receiveComputerFrames(w.s.db, w.s.hub, 'users-mac', call.callId, [
+      {
+        kind: 'done',
+        seq: 1,
+        text: 'shot',
+        images: [{ data: png.toString('base64'), mimeType: 'image/png' }],
+      },
+    ]);
+    const handle = /attach_file \{"image": "([^"]+)"\}/.exec((await pending).text)?.[1];
+    w.s.db
+      .insert(chiefThreadTable)
+      .values({
+        id: 'chief-other-thread',
+        chiefId: `chief-${w.s.svc.user.id}-${w.s.team.id}`,
+        userId: w.s.svc.user.id,
+        teamId: w.s.team.id,
+        projectId: 'proj-other',
+        title: 'other',
+        createdAt: 3,
+        updatedAt: 3,
+        sessionId: '',
+        sessionOpenedAt: 3,
+      })
+      .run();
+    w.s.db
+      .insert(stepTable)
+      .values({
+        id: 'step-other',
+        buildId: 'chief-other-thread',
+        kind: 'chief',
+        machineId: 'sidecar',
+        status: 'claimed',
+        prompt: 'show me',
+        ownerMessageIds: ['msg-2'],
+        createdAt: 4,
+      })
+      .run();
+    const result = await forwardComputerCall(w.deps, 'sidecar', 'step-other', {
+      computer: true,
+      name: 'attach_file',
+      toolCallId: 'tc-steal',
+      params: { image: handle },
+    });
+    expect(result.text).toMatch(/no image/i);
+    expect(w.s.db.select().from(attachmentTable).all()).toEqual([]);
   });
 });

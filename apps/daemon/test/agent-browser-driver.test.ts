@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
   type AgentBrowserExec,
@@ -155,6 +156,27 @@ describe('agent browser driver', () => {
     expect(clearInputValues('- textbox "Q" [ref=e1]: x')).toBe(
       '- textbox "Q" [ref=e1]: [value cleared]',
     );
+  });
+
+  test('browser_snapshot with screenshot returns the visible page as an image', async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+    const { exec } = fake((args) => {
+      if (args.includes('screenshot')) {
+        writeFileSync(args.at(-1) ?? '', jpeg);
+        return { success: true, data: { path: args.at(-1) }, error: null };
+      }
+      if (args.includes('snapshot'))
+        return { success: true, data: { snapshot: '- heading "Hi" [ref=e1]' }, error: null };
+      if (args.includes('eval')) {
+        const script = args.at(-1) ?? '';
+        if (script.includes('title')) return page('https://a.test/');
+        return { success: true, data: { result: [] }, error: null };
+      }
+      return ok;
+    });
+    const result = await run('browser_snapshot', { screenshot: true }, 'thread-shot', exec);
+    expect(result.text).toContain('heading "Hi"');
+    expect(result.images).toEqual([{ data: jpeg.toString('base64'), mimeType: 'image/jpeg' }]);
   });
 
   test('a browser that cannot start is reported as not ready, not as a page failure', async () => {

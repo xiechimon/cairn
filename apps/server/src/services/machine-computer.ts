@@ -136,6 +136,7 @@ import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { ownComputerTarget, workspaceCwdRefusal } from './own-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
+import { attachToolImage, withImageHandles } from './tool-images.js';
 import { turnOriginOf } from './turn-provenance.js';
 import { localeOfTeam, localeOfUser } from './user-locale.js';
 
@@ -946,16 +947,32 @@ async function holdTakeover(
   };
 }
 
+type RelayOptions = {
+  signal?: AbortSignal;
+  detachSignal?: AbortSignal;
+  takeover?: { timeoutMs?: number; pollMs?: number };
+};
+
 export async function forwardComputerCall(
   deps: MachineDeps,
   machineId: string | null,
   stepId: string,
   body: MachineComputerRelayBody,
-  opts: {
-    signal?: AbortSignal;
-    detachSignal?: AbortSignal;
-    takeover?: { timeoutMs?: number; pollMs?: number };
-  } = {},
+  opts: RelayOptions = {},
+): Promise<ComputerRelayResult> {
+  const result = await relayComputerCall(deps, machineId, stepId, body, opts);
+  const stepRow = deps.db.select().from(step).where(eq(step.id, stepId)).get();
+  return stepRow === undefined
+    ? result
+    : withImageHandles(deps.db, stepRow, body.toolCallId, result);
+}
+
+async function relayComputerCall(
+  deps: MachineDeps,
+  machineId: string | null,
+  stepId: string,
+  body: MachineComputerRelayBody,
+  opts: RelayOptions,
 ): Promise<ComputerRelayResult> {
   const { db } = deps;
   const stepRow = ownedStepRow(deps, machineId, stepId);
@@ -984,6 +1001,8 @@ export async function forwardComputerCall(
       );
     }
   }
+  if (tool === 'attach_file' && body.params.image !== undefined)
+    return attachToolImage(deps, stepRow, body.params);
   let own: { machineId: string } | null = null;
   let workspaceTarget: Extract<CoordinatorWorkspaceTarget, { kind: 'ready' }> | null = null;
   let escalatedTurn = false;

@@ -553,6 +553,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       kind: 'done',
       text: boundBrowserText(redactOutput(result.text)),
       ...(result.loginForm ? { loginForm: result.loginForm } : {}),
+      ...(result.images ? { images: result.images } : {}),
     });
   }
 
@@ -751,7 +752,11 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       });
       return;
     }
-    await poster.finish({ kind: 'done', text: boundWorkspaceText(outcome.text) });
+    await poster.finish({
+      kind: 'done',
+      text: boundWorkspaceText(outcome.text),
+      ...(outcome.images !== undefined ? { images: outcome.images } : {}),
+    });
   }
 
   async function handle(call: ComputerCall, controller: AbortController): Promise<void> {

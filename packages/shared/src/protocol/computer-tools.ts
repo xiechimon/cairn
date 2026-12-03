@@ -39,6 +39,11 @@ export function computerRemoteTools(
         selector: str(
           'CSS selector or @ref of one element whose full text to return instead of the page snapshot.',
         ),
+        screenshot: {
+          type: 'boolean',
+          description:
+            'Also return a screenshot of the visible page (or of the selector element). The user does not see it unless you pass its image id to attach_file.',
+        },
       }),
       replaySafe: true,
     },

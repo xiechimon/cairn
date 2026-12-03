@@ -6,7 +6,7 @@ import { createCoordinatorWorkspaceRunner } from '../src/computer/coordinator-wo
 import { createComputerDispatcher } from '../src/computer/dispatch.js';
 import { testTempDir } from './test-temp-dir.js';
 
-function callOf(tool: 'bash' | 'edit', params: Record<string, unknown>): ComputerCall {
+function callOf(tool: 'bash' | 'edit' | 'read', params: Record<string, unknown>): ComputerCall {
   return {
     callId: `call-${tool}-${Math.random().toString(16).slice(2, 10)}`,
     stepId: 'step-1',
@@ -54,6 +54,42 @@ describe('Coordinator workspace tools on the runner', () => {
     expect(readFileSync(join(root, 'build-1', 'README.md'), 'utf8')).toBe(
       '# Demo\nA line from the Coordinator.\n',
     );
+    await dispatcher.close();
+  });
+
+  test('read returns a picture the Coordinator made as an image, not an omitted block', async () => {
+    const root = realpathSync(testTempDir('coordinator-workspace-'));
+    const shotDir = realpathSync(testTempDir('coordinator-shot-'));
+    const png = join(shotDir, 'cloak-shot.png');
+    writeFileSync(
+      png,
+      Buffer.from(
+        '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63f8cfc000000301010018dd8db00000000049454e44ae426082',
+        'hex',
+      ),
+    );
+    const frames: ComputerFrame[] = [];
+    const dispatcher = createComputerDispatcher({
+      client: {
+        computerFrames: async (_callId, body) => {
+          frames.push(...body.frames);
+          return { ok: true, cancelled: false };
+        },
+      },
+      cairnOrigins: [],
+      coordinatorWorkspace: createCoordinatorWorkspaceRunner({
+        workspace: undefined,
+        workspacesRoot: root,
+        machineName: 'test',
+      }),
+    });
+
+    await dispatcher.dispatch(callOf('read', { path: png }));
+    const done = frames.find((frame) => frame.kind === 'done');
+    expect(done?.kind === 'done' ? done.text : '').not.toContain('omitted');
+    expect(done?.kind === 'done' ? done.images : undefined).toEqual([
+      expect.objectContaining({ mimeType: 'image/png' }),
+    ]);
     await dispatcher.close();
   });
 });
