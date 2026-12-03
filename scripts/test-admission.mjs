@@ -4,7 +4,7 @@ const admission = Symbol.for('cairn.testAdmission');
 const LIGHT_TEST_FILE_LIMIT = 4;
 const TEST_FILE_ARG = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const VITEST_BIN = /(?:^|\/)vitest(?:\/|\.mjs$)|node_modules\/vitest/;
-const PLAYWRIGHT_BIN = /(?:^|\/)playwright(?:\/|\.js$)|\/@playwright\//;
+const PLAYWRIGHT_BIN = /(?:^|\/)(?:@playwright\/test|playwright)\/cli\.js$|(?:^|\/)playwright\.js$/;
 
 export function isVitestRunner(argv = process.argv) {
   return typeof argv[1] === 'string' && VITEST_BIN.test(argv[1]);

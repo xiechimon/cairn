@@ -450,6 +450,26 @@ test('runner detection follows the pnpm shim target paths', async () => {
   assert.equal(mod.isVitestRunner(['node', '/repo/node_modules/.bin/../vitest/vitest.mjs']), true);
 });
 
+test('a Playwright worker re-loading the config of a one-file run is not judged as a runner', async () => {
+  const mod = await import('./test-admission.mjs?worker');
+  const lib = '/repo/node_modules/.pnpm/playwright@1.63.0/node_modules/playwright/lib';
+  for (const entry of [
+    `${lib}/worker/workerProcessEntry.js`,
+    `${lib}/loader/loaderProcessEntry.js`,
+  ]) {
+    assert.doesNotThrow(() =>
+      mod.assertLocalTestRunAllowed('playwright', ['node', entry], { CI: '' }),
+    );
+  }
+  assert.equal(
+    mod.isPlaywrightRunner([
+      'node',
+      '/repo/node_modules/.pnpm/playwright@1.63.0/node_modules/playwright/cli.js',
+    ]),
+    true,
+  );
+});
+
 test('every vitest project config and the Playwright config invoke the local heavy-run guard', () => {
   for (const file of [
     'vitest.config.ts',
