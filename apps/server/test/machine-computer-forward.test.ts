@@ -923,15 +923,43 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
       expect(callRow(s, id).state).toBe('interrupted');
     });
 
-    test('a backgrounded shell that is still running before its deadline is left alone', async () => {
+    test('a started backgrounded shell is left running before its deadline and interrupted after it', async () => {
       const { s, id, deadlineAt } = await detachedMacShell('tc-running');
       receiveComputerFrames(s.db, s.hub, 'omarchy', id, [
         { kind: 'output', seq: 1, stream: 'stdout', text: 'tick' },
       ]);
+      dropComputerWaiters();
       expect(callRow(s, id).state).toBe('running');
 
       expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt - 1)).toBe(0);
       expect(callRow(s, id).state).toBe('running');
+      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(1);
+      expect(callRow(s, id).state).toBe('interrupted');
+    });
+
+    test('a started foreground shell with no waiter is not closed by the never-started rule', async () => {
+      const { s, id, deadlineAt } = await detachedMacShell('tc-started-fg');
+      s.db
+        .update(computerCallTable)
+        .set({ params: { command: 'sleep 10' }, startedAt: deadlineAt - 500 })
+        .where(eq(computerCallTable.id, id))
+        .run();
+      dropComputerWaiters();
+
+      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(0);
+      expect(callRow(s, id).state).toBe('dispatched');
+    });
+
+    test('a never-started foreground shell whose turn still awaits it is left to that turn', async () => {
+      const { s, id, deadlineAt } = await detachedMacShell('tc-awaited');
+      s.db
+        .update(computerCallTable)
+        .set({ params: { command: 'sleep 10' } })
+        .where(eq(computerCallTable.id, id))
+        .run();
+
+      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(0);
+      expect(callRow(s, id).state).toBe('dispatched');
     });
   });
 
