@@ -275,6 +275,10 @@ export class MachineWakeHub {
     return this.streamsByMachine.has(machineId);
   }
 
+  isReconnecting(machineId: string): boolean {
+    return !this.streamsByMachine.has(machineId) && this.graces.has(machineId);
+  }
+
   beginStarting(machineId: string, now: number): void {
     if (this.starting.has(machineId)) return;
     this.starting.set(machineId, now);

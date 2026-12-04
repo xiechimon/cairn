@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type ComputerCall,
   type ComputerCallState,
   type ComputerRelayResult,
   type ComputerTool,
@@ -9,7 +10,7 @@ import {
 import { and, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
-import { computerCall } from '../db/schema.js';
+import { computerCall, machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { computerCallOwnerUserId, ownedPrivateComputer } from './computer-access.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
@@ -25,10 +26,12 @@ export const COMPUTER_START_ALLOWANCE_MS = 5 * 60_000;
 export const COMPUTER_OTHER_DEADLINE_MS = 10 * 60_000;
 export const COMPUTER_STORED_PARAM_CHARS = 8 * 1024;
 export const COMPUTER_RUNNER_SILENCE_MS = 2 * 60_000;
+export const COMPUTER_REDELIVER_MS = 10_000;
 
 export const COMPUTER_NOT_CONNECTED = 'the computer is not connected';
 export const COMPUTER_INTERRUPTED = 'interrupted, may have partially run; it was not retried';
 export const COMPUTER_CANCELLED = 'cancelled because the Coordinator turn was stopped';
+export const COMPUTER_NOT_RECEIVED = 'the computer did not receive the call before its deadline';
 
 export const SHELL_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'shell',
@@ -56,10 +59,16 @@ export interface ComputerCallWakeDeps {
   user?: UserRecord;
 }
 
+export interface ComputerCallDelivery {
+  machineId: string;
+  call: ComputerCall;
+}
+
 export interface PendingComputerCall {
   result: Promise<ComputerRelayResult>;
   hub: TeamStreamHub;
   wakeDeps: ComputerCallWakeDeps;
+  delivery?: ComputerCallDelivery;
   resolve: (result: ComputerRelayResult) => void;
   dispose: () => void;
 }
@@ -87,6 +96,25 @@ export function setComputerCallSettledHook(hook: ComputerCallSettledHook | null)
   settledHook = hook;
 }
 
+export function sendComputerCall(
+  deps: { db: Db; machineHub: MachineWakeHub },
+  machineId: string,
+  call: ComputerCall,
+): ComputerCallDelivery | 'sent' | 'unreachable' {
+  const pushed = deps.machineHub.pushComputer(machineId, call);
+  const row = deps.db
+    .select({ id: machine.id, capabilities: machine.capabilities })
+    .from(machine)
+    .where(eq(machine.id, machineId))
+    .get();
+  if (row === undefined || !acknowledgesComputerCalls(row.capabilities)) {
+    return pushed ? 'sent' : 'unreachable';
+  }
+  return pushed || computerMachineReachable(deps.machineHub, row)
+    ? { machineId, call }
+    : 'unreachable';
+}
+
 export function backgroundThreadIdOfParams(params: Record<string, unknown>): string | null {
   return typeof params.backgroundThreadId === 'string' && params.backgroundThreadId !== ''
     ? params.backgroundThreadId
@@ -103,6 +131,22 @@ export function isBackgroundedComputerCall(row: Pick<ComputerCallRow, 'tool' | '
 
 export function getPendingComputerCall(callId: string): PendingComputerCall | undefined {
   return pendingCalls.get(callId);
+}
+
+export function acknowledgesComputerCalls(
+  capabilities: { computerCallAck?: true } | null | undefined,
+): boolean {
+  return capabilities?.computerCallAck === true;
+}
+
+export function computerMachineReachable(
+  machineHub: Pick<MachineWakeHub, 'isConnected' | 'isReconnecting'>,
+  row: { id: string; capabilities: { computerCallAck?: true } | null },
+): boolean {
+  return (
+    machineHub.isConnected(row.id) ||
+    (acknowledgesComputerCalls(row.capabilities) && machineHub.isReconnecting(row.id))
+  );
 }
 
 export function dropComputerWaiters(): void {
@@ -303,7 +347,26 @@ export function stopThreadBackgroundComputerCalls(
   return updated.changes;
 }
 
+function notDelivered(db: Db, callId: string, errorMessage: string, now: number): boolean {
+  const updated = db
+    .update(computerCall)
+    .set({ state: 'error', errorMessage, errorDelivery: 'not_delivered', finishedAt: now })
+    .where(
+      and(
+        eq(computerCall.id, callId),
+        eq(computerCall.state, 'dispatched'),
+        isNull(computerCall.startedAt),
+        isNull(computerCall.finishedAt),
+      ),
+    )
+    .run();
+  return updated.changes > 0;
+}
+
 function expireComputerCall(db: Db, row: ComputerCallRow, now: number): boolean {
+  if (row.startedAt === null && pendingCalls.get(row.id)?.delivery !== undefined) {
+    return notDelivered(db, row.id, COMPUTER_NOT_RECEIVED, now);
+  }
   const updated = db
     .update(computerCall)
     .set({
@@ -354,6 +417,7 @@ export function openPendingComputerCall(
   call: { callId: string; stepId: string; deadlineAt: number },
   onStop?: () => void,
   onDeadline?: () => ComputerRelayResult | null,
+  delivery?: ComputerCallDelivery,
 ): PendingComputerCall {
   let resolve!: (result: ComputerRelayResult) => void;
   const result = new Promise<ComputerRelayResult>((r) => {
@@ -383,14 +447,42 @@ export function openPendingComputerCall(
   );
   timer.unref();
   const offStop = onStop ? deps.machineHub.onStop(call.stepId, onStop) : undefined;
+  let redeliveries: ReturnType<typeof setInterval> | undefined;
+  let offConnect: (() => void) | undefined;
+  const stopRedelivery = () => {
+    clearInterval(redeliveries);
+    offConnect?.();
+  };
+  if (delivery !== undefined) {
+    const redeliver = () => {
+      const now = nowMs();
+      const row = deps.db.select().from(computerCall).where(eq(computerCall.id, call.callId)).get();
+      if (row?.state !== 'dispatched' || row.startedAt !== null || row.deadlineAt <= now) {
+        stopRedelivery();
+        return;
+      }
+      if (deps.machineHub.pushComputer(delivery.machineId, delivery.call)) return;
+      if (deps.machineHub.isReconnecting(delivery.machineId)) return;
+      if (notDelivered(deps.db, call.callId, COMPUTER_NOT_CONNECTED, now)) {
+        settleComputerCall(deps.db, call.callId, wakeDeps.hub, wakeDeps);
+      }
+    };
+    redeliveries = setInterval(redeliver, COMPUTER_REDELIVER_MS);
+    redeliveries.unref();
+    offConnect = deps.machineHub.onConnect((machineId) => {
+      if (machineId === delivery.machineId) redeliver();
+    });
+  }
   const pending: PendingComputerCall = {
     result,
     hub: deps.hub,
     wakeDeps,
+    ...(delivery !== undefined ? { delivery } : {}),
     resolve,
     dispose: () => {
       clearTimeout(timer);
       offStop?.();
+      stopRedelivery();
     },
   };
   pendingCalls.set(call.callId, pending);

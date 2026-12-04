@@ -9,6 +9,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefThread, machine } from '../db/schema.js';
+import { computerMachineReachable } from './computer-call-store.js';
 import { isOwner } from './instance-owner.js';
 import type { MachineDeps } from './machine-deps.js';
 
@@ -55,8 +56,16 @@ function selectedOwnComputerHost(
     .from(machine)
     .where(eq(machine.teamId, thread.teamId))
     .all()
-    .filter((row) => machineServesOwnComputer(row, tool) && deps.machineHub.isConnected(row.id))
-    .sort((a, b) => (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0) || a.id.localeCompare(b.id))[0];
+    .filter(
+      (row) =>
+        machineServesOwnComputer(row, tool) && computerMachineReachable(deps.machineHub, row),
+    )
+    .sort(
+      (a, b) =>
+        Number(deps.machineHub.isConnected(b.id)) - Number(deps.machineHub.isConnected(a.id)) ||
+        (b.lastSeenAt ?? 0) - (a.lastSeenAt ?? 0) ||
+        a.id.localeCompare(b.id),
+    )[0];
 }
 
 /**

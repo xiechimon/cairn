@@ -79,10 +79,12 @@ import {
   COMPUTER_SHELL_DEADLINE_SLACK_MS,
   COMPUTER_START_ALLOWANCE_MS,
   COMPUTER_STORED_PARAM_CHARS,
+  type ComputerCallDelivery,
   type ComputerCallWakeDeps,
   cancelSingleComputerCall,
   computerCallId,
   computerDeadlineMs,
+  computerMachineReachable,
   dropComputerWaiters as dropPendingComputerWaiters,
   getPendingComputerCall,
   isBackgroundedComputerCall,
@@ -93,6 +95,7 @@ import {
   type PendingComputerCall,
   publishComputerCallChanged,
   resultOfComputerCallRow,
+  sendComputerCall,
   setComputerCallSettledHook,
   settleComputerCall,
   stopThreadBackgroundComputerCalls,
@@ -570,12 +573,14 @@ function openPending(
   deps: PendingDeps,
   call: { callId: string; stepId: string; deadlineAt: number },
   onDeadline?: () => ComputerRelayResult | null,
+  delivery?: ComputerCallDelivery,
 ): PendingCall {
   return openPendingComputerCall(
     deps,
     call,
     () => stopStepComputer(deps, call.stepId, { includeBackgrounded: true }),
     onDeadline,
+    delivery,
   );
 }
 
@@ -682,7 +687,10 @@ function selectTarget(
     .sort((a, b) => hostsFullDesktop(a) - hostsFullDesktop(b));
   const forced =
     forceMachineId === undefined ? undefined : accepting.find((row) => row.id === forceMachineId);
-  const live = forced ?? accepting.find((row) => machineHub.isConnected(row.id));
+  const live =
+    forced ??
+    accepting.find((row) => machineHub.isConnected(row.id)) ??
+    accepting.find((row) => computerMachineReachable(machineHub, row));
 
   const scopeKey = `chief:${chiefId}`;
   const existing = db.select().from(computer).where(eq(computer.scopeKey, scopeKey)).get();
@@ -696,7 +704,7 @@ function selectTarget(
   }
   const pinned = existing && accepting.find((row) => row.id === existing.machineId);
   if (existing && pinned) {
-    if (!machineHub.isConnected(existing.machineId)) {
+    if (!computerMachineReachable(machineHub, pinned)) {
       throw new HttpError(409, COMPUTER_NOT_CONNECTED);
     }
     if (unreportedState(pinned) === 'stopped' && existing.state !== 'stopped') {
@@ -1267,7 +1275,11 @@ async function throughAgentBrowserOnly(
   const candidates = enrolled
     .filter((row) => mustStayOnMachine === undefined || row.id === mustStayOnMachine)
     .slice(0, followsCurrentPage ? 1 : undefined)
-    .filter((row) => deps.machineHub.isConnected(row.id));
+    .filter((row) => computerMachineReachable(deps.machineHub, row))
+    .sort(
+      (a, b) =>
+        Number(deps.machineHub.isConnected(b.id)) - Number(deps.machineHub.isConnected(a.id)),
+    );
   if (candidates.length === 0) {
     if (enrolled.length === 0)
       throw new HttpError(
@@ -1542,10 +1554,8 @@ async function dispatchComputerCall(
       now,
     });
   }
-  try {
-    if (!deps.machineHub.pushComputer(target.machineId, call))
-      throw new HttpError(409, COMPUTER_NOT_CONNECTED);
-  } catch {
+  const sent = sendComputerCall(deps, target.machineId, call);
+  if (sent === 'unreachable') {
     revokeDispatchBrowserSecretGrant(dispatchId);
     db.delete(computerCall).where(eq(computerCall.id, dispatchId)).run();
     releaseExecutionLease(db, stepId);
@@ -1561,6 +1571,7 @@ async function dispatchComputerCall(
     deadlineDetachThreadId === undefined
       ? undefined
       : () => detachShellCall(db, dispatchId, deadlineDetachThreadId, 'wait'),
+    sent === 'sent' ? undefined : sent,
   );
   const row = db.select().from(computerCall).where(eq(computerCall.id, dispatchId)).get();
   if (row) publishComputerChanged(db, deps.hub, row);
@@ -1761,14 +1772,15 @@ export async function stageTurnAttachments(
       params,
       deadlineAt,
     };
-    if (!deps.machineHub.pushComputer(target.machineId, call)) {
+    const sent = sendComputerCall(deps, target.machineId, call);
+    if (sent === 'unreachable') {
       deps.db.delete(computerCall).where(eq(computerCall.id, dispatchId)).run();
       lines.push(`- ${safeName}: could not be staged (${COMPUTER_NOT_CONNECTED})`);
       continue;
     }
     const settled = await waitForCall(
       deps,
-      openPending(deps, call),
+      openPending(deps, call, undefined, sent === 'sent' ? undefined : sent),
       stepRow.id,
       dispatchId,
       signal,

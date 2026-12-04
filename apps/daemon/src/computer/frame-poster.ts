@@ -27,6 +27,7 @@ export interface FramePosterOptions {
   retryMaxMs: number;
   now: () => number;
   onStop: (reason: 'cancelled' | 'unreachable') => void;
+  firstSeq?: number;
   postTimeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -58,7 +59,7 @@ async function withTimeout<T>(
   }
 }
 
-function isTerminalPostError(error: unknown): boolean {
+export function isTerminalPostError(error: unknown): boolean {
   if (!(error instanceof MachineApiError)) return false;
   const retryable = [408, 425, 429];
   return error.status >= 400 && error.status < 500 && !retryable.includes(error.status);
@@ -71,7 +72,7 @@ function splitPoint(text: string, limit: number): number {
 }
 
 export class FramePoster {
-  private nextSeq = 1;
+  private nextSeq: number;
   private queue: ComputerFrame[] = [];
   private buffer = '';
   private bufferStream: 'stdout' | 'stderr' = 'stdout';
@@ -87,6 +88,7 @@ export class FramePoster {
   private readonly onAbort = () => this.giveUp();
 
   constructor(private readonly options: FramePosterOptions) {
+    this.nextSeq = options.firstSeq ?? 1;
     this.lastActivity = options.now();
     this.heartbeatTimer = setInterval(() => this.heartbeat(), options.heartbeatMs);
     this.heartbeatTimer.unref();

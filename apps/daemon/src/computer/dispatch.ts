@@ -4,7 +4,6 @@ import {
   COMPUTER_BROWSER_TOOLS,
   COMPUTER_FRAME_TEXT_MAX_CHARS,
   COMPUTER_IMAGES_MAX,
-  COMPUTER_REPLAY_SAFE_TOOLS,
   type ComputerCall,
   type ComputerImage,
   type ComputerTool,
@@ -37,7 +36,7 @@ import {
 import type { CoordinatorWorkspaceRunner } from './coordinator-workspace.js';
 import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
-import { FramePoster } from './frame-poster.js';
+import { FRAME_POST_TIMEOUT_MS, FramePoster, isTerminalPostError } from './frame-poster.js';
 import type { HostScreen, ScreenCall, ScreenOutcome } from './host-screen.js';
 import { type OwnBrowser, type OwnBrowserOutcome, OwnBrowserStartFailed } from './own-browser.js';
 import {
@@ -72,6 +71,7 @@ const AGENT_BROWSER_NOT_INSTALLED =
   'the agent browser is not installed on this computer yet. It is installed automatically; try again shortly';
 const REMEMBERED_CALLS = 4096;
 const CLOSE_WAIT_MS = 3_000;
+const NOT_STARTED_MESSAGE = 'The call was stopped before it started, so nothing ran';
 
 const shellParams = z.object({
   command: z.string().min(1).max(100_000),
@@ -110,7 +110,10 @@ type ComputerClient = Pick<MachineApi, 'computerFrames'> &
   Partial<
     Pick<
       MachineApi,
-      'downloadComputerAttachment' | 'uploadComputerAttachment' | 'downloadBrowserSecrets'
+      | 'acknowledgeComputerCall'
+      | 'downloadComputerAttachment'
+      | 'uploadComputerAttachment'
+      | 'downloadBrowserSecrets'
     >
   >;
 
@@ -167,7 +170,8 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     string,
     { controller: AbortController; settled: Promise<void>; stepId: string }
   >();
-  const finishedUnsafe = new Set<string>();
+  const seenCalls = new Set<string>();
+  const acknowledges = options.client.acknowledgeComputerCall !== undefined;
   let closing = false;
   const postingLifetime = new AbortController();
   const desktopScreen = new DesktopScreen({ now });
@@ -177,10 +181,23 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
   });
 
   function remember(callId: string): void {
-    finishedUnsafe.add(callId);
-    if (finishedUnsafe.size > REMEMBERED_CALLS) {
-      const oldest = finishedUnsafe.values().next().value;
-      if (oldest !== undefined) finishedUnsafe.delete(oldest);
+    seenCalls.add(callId);
+    if (seenCalls.size > REMEMBERED_CALLS) {
+      const oldest = seenCalls.values().next().value;
+      if (oldest !== undefined) seenCalls.delete(oldest);
+    }
+  }
+
+  async function admit(call: ComputerCall): Promise<'run' | 'cancelled' | 'gone' | 'unreachable'> {
+    if (options.client.acknowledgeComputerCall === undefined) return 'run';
+    try {
+      const answer = await options.client.acknowledgeComputerCall(
+        call.callId,
+        AbortSignal.any([postingLifetime.signal, AbortSignal.timeout(FRAME_POST_TIMEOUT_MS)]),
+      );
+      return answer.cancelled ? 'cancelled' : 'run';
+    } catch (error) {
+      return isTerminalPostError(error) ? 'gone' : 'unreachable';
     }
   }
 
@@ -276,6 +293,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       retryMaxMs: options.retryMaxMs ?? 5_000,
       now,
       onStop: (reason) => controller.abort(reason),
+      ...(acknowledges ? { firstSeq: 2 } : {}),
     });
   }
 
@@ -805,15 +823,29 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     }
   }
 
+  async function admitAndHandle(call: ComputerCall, controller: AbortController): Promise<void> {
+    const admission = await admit(call);
+    if (admission === 'unreachable') {
+      seenCalls.delete(call.callId);
+      return;
+    }
+    if (admission === 'gone') return;
+    if (admission === 'cancelled' || controller.signal.aborted) {
+      await refuse(call, NOT_STARTED_MESSAGE);
+      return;
+    }
+    await handle(call, controller);
+  }
+
   return {
     activeCount: () => inFlight.size,
     async dispatch(call) {
-      if (closing || inFlight.has(call.callId) || finishedUnsafe.has(call.callId)) return;
-      if (!COMPUTER_REPLAY_SAFE_TOOLS.has(call.tool)) remember(call.callId);
+      if (closing || inFlight.has(call.callId) || seenCalls.has(call.callId)) return;
+      remember(call.callId);
       if (OWN_MAC_TOOLS.has(call.tool))
         options.logger?.machine(`own mac ${call.tool} ${call.callId.slice(0, 8)}`);
       const controller = new AbortController();
-      const settled = handle(call, controller)
+      const settled = admitAndHandle(call, controller)
         .catch((error: unknown) => {
           options.logger?.machine(
             `computer call ${call.callId.slice(0, 8)} failed: ${error instanceof Error ? error.name : 'error'}`,

@@ -496,6 +496,7 @@ export async function setupMachineRuntimes(opts: {
       })(),
       executor: 'host' as const,
       ...(client.claimModelTurn && client.finishModelTurn ? { modelTurnProbe: true as const } : {}),
+      ...(client.acknowledgeComputerCall ? { computerCallAck: true as const } : {}),
       ...(client.claimAntigravityUsageProbe && client.finishAntigravityUsageProbe
         ? { antigravityUsage: true as const }
         : {}),

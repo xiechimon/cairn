@@ -1,0 +1,197 @@
+import type {
+  ComputerCall,
+  ComputerFrame,
+  MachineComputerFramesBody,
+  MachineComputerFramesResponse,
+} from '@cairn/shared';
+import { describe, expect, test } from 'vitest';
+import { createComputerDispatcher } from '../src/computer/dispatch.js';
+import type { HostScreen } from '../src/computer/host-screen.js';
+import type { ComputerProvider } from '../src/computer/provider.js';
+import { MachineApiError, MachineClient } from '../src/machine-client.js';
+import { boot, FakeMachineApi, waitFor } from './machine-loop-harness.js';
+
+type Ack = (callId: string) => Promise<MachineComputerFramesResponse>;
+
+function shellCall(callId = 'a'.repeat(64)): ComputerCall {
+  return {
+    callId,
+    stepId: 'step-1',
+    tool: 'user_computer_shell',
+    params: { command: 'echo hi' },
+    deadlineAt: Date.now() + 60_000,
+  };
+}
+
+function runner(ack: Ack = async () => ({ ok: true, cancelled: false })) {
+  const log: string[] = [];
+  const frames: ComputerFrame[] = [];
+  const host: ComputerProvider = {
+    async execute(request) {
+      log.push(`run ${request.argv.at(-1)}`);
+      return (async function* () {
+        yield { kind: 'stdout' as const, text: 'hi\n' };
+        yield { kind: 'exit' as const, code: 0 };
+      })();
+    },
+    async listFiles() {
+      return [];
+    },
+    async readFile() {
+      return '';
+    },
+    async writeFile() {},
+    async killAll() {},
+  };
+  const screen: HostScreen = {
+    observe: async () => {
+      log.push('observe');
+      return { kind: 'done', text: 'screen', images: [] };
+    },
+    act: async () => ({ kind: 'done', text: 'acted', images: [] }),
+    killAll: async () => {},
+  };
+  const dispatcher = createComputerDispatcher({
+    cairnOrigins: [],
+    host,
+    screen,
+    flushMs: 5,
+    retryBaseMs: 5,
+    retryMaxMs: 20,
+    client: {
+      acknowledgeComputerCall: async (callId: string) => {
+        log.push('ack');
+        return ack(callId);
+      },
+      computerFrames: async (_callId: string, body: MachineComputerFramesBody) => {
+        frames.push(...body.frames);
+        return { ok: true as const, cancelled: false };
+      },
+    },
+  });
+  return { dispatcher, log, frames };
+}
+
+describe('a computer call is acknowledged before it runs', () => {
+  test('the acknowledgement goes first and the call’s own frames follow from frame 2', async () => {
+    const mac = runner();
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack', 'run echo hi']);
+    expect(mac.frames.map((frame) => frame.seq)).toEqual(
+      mac.frames.map((_frame, index) => index + 2),
+    );
+    expect(mac.frames.at(-1)).toMatchObject({ kind: 'done', exitCode: 0 });
+    await mac.dispatcher.close();
+  });
+
+  test.each([
+    [409, 'computer call already interrupted'],
+    [404, 'computer call not found'],
+  ])('an acknowledgement answered %i runs nothing, then or on a repeat', async (status, body) => {
+    const mac = runner(async () => {
+      throw new MachineApiError(status, JSON.stringify({ error: body }));
+    });
+    await mac.dispatcher.dispatch(shellCall());
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack']);
+    expect(mac.frames).toEqual([]);
+    await mac.dispatcher.close();
+  });
+
+  test('an acknowledgement answered cancelled runs nothing and ends the call as not delivered', async () => {
+    const mac = runner(async () => ({ ok: true, cancelled: true }));
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack']);
+    expect(mac.frames).toEqual([
+      expect.objectContaining({ kind: 'error', seq: 2, delivery: 'not_delivered' }),
+    ]);
+    await mac.dispatcher.close();
+  });
+
+  test('an acknowledgement that cannot reach the server runs nothing, and the next push runs the call once', async () => {
+    let attempts = 0;
+    const mac = runner(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new TypeError('fetch failed');
+      return { ok: true, cancelled: false };
+    });
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack']);
+    expect(mac.frames).toEqual([]);
+    await mac.dispatcher.dispatch(shellCall());
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack', 'ack', 'run echo hi']);
+    await mac.dispatcher.close();
+  });
+});
+
+describe('a call delivered more than once runs once', () => {
+  test('a shell call pushed again while it is acknowledged and after it finished', async () => {
+    let releaseAck: () => void = () => {};
+    const mac = runner(
+      () =>
+        new Promise((resolve) => {
+          releaseAck = () => resolve({ ok: true, cancelled: false });
+        }),
+    );
+    const first = mac.dispatcher.dispatch(shellCall());
+    await waitFor(() => mac.log.length === 1);
+    await mac.dispatcher.dispatch(shellCall());
+    releaseAck();
+    await first;
+    await mac.dispatcher.dispatch(shellCall());
+    expect(mac.log).toEqual(['ack', 'run echo hi']);
+    await mac.dispatcher.close();
+  });
+
+  test('a replay-safe screen observation pushed again after it finished', async () => {
+    const mac = runner();
+    const observe: ComputerCall = { ...shellCall('b'.repeat(64)), tool: 'user_computer_observe' };
+    await mac.dispatcher.dispatch(observe);
+    await mac.dispatcher.dispatch(observe);
+    expect(mac.log).toEqual(['ack', 'observe']);
+    await mac.dispatcher.close();
+  });
+});
+
+describe('the runner side of the acknowledgement', () => {
+  test('the client acknowledges with frame 1 on the frames endpoint an older server already accepts', async () => {
+    const posts: { method: string; path: string; body: unknown }[] = [];
+    const client = new MachineClient({
+      serverUrl: 'http://server',
+      getToken: () => 't',
+      fetchImpl: async (input, init) => {
+        posts.push({
+          method: init?.method ?? 'GET',
+          path: new URL(String(input)).pathname,
+          body: JSON.parse(String(init?.body)),
+        });
+        return Response.json({ ok: true, cancelled: true });
+      },
+    });
+    const answer = await client.acknowledgeComputerCall('c'.repeat(64));
+    expect(answer).toEqual({ ok: true, cancelled: true });
+    expect(posts).toEqual([
+      {
+        method: 'POST',
+        path: `/api/machine/computer/${'c'.repeat(64)}`,
+        body: { frames: [{ kind: 'heartbeat', seq: 1 }] },
+      },
+    ]);
+  });
+
+  test('a runner that acknowledges says so in its presence report', async () => {
+    class AckingApi extends FakeMachineApi {
+      async acknowledgeComputerCall() {
+        return { ok: true as const, cancelled: false };
+      }
+    }
+    const booted = await boot({
+      api: new AckingApi(),
+      capabilitiesProbe: () => ({ mcpServers: [], skills: [] }),
+    });
+    await waitFor(() => booted.api.presenceBodies.length > 0);
+    const reported = booted.api.presenceBodies.at(-1) as { capabilities?: Record<string, unknown> };
+    expect(reported.capabilities?.computerCallAck).toBe(true);
+  });
+});

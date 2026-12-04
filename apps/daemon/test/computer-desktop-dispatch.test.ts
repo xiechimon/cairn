@@ -221,7 +221,7 @@ describe('desktop routing', () => {
 });
 
 describe('call id replay', () => {
-  test('a finished safe call with the same id runs again, a finished unsafe call is ignored', async () => {
+  test('a finished call with the same id is never run again, whatever the tool', async () => {
     const log: string[] = [];
     const fake = fakeClient();
     const dispatcher = createComputerDispatcher({
@@ -239,8 +239,8 @@ describe('call id replay', () => {
     );
     await dispatcher.dispatch(act);
     await dispatcher.dispatch(act);
-    expect(log).toHaveLength(4);
-    expect(log[2]).toBe('computer[chief:c1]:execute:Return');
+    expect(log).toHaveLength(3);
+    expect(log[1]).toBe('computer[chief:c1]:execute:Return');
   });
 
   test('a duplicate of a call that is still running is ignored whatever the tool', async () => {

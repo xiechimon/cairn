@@ -70,6 +70,7 @@ import {
   REMOTE_TOOL_TIMEOUT_MS,
   type StepActivityReport,
   type StepRecord,
+  TEAM_STREAM_PING_INTERVAL_MS,
   type ToolCallRecord,
   type TranscriptRow,
   type TranscriptUpload,
@@ -92,6 +93,15 @@ export const RELAY_TIMEOUT_OUTCOME_UNKNOWN =
 
 function isTimeoutAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError';
+}
+
+const STREAM_SILENCE_MS = 3 * TEAM_STREAM_PING_INTERVAL_MS;
+
+class MachineStreamSilentError extends Error {
+  constructor() {
+    super('the event stream went silent');
+    this.name = 'MachineStreamSilentError';
+  }
 }
 
 export class MachineApiError extends Error {
@@ -317,6 +327,10 @@ export interface MachineApi {
   computerFrames?(
     callId: string,
     body: MachineComputerFramesBody,
+    signal?: AbortSignal,
+  ): Promise<MachineComputerFramesResponse>;
+  acknowledgeComputerCall?(
+    callId: string,
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse>;
   downloadComputerAttachment?(callId: string, signal?: AbortSignal): Promise<Buffer>;
@@ -1184,6 +1198,13 @@ export class MachineClient implements MachineApi {
     });
   }
 
+  async acknowledgeComputerCall(
+    callId: string,
+    signal?: AbortSignal,
+  ): Promise<MachineComputerFramesResponse> {
+    return this.computerFrames(callId, { frames: [{ kind: 'heartbeat', seq: 1 }] }, signal);
+  }
+
   async downloadComputerAttachment(callId: string, signal?: AbortSignal): Promise<Buffer> {
     const token = this.opts.getToken?.();
     const res = await this.fetchImpl(this.url(`/api/machine/computer/${callId}/attachment`), {
@@ -1243,22 +1264,32 @@ export class MachineClient implements MachineApi {
     onConnected?: () => void,
   ): Promise<void> {
     const token = this.opts.getToken?.();
-    const res = await this.fetchImpl(this.url('/api/machine/stream'), {
-      headers: {
-        accept: 'text/event-stream',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-      signal,
-    });
-    if (!res.ok || !res.body) throw new MachineApiError(res.status, 'stream unavailable');
-    onConnected?.();
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
+    const silent = new AbortController();
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => silent.abort(new MachineStreamSilentError()), STREAM_SILENCE_MS);
+      watchdog.unref?.();
+    };
+    heard();
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     try {
+      const res = await this.fetchImpl(this.url('/api/machine/stream'), {
+        headers: {
+          accept: 'text/event-stream',
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        signal: AbortSignal.any([signal, silent.signal]),
+      });
+      if (!res.ok || !res.body) throw new MachineApiError(res.status, 'stream unavailable');
+      onConnected?.();
+      reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
       for (;;) {
         const { value, done } = await reader.read();
         if (done) return;
+        heard();
         buf += decoder.decode(value, { stream: true });
         let idx = buf.indexOf('\n\n');
         while (idx >= 0) {
@@ -1274,8 +1305,11 @@ export class MachineClient implements MachineApi {
           idx = buf.indexOf('\n\n');
         }
       }
+    } catch (error) {
+      throw silent.signal.aborted && !signal.aborted ? silent.signal.reason : error;
     } finally {
-      void reader.cancel().catch(() => {});
+      clearTimeout(watchdog);
+      void reader?.cancel().catch(() => {});
     }
   }
 }
