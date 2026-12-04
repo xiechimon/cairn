@@ -83,6 +83,56 @@ describe('provider outage is grey infra, never a product red', () => {
   });
 });
 
+describe('a product failure is never hidden by infra repetitions', () => {
+  it('fails when one repetition failed its checks and the others were infra', async () => {
+    const sequence: TrialOutcome[] = [
+      outcome({ class: 'product', failedChecks: ['no-schedule'] }),
+      ...Array.from({ length: 6 }, () => outcome({ class: 'infra' })),
+    ];
+    const run = await runScenarioTrials(
+      async () => sequence.shift() ?? outcome({ class: 'infra' }),
+    );
+    expect(run.verdict).toBe('fail');
+  });
+
+  it('passes a one-repetition run when that repetition passed', async () => {
+    const run = await runScenarioTrials(async () => outcome({}), { repetitions: 1 });
+    expect(run.verdict).toBe('pass');
+  });
+
+  it('fails a one-repetition run when that repetition failed', async () => {
+    const run = await runScenarioTrials(async () => outcome({ class: 'product' }), {
+      repetitions: 1,
+    });
+    expect(run.verdict).toBe('fail');
+  });
+
+  it('has no verdict when nothing failed but fewer than the required count were non-infra', async () => {
+    const sequence: TrialOutcome[] = [
+      outcome({}),
+      ...Array.from({ length: 6 }, () => outcome({ class: 'infra' })),
+    ];
+    const run = await runScenarioTrials(
+      async () => sequence.shift() ?? outcome({ class: 'infra' }),
+    );
+    expect(run.verdict).toBe('no-verdict');
+  });
+
+  it('passes with every non-infra repetition green when the required count is lower', async () => {
+    const sequence: TrialOutcome[] = [
+      outcome({}),
+      ...Array.from({ length: 6 }, () => outcome({ class: 'infra' })),
+    ];
+    const run = await runScenarioTrials(
+      async () => sequence.shift() ?? outcome({ class: 'infra' }),
+      {
+        required: 1,
+      },
+    );
+    expect(run.verdict).toBe('pass');
+  });
+});
+
 describe('missing or rejected credential is infra:credentials', () => {
   it('throws infra:credentials when the key variable is missing or empty', () => {
     for (const env of [{}, { [CREDENTIAL_ENV]: '  ' }]) {

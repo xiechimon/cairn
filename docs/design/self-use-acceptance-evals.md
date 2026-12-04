@@ -64,7 +64,8 @@ A provider outage must not count as a product failure, and a product failure mus
 | A trial fails its checks and its last provider call before stopping was 429, 529, 5xx or a connection error | `infra`; the trial is rerun fresh, at most twice |
 | A trial fails its checks and every provider call answered 2xx | Product failure |
 | A provider error occurred mid-trial and the product then behaved wrongly | `infra` (cannot attribute); rerun as above |
-| A scenario still has fewer than 3 non-infra repetitions after the reruns | `no verdict` (grey): neither pass nor fail; 2 consecutive days of it alert the owner |
+| After the reruns, any non-infra repetition failed its checks | Scenario `fail`, whatever the other repetitions were: a product failure never hides behind infra ones |
+| After the reruns, nothing failed but fewer non-infra repetitions are green than the run requires (1 for a weekly or per-change run, 3 for the Phase 4 sign-off) | `no verdict` (grey): neither pass nor fail; 2 consecutive days of it alert the owner |
 | Cost cap or wall-clock cap exceeded | `incomplete`, never pass |
 
 The rerun cap rests on the 12-04 evidence of rate-limit pauses in `eval/skill-learning/e2e.ts` (`RATE_LIMIT_PAUSE_MS`) and on the 78-failure retry storm in `self-use-convergence.md`: a bounded rerun is allowed, an unbounded one is the bug being fixed.

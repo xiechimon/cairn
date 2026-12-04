@@ -88,13 +88,17 @@ export interface ScenarioRun {
 /**
  * Runs the repetitions of one scenario. An infra trial is rerun fresh at most
  * MAX_RERUNS times; a credential rejection stops everything at once.
- * A scenario with fewer than REPETITIONS non-infra repetitions has no verdict.
+ * Any non-infra repetition that failed its checks makes the scenario fail, so a
+ * product failure never hides behind infra ones. A pass needs every non-infra
+ * repetition to pass and at least `required` of them (default: all repetitions).
+ * No verdict only when nothing failed and fewer than `required` were non-infra.
  */
 export async function runScenarioTrials(
   runTrial: (attempt: number) => Promise<TrialOutcome>,
-  options: { repetitions?: number; maxReruns?: number } = {},
+  options: { repetitions?: number; required?: number; maxReruns?: number } = {},
 ): Promise<ScenarioRun> {
   const repetitions = options.repetitions ?? REPETITIONS;
+  const required = options.required ?? repetitions;
   const maxReruns = options.maxReruns ?? MAX_RERUNS;
   const done: ScenarioRun['repetitions'] = [];
   let attempt = 0;
@@ -113,11 +117,10 @@ export async function runScenarioTrials(
     done.push({ attempts, final: attempts[attempts.length - 1]?.class ?? 'infra' });
   }
   const settled = done.filter((r) => r.final !== 'infra');
-  const verdict: ScenarioVerdict =
-    settled.length < repetitions
-      ? 'no-verdict'
-      : settled.every((r) => r.final === 'pass')
-        ? 'pass'
-        : 'fail';
+  const verdict: ScenarioVerdict = settled.some((r) => r.final !== 'pass')
+    ? 'fail'
+    : settled.length >= required
+      ? 'pass'
+      : 'no-verdict';
   return { verdict, repetitions: done };
 }
