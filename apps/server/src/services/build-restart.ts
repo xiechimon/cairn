@@ -25,7 +25,12 @@ import { claimClientMessage, completeClientMessage } from './client-message.js';
 import { externalClientMessageId, moveQueuedMessages } from './queued-send.js';
 import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
-import { assertPermanentRefusalCleared, nextRetryAttempt, retryIsParked } from './retry-policy.js';
+import {
+  assertPermanentRefusalCleared,
+  carriedRetryStreak,
+  nextRetryAttempt,
+  retryIsParked,
+} from './retry-policy.js';
 import { writeQuota } from './step-groups/quota.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
@@ -54,7 +59,9 @@ export async function restartFailedBuild(
   }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
-  const retryAttempt = nextRetryAttempt(row.retryAttempt, origin !== 'person' && !resuming);
+  const continuesEpisode = origin !== 'person' && !resuming;
+  const retryAttempt = nextRetryAttempt(row.retryAttempt, continuesEpisode);
+  const retryStreak = carriedRetryStreak(row, continuesEpisode);
   const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
   const preservedStep = deps.db
     .select({ id: step.id })
@@ -179,6 +186,7 @@ export async function restartFailedBuild(
           failureDetail: null,
           prevPhase: 'failed',
           retryAttempt,
+          ...retryStreak,
           retryClass: null,
           retryNextAt: null,
           retryParkReason: null,
@@ -223,6 +231,7 @@ export async function restartFailedBuild(
         prevPhase: todoRecord.phase,
         triggerSource: RESTART_TRIGGER_SOURCE[origin],
         retryAttempt,
+        ...retryStreak,
         retryClass: null,
         retryNextAt: null,
         retryParkReason: null,

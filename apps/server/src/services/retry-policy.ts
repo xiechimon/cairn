@@ -11,9 +11,9 @@ import {
   type TodoRetryState,
   WORKFLOW_PUSH_REFUSAL,
 } from '@cairn/shared';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { step, stepSchedule, type todo } from '../db/schema.js';
+import { build, step, stepSchedule, type todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
@@ -63,10 +63,44 @@ export interface RetryBuildSlice {
   retryClass?: RetryFailureClass | null;
   retryNextAt?: number | null;
   retryParkReason?: RetryReasonCode | null;
+  retryStreak?: number;
+  retryStreakCode?: RetryReasonCode | null;
+  retryStreakDone?: number;
 }
 
 export function nextRetryAttempt(previousAttempt: number, continuesEpisode: boolean): number {
   return continuesEpisode ? previousAttempt + 1 : 0;
+}
+
+export const RETRY_STREAK_LIMIT = 3;
+
+export interface RetryStreak {
+  retryStreak: number;
+  retryStreakCode: RetryReasonCode | null;
+  retryStreakDone: number;
+}
+
+export function carriedRetryStreak(
+  previous: Partial<RetryStreak> | undefined,
+  continuesEpisode: boolean,
+): RetryStreak {
+  if (!continuesEpisode || previous === undefined) {
+    return { retryStreak: 0, retryStreakCode: null, retryStreakDone: 0 };
+  }
+  return {
+    retryStreak: previous.retryStreak ?? 0,
+    retryStreakCode: previous.retryStreakCode ?? null,
+    retryStreakDone: previous.retryStreakDone ?? 0,
+  };
+}
+
+export function doneStepCount(db: Db, todoId: string): number {
+  return db
+    .select({ id: step.id })
+    .from(step)
+    .innerJoin(build, eq(build.id, step.buildId))
+    .where(and(eq(build.todoId, todoId), eq(step.status, 'done')))
+    .all().length;
 }
 
 export function retryIsParked(error: string, failureCode?: StepFailureCode | null): boolean {

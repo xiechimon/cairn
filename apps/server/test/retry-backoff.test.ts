@@ -10,7 +10,12 @@ import {
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { sweepStalledRunningTodos } from '../src/services/build-stalled-sweep.js';
-import { applyStepFailure, type BuildDeps, requestStop } from '../src/services/builds.js';
+import {
+  applyBuildStepAction,
+  applyStepFailure,
+  type BuildDeps,
+  requestStop,
+} from '../src/services/builds.js';
 import { sweepFailedRetries } from '../src/services/needs-you.js';
 import {
   automaticRetryDueAt,
@@ -303,5 +308,149 @@ describe('stopping a task while it waits to retry', () => {
       requestStop(w.deps, w.buildId, { discard: false }, { actor: 'person', reason: 'stop' }),
     ).toThrow(/no active step/);
     expect(phaseOf(w)).toBe('failed');
+  });
+});
+
+function failNext(w: World, error: string, finishedStep = false): void {
+  const buildId = latestBuild(w)?.id ?? '';
+  const row = w.s.db
+    .select()
+    .from(stepTable)
+    .where(eq(stepTable.buildId, buildId))
+    .all()
+    .find((candidate) => candidate.kind === 'session' && candidate.status !== 'failed');
+  if (row === undefined) throw new Error(`no session step to fail on ${buildId}`);
+  w.s.db.update(stepTable).set({ status: 'claimed' }).where(eq(stepTable.id, row.id)).run();
+  if (finishedStep) {
+    w.s.db
+      .insert(stepTable)
+      .values({
+        id: newRecordId(),
+        buildId,
+        kind: 'plan',
+        status: 'done',
+        createdAt: nowMs(),
+        finishedAt: nowMs(),
+      })
+      .run();
+  }
+  applyStepFailure(w.deps, { ...row, status: 'claimed' }, error);
+}
+
+async function retryDue(w: World): Promise<void> {
+  agePhase(w, nowMs() - 31 * minute);
+  setBuild(w, { retryNextAt: nowMs() - minute });
+  await sweepFailedRetries(w.deps);
+}
+
+async function failAutomatically(
+  w: World,
+  errors: string[],
+  options: { finishStepAt?: number } = {},
+): Promise<void> {
+  for (const [index, error] of errors.entries()) {
+    if (index === 0) failStep(w, error);
+    else {
+      await retryDue(w);
+      failNext(w, error, options.finishStepAt === index);
+    }
+  }
+}
+
+const NETWORK = 'Connection error.';
+
+describe('the same failure three times in a row with no progress stops the task', () => {
+  test('three Connection errors park with retries_exhausted, the original error, and no further run', async () => {
+    const w = openWorld();
+    await failAutomatically(w, [NETWORK, NETWORK]);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    expect(buildCount(w)).toBe(2);
+
+    await retryDue(w);
+    failNext(w, NETWORK);
+    expect(buildCount(w)).toBe(3);
+    const retry = getTodo(w.deps, w.todoId)?.retry;
+    expect(retry).toMatchObject({ state: 'parked', reasonCode: 'retries_exhausted' });
+    expect(latestBuild(w)?.retryParkReason).toBe('retries_exhausted');
+    const thread = w.s.db
+      .select()
+      .from(messageTable)
+      .where(eq(messageTable.conversationId, latestBuild(w)?.id ?? ''))
+      .all()
+      .map((row) => String(row.content));
+    expect(thread.some((text) => text.includes('Task parked') && text.includes(NETWORK))).toBe(
+      true,
+    );
+    expect(getTodo(w.deps, w.todoId)?.owner).not.toBeNull();
+
+    await retryDue(w);
+    expect(phaseOf(w)).toBe('failed');
+    expect(buildCount(w)).toBe(3);
+  });
+
+  test('a step finishing between failures resets the count', async () => {
+    const w = openWorld();
+    await failAutomatically(w, [NETWORK, NETWORK, NETWORK, NETWORK], { finishStepAt: 2 });
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    expect(latestBuild(w)?.retryStreak).toBe(2);
+  });
+
+  test('a change of cause resets the count', async () => {
+    const w = openWorld();
+    await failAutomatically(w, [NETWORK, NETWORK, 'upstream error: HTTP 503 Service Unavailable']);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    expect(latestBuild(w)?.retryStreak).toBe(1);
+  });
+
+  test('a person pressing retry-now starts a fresh count', async () => {
+    const w = openWorld();
+    await failAutomatically(w, [NETWORK, NETWORK, NETWORK]);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('parked');
+
+    await applyBuildStepAction(
+      w.deps,
+      latestBuild(w)?.id ?? '',
+      { action: 'restart', feedback: '', clientMessageId: newRecordId() },
+      'Owner',
+      'person',
+    );
+    expect(latestBuild(w)).toMatchObject({
+      retryAttempt: 0,
+      retryStreak: 0,
+      retryParkReason: null,
+    });
+    failNext(w, NETWORK);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+  });
+
+  test('the count is stored on the build, so it survives a restart', async () => {
+    const w = openWorld();
+    await failAutomatically(w, [NETWORK, NETWORK]);
+    expect(latestBuild(w)).toMatchObject({ retryStreak: 2 });
+    await retryDue(w);
+    expect(latestBuild(w)).toMatchObject({ retryStreak: 2 });
+    failNext(w, NETWORK);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('parked');
+  });
+
+  test('a retry that reuses the build keeps the count on the same row', async () => {
+    const w = openWorld();
+    failStep(w, NETWORK);
+    w.s.db
+      .update(stepTable)
+      .set({ checkpointCommit: 'abc123' })
+      .where(eq(stepTable.id, w.stepId))
+      .run();
+    await retryDue(w);
+    expect(buildCount(w)).toBe(1);
+    expect(latestBuild(w)).toMatchObject({ retryAttempt: 1, retryStreak: 1 });
+  });
+
+  test('a rate limit with a provider reset time is not counted', async () => {
+    const w = openWorld();
+    const limited = '429 too many requests, retry after 30 seconds';
+    await failAutomatically(w, [limited, limited, limited, limited]);
+    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+    expect(latestBuild(w)?.retryStreak).toBe(0);
   });
 });

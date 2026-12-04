@@ -153,13 +153,13 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
     expect(buildCount(w)).toBe(1);
   });
 
-  test('transient: 5xx / network errors keep retrying past 3 attempts within the 6h window', async () => {
+  test('transient: 5xx / network errors retry twice and stop on the third failure in a row', async () => {
     const w = openWorld();
     let stepId = w.stepId;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       failStep(w, stepId, 'upstream error: HTTP 503 Service Unavailable');
-      const current = latestBuild(w);
-      expect(current?.errorMessage ?? '').not.toContain('Task parked');
+      if (i === 2) break;
+      expect(latestBuild(w)?.errorMessage ?? '').not.toContain('Task parked');
       expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
 
       w.s.db
@@ -172,8 +172,10 @@ describe('classified retry policy (permanent / transient / rate_limit / unknown)
       const nextId = getTodo(w.deps, w.todoId)?.latestBuildId ?? '';
       stepId = pendingStep(w, nextId).id;
     }
-    expect(buildCount(w)).toBe(5);
-    expect(latestBuild(w)?.retryAttempt).toBe(4);
+    expect(buildCount(w)).toBe(3);
+    expect(latestBuild(w)?.retryAttempt).toBe(2);
+    expect(latestBuild(w)?.retryParkReason).toBe('retries_exhausted');
+    expect(getTodo(w.deps, w.todoId)?.owner).toBe('coordinator');
   });
 
   test('rate_limit: waits until provider Retry-After (>30m) and does not count against retry attempts', async () => {

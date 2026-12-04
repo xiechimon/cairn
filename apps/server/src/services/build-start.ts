@@ -12,7 +12,7 @@ import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
 import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
-import { nextRetryAttempt } from './retry-policy.js';
+import { carriedRetryStreak, nextRetryAttempt } from './retry-policy.js';
 import { profileForStep } from './routing-rules.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
@@ -148,15 +148,15 @@ export function startBuilds(
           };
     const id = newUuidv7();
     const createdAt = nowMs();
-    const previousAttempt =
+    const previousBuild =
       triggerSource !== 'user' && todoRecord.phase === 'failed' && todoRecord.latestBuildId !== null
-        ? deps.db
-            .select({ retryAttempt: build.retryAttempt })
-            .from(build)
-            .where(eq(build.id, todoRecord.latestBuildId))
-            .get()?.retryAttempt
+        ? deps.db.select().from(build).where(eq(build.id, todoRecord.latestBuildId)).get()
         : undefined;
-    const retryAttempt = nextRetryAttempt(previousAttempt ?? 0, previousAttempt !== undefined);
+    const retryAttempt = nextRetryAttempt(
+      previousBuild?.retryAttempt ?? 0,
+      previousBuild !== undefined,
+    );
+    const retryStreak = carriedRetryStreak(previousBuild, previousBuild !== undefined);
     const createdRow = withPublishFencedTransaction(deps, (fencedDeps) => {
       const scheduledStepId = input.schedule !== undefined ? newRecordId() : undefined;
       if (input.schedule !== undefined && scheduledStepId !== undefined) {
@@ -222,6 +222,7 @@ export function startBuilds(
           prevPhase: todoRecord.phase,
           triggerSource,
           retryAttempt,
+          ...retryStreak,
           retryClass: null,
           retryNextAt: null,
           retryParkReason: null,

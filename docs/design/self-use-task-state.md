@@ -26,14 +26,14 @@ Someone who installed Cairn today connects one model provider and one computer a
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| `Connection error.` on three automatic attempts in a row | Parked in Needs You with the existing `retries_exhausted` copy (three automatic retries), the original error and retry-now | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Two network failures, then a step finishes, then a network failure | Still retrying: the finished step resets the count | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Network failure, then server error, then network failure | Still retrying: the cause changed | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Parked task, person presses retry-now | New run with a fresh count | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Parked task, person changes the model in the picker | The change applies to the next run; no run starts by itself | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Retry pending when the server restarts | The count survives; the next failure still counts toward three | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| A retry reuses the build instead of creating one | The count carries over on the same row | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
-| Rate-limit hold with a provider reset time | Waits for the reset; not counted toward the cap | `apps/server/test/retry-backoff.test.ts` | later: row 1 |
+| `Connection error.` on three automatic attempts in a row | Parked in Needs You with the existing `retries_exhausted` copy (three automatic retries), the original error and retry-now | `apps/server/test/retry-backoff.test.ts` | this change |
+| Two network failures, then a step finishes, then a network failure | Still retrying: the finished step resets the count | `apps/server/test/retry-backoff.test.ts` | this change |
+| Network failure, then server error, then network failure | Still retrying: the cause changed | `apps/server/test/retry-backoff.test.ts` | this change |
+| Parked task, person presses retry-now | New run with a fresh count | `apps/server/test/retry-backoff.test.ts` | this change |
+| Parked task, person changes the model in the picker | The change applies to the next run; no run starts by itself | `apps/server/test/retry-backoff.test.ts` | this change |
+| Retry pending when the server restarts | The count survives; the next failure still counts toward three | `apps/server/test/retry-backoff.test.ts` | this change |
+| A retry reuses the build instead of creating one | The count carries over on the same row | `apps/server/test/retry-backoff.test.ts` | this change |
+| Rate-limit hold with a provider reset time | Waits for the reset; not counted toward the cap | `apps/server/test/retry-backoff.test.ts` | this change |
 | `ACP initialize failed (protocolVersion client=1, agent=1): Invalid params` | Stops on the first failure with that message; no retry | `apps/daemon/test/acp-failure-codes.test.ts` | later: row 2 |
 | Agent process exits during `initialize` | Retried as `runtime_exited`, counted by row 1 | `apps/daemon/test/acp-failure-codes.test.ts` | later: row 2 |
 | Session rule names a model, task has no choice, task looks hard | Runs the rule's model | `apps/server/test/tier-routing.test.ts` | later: row 3 |

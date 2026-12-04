@@ -41,7 +41,7 @@ import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
 import { externalClientMessageId, moveQueuedMessages, refuseRemovedSend } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
-import { nextRetryAttempt } from './retry-policy.js';
+import { carriedRetryStreak, nextRetryAttempt } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
 import { cancelPendingWorkerQuestions } from './worker-question-store.js';
@@ -257,6 +257,7 @@ export async function sendBuildSteer(
       };
       const keepRetryEpisode = human !== true && todoRow?.phase === 'failed';
       const retryAttempt = nextRetryAttempt(buildRow.retryAttempt, keepRetryEpisode);
+      const retryStreak = carriedRetryStreak(buildRow, keepRetryEpisode);
       if (targetBuildId !== conversationId) {
         fencedDeps.db
           .insert(build)
@@ -267,6 +268,7 @@ export async function sendBuildSteer(
             prevPhase: todoRow?.phase ?? 'done',
             triggerSource: 'user',
             retryAttempt,
+            ...retryStreak,
             retryClass: null,
             retryNextAt: null,
             retryParkReason: null,
@@ -346,6 +348,7 @@ export async function sendBuildSteer(
               failureDetail: null,
               prevPhase: todoRow?.phase ?? 'done',
               retryAttempt,
+              ...retryStreak,
               retryClass: null,
               retryNextAt: null,
               retryParkReason: null,

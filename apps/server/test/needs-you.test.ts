@@ -678,14 +678,16 @@ describe('needs you (#1800)', () => {
     expect(groups(w).stale).toEqual([]);
   });
 
-  test('a failure after five automatic retries keeps retrying instead of handing over', async () => {
+  test('the third failure in a row with the same cause hands the task over instead of retrying', async () => {
     const w = openWorld();
     const unknownError = 'unexpected worker invariant mismatch';
     let stepId = w.stepId;
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
       if (row === undefined) throw new Error('missing step');
       applyStepFailure(w.deps, row, unknownError);
+      expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
+      expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
       agePhase(w, nowMs() - automaticRetryDelayMs(attempt, 'unknown') - 1);
       await sweepFailedRetries(w.deps);
       const retried = w.s.db.select().from(stepTable).where(eq(stepTable.status, 'pending')).get();
@@ -695,15 +697,17 @@ describe('needs you (#1800)', () => {
     const last = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
     if (last === undefined) throw new Error('missing step');
     applyStepFailure(w.deps, last, unknownError);
-    const buildsAfterRetry = buildCount(w);
-    expect(getTodo(w.deps, w.todoId)?.retry?.state).toBe('scheduled');
-    expect(getTodo(w.deps, w.todoId)?.owner).toBeNull();
+    const builds = buildCount(w);
+    expect(getTodo(w.deps, w.todoId)?.retry).toMatchObject({
+      state: 'parked',
+      reasonCode: 'retries_exhausted',
+    });
+    expect(getTodo(w.deps, w.todoId)?.owner).toBe('coordinator');
     agePhase(w, nowMs() - automaticRetryDelayMs(5, 'unknown') - 1);
     await sweepFailedRetries(w.deps);
 
-    expect(phaseOf(w)).toBe('queued');
-    expect(buildCount(w)).toBe(buildsAfterRetry + 1);
-    expect(groups(w).stale).toEqual([]);
+    expect(phaseOf(w)).toBe('failed');
+    expect(buildCount(w)).toBe(builds);
   });
 
   test('a gate rejection is not retried and enters the current group', async () => {

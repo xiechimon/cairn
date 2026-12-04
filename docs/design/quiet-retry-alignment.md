@@ -1,5 +1,7 @@
 # Quiet retry alignment with Amp — plan, 2026-11-30
 
+Record. Row 2's rule that automatic retries continue for as long as a failure repeats was reversed on 2026-12-04 by `self-use-task-state.md` row 1: the same cause three times in a row with no progress parks the task.
+
 ## Boundaries
 
 | # | In scope | Out of scope | Files | Red test |

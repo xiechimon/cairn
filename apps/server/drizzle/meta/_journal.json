@@ -2108,6 +2108,13 @@
       "when": 1796303830024,
       "tag": "0308_retire_host_shell_escalation",
       "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "6",
+      "when": 1796366658385,
+      "tag": "0309_many_puff_adder",
+      "breakpoints": true
     }
   ]
 }
