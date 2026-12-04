@@ -267,11 +267,6 @@ export function trayGroups(
   now: number = Date.now(),
 ): TrayGroup[] {
   const shown = view.entries.filter((entry) => !PLUMBING_KINDS.has(entry.todo.sourceKind ?? ''));
-  const onMachine = new Set(
-    machines.flatMap((machine) =>
-      [...(machine.running ?? []), ...(machine.queued ?? [])].map((thread) => thread.threadId),
-    ),
-  );
   const waiting = [
     ...view.questions.map((question) => ({
       key: question.requestId,
@@ -280,9 +275,7 @@ export function trayGroups(
       at: question.createdAt,
       path: channelPath(question.projectId),
     })),
-    ...shown
-      .filter((entry) => isWaiting(entry.section) && !onMachine.has(entry.todo.id))
-      .map(taskRow),
+    ...shown.filter((entry) => isWaiting(entry.section)).map(taskRow),
   ]
     .sort(newest)
     .slice(0, TRAY_MAX_ROWS);
@@ -290,6 +283,11 @@ export function trayGroups(
     .filter(isRegisteredMachine)
     .sort((a, b) => Number(b.online) - Number(a.online))
     .map((machine) => machineGroup(machine, now));
+  const onMachine = new Set(
+    machines.flatMap((machine) =>
+      [...(machine.running ?? []), ...(machine.queued ?? [])].map((thread) => thread.threadId),
+    ),
+  );
   const working = shown
     .filter((entry) => entry.section === 'working' && !onMachine.has(entry.todo.id))
     .map(taskRow)

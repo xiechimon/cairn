@@ -125,12 +125,7 @@ export function taskRowCopy(
             (todo.phase === 'failed' && todo.missingCommand != null && todo.missingCommand !== ''
               ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
               : { key: threadCopy(todo).reason }));
-      return {
-        ...base,
-        word: '待处理',
-        what,
-        where: todo.waitingOn?.on === 'github-lookup' ? null : '到任务里处理',
-      };
+      return { ...base, word: '待处理', what, where: '到任务里处理' };
     }
     case 'working': {
       const dead = deadEndBlockers(todo, lookup);
@@ -187,7 +182,8 @@ export function taskRowCopy(
       return {
         ...base,
         word: '待开始',
-        what: waitsForPhrase(todo, lookup) ?? { key: '尚未开始' },
+        what: (todo.waitingOn == null ? null : (retryPhrase ?? waiting)) ??
+          waitsForPhrase(todo, lookup) ?? { key: '尚未开始' },
         where: null,
       };
   }

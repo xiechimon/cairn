@@ -312,9 +312,9 @@ function PanelTaskRow({
         {prs.length > 0 && <TaskPrLine prs={prs} now={now} arrived={prsArrived} />}
       </>
     );
-  const showWorkingRetry =
-    entry.section === 'working' &&
-    (entry.todo.retry != null || entry.todo.quotaWait != null || entry.todo.waitingOn != null);
+  const showWhat =
+    entry.todo.waitingOn != null ||
+    (entry.section === 'working' && (entry.todo.retry != null || entry.todo.quotaWait != null));
   const open = () => onOpenThread(entry.todo.id);
   const unfinishable = canMarkDone(entry.todo) ? null : unfinishableLead(entry.todo);
   return (
@@ -330,7 +330,7 @@ function PanelTaskRow({
         stamp={compactAge(entry.todo.phaseAt, now)}
         {...(entry.section === 'resolved' ? { date: shortDate(entry.todo.phaseAt, t) } : {})}
         waiting={copy.waiting}
-        showWhat={showWorkingRetry}
+        showWhat={showWhat}
         {...(place !== undefined ? { place } : {})}
         muted={entry.section === 'resolved'}
         check={

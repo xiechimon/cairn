@@ -108,7 +108,7 @@ describe('threadCopy', () => {
     expect(row.what.key).toContain('gh auth login');
   });
 
-  it('a task in the waiting group names the Runner it waits for', () => {
+  it('a task waiting in Up next names the Runner it waits for and asks nothing of the owner', () => {
     const row = taskRowCopy({
       todo: todo({
         waitingOn: {
@@ -118,25 +118,31 @@ describe('threadCopy', () => {
           blocked: { kind: 'machine-offline', missing: [] },
         },
       }),
-      section: 'needs_input',
+      section: 'up_next',
     });
     expect(row).toMatchObject({
-      waiting: true,
+      waiting: false,
       running: false,
-      word: '待处理',
+      word: '待开始',
       what: { key: '等 {machine} 上线', params: { machine: 'Mac mini' } },
-      where: '到任务里处理',
+      where: null,
     });
   });
 
-  it('a task waiting for the GitHub lookup asks nothing of the owner', () => {
+  it('a task waiting in Up next for quota or the GitHub lookup says when it tries again', () => {
     const retryAt = new Date(2026, 11, 5, 4, 20, 0).getTime();
-    const row = taskRowCopy({
-      todo: todo({ waitingOn: { on: 'github-lookup', retryAt } }),
-      section: 'needs_input',
+    const time = formatRetryWhen(retryAt);
+    const quota = taskRowCopy({
+      todo: todo({ waitingOn: { on: 'quota', retryAt } }),
+      section: 'up_next',
     });
-    expect(row.what.key).toBe('等待 GitHub 仓库查询 · {time} 重试');
-    expect(row.where).toBeNull();
+    expect(quota.what).toEqual({ key: '额度用完 · {time} 恢复', params: { time } });
+    const lookup = taskRowCopy({
+      todo: todo({ waitingOn: { on: 'github-lookup', retryAt } }),
+      section: 'up_next',
+    });
+    expect(lookup.what).toEqual({ key: '等待 GitHub 仓库查询 · {time} 重试', params: { time } });
+    expect(lookup.where).toBeNull();
   });
 
   it('an ordinary building task still says it is working', () => {

@@ -1,4 +1,4 @@
-import { needsYouQuerySchema } from '@cairn/shared';
+import { needsYouQuerySchema, type TasksQuery } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
@@ -912,8 +912,15 @@ describe('needs you (#1800)', () => {
   });
 });
 
+async function badgeTodoIds(w: World): Promise<string[]> {
+  const tasks = (await (await req(w.s.app, 'GET', '/api/tasks?sectioned=1')).json()) as TasksQuery;
+  return tasks.entries.flatMap((entry) =>
+    entry.kind === 'todo' && entry.section === 'needs_input' ? [entry.id] : [],
+  );
+}
+
 describe('the board follows the step', () => {
-  test('a task whose Runner disappears mid-step leaves Working and shows what it waits for', () => {
+  test('a task whose Runner disappears mid-step waits in Up next, outside the badge, with what it waits for', async () => {
     const w = openWorld();
     seedSessionRoute(w.s, { provider: 'stub-gw', modelId: 'stub-model' });
     const runner = w.s.db.select().from(machineTable).get()!;
@@ -937,13 +944,14 @@ describe('the board follows the step', () => {
       'pending',
     );
     const waiting = getTodo(w.s.svc, w.todoId);
-    expect(waiting).toMatchObject({ phase: 'building', owner: null, section: 'needs_input' });
+    expect(waiting).toMatchObject({ phase: 'building', owner: null, section: 'up_next' });
     expect(waiting?.waitingOn).toEqual({
       on: 'machine',
       retryAt: null,
       waitingFor: { machineId: runner.id, name: runner.name },
       blocked: { kind: 'machine-offline', missing: [] },
     });
+    expect(await badgeTodoIds(w)).not.toContain(w.todoId);
     expect(groups(w).current).toEqual([]);
 
     w.s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, runner.id)).run();
@@ -952,7 +960,7 @@ describe('the board follows the step', () => {
     expect(back?.waitingOn).toBeUndefined();
   });
 
-  test('a task whose pending step is held for quota sits in the waiting group with its retry time', () => {
+  test('a quota-held task waits in Up next outside the badge until the owner has to answer it', async () => {
     const w = openWorld();
     const retryAt = nowMs() + 300_000;
     w.s.db
@@ -961,7 +969,31 @@ describe('the board follows the step', () => {
       .where(eq(stepTable.id, w.stepId))
       .run();
 
-    const held = getTodo(w.s.svc, w.todoId);
-    expect(held).toMatchObject({ section: 'needs_input', waitingOn: { on: 'quota', retryAt } });
+    expect(getTodo(w.s.svc, w.todoId)).toMatchObject({
+      owner: null,
+      section: 'up_next',
+      waitingOn: { on: 'quota', retryAt },
+    });
+    expect(await badgeTodoIds(w)).not.toContain(w.todoId);
+
+    w.s.db
+      .insert(message)
+      .values({
+        id: `ask-${w.buildId}`,
+        conversationId: w.buildId,
+        role: 'assistant',
+        content: {
+          kind: 'ask_user_question',
+          requestId: `ask-${w.buildId}`,
+          status: 'pending',
+          questions: [{ header: 'Branch', question: 'Which branch?', options: [] }],
+        },
+        createdAt: nowMs(),
+        actor: null,
+      })
+      .run();
+
+    expect(getTodo(w.s.svc, w.todoId)).toMatchObject({ owner: 'owner', section: 'needs_input' });
+    expect(await badgeTodoIds(w)).toContain(w.todoId);
   });
 });

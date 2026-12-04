@@ -83,30 +83,30 @@ const thread = (id: string, startedAt: number, lastProgressAt?: number) => ({
   ...(lastProgressAt === undefined ? {} : { lastProgressAt }),
 });
 
-test('a task waiting for a computer shows once, under that computer, not again in 等你', () => {
+test('a task waiting for a computer shows under it, and a task that needs the owner stays in 等你', () => {
   const now = 100 * MIN;
   const view = {
     questions: [],
     entries: [
-      entry(1, 'needs_input', 5, { id: 'queued', title: 'queued' }),
-      entry(2, 'needs_input', 4, { id: 'asks', title: 'asks' }),
+      entry(1, 'up_next', 5, { id: 'queued', title: 'queued' }),
+      entry(2, 'needs_input', 4, { id: 'asks', title: 'asks', owner: 'owner' }),
     ],
   };
+  const queued = (id: string) => ({
+    threadId: id,
+    title: id,
+    projectId: 'p',
+    reason: 'waiting' as const,
+    retryAt: null,
+  });
   const groups = trayGroups(
     view,
-    [
-      machine({
-        running: [],
-        queued: [
-          { threadId: 'queued', title: 'queued', projectId: 'p', reason: 'waiting', retryAt: null },
-        ],
-      }),
-    ],
+    [machine({ running: [], queued: [queued('queued'), queued('asks')] })],
     now,
   );
   expect(groups.map((g) => [g.label, g.rows.map((r) => r.title)])).toEqual([
     ['等你', ['asks']],
-    ['xmon 的 MacBook Pro', ['queued']],
+    ['xmon 的 MacBook Pro', ['queued', 'asks']],
   ]);
 });
 

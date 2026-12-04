@@ -219,10 +219,10 @@ export function sectionOf(
     return row.phaseAt >= now - TASKS_RECENT_MS ? 'resolved' : null;
   }
   if (row.archivedAt !== null) return null;
-  if (ownership?.owner === 'owner' || waitingOnStep) {
+  if (ownership?.owner === 'owner') {
     return 'needs_input';
   }
-  if (ownership === null && waitsOnBlockers) return 'up_next';
+  if (ownership === null && (waitsOnBlockers || waitingOnStep)) return 'up_next';
   return row.phase === 'todo' && !starting ? 'up_next' : 'working';
 }
 
