@@ -60,7 +60,6 @@
     "docs/spec/29-evaluation-and-data-loop.md|path|`integration/eval/adoption/judge.mts`",
     "docs/spec/29-evaluation-and-data-loop.md|path|`packages/shared/src/trajectory-pack.ts`",
     "docs/spec/29-evaluation-and-data-loop.md|path|`integration/eval/adoption/`",
-    "ops/langfuse/code-eval-runner/NOTICE.md|path|`scripts/code-eval-runners/node/`",
     "packages/shared/test/fixtures/plan1606-verification.md|path|`apps/server/test/trajectory-attribution.test.ts`",
     "packages/shared/test/fixtures/plan1606-verification.md|path|`packages/shared/test/trajectory-pack.test.ts`",
     "packages/shared/test/fixtures/plan1606-verification.md|path|`apps/server/test/trajectory-export.test.ts`",

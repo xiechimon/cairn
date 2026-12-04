@@ -24,8 +24,6 @@ export CAIRN_OTEL_HEADERS="Authorization=Basic $(printf '%s' "$LANGFUSE_PUBLIC_K
 
 A `user:password@` embedded in the endpoint becomes the Basic header. `CAIRN_OTEL_ENVIRONMENT` (lowercase/digits/`_`/`-`, ≤40 chars, not starting `langfuse`) adds `langfuse.environment` to each span; export is off unless the endpoint is set and never blocks a turn.
 
-Eval results: the eval suite (`eval/`, `docs/design/eval-gate.md`) writes runs and item scores into the Langfuse project via `client.experiment.run` with `x-langfuse-ingestion-version: 4`.
-
 ## Trace layout
 
 One build is one trace, root span `invoke_agent`, each step a child, model turns `chat`, tool calls `execute_tool`; ids are hashes of build/step ids so re-pushing is idempotent. Each Coordinator turn is its own trace, root `coordinator turn`, session = Coordinator thread id; build traces use the todo id as session. Tags: `cairn`, `coordinator` / `build`. Field names live in `packages/shared/src/genai-conventions.ts`.

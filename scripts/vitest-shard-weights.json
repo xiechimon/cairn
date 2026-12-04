@@ -71,7 +71,6 @@
   "@cairn/shared:test/github-create-gate.test.ts": 365,
   "@cairn/shared:test/github-repo-ref.test.ts": 11,
   "@cairn/shared:test/issue-fence.test.ts": 20,
-  "@cairn/shared:test/langfuse.test.ts": 29606,
   "@cairn/shared:test/local-providers.test.ts": 12,
   "@cairn/shared:test/loopback.test.ts": 11,
   "@cairn/shared:test/machine-capabilities.test.ts": 50,

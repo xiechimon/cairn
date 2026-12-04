@@ -139,11 +139,7 @@
       }
     },
     {
-      "includes": [
-        "packages/shared/src/otel.ts",
-        "packages/shared/src/genai-conventions.ts",
-        "packages/shared/src/langfuse.ts"
-      ],
+      "includes": ["packages/shared/src/otel.ts", "packages/shared/src/genai-conventions.ts"],
       "linter": {
         "rules": {
           "style": {

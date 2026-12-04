@@ -768,9 +768,9 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
         run: node scripts/ops/ci-failed-only.mjs node-test --key gates-cairn-ops -- node --test scripts/ops/cairn-ops/run.test.mjs scripts/ops/cairn-ops/install.test.mjs
 
-      - name: Langfuse code evaluator isolation
+      - name: Langfuse retention config
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
-        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-langfuse -- node --test scripts/ops/langfuse-code-eval.test.mjs scripts/ops/langfuse-bounded.test.mjs
+        run: node scripts/ops/ci-failed-only.mjs node-test --key gates-langfuse -- node --test scripts/ops/langfuse-bounded.test.mjs
 
       - name: Server backup script against an rrsync receiver (#2163)
         if: ${{ !cancelled() && needs.changes.outputs.ops-selftests == 'true' }}
