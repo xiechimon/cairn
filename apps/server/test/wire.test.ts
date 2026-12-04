@@ -231,6 +231,16 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{teamId}/engine-runs/{stepId}/pty-log',
   'GET /api/teams/{id}/skills/github-candidates',
   'GET /api/bootstrap',
+  'GET /api/teams/{teamId}/hc/status',
+  'GET /api/teams/{teamId}/hc/machines',
+  'GET /api/teams/{teamId}/hc/terminals',
+  'POST /api/teams/{teamId}/hc/terminals',
+  'POST /api/teams/{teamId}/hc/terminals/{id}/send',
+  'GET /api/teams/{teamId}/hc/terminals/{id}/read',
+  'DELETE /api/teams/{teamId}/hc/terminals/{id}',
+  'POST /api/teams/{teamId}/hc/terminals/{id}/ticket',
+  'GET /api/teams/{teamId}/hc/reports',
+  'POST /api/hc/report',
 ];
 
 const CORE_ROUTES = [

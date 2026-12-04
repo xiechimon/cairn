@@ -373,6 +373,30 @@
       "type": "setting",
       "key": "refreshSkillBodySchema.replaceModified",
       "userScenario": "In Settings, Skills, open a skill imported from GitHub or a folder that you or background learning changed since import and press Update; the confirm says your local changes will be overwritten, and only confirming sends this flag so the server replaces the edited files."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_WORK",
+      "scope": "product",
+      "userScenario": "Nothing to set: Cairn sets this inside herdr-core worker terminals so task harnesses and scripts recognize they are running under a Cairn-managed task."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_TASK_ID",
+      "scope": "product",
+      "userScenario": "Nothing to set: Cairn sets this inside herdr-core worker terminals so workers report progress and completion against the right task."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_REPORT_URL",
+      "scope": "product",
+      "userScenario": "Nothing to set: Cairn sets this inside herdr-core worker terminals so workers know the server callback endpoint for structured progress, question, and completion reports."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_REPORT_TOKEN",
+      "scope": "product",
+      "userScenario": "Nothing to set: Cairn sets a short-lived signed token inside herdr-core worker terminals so only that task can post updates to its report endpoint."
     }
   ]
 }

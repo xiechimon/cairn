@@ -24,7 +24,7 @@ interface UpgradeServer {
 
 const TEAM_STREAM_PATH = /^\/api\/teams\/([^/]+)\/stream$/;
 
-function sameOrigin(request: IncomingMessage, ctx: AppContext): boolean {
+export function sameOrigin(request: IncomingMessage, ctx: AppContext): boolean {
   const origin = request.headers.origin;
   const host = request.headers.host;
   if (!origin || !host) return false;

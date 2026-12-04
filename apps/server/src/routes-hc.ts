@@ -1,0 +1,271 @@
+import type { Context, Hono } from 'hono';
+import { z } from 'zod';
+import type { AppContext } from './context.js';
+import { HttpError, parseWith } from './lib/errors.js';
+import { jsonBody } from './routes-helpers.js';
+import { HcUnavailableError } from './services/hc-client.js';
+import {
+  buildHarnessCommand,
+  buildHcTaskEnv,
+  ensureCairnGitExclude,
+  SUPPORTED_HC_HARNESSES,
+  validateTerminalName,
+  validateTerminalTarget,
+} from './services/hc-harness.js';
+import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
+
+const spawnTerminalBodySchema = z
+  .object({
+    name: z.string().min(1).max(32).optional(),
+    machine: z.string().min(1).max(32).optional(),
+    cwd: z.string().min(1).optional(),
+    command: z.array(z.string().min(1)).min(1).optional(),
+    harness: z
+      .object({
+        kind: z.enum(SUPPORTED_HC_HARNESSES),
+        model: z.string().min(1).optional(),
+        briefPath: z.string().min(1).optional(),
+        mcpConfigPath: z.string().min(1).optional(),
+        configPath: z.string().min(1).optional(),
+        settingsPath: z.string().min(1).optional(),
+        agentDir: z.string().min(1).optional(),
+        permissionMode: z.string().min(1).optional(),
+        mode: z.string().min(1).optional(),
+        extraDirs: z.array(z.string().min(1)).optional(),
+      })
+      .optional(),
+    taskId: z.string().min(1).optional(),
+    reportUrl: z.string().url().optional(),
+    secrets: z.record(z.string(), z.string()).optional(),
+    labels: z.record(z.string(), z.string()).optional(),
+    keep: z.boolean().optional(),
+    gitExclude: z.boolean().optional(),
+  })
+  .strict()
+  .refine((v) => v.command !== undefined || v.harness !== undefined, {
+    message: 'either command or harness must be provided',
+  });
+
+const sendInputBodySchema = z
+  .object({
+    text: z.string().min(1),
+    force: z.boolean().optional(),
+  })
+  .strict();
+
+const ticketBodySchema = z
+  .object({
+    cols: z.number().int().min(20).max(400).optional(),
+    rows: z.number().int().min(5).max(200).optional(),
+  })
+  .strict();
+
+const reportBodySchema = z
+  .object({
+    taskId: z.string().min(1),
+    status: z.enum(['progress', 'done', 'ask', 'failed']),
+    summary: z.string().min(1).max(16_000),
+    prUrl: z.string().url().optional(),
+    question: z
+      .object({
+        title: z.string().min(1).max(500),
+        options: z.array(z.string().min(1)).max(10).optional(),
+      })
+      .optional(),
+  })
+  .strict();
+
+function mapHcError(err: unknown): never {
+  if (err instanceof HttpError) throw err;
+  if (err instanceof HcUnavailableError) {
+    throw new HttpError(503, err.message, err.reason);
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/invalid terminal/i.test(msg) || /unsupported harness/i.test(msg)) {
+    throw new HttpError(400, msg);
+  }
+  throw err;
+}
+
+export function registerHcRoutes(app: Hono, ctx: AppContext): void {
+  const checkedTeam = (c: Context): string => {
+    if (c.req.param('teamId') !== ctx.team.id) throw new HttpError(404, 'team not found');
+    c.header('cache-control', 'no-store');
+    return ctx.team.id;
+  };
+
+  app.get('/api/teams/:teamId/hc/status', async (c) => {
+    checkedTeam(c);
+    const probe = await hcClientOf(ctx).probe();
+    return c.json(probe);
+  });
+
+  app.get('/api/teams/:teamId/hc/machines', async (c) => {
+    checkedTeam(c);
+    try {
+      const machines = await hcClientOf(ctx).listMachines();
+      return c.json({ machines });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/terminals', async (c) => {
+    checkedTeam(c);
+    const includeAll = c.req.query('all') === '1' || c.req.query('all') === 'true';
+    try {
+      const terminals = await hcClientOf(ctx).listTerminals(includeAll);
+      return c.json({ terminals });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/terminals', async (c) => {
+    const teamId = checkedTeam(c);
+    const body = parseWith(spawnTerminalBodySchema, await jsonBody(c), 'hc terminal spawn');
+    try {
+      if (body.name !== undefined) validateTerminalName(body.name);
+      if (body.machine !== undefined) validateTerminalName(body.machine);
+      if (body.gitExclude && body.cwd) {
+        ensureCairnGitExclude(body.cwd);
+      }
+
+      const harnessCmd = body.harness ? buildHarnessCommand(body.harness) : null;
+      const argv = body.command ?? harnessCmd?.argv ?? [];
+      const svc = hcServiceOf(ctx);
+      let env = harnessCmd ? { ...harnessCmd.env } : {};
+      if (body.taskId !== undefined) {
+        const targetHint =
+          body.machine && body.name ? `${body.machine}/${body.name}` : (body.name ?? 'pending');
+        const reportToken = svc.mintReportToken({
+          teamId,
+          taskId: body.taskId,
+          terminalTarget: targetHint,
+        });
+        env = buildHcTaskEnv({
+          taskId: body.taskId,
+          reportUrl: body.reportUrl ?? 'http://127.0.0.1:8787/api/hc/report',
+          reportToken,
+          secrets: body.secrets,
+          harnessEnv: env,
+        });
+      } else if (body.secrets) {
+        env = { ...env, ...body.secrets };
+      }
+
+      const spawned = await hcClientOf(ctx).spawnTerminal({
+        name: body.name,
+        machine: body.machine,
+        cwd: body.cwd,
+        argv,
+        env: Object.keys(env).length > 0 ? env : undefined,
+        labels: body.labels,
+        keep: body.keep,
+      });
+      return c.json(spawned, 201);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/terminals/:id/send', async (c) => {
+    checkedTeam(c);
+    const target = decodeURIComponent(c.req.param('id'));
+    const body = parseWith(sendInputBodySchema, await jsonBody(c), 'hc send');
+    try {
+      validateTerminalTarget(target);
+      const res = await hcClientOf(ctx).sendInput(target, body.text, body.force ?? false);
+      return c.json({ ok: true, result: res });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/terminals/:id/read', async (c) => {
+    checkedTeam(c);
+    const target = decodeURIComponent(c.req.param('id'));
+    const rawLines = Number(c.req.query('lines') ?? '60');
+    const lines = Number.isFinite(rawLines)
+      ? Math.max(0, Math.min(2000, Math.floor(rawLines)))
+      : 60;
+    try {
+      validateTerminalTarget(target);
+      const res = await hcClientOf(ctx).readOutput(target, lines);
+      return c.json(res);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.delete('/api/teams/:teamId/hc/terminals/:id', async (c) => {
+    checkedTeam(c);
+    const target = decodeURIComponent(c.req.param('id'));
+    try {
+      validateTerminalTarget(target);
+      await hcClientOf(ctx).killTerminal(target);
+      return c.json({ killed: true });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/terminals/:id/ticket', async (c) => {
+    const teamId = checkedTeam(c);
+    const target = decodeURIComponent(c.req.param('id'));
+    const raw = await c.req.text();
+    let parsedBody: unknown = {};
+    if (raw.trim() !== '') {
+      try {
+        parsedBody = JSON.parse(raw);
+      } catch {
+        throw new HttpError(400, 'invalid json body');
+      }
+    }
+    const body = parseWith(ticketBodySchema, parsedBody, 'hc terminal ticket');
+    try {
+      validateTerminalTarget(target);
+      const minted = mintHcTerminalTicket(ctx, {
+        teamId,
+        target,
+        cols: body.cols,
+        rows: body.rows,
+      });
+      return c.json(minted, 201);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/reports', (c) => {
+    const teamId = checkedTeam(c);
+    const taskId = c.req.query('taskId');
+    const reports = hcServiceOf(ctx).listReports(teamId, taskId || undefined);
+    return c.json({ reports });
+  });
+
+  app.post('/api/hc/report', async (c) => {
+    const auth = c.req.header('authorization') ?? '';
+    const match = /^Bearer\s+(.+)$/i.exec(auth);
+    const token = match?.[1]?.trim() ?? '';
+    const svc = hcServiceOf(ctx);
+    const verified = token ? svc.verifyReportToken(token) : null;
+    if (verified === null) {
+      throw new HttpError(401, 'invalid or expired hc report token');
+    }
+    const body = parseWith(reportBodySchema, await jsonBody(c), 'hc report');
+    if (body.taskId !== verified.taskId) {
+      throw new HttpError(403, 'report taskId does not match token');
+    }
+    const stored = svc.recordReport({
+      teamId: verified.teamId,
+      taskId: body.taskId,
+      terminalTarget: verified.terminalTarget,
+      status: body.status,
+      summary: body.summary,
+      prUrl: body.prUrl,
+      question: body.question,
+    });
+    return c.json({ ok: true, report: stored });
+  });
+}

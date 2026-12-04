@@ -141,8 +141,8 @@ Reach:
 - Verify recipes: [.claude/skills/verify-cairn/features/local-daemon-executor.md](features/local-daemon-executor.md)
 - Research: [docs/research/1607-acp-execution-surface.md](../../../docs/research/1607-acp-execution-surface.md), [docs/research/r4-foundation.md](../../../docs/research/r4-foundation.md), [docs/research/r10-multica-runtime.md](../../../docs/research/r10-multica-runtime.md), [docs/research/r11-runtime-gap.md](../../../docs/research/r11-runtime-gap.md), [docs/research/herdr-multica-parity.md](../../../docs/research/herdr-multica-parity.md)
 - Frontend design: n/a: harness choice surfaces through routing settings and the thread's model line
-- Backend design: [docs/spec/17-dual-runtime-execution-surface.md](../../../docs/spec/17-dual-runtime-execution-surface.md), [docs/design/runtime-memory-out-of-tree.md](../../../docs/design/runtime-memory-out-of-tree.md), [docs/spec/26-pi-session-runtime-and-trust-surface.md](../../../docs/spec/26-pi-session-runtime-and-trust-surface.md)
-- Evidence: `apps/daemon/test/acp.test.ts`, `apps/daemon/test/runner-runtime.test.ts`, `integration/test/pi-session-policy.test.ts`
+- Backend design: [docs/spec/17-dual-runtime-execution-surface.md](../../../docs/spec/17-dual-runtime-execution-surface.md), [docs/design/runtime-memory-out-of-tree.md](../../../docs/design/runtime-memory-out-of-tree.md), [docs/spec/26-pi-session-runtime-and-trust-surface.md](../../../docs/spec/26-pi-session-runtime-and-trust-surface.md), [docs/design/hc-execution-substrate.md](../../../docs/design/hc-execution-substrate.md)
+- Evidence: `apps/daemon/test/acp.test.ts`, `apps/daemon/test/runner-runtime.test.ts`, `integration/test/pi-session-policy.test.ts`, `apps/server/test/hc-harness.test.ts`, `apps/server/test/hc-substrate.test.ts`
 
 ### memory
 

@@ -12,6 +12,7 @@ import type { StreamTicketBook } from './services/browser-session.js';
 import type { CodexDeviceState } from './services/codex-device-login.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
+import type { HcClient, HcService } from './services/hc-client.js';
 import type { ImService } from './services/im/core.js';
 import type { LocalApiController } from './services/local-api.js';
 import type { EnrollmentEntry } from './services/machine-enrollment.js';
@@ -112,5 +113,7 @@ export interface AppContext {
   mcpFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
+  hcClient?: HcClient;
+  hcService?: HcService;
   logger?: Logger;
 }

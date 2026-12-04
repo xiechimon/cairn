@@ -11,6 +11,7 @@ import { registerDesignRoutes } from './routes-design.js';
 import { registerDesignShareRoutes } from './routes-design-share.js';
 import { registerDraftRoutes } from './routes-drafts.js';
 import { registerGitHostingRoutes } from './routes-git-hosting.js';
+import { registerHcRoutes } from './routes-hc.js';
 import { registerImRoutes } from './routes-im.js';
 import { registerMailRoutes } from './routes-mail.js';
 import { registerMemoryRoutes } from './routes-memories.js';
@@ -42,6 +43,7 @@ export function registerRoutes(app: Hono, ctx: AppContext): void {
   registerMemoryRoutes(app, ctx);
   registerResourceRoutes(app, ctx);
   registerGitHostingRoutes(app, ctx);
+  registerHcRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerImRoutes(app, ctx);
   registerMailRoutes(app, ctx);

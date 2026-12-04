@@ -902,7 +902,27 @@
         ],
         "server": [
           "apps/server/src/services/step-route.ts",
-          "apps/server/src/services/dispatch-eligibility.ts"
+          "apps/server/src/services/dispatch-eligibility.ts",
+          "apps/server/src/routes-hc.ts",
+          "apps/server/src/services/hc-client.ts",
+          "apps/server/src/services/hc-harness.ts",
+          "apps/server/src/services/hc-terminal-socket.ts"
+        ],
+        "other": [
+          "packages/shared/src/remote-access.ts"
+        ]
+      },
+      "routes": {
+        "server": [
+          "/api/hc/report",
+          "/api/teams/:teamId/hc/status",
+          "/api/teams/:teamId/hc/machines",
+          "/api/teams/:teamId/hc/terminals",
+          "/api/teams/:teamId/hc/terminals/:id",
+          "/api/teams/:teamId/hc/terminals/:id/send",
+          "/api/teams/:teamId/hc/terminals/:id/read",
+          "/api/teams/:teamId/hc/terminals/:id/ticket",
+          "/api/teams/:teamId/hc/reports"
         ]
       },
       "reach": [
@@ -925,12 +945,15 @@
       "backendDesign": [
         "docs/spec/17-dual-runtime-execution-surface.md",
         "docs/design/runtime-memory-out-of-tree.md",
-        "docs/spec/26-pi-session-runtime-and-trust-surface.md"
+        "docs/spec/26-pi-session-runtime-and-trust-surface.md",
+        "docs/design/hc-execution-substrate.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
         "apps/daemon/test/runner-runtime.test.ts",
-        "integration/test/pi-session-policy.test.ts"
+        "integration/test/pi-session-policy.test.ts",
+        "apps/server/test/hc-harness.test.ts",
+        "apps/server/test/hc-substrate.test.ts"
       ]
     },
     {
