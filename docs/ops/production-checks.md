@@ -2,6 +2,8 @@
 
 Production is read-only. The owner's `cairn-server` runs on the Linux host behind the `tw-dev` ssh alias (native Node under the `cairn-server.service` systemd user unit, auto-deployed by `cairn-self-deploy.timer`) and is a real user's environment: verification there is limited to the deployed SHA and `GET` requests, so it never creates projects, tasks, sessions or devices in his app or makes it disconnect. `scripts/ops/agent-passage.mjs` refuses every other `--target prod` command before it connects.
 
+The deploy scripts fix their paths and settings in `scripts/ops/deploy-self.sh` and `deploy-watch.sh`; the only keys they still need from `~/.config/cairn/deploy.env` are `CAIRN_GITHUB_TOKEN`, `CAIRN_DEPLOY_TOKEN_FILE` and `CAIRN_DEPLOY_BUILD_CHECKOUT`. The last one stays while tw-dev's `cairn-self-deploy.service` still runs `ExecStart=/bin/bash ${CAIRN_DEPLOY_BUILD_CHECKOUT}/scripts/ops/deploy-watch.sh`; rerunning `install-self-deploy.sh` writes a fixed `ExecStart` and frees it. When production trails main by more than 2h, the watcher opens one `deploy lag: <host> is behind main` issue, comments on it once per new main head, and closes it once production catches up.
+
 ```sh
 node scripts/ops/agent-passage.mjs health --target prod --expect-sha <landed-sha> --wait-deploy
 node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
