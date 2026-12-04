@@ -459,24 +459,6 @@
     },
     {
       "type": "env",
-      "key": "CAIRN_EXPERIMENT_POLICY",
-      "userScenario": "An operator points the test host at one validated prompt bundle so both the Coordinator and its runners run the experiment's candidate policy; unset means the shipped prompts.",
-      "scope": "dev-tooling"
-    },
-    {
-      "type": "env",
-      "key": "CAIRN_EXPERIMENT_ATTEST_DIR",
-      "userScenario": "An operator's bench controller collects the digest each Cairn process loaded, proving the Coordinator and runner ran the same candidate policy.",
-      "scope": "dev-tooling"
-    },
-    {
-      "type": "env",
-      "key": "CAIRN_ACTIVE_POLICY_FILE",
-      "scope": "product",
-      "userScenario": "Optional path to a digest-verified active policy bundle for canary self-improvement; when unset, missing, tampered, or invalid, Cairn falls back safely to shipped prompt defaults."
-    },
-    {
-      "type": "env",
       "key": "CAIRN_DAEMON_LOG_REDIRECTED",
       "scope": "product",
       "userScenario": "Nothing to set: passed internally by the Runner supervisor when stdout and stderr are already redirected to daemon.log so the child Runner does not write each line twice."

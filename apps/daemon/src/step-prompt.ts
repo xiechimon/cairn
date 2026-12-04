@@ -23,11 +23,6 @@ import {
   parseVerifyPromptMeta,
   type ReviewGate,
 } from '@cairn/shared';
-import {
-  applyPolicyAppendix,
-  type LoadedPolicy,
-  loadExperimentPolicy,
-} from '@cairn/shared/experiment-policy';
 
 export function buildTaskPrompt(claimed: ClaimedStep): string {
   const todo = claimed.todo;
@@ -137,22 +132,6 @@ export function taskMetaOpts(
       ...(todo.meta !== undefined ? { meta: todo.meta } : {}),
     },
   };
-}
-
-/**
- * The runner role reads the same validated bundle as the Coordinator and
- * appends its runner text. Without a bundle the base prompt is returned
- * untouched, which is the default the shipped product runs.
- */
-export function withRunnerPolicy(
-  prompt: string | undefined,
-  policy: LoadedPolicy | null = loadRunnerPolicy(),
-): string | undefined {
-  return applyPolicyAppendix(prompt, policy?.policy.runnerAppendix);
-}
-
-function loadRunnerPolicy(): LoadedPolicy | null {
-  return loadExperimentPolicy({ role: 'runner' });
 }
 
 export const WORKER_PLAIN_WORDS =

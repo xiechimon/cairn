@@ -463,16 +463,9 @@ function hasCheckPointer(tx: Tx, owner: MemoryDocumentOwner, entry: Entry): bool
   }
 }
 
-const FORBIDDEN_ONLINE_SCOPES: readonly string[] = [
-  'system',
-  'prompt',
-  'system-prompt',
-  'active-policy',
-  'experiment-policy',
-];
+const FORBIDDEN_ONLINE_SCOPES: readonly string[] = ['system', 'prompt', 'system-prompt'];
 
-const FORBIDDEN_ONLINE_PATH_RE =
-  /(?:^|\/)(?:active-policy\.json|experiment-policy\.ts|apps\/|packages\/|eval\/)|\.\.|CAIRN_ACTIVE_POLICY_FILE/;
+const FORBIDDEN_ONLINE_PATH_RE = /(?:^|\/)(?:apps\/|packages\/|eval\/)|\.\./;
 
 export function assertOnlineCorrectionBoundary(scope: string, file?: string): void {
   const normalizedScope = String(scope ?? '')
@@ -485,10 +478,7 @@ export function assertOnlineCorrectionBoundary(scope: string, file?: string): vo
     );
   }
   if (file !== undefined && FORBIDDEN_ONLINE_PATH_RE.test(file)) {
-    throw new HttpError(
-      400,
-      'online learning boundary forbids targeting system prompt or policy files',
-    );
+    throw new HttpError(400, 'online learning boundary forbids targeting system prompt files');
   }
 }
 

@@ -5,7 +5,6 @@ import {
   COORDINATOR_WORKSPACE_TOOLS,
   type TodoRecord,
 } from '@cairn/shared';
-import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
 import { describe, expect, test } from 'vitest';
 import { composeWorkerSystemPrompt, WORKER_PLAIN_WORDS } from '../../daemon/src/step-prompt.js';
 import {
@@ -14,11 +13,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { settleWakePrompt } from '../src/services/chief/prompts.js';
-import {
-  COORDINATOR_SYSTEM_PROMPT,
-  wakeFacts,
-  withCoordinatorPolicy,
-} from '../src/services/chief.js';
+import { COORDINATOR_SYSTEM_PROMPT, wakeFacts } from '../src/services/chief.js';
 import { bootServer } from './helpers.js';
 
 function todo(over: Partial<Record<keyof TodoRecord, unknown>> = {}): TodoRecord {
@@ -157,20 +152,6 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(talking).toMatch(/never restate what is on screen/);
     expect(talking).toMatch(
       /a list, table, code block or diagram only when the content has that shape/,
-    );
-  });
-
-  test('withCoordinatorPolicy appends bundle text only when present', () => {
-    expect(withCoordinatorPolicy('shipped coordinator prompt', null)).toBe(
-      'shipped coordinator prompt',
-    );
-    const policy = parseExperimentPolicy({
-      version: 1,
-      coordinatorAppendix: 'Ask one clarifying question before dispatch.',
-    });
-    const loaded = { policy, digest: policyDigest(policy), path: '/tmp/p.json' };
-    expect(withCoordinatorPolicy('shipped coordinator prompt', loaded)).toBe(
-      'shipped coordinator prompt\n\nAsk one clarifying question before dispatch.',
     );
   });
 

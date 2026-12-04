@@ -6,7 +6,6 @@ import {
   PLAN_FILE_NAME,
   WORKER_ASK_USER_TOOL,
 } from '@cairn/shared';
-import { parseExperimentPolicy, policyDigest } from '@cairn/shared/experiment-policy';
 import { describe, expect, it, test } from 'vitest';
 import {
   buildTaskPrompt,
@@ -14,7 +13,6 @@ import {
   degradedFreshPrompt,
   freshSessionPrompt,
   planStepPrompt,
-  withRunnerPolicy,
 } from '../src/step-prompt.js';
 
 const paths = { plansDir: '/state/plans' };
@@ -109,22 +107,6 @@ describe('freshSessionPrompt', () => {
 });
 
 describe('worker system prompt: policy, memory, and prototype decision gate', () => {
-  test('withRunnerPolicy appends bundle text only when configured', () => {
-    const base = composeWorkerSystemPrompt('backend agent', []);
-    expect(withRunnerPolicy(base, null)).toBe(base);
-    expect(withRunnerPolicy(undefined, null)).toBeUndefined();
-
-    const policy = parseExperimentPolicy({
-      version: 1,
-      runnerAppendix: 'Run the failing test before and after the edit.',
-    });
-    const loaded = { policy, digest: policyDigest(policy), path: '/tmp/p.json' };
-    expect(withRunnerPolicy(base, loaded)).toBe(
-      `${base}\n\nRun the failing test before and after the edit.`,
-    );
-    expect(withRunnerPolicy('', loaded)).toBe('Run the failing test before and after the edit.');
-  });
-
   test('injected worker memory tells the agent to verify it against the repository', () => {
     const prompt = composeWorkerSystemPrompt(null, [{ title: 'MEMORY.md', content: '- fact' }]);
     expect(prompt).toContain(`## 记忆\n${MEMORY_VERIFY_NOTE}\n- MEMORY.md：- fact`);

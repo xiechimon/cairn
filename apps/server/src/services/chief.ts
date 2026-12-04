@@ -31,7 +31,6 @@ export {
   formatProjectReadmeSection,
   greetingReadmeSection,
   wakeFacts,
-  withCoordinatorPolicy,
 } from './chief/prompts.js';
 export {
   chiefThreadView,

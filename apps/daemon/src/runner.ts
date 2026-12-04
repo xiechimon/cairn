@@ -62,7 +62,6 @@ import {
   planStepPrompt,
   prependFailedSetupHookContext,
   taskMetaOpts,
-  withRunnerPolicy,
 } from './step-prompt.js';
 import { resolveStepProvider } from './step-provider.js';
 import { createStepReporters } from './step-reporters.js';
@@ -511,7 +510,7 @@ async function runClaimedStep(
   }
   const uploadedVerifyEvidence = new Set<string>();
 
-  const runnerPrompt =
+  const systemPrompt =
     isChief && claimed.chief
       ? claimed.chief.systemPrompt
       : composeWorkerSystemPrompt(agent.description, agent.memories, {
@@ -522,7 +521,6 @@ async function runClaimedStep(
           decisionGate: claimed.remoteTools?.some((tool) => tool.name === 'ask_user') === true,
           ...(claimed.project !== undefined ? { project: claimed.project } : {}),
         });
-  const systemPrompt = withRunnerPolicy(runnerPrompt);
   const remoteTools = claimed.remoteTools;
   const claimedMcp = claimed.mcpServers;
   const mcpEndpoints = stepMcpEndpoints(

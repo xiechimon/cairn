@@ -20,7 +20,7 @@ import {
   BRIEF_RECONCILE_FILENAMES,
   WORKER_REMOTE_TOOLS,
 } from '@cairn/shared';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { createClaudeCodeBackend } from '../src/backend/claude-code.js';
 import { PI_CAPABILITIES } from '../src/backend/pi.js';
 import { StepJournal } from '../src/journal.js';
@@ -292,6 +292,25 @@ describe('brief delivery through the session prompt', () => {
       expect(existsSync(join(cwd, 'CLAUDE.md'))).toBe(false);
     },
   );
+
+  test('a prompt bundle named in the environment never changes the worker system prompt', async () => {
+    const cwd = testTempDir('runner-policy-');
+    const bundle = join(cwd, 'bundle.json');
+    writeFileSync(
+      bundle,
+      JSON.stringify({ version: 1, runnerAppendix: 'POLICY-APPENDIX-SENTINEL' }),
+    );
+    vi.stubEnv('CAIRN_EXPERIMENT_POLICY', bundle);
+    try {
+      const { backend, seen } = stubBackend({});
+      const { client } = await run({ claimed: claimedStep({ repoBound: false }), backend });
+      expect(client.doneBodies[0]?.body.status).toBe('success');
+      expect(seen[0]?.systemPrompt).toContain('负责构建');
+      expect(seen[0]?.systemPrompt).not.toContain('POLICY-APPENDIX-SENTINEL');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   test('the prototype decision gate reaches the system prompt only when ask_user is offered', async () => {
     for (const remoteTools of [

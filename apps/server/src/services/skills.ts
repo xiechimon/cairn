@@ -485,11 +485,7 @@ export function assertSkillWriteWithinUserSkillsRoot(
 ): string {
   const root = realpathOfNearest(skillsDir);
   const resolved = realpathOfNearest(targetPath);
-  if (
-    !samePathOrInside(resolved, root) ||
-    resolved.includes('active-policy.json') ||
-    resolved.includes('CAIRN_ACTIVE_POLICY_FILE')
-  ) {
+  if (!samePathOrInside(resolved, root)) {
     throw new HttpError(400, 'online skill write must remain inside user-visible skills directory');
   }
   return resolved;

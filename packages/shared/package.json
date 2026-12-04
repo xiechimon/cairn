@@ -13,7 +13,6 @@
     "./desktop-shell": "./src/desktop-shell.ts",
     "./connect-relay": "./src/protocol/connect-relay.ts",
     "./temp-environment": "./src/node/temp-environment.ts",
-    "./experiment-policy": "./src/node/experiment-policy.ts",
     "./prompt-cache-audit": "./src/node/prompt-cache-audit.ts",
     "./credential-profile": "./src/node/credential-profile.ts",
     "./owner-password": "./src/node/owner-password.ts",

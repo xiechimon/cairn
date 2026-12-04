@@ -1,5 +1,7 @@
 # Prior-Art Research: Agent Evaluation and Recursive Self-Improvement (RSI)
 
+> Status: superseded by the owner on 2026-12-04. The self-improvement loop, the exam and experiment harness and the experiment-policy seam this study measured were removed; Phase 5 of `docs/design/self-use-convergence.md` rebuilds self-improvement on the self-use acceptance evals. What follows is the historical study.
+
 - **Date:** 2026-12-02
 - **Cairn baseline commit:** `5d847aeca`
 - **Primary sources inspected first-hand:**

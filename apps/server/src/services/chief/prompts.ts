@@ -13,11 +13,6 @@ import {
   titleAuthor,
   withWebResearchGuidance,
 } from '@cairn/shared';
-import {
-  applyPolicyAppendix,
-  type LoadedPolicy,
-  loadExperimentPolicy,
-} from '@cairn/shared/experiment-policy';
 import { and, asc, desc, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { build, message, project, step, todo } from '../../db/schema.js';
@@ -435,13 +430,6 @@ export function composeChiefSystemPrompt(
   return buildChiefSystemPrompt(deps, teamId, threadId).text;
 }
 
-export function withCoordinatorPolicy(
-  prompt: string,
-  policy: LoadedPolicy | null = loadExperimentPolicy({ role: 'coordinator' }),
-): string {
-  return applyPolicyAppendix(prompt, policy?.policy.coordinatorAppendix) ?? prompt;
-}
-
 export function chiefClaimContext(
   deps: ChiefResourceDeps,
   threadId: string,
@@ -459,7 +447,7 @@ export function chiefClaimContext(
   if (!threadRow) return null;
   const prompt = buildChiefSystemPrompt(deps, threadRow.teamId, threadId);
   return {
-    systemPrompt: withWebResearchGuidance(withCoordinatorPolicy(prompt.text)),
+    systemPrompt: withWebResearchGuidance(prompt.text),
     memoryOwner: prompt.memoryOwner,
     memoryIds: prompt.memoryIds,
     memoriesOmitted: prompt.memoriesOmitted,

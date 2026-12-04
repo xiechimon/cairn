@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { claimedStepSchema, stripTurnContext } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { chief as chiefTable, chiefThread, step as stepTable } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
@@ -123,6 +123,25 @@ describe('claim-surface skill routing (#823)', () => {
     expect((first as { instruction?: string }).instruction).not.toBe(
       (second as { instruction?: string }).instruction,
     );
+  });
+
+  test('a prompt bundle named in the environment never changes the claimed Coordinator prompt', async () => {
+    const bundle = join(s.skillsDir, 'bundle.json');
+    writeFileSync(
+      bundle,
+      JSON.stringify({ version: 1, coordinatorAppendix: 'POLICY-APPENDIX-SENTINEL' }),
+    );
+    vi.stubEnv('CAIRN_EXPERIMENT_POLICY', bundle);
+    try {
+      const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
+        content: '今天天气不错',
+      });
+      expect(sent.status).toBe(201);
+      const claimed = await claim(await claimToken());
+      expect(claimed.chief?.systemPrompt).not.toContain('POLICY-APPENDIX-SENTINEL');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   test('wake turn -> no routing section (system trigger is not checked)', async () => {
