@@ -46,10 +46,16 @@ export interface MailDeps extends CommitEffects {
   pushToUser?: typeof pushToUserSafely;
 }
 
-export function mailNotice(ruleName: string, locale: Locale): { title: string; body: string } {
+export function mailNotice(
+  ownerRule: string | null,
+  locale: Locale,
+): { title: string; body: string } {
   return {
     title: serverText(locale, 'mail_push_title'),
-    body: serverText(locale, 'mail_push_body', { rule: ruleName }),
+    body:
+      ownerRule === null
+        ? serverText(locale, 'mail_push_body_new')
+        : serverText(locale, 'mail_push_body', { rule: ownerRule }),
   };
 }
 
@@ -161,7 +167,7 @@ export function deliverMailEvent(
       return;
     }
     const ruleName = event.ruleName ?? 'default';
-    const notice = mailNotice(ruleName, deps.user.locale ?? 'zh');
+    const notice = mailNotice(event.ruleId === null ? null : ruleName, deps.user.locale ?? 'zh');
     if (event.rank === 'can_wait') {
       const chief = ensureChief(deps, account.teamId);
       const thread = coordinatorThreadRow(deps, chief);
@@ -178,12 +184,14 @@ export function deliverMailEvent(
     const thread = coordinatorThreadRow(deps, chief);
     const existing = deps.db.select({ id: step.id }).from(step).where(eq(step.id, event.id)).get();
     moveEvent(deps.db, event.id, 'ranked', 'delivered', {});
-    notifyChiefMessage(deps, {
-      threadId: thread.id,
-      notice: serverNotice('mail_rule_hit', { rule: ruleName }),
-      agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
-      skipAwayDispatch: true,
-    });
+    if (event.ruleId !== null) {
+      notifyChiefMessage(deps, {
+        threadId: thread.id,
+        notice: serverNotice('mail_rule_hit', { rule: ruleName }),
+        agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
+        skipAwayDispatch: true,
+      });
+    }
     if (existing === undefined) {
       const excerpt = [
         senderLine(event.displayName, event.fromAddress),

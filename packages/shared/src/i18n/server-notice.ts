@@ -135,6 +135,7 @@ export const SERVER_TEXT = {
     zh: '规则「{rule}」命中。打开协调者线程。',
     en: 'Rule "{rule}" matched. Open the Coordinator thread.',
   },
+  mail_push_body_new: { zh: '收到一封新邮件', en: 'New mail arrived' },
   im_pairing_requested: {
     zh: '你的配对请求已记录：请在 Cairn 应用弹窗或「设置 → 聊天应用」里批准后，再继续对话。',
     en: 'Your pairing request is recorded. Approve it in the Cairn app or Settings → Chat apps, then keep chatting.',

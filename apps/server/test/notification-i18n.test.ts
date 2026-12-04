@@ -228,6 +228,7 @@ describe('server notice localization', () => {
     expect(mail.body).toContain('"invoices"');
     expect(HAN.test(`${mail.title}${mail.body}`)).toBe(false);
     expect(mailNotice('invoices', 'zh').body).toContain('invoices');
+    expect(mailNotice(null, 'en').body).toBe('New mail arrived');
   });
 
   test('provider schedule conversion notices follow the recipient language', async () => {

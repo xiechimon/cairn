@@ -240,9 +240,11 @@ describe('mail connector slice 1', () => {
 
   test('deliver needs_you wakes once with mail provenance, a fixed notice, and a push keyed by the event', () => {
     const accountId = insertAccount();
+    const ruleId = insertRule(accountId, { name: 'Payroll', rank: 'needs_you' });
     const eventId = insertEvent(accountId, {
       status: 'ranked',
       rank: 'needs_you',
+      ruleId,
       ruleName: 'Payroll',
       displayName: 'Ada',
       fromAddress: 'ada@example.com',
@@ -299,6 +301,47 @@ describe('mail connector slice 1', () => {
     expect(s.db.select().from(pushDelivery).get()?.pushStatus).toBe('skipped');
   });
 
+  test('deliver needs_you with no owner rule adds no thread row and pushes "New mail arrived"', () => {
+    const accountId = insertAccount();
+    const eventId = insertEvent(accountId, {
+      status: 'ranked',
+      rank: 'needs_you',
+      ruleName: 'default',
+      displayName: 'Ada',
+      fromAddress: 'ada@example.com',
+      subject: 'SECRET SUBJECT',
+      excerpt: 'wire this',
+    });
+    const seen: string[] = [];
+    deliverMailEvent(
+      {
+        ...mailDeps(),
+        pushToUser(db, vapid, userId, teamId, msg, deliveryId) {
+          seen.push(msg.body);
+          pushToUserSafely(db, vapid, userId, teamId, msg, deliveryId);
+        },
+      },
+      eventId,
+    );
+    expect(s.db.select().from(notification).all()).toEqual([]);
+    expect(seen).toEqual(['收到一封新邮件']);
+    expect(mailNotice(null, 'en').body).toBe('New mail arrived');
+    expect(s.db.select().from(step).all()).toHaveLength(1);
+  });
+
+  test('deliver needs_you with an owner rule still writes the rule-hit thread row', () => {
+    const accountId = insertAccount();
+    const ruleId = insertRule(accountId, { name: 'Payroll', rank: 'needs_you' });
+    const eventId = insertEvent(accountId, {
+      status: 'ranked',
+      rank: 'needs_you',
+      ruleId,
+      ruleName: 'Payroll',
+    });
+    deliverMailEvent(mailDeps(), eventId);
+    expect(s.db.select().from(notification).all()).toHaveLength(1);
+  });
+
   test('deliver can_wait queues one digest item and no chief step', () => {
     const accountId = insertAccount();
     const eventId = insertEvent(accountId, {
@@ -312,7 +355,7 @@ describe('mail connector slice 1', () => {
     deliverMailEvent(mailDeps(), eventId);
     const items = s.db.select().from(pushDigestItem).all();
     expect(items).toHaveLength(1);
-    expect(items[0]?.body).toBe(mailNotice('default', 'zh').body);
+    expect(items[0]?.body).toBe(mailNotice(null, 'zh').body);
     expect(items[0]?.body).not.toContain('SECRET SUBJECT');
     expect(s.db.select().from(step).all()).toEqual([]);
     expect(s.db.select().from(mailEvent).where(eq(mailEvent.id, eventId)).get()?.status).toBe(
