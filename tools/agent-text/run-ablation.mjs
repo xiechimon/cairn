@@ -261,7 +261,7 @@ async function runOne({ task, arm, replicate, canonicalDir, outDir, pilot }) {
   const rawDiff = writeWorkspaceDiff(workDir, baseline, join(runDir, 'diff.patch'));
   writeFileSync(join(runDir, 'diff.sanitized.patch'), sanitizeDiff(rawDiff));
 
-  rmSync(join(home, '.local/share/devin/credentials.toml'), { force: true });
+  rmSync(join(runDir, 'isolated'), { recursive: true, force: true });
   const audit = existsSync(exportPath)
     ? auditTranscriptFile(exportPath, {
         workDir,
@@ -372,7 +372,7 @@ async function judgeArtifacts(outDir, tasksById, { pilot = false } = {}) {
       writeFileSync(stdoutPath, result.stdout ?? '');
       writeFileSync(stderrPath, result.stderr ?? '');
       parsed = parseJudgeOutput(result.stdout ?? '');
-      rmSync(join(home, '.local/share/devin/credentials.toml'), { force: true });
+      rmSync(join(blindDir, 'judge-home'), { recursive: true, force: true });
     }
     const judgment = parsed ?? { score: 0, reason: 'judge output invalid', invalid: true };
     writeJson(judgmentPath, { ...judgment, model: JUDGE_MODEL, pilot });
