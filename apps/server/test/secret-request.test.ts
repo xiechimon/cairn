@@ -305,6 +305,14 @@ describe('request_secret holds the turn until the owner answers', () => {
       expect(await hold(s, params)).toMatch(new RegExp(`^${SECRET_REQUEST_REFUSED_PREFIX}`));
   });
 
+  test('a project name passed as projectId is refused with the team projects and their ids', async () => {
+    const { s } = boot();
+    const acme = await postProject(s.app, 'acme');
+    expect(await hold(s, { ...TEAM_PARAMS, scope: 'project', projectId: 'acme' })).toContain(
+      `acme (id: ${acme})`,
+    );
+  });
+
   test('every Coordinator is offered the tool, with or without a computer', () => {
     for (const options of [{}, { desktopTools: true }, { routerTools: false }])
       expect(coordinatorToolDefs(options).map((def) => def.name)).toContain(REQUEST_SECRET_TOOL);

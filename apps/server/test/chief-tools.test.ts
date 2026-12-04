@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
+import { CHIEF_REMOTE_TOOLS, REQUEST_SECRET_TOOL } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
@@ -13,6 +13,7 @@ import {
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
+import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { H, ownerTodo, registerChiefHarness, relay, seedMachineReport } from './chief-harness.js';
 import { insertClaudeSubscription, postProject, req, startLegacyBuild } from './helpers.js';
 
@@ -368,6 +369,8 @@ describe('a project name passed where a project id belongs', () => {
     ['memories', async () => ({ scope: 'release-notes' })],
     ['issues', async () => ({ projectId: 'release-notes' })],
     ['set_secret', async () => ({ name: 'RELEASE_TOKEN', value: 'x', projectId: 'release-notes' })],
+    ['delete_secrets', async () => ({ names: ['RELEASE_TOKEN'], projectId: 'release-notes' })],
+    ['channel_messages', async () => ({ channel: 'release-notes' })],
   ] as const)('%s is refused with every project of the team and its id', async (name, params) => {
     const releaseNotes = await postProject(H.s.app, 'release-notes');
     const error = await relay(name, await params()).then(
@@ -377,6 +380,64 @@ describe('a project name passed where a project id belongs', () => {
     expect(error).toMatchObject({ status: 404 });
     expect((error as Error).message).toContain(`release-notes (id: ${releaseNotes})`);
     expect((error as Error).message).toContain(`demo (id: ${H.projectId})`);
+  });
+
+  test('every tool that takes a projectId refuses an unknown or empty one instead of an empty result', async () => {
+    const releaseNotes = await postProject(H.s.app, 'release-notes');
+    const names = coordinatorToolDefs()
+      .filter(
+        (def) =>
+          def.name !== REQUEST_SECRET_TOOL &&
+          'projectId' in ((def.parameters as { properties?: object }).properties ?? {}),
+      )
+      .map((def) => def.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['todos', 'threads', 'delete_secrets', 'delete_project']),
+    );
+    const calls: [string, (id: string) => Record<string, unknown>][] = [
+      ...names.map((name): [string, (id: string) => Record<string, unknown>] => [
+        name,
+        (id) => ({ projectId: id }),
+      ]),
+      ['channel_messages', (id) => ({ channel: id })],
+    ];
+    for (const [name, params] of calls)
+      for (const [id, status] of [
+        ['release-notes', 404],
+        ['', 400],
+      ] as const) {
+        const error = await relay(name, params(id)).then(
+          () => undefined,
+          (caught: unknown) => caught,
+        );
+        expect.soft(error, `${name} "${id}"`).toMatchObject({ status });
+        expect
+          .soft(String(error), `${name} "${id}"`)
+          .toContain(`release-notes (id: ${releaseNotes})`);
+      }
+  });
+
+  test('a tool without a projectId parameter ignores a stray one', async () => {
+    const created = (await relay('create_project', {
+      name: 'release-notes',
+      projectId: 'release-notes',
+    })) as { id: string; name: string };
+    expect(created.name).toBe('release-notes');
+  });
+
+  test('past the bound the refusal lists the closest names first and counts the rest', async () => {
+    for (let n = 10; n < 40; n += 1) await postProject(H.s.app, `archive ${n}`);
+    const releaseNotes = await postProject(H.s.app, 'zz release notes');
+    const listed = (await relay('projects', {})) as unknown[];
+    const error = await relay('todos', { projectId: 'zz-release-notes' }).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    const text = (error as Error).message;
+    expect(text).toContain(`zz release notes (id: ${releaseNotes})`);
+    const more = Number(/…and (\d+) more; call `projects`/.exec(text)?.[1]);
+    expect(more).toBeGreaterThan(0);
+    expect((text.match(/\(id: /g) ?? []).length + more).toBe(listed.length);
   });
 });
 

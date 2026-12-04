@@ -117,17 +117,11 @@ describe('#1466 the chief tool surface: a cross-team project id = 404 (same shap
     expect(todosInProject(PROJ_B).map((t) => t.id)).toEqual([TASK_B]);
   });
 
-  test('T5 todos: a cross-team projectId and a nonexistent id both return []', async () => {
-    expect(await relay('todos', { projectId: PROJ_B })).toEqual({
-      todos: [],
-      total: 0,
-      nextOffset: null,
-    });
-    expect(await relay('todos', { projectId: MISSING })).toEqual({
-      todos: [],
-      total: 0,
-      nextOffset: null,
-    });
+  test('T5 todos: a cross-team projectId and a nonexistent id are refused alike', async () => {
+    const cross = await chiefError('todos', { projectId: PROJ_B });
+    const missing = await chiefError('todos', { projectId: MISSING });
+    expect(cross.status).toBe(404);
+    expect(cross.message).toBe(missing.message.replace(MISSING, PROJ_B));
   });
 
   test('T6 watch_todos: cross-team and nonexistent todos are skipped alike, none enters this team watch', async () => {

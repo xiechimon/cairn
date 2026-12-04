@@ -37,22 +37,50 @@ export function listedProjects(teamId: string) {
   return and(eq(project.teamId, teamId), isNull(project.personalOwnerId));
 }
 
-export function projectNotFound(
+const PROJECTS_LISTED = 20;
+
+const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+export function teamProjectsListing(
   db: Pick<Db, 'select'>,
   teamId: string,
   projectId: string,
-): HttpError {
+): string {
   const rows = db
     .select({ id: project.id, name: project.name })
     .from(project)
     .where(and(listedProjects(teamId), isNull(project.archivedAt)))
     .orderBy(project.name)
     .all();
-  const known =
-    rows.length === 0
-      ? 'This team has no projects.'
-      : `This team's projects: ${rows.map((row) => `${row.name} (id: ${row.id})`).join(', ')}. Pass one of these ids.`;
-  return new HttpError(404, `project ${projectId} not found. ${known}`);
+  const wanted = letters(projectId);
+  const close = (name: string) => {
+    const have = letters(name);
+    return wanted !== '' && have !== '' && (have.includes(wanted) || wanted.includes(have));
+  };
+  const shown = [
+    ...rows.filter((row) => close(row.name)),
+    ...rows.filter((row) => !close(row.name)),
+  ]
+    .slice(0, PROJECTS_LISTED)
+    .map((row) => `${row.name} (id: ${row.id})`);
+  const more =
+    rows.length > shown.length
+      ? `, …and ${rows.length - shown.length} more; call \`projects\``
+      : '';
+  return rows.length === 0
+    ? 'This team has no projects.'
+    : `This team's projects: ${shown.join(', ')}${more}. Pass one of these ids.`;
+}
+
+export function projectNotFound(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  projectId: string,
+): HttpError {
+  return new HttpError(
+    404,
+    `project ${projectId} not found. ${teamProjectsListing(db, teamId, projectId)}`,
+  );
 }
 
 const SPACE_PUSH_DENIED_REFS = [`refs/heads/${DEFAULT_HEAD_BRANCH}`];

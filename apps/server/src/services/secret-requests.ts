@@ -12,7 +12,7 @@ import type { Db } from '../db/client.js';
 import { project, secret, step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { COMPUTER_HANDOFF_POLL_MS, pause } from './computer-handoff.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects, projectNotFound } from './personal-space.js';
 import { createSecret, type SecretDeps, updateSecret } from './secrets.js';
 
 export const NO_WAITING_SECRET_REQUEST = 'no Coordinator request is waiting for this secret';
@@ -72,7 +72,7 @@ export async function holdSecretRequest(
     return `${SECRET_REQUEST_REFUSED_PREFIX}${parsed.error.issues[0]?.message ?? 'invalid parameters'}`;
   const { name, scope, projectId } = parsed.data;
   if (projectId !== undefined && !projectListed(db, input.teamId, projectId))
-    return `${SECRET_REQUEST_REFUSED_PREFIX}project ${projectId} is not a project of this team`;
+    return `${SECRET_REQUEST_REFUSED_PREFIX}${projectNotFound(db, input.teamId, projectId).message}`;
   const entry: WaitingRequest = {
     teamId: input.teamId,
     projectId: projectId ?? null,

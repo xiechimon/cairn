@@ -494,9 +494,14 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
       hits: { id: string }[];
     };
     expect(back.hits.map((h) => h.id)).toEqual(['chan-1']);
-    expect(await relay('channel_messages', { channel: 'no-such-project' })).toMatchObject({
+    const quiet = await postProject(H.s.app, 'quiet');
+    expect(await relay('channel_messages', { channel: quiet })).toMatchObject({
       opened: false,
       messages: [],
+    });
+    await expect(relay('channel_messages', { channel: 'no-such-project' })).rejects.toMatchObject({
+      status: 404,
+      message: expect.stringContaining(`quiet (id: ${quiet})`),
     });
     const refused = await relay('channel_messages', { channel: H.projectId }, fromChannel).then(
       () => 0,

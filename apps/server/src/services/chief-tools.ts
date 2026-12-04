@@ -65,7 +65,7 @@ import {
   setChiefWake,
   taskLink,
 } from './chief.js';
-import { channelMessages, readHistory, searchHistory } from './chief-history.js';
+import { channelMessages, MAIN_CHANNEL, readHistory, searchHistory } from './chief-history.js';
 import { APPROVAL_CARD_ID_PREFIX } from './chief-question-store.js';
 import {
   announceQuestion,
@@ -79,6 +79,7 @@ import { showChart, showDiff } from './chief-show.js';
 import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
 import { citedRequestText, createRequestTodo, updateRequestTodo } from './coordinator-request.js';
+import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { effectDedupeKey } from './external-effects.js';
 import { addFavoriteModel, resolveCatalogModel } from './favorite-models.js';
@@ -94,7 +95,7 @@ import { executeMemoryEditTool } from './memory-edit.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { notifyChiefMessage } from './notifications.js';
 import type { OAuthClientConfig } from './oauth.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects, teamProjectsListing } from './personal-space.js';
 import {
   assertGithubRepoReachable,
   createProject,
@@ -296,6 +297,41 @@ function todoProjectRow(db: Db, ctx: ChiefToolCtx, body: CoordinatorCreateTodoPa
   return ensureResearchProject(db, ctx.teamId);
 }
 
+const PROJECT_ID_TOOLS: ReadonlySet<string> = new Set(
+  coordinatorToolDefs({
+    desktopTools: true,
+    ownComputer: true,
+    ownComputerWorkspace: true,
+    ownBrowser: true,
+    agentBrowser: true,
+    workspaceTools: true,
+  })
+    .filter(
+      (def) =>
+        'projectId' in ((def.parameters as { properties?: object } | undefined)?.properties ?? {}),
+    )
+    .map((def) => def.name),
+);
+
+function requireKnownProjects(db: Db, teamId: string, name: string, params: Params): void {
+  const given: [string, unknown][] = [
+    ['projectId', PROJECT_ID_TOOLS.has(name) ? params.projectId : undefined],
+    [
+      'channel',
+      name === 'channel_messages' && params.channel !== MAIN_CHANNEL ? params.channel : undefined,
+    ],
+  ];
+  const created = name === 'create_todo' ? researchProjectId(teamId) : undefined;
+  for (const [key, id] of given) {
+    if (id === '')
+      throw new HttpError(
+        400,
+        `invalid params.${key}: expected a project id. ${teamProjectsListing(db, teamId, '')}`,
+      );
+    if (typeof id === 'string' && id !== created) requireProjectRow(db, id, teamId);
+  }
+}
+
 function requireUnarchivedTargets(db: Db, teamId: string, name: string, params: Params): void {
   if (!PROJECT_WRITE_TOOLS.has(name)) return;
   const projectIds = idsOf(params, ['projectId', 'projectIds']);
@@ -426,6 +462,7 @@ export async function executeChiefTool(
     stopActor: 'coordinator',
   };
   assertToolNotRemoved(name);
+  requireKnownProjects(db, ctx.teamId, name, params);
   requireUnarchivedTargets(db, ctx.teamId, name, params);
   if (isRouterTool(name)) return executeRouterTool(deps, ctx, name, params);
   if (name === SUGGEST_REPLIES_TOOL_NAME) return suggestQuickReplies(deps, ctx, params);
@@ -1034,7 +1071,6 @@ export async function executeChiefTool(
     }
     case 'update_todo': {
       const { platform, ...body } = parseWith(coordinatorUpdateTodoParamsSchema, params, 'params');
-      if (body.projectId !== undefined) requireProjectRow(db, body.projectId, ctx.teamId);
       const os = platform === undefined ? undefined : platform === 'any' ? null : platform;
       const moves =
         os !== undefined &&
@@ -1159,7 +1195,6 @@ export async function executeChiefTool(
     }
     case 'update_project': {
       const projectId = str(params, 'projectId');
-      requireProjectRow(db, projectId, ctx.teamId);
       const name = optStr(params, 'name');
       if (name !== undefined)
         db.update(project).set({ name }).where(eq(project.id, projectId)).run();
@@ -1167,7 +1202,6 @@ export async function executeChiefTool(
     }
     case 'connect_repo': {
       const projectId = str(params, 'projectId');
-      requireProjectRow(db, projectId, ctx.teamId);
       const githubRepo = str(params, 'githubRepo');
       if (!isGithubRepoRef(githubRepo))
         throw new HttpError(400, 'invalid params.githubRepo: expected "owner/repo"');
@@ -1223,7 +1257,6 @@ export async function executeChiefTool(
       const name = str(params, 'name');
       if (isMailSecretName(name)) throw new HttpError(400, SECRET_NAME_RULE);
       const projectId = optStr(params, 'projectId') ?? null;
-      if (projectId !== null) requireProjectRow(db, projectId, ctx.teamId);
       const existing = listSecrets(keysvc, ctx.teamId).find(
         (s) => s.name === name && s.projectId === projectId,
       );

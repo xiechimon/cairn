@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { todo } from '../src/db/schema.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
 import { ctx, H, registerChiefHarness, toolDeps } from './chief-harness.js';
+import { postProject } from './helpers.js';
 
 registerChiefHarness();
 
@@ -61,7 +62,9 @@ describe('todos keyword search', () => {
     expect((await search({ query: 'cache', phase: 'closed' })).todos.map((t) => t.id)).toEqual([
       'b',
     ]);
-    expect((await search({ query: 'cache', projectId: 'no-such-project' })).total).toBe(0);
+    const other = await postProject(H.s.app, 'other');
+    expect((await search({ query: 'cache', projectId: other })).total).toBe(0);
+    expect((await search({ query: 'cache', projectId: H.projectId })).total).toBe(3);
     const page = await search({ query: 'cache', offset: 1 });
     expect(page.total).toBe(3);
     expect(page.todos).toHaveLength(2);
