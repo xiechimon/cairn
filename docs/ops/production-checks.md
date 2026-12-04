@@ -25,7 +25,7 @@ The journey module exports `default async ({ page, shot, log, origin })` and doe
 
 | Command | What the agent gets | What stays on the server host |
 |---|---|---|
-| `health --target prod [--expect-sha <sha> [--wait-deploy]]` | Deployed SHA, runner SHA, Coordinator tools and runner connectivity as `PASS/FAIL` checks ending in `RESULT PASS/FAIL`; `--wait-deploy` re-checks every 60s until the SHA is deployed, and the exit code is the verdict | Everything; it only reads |
+| `health --target prod [--expect-sha <sha> [--wait-deploy]]` | Deployed SHA, runner SHA, Coordinator tools and runner connectivity as `PASS/FAIL` checks ending in `RESULT PASS/FAIL`; `--wait-deploy` re-checks every 60s until the SHA is deployed and its deploy record is written, and the exit code is the verdict | Everything; it only reads |
 | `api --target prod GET <path>` | `{status, data}` as redacted JSON; exit 1 on HTTP 4xx/5xx | The owner token, read per request and sent as `Authorization` to `127.0.0.1:8787` |
 
 Both run through `ssh -o BatchMode=yes tw-dev` (or locally when `AGENT_PASSAGE_PROD_LOCAL=1` or the short hostname is `tw-dev`). `AGENT_PASSAGE_SSH_HOST` and `AGENT_PASSAGE_PROD_PORT` override the defaults.

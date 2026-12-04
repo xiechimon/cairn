@@ -1435,6 +1435,7 @@ export async function runHealth(client, opts) {
   return {
     command: 'health',
     ...health,
+    effectiveSha: deployAlignment.effectiveSha,
     deploy: deployRes.data?.deployed ?? artifacts.deployJson ?? null,
     serverVersion: versionRes.data ?? null,
     runnerSha: artifacts.runnerSha ?? null,

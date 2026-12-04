@@ -1038,6 +1038,49 @@ test('health --wait-deploy keeps checking while a deploy has switched DEPLOYED_S
   assert.equal(polls, 3);
 });
 
+test('health --wait-deploy fails at the deadline when the deploy record never catches up, naming the switched SHA while it waits', async (t) => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const stuck = createMockClient({ target: 'prod', deploySha: NEW, runnerSha: NEW });
+  const artifacts = stuck.readDeployArtifacts();
+  let polls = 0;
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => stuck.requestJson(...args),
+    readDeployArtifacts: () => {
+      polls += 1;
+      if (polls > 10)
+        throw new Error(`still polling after ${polls} checks past a 3-minute deadline`);
+      return { ...artifacts, deployJson: { sha: OLD } };
+    },
+    isAncestor: (_expected, deployed) => deployed === NEW,
+    tailLogs: () => ({}),
+    async cleanup() {},
+  };
+  const logged = [];
+  t.mock.method(console, 'log', (line) => logged.push(String(line)));
+  let clock = 0;
+  const result = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', NEW, '--wait-deploy', '--timeout-ms', '180000'],
+    {
+      createClient: async () => client,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+  );
+  t.mock.restoreAll();
+  assert.equal(result.exitCode, 1);
+  assert.match(result.report.errors.join('\n'), /deploy\.json sha 1111222233334444 does not match/);
+  assert.ok(polls > 1, `polled ${polls} time(s)`);
+  assert.ok(
+    logged.includes(`waiting: prod switched to ${NEW} and has not recorded the deploy yet`),
+    logged.join('\n'),
+  );
+});
+
 test('api passes method, path and JSON body through and exits non-zero on an HTTP error', async () => {
   const calls = [];
   const okClient = {
