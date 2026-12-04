@@ -304,10 +304,6 @@ test('gates runs only when gates-needed is not false and not cancelled', () => {
         }
 });
 
-test('eval waits for check-core so a red typecheck or lint stops before the 30-minute eval', () => {
-  assert.match(job('eval'), /^ {4}needs: \[changes, check-core\]$/m);
-});
-
 test('every classify step output is re-exported as a changes job output', () => {
   const block = job('changes');
   const exposed = new Set(
@@ -401,7 +397,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
     assert.equal(lastBaseSha, baseSha);
@@ -415,7 +410,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -428,7 +422,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -441,7 +434,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -454,7 +446,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1, 2, 3]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -467,7 +458,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1, 2]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -480,7 +470,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1, 2, 3]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -495,7 +484,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'e2e-affected-shards': '[1]',
         'e2e-fallback-core': 'false',
         'verification-tier': 'full',
-        'eval-needed': 'false',
         'desktop-smoke': 'false',
       },
     );
@@ -509,7 +497,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'false',
     });
 
@@ -522,7 +509,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'false',
       'desktop-smoke': 'true',
     });
 
@@ -561,7 +547,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'false',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -579,7 +564,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'false',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -597,7 +581,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1, 2, 3]',
           'e2e-fallback-core': 'true',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -615,7 +598,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'false',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -633,7 +615,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1, 2, 3]',
           'e2e-fallback-core': 'true',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -651,7 +632,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'true',
           'verification-tier': 'preflight-light',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -691,7 +671,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
           'e2e-affected-shards': '[1]',
           'e2e-fallback-core': 'false',
           'verification-tier': 'full',
-          'eval-needed': 'false',
           'desktop-smoke': 'false',
         },
       );
@@ -707,7 +686,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
       'e2e-affected-shards': '[1]',
       'e2e-fallback-core': 'false',
       'verification-tier': 'full',
-      'eval-needed': 'true',
       'desktop-smoke': 'true',
     });
 
@@ -725,7 +703,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'e2e-affected-shards': '[1]',
         'e2e-fallback-core': 'false',
         'verification-tier': 'full',
-        'eval-needed': 'true',
         'desktop-smoke': 'true',
       },
     );
@@ -768,7 +745,6 @@ test('changes classify script sets outputs across push and pull_request diffs in
         'e2e-affected-shards': '[1]',
         'e2e-fallback-core': 'false',
         'verification-tier': 'preflight-light',
-        'eval-needed': 'false',
         'desktop-smoke': 'false',
       });
       git('checkout', '-q', '-B', 'case', baseSha);

@@ -2,10 +2,9 @@
 
 The real-task eval suite (`eval/run.ts`) runs once per day on the `tw-dev` Linux host via a systemd user timer (`cairn-eval-daily.timer`), outside GitHub Actions and outside the CI merge gate. `tw-dev` also hosts production `cairn-server`; the eval keeps its own clone, state directory, `CAIRN_HOME` and ephemeral ports, and never touches `~/.cairn-server` or other lanes' worktrees.
 
-## Relationship to CI (`EVAL_ENABLED`)
+## Relationship to CI
 
-- Repository variable `EVAL_ENABLED` controls **only** the `eval` merge-gate job in `.github/workflows/ci.yml` (`false` keeps the merge gate off).
-- Before setting `EVAL_ENABLED=true`, repository variable `LANGFUSE_BASE_URL` must also be configured in GitHub (`eval/run.ts --require-langfuse` fails with exit code `3` when `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, or `LANGFUSE_SECRET_KEY` is missing).
+- There is no eval job in `.github/workflows/ci.yml` and no merge gate on scores; the owner retired it on 2026-12-04.
 - Scheduled runs on GitHub Actions are retired; `scripts/ops/eval-daily.mjs` refuses to run inside `CI`.
 
 ## Host Setup

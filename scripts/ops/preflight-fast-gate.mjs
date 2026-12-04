@@ -43,9 +43,6 @@ const SKIPPED = {
   'scripts/vitest-select.mjs': 'loads the Vitest module graph',
   'scripts/ops/install-gitleaks.mjs': 'installs gitleaks',
   '.claude/skills/verify-cairn/scripts/vp-selftest.mjs': 'self-test, 48 s in CI',
-  'eval/install-devin.mjs': 'model eval',
-  'eval/run.ts': 'model eval',
-  'eval/compare.ts': 'model eval',
   'scripts/pack-smoke.sh': 'builds the package',
   'scripts/desktop-smoke.sh': 'packages the Mac app',
   'scripts/packaged-journey.mjs': 'browser journeys',
@@ -73,11 +70,6 @@ const SKIPPED_INLINE = new Set([
   'Test',
   'Vet',
   'Build all targets',
-  'Restore Devin CLI credentials',
-  'Exam source selection (base checkout wins when it has eval/)',
-  'Baseline arm requires the suite on the merge base',
-  'Comment score diff on the candidate commit',
-  'Gate on the verdict',
 ]);
 
 function invocations(run) {

@@ -250,7 +250,7 @@ test('the chromium action installs cached system packages and falls back to apt'
 test('required aggregates only accept skipped work its classification excused', () => {
   const jobs = workflowJobs();
   for (const [name, dependencies] of [
-    ['check', ['changes', 'check-core', 'vitest-light', 'vitest-integration', 'gates', 'eval']],
+    ['check', ['changes', 'check-core', 'vitest-light', 'vitest-integration', 'gates']],
   ]) {
     const job = jobs.get(name);
     assert.ok(job.includes(`    needs: [${dependencies.join(', ')}]\n`));
@@ -282,10 +282,8 @@ test('required aggregates only accept skipped work its classification excused', 
         })),
       ),
     );
-    const skipAllowed = (dependency, { hasCode, needsIntegration, gatesNeeded }, vars) => {
+    const skipAllowed = (dependency, { hasCode, needsIntegration, gatesNeeded }) => {
       if (dependency === 'gates') return gatesNeeded === 'false';
-      if (dependency === 'eval')
-        return !(vars.evalNeeded === 'true' && vars.evalEnabled === 'true');
       if (dependency === 'vitest-integration')
         return hasCode === 'false' || needsIntegration === 'false';
       return hasCode === 'false';
@@ -293,45 +291,32 @@ test('required aggregates only accept skipped work its classification excused', 
     for (const classification of classifications) {
       const { hasCode, needsIntegration, gatesNeeded } = classification;
       for (const results of scenarios) {
-        const varSets =
-          results.eval === 'skipped'
-            ? [
-                { evalNeeded: 'true', evalEnabled: 'true' },
-                { evalNeeded: 'true', evalEnabled: 'false' },
-                { evalNeeded: 'false', evalEnabled: 'true' },
-              ]
-            : [{ evalNeeded: 'false', evalEnabled: 'false' }];
-        for (const vars of varSets) {
-          const shell = command.replace(/\$\{\{ (.*?) \}\}/g, (_, expression) => {
-            if (expression === 'needs.changes.outputs.has-code') return hasCode;
-            if (expression === 'needs.changes.outputs.needs-integration') return needsIntegration;
-            if (expression === 'needs.changes.outputs.eval-needed') return vars.evalNeeded;
-            if (expression === 'needs.changes.outputs.gates-needed') return gatesNeeded;
-            if (expression === 'github.event_name') return 'push';
-            if (expression === 'vars.EVAL_ENABLED') return vars.evalEnabled;
-            const match = /^needs\.([\w-]+)\.result$/.exec(expression);
-            assert.ok(match, expression);
-            assert.ok(dependencies.includes(match[1]), expression);
-            return results[match[1]];
-          });
-          const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
-            encoding: 'utf8',
-            env: { ...process.env, GITHUB_REF: 'refs/heads/preflight/host/lane' },
-          });
-          assert.equal(
-            result.status === 0,
-            results.changes === 'success' &&
-              dependencies
-                .slice(1)
-                .every(
-                  (dependency) =>
-                    results[dependency] === 'success' ||
-                    (skipAllowed(dependency, classification, vars) &&
-                      results[dependency] === 'skipped'),
-                ),
-            `${name}: ${JSON.stringify(classification)} ${JSON.stringify(vars)} ${JSON.stringify(results)}`,
-          );
-        }
+        const shell = command.replace(/\$\{\{ (.*?) \}\}/g, (_, expression) => {
+          if (expression === 'needs.changes.outputs.has-code') return hasCode;
+          if (expression === 'needs.changes.outputs.needs-integration') return needsIntegration;
+          if (expression === 'needs.changes.outputs.gates-needed') return gatesNeeded;
+          if (expression === 'github.event_name') return 'push';
+          const match = /^needs\.([\w-]+)\.result$/.exec(expression);
+          assert.ok(match, expression);
+          assert.ok(dependencies.includes(match[1]), expression);
+          return results[match[1]];
+        });
+        const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', shell], {
+          encoding: 'utf8',
+          env: { ...process.env, GITHUB_REF: 'refs/heads/preflight/host/lane' },
+        });
+        assert.equal(
+          result.status === 0,
+          results.changes === 'success' &&
+            dependencies
+              .slice(1)
+              .every(
+                (dependency) =>
+                  results[dependency] === 'success' ||
+                  (skipAllowed(dependency, classification) && results[dependency] === 'skipped'),
+              ),
+          `${name}: ${JSON.stringify(classification)} ${JSON.stringify(results)}`,
+        );
       }
     }
   }
