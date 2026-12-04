@@ -236,7 +236,6 @@ describe('#127 build routes: a foreign build is 404 and untouched', () => {
       `/api/builds/${BUILD_B}/steps`,
       `/api/builds/${BUILD_B}/usage`,
       `/api/builds/${BUILD_B}/plans`,
-      `/api/builds/${BUILD_B}/merge-permission`,
       `/api/builds/${BUILD_B}/changes`,
     ]) {
       const res = await req(s.app, 'GET', path);

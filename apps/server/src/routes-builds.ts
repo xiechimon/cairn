@@ -1,6 +1,5 @@
 import {
   type BuildRecord,
-  buildMergePermissionSchema,
   buildStepActionBodySchema,
   buildStopBodySchema,
   COMPACTION_ROW_KIND,
@@ -27,7 +26,6 @@ import { enqueueLocalFolderAction } from './services/build-merge-request.js';
 import { retryBuildNow } from './services/build-retry-now.js';
 import {
   applyBuildStepAction,
-  buildMergePermission,
   getBuild,
   listSteps,
   readSteerPending,
@@ -226,12 +224,6 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
       throw err;
     }
     return c.json({ builds }, 201);
-  });
-
-  app.get('/api/builds/:id/merge-permission', (c) => {
-    const id = c.req.param('id');
-    requireTeamBuild(ctx.db, id, ctx.team.id);
-    return c.json(buildMergePermissionSchema.parse(buildMergePermission(svc, id)));
   });
 
   app.post('/api/builds/:id/merge', async (c) => {

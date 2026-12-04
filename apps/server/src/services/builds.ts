@@ -40,7 +40,6 @@ export {
   INFO_CARD_MERGE_REFUSAL,
   STEP_KIND_TEXT,
 } from './build-lookups.js';
-export { assertMergeTools, buildMergePermission } from './build-merge-permission.js';
 export { requestMerge } from './build-merge-request.js';
 export { finishTodoDone, hasFailureRow, roundStart } from './build-rows.js';
 export {

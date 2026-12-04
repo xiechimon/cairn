@@ -189,7 +189,6 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{id}/memory-imports/candidates',
   'POST /api/teams/{id}/memory-imports',
   'GET /api/builds/{id}/plans',
-  'GET /api/builds/{id}/merge-permission',
   'POST /api/builds/{id}/plans/{planId}/pause-auto-approve',
   'GET /api/builds/{id}/changes',
   'GET /api/builds/{id}/changes/file',

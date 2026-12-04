@@ -817,8 +817,7 @@
       },
       "routes": {
         "server": [
-          "/api/builds/:id/merge",
-          "/api/builds/:id/merge-permission"
+          "/api/builds/:id/merge"
         ]
       },
       "reach": [

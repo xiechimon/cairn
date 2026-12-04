@@ -59,13 +59,6 @@ export function resolvedBuildPrNumber(row: Pick<BuildRecord, 'prNumber' | 'prUrl
   return row.prNumber ?? prNumberFromUrl(row.prUrl);
 }
 
-export const buildMergePermissionSchema = z.object({
-  permitted: z.boolean(),
-  missingTools: z.array(z.string()),
-  prUrl: z.string().nullable(),
-});
-export type BuildMergePermission = z.infer<typeof buildMergePermissionSchema>;
-
 export const startBuildsBodySchema = z.object({
   todoIds: z.array(recordId),
   assignment: z.unknown().optional(),
