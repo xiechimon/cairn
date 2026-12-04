@@ -78,6 +78,39 @@ test('a rerun whose tests passed and only the flake-ledger rule failed is report
   );
 });
 
+test('the e2e-gate aggregate that fails only because a ledger-only shard failed is covered with it', () => {
+  const workflow = {
+    'e2e-affected': { needs: 'changes' },
+    'e2e-gate': { needs: ['changes', 'e2e', 'e2e-affected'], if: 'always()' },
+  };
+  const jobs = [
+    job('e2e-affected (3)', ['success', 'failure']),
+    job('e2e-gate', ['success', 'failure']),
+  ];
+  const notes = (j) => (j.name === 'e2e-gate' ? [] : [ledgerNote]);
+  const retryGreen = retryGreenJobs(jobs, notes, workflow);
+  assert.deepEqual(retryGreen, ['e2e-affected (3)', 'e2e-gate']);
+  assert.equal(
+    guardDecision({
+      attempt: 2,
+      failed: ['e2e-affected (3)', 'e2e-gate'],
+      baselineFailed: [],
+      suspects: [commit('a', 'm-1/lane')],
+      retryGreen,
+    }).action,
+    'retry-green',
+  );
+  const realRed = [...jobs, job('journeys', ['failure'])];
+  const shardOnly = (j) => (j.name === 'e2e-affected (3)' ? [ledgerNote] : []);
+  assert.deepEqual(
+    retryGreenJobs(realRed, shardOnly, {
+      ...workflow,
+      'e2e-gate': { needs: ['e2e-affected', 'journeys'], if: 'always()' },
+    }),
+    ['e2e-affected (3)'],
+  );
+});
+
 test('a repeat failure that fails its tests on rerun still reverts, even beside a ledger-only job', () => {
   const jobs = [
     job('e2e-affected (3)', ['success', 'failure']),

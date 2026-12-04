@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, realpathSync } from 'node:fs';
+import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
@@ -20,8 +21,8 @@ export function failedJobNames(jobs) {
   ].sort();
 }
 
-export function retryGreenJobs(jobs, annotationsOf) {
-  return [
+export function retryGreenJobs(jobs, annotationsOf, workflowJobs = {}) {
+  const ledgerOnly = [
     ...new Set(
       jobs
         .filter((job) => RED_JOB.has(job.conclusion))
@@ -31,7 +32,18 @@ export function retryGreenJobs(jobs, annotationsOf) {
         .filter((job) => annotationsOf(job).some((note) => note.title === RETRY_GREEN_TITLE))
         .map((job) => job.name),
     ),
-  ].sort();
+  ];
+  const keyOf = (name) => name.replace(/ \(.*\)$/, '');
+  const red = failedJobNames(jobs);
+  const aggregates = red.filter((name) => {
+    const definition = workflowJobs[keyOf(name)];
+    if (ledgerOnly.includes(name) || !String(definition?.if ?? '').includes('always()'))
+      return false;
+    const needs = [definition.needs ?? []].flat();
+    const redNeeds = red.filter((other) => other !== name && needs.includes(keyOf(other)));
+    return redNeeds.length > 0 && redNeeds.every((other) => ledgerOnly.includes(other));
+  });
+  return [...ledgerOnly, ...aggregates].sort();
 }
 
 export function pickBaseline(runs, { redSha, isAncestor }) {
@@ -197,7 +209,14 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     baselineFailed,
     suspects,
     fixed: fixedSince(mainRuns, { redSha, isAncestor }),
-    retryGreen: attempt < 2 ? [] : retryGreenJobs(attemptJobs, annotationsOf),
+    retryGreen:
+      attempt < 2
+        ? []
+        : retryGreenJobs(
+            attemptJobs,
+            annotationsOf,
+            parseYaml(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs,
+          ),
   });
   console.log(`[main-guard] ${redSha.slice(0, 9)} attempt ${attempt}: ${decision.action}`);
 
