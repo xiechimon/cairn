@@ -570,6 +570,24 @@ test('Palette source edits keep their navigation regressions in the affected set
   }
 });
 
+test('an app sidebar edit runs the specs that measure a side panel docked beside the sidebar', () => {
+  const result = selectSpecs({
+    paths: ['apps/web/src/board/app-sidebar.tsx'],
+    allSpecs: listSpecs(),
+    dependencies: () => assert.fail('no dependency change'),
+    workspace: () => workspacePackages(LOCKFILE),
+  });
+  assert.equal(result.full, false);
+  for (const spec of [
+    'chief-home-side-chat.spec.ts',
+    'project-conversation.spec.ts',
+    'unified-side-panel.spec.ts',
+    'sidebar-peek.spec.ts',
+  ]) {
+    assert.ok(result.selection.includes(spec), spec);
+  }
+});
+
 test('shardOf spreads the full spec list across bins by recorded weight', () => {
   const specs = listSpecs();
   const weights = JSON.parse(

@@ -70,6 +70,19 @@ const SIDEBAR = [
   'storage-unavailable',
   'mobile-narrow',
 ];
+const SIDEBAR_BESIDE_PANEL = [
+  'chief-home-side-chat',
+  'chief-home-tasks-panel',
+  'chief-home-header-width',
+  'chief-home-questions',
+  'chief-draft-persist',
+  'unified-side-panel',
+  'project-conversation',
+  'coordinator-entry',
+  'paper-sidebar',
+  'hotkeys',
+  'home-composer-typing-readiness',
+];
 const DETAIL = [
   'menu-keys',
   'composer-tool-tips',
@@ -309,7 +322,7 @@ export const FILE_RULES = new Map([
   ],
   ['apps/web/src/board/desktop-update.tsx', SIDEBAR],
   ['apps/web/src/routes/usage-page.tsx', ['usage-page', 'usage-popover-icons']],
-  ['apps/web/src/board/app-sidebar.tsx', SIDEBAR],
+  ['apps/web/src/board/app-sidebar.tsx', [...SIDEBAR, ...SIDEBAR_BESIDE_PANEL]],
   ['apps/web/src/routes/board-page.tsx', BOARD],
   ['apps/web/src/routes/todo-detail-page.tsx', DETAIL],
   [
