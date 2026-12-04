@@ -9,6 +9,7 @@ import {
   type Harness,
   type HarnessSettings,
   type Registry,
+  type Report,
   ToolResultEntry,
   UserEntry,
 } from '@earendil-works/pi-durable';
@@ -58,6 +59,7 @@ export interface ReconcileOptions {
   registry?: Registry;
   settings?: () => HarnessSettings;
   beforeReconcile?: (harness: Harness, storeId?: string) => Promise<void>;
+  onReport?: (report: Report) => void;
   storeIdentity?: (harness: Harness) => Promise<string>;
   refreshFacts?: () => ReconcileFacts;
 }

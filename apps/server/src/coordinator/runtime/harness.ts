@@ -7,6 +7,7 @@ import {
   type HarnessSettings,
   Harness as PiHarness,
   type Registry,
+  type Report,
 } from '@earendil-works/pi-durable';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 
@@ -19,6 +20,7 @@ export async function openCoordinatorHarness(
     registry?: Registry;
     settings?: () => HarnessSettings;
     beforeResume?: (harness: Harness) => Promise<void>;
+    onReport?: (report: Report) => void;
     resume?: boolean;
   } = {},
 ): Promise<Harness> {
@@ -27,7 +29,12 @@ export async function openCoordinatorHarness(
   for (const extension of options.extensions ?? []) registry.install(extension);
   const harness = await PiHarness.open(
     storage,
-    { models, registry, ...(options.settings ? { settings: options.settings } : {}) },
+    {
+      models,
+      registry,
+      ...(options.settings ? { settings: options.settings } : {}),
+      ...(options.onReport ? { onReport: options.onReport } : {}),
+    },
     context,
   );
   await options.beforeResume?.(harness);

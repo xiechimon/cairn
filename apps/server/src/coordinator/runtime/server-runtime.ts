@@ -17,7 +17,13 @@ import type {
   Provider,
   ProviderResponse,
 } from '@earendil-works/pi-ai';
-import { CompactionEntry, createRegistry, type Harness } from '@earendil-works/pi-durable';
+import {
+  CompactionEntry,
+  createRegistry,
+  type Harness,
+  type Report,
+  SessionFailed,
+} from '@earendil-works/pi-durable';
 import type { BrowserOffer } from '../../services/coordinator-browser.js';
 import {
   type CompactionEvidence,
@@ -95,6 +101,7 @@ export interface ServerRuntimeConfig {
   compactionState?(threadId: string): string | null;
   compactionEvidence?(evidence: CompactionEvidence): void;
   onInputError?(threadId: string, error: unknown): void;
+  onHarnessReport?(threadId: string, report: Report): void;
   onReconciled?(threadId: string, outcome: ReconcileOutcome, stale: string[]): void;
 }
 
@@ -165,6 +172,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
   const untrustedSteps = new Set<string>();
   const setup = createSetupTiming();
   const cacheAudit = createPromptCacheAuditLog();
+  const failedStores = new Set<string>();
 
   const stateOf = (threadId: string, forceReseed = false): ThreadState => {
     const existing = open.get(threadId);
@@ -369,6 +377,10 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         settings: settings(models),
         storeIdentity: (harness) => coordinatorStoreId(harness, context),
         refreshFacts: () => config.factsFor(threadId),
+        onReport: (report) => {
+          if (report.kind === 'storage_failed') failedStores.add(threadId);
+          config.onHarnessReport?.(threadId, report);
+        },
         beforeReconcile: async (harness, storeId) => {
           if (storeId === undefined)
             throw new Error('Coordinator durable store identity is missing');
@@ -429,18 +441,33 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       await shutdown;
     } finally {
       closing.delete(threadId);
+      failedStores.delete(threadId);
     }
+  };
+
+  const closeFailedStore = async (threadId: string): Promise<void> => {
+    if (failedStores.has(threadId)) await closeThread(threadId);
   };
 
   return {
     openThread,
     recoverThread: async (threadId: string) => {
-      const harness = await openThread(threadId);
-      const inputs = open.get(threadId)?.inputs;
-      await inputs?.recover(harness);
-      const storeId = inputs?.storeId();
-      if (api.inputs !== undefined && storeId !== undefined)
-        await replayCoordinatorInputs(harness, api.inputs, api, threadId, storeId, context);
+      await settleClosing(threadId);
+      await closeFailedStore(threadId);
+      try {
+        const harness = await openThread(threadId);
+        const inputs = open.get(threadId)?.inputs;
+        await inputs?.recover(harness);
+        const storeId = inputs?.storeId();
+        if (api.inputs !== undefined && storeId !== undefined)
+          await replayCoordinatorInputs(harness, api.inputs, api, threadId, storeId, context);
+      } catch (error) {
+        if (error instanceof SessionFailed || failedStores.has(threadId)) {
+          failedStores.add(threadId);
+          await closeThread(threadId);
+        }
+        throw error;
+      }
     },
     closeThread,
     isOpen: (threadId: string) => open.has(threadId),
@@ -463,6 +490,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
         model: claimed.agent?.modelId ?? '',
       });
       await settleClosing(threadId);
+      await closeFailedStore(threadId);
       const prepare = (target: ThreadState): ThreadState => {
         target.models.useProvider(turn.router.config, turn.router.resolveKey, turn.router.observe);
         target.models.useProvider(
@@ -584,6 +612,12 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
             config.setConversation?.(threadId, id, prior.lastMirroredEntryId, restoreOwnerId),
           run,
         );
+      } catch (error) {
+        if (error instanceof SessionFailed || failedStores.has(threadId)) {
+          failedStores.add(threadId);
+          await closeThread(threadId);
+        }
+        throw error;
       } finally {
         subagentLimiter.clearStep(claimed.step.id);
         untrustedSteps.delete(claimed.step.id);

@@ -40,6 +40,14 @@
       "file": "apps/daemon/test/computer-presence-loop.test.ts",
       "testTitle": "a runtime change reported while the server is unreachable is logged and the daemon keeps running",
       "addedAt": "2026-11-26"
+    },
+    {
+      "id": "coordinator-storage-failure-poisons-thread",
+      "owner": "xiechimon",
+      "regression": "A durable-store failure failed the Coordinator session in memory, so every later message in the same thread failed immediately instead of reopening the store and continuing.",
+      "file": "apps/server/test/coordinator/storage-recovery.test.ts",
+      "testTitle": "a Coordinator thread reopens its durable store after a storage failure, so the next message can continue",
+      "addedAt": "2026-12-04"
     }
   ]
 }
