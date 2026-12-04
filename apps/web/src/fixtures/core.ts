@@ -1,15 +1,5 @@
-import {
-  conversationBranch,
-  derivePlaceholderTitle,
-  PLACEHOLDER_TITLE_FALLBACK,
-} from '@cairn/shared';
-import type {
-  BranchInfoContent,
-  ProjectContent,
-  RunHistoryRow,
-  TodoRecord,
-  TokenUsageContent,
-} from './records.js';
+import { derivePlaceholderTitle, PLACEHOLDER_TITLE_FALLBACK } from '@cairn/shared';
+import type { ProjectContent, TodoRecord } from './records.js';
 
 export const TEAM_ID = 'BoZYfvqKSGanlxsXVbXSa';
 export const PROJECT_ID = 'ZAQczKCu0MOAzC1ZqcFlX';
@@ -21,32 +11,8 @@ export const MACHINE_ID = 'TlZ2sSD4EJCxjNJqVhdo_';
 export const MACHINE_REMOTE_ID = 'Kd8fG2hJ4mN9pQ1rStUvWx3';
 export const MACHINE_REMOTE_NAME = 'mea-wsl';
 export const R7_BUILD_ID = '01a0c26e-23ea-734f-9847-cf9cdbce7802';
-export const R7_BUILD_BRANCH = conversationBranch(R7_BUILD_ID);
-export const R7_TARGET_COMMIT = '2cceb9dbf7a8';
 
 export const AGENT_MODEL = { modelId: 'claude-sonnet-5', thinkingLevel: null };
-
-export const PROBE_TOKEN_USAGE: TokenUsageContent = {
-  total: '82.9k',
-  model: 'r3-gw/claude-sonnet-5',
-  modelTotal: '82.9k',
-  input: '12',
-  output: '854',
-  cacheRead: '54.2k',
-  cacheWrite: '27.8k',
-  cacheHitRate: '100%',
-};
-
-export const PROBE_BRANCH_INFO: BranchInfoContent = {
-  branch: R7_BUILD_BRANCH,
-  commit: R7_TARGET_COMMIT,
-  machine: MACHINE_NAME,
-  directory: '~/preview/project',
-};
-
-export const PROBE_RUN_HISTORY: RunHistoryRow[] = [
-  { label: '第 1 次运行', meta: '12 分钟前 · 38.3k tokens', status: 'current' },
-];
 
 export const at = (date: string, h: number, m: number) =>
   Date.parse(`${date}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00+08:00`);

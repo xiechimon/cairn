@@ -1,13 +1,8 @@
-import { BRAND, conversationBranch } from '@cairn/shared';
 import {
   at,
   legacyDone,
   legacyReview,
   MACHINE_NAME,
-  PROBE_BRANCH_INFO,
-  PROBE_ID,
-  PROBE_RUN_HISTORY,
-  PROBE_TOKEN_USAGE,
   PROBE_TOOL_CALL_LABEL,
   PROBE_TOOL_PILLS,
   probeTodo,
@@ -15,14 +10,10 @@ import {
   r7,
 } from './core.js';
 import type {
-  BranchInfoContent,
-  BuildOverlayContent,
   ChangesContent,
   DocBlock,
   FixtureSet,
-  RunHistoryRow,
   TodoRecord,
-  TokenUsageContent,
   TranscriptItem,
 } from './records.js';
 
@@ -429,24 +420,6 @@ export const detailLegacy: FixtureSet = {
   detail: { transcript: LEGACY_REVIEW_TRANSCRIPT },
 };
 
-const LEGACY_TOKEN_USAGE: TokenUsageContent = {
-  total: '66.1k',
-  model: 'r3-gw/claude-sonnet-5',
-  modelTotal: '66.1k',
-  input: '10',
-  output: '424',
-  cacheRead: '52.3k',
-  cacheWrite: '13.4k',
-  cacheHitRate: '100%',
-};
-
-const LEGACY_BRANCH_INFO: BranchInfoContent = {
-  branch: conversationBranch('01a0c8aa-9e64-742b-acbd-2488a1b2c3d4'),
-  commit: 'f3ce121ba492',
-  machine: MACHINE_NAME,
-  directory: '~/preview/project',
-};
-
 const FAILED_CURRENT_ID = 'r8-failed-12';
 const failedCurrentTodo: TodoRecord = {
   ...probeTodo('failed', at('2026-09-22', 12, 30)),
@@ -456,14 +429,6 @@ const failedCurrentTodo: TodoRecord = {
   spec: 'README 文档目录 + 新建 CHANGELOG.md + scripts/hello.js',
 };
 
-const FAILED_CURRENT_RUNS: RunHistoryRow[] = [
-  {
-    label: '第 1 次运行',
-    meta: '6 小时前 · 72.1k tokens · 执行机离线',
-    status: 'failed-current',
-  },
-];
-
 export function detailFailedCurrent(): FixtureSet {
   return {
     todos: [failedCurrentTodo],
@@ -471,33 +436,6 @@ export function detailFailedCurrent(): FixtureSet {
     detail: { transcript: [] },
   };
 }
-
-const LEGACY_RUN_HISTORY: RunHistoryRow[] = [
-  { label: '第 4 次运行', meta: '6 小时前 · 66.1k tokens', status: 'current' },
-  { label: '第 3 次运行', meta: '3 天前 · 已取消', status: 'failed' },
-  { label: '第 2 次运行', meta: '3 天前', status: 'done' },
-  { label: '第 1 次运行', meta: '4 天前 · 执行机离线', status: 'failed' },
-];
-
-const LEGACY2_OVERLAY: BuildOverlayContent = {
-  token: {
-    total: '41.7k',
-    model: 'r3-gw/claude-sonnet-5',
-    modelTotal: '41.7k',
-    input: '9',
-    output: '388',
-    cacheRead: '31.6k',
-    cacheWrite: '9.4k',
-    cacheHitRate: '100%',
-  },
-  branch: {
-    branch: conversationBranch('r3-legacy-2'),
-    commit: 'b7e1f0a9c4d2',
-    machine: MACHINE_NAME,
-    directory: '~/preview/project',
-  },
-  runs: [{ label: '第 1 次运行', meta: '2 天前 · 41.7k tokens', status: 'done' }],
-};
 
 const legacyNow: TodoRecord = {
   ...legacyReview,
@@ -540,66 +478,4 @@ export function detailLegacyNow(freeze: Pick<FixtureSet, 'overlay' | 'ui'>): Fix
     detail: { transcript: LEGACY_NOW_TRANSCRIPT, changes: probeChanges(true) },
     ...freeze,
   };
-}
-
-export function overlayContent(todoId: string): BuildOverlayContent | null {
-  if (todoId === PROBE_ID) {
-    return { token: PROBE_TOKEN_USAGE, branch: PROBE_BRANCH_INFO, runs: PROBE_RUN_HISTORY };
-  }
-  if (todoId === FAILED_CURRENT_ID) {
-    return { token: PROBE_TOKEN_USAGE, branch: PROBE_BRANCH_INFO, runs: FAILED_CURRENT_RUNS };
-  }
-  if (todoId === legacyReview.id) {
-    return { token: LEGACY_TOKEN_USAGE, branch: LEGACY_BRANCH_INFO, runs: LEGACY_RUN_HISTORY };
-  }
-  if (todoId === legacyDone.id) {
-    return LEGACY2_OVERLAY;
-  }
-  return r8OverlayContent(todoId);
-}
-
-const RUNS_12: RunHistoryRow[] = [
-  {
-    label: '第 1 次运行',
-    meta: '6 小时前 · 72.1k tokens · 执行机离线',
-    status: 'failed-current',
-  },
-];
-
-const RUNS_15: RunHistoryRow[] = [
-  { label: '第 2 次运行', meta: '刚刚', status: 'current' },
-  {
-    label: '第 1 次运行',
-    meta: '22 分钟前 · 435.5k tokens · 执行机离线',
-    status: 'failed',
-  },
-];
-
-const R8_OVERLAY_TOKEN: TokenUsageContent = {
-  total: '72.1k',
-  model: 'r3-gw/claude-sonnet-5',
-  modelTotal: '72.1k',
-  input: '12',
-  output: '980',
-  cacheRead: '49.7k',
-  cacheWrite: '25.4k',
-  cacheHitRate: '100%',
-};
-const R8_OVERLAY_BRANCH: BranchInfoContent = {
-  branch: conversationBranch('r8-12'),
-  commit: '386b8e4af054',
-  machine: MACHINE_NAME,
-  directory: `~/${BRAND.homeDirName}/workspaces/r8-12`,
-};
-
-export function r8OverlayContent(todoId: string): BuildOverlayContent | null {
-  if (todoId === 'r8-12')
-    return { token: R8_OVERLAY_TOKEN, branch: R8_OVERLAY_BRANCH, runs: RUNS_12 };
-  if (todoId === 'r8-15')
-    return {
-      token: R8_OVERLAY_TOKEN,
-      branch: { ...R8_OVERLAY_BRANCH, branch: conversationBranch('r8-15') },
-      runs: RUNS_15,
-    };
-  return null;
 }

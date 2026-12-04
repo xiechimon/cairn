@@ -114,36 +114,11 @@ export interface TodoRecord {
   routeOverride?: RouteOverride | null;
 }
 
-export interface TokenUsageContent {
-  total: string;
-  model: string;
-  modelTotal: string;
-  input: string;
-  output: string;
-  cacheRead: string;
-  cacheWrite: string;
-  cacheHitRate: string;
-  cost?: UsageCostContent | null;
-}
-
 export interface UsageCostContent {
   total: string;
   cacheRead: string;
   input: string;
   output: string;
-}
-
-export interface BranchInfoContent {
-  branch: string;
-  commit: string;
-  machine: string;
-  directory: string;
-}
-
-export interface RunHistoryRow {
-  label: string;
-  meta: string;
-  status: 'current' | 'failed' | 'done' | 'failed-current';
 }
 
 export type PaneView = 'doc' | 'branch' | 'token' | 'history';
@@ -154,11 +129,6 @@ export interface OverlayState {
   kind: OverlayKind;
 }
 
-export interface BuildOverlayContent {
-  token: TokenUsageContent;
-  branch: BranchInfoContent;
-  runs: RunHistoryRow[];
-}
 export interface OverlayUi {
   searchOpen?: boolean;
   searchQuery?: string;
