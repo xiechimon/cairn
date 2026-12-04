@@ -30,6 +30,7 @@ import {
   forwardComputerCall,
   receiveComputerFrames,
   stopStepComputer,
+  sweepExpiredBackgroundComputerCalls,
   teamOffersDesktop,
 } from '../src/services/machine-computer.js';
 import { type MachineDeps, withFencedTransaction } from '../src/services/machine-deps.js';
@@ -837,6 +838,101 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
       .filter((row) => (row.prompt ?? '').includes(`provenance=shell:${id}`));
     expect(wakes).toHaveLength(1);
     expect(callRow(s, id).state).toBe('done');
+  });
+
+  describe('a shell call that outlives its deadline with no result', () => {
+    async function detachedMacShell(toolCallId: string) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+      const { s, deps } = boot();
+      s.db
+        .update(chiefThreadTable)
+        .set({ archivedAt: null })
+        .where(eq(chiefThreadTable.id, THREAD))
+        .run();
+      addMachine(s, 'omarchy', { computer: true });
+      s.db
+        .update(machineTable)
+        .set({
+          kind: 'local',
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            computer: true,
+            ownComputer: true,
+            ownComputerShell: true,
+            hostPermissions: {
+              accessibility: 'granted',
+              automation: 'unknown',
+              screenRecording: 'granted',
+            },
+          },
+        })
+        .where(eq(machineTable.id, 'omarchy'))
+        .run();
+      s.db.update(stepTable).set({ machineId: 'omarchy' }).where(eq(stepTable.id, 'step-a')).run();
+      const pushed = connect(s, 'omarchy');
+      const result = forwardComputerCall(deps, 'omarchy', 'step-a', {
+        computer: true,
+        name: 'user_computer_shell',
+        toolCallId,
+        params: { command: 'sleep 10', timeoutMs: 1_000 },
+      });
+      await vi.advanceTimersByTimeAsync(31_000);
+      await result;
+      const id = computerCallId('step-a', toolCallId);
+      return { s, id, deadlineAt: pushed[0]?.deadlineAt ?? 0 };
+    }
+
+    test('a call the Mac never started is closed by the sweep once its turn has detached it', async () => {
+      const { s, id, deadlineAt } = await detachedMacShell('tc-never-started');
+      s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-a')).run();
+      const open = callRow(s, id);
+      expect(open.state).toBe('dispatched');
+      expect(open.startedAt).toBeNull();
+      expect(open.params.backgroundThreadId).toBe(THREAD);
+
+      expect(
+        sweepExpiredBackgroundComputerCalls(
+          { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub },
+          deadlineAt + 1,
+        ),
+      ).toBe(1);
+      const closed = callRow(s, id);
+      expect(closed.state).toBe('interrupted');
+      expect(closed.errorMessage).toBe('the deadline passed with no result');
+      expect(closed.errorDelivery).toBe('unknown');
+      expect(closed.finishedAt).not.toBeNull();
+    });
+
+    test('a never-started shell nobody awaits any more is closed, and a late frame from the Mac is refused', async () => {
+      const { s, id, deadlineAt } = await detachedMacShell('tc-orphan');
+      s.db
+        .update(computerCallTable)
+        .set({ params: { command: 'sleep 10', timeoutMs: 1_000 } })
+        .where(eq(computerCallTable.id, id))
+        .run();
+      dropComputerWaiters();
+      expect(callRow(s, id).params.backgroundThreadId).toBeUndefined();
+
+      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(1);
+      expect(callRow(s, id).state).toBe('interrupted');
+
+      expect(() => receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'LATE')])).toThrow(
+        'already interrupted',
+      );
+      expect(callRow(s, id).state).toBe('interrupted');
+    });
+
+    test('a backgrounded shell that is still running before its deadline is left alone', async () => {
+      const { s, id, deadlineAt } = await detachedMacShell('tc-running');
+      receiveComputerFrames(s.db, s.hub, 'omarchy', id, [
+        { kind: 'output', seq: 1, stream: 'stdout', text: 'tick' },
+      ]);
+      expect(callRow(s, id).state).toBe('running');
+
+      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt - 1)).toBe(0);
+      expect(callRow(s, id).state).toBe('running');
+    });
   });
 
   test('deadlines follow Rakazo: shell timeout plus 30 s, screen 2 min, the rest 10 min', () => {

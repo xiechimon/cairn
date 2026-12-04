@@ -301,7 +301,11 @@ export function sweepExpiredBackgroundComputerCalls(
     )
     .all()
     .filter(
-      (row) => isBackgroundedComputerCall(row) && getPendingComputerCall(row.id) === undefined,
+      (row) =>
+        isBackgroundedComputerCall(row) ||
+        (SHELL_TOOLS.has(row.tool as ComputerTool) &&
+          row.startedAt === null &&
+          getPendingComputerCall(row.id) === undefined),
     );
   let count = 0;
   for (const row of candidates) {
