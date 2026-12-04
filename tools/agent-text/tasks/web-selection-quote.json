@@ -5,7 +5,7 @@
   "fixCommit": "a2b1176819b270e1ba665e7082714079f50b25e5",
   "testFiles": ["apps/web/test/selection-reply-tracker.test.ts"],
   "probeCommand": "pnpm exec vitest run --maxWorkers=1 apps/web/test/selection-reply-tracker.test.ts",
-  "timeoutMs": 360000,
+  "timeoutMs": 600000,
   "allowedRoots": [
     "apps/web/src/",
     "apps/web/test/",

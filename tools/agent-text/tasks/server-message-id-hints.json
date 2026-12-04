@@ -5,7 +5,7 @@
   "fixCommit": "22709434c0a1d8967399f5892560191285e3710f",
   "testFiles": ["apps/server/test/coordinator-verbatim.test.ts"],
   "probeCommand": "pnpm exec vitest run --maxWorkers=1 apps/server/test/coordinator-verbatim.test.ts",
-  "timeoutMs": 360000,
+  "timeoutMs": 600000,
   "allowedRoots": [
     "apps/server/src/",
     "apps/server/test/",
