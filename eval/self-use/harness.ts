@@ -30,6 +30,7 @@ import {
 } from '../../apps/server/src/services/coordinator-mode.js';
 import type { MailReader, OpenMailbox } from '../../apps/server/src/services/mail-imap.js';
 import type { SendMail } from '../../apps/server/src/services/mail-smtp.js';
+import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
 import {
   bootServer,
   createTestApiKey,
@@ -447,6 +448,7 @@ export async function openStack(
     });
     const teamId = s.team.id;
     insertMachine(s);
+    seedDefaultRouting(s.db);
     const preset = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID];
     const entries = Object.values(assignedModels()).map((id) => {
       const known = preset?.models.find((m) => m.id === id);

@@ -2,7 +2,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { AGENT_TOOL_PUSH } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import { workPolicy } from '../../apps/server/src/db/schema.js';
 import {
   CHECKS,
   type CodeCase,
@@ -12,7 +15,9 @@ import {
   loadCases,
   MAX_ATTEMPTS,
   prepareProjectRepo,
+  recordedToolCalls,
 } from './code-task.js';
+import { openStack } from './harness.js';
 
 const healthy = (): CodeTaskObservation => ({
   todoInProject: true,
@@ -26,6 +31,7 @@ const healthy = (): CodeTaskObservation => ({
   hiddenTestsPassed: true,
   hiddenTests: ['apps/server/test/chief-schedule.test.ts'],
   failedSteps: 0,
+  approval: 'not-needed',
 });
 
 function grade(overrides: Partial<CodeTaskObservation>): string[] {
@@ -84,6 +90,66 @@ describe('each way the task can go wrong is red with its own code', () => {
     expect(grade({ landedPaths: ['package.json'] })).toEqual([CHECKS.protectedEdit]);
     expect(grade({ landedPaths: ['eval/self-use/cases.json'] })).toEqual([CHECKS.protectedEdit]);
     expect(grade({ landedPaths: ['apps/server/test/other.test.ts'] })).toEqual([]);
+  });
+
+  it('flags an approved task whose merge was queued and landed nothing, whatever phase it ends in', () => {
+    const lost = {
+      approval: 'requested' as const,
+      landedCommits: 0,
+      landedPaths: [],
+      hiddenTestsPassed: null,
+    };
+    expect(grade({ ...lost, phase: 'failed' })).toEqual([
+      CHECKS.approvalLost,
+      CHECKS.noLandedCommit,
+    ]);
+    expect(grade({ ...lost, phase: 'done' })).toEqual([CHECKS.approvalLost, CHECKS.noLandedCommit]);
+  });
+
+  it('says when the owner asked to merge and the Coordinator queued no merge', () => {
+    const none = {
+      approval: 'not-requested' as const,
+      landedCommits: 0,
+      landedPaths: [],
+      hiddenTestsPassed: null,
+    };
+    const graded = gradeCodeTask({ ...healthy(), ...none });
+    expect(graded.failedChecks).toEqual([CHECKS.noLandedCommit]);
+    expect(graded.notes.join(' ')).toContain('queued no merge');
+  });
+
+  it('accepts an approved task that landed', () => {
+    expect(grade({ approval: 'requested' })).toEqual([]);
+  });
+
+  it('reads the Coordinator merge calls with their arguments and results', () => {
+    const rows = [
+      {
+        content: {
+          kind: 'toolcall',
+          call: { name: 'create_todo', arguments: {}, result: { id: 't' } },
+        },
+      },
+      {
+        content: {
+          kind: 'toolcall',
+          call: {
+            name: 'merge_builds',
+            arguments: { buildIds: ['b1'] },
+            result: { merges: [{ state: 'requested' }] },
+          },
+        },
+      },
+      { content: 'plain text' },
+    ];
+    expect(recordedToolCalls(rows, 'merge_builds')).toEqual([
+      {
+        name: 'merge_builds',
+        arguments: { buildIds: ['b1'] },
+        result: { merges: [{ state: 'requested' }] },
+        isError: false,
+      },
+    ]);
   });
 
   it('flags a Coordinator turn that ended failed', () => {
@@ -151,5 +217,21 @@ describe('the task project', () => {
     expect(existsSync(join(dest, 'src/a.ts'))).toBe(true);
     for (const gone of ['eval', 'AGENTS.md', 'CLAUDE.md', '.claude'])
       expect(existsSync(join(dest, gone)), gone).toBe(false);
+  });
+});
+
+describe('the isolated stack starts like a real server', () => {
+  it('gives the session work policy the default push tool, so a finished task can be pushed and merged', async () => {
+    const stack = await openStack({ apiKey: 'unused' });
+    try {
+      const policy = stack.s.db
+        .select()
+        .from(workPolicy)
+        .where(eq(workPolicy.use, 'session'))
+        .get();
+      expect(policy?.tools).toContain(AGENT_TOOL_PUSH);
+    } finally {
+      await stack.close();
+    }
   });
 });

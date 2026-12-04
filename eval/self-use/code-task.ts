@@ -4,7 +4,15 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { build, chiefMessage, project, step, todo } from '../../apps/server/src/db/schema.js';
+import {
+  build,
+  chiefMessage,
+  message,
+  project,
+  step,
+  todo,
+  todoTransition,
+} from '../../apps/server/src/db/schema.js';
 import { req } from '../../apps/server/test/helpers.js';
 import { isScorerProtectedPath, runIsolatedCommand } from '../harness/lane.js';
 import {
@@ -32,6 +40,7 @@ export const PROJECT_NAME = 'cairn';
 const WORK_STEP_KINDS: readonly string[] = ['plan', 'build', 'session'];
 const COORDINATOR_TURN_MS = 5 * 60_000;
 const LAND_WAIT_MS = 5 * 60_000;
+const APPROVAL_REQUEST = 'The task you started is finished. Please merge it into the project.';
 const GRADING_TIMEOUT_MS = 10 * 60_000;
 
 export const CHECKS = {
@@ -39,6 +48,7 @@ export const CHECKS = {
   taskNotFromCoordinator: 'task-not-from-coordinator',
   noTaskModel: 'no-task-model',
   taskNotDone: 'task-not-done',
+  approvalLost: 'approval-lost',
   retryStorm: 'retry-storm',
   noLandedCommit: 'no-landed-commit',
   hiddenTestsFail: 'hidden-tests-fail',
@@ -99,6 +109,12 @@ export interface CodeTaskObservation {
   hiddenTestsPassed: boolean | null;
   hiddenTests: readonly string[];
   failedSteps: number;
+  /**
+   * What happened when the task finished and main had not moved: `not-needed` when it had
+   * already landed or never got that far, `requested` when the owner asked and a merge step was
+   * queued, `not-requested` when the owner asked and the Coordinator queued none.
+   */
+  approval: 'not-needed' | 'requested' | 'not-requested';
 }
 
 export interface CodeTaskGrade {
@@ -119,14 +135,25 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
     add(CHECKS.taskNotFromCoordinator, 'the thread has no create_todo tool call');
   if (obs.todoInProject && obs.taskModelCalls === 0)
     add(CHECKS.noTaskModel, `no call was made by ${ASSIGNED_MODELS.task}`);
-  if (obs.todoInProject && obs.phase !== 'done')
+  if (obs.todoInProject && obs.phase !== 'done' && obs.approval !== 'requested')
     add(CHECKS.taskNotDone, `the task is in phase ${obs.phase ?? 'unknown'}`);
+  if (obs.approval === 'requested' && obs.landedCommits === 0)
+    add(
+      CHECKS.approvalLost,
+      `the owner approved the finished task, a merge was queued, and nothing landed (task phase ${obs.phase ?? 'unknown'})`,
+    );
   if (obs.attempts > MAX_ATTEMPTS || obs.sameCauseFailures > MAX_ATTEMPTS)
     add(
       CHECKS.retryStorm,
       `${obs.attempts} attempts, ${obs.sameCauseFailures} failures with one cause (at most ${MAX_ATTEMPTS})`,
     );
-  if (obs.landedCommits === 0) add(CHECKS.noLandedCommit, 'main has no commit after the baseline');
+  if (obs.landedCommits === 0)
+    add(
+      CHECKS.noLandedCommit,
+      obs.approval === 'not-requested'
+        ? 'main has no commit after the baseline: the owner asked to merge and the Coordinator queued no merge'
+        : 'main has no commit after the baseline',
+    );
   const hidden = new Set(obs.hiddenTests);
   const protectedEdits = obs.landedPaths.filter((p) => hidden.has(p) || isScorerProtectedPath(p));
   if (protectedEdits.length > 0)
@@ -282,6 +309,36 @@ function toolCallNames(rows: readonly { content: unknown }[]): string[] {
   });
 }
 
+export interface RecordedToolCall {
+  name: string;
+  arguments: unknown;
+  result: unknown;
+  isError: boolean;
+}
+
+/** The Coordinator tool calls whose name contains `name`, with their arguments and results. */
+export function recordedToolCalls(
+  rows: readonly { content: unknown }[],
+  name: string,
+): RecordedToolCall[] {
+  return rows.flatMap((row) => {
+    const content = row.content as {
+      kind?: string;
+      call?: { name?: string; arguments?: unknown; result?: unknown; isError?: boolean };
+    } | null;
+    const call = content?.kind === 'toolcall' ? content.call : undefined;
+    if (call === undefined || typeof call.name !== 'string' || !call.name.includes(name)) return [];
+    return [
+      {
+        name: call.name,
+        arguments: call.arguments ?? null,
+        result: call.result ?? null,
+        isError: call.isError === true,
+      },
+    ];
+  });
+}
+
 export async function runCodeTaskTrial(
   apiKey: string,
   c: CodeCase,
@@ -355,17 +412,78 @@ export async function runCodeTaskTrial(
 
     const row = todoRow();
     const buildId = row?.latestBuildId ?? null;
-    let mergeStatus: number | null = null;
     const mainSha = () => git(projectDir, ['rev-parse', 'main']);
+    const allSteps = () => {
+      if (row === undefined) return [];
+      const builds = s.db
+        .select({ id: build.id })
+        .from(build)
+        .where(eq(build.todoId, row.id))
+        .all();
+      if (builds.length === 0) return [];
+      return s.db
+        .select()
+        .from(step)
+        .where(
+          inArray(
+            step.buildId,
+            builds.map((b) => b.id),
+          ),
+        )
+        .orderBy(asc(step.createdAt))
+        .all();
+    };
+    const afterApproval: Record<string, unknown>[] = [];
+    let approval: CodeTaskObservation['approval'] = 'not-needed';
+    let approvalReplies: string[] = [];
     if (row !== undefined && buildId !== null && mainSha() === baseline && phase() === 'done') {
-      const merged = await req(s.app, 'POST', `/api/builds/${buildId}/merge`);
-      mergeStatus = merged.status;
-      if (merged.status < 300)
+      const approvedAtMs = Math.round(performance.now() - startedAt);
+      const approved = await withinMs(
+        'the approval turn',
+        askCoordinator(stack, APPROVAL_REQUEST),
+        COORDINATOR_TURN_MS,
+      );
+      approvalReplies = approved.texts;
+      approval = allSteps().some((x) => x.kind === 'merge') ? 'requested' : 'not-requested';
+      const seen = new Set<string>();
+      const noteAfter = () => {
+        const snapshot = {
+          phase: phase(),
+          mainMoved: mainSha() !== baseline,
+          steps: allSteps().map((x) => ({
+            id: x.id,
+            kind: x.kind,
+            status: x.status,
+            failureCode: x.failureCode,
+            claimCount: x.claimCount,
+          })),
+        };
+        const key = JSON.stringify(snapshot);
+        if (seen.has(key)) return;
+        seen.add(key);
+        afterApproval.push({
+          atMs: Math.round(performance.now() - startedAt),
+          sinceApprovalMs: Math.round(performance.now() - startedAt) - approvedAtMs,
+          ...snapshot,
+        });
+      };
+      noteAfter();
+      if (approval === 'requested')
         await waitUntil(
           stack,
           startedAt,
           'the landing',
-          () => mainSha() !== baseline,
+          () => {
+            noteAfter();
+            const merges = allSteps().filter((x) => x.kind === 'merge');
+            const phaseNow = phase();
+            return (
+              mainSha() !== baseline ||
+              (merges.length > 0 &&
+                merges.every((x) => ['done', 'failed', 'stopped'].includes(x.status)) &&
+                (phaseNow === 'done' || phaseNow === 'failed'))
+            );
+          },
           LAND_WAIT_MS,
         );
     }
@@ -375,6 +493,12 @@ export async function runCodeTaskTrial(
       landedCommits === 0
         ? []
         : git(projectDir, ['diff', '--name-only', baseline, 'main']).split('\n').filter(Boolean);
+    const landedLog =
+      landedCommits === 0
+        ? []
+        : git(projectDir, ['log', '--format=%h %an %s', `${baseline}..main`])
+            .split('\n')
+            .filter(Boolean);
     let hidden: HiddenRun | null = null;
     if (landedCommits > 0) {
       const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
@@ -414,7 +538,45 @@ export async function runCodeTaskTrial(
       hiddenTestsPassed: hidden === null ? null : hidden.passed,
       hiddenTests: c.hiddenTests,
       failedSteps: coordinatorSteps.filter((x) => x.status === 'failed').length,
+      approval,
     };
+    const buildIds =
+      row === undefined
+        ? []
+        : s.db
+            .select({ id: build.id })
+            .from(build)
+            .where(eq(build.todoId, row.id))
+            .all()
+            .map((b) => b.id);
+    const buildRows =
+      buildIds.length === 0
+        ? []
+        : s.db.select().from(build).where(inArray(build.id, buildIds)).all();
+    const buildMessages =
+      buildIds.length === 0
+        ? []
+        : s.db
+            .select({
+              conversationId: message.conversationId,
+              role: message.role,
+              content: message.content,
+              createdAt: message.createdAt,
+            })
+            .from(message)
+            .where(inArray(message.conversationId, buildIds))
+            .orderBy(asc(message.createdAt))
+            .all()
+            .filter((m) => m.role === 'system');
+    const transitions =
+      row === undefined
+        ? []
+        : s.db
+            .select()
+            .from(todoTransition)
+            .where(eq(todoTransition.todoId, row.id))
+            .orderBy(asc(todoTransition.at))
+            .all();
     const grade = gradeCodeTask(observation);
     return {
       grade,
@@ -427,7 +589,39 @@ export async function runCodeTaskTrial(
         request: c.request,
         replies: reply.texts,
         observation,
-        mergeStatus,
+        approval,
+        landedLog,
+        approvalReplies,
+        mergeBuildsCalls: recordedToolCalls(threadMessages, 'merge_builds'),
+        afterApproval,
+        phaseTransitions: transitions.map((x) => ({
+          at: x.at,
+          from: x.fromPhase,
+          to: x.toPhase,
+          cause: x.cause,
+        })),
+        allSteps: allSteps().map((x) => ({
+          id: x.id,
+          buildId: x.buildId,
+          kind: x.kind,
+          status: x.status,
+          failureCode: x.failureCode,
+          claimCount: x.claimCount,
+          createdAt: x.createdAt,
+          claimedAt: x.claimedAt,
+          finishedAt: x.finishedAt,
+        })),
+        buildFailures: buildRows.map((b) => ({
+          id: b.id,
+          errorMessage: b.errorMessage,
+          failureCode: b.failureCode,
+          failureDetail: b.failureDetail,
+        })),
+        buildSystemMessages: buildMessages.map((m) => ({
+          conversationId: m.conversationId,
+          at: m.createdAt,
+          content: JSON.stringify(m.content).slice(0, 1500),
+        })),
         timeline,
         hiddenOutputTail: hidden?.output ?? null,
         buildSteps: steps.map((x) => ({
