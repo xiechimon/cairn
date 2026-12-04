@@ -7,11 +7,13 @@
     "eval:skill-learning": "node --import tsx skill-learning/run.ts",
     "eval:suggest-replies": "node --import tsx suggest-replies/run.ts",
     "eval:im-delivery": "node --import tsx im-delivery/run.ts",
-    "eval:self-use-smoke": "node --import tsx self-use/smoke.ts"
+    "eval:self-use-smoke": "node --import tsx self-use/smoke.ts",
+    "eval:self-use-digest": "node --import tsx self-use/digest.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",
     "@earendil-works/pi-ai": "1.5.0",
+    "@hono/node-server": "2.1.11",
     "@langfuse/client": "6.1.1",
     "better-sqlite3": "13.0.3",
     "drizzle-orm": "0.45.2",

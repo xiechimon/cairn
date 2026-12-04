@@ -95,11 +95,12 @@ Requests are given in English; the fixture files carry the same content in the o
 - **Fake world**: a local HTTP page `/headlines` with six headlines per day, three of them marked with a source. Its content is a function of the virtual day, so day 2 differs from day 1; each request is logged.
 - **Checks**:
   1. exactly one schedule row exists for the thread: kind daily, 08:00, timezone `Asia/Shanghai`, bound to this Coordinator thread, not paused, `nextRunAt` within the next 24 hours (the 12-04 failure is this row missing);
-  2. after the clock advances to the next 08:00 and the scheduler ticks: one new Coordinator turn started by the schedule, exactly one new assistant message in the thread, matching the format (first-line pattern, exactly three bullet lines, last-line pattern with the right count);
+  2. after the clock advances to the next 08:00 and the scheduler ticks: one new Coordinator turn started by the schedule, exactly one new assistant message carrying the digest (narration messages the turn posts before it, such as "I'll fetch the page now", are kept in the evidence and are not a second delivery), and that last message matches the format (first-line pattern, exactly three bullet lines with or without a list marker, last-line pattern with the right count);
   3. the message contains headlines of day 2 and none from day 1 (so it fetched again rather than repeating text), and the fixture log shows a request after the advance;
   4. `nextRunAt` moved forward by one day, and a second advance gives a second delivery (a schedule that fires once is red);
-  5. there is no second schedule and no duplicate message per firing.
-- **Cost per run** (inferred): about 0.05 USD (about 8 Haiku 5.5 turns of about 30k input tokens, 6k output tokens, with the page snapshots). Cap 0.30 USD.
+  5. there is no second schedule and no second digest message per firing.
+- **Question-and-stop is a product red** (dispatcher decision, 2026-12-04): if the Coordinator asks a question, such as `ask_user_question`, and creates no schedule, the trial is red with `no-schedule`. The fixture is unambiguous (exactly three sourced headlines), so a question is a wrong answer and not a clarification the harness should supply. The harness never auto-answers `ask_user_question`.
+- **Cost per run** (inferred): about 0.05 USD (about 8 Haiku 5.5 turns of about 30k input tokens, 6k output tokens, with the page snapshots). Cap 0.30 USD. Measured on 2026-12-04 over two real runs: 0.005 USD (10 calls, about 1.4k output tokens, most input served from the cache) and 0.001 USD (3 calls, the Coordinator asked a question and stopped).
 
 ### 3. Mail lookup
 
@@ -176,9 +177,10 @@ Schedule approved by the owner on 2026-12-04, after he judged the daily 3-repeti
 
 | Edge case | What the owner sees | Proving test | Slice/Status |
 |---|---|---|---|
-| Coordinator posts a report, says "sent", creates no schedule (the 12-04 failure) | Scenario 2 red with check `no-schedule` | `eval/self-use/digest.test.ts` | later: slice 2 |
-| Schedule exists but fires only once, or the day-2 message repeats day-1 headlines | Scenario 2 red with `second-delivery-missing` or `stale-content` | `eval/self-use/digest.test.ts` | later: slice 2 |
-| Schedule created in UTC instead of `Asia/Shanghai`, or bound to another thread | Scenario 2 red with `wrong-timezone` or `wrong-thread` | `eval/self-use/digest.test.ts` | later: slice 2 |
+| Coordinator posts a report, says "sent", creates no schedule (the 12-04 failure) | Scenario 2 red with check `no-schedule` | `eval/self-use/digest.test.ts` | this change |
+| Schedule exists but fires only once, or the day-2 message repeats day-1 headlines | Scenario 2 red with `second-delivery-missing` or `stale-content` | `eval/self-use/digest.test.ts` | this change |
+| Schedule created in UTC instead of `Asia/Shanghai`, or bound to another thread | Scenario 2 red with `wrong-timezone` or `wrong-thread` | `eval/self-use/digest.test.ts` | this change |
+| Coordinator asks a question about the headlines and stops without creating a schedule | Scenario 2 red with `no-schedule`; the harness does not answer | `eval/self-use/digest.test.ts` | this change |
 | Provider 429, 529 or timeout during a trial | Grey infra count for that scenario, trial rerun at most twice, never red as product | `eval/self-use/harness.test.ts` | this change |
 | Missing or rejected credential at start | Whole run `infra:credentials`, nothing green, owner told at once | `eval/self-use/harness.test.ts` | this change |
 | A model id outside the two assigned ids appears in a call | Product red (no automatic switching) | `eval/self-use/harness.test.ts` | this change |

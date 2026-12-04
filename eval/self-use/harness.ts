@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import type { Server as HttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
@@ -11,7 +12,13 @@ import {
   setCoordinatorInServer,
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-mode.js';
-import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
+import {
+  bootServer,
+  createTestApiKey,
+  insertMachine,
+  req,
+  type TestServer,
+} from '../../apps/server/test/helpers.js';
 import { findBlindingLeaks } from '../harness/product-tasks.js';
 import { installVirtualClock, type VirtualClock } from '../harness/virtual-clock.js';
 import {
@@ -440,10 +447,14 @@ export interface CoordinatorReply {
 export async function askCoordinator(
   stack: SelfUseStack,
   content: string,
+  options: { tz?: string } = {},
 ): Promise<CoordinatorReply> {
   assertBlinded({ request: content });
   const { s } = stack;
-  const sent = (await api(s, 'POST', `/api/teams/${stack.teamId}/chief/threads`, { content })) as {
+  const sent = (await api(s, 'POST', `/api/teams/${stack.teamId}/chief/threads`, {
+    content,
+    ...(options.tz === undefined ? {} : { tz: options.tz }),
+  })) as {
     thread: { id: string };
   };
   const threadId = sent.thread.id;
@@ -468,4 +479,113 @@ export async function askCoordinator(
       .map((row) => row.model),
   );
   return { threadId, text: texts.join('\n'), usageModels: [...new Set(usageModels)] };
+}
+
+export interface AttachedDaemon {
+  serverUrl: string;
+  machineId: string;
+  daemonLog: () => string;
+  close: () => Promise<void>;
+}
+
+export interface DaemonSpec {
+  /** Cairn home whose `tools/` directory already holds the managed agent-browser and Chrome; it is only read. */
+  toolsHome: string;
+  name?: string;
+  waitMs?: number;
+}
+
+/**
+ * Serves the stack's app on a loopback port and connects the product's real daemon to it,
+ * so Coordinator tools that run on a computer (browser, shell) execute for real.
+ */
+export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promise<AttachedDaemon> {
+  const { s } = stack;
+  const { serve } = await import('@hono/node-server');
+  const { loadDaemonConfig } = await import('../../apps/daemon/src/config.js');
+  const { createDaemonLogger } = await import('../../apps/daemon/src/log.js');
+  const { runMachine } = await import('../../apps/daemon/src/machine-loop.js');
+  const { statePaths } = await import('../../apps/daemon/src/state.js');
+  const { createAgentBrowserManaged, createChromeManaged } = await import(
+    '../../apps/daemon/src/backend/agent-browser-managed.js'
+  );
+  const { offlineDaemonRuntimeOpts } = await import('../../apps/daemon/test/runtime-stubs.js');
+  const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' });
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string')
+    throw new Error('stack server did not bind a loopback port');
+  const serverUrl = `http://127.0.0.1:${address.port}`;
+  assertIsolatedStack({ serverUrl, homeDir: stack.homeDir });
+  const key = createTestApiKey(
+    { db: s.db },
+    {
+      teamId: stack.teamId,
+      name: 'machine-bootstrap',
+      gitAccess: false,
+      mcpAccess: false,
+      machineAccess: true,
+      toolGrants: { read: [], write: [] },
+    },
+  );
+  const home = join(stack.homeDir, 'daemon-home');
+  mkdirSync(join(home, 'skills'), { recursive: true });
+  const config = loadDaemonConfig(
+    {
+      serverUrl,
+      apiKey: key.plaintext,
+      teamId: stack.teamId,
+      home,
+      skillsDir: join(home, 'skills'),
+      name: spec.name ?? 'workstation',
+    },
+    {},
+  );
+  const paths = statePaths(config.home, config.workspacesDir);
+  const handle = await runMachine({
+    ...offlineDaemonRuntimeOpts(),
+    agentBrowserManaged: createAgentBrowserManaged({
+      root: join(spec.toolsHome, 'tools', 'agent-browser'),
+    }),
+    chromeManaged: createChromeManaged({
+      root: join(spec.toolsHome, 'tools', 'chrome-for-testing'),
+    }),
+    config,
+    paths,
+    logger: createDaemonLogger({ logFile: paths.daemonLog }),
+    idleSleepPrevention: false,
+    proxyEnv: {},
+    claimBackoffBaseMs: 50,
+    heartbeatIntervalMs: 500,
+  });
+  const readLog = () => {
+    try {
+      return readFileSync(paths.daemonLog, 'utf8');
+    } catch {
+      return '';
+    }
+  };
+  const stopServer = async () => {
+    (server as HttpServer).closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  };
+  const giveUpAt = performance.now() + (spec.waitMs ?? 60_000);
+  while (!readLog().includes('push channel connected')) {
+    if (performance.now() > giveUpAt) {
+      await handle.stop();
+      await stopServer();
+      throw new Error('the daemon did not connect to the stack server');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return {
+    serverUrl,
+    machineId: handle.machineId,
+    daemonLog: readLog,
+    close: async () => {
+      await handle.stop();
+      await handle.done;
+      await stopServer();
+    },
+  };
 }
