@@ -635,6 +635,38 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     );
   }, 20_000);
 
+  it('marks a user message that reaches an event turn before its first reply as the user instruction', async () => {
+    const w = await world('初始');
+    let onWakeChunk = () => {};
+    const wakeChunkSent = new Promise<void>((r) => {
+      onWakeChunk = r;
+    });
+    const p = makeStreamingProvider([
+      (_ctx, model) => instantStream(model, fauxAssistantMessage('初始完成')),
+      (_ctx, model, options, rec) =>
+        slowTextStream(model, ['任务'], 1_500, options, rec, onWakeChunk),
+      (_ctx, model) => instantStream(model, fauxAssistantMessage('这就合并')),
+    ]);
+    const c = boot(w, p.base, { fixedProviders: [p.provider], stopPollMs: 60_000 });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+    await c.idle();
+
+    enqueueChiefStep(
+      { db: w.s.db, hub: w.s.hub, user: w.s.user, machineHub: w.s.machineHub },
+      w.threadId,
+      { trigger: 'settle', provenance: 'todo-settle', ownerMessageIds: [], prompt: '任务完成了' },
+    );
+    await wakeChunkSent;
+    await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: '请把它合并进项目',
+    });
+    await c.idle();
+    const steered = p.requests.find((r) => JSON.stringify(r.messages).includes('请把它合并进项目'));
+    expect(JSON.stringify(steered?.messages.at(-2)?.content)).toContain('[wake:settle]');
+    expect(JSON.stringify(steered?.messages.at(-1)?.content)).toContain('<system_reminder>');
+  }, 20_000);
+
   it('silence guard triggers at 4 silent tool calls and >=12s elapsed, ignores failed notify_user isError=true, resets on visible text or ok notify_user/ask_user, completes slow non-subagent tools before steer, keeps slow subagent barge-in, and stays off in event turns', async () => {
     const w = await world('连续查很多项');
     const p = makeStreamingProvider([

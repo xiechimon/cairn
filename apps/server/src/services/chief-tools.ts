@@ -1396,7 +1396,7 @@ export async function executeChiefTool(
     }
     case 'merge_builds': {
       const buildIds = strArr(params, 'buildIds');
-      if (parseChiefTrigger(ctx.turnPrompt ?? null) !== 'user')
+      if (parseChiefTrigger(turnPrompt) !== 'user' && turnMessageIds.length === 0)
         throw new HttpError(403, 'A user instruction is required to merge; events cannot merge');
       for (const buildId of buildIds) requireTeamBuild(db, buildId, ctx.teamId);
       const merges: { buildId: string }[] = [];

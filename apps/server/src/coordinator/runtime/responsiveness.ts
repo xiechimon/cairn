@@ -264,7 +264,10 @@ export function applyResponsivenessBeforeRequest(
   if (!state.injected.has(lastIdx)) {
     const rawLast = messages[lastIdx];
     let reminder: string | null = null;
-    if (rawLast?.role === 'user' && workStarted) {
+    if (
+      rawLast?.role === 'user' &&
+      (workStarted || (!state.interactive && lastIdx > state.turnStartIndex))
+    ) {
       reminder = REMINDER_INTERJECTION;
     } else if (
       rawLast?.role === 'toolResult' &&

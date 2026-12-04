@@ -2,15 +2,23 @@ import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
 import {
   build as buildTable,
+  coordinatorConversation,
   machine as machineTable,
   step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { AGENT_ID, H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
+import { sendChiefMessage } from '../src/services/chief.js';
+import {
+  consumeCoordinatorInput,
+  pullCoordinatorInput,
+  queueCoordinatorInput,
+} from '../src/services/coordinator-inputs.js';
+import { AGENT_ID, H, ownerTodo, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
 import { insertMachine, postProject, req, seedPolicy } from './helpers.js';
 
 registerChiefHarness();
@@ -278,6 +286,67 @@ describe('merge_builds follows explicit user requests', () => {
         .all()
         .filter((row) => row.kind === 'merge'),
     ).toHaveLength(1);
+  });
+
+  test('an owner merge request steered into the running report turn of the finished task merges it', async () => {
+    seedPolicy(H.s, 'session', { tools: [...AGENT_TOOL_DEFAULTS] });
+    const projectId = await postProject(H.s.app, 'steered-delivery', { repoKind: 'hosted' });
+    const delivered = (await relay('create_todo', ownerTodo('交付代码', projectId))) as {
+      id: string;
+      buildId: string;
+    };
+    H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, delivered.id)).run();
+    H.s.db
+      .update(stepTable)
+      .set({ status: 'done', checkpointCommit: 'a'.repeat(40) })
+      .where(eq(stepTable.buildId, delivered.buildId))
+      .run();
+    const settleId = 'settle-turn';
+    H.s.db
+      .insert(stepTable)
+      .values({
+        id: settleId,
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'claimed',
+        machineId: null,
+        ownerMessageIds: [],
+        prompt: `[wake:settle] provenance=watch:${delivered.id}\nTask completed`,
+        claimedAt: 1,
+        createdAt: 1,
+      })
+      .run();
+    const api = createCoordinatorServerApi(toolDeps());
+    const params = { buildIds: [delivered.buildId] };
+    await expect(api.relayTool(settleId, 'merge_builds', params)).rejects.toThrow(
+      'events cannot merge',
+    );
+    const request = 'Please merge it into the project.';
+    const asked = sendChiefMessage(toolDeps(), H.teamId, {
+      threadId: H.threadId,
+      content: request,
+    }).message.id;
+    const stepRow = (id: string) =>
+      H.s.db.select().from(stepTable).where(eq(stepTable.id, id)).get()!;
+    queueCoordinatorInput(H.s.db, stepRow(settleId), stepRow(asked), request);
+    H.s.db
+      .insert(coordinatorConversation)
+      .values({
+        threadId: H.threadId,
+        conversationId: 'conversation-1',
+        piVersion: '1.5.0',
+        updatedAt: 1,
+      })
+      .run();
+    const input = pullCoordinatorInput(H.s.db, settleId, 'conversation-1');
+    consumeCoordinatorInput(H.s.db, input!.id, 'conversation-1', '5');
+    expect(JSON.parse(await api.relayTool(settleId, 'merge_builds', params))).toEqual({
+      merges: [{ buildId: delivered.buildId, state: 'requested', stepId: expect.any(String) }],
+      note: expect.any(String),
+    });
+    expect(H.s.db.select().from(todoTable).where(eq(todoTable.id, delivered.id)).get()?.phase).toBe(
+      'done',
+    );
   });
 });
 
