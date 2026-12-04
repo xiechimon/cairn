@@ -1,7 +1,6 @@
 import type { ClaudeSubscriptionQuotaWindow } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { antigravitySubscription, machine as machineTable } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -9,9 +8,7 @@ import {
   antigravitySubscriptionAllowsRunner,
   refreshAntigravityQuota,
 } from '../src/services/antigravity-subscriptions.js';
-import { antigravityQuotaExhausted } from '../src/services/source-tiers.js';
-import { capabilityCandidates, routedModelRunsOn } from '../src/services/step-route.js';
-import { bootServer, insertMachine, req, seedRoute } from './helpers.js';
+import { bootServer, insertMachine, req } from './helpers.js';
 
 const disposables: (() => void)[] = [];
 afterEach(() => {
@@ -297,97 +294,5 @@ describe('Slice 1: Runner-scoped Antigravity identity, probing, and model-group 
     expect(verifyOffline.status).toBe(200);
     expect(await verifyOffline.json()).toMatchObject({ ok: false, reason: 'unavailable' });
     expect(twEvents).toEqual([]);
-  });
-
-  test('antigravityQuotaExhausted and step-route evaluate gemini-* vs 3p-* quota groups per model', () => {
-    const s = bootServer();
-    disposables.push(() => s.dispose());
-    const now = Date.now();
-
-    const runnerId = insertMachine(s, {
-      name: 'runner-b',
-      capabilities: antigravityCapabilities({ accountName: 'runner-b@example.com' }),
-    });
-    s.db
-      .insert(antigravitySubscription)
-      .values({
-        id: 'ag-grouped',
-        teamId: s.team.id,
-        label: 'Grouped Quota',
-        accountName: 'runner-b@example.com',
-        tokenCipher: null,
-        runnerId,
-        enabledAt: now,
-        quotaWindows: [
-          {
-            name: 'gemini-weekly',
-            utilization: 0.73,
-            resetsAt: now + 86_400_000,
-            observedAt: now,
-          },
-          {
-            name: 'gemini-5h',
-            utilization: 0.24,
-            resetsAt: now + 3_600_000,
-            observedAt: now,
-          },
-          {
-            name: '3p-weekly',
-            utilization: 1,
-            resetsAt: now + 86_400_000,
-            observedAt: now,
-          },
-          {
-            name: '3p-5h',
-            utilization: 0.05,
-            resetsAt: now + 3_600_000,
-            observedAt: now,
-          },
-        ],
-        models: [
-          { id: 'gemini-4-neon', name: 'Gemini 4 Neon' },
-          { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
-        ],
-        createdAt: now,
-      })
-      .run();
-
-    expect(antigravityQuotaExhausted(s.db, s.team.id, now, 'gemini-4-neon')).toBe(false);
-    expect(antigravityQuotaExhausted(s.db, s.team.id, now, 'claude-opus-5-5')).toBe(true);
-    expect(antigravityQuotaExhausted(s.db, s.team.id, now, 'gpt-oss-120b-medium')).toBe(true);
-    expect(antigravityQuotaExhausted(s.db, s.team.id, now, 'custom-unknown')).toBe(true);
-
-    const machineRow = s.db.select().from(machineTable).where(eq(machineTable.id, runnerId)).get();
-    if (!machineRow) throw new Error('expected inserted machine row');
-    expect(
-      routedModelRunsOn(s.db, readyMachine(machineRow), {
-        provider: 'antigravity',
-        modelId: 'gemini-4-neon',
-      }),
-    ).toBe(true);
-    expect(
-      routedModelRunsOn(s.db, readyMachine(machineRow), {
-        provider: 'antigravity',
-        modelId: 'claude-opus-5-5',
-      }),
-    ).toBe(false);
-
-    const cands = capabilityCandidates(
-      s.db,
-      s.team.id,
-      { machineId: null, required: null },
-      { primaryProvider: 'antigravity', preferredModelId: 'gemini-4-neon' },
-    );
-    expect(
-      cands.find((c) => c.provider === 'antigravity' && c.modelId === 'gemini-4-neon')?.available,
-    ).toBe(true);
-    expect(
-      cands.find((c) => c.provider === 'antigravity' && c.modelId === 'claude-opus-5-5')?.available,
-    ).toBe(false);
-
-    seedRoute(s, 'session', { provider: 'antigravity', modelId: 'gemini-4-neon' });
-    expect(antigravityQuotaExhausted(s.db, s.team.id, now + 90_000_000, 'claude-opus-5-5')).toBe(
-      false,
-    );
   });
 });

@@ -10,7 +10,6 @@ import {
   taskModelCandidates,
 } from '../src/services/providers.js';
 import { defaultCoordinatorChoice } from '../src/services/routing-rules.js';
-import { listConnectedTierSources } from '../src/services/source-tiers.js';
 import { bootServer, req } from './helpers.js';
 
 function insertLegacyOpencodeGo(
@@ -62,10 +61,6 @@ describe('deprecated preset model filtering for saved DB provider rows', () => {
 
     const candidates = taskModelCandidates(deps, s.team.id);
     expect(candidates.map((c) => c.modelId)).toEqual(['glm-5']);
-
-    const tierSources = listConnectedTierSources(s.db, s.team.id, null);
-    const goTier = tierSources.find((src) => src.provider === 'opencode-go');
-    expect(goTier?.models.map((m) => m.id)).toEqual(['glm-5']);
 
     const choice = defaultCoordinatorChoice(s.db, s.team.id);
     expect(choice).toMatchObject({ provider: 'opencode-go', modelId: 'glm-5' });

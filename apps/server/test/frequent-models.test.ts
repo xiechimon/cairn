@@ -216,7 +216,6 @@ describe('the Coordinator picks a task model from the configured models', () => 
     expect(profileForStep(H.s.db, row, 'session')).toMatchObject({
       provider: 'strong-gw',
       modelId: 'deep-model',
-      routed: false,
     });
   });
 

@@ -28,7 +28,7 @@ function namedMachineForStart(
   },
   routeOverride: RouteOverride | undefined,
 ): { machineId: string; pin: boolean } | null {
-  const profile = profileForStep(deps.db, todoRecord, 'session', null);
+  const profile = profileForStep(deps.db, todoRecord, 'session');
   const named =
     routeOverride?.machineId ?? todoRecord.routeOverride?.machineId ?? profile?.machineId ?? null;
   if (named !== null) return { machineId: named, pin: false };

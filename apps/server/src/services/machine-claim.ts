@@ -7,7 +7,6 @@ import {
   parseLocalFolderActionInstruction,
   parseLocalMergeInstruction,
   parseVerifyPromptMeta,
-  STALL_NOTICE_KIND,
 } from '@cairn/shared';
 import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
 import {
@@ -93,12 +92,7 @@ import {
 import { effectiveModel, modelKey } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
 import { outsideArchivedProject } from './project-visibility.js';
-import {
-  coordinatorProfile,
-  isMissingKeySwitchReason,
-  type RouteProfile,
-  routeForStep,
-} from './routing-rules.js';
+import { coordinatorProfile, type RouteProfile } from './routing-rules.js';
 import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { readSubscription, type StepSubscription } from './step-groups/subscription.js';
 import {
@@ -108,7 +102,7 @@ import {
   pendingClaimPredicate,
   releaseStepLease,
 } from './step-lease.js';
-import { recordStepRoute, routedModelRunsOn } from './step-route.js';
+import { recordStepRoute } from './step-route.js';
 import { setTodoPhase } from './todos.js';
 import { turnProvenance } from './turn-provenance.js';
 import { localeOfTeam } from './user-locale.js';
@@ -537,7 +531,7 @@ async function tryClaim(
       );
       continue;
     }
-    const agentRow = profileForStep(deps, cand.todoRow, cand.stepRow.kind, cand.stepRow.id);
+    const agentRow = profileForStep(deps, cand.todoRow, cand.stepRow.kind);
     if (agentRow === null) {
       withFencedTransaction(deps, (settleDeps) =>
         failPendingClaim(settleDeps, cand.stepRow, unassignedStepReason(cand.stepRow.kind)),
@@ -546,22 +540,6 @@ async function tryClaim(
     }
     if (!agentRow.modelId) continue;
     const model = effectiveModel(agentRow, cand.stepRow);
-    const pinnedModel =
-      model.provider !== null && model.modelId !== null
-        ? { provider: model.provider, modelId: model.modelId }
-        : null;
-    const routeSwitch =
-      cand.stepRow.fallback === null && agentRow.switchedFrom !== undefined && pinnedModel !== null
-        ? agentRow.switchedFrom
-        : null;
-    const switchedFallback: StepFallbackRow | null =
-      routeSwitch === null || pinnedModel === null
-        ? null
-        : {
-            model: pinnedModel,
-            tried: [modelKey(routeSwitch), modelKey(pinnedModel)],
-            zeroUsageRetried: false,
-          };
     const now = nowMs();
     const todoProject = projectOfTodo(db, cand.todoRow);
     const facts: WorkerStepFacts = {
@@ -577,9 +555,6 @@ async function tryClaim(
       }),
     };
     if (workerIneligibility(db, machineRow, facts, catalog, now) !== null) continue;
-    const fallbackActive =
-      model.provider !== agentRow.provider || model.modelId !== agentRow.modelId;
-    if (agentRow.routed && !fallbackActive && !routedModelRunsOn(db, machineRow, model)) continue;
     const projectCap = projectOfTodo(db, cand.todoRow)?.maxConcurrent ?? null;
     const projectFull = (reader: Pick<typeof db, 'select'>) =>
       projectCap !== null &&
@@ -764,8 +739,10 @@ async function tryClaim(
             claudeSubscriptionId: claimRuntimeIsClaudeCode ? boundId : null,
             devinSubscriptionId: claimRuntimeIsDevin ? boundDevinId : null,
             antigravitySubscriptionId: claimRuntimeIsAntigravity ? boundAntigravityId : null,
-            ranModel: pinnedModel,
-            ...(switchedFallback !== null ? { fallback: switchedFallback } : {}),
+            ranModel:
+              model.provider !== null && model.modelId !== null
+                ? { provider: model.provider, modelId: model.modelId }
+                : null,
             mcpGrant: workerMcp ?? null,
             ...(resolution.failover !== undefined
               ? {
@@ -776,37 +753,11 @@ async function tryClaim(
           },
         );
         if (lease === null) return false;
-        if (switchedFallback !== null && routeSwitch !== null && pinnedModel !== null) {
-          upsertMessage(settleDeps, {
-            id: `route-fallback-${cand.stepRow.id}`,
-            conversationId: cand.stepRow.buildId,
-            role: 'system',
-            content: JSON.stringify({
-              kind: STALL_NOTICE_KIND,
-              reason: isMissingKeySwitchReason(routeSwitch.reason)
-                ? 'route_switch_missing_key'
-                : 'route_switch_provider_unavailable',
-              vars: { from: modelKey(routeSwitch), to: modelKey(pinnedModel) },
-            }),
-            createdAt: claimedAt,
-          });
-        }
         if (cand.stepRow.kind !== 'review') {
-          const baseRule = routeForStep(tx, cand.todoRow, cand.stepRow.kind);
           recordStepRoute(tx, cand.stepRow, cand.todoRow, machineId, {
             provider: model.provider,
             modelId: model.modelId,
-            machineId: agentRow.machineId,
-            requiredCapabilities: agentRow.requiredCapabilities,
-            primaryProvider: baseRule?.provider ?? null,
-            preferredModelId: baseRule?.modelId ?? null,
-            githubPushRepo: txGithubPushRepo,
-            routed: agentRow.routed && !fallbackActive,
-            ...(routeSwitch !== null
-              ? { switchReason: routeSwitch.reason }
-              : cand.stepRow.fallback?.model != null
-                ? { switchReason: 'picked by the owner' }
-                : {}),
+            pickedByOwner: cand.stepRow.fallback?.model != null,
           });
         }
         if (skillInjection.hits.length > 0) {
@@ -863,7 +814,6 @@ async function tryClaim(
       agentRow,
       model,
       claimedAt,
-      switchedFallback,
       skillInjection,
       blockerHandoff,
       guardPr,

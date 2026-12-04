@@ -98,8 +98,7 @@ async function workerStepToken(
   const todoRow = buildRow
     ? deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get()
     : undefined;
-  const agentRow =
-    stepRow && todoRow ? profileForStep(deps, todoRow, stepRow.kind, stepRow.id) : null;
+  const agentRow = stepRow && todoRow ? profileForStep(deps, todoRow, stepRow.kind) : null;
   const projectRow = todoRow ? projectOfTodo(deps.db, todoRow) : undefined;
   const pinnedRepo =
     stepRow?.claimedRepo === null || stepRow?.claimedRepo === undefined

@@ -592,7 +592,6 @@ describe('machine-claim split: protocol, lease kernel, and payload builder', () 
         skillsAllowlist: null,
         defaultSkill: null,
         secrets: [],
-        routed: true,
       },
       readmeSection: null,
       stagedUploads: null,

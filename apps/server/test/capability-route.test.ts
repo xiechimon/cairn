@@ -1,5 +1,5 @@
 import type { ClaimedStep } from '@cairn/shared';
-import { claimedStepSchema, DEFAULT_CLAUDE_CODE_MODELS } from '@cairn/shared';
+import { claimedStepSchema } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -13,15 +13,13 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { createProvider } from '../src/services/providers.js';
 import { profileForStep } from '../src/services/routing-rules.js';
-import { decideStepRoute, recordStepRoute, routedModelRunsOn } from '../src/services/step-route.js';
+import { recordStepRoute } from '../src/services/step-route.js';
 import {
   bootServer,
   insertClaudeSubscription,
   issueApiKey,
-  pinSessionRoute,
   postProject,
   req,
   seedRoute,
@@ -231,30 +229,39 @@ describe('one path decides what a dispatched step runs on', () => {
     });
   });
 
-  test('quota exhausted on Claude: the rule model is rejected and Codex takes the work', async () => {
+  test('a hard task with Claude at its weekly quota still runs the rule model', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.7 });
     const hard = await buildTodo(w, `difficulty:hard ${'migrate the queue '.repeat(10)}`);
-    expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
+    expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
   });
 
-  test('Claude quota at 70% weekly use moves standard work to Codex', async () => {
+  test('a heavily used Claude subscription still runs the rule model', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.7 });
     const todoRow = await buildTodo(w, 'x'.repeat(800));
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
+    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
   });
 
-  test('harness missing on the machine: claude-code is rejected and the choice falls to Codex', async () => {
+  test('harness missing on the machine still resolves to the rule model, never Codex', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: false, codex: true });
     const todoRow = await buildTodo(w, 'x'.repeat(800));
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
+    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
   });
 });
 
 describe('the router agrees with what dispatch can execute', () => {
-  test('a team subscription makes a machine with an expired local login usable', async () => {
+  test('an expired local login does not move the rule to another provider', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true, subscription: false });
     const row = w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!;
@@ -269,7 +276,10 @@ describe('the router agrees with what dispatch can execute', () => {
       .where(eq(machineTable.id, w.machineId))
       .run();
     const todoRow = await buildTodo(w, 'rename one label');
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({ provider: 'openai-codex' });
+    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
     equipSubscription(w);
     expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
       provider: 'claude-code',
@@ -307,14 +317,17 @@ describe('the router agrees with what dispatch can execute', () => {
     });
   });
 
-  test('a rejected five-hour window moves work to Codex before ranking', async () => {
+  test('a rejected five-hour window still resolves to the rule model, never Codex', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true, fiveHourRejected: true });
     const todoRow = await buildTodo(w, 'x'.repeat(800));
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
+    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
+    });
   });
 
-  test('the recorded route is the accepted one even if availability changed during the claim', async () => {
+  test('the recorded route is the model the step was claimed on', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true });
     const todoRow = await buildTodo(w, 'rename one label');
@@ -324,127 +337,14 @@ describe('the router agrees with what dispatch can execute', () => {
     const row = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
       provider: 'claude-code',
       modelId: 'claude-haiku-5-5',
-      machineId: null,
-      requiredCapabilities: null,
+      pickedByOwner: false,
     });
     expect(row).toMatchObject({ provider: 'claude-code', modelId: 'claude-haiku-5-5' });
-    expect(row.reason).toContain('availability changed during the claim');
+    expect(row.reason).toBe('configured model');
   });
 });
 
-describe('a routed model only runs on a machine that can host it', () => {
-  test("Codex needs the team's openai-codex provider row, not a Runner login", async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: false });
-    const row = () =>
-      w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!;
-    const codex = { provider: 'openai-codex', modelId: 'gpt-6.1-sol' };
-    expect(routedModelRunsOn(w.s.db, row(), codex)).toBe(false);
-    equipMachine(w, { claude: true, codex: true });
-    expect(routedModelRunsOn(w.s.db, row(), codex)).toBe(true);
-  });
-
-  test('Codex runs on any online machine once the team has the openai-codex row, never on an offline one', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.8 });
-    const other = 'claude-only-box';
-    w.s.db
-      .insert(machineTable)
-      .values(
-        readyMachine({
-          ...w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!,
-          id: other,
-          name: other,
-          tokenHash: 'other-token-hash',
-        }),
-      )
-      .run();
-    w.s.db
-      .update(machineTable)
-      .set({
-        online: false,
-        capabilities: { mcpServers: [], skills: [] },
-      })
-      .where(eq(machineTable.id, other))
-      .run();
-    pinSessionRoute(w.s, w.machineId);
-    const hard = await buildTodo(w, `difficulty:hard ${'migrate the queue '.repeat(10)}`);
-    expect(profileForStep(w.s.db, hard, 'build')).toMatchObject({
-      provider: 'openai-codex',
-      routed: true,
-    });
-    const otherRow = () =>
-      w.s.db.select().from(machineTable).where(eq(machineTable.id, other)).get()!;
-    const codex = { provider: 'openai-codex', modelId: 'gpt-6.1-sol' };
-    expect(routedModelRunsOn(w.s.db, otherRow(), codex)).toBe(false);
-    w.s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, other)).run();
-    expect(routedModelRunsOn(w.s.db, otherRow(), codex)).toBe(true);
-  });
-});
-
-describe('claim validation and recording follow the router rules', () => {
-  test('a machine over the weekly cutoff cannot take a routed Claude step', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.8 });
-    const row = w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!;
-    expect(
-      routedModelRunsOn(w.s.db, row, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' }),
-    ).toBe(false);
-  });
-
-  test('a machine runs routed Claude steps only when a subscription token is stored, whatever its own login', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: false, subscription: false });
-    w.s.db
-      .update(machineTable)
-      .set({
-        claudeCodeReport: {
-          installed: true,
-          hostname: 'route-box',
-          models: [{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5' }],
-          auth: { state: 'logged-in', method: 'claude.ai', provider: 'firstParty' },
-        },
-      })
-      .where(eq(machineTable.id, w.machineId))
-      .run();
-    const row = () =>
-      w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!;
-    const sonnet = { provider: 'claude-code', modelId: 'claude-sonnet-5-5' };
-    expect(routedModelRunsOn(w.s.db, row(), sonnet)).toBe(false);
-    createClaudeSubscription({ db: w.s.db, box: w.s.secretBox }, w.s.team.id, {
-      label: 'mine',
-      token: `sk-ant-oat01-${'a1B2c3D4'.repeat(10)}`,
-    });
-    expect(routedModelRunsOn(w.s.db, row(), sonnet)).toBe(true);
-  });
-
-  test.each([
-    ['logged in', { state: 'logged-in', method: 'claude.ai', provider: 'firstParty' }, true],
-    ['logged out', { state: 'not-logged-in', provider: 'firstParty' }, true],
-  ] as const)(
-    'a machine reporting the built-in Claude model list (no settings.json) is routable unpinned with a subscription when %s',
-    async (_label, auth, usable) => {
-      const w = await setupWorld();
-      equipMachine(w, { claude: true, codex: false });
-      w.s.db
-        .update(machineTable)
-        .set({
-          claudeCodeReport: {
-            installed: true,
-            hostname: 'route-box',
-            models: DEFAULT_CLAUDE_CODE_MODELS.map((model) => ({ ...model })),
-            auth,
-          },
-        })
-        .where(eq(machineTable.id, w.machineId))
-        .run();
-      const row = w.s.db.select().from(machineTable).where(eq(machineTable.id, w.machineId)).get()!;
-      expect(
-        routedModelRunsOn(w.s.db, row, { provider: 'claude-code', modelId: 'claude-sonnet-5-5' }),
-      ).toBe(usable);
-    },
-  );
-
+describe('the recorded route', () => {
   test('a missing provider is recorded without a harness', async () => {
     const w = await setupWorld();
     equipMachine(w, { claude: true, codex: true });
@@ -454,8 +354,7 @@ describe('claim validation and recording follow the router rules', () => {
     const row = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
       provider: null,
       modelId: null,
-      machineId: null,
-      requiredCapabilities: null,
+      pickedByOwner: false,
     });
     expect(row.harness).toBeNull();
   });
@@ -570,29 +469,8 @@ describe('the decision is recorded at claim and never changes in flight', () => 
       modelId: 'claude-sonnet-5-5',
       difficulty: 'easy',
       machineId: w.machineId,
-      reason: 'claude-code/claude-sonnet-5-5',
+      reason: 'configured model',
     });
-  });
-
-  test('a recorded session keeps its model after the machine loses the harness', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true });
-    const todoRow = await buildTodo(w, 'rename one label');
-    const stepRow = w.s.db.select().from(step).all().at(0)!;
-    w.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-    recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
-      provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
-      machineId: null,
-      requiredCapabilities: null,
-    });
-    w.s.db.update(step).set({ sessionId: 'started-session' }).where(eq(step.id, stepRow.id)).run();
-    equipMachine(w, { claude: false, codex: true });
-    expect(profileForStep(w.s.db, todoRow, 'build', stepRow.id)).toMatchObject({
-      provider: 'claude-code',
-      modelId: 'claude-haiku-5-5',
-    });
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({ modelId: 'gpt-6.1-sol' });
   });
 
   test('recording the same accepted model on a claimed step leaves the row unchanged', async () => {
@@ -604,193 +482,14 @@ describe('the decision is recorded at claim and never changes in flight', () => 
     const first = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
       provider: 'claude-code',
       modelId: 'claude-haiku-5-5',
-      machineId: null,
-      requiredCapabilities: null,
+      pickedByOwner: false,
     });
     equipMachine(w, { claude: false, codex: true });
     const second = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
       provider: 'claude-code',
       modelId: 'claude-haiku-5-5',
-      machineId: null,
-      requiredCapabilities: null,
+      pickedByOwner: false,
     });
     expect(second).toEqual(first);
-  });
-});
-
-describe('claim-time routes are reconsidered only while pending without continuity', () => {
-  test('a claimed step without a session keeps its recorded over-quota Claude route', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true });
-    const todoRow = await buildTodo(w, 'difficulty:standard');
-    const claimed = await claim(w);
-    expect(claimed?.agent?.modelId).toBe('claude-sonnet-5-5');
-    const stepRow = w.s.db.select().from(step).where(eq(step.id, claimed!.step.id)).get()!;
-    expect(stepRow).toMatchObject({ status: 'claimed', sessionId: null, checkpointCommit: null });
-    const recorded = w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepRow.id)).get()!;
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.98 });
-    expect
-      .soft(
-        decideStepRoute(w.s.db, todoRow, stepRow.kind, stepRow.id, {
-          machineId: null,
-          required: null,
-        }),
-      )
-      .toMatchObject({
-        chosen: { provider: 'claude-code', modelId: 'claude-sonnet-5-5' },
-        reason: 'in-flight: keeps recorded model',
-        rejected: [],
-      });
-    expect.soft(profileForStep(w.s.db, todoRow, stepRow.kind, stepRow.id)).toMatchObject({
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-    });
-    expect(w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepRow.id)).get()).toEqual(
-      recorded,
-    );
-  });
-
-  test('a pending step without a session re-routes from over-quota Claude to Codex', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: false, codex: false });
-    const todoRow = await buildTodo(w, 'difficulty:standard');
-    const stepRow = w.s.db.select().from(step).all().at(0)!;
-    expect(stepRow).toMatchObject({ status: 'pending', sessionId: null, checkpointCommit: null });
-    w.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-    const recorded = recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-      machineId: null,
-      requiredCapabilities: null,
-    });
-    expect(recorded.reason).toBe('rule default (standard: no available candidate)');
-    w.s.db.update(step).set({ status: 'pending' }).where(eq(step.id, stepRow.id)).run();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.98 });
-    const decision = decideStepRoute(w.s.db, todoRow, stepRow.kind, stepRow.id, {
-      machineId: null,
-      required: null,
-    });
-    expect(decision.chosen).toMatchObject({ provider: 'openai-codex', modelId: 'gpt-6.1-sol' });
-    expect(decision.rejected).toContainEqual({
-      modelId: 'claude-sonnet-5-5',
-      machineId: w.machineId,
-      why: 'quota',
-    });
-    expect(profileForStep(w.s.db, todoRow, stepRow.kind, stepRow.id)).toMatchObject({
-      provider: 'openai-codex',
-      modelId: 'gpt-6.1-sol',
-      routed: true,
-    });
-  });
-
-  test('reclaiming updates the route to Codex and repeating the same model leaves it unchanged', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true });
-    const todoRow = await buildTodo(w, 'difficulty:standard');
-    const first = await claim(w);
-    expect(first?.agent?.modelId).toBe('claude-sonnet-5-5');
-    const stepId = first!.step.id;
-    w.s.db
-      .update(step)
-      .set({ status: 'pending', machineId: null, claimedAt: null })
-      .where(eq(step.id, stepId))
-      .run();
-    w.s.db.update(stepRoute).set({ decidedAt: 1 }).where(eq(stepRoute.stepId, stepId)).run();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.98 });
-    const second = await claim(w);
-    expect(second?.agent?.modelId).toBe('gpt-6.1-sol');
-    expect(second?.step.id).toBe(stepId);
-    expect(w.s.db.select().from(step).where(eq(step.id, stepId)).get()?.status).toBe('claimed');
-    const recorded = w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepId)).get()!;
-    expect(recorded).toMatchObject({
-      provider: 'openai-codex',
-      modelId: 'gpt-6.1-sol',
-      harness: 'pi',
-      machineId: w.machineId,
-      difficulty: 'standard',
-      reason:
-        're-routed: claude-sonnet-5-5 no longer runnable (quota); openai-codex/gpt-6.1-sol (fallback)',
-      rejected: expect.arrayContaining([
-        { modelId: 'claude-sonnet-5-5', machineId: w.machineId, why: 'quota' },
-      ]),
-    });
-    expect(recorded.decidedAt).toBeGreaterThan(1);
-    w.s.db
-      .update(step)
-      .set({ status: 'pending', machineId: null, claimedAt: null })
-      .where(eq(step.id, stepId))
-      .run();
-    expect((await claim(w))?.agent?.modelId).toBe('gpt-6.1-sol');
-    expect(w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepId)).get()).toEqual(
-      recorded,
-    );
-    expect(todoRow.id).toBe(first!.todo?.id);
-  });
-
-  test.each([
-    { sessionId: 'started-session', checkpointCommit: null },
-    { sessionId: null, checkpointCommit: 'checkpoint-commit' },
-  ])('a started step keeps over-quota Claude with %j', async (continuity) => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true });
-    const todoRow = await buildTodo(w, 'difficulty:standard');
-    const stepRow = w.s.db.select().from(step).all().at(0)!;
-    w.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-    recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-      machineId: null,
-      requiredCapabilities: null,
-    });
-    w.s.db
-      .update(step)
-      .set({ status: 'pending', ...continuity })
-      .where(eq(step.id, stepRow.id))
-      .run();
-    equipMachine(w, { claude: true, codex: true, weeklyUtilization: 0.98 });
-    expect(
-      decideStepRoute(w.s.db, todoRow, stepRow.kind, stepRow.id, {
-        machineId: null,
-        required: null,
-      }),
-    ).toMatchObject({
-      chosen: { provider: 'claude-code', modelId: 'claude-sonnet-5-5' },
-      reason: 'in-flight: keeps recorded model',
-      rejected: [],
-    });
-    expect(profileForStep(w.s.db, todoRow, stepRow.kind, stepRow.id)).toMatchObject({
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-    });
-  });
-
-  test('a runnable recorded model without a session is chosen again without rewriting the row', async () => {
-    const w = await setupWorld();
-    equipMachine(w, { claude: true, codex: true });
-    const todoRow = await buildTodo(w, 'difficulty:standard');
-    const stepRow = w.s.db.select().from(step).all().at(0)!;
-    w.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-    recordStepRoute(w.s.db, stepRow, todoRow, w.machineId, {
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-      machineId: null,
-      requiredCapabilities: null,
-    });
-    w.s.db.update(stepRoute).set({ decidedAt: 1 }).where(eq(stepRoute.stepId, stepRow.id)).run();
-    const recorded = w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepRow.id)).get()!;
-    w.s.db.update(step).set({ status: 'pending' }).where(eq(step.id, stepRow.id)).run();
-    expect(
-      decideStepRoute(w.s.db, todoRow, stepRow.kind, stepRow.id, {
-        machineId: null,
-        required: null,
-      }),
-    ).toMatchObject({
-      chosen: { provider: 'claude-code', modelId: 'claude-sonnet-5-5' },
-      reason: 'standard: claude-code/claude-sonnet-5-5 (tier standard)',
-    });
-    expect((await claim(w))?.agent?.modelId).toBe('claude-sonnet-5-5');
-    expect(w.s.db.select().from(stepRoute).where(eq(stepRoute.stepId, stepRow.id)).get()).toEqual(
-      recorded,
-    );
   });
 });

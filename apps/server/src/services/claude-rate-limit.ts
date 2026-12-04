@@ -224,7 +224,7 @@ export function refreshClaudeRateParks(deps: MachineDeps, teamId: string): void 
     )
     .all();
   for (const row of workers) {
-    const agentRow = profileForStep(deps.db, row.todo, row.step.kind, row.step.id);
+    const agentRow = profileForStep(deps.db, row.todo, row.step.kind);
     if (agentRow)
       consider(
         {
@@ -343,7 +343,7 @@ export function recoverClaudeRateLimitFailure(
     const todoRow = linked
       ? deps.db.select().from(todo).where(eq(todo.id, linked.todoId)).get()
       : undefined;
-    agentPick = todoRow ? profileForStep(deps.db, todoRow, stepRow.kind, stepRow.id) : null;
+    agentPick = todoRow ? profileForStep(deps.db, todoRow, stepRow.kind) : null;
   }
   const quotaBefore = readQuota(deps.db, stepRow.id);
   const claude = agentPick !== null && usesClaudeCode(agentPick, quotaBefore);

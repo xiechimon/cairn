@@ -165,7 +165,7 @@ function resolveContext(db: Db, row: StepRow): StepContext | null {
     buildRow,
     todoRow,
     teamId: todoRow.teamId,
-    agentRow: profileForStep(db, todoRow, row.kind, row.id),
+    agentRow: profileForStep(db, todoRow, row.kind),
   };
 }
 

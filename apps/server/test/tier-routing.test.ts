@@ -12,6 +12,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
+  build as buildTable,
   chief as chiefTable,
   chiefThread,
   githubConnection,
@@ -27,6 +28,7 @@ import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { COORDINATOR_SYSTEM_PROMPT } from '../src/services/chief.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
 import { claimStep } from '../src/services/machines.js';
+import { markModelDead } from '../src/services/model-liveness.js';
 import { providerHealth } from '../src/services/provider-health.js';
 import { createProvider, writeProviderOrder } from '../src/services/providers.js';
 import { retryQuotaWaitNow, sweepQuotaWaitSteps } from '../src/services/quota-wait.js';
@@ -492,9 +494,9 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     expect(easyZero.todoId).not.toBe(hardZero.todoId);
   });
 
-  test('empty or non-chat provider falls back to secondary source', async () => {
+  test('a non-chat rule model still runs as the rule says; no secondary source takes over', async () => {
     const w = await setupWorld();
-    const p1 = addApiProvider(w, 'embed-only', [{ id: 'text-embedding-3-large', name: 'Embed' }]);
+    addApiProvider(w, 'embed-only', [{ id: 'text-embedding-3-large', name: 'Embed' }]);
     addApiProvider(w, 'backup-api', [
       {
         id: 'b-fast',
@@ -506,9 +508,83 @@ describe('one source with 1, 2, or many models across API, Antigravity, Claude C
     seedRoute(w.s, 'session', { provider: 'embed-only', modelId: 'text-embedding-3-large' });
     const { buildId } = await createAndBuild(w, 'simple task', { difficulty: 'easy' });
     const claimed = await claim(w);
-    expect(claimed?.agent).toMatchObject({ provider: 'backup-api', modelId: 'b-fast' });
-    expect(systemNotes(w, buildId).some((n) => n.includes('已换备用模型'))).toBe(true);
-    expect(p1.providerId).toBe('embed-only');
+    expect(claimed?.agent).toMatchObject({
+      provider: 'embed-only',
+      modelId: 'text-embedding-3-large',
+    });
+    expect(systemNotes(w, buildId).some((n) => n.includes('已换备用模型'))).toBe(false);
+  });
+});
+
+describe('a step runs the task choice or the session rule and nothing else', () => {
+  test('a hard task whose rule model is marked unavailable still runs the rule model', async () => {
+    const w = await setupWorld();
+    addApiProvider(w, 'duo', [
+      { id: 'duo-mini', name: 'Duo Mini' },
+      { id: 'duo-core', name: 'Duo Core' },
+    ]);
+    seedRoute(w.s, 'session', { provider: 'duo', modelId: 'duo-core' });
+    markModelDead(w.s.team.id, 'duo', 'duo-core');
+    await createAndBuild(w, 'redesign entire state machine', { difficulty: 'hard' });
+    expect((await claim(w))?.agent).toMatchObject({ provider: 'duo', modelId: 'duo-core' });
+  });
+
+  test('model_not_found on the picked model fails the step naming it, and the next task still runs that model, never another provider', async () => {
+    const w = await setupWorld();
+    addApiProvider(w, 'primary', [{ id: 'p-1', name: 'P 1' }]);
+    addApiProvider(w, 'backup-api', [
+      { id: 'b-fast', name: 'B Fast' },
+      { id: 'b-pro', name: 'B Pro' },
+    ]);
+    seedRoute(w.s, 'session', { provider: 'primary', modelId: 'p-1' });
+    const first = await createAndBuild(w, 'first task');
+    const claimed = await claim(w);
+    expect(claimed?.agent).toMatchObject({ provider: 'primary', modelId: 'p-1' });
+    const res = await done(w, claimed!.step.id, {
+      status: 'failed',
+      errorMessage:
+        '404: {"message":"Model \\"p-1\\" is not supported by any configured account in this group","type":"model_not_found"}',
+    });
+    expect(res.status).toBe(200);
+    const failed = w.s.db.select().from(stepTable).where(eq(stepTable.id, claimed!.step.id)).get()!;
+    expect(failed.status).toBe('failed');
+    expect(failed.failureCode).toBe('model_unavailable');
+    expect(
+      w.s.db.select().from(buildTable).where(eq(buildTable.id, first.buildId)).get()?.errorMessage,
+    ).toContain('p-1');
+    expect(await claim(w)).toBeNull();
+
+    await createAndBuild(w, 'second task');
+    expect((await claim(w))?.agent).toMatchObject({ provider: 'primary', modelId: 'p-1' });
+  });
+
+  test('when the rule computer is offline another computer runs the rule model, never another provider', async () => {
+    const w = await setupWorld();
+    addApiProvider(w, 'primary', [{ id: 'p-1', name: 'P 1' }]);
+    addApiProvider(w, 'backup-api', [{ id: 'b-fast', name: 'B Fast' }]);
+    seedRoute(w.s, 'session', { provider: 'primary', modelId: 'p-1', machineId: w.machineId });
+    const enroll = await w.s.app.request('/api/machine/enroll', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${await issueApiKey(w.s)}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(
+        readyMachine({ teamId: w.s.team.id, name: 'other-box', cliVersion: '0.3.0' }),
+      ),
+    });
+    expect(enroll.status).toBe(200);
+    const otherToken = ((await enroll.json()) as { token: string }).token;
+    w.s.db
+      .update(machineTable)
+      .set({ online: false })
+      .where(eq(machineTable.id, w.machineId))
+      .run();
+    await createAndBuild(w, 'pinned task');
+    expect((await claim(w, otherToken))?.agent).toMatchObject({
+      provider: 'primary',
+      modelId: 'p-1',
+    });
   });
 });
 
@@ -574,7 +650,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     expect(profileForStep(w.s.db, boardTodo, 'session')?.modelId).toBe('m-pro');
   });
 
-  test('two sources failover, source removal, rename, and pending reorder', async () => {
+  test('a provider rename follows the rule, and deleting the rule provider never hands the task to another source', async () => {
     const w = await setupWorld();
     const p1 = addApiProvider(w, 'primary-gw', [
       {
@@ -609,8 +685,8 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     const t2 = await createAndBuild(w, 'hard job after delete', { difficulty: 'hard' });
     w.s.db.delete(providerTable).where(eq(providerTable.id, p1.id)).run();
     const c2 = await claim(w);
-    expect(c2?.agent).toMatchObject({ provider: 'secondary-gw', modelId: 'p2-pro' });
-    expect(systemNotes(w, t2.buildId).some((n) => n.includes('已换备用模型'))).toBe(true);
+    expect(c2?.agent?.provider).not.toBe('secondary-gw');
+    expect(systemNotes(w, t2.buildId).some((n) => n.includes('已换备用模型'))).toBe(false);
     expect(t1.todoId).not.toBe(t2.todoId);
   });
 
@@ -709,7 +785,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     expect(p1.providerId).toBe('gw-a');
   });
 
-  test('old runner protocol, legacy sandbox, old Claude CLI, capability pin, and total exhaustion', async () => {
+  test('a runner that cannot host the rule model waits, and an old Claude CLI still runs the rule model instead of a backup provider', async () => {
     const w = await setupWorld();
     insertAntigravitySubscription(w.s, { token: 'ag-test-token' });
     addApiProvider(w, 'pi-backup', [{ id: 'pi-1', name: 'Pi 1' }]);
@@ -737,7 +813,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
       .where(eq(machineTable.id, w.machineId))
       .run();
     await createAndBuild(w, 'sandboxed task', { difficulty: 'easy' });
-    expect((await claim(w))?.agent).toMatchObject({ provider: 'pi-backup', modelId: 'pi-1' });
+    expect(await claim(w)).toBeNull();
 
     const wOld = await setupWorld();
     insertClaudeSubscription(wOld.s);
@@ -758,8 +834,8 @@ describe('Coordinator model choice and fallback lifecycle', () => {
       .run();
     await createAndBuild(wOld, 'old claude cli task', { difficulty: 'hard' });
     expect((await claim(wOld))?.agent).toMatchObject({
-      provider: 'pi-fallback',
-      modelId: 'pi-model',
+      provider: 'claude-code',
+      modelId: 'claude-sonnet-5-5',
     });
   });
 
@@ -811,7 +887,6 @@ describe('Coordinator model choice and fallback lifecycle', () => {
       w.s.db,
       w.s.db.select().from(todoTable).where(eq(todoTable.id, unpinned.todoId)).get()!,
       'session',
-      first!.step.id,
     );
     expect(kept?.modelId).toBe('m-fast');
     w.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, first!.step.id)).run();
@@ -838,7 +913,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     expect(await claim(w)).toBeNull();
   });
 
-  test('github push permission filters machines before choosing primary vs secondary source', async () => {
+  test('github push permission filters machines and never moves the task to a backup provider', async () => {
     const w = await setupWorld();
     w.s.db
       .update(machineTable)
@@ -934,7 +1009,7 @@ describe('Coordinator model choice and fallback lifecycle', () => {
     expect(String(created.id).length).toBeGreaterThan(0);
 
     expect(await claimDirect(w, w.machineId)).toBeNull();
-    const claimed2 = await claimDirect(w, box2.id);
-    expect(claimed2?.agent).toMatchObject({ provider: backup.providerId, modelId: 'bp-fast' });
+    expect(await claimDirect(w, box2.id)).toBeNull();
+    expect(backup.providerId).toBe('backup-push');
   });
 });

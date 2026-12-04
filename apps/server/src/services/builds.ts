@@ -196,7 +196,7 @@ export function listSteps(deps: BuildDeps, buildId: string): StepJournalRow[] {
           const projected = projector.project({
             id: r.id,
             createdAt: r.createdAt,
-            homeMachineId: profileForStep(deps.db, todoRow, r.kind, r.id)?.machineId ?? null,
+            homeMachineId: profileForStep(deps.db, todoRow, r.kind)?.machineId ?? null,
             holdReason: r.holdReason,
             holdUntil: r.holdUntil,
           });

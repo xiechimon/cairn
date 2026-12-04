@@ -242,11 +242,11 @@ describe('silent model switch and explicit model preservation', () => {
       .get()!;
     expect(routeRow.provider).toBe('antigravity');
     expect(routeRow.modelId).toBe('gemini-4-hydrogen');
-    expect(routeRow.reason).toBe('antigravity/gemini-4-hydrogen');
+    expect(routeRow.reason).toBe('configured model');
     expect(routeRow.reason).not.toContain('availability changed during the claim');
   });
 
-  test('T3: stock-seed fallback to provider records step.fallback and posts a visible fallback line', async () => {
+  test('T3: a stored Claude Code rule without a subscription never hands the step to another provider', async () => {
     const w = await setupWorld();
     equipClaudeMachine(w, { subscription: false });
     addProvider(w, 'vani', 'm1');
@@ -254,41 +254,12 @@ describe('silent model switch and explicit model preservation', () => {
     const { buildId } = await buildTodo(w, '修复样式');
 
     const claimed = await claim(w);
-    expect(claimed).not.toBeNull();
-    expect(claimed!.agent?.provider).toBe('vani');
-    expect(claimed!.agent?.modelId).toBe('m1');
-
-    const stepRow = readStepFixture(w.s.db, claimed!.step.id)!;
-    expect(stepRow.ranModel).toEqual({ provider: 'vani', modelId: 'm1' });
-    expect(stepRow.fallback?.model).toEqual({ provider: 'vani', modelId: 'm1' });
-
-    const sysMsgs = w.s.db
-      .select()
-      .from(messageTable)
-      .where(and(eq(messageTable.conversationId, buildId), eq(messageTable.role, 'system')))
-      .all()
-      .map((m) => String(m.content));
-    expect(
-      sysMsgs.some((c) => {
-        try {
-          const note = JSON.parse(c) as {
-            kind?: string;
-            reason?: string;
-            vars?: Record<string, string>;
-          };
-          return (
-            note.kind === 'stall_notice' &&
-            note.vars?.from === 'claude-code/claude-sonnet-5-5' &&
-            note.vars?.to === 'vani/m1'
-          );
-        } catch {
-          return false;
-        }
-      }),
-    ).toBe(true);
+    expect(claimed?.agent?.provider).not.toBe('vani');
+    const stepRow = w.s.db.select().from(stepTable).where(eq(stepTable.buildId, buildId)).get()!;
+    expect(readStepFixture(w.s.db, stepRow.id)?.fallback?.model ?? null).toBeNull();
   });
 
-  test('T4: capability-routed stock-seed switch from over-quota Claude to Codex records step.fallback and posts a visible fallback line', async () => {
+  test('T4: Claude at 85% weekly use still runs the rule model, never Codex, and writes no fallback', async () => {
     const w = await setupWorld();
     equipClaudeMachine(w, { weeklyUtilization: 0.85 });
     addProvider(w, 'openai-codex', 'gpt-6.1-sol');
@@ -297,36 +268,16 @@ describe('silent model switch and explicit model preservation', () => {
 
     const claimed = await claim(w);
     expect(claimed).not.toBeNull();
-    expect(claimed!.agent?.provider).toBe('openai-codex');
-    expect(claimed!.agent?.modelId).toBe('gpt-6.1-sol');
-
-    const stepRow = readStepFixture(w.s.db, claimed!.step.id)!;
-    expect(stepRow.fallback?.model).toEqual({ provider: 'openai-codex', modelId: 'gpt-6.1-sol' });
-
+    expect(claimed!.agent?.provider).toBe('claude-code');
+    expect(claimed!.agent?.modelId).toBe('claude-sonnet-5-5');
+    expect(readStepFixture(w.s.db, claimed!.step.id)?.fallback?.model ?? null).toBeNull();
     const sysMsgs = w.s.db
       .select()
       .from(messageTable)
       .where(and(eq(messageTable.conversationId, buildId), eq(messageTable.role, 'system')))
       .all()
       .map((m) => String(m.content));
-    expect(
-      sysMsgs.some((c) => {
-        try {
-          const note = JSON.parse(c) as {
-            kind?: string;
-            reason?: string;
-            vars?: Record<string, string>;
-          };
-          return (
-            note.kind === 'stall_notice' &&
-            note.vars?.from === 'claude-code/claude-sonnet-5-5' &&
-            note.vars?.to === 'openai-codex/gpt-6.1-sol'
-          );
-        } catch {
-          return false;
-        }
-      }),
-    ).toBe(true);
+    expect(sysMsgs.some((c) => c.includes('stall_notice'))).toBe(false);
   });
 
   test('T5: declared step.fallback records the effective fallback provider and model in step_route', async () => {

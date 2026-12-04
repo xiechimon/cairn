@@ -137,9 +137,8 @@ export function profileForStep(
   deps: MachineDeps,
   todoRow: typeof todo.$inferSelect,
   kind: StepRecord['kind'],
-  stepId: string | null = null,
 ) {
-  return profileForStepRoute(deps.db, todoRow, kind, stepId);
+  return profileForStepRoute(deps.db, todoRow, kind);
 }
 
 export function ownedStepRow(deps: MachineDeps, machineId: string | null, stepId: string) {

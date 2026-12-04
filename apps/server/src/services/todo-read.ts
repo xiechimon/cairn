@@ -379,7 +379,7 @@ function waitingOnOf(deps: Pick<TodoDeps, 'db'>, row: TodoRow): TodoWaitingOn | 
   const sole =
     teamDefaultMachineId(deps.db, row.teamId) ?? soleOnlineMachineId(online.map((m) => m.id));
   for (const s of pendingSteps) {
-    const agentRow = profileForStep(deps.db, row, s.kind, s.id);
+    const agentRow = profileForStep(deps.db, row, s.kind);
     if (agentRow === null) continue;
     const prior =
       buildRow === undefined

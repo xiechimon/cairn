@@ -71,8 +71,7 @@ function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
     const queue = projector.project({
       id: row.stepRow.id,
       createdAt: row.stepRow.createdAt,
-      homeMachineId:
-        profileForStep(db, row.todoRow, row.stepRow.kind, row.stepRow.id)?.machineId ?? null,
+      homeMachineId: profileForStep(db, row.todoRow, row.stepRow.kind)?.machineId ?? null,
       holdReason: row.stepRow.holdReason,
       holdUntil: row.stepRow.holdUntil,
     });
@@ -94,7 +93,7 @@ export function placementFactsOk(
   const projectRow = projectOfTodo(db, row.todoRow);
   const localProject = projectRow?.repoKind === 'local';
   if (localProject) return false;
-  const agentRow = profileForStep(db, row.todoRow, row.stepRow.kind, row.stepRow.id);
+  const agentRow = profileForStep(db, row.todoRow, row.stepRow.kind);
   if (agentRow === null || agentRow.modelId == null) return false;
   const facts: WorkerStepFacts = {
     agentRow,

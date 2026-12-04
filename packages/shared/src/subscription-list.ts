@@ -51,33 +51,6 @@ export function currentQuotaWindows(
 
 export const ANTIGRAVITY_OAUTH_CIPHER_PREFIX = 'oauth-personal:';
 
-export type AntigravityQuotaBucketPrefix = 'gemini-' | '3p-';
-
-export function antigravityModelBucketPrefix(
-  modelId: string | null | undefined,
-): AntigravityQuotaBucketPrefix | null {
-  const normalized = (modelId ?? '').trim().toLowerCase();
-  if (normalized === '') return null;
-  if (normalized.startsWith('claude-') || normalized.startsWith('gpt-')) return '3p-';
-  if (normalized.startsWith('gemini-')) return 'gemini-';
-  return null;
-}
-
-export function antigravityWindowsExhaustedForModel(
-  windows: readonly ClaudeSubscriptionQuotaWindow[] | null | undefined,
-  modelId: string | null | undefined,
-  now: number,
-): boolean {
-  if (windows == null || windows.length === 0) return false;
-  const prefix = antigravityModelBucketPrefix(modelId);
-  return windows.some(
-    (window) =>
-      (window.resetsAt === null || window.resetsAt > now) &&
-      (prefix === null || window.name.startsWith(prefix)) &&
-      window.utilization >= 1,
-  );
-}
-
 export interface ClaudeSubscriptionListEntry extends ClaudeSubscription {
   state?: 'exhausted';
   cooldownUntil?: number | null;

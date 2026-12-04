@@ -647,26 +647,18 @@ describe('rules store provider ids, with a read-time default for Session', () =>
     expect(session(s)).toMatchObject({ provider: 'claude-proxy', modelId: 'claude-sonnet-5-5' });
   });
 
-  test('a stored stock seed falls back to the provider until a subscription and Claude Code both exist', () => {
+  test('a stored Session rule is the step model whether or not Claude Code can run it', () => {
     const s = bare();
     seedRoute(s, 'session', { provider: 'claude-code', modelId: 'claude-sonnet-5-5' });
     addProvider(s, 'vani', { models: ['m1'] });
     piOnlyRunner(s);
     const todoRow = { teamId: s.team.id };
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject({
-      provider: 'vani',
-      modelId: 'm1',
-    });
+    const stored = { provider: 'claude-code', modelId: 'claude-sonnet-5-5' };
+    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
     claudeRunner(s, false);
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject({
-      provider: 'vani',
-      modelId: 'm1',
-    });
+    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
     insertClaudeSubscription(s);
-    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject({
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-5-5',
-    });
+    expect(profileForStep(s.db, todoRow, 'build')).toMatchObject(stored);
   });
 
   test('routing settings report the read-time Session default and why, until a Session rule is stored', async () => {

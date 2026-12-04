@@ -14,7 +14,6 @@ export interface RouteProfile {
   defaultSkill: string | null;
   skillsAllowlist: string[] | null;
   requiredCapabilities: RequiredCapabilities | null;
-  routed: boolean;
   updatedAt?: number;
   switchedFrom?: { provider: string; modelId: string; reason: string };
 }

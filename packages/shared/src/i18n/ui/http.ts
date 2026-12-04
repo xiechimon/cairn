@@ -328,18 +328,9 @@ export const UI_HTTP = {
     zh: '运行中不能改，换平台请新开任务',
     en: 'This cannot change while the task is running; create a new task to switch platforms',
   },
-  'http.routing.switch_reason_quota': { zh: '额度达到上限', en: 'quota reached its limit' },
-  'http.routing.switch_reason_harness_missing': {
-    zh: '执行机未安装对应运行环境',
-    en: 'the runner does not have the matching runtime installed',
-  },
   'http.routing.switch_reason_provider_unavailable': {
     zh: '服务商不可用',
     en: 'the provider is unavailable',
-  },
-  'http.routing.switch_reason_model_unavailable': {
-    zh: '模型不可用',
-    en: 'the model is unavailable',
   },
   'http.routing.switch_reason_missing_key': { zh: '未配置密钥', en: 'no API key is configured' },
 

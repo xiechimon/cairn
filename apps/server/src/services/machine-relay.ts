@@ -477,7 +477,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
     async execute(call) {
       const { deps, row } = call.context;
       const { todoRow } = requireClaimedWorkerTarget(call);
-      const profile = profileForStep(deps.db, todoRow, row.kind, row.id);
+      const profile = profileForStep(deps.db, todoRow, row.kind);
       if (!profile) throw new HttpError(409, 'step has no routing rule — skill write has no actor');
       return executeWorkerSkillTool(
         deps,
@@ -494,7 +494,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
     async execute(call) {
       const { deps, row } = call.context;
       const { todoRow } = requireClaimedWorkerTarget(call);
-      const profile = profileForStep(deps.db, todoRow, row.kind, row.id);
+      const profile = profileForStep(deps.db, todoRow, row.kind);
       if (!profile) throw new HttpError(409, 'step has no routing rule — memory has no store');
       return executeWorkerMemoryTool(
         deps.db,

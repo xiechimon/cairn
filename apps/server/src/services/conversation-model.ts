@@ -24,7 +24,7 @@ import {
 } from './model-pick.js';
 import { getModelSources } from './providers.js';
 import { parkedStepCondition, releaseParkedSteps } from './quota-wait.js';
-import { coordinatorProfile, type RoutedTodo, ruleProfileForStep } from './routing-rules.js';
+import { coordinatorProfile, profileForStep, type RoutedTodo } from './routing-rules.js';
 import { readQuota } from './step-groups/quota.js';
 import { getTodo } from './todos.js';
 
@@ -148,12 +148,12 @@ function requireTask(db: Db, teamId: string, todoId: string): TodoRow {
 
 export function taskModel(db: Db, teamId: string, todoId: string): ConversationModel {
   const row = requireTask(db, teamId, todoId);
-  const next = refOf(ruleProfileForStep(db, row as RoutedTodo, 'session'));
+  const next = refOf(profileForStep(db, row as RoutedTodo, 'session'));
   const running = row.latestBuildId === null ? null : runningModel(db, row.latestBuildId, null);
   return {
     choice: row.routeOverride?.model ?? null,
     next,
-    projectDefault: refOf(ruleProfileForStep(db, withoutTaskModel(row) as RoutedTodo, 'session')),
+    projectDefault: refOf(profileForStep(db, withoutTaskModel(row) as RoutedTodo, 'session')),
     fromNextTurn: running !== null && next !== null && !sameModel(running, next),
     out:
       row.latestBuildId === null || row.archivedAt !== null
@@ -171,10 +171,10 @@ export function setTaskModel(
   const row = requireTask(deps.db, teamId, todoId);
   if (row.archivedAt !== null) throw taskArchived();
   if (model !== null) requireOfferedModel(deps.db, teamId, model);
-  const before = refOf(ruleProfileForStep(deps.db, row as RoutedTodo, 'session'));
+  const before = refOf(profileForStep(deps.db, row as RoutedTodo, 'session'));
   saveTaskModel(deps.db, row, model);
   const saved = requireTask(deps.db, teamId, todoId);
-  const after = refOf(ruleProfileForStep(deps.db, saved as RoutedTodo, 'session'));
+  const after = refOf(profileForStep(deps.db, saved as RoutedTodo, 'session'));
   const latestBuild =
     saved.latestBuildId === null
       ? undefined

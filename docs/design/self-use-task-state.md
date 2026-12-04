@@ -13,6 +13,10 @@ Phase 1 of `self-use-convergence.md`. It applies owner decisions 2 and 4 recorde
 | 5 | The board follows the step. A task whose step went back to pending (runner gone, hold, no computer) sits in the waiting group with its reason from row 4, not in Working. | Phase values and transitions, which stay as `todo-state-machine.md` defines them. | `apps/server/src/services/owner-state.ts`, `apps/server/src/services/todo-read.ts` | `apps/server/test/needs-you.test.ts` |
 | 6 | One failure classifier. `classifyStepFailure`, `classifyAgentFailure` and the reliability report's `classifyBuildCause` become views of `classifyRetryFailureWithCode`, so one error string gets one answer everywhere; the 2026-12-04 production failure messages are the fixture. | Wording of failure cards. | `packages/shared/src/task-failure.ts`, `apps/server/src/reliability-report.ts` | `packages/shared/src/task-failure.test.ts` |
 
+## Owner decisions
+
+2026-12-04, about model fallback: "No need to switch automatically, right? The user chose it" (translated). Asked whether that also covers tasks, meaning difficulty-based model picks and moving to another provider after a model is marked dead, with the scenario "you picked Sonnet 5.5, it once reports unavailable; today the next run may quietly use another provider's model; after the change the task stops, says Sonnet 5.5 is unavailable and lets you pick", the owner answered "agree with both" (translated). Row 3 applies this: a step runs the task's own model choice or else the team's `session` rule, and nothing else. Model health (`markModelDead`) stays as a signal for pickers and for the Coordinator, and no longer steers a task to another model.
+
 ## User scenario
 
 Someone who installed Cairn today connects one model provider and one computer and starts a task. They meet this change when something goes wrong:
@@ -38,9 +42,9 @@ Someone who installed Cairn today connects one model provider and one computer a
 | Agent process exits during `initialize` | Retried as `runtime_exited`, counted by row 1 | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
 | Devin advertises only `swe-2-1-medium` and the task runs `swe-2-1-xhigh` | Setup succeeds: the advertised model is selected and the thinking level is set to `xhigh` | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
 | Invalid params from a later setup call (model, thinking level, mode) | Stops on the first failure; the message names the failed setup step and carries the agent's text | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
-| Session rule names a model, task has no choice, task looks hard | Runs the rule's model | `apps/server/test/tier-routing.test.ts` | later: row 3 |
-| The picked model returns `model_not_found` | Parked with `model_unavailable` naming the model; no other model runs | `apps/server/test/model-fallback.test.ts` | later: row 3 |
-| The picked provider's computer is offline | Waits with the existing no-computer reason; never moves to another provider | `apps/server/test/model-fallback.test.ts` | later: row 3 |
+| Session rule names a model, task has no choice, task looks hard | Runs the rule's model, even when that model was marked unavailable | `apps/server/test/tier-routing.test.ts` | this change |
+| The picked model returns `model_not_found` | Parked with `model_unavailable` naming the model; no other model runs, and the next task on the same rule still runs that model | `apps/server/test/tier-routing.test.ts` | this change |
+| The picked provider's computer is offline | Waits with the existing no-computer reason; never moves to another provider | `apps/server/test/tier-routing.test.ts` | this change |
 | GitHub lookup rate-limited at claim | The GitHub lookup wait and its next try time, on the row and in the thread | `apps/server/test/waiting-reason.test.ts` | later: row 4 |
 | GitHub lookup held four times, then a quota hold | The quota hold starts at its first backoff step | `apps/server/test/waiting-reason.test.ts` | later: row 4 |
 | Claim, queue projector and task read asked about the same pending step | The same reason from all three | `apps/server/test/waiting-reason.test.ts` | later: row 4 |

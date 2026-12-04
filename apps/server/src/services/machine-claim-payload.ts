@@ -33,7 +33,6 @@ import {
   type chiefThread,
   type machine,
   project,
-  type StepFallbackRow,
   step,
   type todo,
 } from '../db/schema.js';
@@ -372,7 +371,6 @@ export interface WorkerClaimPayloadInput {
   agentRow: RouteProfile;
   model: { provider: string | null; modelId: string | null };
   claimedAt: number;
-  switchedFallback: StepFallbackRow | null;
   skillInjection: SkillInjectionRecord;
   blockerHandoff: BlockerHandoffRecord | null;
   guardPr: { prNumber: number; prUrl: string | null } | null;
@@ -401,7 +399,6 @@ export function buildWorkerClaimPayload(
     agentRow,
     model,
     claimedAt,
-    switchedFallback,
     skillInjection,
     blockerHandoff,
     guardPr,
@@ -420,7 +417,7 @@ export function buildWorkerClaimPayload(
         sessionId: priorSessionId,
         ...(priorMachineId !== null && sessionOnOtherMachine ? { priorMachineId } : {}),
       };
-  const fallback = switchedFallback === null ? readQuota(db, stepRow.id).fallback : null;
+  const { fallback } = readQuota(db, stepRow.id);
   const repoRef = projectRepoRef(projectRow, origin);
   const mergeTarget = stepRow.kind === 'merge' ? parseHostedMergeInstruction(stepRow.prompt) : null;
   const repo =
@@ -512,9 +509,9 @@ export function buildWorkerClaimPayload(
       modelId: devinWireModel(
         model.provider,
         model.modelId,
-        fallback?.model || switchedFallback !== null ? null : agentRow.thinkingLevel,
+        fallback?.model ? null : agentRow.thinkingLevel,
       ),
-      thinkingLevel: fallback?.model || switchedFallback !== null ? null : agentRow.thinkingLevel,
+      thinkingLevel: fallback?.model ? null : agentRow.thinkingLevel,
       memories: injectWorkerStepMemories(db, stepRow.id, claimedAt, {
         agentId: memoryOwnerOf(db, teamId, stepRow.kind),
         teamId,

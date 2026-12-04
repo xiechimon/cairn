@@ -18,7 +18,7 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { providerHealth } from '../src/services/provider-health.js';
-import { ruleProfileForStep } from '../src/services/routing-rules.js';
+import { profileForStep } from '../src/services/routing-rules.js';
 import { writeTopModels } from '../src/services/top-models.js';
 import {
   bootServer,
@@ -345,7 +345,7 @@ describe('a task thread runs its next step on the model picked under its compose
       next: { provider: 'relay-b', modelId: 'm' },
       projectDefault: { provider: 'relay-a', modelId: 'model-a' },
     });
-    expect(ruleProfileForStep(w.s.db, row(), 'session')).toMatchObject({
+    expect(profileForStep(w.s.db, row(), 'session')).toMatchObject({
       provider: 'relay-b',
       modelId: 'm',
     });

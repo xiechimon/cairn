@@ -30,7 +30,6 @@ import {
   type TeamRoutingSettings,
   type TodoOutputKind,
   type TodoSourceKind,
-  uiText,
   type WorkPolicyRecord,
   withPlatform,
 } from '@cairn/shared';
@@ -63,13 +62,11 @@ import {
   claudeCodeUsable,
   devinUsable,
   machineRuntimeAvailable,
-  requiredGithubPushRepoForStep,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
 import { DEFAULT_SESSION_MODEL, DEFAULT_SESSION_PROVIDER } from './routing-migration.js';
 import type { RouteProfile } from './routing-types.js';
-import { isKeylessEndpoint, listConnectedTierSources } from './source-tiers.js';
-import { decideStepRoute, primarySourceOnlyOffline } from './step-route.js';
+import { isKeylessEndpoint } from './source-tiers.js';
 
 export type { RouteProfile } from './routing-types.js';
 
@@ -474,13 +471,6 @@ export function withOverride(
   return Object.keys(merged).length > 0 ? merged : rule;
 }
 
-export function isMissingKeySwitchReason(reason: string): boolean {
-  return (
-    reason === uiText('zh', 'http.routing.switch_reason_missing_key') ||
-    reason === uiText('en', 'http.routing.switch_reason_missing_key')
-  );
-}
-
 export function assertPlatformUnlocked(db: Pick<Db, 'select'>, todoId: string): void {
   const started = db
     .select({ id: step.id })
@@ -535,12 +525,11 @@ export function routeProfile(
     requiredCapabilities: session
       ? withOverride(route.requiredCapabilities, override?.requiredCapabilities)
       : route.requiredCapabilities,
-    routed: false,
     updatedAt: route.updatedAt,
   };
 }
 
-export function ruleProfileForStep(
+export function profileForStep(
   db: Pick<Db, 'select'>,
   todoRow: RoutedTodo,
   kind: StepKind,
@@ -588,124 +577,6 @@ export function sessionRouteModel(
   return fallback !== null && fallback.provider !== null && fallback.modelId !== null
     ? { provider: fallback.provider, modelId: fallback.modelId }
     : null;
-}
-
-export function profileForStep(
-  db: Pick<Db, 'select'>,
-  todoRow: RoutedTodo,
-  kind: StepKind,
-  stepId: string | null = null,
-): RouteProfile | null {
-  const base = ruleProfileForStep(db, todoRow, kind);
-  if (base === null) return null;
-  const route = routeForStep(db, todoRow, kind);
-  if (route?.use !== 'session' || !isSessionStepKind(kind)) return base;
-  const sources = listConnectedTierSources(db, todoRow.teamId, base.provider, base.modelId);
-  if (taskModelChoice(todoRow) !== null) return base;
-  const stepProject =
-    todoRow.projectId == null
-      ? undefined
-      : db
-          .select({ repoKind: project.repoKind, githubRepo: project.githubRepo })
-          .from(project)
-          .where(and(eq(project.id, todoRow.projectId), eq(project.teamId, todoRow.teamId)))
-          .get();
-  const stepPrompt =
-    stepId !== null && kind === 'verify'
-      ? (db.select({ prompt: step.prompt }).from(step).where(eq(step.id, stepId)).get()?.prompt ??
-        null)
-      : null;
-  const githubPushRepo = requiredGithubPushRepoForStep({
-    project: stepProject,
-    step: { kind, prompt: stepPrompt },
-    todo: { output: todoRow.output ?? 'code' },
-    agentTools: base.tools,
-  });
-  const decision = decideStepRoute(
-    db,
-    todoRow,
-    kind,
-    stepId,
-    {
-      machineId: base.machineId,
-      required: base.requiredCapabilities,
-    },
-    {
-      primaryProvider: base.provider,
-      preferredModelId: base.modelId,
-      githubPushRepo,
-    },
-  );
-  const primarySource =
-    base.provider === null ? undefined : sources.find((s) => s.provider === base.provider);
-  const uncataloguedCustomModel =
-    primarySource !== undefined &&
-    primarySource.runtime === 'pi' &&
-    primarySource.tiers.ordered.length === 1 &&
-    base.modelId !== null &&
-    !primarySource.models.some((m) => m.id === base.modelId);
-  if (decision.chosen === null || uncataloguedCustomModel) {
-    return base;
-  }
-  if (
-    base.provider !== null &&
-    decision.chosen.provider !== base.provider &&
-    primarySourceOnlyOffline(
-      db,
-      todoRow.teamId,
-      base.provider,
-      { machineId: base.machineId, required: base.requiredCapabilities },
-      {
-        preferredModelId: base.modelId,
-        difficulty: decision.difficulty,
-        githubPushRepo,
-      },
-    )
-  ) {
-    return base;
-  }
-  const primaryConnected =
-    base.provider !== null && sources.some((source) => source.provider === base.provider);
-  const switchedProvider = base.provider !== null && decision.chosen.provider !== base.provider;
-  const isFallback = decision.fellBack === true || (switchedProvider && !primaryConnected);
-  const fromRef =
-    decision.fellBack === true && decision.desired != null
-      ? decision.desired
-      : base.provider !== null && base.modelId !== null
-        ? { provider: base.provider, modelId: base.modelId }
-        : null;
-  const rejectWhy =
-    fromRef === null
-      ? undefined
-      : decision.rejected.find((r) => r.modelId === fromRef.modelId)?.why;
-  const switchReason =
-    rejectWhy === 'quota'
-      ? t('http.routing.switch_reason_quota')
-      : rejectWhy === 'harness-missing'
-        ? t('http.routing.switch_reason_harness_missing')
-        : !primaryConnected && base.provider !== null
-          ? t('http.routing.switch_reason_provider_unavailable')
-          : rejectWhy === 'unavailable'
-            ? t('http.routing.switch_reason_model_unavailable')
-            : decision.reason;
-  const sameAsBase =
-    decision.chosen.provider === base.provider && decision.chosen.modelId === base.modelId;
-  return {
-    ...base,
-    provider: decision.chosen.provider,
-    modelId: decision.chosen.modelId,
-    thinkingLevel: sameAsBase ? base.thinkingLevel : null,
-    routed: true,
-    ...(isFallback && fromRef !== null
-      ? {
-          switchedFrom: {
-            provider: fromRef.provider,
-            modelId: fromRef.modelId,
-            reason: switchReason,
-          },
-        }
-      : {}),
-  };
 }
 
 export function providerRefusal(

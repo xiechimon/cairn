@@ -138,7 +138,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
     .all();
   const workerQueue = workerRows.map((r) => ({
     ...r,
-    home: profileForStep(db, r.todoRow, r.kind, r.id)?.machineId ?? null,
+    home: profileForStep(db, r.todoRow, r.kind)?.machineId ?? null,
   }));
   const chiefRows = db
     .select({
@@ -184,7 +184,7 @@ export function stepQueueProjector(db: Db, teamId: string) {
   const teamMachines = db.select().from(machine).where(eq(machine.teamId, teamId)).all();
   const defaultMachineId = teamDefaultMachineId(db, teamId);
   function agentForRow(row: (typeof queue)[number]): RouteProfile | null {
-    if ('todoRow' in row) return profileForStep(db, row.todoRow, row.kind, row.id);
+    if ('todoRow' in row) return profileForStep(db, row.todoRow, row.kind);
     return coordinatorProfile(db, teamId, row.projectId, row.threadId);
   }
 
@@ -512,7 +512,7 @@ export function queuedThreadsByMachine(db: Db, teamId: string): Map<string, Mach
     const queue = projector.project({
       id: stepRow.id,
       createdAt: stepRow.createdAt,
-      homeMachineId: profileForStep(db, todoRow, stepRow.kind, stepRow.id)?.machineId ?? null,
+      homeMachineId: profileForStep(db, todoRow, stepRow.kind)?.machineId ?? null,
       holdReason: stepRow.holdReason,
       holdUntil: stepRow.holdUntil,
     });
