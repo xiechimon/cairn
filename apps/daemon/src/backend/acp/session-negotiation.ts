@@ -8,7 +8,12 @@ import {
   type SetSessionConfigOptionResponse,
 } from '@agentclientprotocol/sdk';
 import type { SessionOpts } from '@cairn/shared';
-import { acpThoughtValue, devinCatalogFamilies, isInternalAntigravityModelId } from '@cairn/shared';
+import {
+  acpThoughtValue,
+  devinCatalogFamilies,
+  devinVariantEffort,
+  isInternalAntigravityModelId,
+} from '@cairn/shared';
 import { DAEMON_VERSION } from '../../version.js';
 import {
   type AcpTurnPolicy,
@@ -40,6 +45,9 @@ import {
 } from './protocol-messages.js';
 import { AcpSession } from './session.js';
 import type { AcpBackendOptions } from './types.js';
+
+const ACP_AUTH_REQUIRED = -32000;
+const ACP_CONFIG_REJECTION_CODES: ReadonlySet<number> = new Set([-32700, -32600, -32601, -32602]);
 
 export async function negotiateAcpSession(params: {
   opts: SessionOpts;
@@ -94,6 +102,7 @@ export async function negotiateAcpSession(params: {
   }, initializeTimeoutMs);
   initializeTimer.unref();
   let agentVersion: number | string = 'unavailable';
+  let setupStep = 'initialize';
   try {
     const initialized = await connection.agent.request(methods.agent.initialize, {
       protocolVersion: PROTOCOL_VERSION,
@@ -101,7 +110,9 @@ export async function negotiateAcpSession(params: {
       clientInfo: { name: 'cairn', version: DAEMON_VERSION },
     });
     agentVersion = initialized.protocolVersion;
-    if (agentVersion !== PROTOCOL_VERSION) throw new Error('Protocol version mismatch');
+    if (agentVersion !== PROTOCOL_VERSION) {
+      throw new StepFailureError('Protocol version mismatch', 'config', { runtime });
+    }
     const caps = initialized.agentCapabilities;
     imageSupport.set(
       `${opts.provider.providerId}/${opts.modelId}`,
@@ -169,6 +180,7 @@ export async function negotiateAcpSession(params: {
       }
     }
     attemptedExternalSlugs.splice(0, attemptedExternalSlugs.length, ...activeExternalSlugs);
+    setupStep = resumeId ? 'session/resume' : 'session/new';
     const sessionMeta =
       adapter.harness === 'claude-code' ? claudeAcpSessionMeta(policy) : undefined;
     const openSessionRequest = async (
@@ -284,18 +296,34 @@ export async function negotiateAcpSession(params: {
     const modelOption = response.configOptions?.find((option) => option.category === 'model');
     let configOptions = response.configOptions ?? [];
     let ranModelId = opts.modelId;
+    let requestedThoughtLevel = opts.thinkingLevel;
     if (modelOption) {
-      if (currentValueOf(modelOption) !== opts.modelId) {
+      let wireModelId = opts.modelId;
+      if (adapter.harness === 'devin' && !selectOptionValues(modelOption).has(wireModelId)) {
+        const variant = devinVariantEffort(wireModelId);
+        const advertised =
+          variant === null
+            ? undefined
+            : [...selectOptionValues(modelOption)].find(
+                (id) => devinVariantEffort(id)?.baseId === variant.baseId,
+              );
+        if (variant !== null && advertised !== undefined) {
+          wireModelId = advertised;
+          requestedThoughtLevel ??= variant.level;
+        }
+      }
+      if (currentValueOf(modelOption) !== wireModelId) {
+        setupStep = 'session/set_config_option (model)';
         const selected = await connection.agent.request<SetSessionConfigOptionResponse>(
           methods.agent.session.setConfigOption,
-          { sessionId, configId: modelOption.id, value: opts.modelId },
+          { sessionId, configId: modelOption.id, value: wireModelId },
         );
         configOptions = selected.configOptions ?? [];
       }
       if (adapter.harness === 'devin') {
         const models = advertisedAcpModels(modelOption, {
           [currentValueOf(modelOption)]: response.configOptions ?? [],
-          [opts.modelId]: configOptions,
+          [wireModelId]: configOptions,
         });
         if (models.length > 0) adapter.onDevinModels?.(devinCatalogFamilies(models));
       } else if (adapter.harness === 'antigravity') {
@@ -303,7 +331,7 @@ export async function negotiateAcpSession(params: {
           modelOption,
           {
             [currentValueOf(modelOption)]: response.configOptions ?? [],
-            [opts.modelId]: configOptions,
+            [wireModelId]: configOptions,
           },
           isInternalAntigravityModelId,
         );
@@ -319,8 +347,8 @@ export async function negotiateAcpSession(params: {
     const thinkingValue =
       thinkingOption === undefined || thinkingValues === undefined
         ? undefined
-        : opts.thinkingLevel !== undefined
-          ? acpThoughtValue(opts.thinkingLevel, thinkingValues)
+        : requestedThoughtLevel !== undefined
+          ? acpThoughtValue(requestedThoughtLevel, thinkingValues)
           : adapter.harness === 'antigravity' &&
               isCoordinatorTurn &&
               (currentValueOf(thinkingOption) === 'high' ||
@@ -333,12 +361,14 @@ export async function negotiateAcpSession(params: {
       thinkingValue !== undefined &&
       currentValueOf(thinkingOption) !== thinkingValue
     ) {
+      setupStep = 'session/set_config_option (thought_level)';
       await connection.agent.request(methods.agent.session.setConfigOption, {
         sessionId,
         configId: thinkingOption.id,
         value: thinkingValue,
       });
     }
+    setupStep = 'session/set_mode';
     const modes = 'modes' in response ? response.modes : null;
     if (policy !== 'normal' || isRestricted) {
       if (modes && modes.availableModes.length > 0) {
@@ -427,7 +457,7 @@ export async function negotiateAcpSession(params: {
     const finalMessage =
       recorded !== null || mapped !== message
         ? mapped
-        : `ACP initialize failed (protocolVersion client=${PROTOCOL_VERSION}, agent=${agentVersion}): ${message}`;
+        : `ACP ${setupStep} failed (protocolVersion client=${PROTOCOL_VERSION}, agent=${agentVersion}): ${message}`;
     const isMissingBinary =
       /^Antigravity executable not found:/.test(finalMessage) || FAILED_SPAWN.test(message);
     const isAuth =
@@ -445,6 +475,20 @@ export async function negotiateAcpSession(params: {
     }
     if (isAuth) {
       throw new StepFailureError(finalMessage, 'auth', { runtime });
+    }
+    const rpcCode = acpErrorCode(error);
+    if (
+      recorded === null &&
+      direct === null &&
+      rpcCode !== undefined &&
+      !isMcpStartupFailure(error)
+    ) {
+      if (rpcCode === ACP_AUTH_REQUIRED) {
+        throw new StepFailureError(finalMessage, 'auth', { runtime });
+      }
+      if (ACP_CONFIG_REJECTION_CODES.has(rpcCode)) {
+        throw new StepFailureError(finalMessage, 'config', { runtime });
+      }
     }
     if (recorded !== null) {
       throw new StepFailureError(finalMessage, recorded.code, recorded.detail);

@@ -330,4 +330,178 @@ describe('ACP structured failure codes (real child processes)', () => {
     expect(failure.failureCode).toBe('missing_tool');
     expect(failure.failureDetail).toEqual({ runtime: 'antigravity', tool: 'does-not-exist-agy' });
   });
+  const FAKE_AGENT_PRELUDE = [
+    "import { createInterface } from 'node:readline';",
+    "import { appendFileSync } from 'node:fs';",
+    'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
+  ];
+
+  async function failureOf(backendOpts: Parameters<typeof createAcpBackend>[0], opts: SessionOpts) {
+    let caught: unknown;
+    try {
+      await createAcpBackend(backendOpts).createSession(opts);
+    } catch (err) {
+      caught = err;
+    }
+    return caught;
+  }
+
+  test('Invalid params from session/set_config_option fails as config and names the setup step and the agent message', async () => {
+    const dir = tempDir('acp-invalid-params');
+    const bin = writeExecutableScript(
+      dir,
+      'agy-invalid-params',
+      [
+        ...FAKE_AGENT_PRELUDE,
+        'const modelConfig = [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "other-model", options: [{ value: "other-model", name: "Other" }] }];',
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
+        '  } else if (msg.method === "session/new") {',
+        '    send({ id: msg.id, result: { sessionId: "s1", configOptions: modelConfig } });',
+        '  } else if (msg.method === "session/set_config_option") {',
+        '    send({ id: msg.id, error: { code: -32602, message: "Invalid params", data: "Invalid value for config option model" } });',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const caught = await failureOf(
+      { harness: 'antigravity', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      sessionOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    const failure = caught as StepFailureError;
+    expect(failure.failureCode).toBe('config');
+    expect(failure.failureDetail).toEqual({ runtime: 'antigravity' });
+    expect(failure.message).toContain('session/set_config_option (model)');
+    expect(failure.message).toContain('Invalid params');
+  });
+
+  test('Invalid params from session/new fails as config at the session/new step', async () => {
+    const dir = tempDir('acp-invalid-params-new');
+    const bin = writeExecutableScript(
+      dir,
+      'agy-invalid-new',
+      [
+        ...FAKE_AGENT_PRELUDE,
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
+        '  } else if (msg.method === "session/new") {',
+        '    send({ id: msg.id, error: { code: -32602, message: "Invalid params" } });',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const caught = await failureOf(
+      { harness: 'antigravity', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      sessionOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    expect((caught as StepFailureError).failureCode).toBe('config');
+    expect((caught as StepFailureError).message).toContain('ACP session/new failed');
+  });
+
+  test('a protocol version mismatch at initialize fails as config', async () => {
+    const dir = tempDir('acp-version-mismatch');
+    const bin = writeExecutableScript(
+      dir,
+      'agy-old-protocol',
+      [
+        ...FAKE_AGENT_PRELUDE,
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ id: msg.id, result: { protocolVersion: 99, agentCapabilities: {} } });',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const caught = await failureOf(
+      { harness: 'antigravity', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      sessionOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    expect((caught as StepFailureError).failureCode).toBe('config');
+    expect((caught as StepFailureError).message).toContain('Protocol version mismatch');
+  });
+
+  test('a process exit during session/new stays runtime_exited', async () => {
+    const dir = tempDir('acp-exit-session-new');
+    const bin = writeExecutableScript(
+      dir,
+      'agy-exit-new',
+      [
+        ...FAKE_AGENT_PRELUDE,
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
+        '  } else if (msg.method === "session/new") {',
+        '    process.exit(1);',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const caught = await failureOf(
+      { harness: 'antigravity', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      sessionOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    expect((caught as StepFailureError).failureCode).toBe('runtime_exited');
+  });
+
+  test('Devin advertising only the medium variant: a swe-2-1-xhigh route keeps the advertised model and sets thought_level to xhigh', async () => {
+    const dir = tempDir('acp-devin-effort-variant');
+    const logFile = join(dir, 'requests.log');
+    const bin = writeExecutableScript(
+      dir,
+      'devin-medium-only',
+      [
+        ...FAKE_AGENT_PRELUDE,
+        `const logFile = ${JSON.stringify(logFile)};`,
+        'const thought = (cur) => ({ id: "thought_level", name: "Thought", category: "thought_level", type: "select", currentValue: cur, options: ["low", "medium", "high", "xhigh", "max"].map((value) => ({ value, name: value })) });',
+        'const model = { id: "model", name: "Model", category: "model", type: "select", currentValue: "swe-2-1-medium", options: [{ value: "swe-2-1-medium", name: "SWE-2.1" }, { value: "swe-2-high", name: "SWE-2" }] };',
+        'const modes = { currentModeId: "accept-edits", availableModes: [{ id: "accept-edits", name: "Accept edits" }, { id: "bypass", name: "Bypass" }] };',
+        'for await (const line of createInterface({ input: process.stdin })) {',
+        '  const msg = JSON.parse(line);',
+        '  if (msg.method === "initialize") {',
+        '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
+        '  } else if (msg.method === "session/new") {',
+        '    send({ id: msg.id, result: { sessionId: "d1", configOptions: [model, thought("medium")], modes } });',
+        '  } else if (msg.method === "session/set_config_option") {',
+        '    appendFileSync(logFile, JSON.stringify(msg.params) + "\\n");',
+        '    const { configId, value } = msg.params;',
+        '    const valid = configId === "model" ? model.options.some((o) => o.value === value) : ["low", "medium", "high", "xhigh", "max"].includes(value);',
+        '    if (!valid) send({ id: msg.id, error: { code: -32602, message: "Invalid params", data: "Invalid value " + value } });',
+        '    else send({ id: msg.id, result: { configOptions: [model, thought(configId === "thought_level" ? value : "medium")] } });',
+        '  } else if (msg.method === "session/set_mode") {',
+        '    send({ id: msg.id, result: {} });',
+        '  }',
+        '}',
+      ].join('\n'),
+    );
+    const handle = await createAcpBackend({
+      harness: 'devin',
+      command: bin,
+      args: ['acp'],
+      initializeTimeoutMs: 2_000,
+    }).createSession({
+      provider: { kind: 'api_key', providerId: 'devin' },
+      modelId: 'swe-2-1-xhigh',
+      thinkingLevel: 'xhigh',
+      cwd: dir,
+      prompt: 'Fix the issue.',
+    });
+    await handle.stop();
+    const requests = readFileSync(logFile, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { configId: string; value: string });
+    expect(requests).toEqual([
+      expect.objectContaining({ configId: 'thought_level', value: 'xhigh' }),
+    ]);
+  });
 });

@@ -34,8 +34,10 @@ Someone who installed Cairn today connects one model provider and one computer a
 | Retry pending when the server restarts | The count survives; the next failure still counts toward three | `apps/server/test/retry-backoff.test.ts` | this change |
 | A retry reuses the build instead of creating one | The count carries over on the same row | `apps/server/test/retry-backoff.test.ts` | this change |
 | Rate-limit hold with a provider reset time | Waits for the reset; not counted toward the cap | `apps/server/test/retry-backoff.test.ts` | this change |
-| `ACP initialize failed (protocolVersion client=1, agent=1): Invalid params` | Stops on the first failure with that message; no retry | `apps/daemon/test/acp-failure-codes.test.ts` | later: row 2 |
-| Agent process exits during `initialize` | Retried as `runtime_exited`, counted by row 1 | `apps/daemon/test/acp-failure-codes.test.ts` | later: row 2 |
+| `ACP initialize failed (protocolVersion client=1, agent=1): Invalid params` | Stops on the first failure with that message; no retry | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
+| Agent process exits during `initialize` | Retried as `runtime_exited`, counted by row 1 | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
+| Devin advertises only `swe-2-1-medium` and the task runs `swe-2-1-xhigh` | Setup succeeds: the advertised model is selected and the thinking level is set to `xhigh` | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
+| Invalid params from a later setup call (model, thinking level, mode) | Stops on the first failure; the message names the failed setup step and carries the agent's text | `apps/daemon/test/acp-failure-codes.test.ts` | this change |
 | Session rule names a model, task has no choice, task looks hard | Runs the rule's model | `apps/server/test/tier-routing.test.ts` | later: row 3 |
 | The picked model returns `model_not_found` | Parked with `model_unavailable` naming the model; no other model runs | `apps/server/test/model-fallback.test.ts` | later: row 3 |
 | The picked provider's computer is offline | Waits with the existing no-computer reason; never moves to another provider | `apps/server/test/model-fallback.test.ts` | later: row 3 |
