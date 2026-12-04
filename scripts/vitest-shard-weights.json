@@ -837,7 +837,6 @@
   "@xiechimon/cairn:test/remote-access.test.ts": 3441,
   "@xiechimon/cairn:test/research-project.test.ts": 1094,
   "@xiechimon/cairn:test/research-retirement.test.ts": 874,
-  "@xiechimon/cairn:test/research-thread.test.ts": 660,
   "@xiechimon/cairn:test/retry-backoff.test.ts": 1631,
   "@xiechimon/cairn:test/retry-lessons.test.ts": 1945,
   "@xiechimon/cairn:test/retry-policy-classes.test.ts": 1525,

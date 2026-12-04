@@ -18,7 +18,6 @@ import {
   composeTaskPromptWithInstruction,
   RESTART_FEEDBACK_MAX_CHARS,
 } from '../src/records/prompts.js';
-import { researchPrompt } from '../src/records/research-prompts.js';
 
 describe('confirmed plan note', () => {
   const TASK_TEXT = buildTaskPromptText('方案位置探针', '降级后的执行步要读到本机已确认的方案。');
@@ -186,20 +185,6 @@ describe('plan first-round and handoff location prompts', () => {
     const composed = composeTaskPromptWithInstruction(TASK_TEXT, CONTRACT);
     expect(composed).toBe(`${TASK_TEXT}\n\n${CONTRACT}`);
   });
-});
-
-describe('research prompts', () => {
-  test.each([1, 2] as const)(
-    'tier %i requires fetched sources and rejects a run with no retrieval',
-    (tier) => {
-      const prompt = researchPrompt({ tier, title: 'Queue', question: 'Which queue fits?' });
-      expect(prompt).toContain('没有实际搜索或抓取页面就视为调研失败');
-      expect(prompt).toContain('列出每个实际抓取的 URL 和抓取日期');
-      expect(prompt).toContain(tier === 1 ? '至少 3 次搜索或抓取' : '至少 5 次子搜索');
-      expect(prompt).toContain('必须由人决定的问题');
-      expect(prompt).toContain('ask_user');
-    },
-  );
 });
 
 describe('task decisions reach the agent through one renderer', () => {

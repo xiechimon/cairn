@@ -10,10 +10,6 @@
       "reason": "Task and step prompt templates sent to agents."
     },
     {
-      "path": "packages/shared/src/records/research-prompts.ts",
-      "reason": "External research prompt templates sent to agents."
-    },
-    {
       "path": "packages/shared/src/records/verify.ts",
       "reason": "Verify and review perspective prompts sent to agents."
     },

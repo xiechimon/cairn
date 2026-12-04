@@ -2,33 +2,16 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { join, resolve } from 'node:path';
 import { orchestrationSourceRef } from '@cairn/shared';
 import Database from 'better-sqlite3';
-import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
-import { afterEach, describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
+import { describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER } from '../src/db/client.js';
-import { machine, step } from '../src/db/schema.js';
-import { claimStep } from '../src/services/machine-claim.js';
-import { openResearchThread } from '../src/services/research-thread.js';
-import {
-  bootServer,
-  insertClaudeSubscription,
-  postProject,
-  seedSessionRoute,
-  type TestServer,
-} from './helpers.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../..');
 const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8')) as {
   entries: { idx: number; tag: string; when: number }[];
 };
-
-const disposables: TestServer[] = [];
-afterEach(() => {
-  for (const s of disposables.splice(0)) s.dispose();
-});
 
 describe('0263 retire info-card pipeline & schedule migration', () => {
   test('0262 -> 0263 migrates orchestration info schedules onto same-team unarchived threads, keeps event/orphaned/cross-team on code todos, preserves done info todos, and enforces SQL XOR check', () => {
@@ -172,7 +155,7 @@ describe('0263 retire info-card pipeline & schedule migration', () => {
     }
   });
 
-  test('retired info-card runner/tools/protocol files are removed while openResearchThread still claims session steps on plain host runners', async () => {
+  test('retired info-card runner/tools/protocol files stay removed', () => {
     for (const rel of [
       'apps/server/src/coordinator/runtime/info-card-runner.ts',
       'apps/server/src/coordinator/runtime/info-card-guard.ts',
@@ -185,51 +168,5 @@ describe('0263 retire info-card pipeline & schedule migration', () => {
     ]) {
       expect(existsSync(join(REPO_ROOT, rel))).toBe(false);
     }
-
-    const s = bootServer();
-    disposables.push(s);
-    insertClaudeSubscription(s);
-    s.db
-      .insert(machine)
-      .values(
-        readyMachine({
-          id: 'plain-mac',
-          teamId: s.team.id,
-          name: 'Plain Mac',
-          online: true,
-          claudeCodeReport: { installed: true, hostname: 'Plain Mac', models: [] },
-          capabilities: {
-            mcpServers: [],
-            skills: [],
-            executor: 'host',
-            computer: false,
-          },
-        }),
-      )
-      .run();
-    const projectId = await postProject(s.app, 'research-plain');
-    seedSessionRoute(s, { machineId: 'plain-mac' });
-    const opened = openResearchThread(s.svc, {
-      teamId: s.team.id,
-      projectId,
-      title: 'Check CI flake',
-      question: 'Why did vitest fail?',
-      tier: 1,
-    });
-    const claimed = await claimStep(
-      {
-        ...s.svc,
-        box: s.secretBox,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-      },
-      'plain-mac',
-      s.team.id,
-      0,
-      'http://localhost',
-    );
-    expect(claimed?.step.buildId).toBe(opened.buildId);
-    const stepRow = s.db.select().from(step).where(eq(step.buildId, opened.buildId)).get();
-    expect(stepRow?.status).toBe('claimed');
   });
 });

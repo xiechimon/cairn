@@ -1131,7 +1131,7 @@
       "status": "shipped",
       "code": {
         "server": [
-          "apps/server/src/services/research-thread.ts"
+          "apps/server/src/services/projects.ts"
         ],
         "daemon": [
           "apps/daemon/src/backend/web-search.ts"

@@ -37,7 +37,6 @@ const PROMPT_FILES = [
   'apps/server/src/services/memory-edit.ts',
   'apps/daemon/src/step-prompt.ts',
   'packages/shared/src/records/prompts.ts',
-  'packages/shared/src/records/research-prompts.ts',
 ];
 
 const rel = (path) => relative(REPO_ROOT, path).split(sep).join('/');

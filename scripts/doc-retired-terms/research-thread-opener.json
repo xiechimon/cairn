@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(?:openResearchThread|researchPrompt|RESEARCH_TIERS|ResearchTier)\\b",
+  "canary": "openResearchThread",
+  "reason": "the research thread opener and its tiered research prompt had no product caller after b83061020 and were deleted on 2026-12-04; outside research is a task created with create_todo",
+  "baseline": {}
+}

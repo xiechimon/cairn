@@ -4,7 +4,6 @@ export const deliverableKindSchema = z.enum(['page', 'slides', 'image']);
 export type DeliverableKind = z.infer<typeof deliverableKindSchema>;
 
 export const DELIVERABLES_MESSAGE_PREFIX = 'deliverables-';
-export const REPORT_FILE_NAME = 'report.md';
 export const infoReportMessageSchema = z.object({
   kind: z.literal('info-report'),
   attachmentId: z.string(),
