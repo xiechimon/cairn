@@ -16,9 +16,9 @@ import {
   bootRealServer,
   daemonLogLines,
   makeDaemonHome,
-  pinSessionRouteMachine,
   type RealServer,
   seedWorld,
+  setDefaultRunner,
   spawnCliDaemon,
   startLegacyBuild,
   waitFor,
@@ -292,7 +292,7 @@ describe('#1026/#1028 final-report failure recovery (real process restarts)', ()
       .get();
     if (daemonMachine === undefined)
       throw new Error('daemon machine row missing (enroll not persisted)');
-    pinSessionRouteMachine(server, daemonMachine.id);
+    setDefaultRunner(server, daemonMachine.id);
     await waitFor(
       () => logLines().some((l) => l.includes(`new session ${daemonWorld.buildId}`)),
       90_000,

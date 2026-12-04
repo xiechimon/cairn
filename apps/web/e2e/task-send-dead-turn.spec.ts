@@ -322,9 +322,10 @@ test('Devin live tool progress and output token count survive an F5 page reload'
   );
   await api(
     `/api/teams/${teamId}/routing-rules/session`,
-    { provider: 'e2e-relay-f5', modelId: 'e2e-model-f5', machineId },
+    { provider: 'e2e-relay-f5', modelId: 'e2e-model-f5' },
     'PATCH',
   );
+  await api(`/api/machines/${machineId}`, { isDefault: true }, 'PATCH');
 
   const project = await api<{ id: string }>('/api/projects', { name: 'Devin Live', teamId });
   const todo = await api<{ id: string }>(`/api/projects/${project.id}/todos`, {

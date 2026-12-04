@@ -27,6 +27,7 @@ import {
   project as projectTable,
   provider as providerTable,
   routingRule as routingRuleTable,
+  team as teamTable,
   todo as todoTable,
   workPolicy as workPolicyTable,
 } from '../../apps/server/src/db/schema.js';
@@ -580,11 +581,11 @@ export function updateSessionPolicy(
     .run();
 }
 
-export function pinSessionRouteMachine(server: RealServer, machineId: string): void {
+export function setDefaultRunner(server: RealServer, machineId: string): void {
   server.db
-    .update(routingRuleTable)
-    .set({ machineId })
-    .where(and(eq(routingRuleTable.teamId, server.teamId), eq(routingRuleTable.use, 'session')))
+    .update(teamTable)
+    .set({ defaultMachineId: machineId })
+    .where(eq(teamTable.id, server.teamId))
     .run();
 }
 
