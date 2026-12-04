@@ -2,6 +2,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, realpathSync } from 'node:fs';
+import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
@@ -16,6 +17,20 @@ const IDENTITY = {
 export function failedJobNames(jobs) {
   return [
     ...new Set(jobs.filter((job) => RED_JOB.has(job.conclusion)).map((job) => job.name)),
+  ].sort();
+}
+
+export function retryGreenJobs(jobs, annotationsOf) {
+  return [
+    ...new Set(
+      jobs
+        .filter((job) => RED_JOB.has(job.conclusion))
+        .filter(
+          (job) => (job.steps ?? []).filter((step) => RED_JOB.has(step.conclusion)).length === 1,
+        )
+        .filter((job) => annotationsOf(job).some((note) => note.title === RETRY_GREEN_TITLE))
+        .map((job) => job.name),
+    ),
   ].sort();
 }
 
@@ -39,12 +54,22 @@ export function fixedSince(runs, { redSha, isAncestor }) {
   );
 }
 
-export function guardDecision({ attempt, failed, baselineFailed, suspects, fixed = false }) {
+export function guardDecision({
+  attempt,
+  failed,
+  baselineFailed,
+  suspects,
+  fixed = false,
+  retryGreen = [],
+}) {
   if (failed.length === 0) return { action: 'none' };
   if (attempt < 2) return { action: 'rerun' };
   if (fixed) return { action: 'fixed' };
+  const flaky = new Set(retryGreen);
+  const failing = failed.filter((name) => !flaky.has(name));
+  if (failing.length === 0) return { action: 'retry-green', jobs: failed };
   const known = new Set(baselineFailed);
-  const jobs = failed.filter((name) => !known.has(name));
+  const jobs = failing.filter((name) => !known.has(name));
   if (jobs.length === 0) return { action: 'inherited' };
   const owned = suspects.filter((commit) => ownerOf(commit.body)?.key !== `lane:${GUARD_LANE}`);
   if (owned.length === 0) return { action: 'guard-only', jobs };
@@ -133,7 +158,17 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
   };
 
-  const failed = failedJobNames(jobsOf(repo, runId, attempt));
+  const attemptJobs = jobsOf(repo, runId, attempt);
+  const failed = failedJobNames(attemptJobs);
+  const annotations = new Map();
+  const annotationsOf = (job) => {
+    if (!annotations.has(job.id))
+      annotations.set(
+        job.id,
+        ghJson([`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`]),
+      );
+    return annotations.get(job.id);
+  };
   const mainRuns =
     ghJson([
       `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100`,
@@ -162,6 +197,7 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     baselineFailed,
     suspects,
     fixed: fixedSince(mainRuns, { redSha, isAncestor }),
+    retryGreen: attempt < 2 ? [] : retryGreenJobs(attemptJobs, annotationsOf),
   });
   console.log(`[main-guard] ${redSha.slice(0, 9)} attempt ${attempt}: ${decision.action}`);
 
@@ -172,6 +208,17 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
       { stdio: 'inherit' },
     );
     process.exit(rerun.status ?? 1);
+  }
+  if (decision.action === 'retry-green') {
+    const notes = attemptJobs
+      .filter((job) => decision.jobs.includes(job.name))
+      .flatMap((job) => annotationsOf(job))
+      .filter((note) => note.title === RETRY_GREEN_TITLE)
+      .map((note) => note.message);
+    console.log(
+      `::warning::main-guard: ${decision.jobs.join(', ')} failed only the flake-ledger retry-green rule (${runUrl}); not reverting ${redSha.slice(0, 9)}. ${notes.join(' ')}`,
+    );
+    process.exit(0);
   }
   if (decision.action === 'guard-only') {
     comment(

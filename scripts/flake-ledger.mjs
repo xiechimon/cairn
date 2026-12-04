@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export const RETRY_GREEN_TITLE = 'flake-ledger-retry-green';
 
 export function loadFlakeLedger({ cwd = REPO_ROOT, now = new Date(), ledgerPath = null } = {}) {
   const file = ledgerPath ?? join(cwd, 'scripts/flake-ledger.json');
@@ -67,9 +68,12 @@ export function reportRetryGreen(
     );
   }
   if (verdict.unlisted.length > 0) {
-    console.error(
-      `flake ledger: unlisted ${label} file(s) went green on retry: ${verdict.unlisted.join(', ')}. Fix the flake or add owner+expiry to scripts/flake-ledger.json.`,
-    );
+    const message = `flake ledger: unlisted ${label} file(s) went green on retry: ${verdict.unlisted.join(', ')}. Fix the flake or add owner+expiry to scripts/flake-ledger.json.`;
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error title=${RETRY_GREEN_TITLE}::${message}`);
+    } else {
+      console.error(message);
+    }
   }
   return { failed: verdict.unlisted.length > 0, ...verdict };
 }

@@ -5,6 +5,7 @@ import test from 'node:test';
 import {
   loadFlakeLedger,
   playwrightFileId,
+  RETRY_GREEN_TITLE,
   reportRetryGreen,
   retryGreenVerdict,
 } from './flake-ledger.mjs';
@@ -80,6 +81,25 @@ test('reportRetryGreen passes a listed flake and fails an unlisted retry-green',
   assert.equal(
     reportRetryGreen(['apps/web/e2e/unlisted.spec.ts'], { cwd: root, now }).failed,
     true,
+  );
+});
+
+test('under GitHub Actions an unlisted retry-green is annotated with the title main-guard reads', (t) => {
+  const root = ledgerFixture(t, [row]);
+  const lines = [];
+  const log = t.mock.method(console, 'log', (line) => lines.push(line));
+  t.mock.method(console, 'error', () => {});
+  const before = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  t.after(() => {
+    if (before === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = before;
+  });
+  reportRetryGreen(['apps/web/e2e/unlisted.spec.ts'], { cwd: root, now: new Date('2026-11-25') });
+  log.mock.restore();
+  assert.match(
+    lines.join('\n'),
+    new RegExp(`^::error title=${RETRY_GREEN_TITLE}::flake ledger: unlisted`),
   );
 });
 

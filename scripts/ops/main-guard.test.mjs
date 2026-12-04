@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   buildRevert,
@@ -11,6 +12,7 @@ import {
   guardDecision,
   pickBaseline,
   repoIdentity,
+  retryGreenJobs,
   revertMessage,
 } from './main-guard.mjs';
 
@@ -49,6 +51,52 @@ test('a new failure that survives the rerun reverts the commits since the last f
       suspects,
     }),
     { action: 'revert', jobs: ['desktop-smoke'], suspects },
+  );
+});
+
+const job = (name, steps) => ({
+  id: name.length,
+  name,
+  conclusion: 'failure',
+  steps: steps.map((conclusion) => ({ conclusion })),
+});
+const ledgerNote = { title: RETRY_GREEN_TITLE, message: 'flake ledger: unlisted spec' };
+
+test('a rerun whose tests passed and only the flake-ledger rule failed is reported, not reverted', () => {
+  const jobs = [job('e2e-affected (3)', ['success', 'failure', 'skipped'])];
+  const retryGreen = retryGreenJobs(jobs, () => [ledgerNote]);
+  assert.deepEqual(retryGreen, ['e2e-affected (3)']);
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['e2e-affected (3)'],
+      baselineFailed: [],
+      suspects: [commit('a', 'm-1/lane')],
+      retryGreen,
+    }),
+    { action: 'retry-green', jobs: ['e2e-affected (3)'] },
+  );
+});
+
+test('a repeat failure that fails its tests on rerun still reverts, even beside a ledger-only job', () => {
+  const jobs = [
+    job('e2e-affected (3)', ['success', 'failure']),
+    job('check', ['failure']),
+    job('e2e-affected (1)', ['failure', 'failure']),
+  ];
+  const notes = (j) => (j.name === 'check' ? [] : [ledgerNote]);
+  const retryGreen = retryGreenJobs(jobs, notes);
+  assert.deepEqual(retryGreen, ['e2e-affected (3)']);
+  const suspects = [commit('a', 'm-1/lane')];
+  assert.deepEqual(
+    guardDecision({
+      attempt: 2,
+      failed: ['check', 'e2e-affected (1)', 'e2e-affected (3)'],
+      baselineFailed: [],
+      suspects,
+      retryGreen,
+    }),
+    { action: 'revert', jobs: ['check', 'e2e-affected (1)'], suspects },
   );
 });
 
