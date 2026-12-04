@@ -548,7 +548,7 @@ export async function runCoordinatorTurn(
       answer.stopReason === 'stop' &&
       answer.content.some((block) => block.type === 'text' && block.text.trim() !== '')
         ? (api.canSuggestReplies?.(stepId) ?? Promise.resolve(false))
-            .then((allowed) =>
+            .then(async (allowed) =>
               allowed
                 ? suggestAfterTurn(
                     deps.models.models,
@@ -557,6 +557,7 @@ export async function runCoordinatorTurn(
                     context,
                     { threadId, stepId },
                     suggestionSignal,
+                    (await api.latestOwnerWords?.(stepId)) ?? null,
                   )
                 : null,
             )

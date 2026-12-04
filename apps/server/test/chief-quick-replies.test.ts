@@ -221,6 +221,27 @@ describe('suggest_replies (Coordinator quick replies)', () => {
     expect(JSON.parse(String(row?.content)).replies).toEqual(['先做项目计划']);
   });
 
+  test('keeps only chips in the language of the owner’s latest message, from either writer', async () => {
+    const w = await setup();
+    w.userTurn('What changed in the last task?');
+    const turn = await w.claim();
+    const api = createCoordinatorServerApi({
+      ...w.s.svc,
+      box: w.s.secretBox,
+      reposDir: w.s.reposDir,
+      attachmentsDir: w.s.attachmentsDir,
+    });
+    await api.suggestReplies?.(turn.step.id, ['好的，完成后告诉我', 'Show me the diff']);
+    expect(JSON.parse(String(quickRows(w)[0]?.content)).replies).toEqual(['Show me the diff']);
+    await w.done(turn.step.id, 'hello.txt now says Hello, Cairn.');
+    w.userTurn('再解释一下');
+    const next = await w.claim();
+    const res = await w.tool(next.step.id, { replies: ['Give me an example', '给我举个例子'] });
+    expect(await res.json()).toEqual({ text: JSON.stringify({ shown: ['给我举个例子'] }) });
+    const row = quickRows(w).find((row) => row.id === quickRepliesRowId(next.step.id));
+    expect(JSON.parse(String(row?.content)).replies).toEqual(['给我举个例子']);
+  });
+
   test('post-turn suggestions do not publish after a newer owner message or pending question', async () => {
     const w = await setup();
     w.userTurn('再解释一下');

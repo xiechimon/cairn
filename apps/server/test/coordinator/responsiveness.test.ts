@@ -56,11 +56,13 @@ function makeStreamingProvider(handlers: Handler[], predicted: string[] = []) {
     tokensPerSecond: 1e9,
   });
   const requests: RecordedRequest[] = [];
+  const predictions: ModelContext['messages'][] = [];
   let callIndex = 0;
   const provider: Provider = {
     ...base.provider,
     streamSimple(model, context, options) {
       if (context.messages[0]?.content === SUGGEST_REPLIES_ASK) {
+        predictions.push(structuredClone(context.messages));
         const stream = createAssistantMessageEventStream();
         const message: AssistantMessage = {
           ...fauxAssistantMessage(JSON.stringify({ replies: predicted })),
@@ -87,7 +89,7 @@ function makeStreamingProvider(handlers: Handler[], predicted: string[] = []) {
       return handler(context, model as Model<never>, options, rec);
     },
   };
-  return { base, provider, requests };
+  return { base, provider, requests, predictions };
 }
 
 function slowTextStream(
@@ -710,6 +712,49 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
       .where(eq(chiefMessage.id, quickRepliesRowId(report!.id)))
       .get();
     expect(JSON.parse(String(chips?.content ?? '{}')).replies).toEqual(['看看改动']);
+  }, 20_000);
+
+  it('asks for quick replies in the language of the owner’s latest message, leaving out Cairn’s event prompts', async () => {
+    const w = await world('先看看这个项目');
+    const p = makeStreamingProvider(
+      [
+        (_ctx, model) => instantStream(model, fauxAssistantMessage('好的，我看看')),
+        (_ctx, model) => instantStream(model, fauxAssistantMessage('The task is done.')),
+        (_ctx, model) =>
+          instantStream(model, fauxAssistantMessage('The last task changed hello.txt.')),
+      ],
+      ['Show me the diff'],
+    );
+    const c = boot(w, p.base, { fixedProviders: [p.provider] });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+    await c.idle();
+    enqueueChiefStep(
+      { db: w.s.db, hub: w.s.hub, user: w.s.user, machineHub: w.s.machineHub },
+      w.threadId,
+      {
+        trigger: 'settle',
+        provenance: 'todo-settle',
+        ownerMessageIds: [],
+        prompt: '任务已完成，请用 notify_user 告诉用户结果',
+      },
+    );
+    await c.idle();
+    await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: 'What changed in the last task?',
+    });
+    await c.idle();
+    const asked = JSON.parse(String(p.predictions.at(-1)?.[1]?.content ?? '{}')) as {
+      latestUserMessage?: string;
+      conversation?: { role: string; content: string }[];
+    };
+    expect(asked.latestUserMessage).toBe('What changed in the last task?');
+    expect(asked.conversation).toEqual([
+      { role: 'assistant', content: '好的，我看看' },
+      { role: 'assistant', content: 'The task is done.' },
+      { role: 'user', content: 'What changed in the last task?' },
+      { role: 'assistant', content: 'The last task changed hello.txt.' },
+    ]);
   }, 20_000);
 
   it('silence guard triggers at 4 silent tool calls and >=12s elapsed, ignores failed notify_user isError=true, resets on visible text or ok notify_user/ask_user, completes slow non-subagent tools before steer, keeps slow subagent barge-in, and stays off in event turns', async () => {

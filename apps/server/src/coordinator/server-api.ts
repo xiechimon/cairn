@@ -33,6 +33,7 @@ import {
   stoppedCoordinatorTurns,
 } from '../services/coordinator-inputs.js';
 import { bindCoordinatorRun, coordinatorRuns } from '../services/coordinator-runs.js';
+import { latestOwnerWordsOf } from '../services/coordinator-steps.js';
 import { stopStepComputer } from '../services/machine-computer.js';
 import {
   isChiefConversation,
@@ -399,6 +400,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
       applyResetLive(stepId);
     },
     canSuggestReplies: async (stepId) => canSuggestReplies(stepId),
+    latestOwnerWords: async (stepId) => latestOwnerWordsOf(deps.db, stepRow(stepId).buildId),
     scheduledRun: async (stepId) => readSchedule(deps.db, stepId).scheduleId !== null,
     suggestReplies: async (stepId, replies) => {
       if (!canSuggestReplies(stepId)) return;

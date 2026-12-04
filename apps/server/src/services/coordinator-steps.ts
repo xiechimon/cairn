@@ -438,6 +438,28 @@ function withoutTaskRequestEnvelope(text: string): string {
   return stripTurnContext(kept.join('\n'));
 }
 
+export function latestOwnerWordsOf(db: Db, threadId: string): string | null {
+  for (const row of recentOwnerRows(db, threadId)) {
+    const words = withoutTaskRequestEnvelope(ownerTextOf(row.content)).trim();
+    if (words !== '') return words;
+  }
+  return null;
+}
+
+export function repliesInOwnerLanguage(
+  db: Db,
+  threadId: string,
+  replies: readonly string[],
+): string[] {
+  const words = latestOwnerWordsOf(db, threadId);
+  const owner = words === null ? null : replyLanguageOf(words);
+  if (owner === null) return [...replies];
+  return replies.filter((reply) => {
+    const language = replyLanguageOf(reply);
+    return language === null || language === owner;
+  });
+}
+
 function definiteLanguageOf(words: string): string | null {
   const language = replyLanguageOf(words);
   return language === null || language === REPLY_LANGUAGE_GENERIC ? null : language;

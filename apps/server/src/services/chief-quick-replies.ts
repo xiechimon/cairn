@@ -11,6 +11,7 @@ import { step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { isOwnerTurn, upsertChiefMessage } from './chief-store.js';
+import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import type { ConversationStreamHub } from './events.js';
 import { readSchedule } from './step-groups/schedule.js';
 
@@ -19,9 +20,9 @@ export function storeQuickReplies(
   threadId: string,
   stepId: string,
   replies: readonly string[],
-): void {
-  const sanitized = sanitizeQuickReplies([...replies]);
-  if (!sanitized.ok) return;
+): string[] {
+  const sanitized = sanitizeQuickReplies(repliesInOwnerLanguage(deps.db, threadId, replies));
+  if (!sanitized.ok) return [];
   const row = {
     id: quickRepliesRowId(stepId),
     role: 'system' as const,
@@ -34,6 +35,7 @@ export function storeQuickReplies(
   };
   const stored = upsertChiefMessage(deps.db, { ...row, threadId });
   deps.convHub?.publishMessage(threadId, stored);
+  return sanitized.replies;
 }
 
 export function suggestQuickReplies(
@@ -67,6 +69,7 @@ export function suggestQuickReplies(
       `${SUGGEST_REPLIES_TOOL_NAME} rejected: a scheduled run is not a conversation, so there is no reply to suggest`,
     );
   }
-  storeQuickReplies(deps, ctx.threadId, turn.id, sanitized.replies);
-  return JSON.stringify({ shown: sanitized.replies });
+  return JSON.stringify({
+    shown: storeQuickReplies(deps, ctx.threadId, turn.id, sanitized.replies),
+  });
 }

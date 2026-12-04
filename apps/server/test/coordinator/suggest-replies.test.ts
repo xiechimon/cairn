@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { zstdDecompressSync } from 'node:zlib';
+import { MEMORY_RECALL_HEADING, TURN_STATE_OPEN } from '@cairn/shared';
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -302,6 +303,50 @@ it('includes up to three bounded recentTools summaries from the latest turn only
   );
 });
 
+it('sends the owner’s latest words and only what he wrote, without Cairn’s event prompts or injected context', async () => {
+  const faux = fauxProvider({ provider: 'stub', models: [{ id: 'm', contextWindow: 200_000 }] });
+  const requests: Message[][] = [];
+  faux.setResponses([
+    (context: { messages: Message[] }) => {
+      requests.push(context.messages);
+      return fauxAssistantMessage('{"language":"English","replies":["Show me the diff"]}');
+    },
+  ]);
+  const { models } = createCoordinatorModels([faux.provider]);
+  const messages: Message[] = [
+    {
+      role: 'user',
+      content: `Change the greeting in hello.txt\n\n${TURN_STATE_OPEN}\n团队状态：1 个任务进行中\n</turn_state>\n\n${MEMORY_RECALL_HEADING}按相关度）\n- 部署机：omarchy`,
+      timestamp: 1,
+    },
+    fauxAssistantMessage('Arranged as a task.'),
+    {
+      role: 'user',
+      content: '[wake:settle] provenance=watch:t1\n任务已完成，请用 notify_user 告诉用户结果',
+      timestamp: 2,
+    },
+    fauxAssistantMessage('The task is done.'),
+  ];
+  const result = await requestSuggestedReplies(
+    models,
+    { provider: 'stub', modelId: 'm' },
+    messages,
+    undefined,
+    'Change the greeting in hello.txt',
+  );
+  expect(result?.replies).toEqual(['Show me the diff']);
+  const payload = JSON.parse(requests[0]?.at(-1)?.content as string) as {
+    latestUserMessage?: string;
+    conversation: { role: string; content: string }[];
+  };
+  expect(payload.latestUserMessage).toBe('Change the greeting in hello.txt');
+  expect(payload.conversation).toEqual([
+    { role: 'user', content: 'Change the greeting in hello.txt' },
+    { role: 'assistant', content: 'Arranged as a task.' },
+    { role: 'assistant', content: 'The task is done.' },
+  ]);
+});
+
 it('filters plumbing tools and resolves underlying call_tool names in recentTools', async () => {
   const faux = fauxProvider({ provider: 'stub', models: [{ id: 'm', contextWindow: 200_000 }] });
   const requests: Message[][] = [];
@@ -427,6 +472,16 @@ describe('repliesFromModelText', () => {
       '字'.repeat(32),
     ]);
     expect(repliesFromModelText(JSON.stringify({ replies: ['字'.repeat(33)] }))).toEqual([]);
+  });
+
+  it('gives English the same visual length as Chinese, counting a CJK character as two columns', () => {
+    const english = 'Show me the diff for the greeting change';
+    expect(repliesFromModelText(JSON.stringify({ replies: [english, 'a'.repeat(65)] }))).toEqual([
+      english,
+    ]);
+    expect(repliesFromModelText(JSON.stringify({ replies: ['a'.repeat(64)] }))).toEqual([
+      'a'.repeat(64),
+    ]);
   });
 
   it('keeps a wildcard name whole instead of showing a cut-off reply', () => {
