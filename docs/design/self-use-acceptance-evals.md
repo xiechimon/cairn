@@ -14,8 +14,8 @@ This is test tooling for the scope freeze, not a product feature: it adds no pro
 | 4 | Scenario 4, WeChat both ways: the recording adapter, burst, single answer, and a real task whose result returns to the same chat; absorbs `eval/im-delivery/` | Image input; real WeChat accounts | `eval/self-use/wechat.ts` | `eval/self-use/wechat.test.ts` |
 | 5 | Scenario 5, computer and browser: local fake job board, résumé file in an isolated home, shortlist written, no external action taken | The owner's real Chrome, the real recruiting site, any login | `eval/self-use/computer.ts`, `eval/self-use/fixtures/job-board-server.ts` | `eval/self-use/computer.test.ts` |
 | 6 | Scenario 1, code task: a verified historical Cairn bug, real task on Sonnet 5.5, landed commit, hidden regression files | Devin lane tasks; feature work; the owner's production repo | `eval/self-use/code-task.ts`, `eval/self-use/cases.json` | `eval/self-use/code-task.test.ts` |
-| 7 | One runner `eval/self-use/run.ts`: 3 repetitions, pass rule, `daily.json`, scorecard section, per-change smoke trigger, tw-dev wiring once the host-move slice lands | Editing `scripts/ops/eval-daily*` | `eval/self-use/run.ts`, `scripts/ops/self-use-scorecard.mjs` | `eval/self-use/run.test.ts` |
-| 8 | Retire what the five evals replace: `eval/im-delivery/`, the product tasks `browser-release-audit` and `multifile-journey-fix`; change the headline to the five scenarios | The 28 scripted runtime replays and the 20 Devin lane tasks (kept as breadth, no longer headline) | `eval/suite.json`, `eval/README.md` | `eval/self-use/run.test.ts` |
+| 7 | One runner `eval/self-use/run.ts`: 1 repetition by default and 3 for sign-off or flake checks, pass rule, `daily.json`, scorecard section, per-change smoke trigger, tw-dev wiring once the host-move slice lands | Editing `scripts/ops/eval-daily*` | `eval/self-use/run.ts`, `scripts/ops/self-use-scorecard.mjs` | `eval/self-use/run.test.ts` |
+| 8 | Retire what the five evals replace: `eval/im-delivery/`, the product tasks `browser-release-audit` and `multifile-journey-fix`; change the headline to the five scenarios | The 28 scripted runtime replays and the 20 Devin lane tasks (retired by the owner's decision of 2026-12-04, in separate deletion slices, not by this plan) | `eval/suite.json`, `eval/README.md` | `eval/self-use/run.test.ts` |
 
 Order of slices: 1, 2 (the real 12-04 failure), 3, 4, 5, 6 (most expensive, needs a backend spike), 7, 8. Each lands alone through pre-flight. `eval/**` is the judge: the exam is read from the merge-base, so a change cannot rewrite its own scenarios (`AGENTS.md`).
 
@@ -30,7 +30,7 @@ Newcomer first: the person who reads this suite's output is the owner, who canno
 | Messages the Coordinator from WeChat | `eval/im-delivery/` runs through an opencode shim model, not the product's provider route | The same four cases run on the product's own Haiku 5.5 route, and the task result is a real task |
 | Hands Cairn a code fix | 20 Devin lane tasks, a different executor from the one he uses | A real task on Sonnet 5.5 must produce a landed commit that passes hidden regression files |
 | Has Cairn use his computer and browser | One browser task on a deepseek model with no Coordinator | Haiku 5.5 and Sonnet 5.5 browse a fake job board and read a résumé; the shortlist is checked against a known answer |
-| He looks at the result | Per-case pass/fail over scripted trials | Five scenarios, each 3 of 3 or red, with provider outages shown separately as infra |
+| He looks at the result | Per-case pass/fail over scripted trials | Five scenarios, each pass or red (1 repetition weekly, 3 of 3 for sign-off), with provider outages shown separately as infra |
 
 What it needs: his Anthropic API key in a `0600` file on tw-dev (see Common stack), the shared slot and port rules of `docs/ops/worktrees-and-ports.md`, and `agent-browser` from the managed runtime. It uses a throwaway `CAIRN_HOME`, never the production server, runner or database. When it fails, the owner sees the failed check name from server state (for example `no-schedule`), the scenario, and whether the cause was product or infra.
 
@@ -145,9 +145,14 @@ Prices are the catalog values above (measured); token volumes are inferred until
 | 5 computer | 0.30 USD | 2.00 USD |
 | Total, one repetition of all five | about 2.35 USD | 6.60 USD |
 
-- **Daily**, on tw-dev, once a day, all five scenarios, 3 repetitions each: 15 trials, about 7 USD central and at most about 20 USD hard cap per day, about 30 to 40 minutes of wall time. It is a second job beside the existing daily eval run; the host move itself is the other slice.
-- **On changes** to Coordinator or task paths, if the cost allows: the smoke is scenarios 2 to 5, 1 repetition, about 0.85 USD. Counts from git history (measured, `origin/main`, last 7 days): 1064 commits in total, 75 touching `apps/server/src/coordinator`, 74 touching `apps/daemon/src/backend`, so about 21 qualifying landings a day at the upper bound, which would be about 18 USD a day if every landing ran it. Recommendation: run it per queue candidate batch, at most every 3 hours (at most 8 runs, about 7 USD a day), informational and not blocking until the first month of daily data shows its false-red rate; scenario 1 runs only in the daily job.
-- Total about 14 USD a day, about 420 USD a month at the recommended rates. This needs the owner's yes.
+Schedule approved by the owner on 2026-12-04, after he judged the daily 3-repetition plan too expensive:
+
+- **Daily drift detection** is the free `scripts/ops/self-use-scorecard.mjs` run on his real use. No model call is made.
+- **On a change**, only the affected scenario runs, once (1 repetition). A change to Coordinator or task paths does not run all five.
+- **Weekly**, on tw-dev, one full five-scenario run with 1 repetition: about 2.35 USD central, 6.60 USD hard cap per run.
+- **3 repetitions** only for the Phase 4 sign-off, or to tell a flake from a real failure after a red single run. The 3-of-3 pass rule applies to those runs.
+- **Scenario 1 (code task)** has a 1 USD cap per run, down from the 3.00 USD in the table above; a run that would exceed it ends as `incomplete`.
+- **Target**: about 15 to 25 USD a month.
 
 ## What it reuses, and what it makes redundant
 
@@ -159,8 +164,8 @@ Prices are the catalog values above (measured); token volumes are inferred until
 | `eval/harness/product-eval.ts` fixture server and `agent-browser` resolution, `product-tasks.ts` blinding | Reused by scenarios 2 and 5 |
 | `eval/behavior/` real-model judgment cases | Stay; they cover judgment cases outside the five scenarios; not redundant |
 | Product tasks `browser-release-audit`, `multifile-journey-fix` | Redundant once scenarios 5 and 1 are green; deleted in slice 8 |
-| 20 Devin lane tasks | Kept as breadth; not the executor the owner uses, so no longer headline; decision to delete after 30 days of scenario 1 data |
-| 28 scripted runtime replays (84 trials) and 2 canaries | None touches schedule, mail, WeChat, browser or computer paths (measured: searched the task files), so none is made redundant on day one; they stop counting in the headline. After 30 days, any replay that never failed while the five evals caught the real regressions is deleted; no new scripted replays are added (`scripts/test-integrity-gate.mjs`) |
+| 20 Devin lane tasks | Retired by the owner's decision of 2026-12-04 ("retire the old eval and the self-deceiving ones"): every instruction names the file and the fix, and the executor is `devin -p`, not the one the owner uses |
+| 28 scripted runtime replays (84 trials) and 2 canaries | Retired by the same decision: their model answers are scripted, so they measure the script. The five evals replace them; no new scripted replays are added (`scripts/test-integrity-gate.mjs`) |
 
 ## Owner's real use becomes monitoring
 
@@ -192,5 +197,5 @@ Prices are the catalog values above (measured); token volumes are inferred until
 ## Open questions for the owner
 
 1. For scenario 1, the task backend that runs Sonnet 5.5 on tw-dev with his API key: the pi backend, or the Claude Code backend, which needs a subscription login if it cannot take a metered key. The spike in slice 6 decides; if only a subscription login works he must provide one.
-2. Approval of the recommended spend (about 14 USD a day, about 420 USD a month) and whether the per-change smoke may block landing or stays informational for the first month.
+2. Settled 2026-12-04: the schedule in "Cost and schedule" (about 15 to 25 USD a month). The per-change run is informational and does not block landing for the first month.
 3. Which language the requests are sent in: the owner's language (Chinese, how he talks to Cairn), English, or both, which doubles the cost of scenarios 2 to 5. Recommendation: his language only.
