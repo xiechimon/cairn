@@ -31,6 +31,7 @@ import { taskLink } from './chief.js';
 import { askQuestionContentOf, isOwnerAnswered } from './chief-question-store.js';
 import { existingCoordinatorThread } from './chief-rows.js';
 import { insertChiefMessageOnce } from './chief-store.js';
+import { inOwnerLanguage } from './coordinator-steps.js';
 import { taskModelCandidates } from './providers.js';
 import { resolveTaskReplyContext } from './task-reply-context.js';
 import { createAutonomousTodo, type TodoDeps, updateAutonomousTodo } from './todos.js';
@@ -689,7 +690,10 @@ export function createRequestTodo(
   requireTeamTodos(db, ctx.teamId, params.dependsOn ?? []);
   const keys = new Set(cited.map((c) => segmentKey(c.quoteSource)));
   const siblings = params.quotes === undefined ? [] : splitSiblings(db, ctx.teamId, keys);
-  const summaryTitle = params.title === undefined ? '' : derivePlaceholderTitle(params.title);
+  const summaryTitle =
+    params.title === undefined || !inOwnerLanguage(db, ctx.threadId, params.title)
+      ? ''
+      : derivePlaceholderTitle(params.title);
   const request: TaskRequest = {
     segments,
     siblings: siblings.map((row) => row.id),
@@ -858,6 +862,12 @@ export function updateRequestTodo(
     params.title === undefined ? undefined : derivePlaceholderTitle(params.title);
   if (params.title !== undefined && summaryTitle === '') {
     throw new HttpError(400, 'invalid params.title: expected non-empty summary');
+  }
+  if (params.title !== undefined && !inOwnerLanguage(db, ctx.threadId, params.title)) {
+    throw new HttpError(
+      400,
+      "invalid params.title: write the title in the language of the owner's latest message",
+    );
   }
   if (summaryTitle !== undefined && row === null) {
     const existing = db

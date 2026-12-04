@@ -9,6 +9,7 @@ import { seedOwnerMessage } from './owner-message.js';
 registerChiefHarness();
 
 const GENERIC = "Reply language: the language of the user's message";
+const ENGLISH = 'Reply language: English';
 
 function turnContext(prompt: string, trigger: 'user' | 'wake' = 'user') {
   const ownerMessageId =
@@ -42,16 +43,34 @@ test('Chinese survives an embedded English issue title', () => {
   ).toBe('Reply language: Chinese');
 });
 
-test('Latin-script messages fall back to the message language', () => {
-  expect(replyLanguageLine('what does this build error mean?')).toBe(GENERIC);
+test('names English when the message is English', () => {
+  expect(replyLanguageLine('what does this build error mean?')).toBe(ENGLISH);
+  expect(replyLanguageLine('Show me the diff')).toBe(ENGLISH);
+  expect(
+    replyLanguageLine(
+      'Please create a task in the demo project to add a .gitignore for Node projects.',
+    ),
+  ).toBe(ENGLISH);
+  expect(
+    replyLanguageLine(
+      'Add a task in the demo project to write a README section about installation.',
+    ),
+  ).toBe(ENGLISH);
+});
+
+test('other Latin-script languages fall back to the message language', () => {
+  expect(replyLanguageLine('Peux-tu vérifier le build avant ce soir ?')).toBe(GENERIC);
+  expect(replyLanguageLine('Was ist mit dem Build los?')).toBe(GENERIC);
+  expect(replyLanguageLine('¿Puedes revisar el error del despliegue?')).toBe(GENERIC);
+  expect(replyLanguageLine('Kun je de status van de taak checken?')).toBe(GENERIC);
 });
 
 test('a Chinese term quoted inside an English question does not flip the reply language', () => {
-  expect(replyLanguageLine('what does 沙盒 mean?')).toBe(GENERIC);
+  expect(replyLanguageLine('what does 沙盒 mean?')).toBe(ENGLISH);
 });
 
 test('the picked-project line does not count as the user language', () => {
-  expect(replyLanguageLine('【输入框选定项目：Cairn）】\nplease fix the login bug')).toBe(GENERIC);
+  expect(replyLanguageLine('【输入框选定项目：Cairn）】\nplease fix the login bug')).toBe(ENGLISH);
 });
 
 test('event turns take the language of the last owner message', () => {
@@ -80,10 +99,10 @@ test('an English task request does not flip a Chinese conversation to English', 
   );
 });
 
-test('a conversation that only ever spoke English keeps the generic line', () => {
+test('an event turn in a conversation that only ever spoke English answers in English', () => {
   seedOwnerMessage(H.s.db, H.threadId, 'please run the file link check again');
   seedOwnerMessage(H.s.db, H.threadId, TASK_REQUEST_ENVELOPE);
-  expect(replyLanguageLine('the task failed upstream', 'wake')).toBe(GENERIC);
+  expect(replyLanguageLine('任务失败了', 'wake')).toBe(ENGLISH);
 });
 
 function wakeContext(provenance: string, prompt: string) {
@@ -111,7 +130,7 @@ test('im turns take the language of the inbound sender text', () => {
 test('an English im sender does not inherit the owner language or the envelope', () => {
   seedOwnerMessage(H.s.db, H.threadId, '上周的排期做得怎么样了');
   const context = wakeContext('im:slack:test', `${IM_ENVELOPE}\n\nare we good to ship?`);
-  expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(GENERIC);
+  expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(ENGLISH);
 });
 
 const mailPrompt = (quoted: string) =>
@@ -135,7 +154,7 @@ test('mail turns take the language of the fenced sender text', () => {
 test('an English mail does not inherit the owner language or the boilerplate', () => {
   seedOwnerMessage(H.s.db, H.threadId, '上周的排期做得怎么样了');
   const context = wakeContext('mail:e1', mailPrompt('can we push the meeting to next week?'));
-  expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(GENERIC);
+  expect(context.sections.find((s) => s.startsWith('Reply language:'))).toBe(ENGLISH);
 });
 
 test('kanji-heavy Japanese reads as Japanese, not Chinese', () => {

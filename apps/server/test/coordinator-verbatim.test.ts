@@ -4,6 +4,7 @@ import {
   ASK_USER_QUESTION_KIND,
   buildTaskPromptText,
   type CoordinatorCreateTodoParams,
+  derivePlaceholderTitle,
   fencedTitle,
   ISSUE_FENCE_OPEN,
   renderTaskText,
@@ -98,6 +99,24 @@ describe('create_todo copies the owner words verbatim', () => {
     expect(created.spec).toContain(words);
     expect(row(created.id).request?.titleSource).toBe('coordinator');
     expect(row(created.id).request?.segments[0]?.text).toBe(words);
+  });
+
+  test('a summary title in another language than the owner’s latest message is never stored', async () => {
+    const words = 'Add a CONTRIBUTING.md that explains how to run the tests.';
+    const id = ownerMessage(words);
+    const created = (await relay('create_todo', {
+      projectId: H.projectId,
+      messageIds: [id],
+      title: '新增 CONTRIBUTING.md 说明如何运行测试',
+    })) as Created;
+    expect(created.title).toBe(derivePlaceholderTitle(words));
+    expect(row(created.id).request?.titleSource).toBe('owner');
+    await expect(
+      relay('update_todo', { todoId: created.id, title: '新增 CONTRIBUTING.md' }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(row(created.id).title).toBe(created.title);
+    await relay('update_todo', { todoId: created.id, title: 'Add a CONTRIBUTING guide' });
+    expect(row(created.id).title).toBe('Add a CONTRIBUTING guide');
   });
 
   test('the spec is the cited message byte for byte, attachments granted, prefix excluded', async () => {

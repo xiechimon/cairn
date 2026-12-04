@@ -71,6 +71,8 @@ const ALLOWED: Record<string, string> = {
     'in-flight computer calls keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',
   'apps/server/src/services/computer-call-store.ts:runnerHeardAt':
     'when this process last heard a runner frame for an in-flight call keyed on unique callIds; cleared on settle and by dropComputerWaiters',
+  'apps/server/src/services/coordinator-steps.ts:ENGLISH_ONLY_WORDS': 'constant lookup table',
+  'apps/server/src/services/coordinator-steps.ts:ENGLISH_SHARED_WORDS': 'constant lookup table',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',

@@ -354,7 +354,35 @@ function withoutQuotesAndLinks(words: string): string {
   return out + words.slice(copied);
 }
 
+const ENGLISH_ONLY_WORDS = new Set(
+  "the and you your it its this that these those what which who with from into about please should would could can did does have has were been are they them there their how why where when not just than then if but any some our yes don't doesn't didn't can't won't isn't aren't it's i'm let's that's what's i'll i've you're".split(
+    ' ',
+  ),
+);
+const ENGLISH_SHARED_WORDS = new Set(
+  'a an to of in on for is be do my me we i at as by or so no all up out'.split(' '),
+);
+const ENGLISH_MIN_SHARE = 0.25;
+
+function looksEnglish(words: string): boolean {
+  const tokens =
+    words
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .match(/[\p{L}']+/gu) ?? [];
+  const own = tokens.filter((token) => ENGLISH_ONLY_WORDS.has(token)).length;
+  const shared = tokens.filter((token) => ENGLISH_SHARED_WORDS.has(token)).length;
+  return own > 0 && (own + shared) / tokens.length >= ENGLISH_MIN_SHARE;
+}
+
 function replyLanguageOf(words: string): string | null {
+  const language = scriptLanguageOf(words);
+  return language === REPLY_LANGUAGE_GENERIC && looksEnglish(withoutQuotesAndLinks(words))
+    ? 'English'
+    : language;
+}
+
+function scriptLanguageOf(words: string): string | null {
   const own = withoutQuotesAndLinks(words);
   const letters = own.match(LETTER)?.length ?? 0;
   if (letters === 0) return null;
@@ -446,18 +474,38 @@ export function latestOwnerWordsOf(db: Db, threadId: string): string | null {
   return null;
 }
 
+function ownerScriptOf(db: Db, threadId: string): string | null {
+  const words = latestOwnerWordsOf(db, threadId);
+  return words === null ? null : scriptLanguageOf(words);
+}
+
+function hasLettersOf(language: string, text: string): boolean {
+  return REPLY_LANGUAGE_SCRIPTS.some(
+    ([name, script]) =>
+      (name === language || (language === 'Japanese' && name === 'Chinese')) &&
+      (text.match(script)?.length ?? 0) > 0,
+  );
+}
+
+function inScript(owner: string | null, text: string): boolean {
+  const own = withoutQuotesAndLinks(text);
+  if (owner === null || (own.match(LETTER)?.length ?? 0) === 0) return true;
+  return owner === REPLY_LANGUAGE_GENERIC
+    ? !REPLY_LANGUAGE_SCRIPTS.some(([name]) => hasLettersOf(name, own))
+    : hasLettersOf(owner, own);
+}
+
 export function repliesInOwnerLanguage(
   db: Db,
   threadId: string,
   replies: readonly string[],
 ): string[] {
-  const words = latestOwnerWordsOf(db, threadId);
-  const owner = words === null ? null : replyLanguageOf(words);
-  if (owner === null) return [...replies];
-  return replies.filter((reply) => {
-    const language = replyLanguageOf(reply);
-    return language === null || language === owner;
-  });
+  const owner = ownerScriptOf(db, threadId);
+  return replies.filter((reply) => inScript(owner, reply));
+}
+
+export function inOwnerLanguage(db: Db, threadId: string, text: string): boolean {
+  return inScript(ownerScriptOf(db, threadId), text);
 }
 
 function definiteLanguageOf(words: string): string | null {
