@@ -121,8 +121,6 @@ export interface UsageCostContent {
   output: string;
 }
 
-export type PaneView = 'doc' | 'branch' | 'token' | 'history';
-
 export type OverlayKind = 'branch' | 'accept' | 'rerun' | 'reuse' | 'review' | 'reject';
 
 export interface OverlayState {
@@ -133,7 +131,6 @@ export interface OverlayUi {
   searchOpen?: boolean;
   searchQuery?: string;
   statusMenuOpen?: boolean;
-  paneView?: PaneView;
   langDropdownOpen?: boolean;
   notificationBanner?: boolean;
   notificationPermission?: NotificationPermission;

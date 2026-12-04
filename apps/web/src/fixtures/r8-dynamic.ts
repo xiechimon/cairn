@@ -438,11 +438,6 @@ export const rerunDialog12: FixtureSet = {
   overlay: { kind: 'rerun' },
 };
 
-export const history12: FixtureSet = {
-  ...detailFailed12,
-  ui: { paneView: 'history' },
-};
-
 export const planOpenReview: FixtureSet = {
   todos: [probeTodo('done', r7(13, 37))],
   now: r7(13, 40),
@@ -634,7 +629,6 @@ export const history15: FixtureSet = {
   todos: [failed12, review13, probe15('done', r8n(0, 2))],
   now: r8n(0, 3),
   detail: { transcript: REUSED_REVIEW_TRANSCRIPT, changes: CHANGES_15 },
-  ui: { paneView: 'history' },
 };
 
 export const revisionChain: FixtureSet = {

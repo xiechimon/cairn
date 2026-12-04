@@ -88,7 +88,6 @@ export {
   detailFailed12,
   detailFailed15Set,
   detailV3Collapsed,
-  history12,
   history15,
   mdToolout,
   planOpenReview,
