@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installVirtualClock, manualDueClock } from '../harness/virtual-clock.js';
 import {
   ASSIGNED_MODELS,
+  assignedModels,
+  COORDINATOR_MODEL_ENV,
   classifyTrial,
   runScenarioTrials,
   TrialIncomplete,
@@ -178,6 +180,37 @@ describe('missing or rejected credential is infra:credentials', () => {
     expect(redact('Authorization: Bearer sk-ant-secret and sk-ant-secret', 'sk-ant-secret')).toBe(
       'Authorization: Bearer [redacted] and [redacted]',
     );
+  });
+});
+
+describe('the Coordinator model override', () => {
+  it('defaults to the owner choice and changes only the Coordinator', () => {
+    expect(assignedModels({})).toEqual({ coordinator: HAIKU, task: SONNET });
+    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: '  ' })).toEqual(assignedModels({}));
+    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: SONNET })).toEqual({
+      coordinator: SONNET,
+      task: SONNET,
+    });
+  });
+
+  it('refuses anything that is not a claude model id', () => {
+    expect(() => assignedModels({ [COORDINATOR_MODEL_ENV]: 'gpt-5' })).toThrow(
+      COORDINATOR_MODEL_ENV,
+    );
+  });
+
+  it('accepts calls of the overridden model and still flags any other', () => {
+    const previous = process.env[COORDINATOR_MODEL_ENV];
+    process.env[COORDINATOR_MODEL_ENV] = 'claude-opus-5-5';
+    try {
+      expect(classifyTrial({ checksPassed: true, calls: [ok('claude-opus-5-5')] }).class).toBe(
+        'pass',
+      );
+      expect(classifyTrial({ checksPassed: true, calls: [ok(HAIKU)] }).class).toBe('product');
+    } finally {
+      if (previous === undefined) delete process.env[COORDINATOR_MODEL_ENV];
+      else process.env[COORDINATOR_MODEL_ENV] = previous;
+    }
   });
 });
 

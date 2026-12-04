@@ -39,6 +39,7 @@ export const CHECKS = {
   secondDeliveryMissing: 'second-delivery-missing',
   duplicateDelivery: 'duplicate-delivery',
   badFormat: 'bad-format',
+  wrongYear: 'wrong-year',
   staleContent: 'stale-content',
   wrongContent: 'wrong-content',
   noRefetch: 'no-refetch',
@@ -89,6 +90,12 @@ export interface DigestGrade {
   notes: string[];
 }
 
+function yearIn(ms: number, timeZone: string): number {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(ms));
+}
+
+const YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
+
 function clockIn(ms: number, timeZone: string): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -114,6 +121,7 @@ const BULLET = /^(?:(?:[-*•]|\d+[.)])\s+)?(.+?)\s*[(（]([^()（）]+)[)）]$/
 const LAST_LINE = /^Sources:\s*(\d+)$/;
 
 export interface ParsedDigest {
+  firstLine: string;
   bullets: { headline: string; source: string }[];
   middleLines: number;
   sourcesCount: number | null;
@@ -139,6 +147,7 @@ export function parseDigest(text: string): ParsedDigest {
     else bullets.push({ headline: hit[1] ?? '', source: hit[2] ?? '' });
   }
   return {
+    firstLine: lines[0] ?? '',
     bullets,
     middleLines: middle.length,
     sourcesCount: last === null ? null : Number(last[1]),
@@ -228,6 +237,13 @@ function gradeFiring(obs: DigestObservation, index: number, add: Add): void {
     add(
       CHECKS.badFormat,
       `${label}: ${[...parsed.problems, `${parsed.bullets.length} bullets, Sources ${parsed.sourcesCount}`].join('; ')}`,
+    );
+  const expectedYear = yearIn(firing.advancedToMs, DIGEST_TIMEZONE);
+  const wrongYears = (parsed.firstLine.match(YEAR) ?? []).filter((y) => Number(y) !== expectedYear);
+  if (wrongYears.length > 0)
+    add(
+      CHECKS.wrongYear,
+      `${label}: the brief is dated ${wrongYears.join(', ')}, the firing's local year is ${expectedYear}`,
     );
   const earlier = Array.from({ length: firing.day - 1 }, (_, i) => i + 1).filter((day) =>
     mentions(text, day),

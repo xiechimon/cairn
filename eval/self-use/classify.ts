@@ -5,6 +5,22 @@ export const ASSIGNED_MODELS = {
   task: 'claude-sonnet-5-5',
 } as const;
 
+export const COORDINATOR_MODEL_ENV = 'SELF_USE_COORDINATOR_MODEL';
+
+/** The two assigned models; the Coordinator's can be overridden for one run, the default is the owner's choice. */
+export function assignedModels(env: NodeJS.ProcessEnv = process.env): {
+  coordinator: string;
+  task: string;
+} {
+  const override = env[COORDINATOR_MODEL_ENV]?.trim();
+  if (override !== undefined && override !== '' && !/^claude-[a-z0-9.-]+$/.test(override))
+    throw new Error(`${COORDINATOR_MODEL_ENV} must be a claude-* model id, got ${override}`);
+  return {
+    coordinator: override === undefined || override === '' ? ASSIGNED_MODELS.coordinator : override,
+    task: ASSIGNED_MODELS.task,
+  };
+}
+
 export const MAX_RERUNS = 2;
 export const REPETITIONS = 3;
 
@@ -35,7 +51,7 @@ export function isTransientCall(call: ProviderCall): boolean {
 }
 
 function offAssignment(calls: readonly ProviderCall[]): string[] {
-  const assigned: readonly string[] = Object.values(ASSIGNED_MODELS);
+  const assigned: readonly string[] = Object.values(assignedModels());
   return [
     ...new Set(
       calls.flatMap((call) =>

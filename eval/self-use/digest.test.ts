@@ -224,6 +224,25 @@ describe('each red code is driven by the state it names', () => {
     expect(failed).toContain(CHECKS.badFormat);
   });
 
+  it('wrong-year: a brief dated in another year is red on its own, however well formed', () => {
+    for (const date of ['2024-12-05', '2025-12-05', '12/5/2025', '2025年12月5日']) {
+      const failed = grade((obs) => {
+        (obs.firings[0] as FiringObservation).newAssistantTexts = [digestText(2, date)];
+      });
+      expect(failed, date).toEqual([CHECKS.wrongYear]);
+    }
+  });
+
+  it('wrong-year: the firing year, in any common date shape, and a brief without a year, stay green', () => {
+    for (const date of ['2026-12-05', '2026年12月5日', 'Dec 5, 2026', '12月5日'])
+      expect(
+        grade((obs) => {
+          (obs.firings[0] as FiringObservation).newAssistantTexts = [digestText(2, date)];
+        }),
+        date,
+      ).toEqual([]);
+  });
+
   it('bad-format: wrong first line', () => {
     const failed = grade((obs) => {
       obs.firings[0] = firing(0, {

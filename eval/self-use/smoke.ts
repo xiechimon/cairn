@@ -1,4 +1,4 @@
-import { ASSIGNED_MODELS, classifyTrial, type TrialOutcome } from './classify.js';
+import { assignedModels, classifyTrial, type TrialOutcome } from './classify.js';
 import {
   anthropicCanaryProbe,
   askCoordinator,
@@ -30,7 +30,7 @@ async function main(): Promise<number> {
       const failedChecks: string[] = [];
       if (!/2|二/.test(reply.text)) failedChecks.push('wrong-answer');
       if (reply.usageModels.length === 0) failedChecks.push('no-usage-row');
-      if (reply.usageModels.some((m) => !m.endsWith(ASSIGNED_MODELS.coordinator)))
+      if (reply.usageModels.some((m) => !m.endsWith(assignedModels().coordinator)))
         failedChecks.push('server-recorded-other-model');
       if (calls.length === 0) failedChecks.push('no-provider-call');
       const verdict = classifyTrial({ checksPassed: failedChecks.length === 0, calls });

@@ -40,7 +40,7 @@ import {
 import { findBlindingLeaks } from '../harness/product-tasks.js';
 import { installVirtualClock, type VirtualClock } from '../harness/virtual-clock.js';
 import {
-  ASSIGNED_MODELS,
+  assignedModels,
   type CanaryProbe,
   classifyCanary,
   classifyTrial,
@@ -334,7 +334,7 @@ export async function runCanary(
   deps: CanaryDeps,
   startedAt = new Date().toISOString(),
 ): Promise<RunResult | null> {
-  const probes = await Promise.all(Object.values(ASSIGNED_MODELS).map((m) => deps.probe(m)));
+  const probes = await Promise.all(Object.values(assignedModels()).map((m) => deps.probe(m)));
   const verdict = classifyCanary(probes);
   if (verdict === 'ok') return null;
   return { schema: 'self-use-run/1', status: verdict, startedAt, scenarios: [] };
@@ -387,8 +387,8 @@ export function harnessAuthoredStrings(
     providerId: PROVIDER_ID,
     providerLabel: AUTHORED_LABELS.providerLabel,
     tempPrefix: AUTHORED_LABELS.tempPrefix,
-    coordinatorModel: ASSIGNED_MODELS.coordinator,
-    taskModel: ASSIGNED_MODELS.task,
+    coordinatorModel: assignedModels().coordinator,
+    taskModel: assignedModels().task,
     ...extra,
   };
 }
@@ -448,7 +448,7 @@ export async function openStack(
     const teamId = s.team.id;
     insertMachine(s);
     const preset = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID];
-    const entries = Object.values(ASSIGNED_MODELS).map((id) => {
+    const entries = Object.values(assignedModels()).map((id) => {
       const known = preset?.models.find((m) => m.id === id);
       return known ?? { id, name: id };
     });
@@ -463,11 +463,11 @@ export async function openStack(
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/coordinator`, {
       provider: PROVIDER_ID,
-      modelId: ASSIGNED_MODELS.coordinator,
+      modelId: assignedModels().coordinator,
     });
     await api(s, 'PATCH', `/api/teams/${teamId}/routing-rules/session`, {
       provider: PROVIDER_ID,
-      modelId: ASSIGNED_MODELS.task,
+      modelId: assignedModels().task,
     });
     coordinator = startCoordinator({
       machine: {
