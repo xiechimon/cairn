@@ -1,0 +1,6 @@
+{
+  "pattern": "eval/tasks/lane|eval/install-devin|install-devin\\.mjs|lane-harness\\.test|eval/harness/devin-env",
+  "canary": "node eval/install-devin.mjs",
+  "reason": "the Devin coding-task lane suite, and its installer were removed on 2026-12-04; the self-use acceptance evals (docs/design/self-use-acceptance-evals.md) replace them",
+  "baseline": {}
+}

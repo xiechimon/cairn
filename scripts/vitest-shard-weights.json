@@ -670,7 +670,6 @@
   "@xiechimon/cairn:test/enroll-browser.test.ts": 347,
   "@xiechimon/cairn:test/enroll-confirm-auth.test.ts": 576,
   "@xiechimon/cairn:test/env-proxy.test.ts": 52,
-  "@xiechimon/cairn:test/eval-suite.test.ts": 12,
   "@xiechimon/cairn:test/evidence-store.test.ts": 83,
   "@xiechimon/cairn:test/external-effects.test.ts": 748,
   "@xiechimon/cairn:test/failure-row-dedup.test.ts": 410,

@@ -40,19 +40,6 @@ const safeRelPath = z
   .min(1)
   .refine((p) => !p.startsWith('/') && !p.includes('\\') && !p.split('/').includes('..'));
 
-export const runtimeTask = z
-  .object({
-    kind: z.literal('runtime'),
-    id: taskId,
-    request: z.string().min(1),
-    event: z.string().optional(),
-    world: worldSeed,
-    script: z.array(scriptStep).min(1),
-    expected,
-    gate: z.boolean().default(true),
-  })
-  .strict();
-
 export const laneSource = z
   .object({
     parentCommit: commitSha,
@@ -96,16 +83,6 @@ export const journeyTask = z
   })
   .strict();
 
-export const canaryTask = runtimeTask.extend({ kind: z.literal('canary') });
-
-export const suiteTask = z.discriminatedUnion('kind', [
-  runtimeTask,
-  laneTask,
-  journeyTask,
-  canaryTask,
-]);
-export type SuiteTask = z.infer<typeof suiteTask>;
-export type RuntimeTask = z.infer<typeof runtimeTask>;
 export type LaneTask = z.infer<typeof laneTask>;
 export type JourneyTask = z.infer<typeof journeyTask>;
 
