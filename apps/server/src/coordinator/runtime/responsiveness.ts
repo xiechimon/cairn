@@ -11,6 +11,20 @@ import {
   ANTHROPIC_SHORT_TTL_MS,
   resolveCacheRetentionTier,
 } from './cold-slim.js';
+import { COORDINATOR_CUT_OFF_MESSAGE } from './tools.js';
+
+const COORDINATOR_REMINDER_UNSEEN_REPLY = [
+  '<system_reminder>',
+  'The user did not see the reply you just wrote: in this event turn only a successful notify_user or ask_user reaches them, and none has succeeded yet.',
+  'If the user should know or decide something from it, send that now with notify_user (ask_user for a choice), in their language; otherwise end the turn without text.',
+  'Never tell the user you sent, told or asked them anything unless one of those calls succeeded.',
+  '</system_reminder>',
+].join(' ');
+
+const RUNTIME_CONTINUATIONS: ReadonlySet<string> = new Set([
+  COORDINATOR_CUT_OFF_MESSAGE,
+  COORDINATOR_REMINDER_UNSEEN_REPLY,
+]);
 
 interface InjectedEntry {
   source: string;
@@ -21,6 +35,9 @@ interface TrackerState {
   active: boolean;
   interactive: boolean;
   mailTurn: boolean;
+  replyUnseen: boolean;
+  noticeSent: boolean;
+  nudged: boolean;
   turnStartIndex: number | null;
   turnStartJson: string | null;
   lastVisibleAt: number;
@@ -33,6 +50,7 @@ interface TrackerState {
 export interface TurnFlags {
   interactive: boolean;
   mailTurn: boolean;
+  replyUnseen?: boolean;
 }
 
 export interface ResponsivenessTracker {
@@ -65,6 +83,15 @@ function isSuccessfulVisibleTool(message: Message): message is ToolResultMessage
     (message.toolName === 'notify_user' || message.toolName === 'ask_user') &&
     message.isError !== true
   );
+}
+
+export function isRuntimeContinuation(message: Message): boolean {
+  if (message.role !== 'user') return false;
+  const text =
+    typeof message.content === 'string'
+      ? message.content
+      : message.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+  return RUNTIME_CONTINUATIONS.has(text);
 }
 
 function appendReminder(message: Message, reminder: string): Message {
@@ -101,6 +128,9 @@ export function createResponsivenessTracker(
         active: false,
         interactive: false,
         mailTurn: false,
+        replyUnseen: false,
+        noticeSent: false,
+        nudged: false,
         turnStartIndex: null,
         turnStartJson: null,
         lastVisibleAt: t,
@@ -124,6 +154,9 @@ export function createResponsivenessTracker(
       state.active = true;
       state.interactive = flags.interactive;
       state.mailTurn = flags.mailTurn;
+      state.replyUnseen = flags.replyUnseen === true;
+      state.noticeSent = false;
+      state.nudged = false;
       state.turnStartIndex = null;
       state.turnStartJson = null;
       state.lastVisibleAt = t;
@@ -136,6 +169,9 @@ export function createResponsivenessTracker(
       state.active = false;
       state.interactive = false;
       state.mailTurn = false;
+      state.replyUnseen = false;
+      state.noticeSent = false;
+      state.nudged = false;
       state.turnStartIndex = null;
       state.turnStartJson = null;
       state.lastCountedVisibleIdx = -1;
@@ -249,6 +285,7 @@ export function applyResponsivenessBeforeRequest(
     if (raw.role === 'toolResult') {
       if (isSuccessfulVisibleTool(raw)) {
         silentToolCalls = 0;
+        state.noticeSent = true;
         if (i > state.lastCountedVisibleIdx) {
           state.lastCountedVisibleIdx = i;
           state.lastCountedVisibleJson = JSON.stringify(raw);
@@ -266,6 +303,7 @@ export function applyResponsivenessBeforeRequest(
     let reminder: string | null = null;
     if (
       rawLast?.role === 'user' &&
+      !isRuntimeContinuation(rawLast) &&
       (workStarted || (!state.interactive && lastIdx > state.turnStartIndex))
     ) {
       reminder = REMINDER_INTERJECTION;
@@ -299,6 +337,26 @@ export function observeResponsivenessAfterResponse(
   }
 }
 
+export function unseenReplyContinuation(
+  tracker: ResponsivenessTracker,
+  conversationId: string,
+  answer: AssistantMessage,
+): string | undefined {
+  const state = tracker.stateOf(conversationId);
+  if (
+    !state.active ||
+    !state.replyUnseen ||
+    state.interactive ||
+    state.noticeSent ||
+    state.nudged ||
+    answer.stopReason !== 'stop' ||
+    !hasNonEmptyText(answer)
+  )
+    return undefined;
+  state.nudged = true;
+  return COORDINATOR_REMINDER_UNSEEN_REPLY;
+}
+
 export function coordinatorResponsivenessExtension(tracker: ResponsivenessTracker): Extension {
   return defineExtension({
     name: 'cairn-coordinator-responsiveness',
@@ -308,6 +366,10 @@ export function coordinatorResponsivenessExtension(tracker: ResponsivenessTracke
           applyResponsivenessBeforeRequest(tracker, String(api.conversationId), messages),
         afterResponse: (message, api) => {
           observeResponsivenessAfterResponse(tracker, String(api.conversationId), message);
+        },
+        onYield: (answer, api) => {
+          const text = unseenReplyContinuation(tracker, String(api.conversationId), answer);
+          return text === undefined ? undefined : { continue: text };
         },
       }),
     ],

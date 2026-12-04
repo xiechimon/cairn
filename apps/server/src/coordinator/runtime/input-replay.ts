@@ -20,6 +20,7 @@ import { parseWatermark } from '../watermark.js';
 import { InputAuthorityError, type InputChannel } from './input-channel.js';
 import type { MachineApi } from './machine-api.js';
 import { entryRowSources } from './mirror.js';
+import { isRuntimeContinuation } from './responsiveness.js';
 import { StoppedEntry } from './stopped-turn.js';
 
 export async function replayCoordinatorInputs(
@@ -85,6 +86,13 @@ export async function replayCoordinatorInputs(
     tasks.set(String(id), record);
     return record;
   };
+  const runStepOf = async (entry: EntryRecord) => {
+    if (entry.byTaskId === undefined) return undefined;
+    const task = await taskFor(entry.byTaskId);
+    return task?.kind === GenerationTask.definition.name && task.conversationId === conversation.id
+      ? runs.get(String(task.id))
+      : undefined;
+  };
   const verified = new Map<string, EntryRecord[]>();
   const assistants = new Map<string, { entry: EntryRecord; producer: string }>();
   let handled = watermark?.entryId ?? start - 1;
@@ -95,15 +103,10 @@ export async function replayCoordinatorInputs(
     if (UserEntry.is(entry)) {
       const stepIds = owners.get(String(entry.id));
       if (stepIds?.size === 1) producer = [...stepIds][0];
+      else if (stepIds === undefined && entry.model?.some(isRuntimeContinuation) === true)
+        producer = await runStepOf(entry);
     } else if (AssistantEntry.is(entry)) {
-      if (entry.byTaskId !== undefined) {
-        const task = await taskFor(entry.byTaskId);
-        if (
-          task?.kind === GenerationTask.definition.name &&
-          task.conversationId === conversation.id
-        )
-          producer = runs.get(String(task.id));
-      }
+      producer = await runStepOf(entry);
       if (producer !== undefined) {
         for (const message of entry.model ?? []) {
           if (message.role !== 'assistant') continue;

@@ -5,7 +5,13 @@ import type {
   MachineDoneBody,
   TurnOrigin,
 } from '@cairn/shared';
-import { ASK_USER_QUESTION_KIND, CHIEF_NOTICE_KIND, isChiefMemoryThreadId } from '@cairn/shared';
+import {
+  ASK_USER_QUESTION_KIND,
+  CHIEF_NOTICE_KIND,
+  isChiefMemoryThreadId,
+  isChiefSideThreadId,
+  isSilentWakePrompt,
+} from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
@@ -21,7 +27,12 @@ import {
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from '../chief-question-store.js';
-import { type ChiefDeps, insertChiefMessageOnce, parseChiefTrigger } from '../chief-store.js';
+import {
+  type ChiefDeps,
+  insertChiefMessageOnce,
+  isOwnerTurn,
+  parseChiefTrigger,
+} from '../chief-store.js';
 import {
   CHIEF_ABANDONED_STEP_MS,
   settleChiefActiveRun,
@@ -34,6 +45,7 @@ import { bindTaskWakeToChat } from '../im/task-origin.js';
 import type { MachineWakeHub } from '../machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from '../memory-edit-turns.js';
 import { notifyChiefMessage } from '../notifications.js';
+import { turnForcesOutboundApproval } from '../report-turn.js';
 import { coordinatorProfile } from '../routing-rules.js';
 import { writeQuota } from '../step-groups/quota.js';
 import { writeSchedule } from '../step-groups/schedule.js';
@@ -353,6 +365,31 @@ export function promoteSilentResultReply(
     message: text,
     agent: { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
   });
+}
+
+export function eventReplyUnseen(
+  db: Db,
+  stepRow: {
+    id: string;
+    buildId: string;
+    prompt: string | null;
+    ownerMessageIds: readonly string[] | null;
+  },
+): boolean {
+  const prompt = stepRow.prompt ?? '';
+  return (
+    isSilentWakePrompt(prompt) &&
+    parseChiefTrigger(prompt) !== 'settle' &&
+    !isOwnerTurn(stepRow) &&
+    !isChiefSideThreadId(stepRow.buildId) &&
+    memoryEditIdOfPrompt(prompt) === null &&
+    !turnForcesOutboundApproval(db, prompt) &&
+    db
+      .select({ stepId: imTurnOrigin.stepId })
+      .from(imTurnOrigin)
+      .where(eq(imTurnOrigin.stepId, stepRow.id))
+      .get() === undefined
+  );
 }
 
 function jsonKindOf(content: unknown): string | null {

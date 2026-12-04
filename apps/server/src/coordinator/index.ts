@@ -27,6 +27,7 @@ import {
   step,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { eventReplyUnseen } from '../services/chief/steps.js';
 import { greetingReadmeSection } from '../services/chief.js';
 import { isOwnerTurn } from '../services/chief-store.js';
 import {
@@ -547,6 +548,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
   ): Promise<{
     claimed: ClaimedStep;
     volatileText: string | null;
+    replyUnseen: boolean;
   } | null> => {
     const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, row.buildId)).get();
     if (threadRow === undefined) return null;
@@ -664,6 +666,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         }).tools,
       },
       volatileText: volatileParts.length === 0 ? null : volatileParts.join('\n\n'),
+      replyUnseen: eventReplyUnseen(db, row),
     };
   };
 
@@ -712,6 +715,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       await runtime.runTurn({
         claimed: payload.claimed,
         volatileText: payload.volatileText,
+        replyUnseen: payload.replyUnseen,
         ...(row.freshSession ? { freshSession: true } : {}),
         router: binding(teamId, providers.router),
         summary: binding(teamId, providers.summary),

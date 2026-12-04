@@ -116,6 +116,7 @@ export interface ProviderBinding {
 export interface ServerTurn {
   claimed: ClaimedStep;
   volatileText: string | null;
+  replyUnseen?: boolean;
   freshSession?: boolean;
   router: ProviderBinding;
   summary: ProviderBinding;
@@ -568,6 +569,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
               volatile: current.volatile,
               responsiveness: current.responsiveness,
               volatileText: turn.volatileText,
+              replyUnseen: turn.replyUnseen === true,
               suggestionYield: () => {
                 suggestionYield = new AbortController();
                 suggestionYields.set(threadId, suggestionYield);
