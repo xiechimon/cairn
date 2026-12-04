@@ -8,7 +8,6 @@
 - Public repo: never commit secrets, personal info, or quota details. Rotate leaked secrets first, then purge history (`scripts/ops/secret-scan.mjs`, false positives in `.gitleaksignore`).
 - Never force push, use `--no-verify`, bypass `core.hooksPath`, run `git reset --hard`, `git clean`, `git stash`, or `git checkout .`, or overwrite others' work. Stage explicit paths only.
 - Commit identity (`docs/ops/agent-bot-identity.md`): `xiechimon <157263579+xiechimon@users.noreply.github.com>`. Skip postinstall scripts unless authorized.
-- Seams (`biome.json`): keep GitOps, MCP, and LLM providers behind `apps/daemon/src/backend/` (except `apps/server/src/coordinator/runtime/` and `apps/server/src/services/mcp-servers.ts`).
 - Worktrees, ports, and slots: `docs/ops/worktrees-and-ports.md`. Never kill another lane's processes.
 - No change may edit what judges it (`eval/**` reads from merge-base).
 
@@ -20,10 +19,10 @@
 ## How to work
 
 - **Scope freeze** (owner, 2026-12-04, until Phase 3 of `docs/design/self-use-convergence.md` meets its exit bar): land only bug fixes and deletions; new features, tools, settings and pages wait.
-- **Design**: judge from any Cairn user's seat; keep owner preferences out of the product. Register new `CAIRN_*` env vars, settings keys, and runner fields in `scripts/product-surface-registry.json`; helper text and permanently disabled controls only ratchet down.
-- **Code & tests**: read before editing; check consumers before renaming/deleting; no code comments except public APIs or non-obvious external behavior; top-level imports; no unexplained `any`; inline single-use 1-line helpers; use established SDKs. Run one test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites; never run lane tests on the owner's Mac mini). Fix the whole bug class across touched paths; product-fix regression tests must fail on the parent source. Never add all-mock closed-loop tests, HTML copy-scraping unit tests, tautological assertions, or new scripted `eval/tasks/runtime/` replays (`scripts/test-integrity-gate.mjs`). Never treat mock/stub SSE end-to-end runs as live verification for LLM-facing features: Tier-1 changes touching `apps/server/src/coordinator/**`, `apps/daemon/src/backend/**`, provider/chief/cache/compaction paths must be verified against a real model with `Real-Model-Verify: <provider>/<model> | <evidence>` (`scripts/plan-gate.mjs`), or stop and ask the owner if real model access is missing.
-- **Plans & docs**: Plan gate (`docs/ops/plan-gate.md`, enforced by `scripts/plan-gate.mjs`): follow documented tiers, boundaries, and proving tests; user-facing plans open with a newcomer scenario table. Retiring a mechanism updates or deletes living docs (`docs/README.md`) and adds `scripts/doc-retired-terms/<id>.json`. Never commit verification evidence.
-- **Communication**: repo content is English (`t()`, fixtures, agent prompts, `README.zh.md` may be Chinese); reply to the owner in Chinese via concrete scenarios.
+- **Design**: judge from any Cairn user's seat. Register new `CAIRN_*` env vars, settings keys, and runner fields in `scripts/product-surface-registry.json`; UI debt only ratchets down.
+- **Code & tests**: read before editing; fix the whole bug class, with a regression test that fails on the parent source. Run focused tests locally; never run lane suites on the owner's Mac mini. Comment, test-integrity, and Tier-1 real-model rules are enforced by `scripts/comment-discipline-gate.mjs`, `scripts/test-integrity-gate.mjs`, and `scripts/plan-gate.mjs`.
+- **Plans & docs**: `scripts/plan-gate.mjs` governs plan shape and proof. Retiring a mechanism updates living docs (`docs/README.md`) and `scripts/doc-retired-terms/<id>.json`. Keep verification evidence out of git.
+- **Communication**: repo content is English; reply to the owner in Chinese via concrete scenarios.
 
 ## Where to look
 
