@@ -114,6 +114,9 @@ test('a page whose carousel uses section.slide, without the deck mark, opens as 
   await expect(frame.getByRole('heading', { name: 'Cairn 定价' })).toBeVisible();
   await expect(frame.getByText('轮播：团队版')).toBeVisible();
   await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
+  await panel.getByTestId('artifact-name').click();
+  await expect(page.getByTestId('design-viewport-menu-mobile')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(panel.getByTestId('artifact-slides')).toHaveCount(0);
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
@@ -290,6 +293,9 @@ test('a marked file without any slide falls back to the page', async ({ page }) 
   );
   await expect(frame.getByRole('heading', { name: '只有标题' })).toBeVisible();
   await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
+  await panel.getByTestId('artifact-name').click();
+  await expect(page.getByTestId('design-viewport-menu-mobile')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
 
