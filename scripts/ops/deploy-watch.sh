@@ -79,7 +79,14 @@ precheck_cadence_and_work() {
     active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)))
   fi
   if [ "$active_count" -gt 0 ]; then
-    log "skipping auto deploy while active work is running (active=$active_count)"
+    local open_work=""
+    if has_table step; then
+      open_work="$(sqlite_ro "$DB" "select 'step:' || id from step where $scope" 2>/dev/null || true)"
+    fi
+    if has_table computer_call; then
+      open_work="$open_work"$'\n'"$(sqlite_ro "$DB" "select 'call:' || id || ' ' || tool || ' ' || state from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true)"
+    fi
+    log "skipping auto deploy while active work is running (active=$active_count): $(printf '%s\n' "$open_work" | sed '/^$/d' | awk 'NR<=5' | paste -sd ';' - | sed 's/;/; /g')"
     return 1
   fi
   return 0

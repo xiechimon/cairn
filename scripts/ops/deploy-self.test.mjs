@@ -1999,6 +1999,23 @@ test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without
   }
 });
 
+test('deploy-watch names each open step and computer call it skips the deploy for', async () => {
+  const f = await fixture({ claimedCoordinator: 1, openComputerCalls: 1 });
+  try {
+    pushTarget(f, 'blocked-by-open-work');
+    const skipped = await f.run(WATCH, [], { CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0' });
+    assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
+    assert.match(
+      skipped.stdout,
+      /skipping auto deploy while active work is running \(active=2\): step:c0; call:cc0 click running/,
+    );
+    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
+    assert.equal(serviceLog(f), '');
+  } finally {
+    f.close();
+  }
+});
+
 test('deploy-watch deploys while the owner is still chatting with the Coordinator', async () => {
   const f = await fixture();
   try {
