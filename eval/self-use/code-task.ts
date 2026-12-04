@@ -28,6 +28,7 @@ import {
   isEntryPoint,
   openStack,
   priceCalls,
+  redact,
   type SelfUseStack,
   type TappedProviderCall,
   withinMs,
@@ -198,6 +199,46 @@ export function prepareProjectRepo(repoRoot: string, c: CodeCase, dest: string):
     'baseline',
   ]);
   return git(dest, ['rev-parse', 'HEAD']);
+}
+
+export const DIFF_EVIDENCE_MAX_CHARS = 20_000;
+const FAILURE_BLOCK_MAX_CHARS = 1_500;
+
+/** The landed diff, with the key removed and cut to a fixed size; `truncated` says when it was cut. */
+export function boundedDiff(
+  diff: string,
+  secret: string,
+  max = DIFF_EVIDENCE_MAX_CHARS,
+): { text: string; truncated: boolean; totalChars: number } {
+  const clean = redact(diff, secret);
+  return {
+    text: clean.length > max ? clean.slice(0, max) : clean,
+    truncated: clean.length > max,
+    totalChars: clean.length,
+  };
+}
+
+/** One block of vitest output per failing test: its name line and the assertion that follows. */
+export function failingTestOutputs(output: string): { test: string; output: string }[] {
+  const blocks: { test: string; output: string }[] = [];
+  let current: string[] | null = null;
+  const close = () => {
+    if (current !== null)
+      blocks.push({
+        test: (current[0] ?? '').replace(/^\s*FAIL\s+/, '').trim(),
+        output: current.join('\n').slice(0, FAILURE_BLOCK_MAX_CHARS),
+      });
+    current = null;
+  };
+  for (const line of output.split('\n')) {
+    if (/^\s*FAIL\s/.test(line)) {
+      close();
+      current = [line];
+    } else if (current !== null && /^\s*⎯{3,}/.test(line)) close();
+    else if (current !== null) current.push(line);
+  }
+  close();
+  return blocks;
 }
 
 export interface HiddenRun {
@@ -499,6 +540,8 @@ export async function runCodeTaskTrial(
         : git(projectDir, ['log', '--format=%h %an %s', `${baseline}..main`])
             .split('\n')
             .filter(Boolean);
+    const landedDiff =
+      landedCommits === 0 ? null : boundedDiff(git(projectDir, ['diff', baseline, 'main']), apiKey);
     let hidden: HiddenRun | null = null;
     if (landedCommits > 0) {
       const landedDir = mkdtempSync(join(tmpdir(), 'self-use-landed-'));
@@ -624,6 +667,8 @@ export async function runCodeTaskTrial(
         })),
         timeline,
         hiddenOutputTail: hidden?.output ?? null,
+        failingTests: hidden === null ? [] : failingTestOutputs(hidden.output),
+        landedDiff,
         buildSteps: steps.map((x) => ({
           id: x.id,
           kind: x.kind,

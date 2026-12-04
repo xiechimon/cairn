@@ -7,10 +7,12 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workPolicy } from '../../apps/server/src/db/schema.js';
 import {
+  boundedDiff,
   CHECKS,
   type CodeCase,
   type CodeTaskObservation,
   caseOfDay,
+  failingTestOutputs,
   gradeCodeTask,
   loadCases,
   MAX_ATTEMPTS,
@@ -233,5 +235,37 @@ describe('the isolated stack starts like a real server', () => {
     } finally {
       await stack.close();
     }
+  });
+});
+
+describe('the evidence a red code-task run keeps', () => {
+  it('keeps the landed diff without the key and says when it was cut', () => {
+    const diff = `+const key = 'sk-ant-secret-123';\n${'x'.repeat(100)}`;
+    const cut = boundedDiff(diff, 'sk-ant-secret-123', 50);
+    expect(cut.text).not.toContain('sk-ant-secret-123');
+    expect(cut.truncated).toBe(true);
+    expect(cut.text).toHaveLength(50);
+    expect(cut.totalChars).toBeGreaterThan(50);
+    expect(boundedDiff('small', 'k').truncated).toBe(false);
+  });
+
+  it('keeps the output of each failing hidden test', () => {
+    const output = [
+      ' FAIL  a.test.ts > suite > first test',
+      'AssertionError: expected false to be true',
+      '    384| expect(x).toBe(true)',
+      '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯⎯⎯',
+      ' FAIL  a.test.ts > suite > second test',
+      'AssertionError: expected true to be false',
+      '⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯⎯⎯',
+      ' Test Files  1 failed',
+    ].join('\n');
+    const blocks = failingTestOutputs(output);
+    expect(blocks.map((b) => b.test)).toEqual([
+      'a.test.ts > suite > first test',
+      'a.test.ts > suite > second test',
+    ]);
+    expect(blocks[0]?.output).toContain('expect(x).toBe(true)');
+    expect(blocks[1]?.output).not.toContain('Test Files');
   });
 });
