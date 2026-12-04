@@ -143,7 +143,7 @@ Prior art: GitHub environment approvals, Airflow `response_timeout` and the Temp
 3. `NEEDS_YOU_REASONS` gains `handoff`. The web and `/api/needs-you` show the Coordinator's last notice for that task as the row copy.
 4. The `failed` wake text lists the actions that settle a failure (`message_thread` retry, `close_todos`, `update_todo` with `blockedBy` and a restart) and says that a turn ending without one hands the task to the owner.
 
-The same rule covers the class 1 review wake, the class 2 question wake and the class 3 `blocked` wake, so no Coordinator-owned state can end in silence.
+The same rule covers the class 1 review wake and the class 3 `blocked` wake, so no Coordinator-owned state can end in silence.
 
 Orca R2(b) re-fires the wake once, with the previous turn's last message, before escalating. This design hands over on the first no-op turn instead. The wake already carried every fact, and #148, #156 and #165 each show the turn diagnosing correctly and then stopping. A second identical turn adds hours of delay and no information. R2(c), "a wake turn must end in a recorded action", is rule 4's wake text, backed by the structural handoff in rule 2.
 

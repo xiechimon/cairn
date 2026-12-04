@@ -686,6 +686,7 @@ export type ChiefStreamItem =
       answers: { header: string; choices?: string[]; text?: string }[] | null;
       cancelReason?: string;
       todoId?: string;
+      forwardedTodoId?: string;
       createdAt?: number;
     }
   | {

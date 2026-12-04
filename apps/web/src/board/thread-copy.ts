@@ -2,9 +2,16 @@ import type { TodoRecord } from '../fixtures/records.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM } from './file-pane.js';
 import { STATUS_WORDS } from './status-words.js';
 
+const RUNNING_PHASES: ReadonlySet<TodoRecord['phase']> = new Set([
+  'queued',
+  'planning',
+  'building',
+]);
+
 export type ThreadStatus = 'running' | 'needs-you' | 'failed' | 'done' | 'idle';
 
 export function threadStatus(todo: TodoRecord): ThreadStatus {
+  if (todo.owner === 'owner' && RUNNING_PHASES.has(todo.phase)) return 'needs-you';
   switch (todo.phase) {
     case 'queued':
     case 'planning':
@@ -60,6 +67,8 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
       reason: quota ? '额度用完，点「到点继续」按恢复时间继续' : '被限流，恢复后自动继续运行',
     };
   }
+  if (todo.owner === 'owner' && RUNNING_PHASES.has(todo.phase))
+    return { state: STATUS_WORDS.needsYou, reason: '在问你一个问题', primary: '回答' };
   switch (todo.phase) {
     case 'confirm':
     case 'needs_input':

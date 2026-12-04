@@ -65,7 +65,12 @@ export function PendingQuestion({ item }: { item: ChiefQuestionItem }) {
       onAnswer={(input) =>
         root?.surface.onAnswerQuestion?.({ ...input, threadId: request.conversationId })
       }
-      onCancel={(requestId) => root?.surface.onCancelQuestion?.(requestId, request.conversationId)}
+      {...(item.forwardedTodoId === undefined
+        ? {
+            onCancel: (requestId: string) =>
+              root?.surface.onCancelQuestion?.(requestId, request.conversationId),
+          }
+        : {})}
       footer={<QuestionError draftKey={key} />}
     />
   );

@@ -65,7 +65,8 @@ export function listTasks(
     .all()
     .flatMap(({ message }) => {
       const content = askQuestionContentOf(message.content);
-      if (content === null || content.status !== 'pending') return [];
+      if (content === null || content.status !== 'pending' || content.forwardedFrom !== undefined)
+        return [];
       return [
         {
           kind: 'question' as const,

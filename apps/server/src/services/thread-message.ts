@@ -1,4 +1,6 @@
 import {
+  type AskUserAnswer,
+  type AskUserQuestionContent,
   redactSecrets,
   type StepActionOrigin,
   TASK_CLOSED,
@@ -21,6 +23,8 @@ import {
   startBuilds,
 } from './builds.js';
 import { coordinatorThreadRow, ensureChief } from './chief.js';
+import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
+import { validateAnswers } from './chief-questions.js';
 import {
   claimClientMessage,
   coalesceClientMessage,
@@ -454,4 +458,41 @@ export async function answerTaskQuestion(
       : { actor: 'Coordinator', afterTurn: true, answer },
   );
   return { ...result, buildId: sent.conversationId, delivered: sent.delivered };
+}
+
+function answersAsText(content: AskUserQuestionContent, answers: readonly AskUserAnswer[]): string {
+  const lines = answers.map((answer) => answer.text ?? (answer.choices ?? []).join(', '));
+  if (content.questions.length === 1) return lines[0] ?? '';
+  return content.questions.map((question, i) => `${question.header}: ${lines[i] ?? ''}`).join('\n');
+}
+
+export async function answerForwardedCard(
+  deps: BuildDeps,
+  teamId: string,
+  input: { threadId: string; requestId: string; answers: AskUserAnswer[] },
+): Promise<AskUserQuestionContent> {
+  const card = readQuestion(deps.db, input.threadId, input.requestId);
+  if (card === null || card.forwardedFrom === undefined) {
+    throw new HttpError(404, `question ${input.requestId}`);
+  }
+  if (card.status !== 'pending') {
+    throw new HttpError(409, `question ${input.requestId} already ${card.status}`);
+  }
+  const validated = validateAnswers(card, input.answers);
+  await answerTaskQuestion(
+    deps,
+    teamId,
+    {
+      todoId: card.forwardedFrom.todoId,
+      requestId: card.forwardedFrom.requestId,
+      answer: answersAsText(card, validated),
+    },
+    'person',
+  );
+  const settled = readQuestion(deps.db, input.threadId, input.requestId);
+  if (settled === null) throw new HttpError(404, `question ${input.requestId}`);
+  const answered: AskUserQuestionContent = { ...settled, answers: validated };
+  writeQuestion(deps.db, input.threadId, input.requestId, answered, nowMs());
+  publishQuestion(deps, input.threadId, input.requestId);
+  return answered;
 }

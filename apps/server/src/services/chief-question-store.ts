@@ -39,6 +39,10 @@ export function proposalIdOfCard(content: AskUserQuestionContent): string | null
   return marker === undefined ? null : marker.slice(ACTION_PROPOSAL_CARD_MARKER.length);
 }
 
+export function isForwardedCard(content: AskUserQuestionContent): boolean {
+  return content.forwardedFrom !== undefined;
+}
+
 export function isOwnerAnswered(question: AskUserQuestionContent): boolean {
   return (
     question.status === 'answered' &&
@@ -210,6 +214,9 @@ export function cancelQuestion(
   if (content !== null && proposalIdOfCard(content) !== null) {
     throw new HttpError(403, 'an approval card is answered only on its card in Cairn');
   }
+  if (content !== null && isForwardedCard(content)) {
+    throw new HttpError(409, 'a task question is settled by answering it or closing the task');
+  }
   if (content === null || content.status !== 'pending') return;
   const next: AskUserQuestionContent = {
     ...content,
@@ -239,6 +246,7 @@ function pendingSingleQuestions(
         (projectId === null || row.projectId === projectId) &&
         !row.id.startsWith(APPROVAL_CARD_ID_PREFIX) &&
         proposalIdOfCard(content) === null &&
+        !isForwardedCard(content) &&
         content.questions.length === 1
         ? [{ requestId: row.id, question, askedAt: row.createdAt }]
         : [];
@@ -285,7 +293,10 @@ export function questionsAnsweredBy(
 function closableCard(row: { id: string; content: unknown }): AskUserQuestionContent | null {
   if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX)) return null;
   const content = askQuestionContentOf(row.content);
-  return content === null || content.status !== 'pending' || proposalIdOfCard(content) !== null
+  return content === null ||
+    content.status !== 'pending' ||
+    proposalIdOfCard(content) !== null ||
+    isForwardedCard(content)
     ? null
     : content;
 }
@@ -354,6 +365,7 @@ export function cancelPendingQuestions(
     const content = askQuestionContentOf(row.content);
     if (content === null || content.status !== 'pending') continue;
     if (row.id.startsWith(APPROVAL_CARD_ID_PREFIX) || proposalIdOfCard(content) !== null) continue;
+    if (isForwardedCard(content)) continue;
     if (!includeParked && content.parkedAt !== undefined) continue;
     const next: AskUserQuestionContent = { ...content, status: 'cancelled', cancelReason: reason };
     writeQuestion(deps.db, threadId, row.id, next, nowMs());

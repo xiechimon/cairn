@@ -56,7 +56,7 @@ import {
   pickedProjectOf,
   promptWithPickedProject,
 } from './helpers.js';
-import { blockerRef, questionLines, settleWakePrompt, wakeFacts } from './prompts.js';
+import { blockerRef, settleWakePrompt, wakeFacts } from './prompts.js';
 import { enqueueChiefStep, wakeProvenance } from './steps.js';
 
 export function addChiefWatch(
@@ -385,7 +385,7 @@ export function enqueueWorkerHandBackWake(
 export function enqueueOwnershipWake(
   deps: ChiefDeps,
   row: { id: string },
-  reason: 'question' | 'failed' | 'blocked',
+  reason: 'failed' | 'blocked',
 ): string | null {
   const record = getTodo(deps, row.id);
   if (record === null) return null;
@@ -406,20 +406,15 @@ export function enqueueOwnershipWake(
     });
   }
   const buildId = record.latestBuildId;
-  const prompt =
-    reason === 'failed'
-      ? wakeFacts(
-          'failed',
-          record,
-          buildId === null
-            ? null
-            : (deps.db.select().from(build).where(eq(build.id, buildId)).get()?.errorMessage ??
-                null),
-        )
-      : `${wakeFacts('question', record, null)}\n${buildId === null ? '' : questionLines(deps.db, buildId)}`;
   return enqueueChiefStep(deps, threadId, {
-    prompt,
-    trigger: reason === 'failed' ? 'failed' : 'wake',
+    prompt: wakeFacts(
+      'failed',
+      record,
+      buildId === null
+        ? null
+        : (deps.db.select().from(build).where(eq(build.id, buildId)).get()?.errorMessage ?? null),
+    ),
+    trigger: 'failed',
     provenance: watchProvenance(record.id),
     ownerMessageIds: [],
     turnOrigin: 'woken',

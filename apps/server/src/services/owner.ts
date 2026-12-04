@@ -19,6 +19,7 @@ import {
 import type { VapidKeys } from './push.js';
 import { publishStepRow } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
+import { forwardWorkerQuestions } from './worker-question-forward.js';
 
 export {
   activeOrchestrationTodoIds,
@@ -107,6 +108,10 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
   const owner = ownership?.owner ?? NOBODY;
   const workKey = ownership?.workKey ?? '';
   const checkpointMatch = row.lastNotifiedOwner === owner && row.lastNotifiedWork === workKey;
+  if (checkpointMatch && ownership?.reason === 'question') {
+    forwardWorkerQuestions(deps, row);
+    return;
+  }
   if (checkpointMatch && (owner !== 'coordinator' || wakeTurnIntact(deps.db, row, workKey))) return;
   if (ownership?.owner === 'coordinator') {
     try {
@@ -148,6 +153,13 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
   }
   if (ownership === null || ownership.owner !== 'owner') return;
   if (ownership.reason === 'handoff') cancelUnstartedWake(deps, row);
+  if (ownership.reason === 'question') {
+    if (row.coordinatorTurn?.workKey.startsWith('question:') === true) {
+      cancelUnstartedWake(deps, row);
+    }
+    forwardWorkerQuestions(deps, row);
+    return;
+  }
   notifyOwner(deps, row, ownership.reason);
 }
 

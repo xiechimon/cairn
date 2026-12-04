@@ -367,6 +367,7 @@ export const EN: Record<string, string> = {
   '{n} 项待你处理': '{n} waiting on you',
   换项目: 'Move project',
   已转给任务: 'Passed to task',
+  来自任务: 'From task',
   所在执行机: 'Runner',
   尚未分配执行机: 'No Runner assigned yet',
   审阅中: 'In review',

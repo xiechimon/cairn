@@ -432,6 +432,13 @@ export const askUserQuestionContentSchema = z.object({
   deliveredVia: answerDeliveryViaSchema.optional(),
   deliveredStepId: z.string().optional(),
   askedFor: z.array(z.string().min(1)).optional(),
+  forwardedFrom: z
+    .object({
+      todoId: z.string().min(1),
+      buildId: z.string().min(1),
+      requestId: z.string().min(1),
+    })
+    .optional(),
 });
 export type AskUserQuestionContent = z.infer<typeof askUserQuestionContentSchema>;
 

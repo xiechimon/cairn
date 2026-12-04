@@ -149,15 +149,12 @@ function zeroChangeId(buildId: string) {
   return `no-deliverable-${buildId}`;
 }
 
-describe('a parked question is its own phase and wakes the Coordinator', () => {
-  test('a worker asks and the step ends: the task is needs_input and an unwatched task gets one wake naming the request id', async () => {
+describe('a parked question is its own phase and never wakes the Coordinator', () => {
+  test('a worker asks and the step ends: the task is needs_input and no Coordinator turn is queued for the request', async () => {
     const { todoId, stepRow } = await askAndPark();
     endStep(stepRow.id);
     expect(phaseOf(todoId)).toBe('needs_input');
-    const wakes = coordinatorSteps().filter((row) => row.prompt?.includes(REQUEST_A));
-    expect(wakes).toHaveLength(1);
-    expect(wakes[0]?.prompt).toContain('Which wins?');
-    expect(wakes[0]?.prompt).toContain('answer_question');
+    expect(coordinatorSteps().filter((row) => row.prompt?.includes(REQUEST_A))).toEqual([]);
   });
 
   test('a code step that ends with zero changes finishes done and asks nothing', async () => {
@@ -490,12 +487,12 @@ describe('decisions are stored on the task and survive restarts', () => {
 });
 
 describe('every surface that lists work waiting on a person includes needs_input', () => {
-  test('a needs_input question is Coordinator-owned and stays out of the person inbox', async () => {
+  test('a needs_input question is owner-owned and sits in the person inbox', async () => {
     const { todoId, stepRow } = await askAndPark();
     endStep(stepRow.id);
-    expect(getTodo(deps(), todoId)?.owner).toBe('coordinator');
+    expect(getTodo(deps(), todoId)?.owner).toBe('owner');
     const waiting = listNeedsYou({ db: H.s.db }, H.teamId);
-    expect(waiting.current.map((entry) => entry.todo.id)).not.toContain(todoId);
+    expect(waiting.current.map((entry) => entry.todo.id)).toContain(todoId);
   });
 
   test('an agent cannot complete a task that waits for an answer', async () => {

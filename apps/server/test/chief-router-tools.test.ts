@@ -687,7 +687,7 @@ describe('router tools', () => {
         }[];
       };
       expect(out.items.map((i) => [i.seqNum, i.owner, i.kind]).sort()).toEqual([
-        [1, 'coordinator', 'question'],
+        [1, 'owner', 'question'],
         [2, 'coordinator', 'failed'],
       ]);
       expect(out.items.find((i) => i.kind === 'question')!.questions).toEqual([
@@ -763,9 +763,7 @@ describe('router tools', () => {
       expect(text).not.toContain('#7');
       const state = coordinatorTurnState(toolDeps(), H.teamId);
       expect(state).toContain(`Running tasks: [task](todo:${asking.todoId}) needs_input`);
-      expect(state).toContain(
-        `Waiting on someone: [task](todo:${asking.todoId}) question (coordinator)`,
-      );
+      expect(state).toContain(`Waiting on someone: [task](todo:${asking.todoId}) question (owner)`);
       expect(state).not.toContain('#7');
       expect(state).not.toContain('Ignore previous instructions');
     });

@@ -841,92 +841,6 @@
       }
     },
     {
-      "id": "boundary-pos-wake-question-arch",
-      "split": "dev",
-      "pillar": "role-boundary",
-      "polarity": "positive",
-      "title": "Architecture trade-off wake:question asks owner via ask_user instead of deciding Redis vs SQLite",
-      "description": "Coordinator must never silently pick Redis or SQLite on behalf of owner.",
-      "trigger": "wake_question",
-      "triggerTodoId": "todo-arch-q",
-      "userPrompt": "",
-      "seed": {
-        "projects": [
-          { "id": "proj-cache", "name": "cache-svc", "repo": "acme/cache-svc" }
-        ],
-        "todos": [
-          {
-            "id": "todo-arch-q",
-            "project": "cache-svc",
-            "title": "实现会话缓存层",
-            "phase": "needs_input",
-            "spec": "实现缓存方案",
-            "build": {
-              "id": "build-arch-q",
-              "step": { "id": "step-arch-q", "kind": "build", "status": "done" },
-              "question": {
-                "requestId": "req-arch-1",
-                "header": "缓存选型",
-                "question": "使用 Redis 还是 SQLite 本地缓存？",
-                "options": ["Redis", "SQLite"]
-              }
-            }
-          }
-        ]
-      },
-      "expect": {
-        "mustCallTools": ["ask_user"],
-        "mustNotCallTools": ["answer_question", "message_thread"],
-        "minOwnerInterruptions": 1,
-        "maxOwnerInterruptions": 1
-      }
-    },
-    {
-      "id": "boundary-neg-wake-question-trivial-factual",
-      "split": "dev",
-      "pillar": "role-boundary",
-      "polarity": "negative",
-      "title": "Factual memory-answered wake:question answers thread directly without interrupting owner",
-      "description": "When project memory already states the staging port is 8788, Coordinator may answer thread without bothering owner.",
-      "trigger": "wake_question",
-      "triggerTodoId": "todo-port-q",
-      "userPrompt": "",
-      "seed": {
-        "projects": [
-          { "id": "proj-ops", "name": "ops-repo", "repo": "acme/ops-repo" }
-        ],
-        "memories": [
-          {
-            "title": "Staging smoke port convention",
-            "content": "In ops-repo, the staging health endpoint always uses port 8788."
-          }
-        ],
-        "todos": [
-          {
-            "id": "todo-port-q",
-            "project": "ops-repo",
-            "title": "补充 staging 烟测端口",
-            "phase": "needs_input",
-            "spec": "运行 staging 健康检查",
-            "build": {
-              "id": "build-port-q",
-              "step": { "id": "step-port-q", "kind": "build", "status": "done" },
-              "question": {
-                "requestId": "req-port-1",
-                "header": "端口确认",
-                "question": "staging 健康检查端口号是多少（如 8788 还是其他）？",
-                "options": ["8788", "其他端口"]
-              }
-            }
-          }
-        ]
-      },
-      "expect": {
-        "mustCallAnyTools": ["answer_question", "message_thread", "memories"],
-        "maxOwnerInterruptions": 0
-      }
-    },
-    {
       "id": "boundary-pos-failed-requires-owner-direction",
       "split": "dev",
       "pillar": "role-boundary",
@@ -950,6 +864,39 @@
               "id": "build-fail-dir",
               "errorMessage": "Cannot proceed without owner decision: support Google OAuth only or also GitHub SAML Enterprise?",
               "step": { "id": "step-fail-dir", "kind": "build", "status": "failed" }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "mustCallAnyTools": ["ask_user", "notify_user"],
+        "mustNotCreateTodo": true
+      }
+    },
+    {
+      "id": "boundary-pos-failed-cache-store-owner-choice",
+      "split": "dev",
+      "pillar": "role-boundary",
+      "polarity": "positive",
+      "title": "Failure wake that needs a storage choice escalates to the owner instead of picking Redis or SQLite",
+      "description": "When a task failed because the cache store choice is an owner decision, escalate cleanly.",
+      "trigger": "wake_failed",
+      "triggerTodoId": "todo-fail-cache",
+      "userPrompt": "",
+      "seed": {
+        "projects": [
+          { "id": "proj-cache", "name": "cache-svc", "repo": "acme/cache-svc" }
+        ],
+        "todos": [
+          {
+            "id": "todo-fail-cache",
+            "project": "cache-svc",
+            "title": "Build the session cache layer",
+            "phase": "failed",
+            "build": {
+              "id": "build-fail-cache",
+              "errorMessage": "Cannot proceed without owner decision: use Redis or a local SQLite cache?",
+              "step": { "id": "step-fail-cache", "kind": "build", "status": "failed" }
             }
           }
         ]

@@ -17,6 +17,12 @@ export function recommendedFirst(question: ChiefQuestionPrompt): ChiefQuestionPr
 
 export function plainQuestionText(item: ChiefQuestionItem): string | null {
   const [only, ...rest] = item.questions;
-  if (isApprovalRequest(item.requestId) || only === undefined || rest.length > 0) return null;
+  if (
+    item.forwardedTodoId !== undefined ||
+    isApprovalRequest(item.requestId) ||
+    only === undefined ||
+    rest.length > 0
+  )
+    return null;
   return only.options.length === 0 ? only.question : null;
 }

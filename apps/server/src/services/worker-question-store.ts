@@ -6,8 +6,20 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { message } from '../db/schema.js';
+import { chiefMessage, message } from '../db/schema.js';
+import {
+  askQuestionContentOf,
+  publishQuestion as publishCard,
+  writeQuestion as writeCard,
+} from './chief-question-store.js';
 import type { ConversationStreamHub } from './events.js';
+
+export const FORWARD_CARD_PREFIX = 'forward-';
+export const FORWARD_CONTEXT_PREFIX = 'forward-context-';
+
+export function forwardCardId(requestId: string): string {
+  return `${FORWARD_CARD_PREFIX}${requestId}`;
+}
 
 export interface QuestionAnswer {
   question: AskUserQuestionContent;
@@ -94,6 +106,35 @@ export function updateWorkerQuestion(
     .where(and(eq(message.id, requestId), eq(message.conversationId, buildId)))
     .run();
   publishQuestion(deps, buildId, requestId, content, createdAt);
+  settleForwardedCard(deps, requestId, content);
+}
+
+function settleForwardedCard(
+  deps: StoreDeps,
+  requestId: string,
+  worker: AskUserQuestionContent,
+): void {
+  if (worker.status === 'pending') return;
+  const cardId = forwardCardId(requestId);
+  const row = deps.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get();
+  const card = row === undefined ? null : askQuestionContentOf(row.content);
+  if (row === undefined || card === null || card.status !== 'pending') return;
+  const { cancelReason: _drop, ...rest } = card;
+  writeCard(
+    deps.db,
+    row.threadId,
+    cardId,
+    {
+      ...rest,
+      status: worker.status,
+      answers: worker.answers,
+      ...(worker.cancelReason !== undefined ? { cancelReason: worker.cancelReason } : {}),
+      ...(worker.answeredAt !== undefined ? { answeredAt: worker.answeredAt } : {}),
+      ...(worker.answeredBy !== undefined ? { answeredBy: worker.answeredBy } : {}),
+    },
+    row.createdAt,
+  );
+  publishCard(deps, row.threadId, cardId);
 }
 
 export interface WorkerQuestionRow {

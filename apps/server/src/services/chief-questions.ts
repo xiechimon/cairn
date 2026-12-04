@@ -21,6 +21,7 @@ import { nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import {
   closeQuestionsForOwnerMessage,
+  isForwardedCard,
   ownerSpokeSince,
   parkedReply,
   proposalIdOfCard,
@@ -152,33 +153,14 @@ export async function holdForQuestion(
   }
 }
 
-export function answerQuestion(
-  deps: ChiefQuestionDeps,
-  input: {
-    threadId: string;
-    requestId: string;
-    answers: AskUserAnswer[];
-  },
-): AskUserQuestionContent {
-  const content = readQuestion(deps.db, input.threadId, input.requestId);
-  if (content === null) throw new HttpError(404, `question ${input.requestId}`);
-  if (proposalIdOfCard(content) !== null) {
-    throw new HttpError(403, 'an approval card is answered only on its card in Cairn');
+export function validateAnswers(
+  content: AskUserQuestionContent,
+  answers: AskUserAnswer[],
+): AskUserAnswer[] {
+  if (answers.length !== content.questions.length) {
+    throw new HttpError(400, `expected ${content.questions.length} answers, got ${answers.length}`);
   }
-  if (content.status !== 'pending') {
-    const reason = content.status === 'cancelled' ? content.cancelReason : undefined;
-    throw new HttpError(
-      409,
-      `question ${input.requestId} already ${content.status}${reason ? `: ${reason}` : ''}`,
-    );
-  }
-  if (input.answers.length !== content.questions.length) {
-    throw new HttpError(
-      400,
-      `expected ${content.questions.length} answers, got ${input.answers.length}`,
-    );
-  }
-  const validated: AskUserAnswer[] = input.answers.map((answer, i) => {
+  return answers.map((answer, i) => {
     const question = content.questions[i];
     if (question === undefined) throw new HttpError(400, `answer ${i} has no matching question`);
     const labels = question.options.map((o) => o.label);
@@ -200,6 +182,32 @@ export function answerQuestion(
     }
     return { header: question.header, choices: answer.choices };
   });
+}
+
+export function answerQuestion(
+  deps: ChiefQuestionDeps,
+  input: {
+    threadId: string;
+    requestId: string;
+    answers: AskUserAnswer[];
+  },
+): AskUserQuestionContent {
+  const content = readQuestion(deps.db, input.threadId, input.requestId);
+  if (content === null) throw new HttpError(404, `question ${input.requestId}`);
+  if (proposalIdOfCard(content) !== null) {
+    throw new HttpError(403, 'an approval card is answered only on its card in Cairn');
+  }
+  if (isForwardedCard(content)) {
+    throw new HttpError(409, 'a task question is answered through its task');
+  }
+  if (content.status !== 'pending') {
+    const reason = content.status === 'cancelled' ? content.cancelReason : undefined;
+    throw new HttpError(
+      409,
+      `question ${input.requestId} already ${content.status}${reason ? `: ${reason}` : ''}`,
+    );
+  }
+  const validated = validateAnswers(content, input.answers);
   const answeredAt = nowMs();
   const next: AskUserQuestionContent = {
     ...content,

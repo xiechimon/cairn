@@ -811,11 +811,7 @@ export async function runBehaviorCase(
           .where(eq(stepTable.id, stepId))
           .get()?.buildId ?? '';
     } else {
-      const wakeMap = {
-        wake_question: 'question',
-        wake_failed: 'failed',
-      } as const;
-      const wakeKind = wakeMap[testCase.trigger];
+      const wakeKind = 'failed' as const;
       const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
       if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
       const wokeStepId = enqueueOwnershipWake(s.svc, { id: todoId }, wakeKind);

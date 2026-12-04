@@ -1,16 +1,29 @@
 import { threadReportContentSchema } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, isNull } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
-import { build, chiefMessage, machine, message, project, step, todo } from '../src/db/schema.js';
+import {
+  build,
+  chiefMessage,
+  chiefThread,
+  machine,
+  message,
+  project,
+  step,
+  todo,
+} from '../src/db/schema.js';
 import { applyStoppedStep, completeStep, startBuilds } from '../src/services/builds.js';
+import {
+  askQuestionContentOf,
+  closeQuestionsForOwnerMessage,
+} from '../src/services/chief-question-store.js';
 import { createCiPoller } from '../src/services/ci-loop.js';
 import { workerRemoteTools } from '../src/services/machine-claim.js';
-import { messageThreadAsUser } from '../src/services/thread-message.js';
+import { answerTaskQuestion, messageThreadAsUser } from '../src/services/thread-message.js';
 import { getTodo, setTodoPhase } from '../src/services/todos.js';
 import { pendingWorkerQuestionIds } from '../src/services/worker-question-store.js';
 import { askWorkerQuestion } from '../src/services/worker-questions.js';
 import { H, registerChiefHarness } from './chief-harness.js';
-import { insertMachine } from './helpers.js';
+import { insertMachine, req } from './helpers.js';
 
 registerChiefHarness();
 
@@ -72,6 +85,15 @@ function startSession() {
 }
 
 describe('worker ask_user on a session step', () => {
+  function forwardedCard() {
+    const row = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `forward-${REQUEST}`))
+      .get();
+    return askQuestionContentOf(row?.content);
+  }
+
   function questionReports() {
     return H.s.db
       .select()
@@ -108,6 +130,227 @@ describe('worker ask_user on a session step', () => {
     );
     expect(H.s.db.select().from(message).where(eq(message.id, REQUEST)).all()).toHaveLength(1);
     expect(questionReports()).toHaveLength(1);
+  });
+
+  test('the question and its current-turn attachments forward into the main Coordinator conversation', async () => {
+    const { todoId, buildId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    const claimed = claim(stepRow.id);
+    H.s.db
+      .insert(message)
+      .values({
+        id: `attachment-output-${stepRow.id}`,
+        conversationId: buildId,
+        role: 'assistant',
+        content: `![Prototype A](attachment:${H.teamId}/prototype-a.html)`,
+        createdAt: Date.now(),
+        actor: null,
+      })
+      .run();
+    await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+
+    const mainThread = H.s.db.select().from(chiefThread).where(isNull(chiefThread.projectId)).get();
+    expect(mainThread?.id).toBe(H.threadId);
+    const card = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `forward-${REQUEST}`))
+      .get();
+    expect(card).toMatchObject({ threadId: H.threadId, role: 'assistant' });
+    expect(askQuestionContentOf(card?.content)).toMatchObject({
+      kind: 'ask_user_question',
+      requestId: `forward-${REQUEST}`,
+      status: 'pending',
+      questions: QUESTIONS,
+      forwardedFrom: { todoId, buildId, requestId: REQUEST },
+    });
+    const context = H.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `forward-context-${REQUEST}`))
+      .get();
+    expect(context).toMatchObject({ threadId: H.threadId, role: 'assistant' });
+    expect(context?.content).toBe(`![Prototype A](attachment:${H.teamId}/prototype-a.html)`);
+  });
+
+  test('answering the forwarded card answers the worker question and resumes the same build', async () => {
+    const { todoId, buildId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    const claimed = claim(stepRow.id);
+    await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    completeStep(deps(), stepRow.id, { hasChanges: false });
+    expect(getTodo(deps(), todoId)?.phase).toBe('needs_input');
+
+    const response = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/forward-${REQUEST}/answer`,
+      { answers: [{ header: 'Format', choices: ['JSON'] }] },
+    );
+    expect(response.status).toBe(200);
+    const worker = H.s.db.select().from(message).where(eq(message.id, REQUEST)).get()!.content as {
+      status: string;
+      answers: unknown;
+    };
+    expect(worker.status).toBe('answered');
+    expect(JSON.stringify(worker.answers)).toContain('JSON');
+    expect(forwardedCard()?.status).toBe('answered');
+    const resumed = H.s.db
+      .select()
+      .from(step)
+      .where(eq(step.buildId, buildId))
+      .all()
+      .filter((row) => row.kind === 'session' && row.status === 'pending');
+    expect(resumed).toHaveLength(1);
+
+    const again = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/forward-${REQUEST}/answer`,
+      { answers: [{ header: 'Format', choices: ['CSV'] }] },
+    );
+    expect(again.status).toBe(409);
+    expect(
+      H.s.db
+        .select()
+        .from(step)
+        .where(eq(step.buildId, buildId))
+        .all()
+        .filter((row) => row.kind === 'session' && row.status === 'pending'),
+    ).toHaveLength(1);
+  });
+
+  test('a question with no attachment forwards only the card', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    await askWorkerQuestion(
+      deps(),
+      claim(stepRow.id),
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    expect(forwardedCard()?.status).toBe('pending');
+    expect(
+      H.s.db
+        .select()
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, `forward-context-${REQUEST}`))
+        .get(),
+    ).toBeUndefined();
+  });
+
+  test('the owner owns a pending worker question at once and no Coordinator turn is queued', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    await askWorkerQuestion(
+      deps(),
+      claim(stepRow.id),
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    const record = getTodo(deps(), todoId);
+    expect(record).toMatchObject({ owner: 'owner', section: 'needs_input' });
+    expect(H.s.db.select().from(step).where(eq(step.kind, 'chief')).all()).toEqual([]);
+  });
+
+  test('an answer typed in the task thread settles the forwarded card', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    const claimed = claim(stepRow.id);
+    await askWorkerQuestion(
+      deps(),
+      claimed,
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    await answerTaskQuestion(
+      deps(),
+      H.teamId,
+      { todoId, requestId: REQUEST, answer: 'CSV' },
+      'person',
+    );
+    expect(forwardedCard()).toMatchObject({ status: 'answered' });
+    const again = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/forward-${REQUEST}/answer`,
+      { answers: [{ header: 'Format', choices: ['JSON'] }] },
+    );
+    expect(again.status).toBe(409);
+  });
+
+  test('closing the task cancels the forwarded card', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    await askWorkerQuestion(
+      deps(),
+      claim(stepRow.id),
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    setTodoPhase(deps(), todoId, 'closed');
+    expect(forwardedCard()?.status).toBe('cancelled');
+  });
+
+  test('skipping the forwarded card is refused and an owner message in the conversation leaves it pending', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    await askWorkerQuestion(
+      deps(),
+      claim(stepRow.id),
+      { requestId: REQUEST, questions: QUESTIONS },
+      { holdMs: 0 },
+    );
+    const skipped = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/forward-${REQUEST}/cancel`,
+      {},
+    );
+    expect(skipped.status).toBe(409);
+    closeQuestionsForOwnerMessage(deps(), H.threadId, null);
+    expect(forwardedCard()?.status).toBe('pending');
+  });
+
+  test('several questions in one ask reach the worker as labelled text', async () => {
+    const { todoId, stepRow } = startSession();
+    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
+    const two = [
+      ...QUESTIONS,
+      { header: 'Scope', question: 'Which scope?', options: [{ label: 'All' }, { label: 'Open' }] },
+    ];
+    await askWorkerQuestion(
+      deps(),
+      claim(stepRow.id),
+      { requestId: REQUEST, questions: two },
+      { holdMs: 0 },
+    );
+    const response = await req(
+      H.s.app,
+      'POST',
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/questions/forward-${REQUEST}/answer`,
+      {
+        answers: [
+          { header: 'Format', choices: ['CSV'] },
+          { header: 'Scope', choices: ['Open'] },
+        ],
+      },
+    );
+    expect(response.status).toBe(200);
+    const worker = H.s.db.select().from(message).where(eq(message.id, REQUEST)).get()!.content as {
+      answers: { text?: string }[];
+    };
+    expect(worker.answers[0]?.text).toBe('Format: CSV\nScope: Open');
   });
 
   test('the needs-you report row carries the question own words, collapsed and capped', async () => {
@@ -534,39 +777,6 @@ describe('worker question hardening', () => {
     ).rejects.toMatchObject({ status: 409 });
     const row = H.s.db.select().from(message).where(eq(message.id, REQUEST)).get()!;
     expect(row.content).toBe('plain text');
-  });
-
-  test('the Coordinator question wake caps and scrubs the question text', async () => {
-    const { todoId, stepRow } = startSession();
-    H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
-    H.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-    const claimed = H.s.db.select().from(step).where(eq(step.id, stepRow.id)).get()!;
-    const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH';
-    await askWorkerQuestion(
-      deps(),
-      claimed,
-      {
-        requestId: REQUEST,
-        questions: [
-          {
-            header: 'Key',
-            question: `Use ${secret} ${'x'.repeat(400)}?`,
-            options: [{ label: 'yes' }, { label: 'no' }],
-          },
-        ],
-      },
-      { holdMs: 0 },
-    );
-    const wakes = H.s.db
-      .select()
-      .from(step)
-      .where(eq(step.kind, 'chief'))
-      .all()
-      .filter((row) => row.prompt?.includes(`watch:${todoId}`));
-    expect(wakes).toHaveLength(1);
-    const line = wakes[0]!.prompt!.split('\n').find((l) => l.startsWith(`- requestId ${REQUEST}`))!;
-    expect(line.length).toBeLessThanOrEqual(400);
-    expect(wakes[0]!.prompt).not.toContain(secret);
   });
 });
 

@@ -252,6 +252,16 @@ function HandoffRow({ todoId }: { todoId: string }) {
   );
 }
 
+function ForwardedFrom({ todoId }: { todoId: string }) {
+  const { t } = useI18n();
+  const glance = useContext(TodoGlanceContext)?.get(todoId);
+  return (
+    <p className="mb-2 text-meta text-muted-foreground" data-testid="chief-forwarded-from">
+      {t('来自任务')} <TaskChip todoId={todoId} label={glance?.title ?? t('任务')} />
+    </p>
+  );
+}
+
 const LIVE_TURN_KEY = 'live-turn';
 
 export function chiefStreamRowKeys(
@@ -748,6 +758,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         <Message className={`chief-msg ${REPLY_ROW_CLS}`}>
           <MessageContent className={MSG_COL_MID_CLS} data-testid="chief-msg-col">
             <TaskTrunk todoIds={started} live={item.status === 'pending'} ready={glancesReady} />
+            {item.forwardedTodoId !== undefined && <ForwardedFrom todoId={item.forwardedTodoId} />}
             {item.status === 'pending' ? (
               <PendingQuestion item={item} />
             ) : isApprovalRequest(item.requestId) ? (

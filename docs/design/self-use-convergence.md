@@ -16,7 +16,7 @@ Asked as a numbered round on 2026-12-04; his reply (translated): "What does 3 me
 |---|---|---|
 | 1 | Freeze new features until Phase 3 meets its exit bar: land only bug fixes and deletions. Lanes already running finish; no new feature lanes start. | Approved |
 | 2 | Automatic retry gets a cap: the same cause three times in a row with no progress stops the task, which moves to Needs You with the cause, a retry action and the model picker. Configuration errors stop on the first failure. This reverses the "retry forever" rule of `quiet-retry-alignment.md`. | Approved |
-| 3 | A child task's question appears directly in the owner's own conversation and in Needs You, instead of reaching the Coordinator first. | Asked to explain; pending |
+| 3 | A child task's question appears directly in the owner's own conversation and in Needs You, instead of reaching the Coordinator first. He answers with one click and the same task continues; the Coordinator can see the question but never answers on his behalf. | Approved ("agree with all", 2026-12-04); plan in `worker-question-forward.md` |
 | 4 | No automatic model switching: the model the user picked is the model that runs, and a failing model is shown to the user, who picks another. | Owner's answer |
 | 5 | Remove agent test leftovers from production (archived test projects with their tasks and Coordinator threads), after a database snapshot. | Approved; done 2026-12-04 |
 | 6 | Self-use acceptance is five scenarios (below); everything else is frozen. | Approved |

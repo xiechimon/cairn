@@ -15,7 +15,8 @@ Whether a thread waits on the person, the Coordinator or a machine was computed 
 5. `ownerOf` rules:
    - `confirm`, and `review` of a code task under the human merge policy: `owner`.
    - A pending question escalated in an owner class (design, payment, credential, intended-behavior) on any phase: `owner`.
-   - A pending question not escalated, a failure (including a parked failure), an info report in `review`: `coordinator`.
+   - A pending worker question: `owner` at once, with its card in the main conversation (`worker-question-forward.md`, owner decision 2026-12-04; the Coordinator is never woken for it). Superseded: the escalation rows here.
+   - A failure (including a parked failure), an info report in `review`: `coordinator`.
    - A claimed step whose machine lacks `answersAck` while answers or questions are pending: `machine-update` (takes precedence).
 
 ## Entry points
@@ -27,7 +28,7 @@ File and function names refer to the #3467 and #3471 branches (`server/stall-nee
 | 1 | `waitingOnOf` (`todos.ts`) | owner/coordinator/machine-update next to machine/quota | — | `waitingOn` keeps only machine and quota; `owner` comes from `ownerOf` |
 | 2 | `listNeedsYou(audience)` (`needs-you.ts`), `/api/needs-you` | phase rules per audience | review of info reports, escalated failed threads | `ownerOf = owner` |
 | 3 | Coordinator `needs_you` tool (`chief-router-tools.ts`) | own filter of escalated questions | escalated question still offered | `ownerOf = coordinator` |
-| 4 | `triggerChiefWakes` question wake, failed wake, info-review gate wake (`chief.ts`) | per-phase rules plus watch state | parked failures got no wake; info reports needed their own wake | replaced by the reconciler's change to `coordinator` |
+| 4 | `triggerChiefWakes` failed wake, info-review gate wake (`chief.ts`) | per-phase rules plus watch state | parked failures got no wake; info reports needed their own wake | replaced by the reconciler's change to `coordinator` |
 | 5 | `parkFailedBuild` (`retry-parking.ts`) removes watches before the failure lands | — | suppressed the only wake | parking only stops retries; the reconciler still wakes |
 | 6 | `sweepQuestionDeadlines` remind and escalate (`question-deadlines.ts`) | its own notify and push | — | writes the escalation; the reconciler notifies |
 | 7 | `escalate_question`, `answer_question` owner proof (`ownerAnswerTime`) | — | — | unchanged; their writes trigger the reconciler |

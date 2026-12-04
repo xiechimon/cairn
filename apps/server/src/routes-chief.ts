@@ -64,6 +64,7 @@ import {
   editQueuedMessage,
   queueTaskMessage,
 } from './services/task-message-queue.js';
+import { answerForwardedCard } from './services/thread-message.js';
 import { requireTeamConversation } from './services/tool-guards.js';
 
 function sendFromComposer(
@@ -320,6 +321,9 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       .get();
     const card = askQuestionContentOf(waiting?.content);
     const proposalId = card === null ? null : proposalIdOfCard(card);
+    if (card?.forwardedFrom !== undefined) {
+      return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
+    }
     if (card !== null && proposalId !== null) {
       const choices = answers.length === 1 ? answers[0]?.choices : undefined;
       const choice = choices?.length === 1 ? choices[0] : undefined;

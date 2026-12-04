@@ -67,7 +67,7 @@ describe('wakeFacts gate text', () => {
     expect(description).toContain('does not approve plans or authorize a merge');
   });
 
-  test('settle distinguishes task completion from merging and failed/question restrict Coordinator planning', () => {
+  test('settle distinguishes task completion from merging and failed restricts Coordinator planning', () => {
     const settle = wakeFacts('settle', todo(), null);
     expect(settle).toContain('已完成（done）');
     expect(settle).toContain('done 本身不代表分支或 PR 已合并');
@@ -81,15 +81,11 @@ describe('wakeFacts gate text', () => {
     expect(failed).not.toContain('或换做法');
     expect(failed).not.toContain('confirm_builds');
 
-    const question = wakeFacts('question', todo({ phase: 'needs_input' }), null);
-    expect(question).toContain('recorded team preferences, history, or verified facts');
-    expect(question).toContain('architecture, product direction');
-    expect(question).not.toContain('when you can decide it');
-
     const answerDesc = describeTool('answer_question');
-    expect(answerDesc).toContain('recorded preferences, conversation history, or verified facts');
-    expect(answerDesc).toContain('architecture, product direction');
-    expect(answerDesc).not.toContain('only what you can answer for the owner');
+    expect(answerDesc).toContain('only when the owner tells you in chat');
+    expect(answerDesc).not.toContain(
+      'recorded preferences, conversation history, or verified facts',
+    );
   });
 });
 

@@ -47,6 +47,17 @@ describe('threadCopy', () => {
     expect(row.running).toBe(false);
   });
 
+  it('a building task whose worker question waits for the owner reads as waiting for him', () => {
+    const asking = todo({ owner: 'owner', section: 'needs_input' });
+    expect(threadStatus(asking)).toBe('needs-you');
+    expect(threadCopy(asking)).toEqual({
+      state: '待你决定',
+      reason: '在问你一个问题',
+      primary: '回答',
+    });
+    expect(taskRowCopy({ todo: asking, section: 'needs_input' }).word).toBe('待回答');
+  });
+
   it('an ordinary building task still says it is working', () => {
     expect(threadCopy(todo({})).reason).toBe('正在动手');
   });

@@ -1996,6 +1996,7 @@ export function askQuestionOfContent(content: unknown): {
   answers: { header: string; choices?: string[]; text?: string }[] | null;
   cancelReason?: string;
   todoId?: string;
+  forwardedTodoId?: string;
 } | null {
   let parsed: unknown = content;
   if (typeof content === 'string') {
@@ -2022,6 +2023,9 @@ export function askQuestionOfContent(content: unknown): {
     ...(row.data.cancelReason !== undefined ? { cancelReason: row.data.cancelReason } : {}),
     ...(row.data.provenance?.startsWith(WATCH_PROVENANCE_PREFIX)
       ? { todoId: row.data.provenance.slice(WATCH_PROVENANCE_PREFIX.length) }
+      : {}),
+    ...(row.data.forwardedFrom !== undefined
+      ? { forwardedTodoId: row.data.forwardedFrom.todoId }
       : {}),
   };
 }
@@ -2783,6 +2787,7 @@ function collectChiefStream(
         answers: ask.answers,
         ...(ask.cancelReason !== undefined ? { cancelReason: ask.cancelReason } : {}),
         ...(ask.todoId !== undefined ? { todoId: ask.todoId } : {}),
+        ...(ask.forwardedTodoId !== undefined ? { forwardedTodoId: ask.forwardedTodoId } : {}),
       });
       continue;
     }

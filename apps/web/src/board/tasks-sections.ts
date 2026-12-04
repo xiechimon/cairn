@@ -100,7 +100,7 @@ export function taskRowCopy(
   const retryPhrase = todoRetryPhrase(todo);
   switch (section) {
     case 'needs_input': {
-      if (todo.phase === 'confirm' || todo.phase === 'needs_input')
+      if (todo.phase === 'confirm' || todo.phase === 'needs_input' || todo.owner === 'owner')
         return {
           ...base,
           word: '待回答',

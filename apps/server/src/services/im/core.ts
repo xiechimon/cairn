@@ -82,7 +82,7 @@ import {
   runEffectRow,
   waitEffect,
 } from '../external-effects.js';
-import { messageThreadAsUser } from '../thread-message.js';
+import { answerForwardedCard, messageThreadAsUser } from '../thread-message.js';
 import { turnProvenance } from '../turn-provenance.js';
 import { asSendError } from './errors.js';
 import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js';
@@ -1633,6 +1633,30 @@ export function createImService(deps: ImServiceDeps): ImService {
         .where(eq(step.id, `wake:${proposalId}:${card.threadId}`))
         .get();
       if (wake !== undefined) attachOrigin(connId, action, card.threadId, wake.id);
+      return;
+    }
+    if (content.forwardedFrom !== undefined) {
+      void answerForwardedCard(deps, row.teamId, {
+        threadId: card.threadId,
+        requestId: parsed.requestId,
+        answers: [{ header: content.questions[0]?.header ?? '', choices: [option.label] }],
+      })
+        .then(() => {
+          settleCardUi(
+            connId,
+            action,
+            serverText(imLocale(), 'im_card_selected', { option: option.label }),
+          );
+        })
+        .catch((error: unknown) => {
+          if (!(error instanceof HttpError)) return;
+          settleCardUi(connId, action, serverText(imLocale(), 'im_card_processed'));
+          enqueueSend(
+            connId,
+            { ...chat, text: serverText(imLocale(), 'im_card_already_handled') },
+            { kind: 'imConnection', id: connId, dedupe: `card-fail:${parsed.requestId}` },
+          );
+        });
       return;
     }
     try {

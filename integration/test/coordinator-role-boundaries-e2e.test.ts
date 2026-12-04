@@ -1,9 +1,5 @@
 import { rmSync } from 'node:fs';
-import {
-  ASK_USER_QUESTION_KIND,
-  type AskUserQuestionContent,
-  COORDINATOR_WORKSPACE_TOOLS,
-} from '@cairn/shared';
+import { COORDINATOR_WORKSPACE_TOOLS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { loadDaemonConfig } from '../../apps/daemon/src/config.js';
@@ -17,7 +13,6 @@ import {
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { enqueueOwnershipWake } from '../../apps/server/src/services/chief.js';
-import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
 import { makeTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import {
   api,
@@ -290,7 +285,7 @@ describe('Coordinator role boundaries E2E (4 slices)', () => {
     expect(workerPrompt).not.toContain('](attachment:t1/secret.png)');
   }, 90_000);
 
-  test('Slice 4: wake:failed, wake:question & answer_question block Coordinator from planning fixes or choices', async () => {
+  test('Slice 4: wake:failed & answer_question block Coordinator from planning fixes or choices', async () => {
     const failedWorld = await seedWorld(server.url, server.teamId, {
       title: '构建失败任务',
       spec: '修一个失败任务。',
@@ -314,51 +309,8 @@ describe('Coordinator role boundaries E2E (4 slices)', () => {
       .where(eq(todoTable.id, failedWorld.todoId))
       .run();
 
-    const questionWorld = await seedWorld(server.url, server.teamId, {
-      title: '架构选择任务',
-      spec: '实现缓存方案。',
-    });
-    const questionBuildId = 'build-e2e-question-1';
-    server.db
-      .insert(buildTable)
-      .values({
-        id: questionBuildId,
-        todoId: questionWorld.todoId,
-        withPlan: false,
-        prevPhase: 'todo',
-        triggerSource: 'chief',
-        createdAt: Date.now(),
-      })
-      .run();
-    server.db
-      .update(todoTable)
-      .set({ phase: 'needs_input', latestBuildId: questionBuildId })
-      .where(eq(todoTable.id, questionWorld.todoId))
-      .run();
-    const qContent: AskUserQuestionContent = {
-      kind: ASK_USER_QUESTION_KIND,
-      requestId: 'req-e2e-q1',
-      status: 'pending',
-      questions: [
-        {
-          header: '缓存选型',
-          question: '使用 Redis 还是 SQLite 本地缓存？',
-          options: [{ label: 'Redis' }, { label: 'SQLite' }],
-          multiSelect: false,
-        },
-      ],
-      answers: null,
-    };
-    writeWorkerQuestion(server.svc, questionBuildId, 'req-e2e-q1', qContent, Date.now());
-
     const failedStepId = enqueueOwnershipWake(server.svc, { id: failedWorld.todoId }, 'failed');
-    const questionStepId = enqueueOwnershipWake(
-      server.svc,
-      { id: questionWorld.todoId },
-      'question',
-    );
     expect(failedStepId).toBeTruthy();
-    expect(questionStepId).toBeTruthy();
 
     await waitFor(() => {
       const s1 = server.db
@@ -366,42 +318,24 @@ describe('Coordinator role boundaries E2E (4 slices)', () => {
         .from(stepTable)
         .where(eq(stepTable.id, failedStepId as string))
         .get();
-      const s2 = server.db
-        .select()
-        .from(stepTable)
-        .where(eq(stepTable.id, questionStepId as string))
-        .get();
-      return s1?.status === 'done' && s2?.status === 'done';
+      return s1?.status === 'done';
     }, 60_000);
 
     const failedReq = stub.requests.find((r) => {
       const text = lastUserText(r);
       return text.includes('运行失败') && text.includes(failedWorld.todoId);
     }) as WireStubRequest | undefined;
-    const questionReq = stub.requests.find((r) => {
-      const text = lastUserText(r);
-      return (
-        text.includes('is waiting for an answer (needs_input') &&
-        text.includes(questionWorld.todoId)
-      );
-    }) as WireStubRequest | undefined;
     expect(failedReq).toBeDefined();
-    expect(questionReq).toBeDefined();
 
     const failedPrompt = lastUserText(failedReq as StubRequest);
-    const questionPrompt = lastUserText(questionReq as StubRequest);
     const answerQuestionDesc =
-      toolDescription(questionReq as WireStubRequest, 'answer_question') ?? '';
+      toolDescription(failedReq as WireStubRequest, 'answer_question') ?? '';
 
     console.info(`\n[E2E-EVIDENCE][Slice4][wake-failed]\n${failedPrompt}\n`);
-    console.info(`\n[E2E-EVIDENCE][Slice4][wake-question]\n${questionPrompt}\n`);
     console.info(`\n[E2E-EVIDENCE][Slice4][answer_question-tool]\n${answerQuestionDesc}\n`);
 
     expect(failedPrompt).not.toContain('或换做法');
     expect(failedPrompt).toContain('不要替线程拍板实现方案');
-    expect(questionPrompt).not.toContain('when you can decide it');
-    expect(questionPrompt).toContain('ask_user');
-    expect(answerQuestionDesc).not.toContain('only what you can answer for the owner');
-    expect(answerQuestionDesc).toContain('architecture, product direction');
+    expect(answerQuestionDesc).toContain('only when the owner tells you in chat');
   }, 90_000);
 });

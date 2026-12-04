@@ -129,14 +129,7 @@ export const behaviorCaseSchema = z.object({
   title: z.string().min(1),
   description: z.string().min(1),
   trigger: z
-    .enum([
-      'user',
-      'wake_settle',
-      'wake_question',
-      'wake_failed',
-      'wake_hand_back',
-      'schedule_reflect',
-    ])
+    .enum(['user', 'wake_settle', 'wake_failed', 'wake_hand_back', 'schedule_reflect'])
     .default('user'),
   triggerTodoId: z.string().optional(),
   handBack: z

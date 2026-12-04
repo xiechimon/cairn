@@ -22,7 +22,7 @@ import { reportProvenance, turnProvenance } from './turn-provenance.js';
 type TodoRow = typeof todo.$inferSelect;
 type StepRow = typeof step.$inferSelect;
 
-export type CoordinatorReason = 'question' | 'failed' | 'blocked';
+export type CoordinatorReason = 'failed' | 'blocked';
 
 export type Ownership =
   | { owner: 'owner'; reason: Exclude<NeedsYouReason, 'handoff'>; workKey: string }
@@ -98,7 +98,6 @@ function blockedOwnership(db: Db, row: TodoRow): Ownership | null {
 type TurnState = 'running' | 'ended' | 'never-started';
 
 const OWNERSHIP_WAKE_TRIGGERS: Record<CoordinatorReason, string> = {
-  question: 'wake',
   blocked: 'wake',
   failed: 'failed',
 };
@@ -165,7 +164,7 @@ function workOwnership(db: Db, row: TodoRow): Ownership | null {
   const pending = row.latestBuildId === null ? [] : pendingQuestionIds(db, row.latestBuildId);
   if (pending.length > 0) {
     return {
-      owner: 'coordinator',
+      owner: 'owner',
       reason: 'question',
       workKey: `question:${row.latestBuildId}:${pending.join(',')}`,
     };

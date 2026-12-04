@@ -1,11 +1,12 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Phase, TodoOwner } from '@cairn/shared';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, isNull, like } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import {
   build as buildTable,
   chief,
+  chiefMessage,
   chiefThread,
   dueEvent,
   gateState,
@@ -199,8 +200,8 @@ describe('ownerOf (#3512)', () => {
       owner: null,
     },
     { name: 'parked failure', phase: 'failed', failure: 'parked', owner: 'coordinator' },
-    { name: 'question while building', phase: 'building', question: true, owner: 'coordinator' },
-    { name: 'question while planning', phase: 'planning', question: true, owner: 'coordinator' },
+    { name: 'question while building', phase: 'building', question: true, owner: 'owner' },
+    { name: 'question while planning', phase: 'planning', question: true, owner: 'owner' },
   ];
 
   test.each(cases)('$name -> $owner', async (c) => {
@@ -239,7 +240,7 @@ describe('ownerOf (#3512)', () => {
 });
 
 describe('pending questions and the inbox read ownerOf (#3512)', () => {
-  test('a question the worker is still long-polling is Coordinator-owned before the phase flips', async () => {
+  test('a question the worker is still long-polling is owner-owned before the phase flips', async () => {
     const w = openWorld({ phase: 'building' });
     const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, w.stepId)).get()!;
     const polling = askWorkerQuestion(
@@ -251,9 +252,9 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
       },
       { holdMs: 1_500 },
     );
-    await vi.waitFor(() => expect(ownerNow(w)).toBe('coordinator'));
+    await vi.waitFor(() => expect(ownerNow(w)).toBe('owner'));
     expect(getTodo(w.deps, w.todoId)?.phase).toBe('building');
-    expect(wakes(w).filter((prompt) => prompt.includes('ask-0000000e'))).toHaveLength(1);
+    expect(wakes(w)).toEqual([]);
     await polling;
   });
 
@@ -269,7 +270,7 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
     const reasons = [confirm, asking].map((w) =>
       listNeedsYou(w.deps, w.s.team.id).current.map((entry) => [entry.todo.owner, entry.reason]),
     );
-    expect(reasons).toEqual([[['owner', 'confirm']], []]);
+    expect(reasons).toEqual([[['owner', 'confirm']], [['owner', 'question']]]);
   });
 });
 
@@ -409,19 +410,37 @@ describe('reconcileOwners (#3512)', () => {
     expect(wakes(w)).toHaveLength(0);
   });
 
-  test('a second pending question under the same Coordinator ownership wakes once more', async () => {
+  test('pending questions never wake the Coordinator and each gets its own card', async () => {
     const w = openWorld({ phase: 'building' });
-    const before = w.notified();
     await ask(w, 'ask-0000000b');
     reconcileOwners(w.deps);
-    expect(wakes(w)).toHaveLength(1);
     await ask(w, 'ask-0000000c');
     reconcileOwners(w.deps);
     reconcileOwners(w.deps, [w.todoId]);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(wakes(w)).toHaveLength(2);
-    expect(wakes(w)[1]).toContain('ask-0000000c');
-    expect(w.notified()).toBe(before);
+    expect(ownerNow(w)).toBe('owner');
+    expect(wakes(w)).toEqual([]);
+    const cards = w.s.db
+      .select({ id: chiefMessage.id })
+      .from(chiefMessage)
+      .where(like(chiefMessage.id, 'forward-ask-%'))
+      .all()
+      .map((row) => row.id)
+      .sort();
+    expect(cards).toEqual(['forward-ask-0000000b', 'forward-ask-0000000c']);
+  });
+
+  test('a pending question that predates the change gets its card and a stale question wake is cancelled', async () => {
+    const w = openWorld({ phase: 'building' });
+    await ask(w, 'ask-0000000d');
+    w.s.db.delete(chiefMessage).where(like(chiefMessage.id, 'forward-%')).run();
+    reconcileOwners(w.deps);
+    expect(
+      w.s.db
+        .select({ id: chiefMessage.id })
+        .from(chiefMessage)
+        .where(eq(chiefMessage.id, 'forward-ask-0000000d'))
+        .all(),
+    ).toHaveLength(1);
   });
 
   test('a write that skips the reconciler is caught by the sweep', () => {
@@ -608,59 +627,50 @@ describe('a Coordinator turn that changes nothing hands the task to the owner (t
     expect(wakeStep(w)[0]?.status).toBe('stopped');
   });
 
-  test.each(['done', 'failed', 'stopped'] as const)(
-    'needs_you preserves answer arguments after a question turn ends %s',
-    async (status) => {
-      const w = openWorld({ phase: 'building' });
-      const requestId = 'ask-handoff-answer';
-      await ask(w, requestId);
-      endTurn(w, status);
-      reconcileOwners(w.deps);
-      const wake = wakeStep(w)[0]!;
-      const thread = w.s.db
-        .select()
-        .from(chiefThread)
-        .where(eq(chiefThread.id, wake.buildId))
-        .get()!;
-      const deps = {
-        ...w.deps,
-        box: w.s.secretBox,
-        reposDir: w.s.reposDir,
-        attachmentsDir: w.s.attachmentsDir,
-        skillsDir: w.s.skillsDir,
-      };
-      const ctx = {
-        teamId: w.s.team.id,
-        userId: w.s.user.id,
-        chiefId: thread.chiefId,
-        threadId: thread.id,
-        chiefAgentId: null,
-        conversationId: thread.id,
-      };
-      const out = JSON.parse(await executeChiefTool(deps, ctx, 'needs_you', {}));
-      expect(out.items).toEqual([
-        expect.objectContaining({
-          todoId: w.todoId,
-          owner: 'owner',
-          kind: 'handoff',
-          questions: [
-            expect.objectContaining({
-              requestId,
-              items: [expect.objectContaining({ question: `Which scope for ${requestId}?` })],
-            }),
-          ],
-        }),
-      ]);
-      const answered = JSON.parse(
-        await executeChiefTool(deps, ctx, 'answer_question', {
-          todoId: w.todoId,
-          requestId,
-          answer: 'Small',
-        }),
-      );
-      expect(answered).toMatchObject({ todoId: w.todoId, requestId });
-    },
-  );
+  test('needs_you lists a pending worker question as the owner own, and answer_question still takes the owner chat answer', async () => {
+    const w = openWorld({ phase: 'building' });
+    const requestId = 'ask-owner-question';
+    await ask(w, requestId);
+    reconcileOwners(w.deps);
+    const thread = w.s.db.select().from(chiefThread).where(isNull(chiefThread.projectId)).get()!;
+    const deps = {
+      ...w.deps,
+      box: w.s.secretBox,
+      reposDir: w.s.reposDir,
+      attachmentsDir: w.s.attachmentsDir,
+      skillsDir: w.s.skillsDir,
+    };
+    const ctx = {
+      teamId: w.s.team.id,
+      userId: w.s.user.id,
+      chiefId: thread.chiefId,
+      threadId: thread.id,
+      chiefAgentId: null,
+      conversationId: thread.id,
+    };
+    const out = JSON.parse(await executeChiefTool(deps, ctx, 'needs_you', {}));
+    expect(out.items).toEqual([
+      expect.objectContaining({
+        todoId: w.todoId,
+        owner: 'owner',
+        kind: 'question',
+        questions: [
+          expect.objectContaining({
+            requestId,
+            items: [expect.objectContaining({ question: `Which scope for ${requestId}?` })],
+          }),
+        ],
+      }),
+    ]);
+    const answered = JSON.parse(
+      await executeChiefTool(deps, ctx, 'answer_question', {
+        todoId: w.todoId,
+        requestId,
+        answer: 'Small',
+      }),
+    );
+    expect(answered).toMatchObject({ todoId: w.todoId, requestId });
+  });
 
   test('a wake the Coordinator is still running keeps the task, however long it runs', () => {
     const w = failedWorld();
@@ -687,14 +697,19 @@ describe('a Coordinator turn that changes nothing hands the task to the owner (t
     expect(ownerNow(w)).toBe(null);
   });
 
-  test('new work after a handoff wakes the Coordinator again', async () => {
+  test('new work after a handoff wakes the Coordinator again', () => {
     const w = failedWorld();
     endTurn(w);
     reconcileOwners(w.deps);
     expect(ownerNow(w)).toBe('owner');
     setTodoPhase(w.deps, w.todoId, 'queued');
     setTodoPhase(w.deps, w.todoId, 'building');
-    await ask(w, 'ask-00000c4a');
+    w.s.db
+      .update(buildTable)
+      .set({ errorMessage: 'second failure' })
+      .where(eq(buildTable.id, w.buildId))
+      .run();
+    setTodoPhase(w.deps, w.todoId, 'failed');
     reconcileOwners(w.deps);
     expect(ownerNow(w)).toBe('coordinator');
     expect(wakes(w)).toHaveLength(2);
