@@ -43,6 +43,10 @@ export const prepushModules = [
   'scripts/deleted-referenced-file-gate.mjs',
   'scripts/living-docs.mjs',
   'scripts/prod-token-usage-gate.mjs',
+  'scripts/agent-text-inventory.mjs',
+  'scripts/agent-instruction-budget-gate.mjs',
+  'scripts/agent-instruction-budget.json',
+  'scripts/skill-contract-gate.mjs',
 ];
 
 export const ciOnlyScripts = {
@@ -109,6 +113,10 @@ export const selfTests = [
   'scripts/biome-plugins.test.mjs',
   'scripts/geo/quality-gate.test.mjs',
   'scripts/geo/geo-loop.test.mjs',
+  'scripts/agent-text-inventory.test.mjs',
+  'scripts/agent-instruction-budget-gate.test.mjs',
+  'scripts/skill-contract-gate.test.mjs',
+  'scripts/tla-coverage.test.mjs',
 ];
 
 const selfTest = ['node', '--test', ...selfTests];
@@ -205,6 +213,8 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
       ['node', 'scripts/doc-retired-terms-gate.mjs'],
       ['node', 'scripts/claim-proof-gate.mjs'],
       ['node', 'scripts/deleted-referenced-file-gate.mjs'],
+      ['node', 'scripts/agent-instruction-budget-gate.mjs'],
+      ['node', 'scripts/skill-contract-gate.mjs'],
     ];
     if (paths.some((path) => CANON_INPUTS.test(path)))
       checks.push(['node', 'scripts/generate-canon.mjs', '--check']);
@@ -219,6 +229,8 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
     ['node', 'scripts/claim-proof-gate.mjs'],
     ['node', 'scripts/deleted-referenced-file-gate.mjs'],
+    ['node', 'scripts/agent-instruction-budget-gate.mjs'],
+    ['node', 'scripts/skill-contract-gate.mjs'],
     ['node', 'scripts/journal-newline-gate.mjs'],
     ['node', 'scripts/machine-kind-gate.mjs'],
     ['node', 'scripts/prod-token-usage-gate.mjs'],

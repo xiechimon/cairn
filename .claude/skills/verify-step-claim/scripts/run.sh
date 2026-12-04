@@ -137,8 +137,8 @@ for prop in $props; do
   echo "  full log: $run/tlc.log"
 done
 
-sync_commit="$(awk '/^sync-commit: /{print $2; exit}' "$SKILL_DIR/SKILL.md")"
-covered="$(awk '/^```coverage$/{f=1; next} /^```$/{f=0} f && /^  [^ ]/{print $1}' "$SKILL_DIR/SKILL.md")"
+sync_commit="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log(d.syncCommit ?? '')" "$SKILL_DIR/coverage.json")"
+covered="$(node -e "const d = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); console.log((d.files ?? []).join('\n'))" "$SKILL_DIR/coverage.json")"
 if [ -n "$sync_commit" ] && [ -n "$covered" ]; then
   if ! git -C "$REPO_ROOT" cat-file -e "$sync_commit^{commit}" 2>/dev/null; then
     echo "sync-commit $sync_commit is not in this clone's history; cannot list covered-code changes"

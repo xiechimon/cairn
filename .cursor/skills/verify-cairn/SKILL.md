@@ -1,6 +1,6 @@
 ---
-name: verify-cairn
-description: Drive cairn on a scratch stack (free server and Vite ports recorded in the worktree's ports.json) and prove a user journey with screenshots, console errors, and failed requests. Use when a change needs live UI evidence. Deterministic steps are scripts/glass.mjs. This file is only the flow and the judgment calls.
+name: verify-cairn-glass
+description: Run Control Glass Playwright journeys on an isolated scratch stack (`glass.mjs`) and inspect screenshots, console errors, and API failures.
 ---
 
 # verify-cairn
@@ -19,7 +19,7 @@ node .cursor/skills/verify-cairn/scripts/glass.mjs
 Journey ids, optional: `board`, `create-task`, `dispatch`, `view-diff`, `request-changes`, `merge`. No ids runs all of them. `--out <dir>` sets the evidence directory. The default is `.claude/verify-evidence/<stamp>-glass/`. Cleanup does not delete it, and git does not track it.
 
 3. The command starts Hono and Vite against a scratch `CAIRN_HOME` on free ports recorded in the worktree's `.claude/verify-run/ports.json`, opens the board, walks the journeys, writes `result.json` and PNGs, then stops only the processes it started.
-4. Read `result.json` and the screenshots. For PR evidence, run the journey through the single entry point, `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys <journey>`, which prints `vp: evidence <dir>`. A glass case starts its own stack, so `vp.mjs drive` refuses it while a stack is up in `VERIFY_RUN_DIR` (`--force` does not change that); run `vp.mjs cleanup` first. The `board` journey and the `all` case (every journey in one run) are registered stale: the board journey waits for `.board-topbar-title`, which #1375 removed, so `vp.mjs drive` refuses them. `--force` drives them anyway, as for any stale case. On the PR branch, archive that directory with `node .claude/skills/verify-cairn/scripts/vp.mjs archive <ticket> --from <dir>`. Archive copies it into `docs/verify/<ticket>/` and refuses to overwrite a directory already there (ADR 0015). Do not copy by hand. After the commit is pushed, `vp.mjs links <ticket>` prints the commit-SHA raw URLs for the PNGs.
+4. Read `result.json` and the screenshots. For live verification, run the journey through `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys <journey>`, which prints `vp: evidence <dir>`. A glass case starts its own stack, so `vp.mjs drive` refuses it while a stack is up in `VERIFY_RUN_DIR`; run `vp.mjs cleanup` first. Keep evidence in `.claude/verify-evidence/` (never commit evidence).
 5. If launch cannot allocate a free port, the command exits and says so. Leave any listener alone; never pin a port.
 
 ## Judgment
