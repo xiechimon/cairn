@@ -1,0 +1,15 @@
+{
+  "id": "web-selection-quote",
+  "instruction": "In apps/web/src/chief/selection-reply.tsx and its model helpers, the fast-selection quote box is cleared too aggressively. Reproduce and fix the interaction state bug: when the user selects text, opens the floating quote box, and then clicks or focuses inside that floating box before the selection-settle read finishes, the quote target must remain open. A genuinely collapsed selection outside the box must still clear the target after the existing settle delay, selection changes while focus is inside the box must not clear it, and normal mouse/touch behavior must not regress.",
+  "parentCommit": "e695d9ebab90fa5680f93b2f861ebb72eae31e6c",
+  "fixCommit": "a2b1176819b270e1ba665e7082714079f50b25e5",
+  "testFiles": ["apps/web/test/selection-reply-tracker.test.ts"],
+  "probeCommand": "pnpm exec vitest run --maxWorkers=1 apps/web/test/selection-reply-tracker.test.ts",
+  "timeoutMs": 360000,
+  "allowedRoots": [
+    "apps/web/src/",
+    "apps/web/test/",
+    "packages/shared/src/",
+    "packages/shared/test/"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "server-message-id-hints",
+  "instruction": "In apps/server/src/services/coordinator-request.ts, create_todo validation for messageIds currently rejects an invalid owner-message id without giving the model a reliable recovery path. Fix the error contract: when the current turn has exactly one owner message, tell the caller to omit messageIds and include that valid id plus a text preview; when it has multiple owner messages, list every valid turn owner id with a text preview and do not suggest omitting; when no turn owner ids are available, use recent thread owner messages as hints, or if none exist advise using sourceTodoId or ask_user. Preserve the existing 400 error prefix and behavior for valid messageIds.",
+  "parentCommit": "84b70df5d052dd17ee4e8c8cab8b9f502eb7f578",
+  "fixCommit": "22709434c0a1d8967399f5892560191285e3710f",
+  "testFiles": ["apps/server/test/coordinator-verbatim.test.ts"],
+  "probeCommand": "pnpm exec vitest run --maxWorkers=1 apps/server/test/coordinator-verbatim.test.ts",
+  "timeoutMs": 360000,
+  "allowedRoots": [
+    "apps/server/src/",
+    "apps/server/test/",
+    "packages/shared/src/",
+    "packages/shared/test/"
+  ]
+}

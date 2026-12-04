@@ -25,19 +25,25 @@ const SCRIPT_REF =
 const TEST_REF = /[\w./-]+\.test\.(?:mjs|mts|ts|js)/;
 const PATH_TOKEN = /(?:^|\s|`)(?:\.?[A-Za-z0-9_-]+\/)+[\w.*{}-]+(?:\.[\w]+)?(?::\d+)?/g;
 
+export function isAgentTextPath(path) {
+  if (path === 'AGENTS.md' || path === 'CLAUDE.md' || path === 'CONTEXT.md') return true;
+  if (/^(README(?:\.zh)?|CONTRIBUTING|SECURITY|CHANGELOG)\.md$/.test(path)) return true;
+  if (path === 'apps/web/DESIGN.md') return true;
+  if (path.startsWith('.agents/')) return true;
+  if (/^\.(?:claude|cursor|devin|windsurf)\//.test(path) && path.endsWith('.md')) return true;
+  if (/^\.(?:cursor|claude|devin|windsurf)\/rules\//.test(path)) return true;
+  return path.startsWith('docs/') && path.endsWith('.md');
+}
+
+export function isUnstructuredTextPath(path) {
+  return isAgentTextPath(path) && !path.startsWith('.agents/');
+}
+
 export function inventoryPaths(root = ROOT) {
   const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean);
-  return files.filter((path) => {
-    if (path === 'AGENTS.md' || path === 'CLAUDE.md' || path === 'CONTEXT.md') return true;
-    if (/^(README(?:\.zh)?|CONTRIBUTING|SECURITY|CHANGELOG)\.md$/.test(path)) return true;
-    if (path === 'apps/web/DESIGN.md') return true;
-    if (path.startsWith('.agents/')) return true;
-    if (/^\.(?:claude|cursor|devin|windsurf)\//.test(path) && path.endsWith('.md')) return true;
-    if (/^\.(?:cursor|claude|devin|windsurf)\/rules\//.test(path)) return true;
-    return path.startsWith('docs/') && path.endsWith('.md');
-  });
+  return files.filter(isAgentTextPath);
 }
 
 export function surfaceFor(path) {
