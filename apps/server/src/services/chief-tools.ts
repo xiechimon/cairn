@@ -1,5 +1,6 @@
 import type {
   ChiefNoticeContent,
+  CoordinatorCreateTodoParams,
   GitIdentity,
   SecretBox,
   StopActor,
@@ -77,7 +78,7 @@ import { assertToolNotRemoved, executeRouterTool, isRouterTool } from './chief-r
 import { showChart, showDiff } from './chief-show.js';
 import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
-import { createRequestTodo, updateRequestTodo } from './coordinator-request.js';
+import { citedRequestText, createRequestTodo, updateRequestTodo } from './coordinator-request.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { effectDedupeKey } from './external-effects.js';
 import { addFavoriteModel, resolveCatalogModel } from './favorite-models.js';
@@ -94,7 +95,12 @@ import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { notifyChiefMessage } from './notifications.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { listedProjects } from './personal-space.js';
-import { assertGithubRepoReachable, createProject, ensureResearchProject } from './projects.js';
+import {
+  assertGithubRepoReachable,
+  createProject,
+  ensureResearchProject,
+  researchProjectId,
+} from './projects.js';
 import { taskModelCandidates } from './providers.js';
 import type { VapidKeys } from './push.js';
 import {
@@ -122,6 +128,7 @@ import { recordLocalSkillUses } from './skill-lifecycle.js';
 import { assertAgentMayChangeSkill, createLocalSkill, updateLocalSkill } from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
+import { namesProject } from './team-memory.js';
 import { startThreadBuild } from './thread-message.js';
 import { getTodo, listTodos, setTodoArchived, setTodoPhase } from './todos.js';
 import {
@@ -259,6 +266,33 @@ function idsOf(params: Params, keys: string[]): string[] {
     if (typeof value === 'string') return [value];
     return Array.isArray(value) ? value.filter((x): x is string => typeof x === 'string') : [];
   });
+}
+
+function todoProjectRow(db: Db, ctx: ChiefToolCtx, body: CoordinatorCreateTodoParams) {
+  const research = researchProjectId(ctx.teamId);
+  if (body.projectId !== undefined && body.projectId !== research)
+    return requireProjectRow(db, body.projectId, ctx.teamId);
+  if (body.projectId === undefined) {
+    const bound = new Set([
+      ctx.turnScopeProjectId,
+      body.sourceTodoId === undefined
+        ? undefined
+        : requireTeamTodo(db, body.sourceTodoId, ctx.teamId).projectId,
+    ]);
+    const words = citedRequestText(db, ctx, body);
+    const pointed = db
+      .select()
+      .from(project)
+      .where(and(listedProjects(ctx.teamId), isNull(project.archivedAt)))
+      .all()
+      .filter((row) => row.id !== research && (bound.has(row.id) || namesProject(row, words)));
+    if (pointed.length > 0)
+      throw new HttpError(
+        400,
+        `projectId omitted, but this request points at ${pointed.map((row) => `${row.name} (id: ${row.id})`).join(', ')}. Nothing was created. Pass projectId: the project this work belongs to, or ${research} (the research project) when it belongs to none of them.`,
+      );
+  }
+  return ensureResearchProject(db, ctx.teamId);
 }
 
 function requireUnarchivedTargets(db: Db, teamId: string, name: string, params: Params): void {
@@ -935,10 +969,7 @@ export async function executeChiefTool(
       const untrustedTurn = turnForcesOutboundApproval(db, turnPrompt);
       const parked = untrustedTurn || body.start === false;
       const record = db.transaction(() => {
-        const projectRow =
-          body.projectId === undefined
-            ? ensureResearchProject(db, ctx.teamId)
-            : requireProjectRow(db, body.projectId, ctx.teamId);
+        const projectRow = todoProjectRow(db, ctx, body);
         const created = createRequestTodo(
           svc,
           ctx,

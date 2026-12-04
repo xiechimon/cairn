@@ -611,6 +611,29 @@ export interface ContinuedRequest {
   predecessors: { id: string; title: string; phase: Phase }[];
 }
 
+type CitingParams = Pick<CoordinatorCreateTodoParams, 'messageIds' | 'sourceTodoId'>;
+
+function citedRequest(db: Db, ctx: RequestCtx, params: CitingParams): CitedSegment[] {
+  const messageIds = params.messageIds ?? defaultQuoteIds(db, ctx);
+  if (params.sourceTodoId === undefined && messageIds.length === 0) {
+    throw new HttpError(400, NO_OWNER_WORDS);
+  }
+  return params.sourceTodoId !== undefined
+    ? citedTodo(db, ctx, params.sourceTodoId)
+    : citedMessages(db, ctx, messageIds);
+}
+
+export function citedRequestText(db: Db, ctx: RequestCtx, params: CitingParams): string {
+  return citedRequest(db, ctx, params)
+    .flatMap(({ segment }) => [
+      segment.text,
+      ...(segment.context?.messages ?? [])
+        .filter((message) => message.role === 'user')
+        .map((message) => message.text),
+    ])
+    .join('\n');
+}
+
 export function createRequestTodo(
   deps: TodoDeps,
   ctx: RequestCtx,
@@ -640,14 +663,7 @@ export function createRequestTodo(
       thinkingLevel: favorite?.thinkingLevel ?? null,
     };
   }
-  const messageIds = params.messageIds ?? defaultQuoteIds(db, ctx);
-  if (params.sourceTodoId === undefined && messageIds.length === 0) {
-    throw new HttpError(400, NO_OWNER_WORDS);
-  }
-  const cited =
-    params.sourceTodoId !== undefined
-      ? citedTodo(db, ctx, params.sourceTodoId)
-      : citedMessages(db, ctx, messageIds);
+  const cited = citedRequest(db, ctx, params);
   const rawSegments =
     params.quotes === undefined ? cited.map((c) => c.segment) : quoted(cited, params.quotes);
   const routeOverride: RouteOverride | undefined =

@@ -25,6 +25,14 @@ export function teamMemoryChars(content: string): number {
   return Array.from(content).length;
 }
 
+export function namesProject(row: { id: string; name: string }, text: string): boolean {
+  if (text.includes(row.id)) return true;
+  const name = row.name.trim();
+  if (Array.from(name).length < 2) return false;
+  if (!/^[\x20-\x7e]+$/.test(name)) return text.includes(name);
+  return new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, 'i').test(text);
+}
+
 export function mentionedProject(db: Db | Tx, teamId: string, text: string) {
   const research = researchProjectId(teamId);
   return db
@@ -32,14 +40,7 @@ export function mentionedProject(db: Db | Tx, teamId: string, text: string) {
     .from(project)
     .where(and(listedProjects(teamId), isNull(project.archivedAt)))
     .all()
-    .find((row) => {
-      if (row.id === research) return false;
-      if (text.includes(row.id)) return true;
-      const name = row.name.trim();
-      if (Array.from(name).length < 2) return false;
-      if (!/^[\x20-\x7e]+$/.test(name)) return text.includes(name);
-      return new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(name)}(?![A-Za-z0-9])`, 'i').test(text);
-    });
+    .find((row) => row.id !== research && namesProject(row, text));
 }
 
 export function guardTeamMemory(tx: Db | Tx, teamId: string, before: string, after: string) {

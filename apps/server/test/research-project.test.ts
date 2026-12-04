@@ -18,12 +18,13 @@ import {
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { ATTACHMENT_ORPHAN_GRACE_MS, sweepAttachments } from '../src/services/attachment-gc.js';
 import { coordinatorThreadRow, ensureChief, removeChiefWatches } from '../src/services/chief.js';
-import { executeChiefTool } from '../src/services/chief-tools.js';
+import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { storeInfoReport } from '../src/services/info-handoff.js';
 import { reconcileOwners } from '../src/services/owner.js';
 import { deleteProject } from '../src/services/projects.js';
 import { getTodo, setTodoPhase } from '../src/services/todos.js';
 import { ctx, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { postProject, req } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
 
 registerChiefHarness();
@@ -174,5 +175,100 @@ describe('info work that belongs to no project lands in the research project', (
     const again = await ask(src);
     expect(again.projectId).toBe(researchId());
     expect(todos().map((row) => row.id)).toEqual([again.id]);
+  });
+});
+
+describe('info work without a projectId that points at a project is refused instead of sent to research', () => {
+  const infoTodo = (params: Record<string, unknown>, over: Partial<ChiefToolCtx> = {}) =>
+    relay('create_todo', { title: '最新版本号', output: 'info', ...params }, over) as Promise<{
+      projectId: string;
+    }>;
+  const listing = (id: string, name: string) =>
+    expect.stringContaining(`${name} (id: ${id})`) as unknown as string;
+
+  test('the owner names a project only outside the quoted words: refused with its id, then created there', async () => {
+    const releaseNotes = await postProject(H.s.app, 'release-notes');
+    const turn = {
+      turnMessageIds: [
+        seedOwnerMessage(
+          H.s.db,
+          H.threadId,
+          '在 release-notes 项目里建一个任务：找出最新的版本号，做完把结果告诉我。',
+        ),
+      ],
+    };
+    const quotes = ['找出最新的版本号，做完把结果告诉我。'];
+    await expect(infoTodo({ quotes }, turn)).rejects.toMatchObject({
+      status: 400,
+      message: listing(releaseNotes, 'release-notes'),
+    });
+    expect(todos()).toEqual([]);
+    expect(researchRow()).toBeUndefined();
+    expect((await infoTodo({ quotes, projectId: releaseNotes }, turn)).projectId).toBe(
+      releaseNotes,
+    );
+  });
+
+  test('a reply that quotes a turn naming a project refuses the omission and lists it', async () => {
+    const releaseNotes = await postProject(H.s.app, 'release-notes');
+    const ownerId = seedOwnerMessage(H.s.db, H.threadId, 'release-notes 项目里的版本号好像乱了');
+    H.s.db
+      .insert(stepTable)
+      .values({
+        id: ownerId,
+        buildId: H.threadId,
+        kind: 'chief',
+        status: 'done',
+        ownerMessageIds: [ownerId],
+        createdAt: 1,
+      })
+      .run();
+    const assistantId = `${ownerId}-e10`;
+    H.s.db
+      .insert(chiefMessage)
+      .values({
+        id: assistantId,
+        threadId: H.threadId,
+        role: 'assistant',
+        content: [{ type: 'text', text: '可以建一个任务去查最新的版本号。' }],
+        createdAt: 2,
+      })
+      .run();
+    const reply = seedOwnerMessage(
+      H.s.db,
+      H.threadId,
+      `<!-- reply source=${assistantId} -->\n> 可以建一个任务去查最新的版本号。\n\n好，建吧`,
+    );
+    await expect(infoTodo({ messageIds: [reply] })).rejects.toMatchObject({
+      status: 400,
+      message: listing(releaseNotes, 'release-notes'),
+    });
+    expect(todos()).toEqual([]);
+  });
+
+  test('a turn bound to a project refuses the omission; the research id it offers creates the research project', async () => {
+    const messageIds = [seedOwnerMessage(H.s.db, H.threadId, '查一下 SQLite WAL 文件能涨到多大')];
+    await expect(
+      infoTodo({ messageIds }, { turnScopeProjectId: H.projectId }),
+    ).rejects.toMatchObject({ status: 400, message: listing(H.projectId, 'demo') });
+    expect(todos()).toEqual([]);
+    expect(researchRow()).toBeUndefined();
+    const task = await infoTodo(
+      { messageIds, projectId: researchId() },
+      { turnScopeProjectId: H.projectId },
+    );
+    expect(task.projectId).toBe(researchId());
+  });
+
+  test('a split of a project task refuses the omission and lists that project', async () => {
+    const res = await req(H.s.app, 'POST', `/api/projects/${H.projectId}/todos`, {
+      title: 'WAL size',
+      spec: '查一下 SQLite WAL 文件能涨到多大，再看看 checkpoint 多久跑一次',
+    });
+    const source = ((await res.json()) as { id: string }).id;
+    await expect(
+      infoTodo({ sourceTodoId: source, quotes: ['查一下 SQLite WAL 文件能涨到多大'] }),
+    ).rejects.toMatchObject({ status: 400, message: listing(H.projectId, 'demo') });
+    expect(todos().map((row) => row.id)).toEqual([source]);
   });
 });
