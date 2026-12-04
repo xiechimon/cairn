@@ -51,12 +51,12 @@ Measured before this change on production (2026-12-03, two rounds from the owner
 | Main channel creates a task in a project with an open channel | One line in that channel naming the task | `apps/server/test/project-channel-copy.test.ts` | this change |
 | The project has no channel yet | No channel is created; nothing written | `apps/server/test/project-channel-copy.test.ts` | this change |
 | The main-channel task finishes | Done line in the main channel and a mirror line in the project channel | `apps/server/test/project-channel-copy.test.ts` | this change |
-| Real model, real phone | Owner repeats the two WeChat rounds after deploy; the real-model run `eval/im-delivery/run.ts` covers the same four cases before landing | `apps/server/test/im-task-return.test.ts` | later: production WeChat walk after landing |
+| Real model, real phone | Owner repeats the two WeChat rounds after deploy; the real-model run `eval/self-use/wechat.ts` (which replaced `eval/im-delivery/run.ts`) covers the same four cases | `apps/server/test/im-task-return.test.ts` | later: production WeChat walk after landing |
 | Desktop window with a wide tasks pane and the sidebar collapsed | The channel name truncates before the centred status mark; nothing overlaps | `apps/web/e2e/chief-home-header-width.spec.ts` | this change |
 
 ## Real-model verification
 
-`eval/im-delivery/run.ts` boots the server in process with the real Coordinator runtime, routes model calls to `opencode-go/deepseek-v4.1-flash` (the production Coordinator model) and connects a WeChat adapter that records what would be sent. Each case runs three times on the parent and on this change:
+`eval/im-delivery/run.ts` (deleted 2026-12-04; its four cases live on in `eval/self-use/wechat.ts`) booted the server in process with the real Coordinator runtime, routed model calls to `opencode-go/deepseek-v4.1-flash` (the production Coordinator model) and connected a WeChat adapter that records what would be sent. Each case runs three times on the parent and on this change:
 
 - `burst`: a summary request, then "1+1" while the first turn runs; both must be answered.
 - `single`: "3+4"; exactly one WeChat message.

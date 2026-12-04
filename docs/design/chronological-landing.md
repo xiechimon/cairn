@@ -36,7 +36,7 @@ Newcomer first: nothing to set up; the order is visible the first time two messa
 
 ## Real-model verification
 
-`eval/im-delivery/run.ts --cases burst,single` on `opencode-go/iceman-contributor-free` (the model the production Coordinator uses), three trials each, 2026-12-03. The burst case sends a second WeChat message while the first turn runs and checks that, in the order the web shows, the second message sits above the first turn's final answer. The single case sends one message and expects one reply.
+`eval/im-delivery/run.ts --cases burst,single` (since replaced by `eval/self-use/wechat.ts`) on `opencode-go/iceman-contributor-free` (the model the production Coordinator uses), three trials each, 2026-12-03. The burst case sends a second WeChat message while the first turn runs and checks that, in the order the web shows, the second message sits above the first turn's final answer. The single case sends one message and expects one reply.
 
 | Code | Burst | Single |
 |---|---|---|
