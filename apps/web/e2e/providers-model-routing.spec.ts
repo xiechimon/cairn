@@ -132,9 +132,6 @@ test('live: rename, verify and remove hit the agreed routes', async ({
       });
     if (path === '/api/teams/t1/model-routing')
       return json({
-        edges: [
-          { use: 'coordinator', modelId: 'claude-opus-5-5', effort: 'high', connectionId: 's1' },
-        ],
         connections: [
           {
             id: 's1',
@@ -144,7 +141,6 @@ test('live: rename, verify and remove hit the agreed routes', async ({
             available: true,
           },
         ],
-        quota: [],
       });
     return undefined;
   });

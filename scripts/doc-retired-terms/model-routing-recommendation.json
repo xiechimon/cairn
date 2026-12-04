@@ -1,0 +1,6 @@
+{
+  "pattern": "\\b(resolveRouting|RoutingEdge|RoutingUseRequest|RoutingQuota|ROUTING_USES)\\b",
+  "canary": "resolveRouting recommends a model per use from the connected subscriptions",
+  "reason": "there is no automatic model choice: the model the user picks is the model that runs, and GET /api/teams/:id/model-routing returns only the connections",
+  "baseline": {}
+}

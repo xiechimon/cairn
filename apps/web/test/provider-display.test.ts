@@ -84,7 +84,7 @@ function renderAccount(
         otherAccounts: [],
         machines: [],
         providers: [],
-        routing: { edges: [], connections, quota: [] },
+        routing: { connections },
       },
     },
   });
@@ -145,7 +145,6 @@ it.each([false, true].flatMap((metadata) =>
       await expect(routingQuery.fetch()).rejects.toBe(error);
     } else if (connectionState === 'success') {
       get.mockResolvedValueOnce({
-        edges: [], quota: [],
         connections: [{ id: record.id, vendor: 'anthropic', kind: 'api-key', models: ['current'], available: true }],
       });
       await routingQuery.fetch();

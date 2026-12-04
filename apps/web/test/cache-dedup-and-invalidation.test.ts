@@ -99,7 +99,7 @@ const SAMPLE_BOOTSTRAP = {
   machines: [],
   providers: { presets: [], providers: [], canTestConnection: true },
   modelSources: { sources: [] },
-  modelRouting: { edges: [], connections: [], quota: [] },
+  modelRouting: { connections: [] },
   routingSettings: { rules: [], policies: [], ruleIssues: [] },
   topModels: { models: [] },
   skills: [],

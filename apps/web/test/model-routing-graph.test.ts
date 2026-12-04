@@ -51,8 +51,6 @@ describe('routing targets and the rule graph', () => {
     connections: [
       { id: 'rec-relay', vendor: 'openai', kind: 'api-key', models: [], available: false },
     ],
-    quota: [],
-    edges: [],
   };
   const targets = routingTargets({
     subscriptions: [expired, live],
@@ -179,7 +177,7 @@ describe('devin subscription targets', () => {
     subscriptions: [],
     devinSubscriptions: [expiredDevin, liveDevin],
     providers: [],
-    routing: { connections: [], quota: [], edges: [] },
+    routing: { connections: [] },
   });
 
   test('devin accounts become devin targets, expired ones marked unavailable', () => {
@@ -241,7 +239,7 @@ describe('antigravity subscription targets', () => {
     subscriptions: [],
     antigravitySubscriptions: [expiredAntigravity, liveAntigravity],
     providers: [],
-    routing: { connections: [], quota: [], edges: [] },
+    routing: { connections: [] },
   });
 
   test('antigravity accounts become antigravity targets with expiry reflected', () => {

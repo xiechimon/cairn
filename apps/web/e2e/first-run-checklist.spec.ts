@@ -30,7 +30,7 @@ async function open(page: Page, world: World, history = false, delayMachines = f
         return json({ presets: [], providers: world.providers });
       }
       if (path === '/api/teams/t1/model-routing') {
-        return json({ edges: [], connections: world.connections ?? [], quota: [], settings: {} });
+        return json({ connections: world.connections ?? [], settings: {} });
       }
       if (path === '/api/teams/t1/machines') {
         return delayMachines ? new Promise(() => undefined) : json(world.machines);

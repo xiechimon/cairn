@@ -119,7 +119,7 @@ async function open(page: Page, state: World) {
     if (path === '/api/teams/t1/devin-subscriptions') return json([]);
     if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/model-routing') return json({ edges: [], connections: [], quota: [] });
+    if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
     if (path === '/api/teams/t1/providers') {
       return json({ presets: [], providers: state.providers, canTestConnection: true });
     }
@@ -250,7 +250,7 @@ test('a browser build with no local file access shows nothing', async ({ page })
     if (path === '/api/teams/t1/devin-subscriptions') return json([]);
     if (path === '/api/teams/t1/antigravity-subscriptions') return json([]);
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
-    if (path === '/api/teams/t1/model-routing') return json({ edges: [], connections: [], quota: [] });
+    if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
     if (path === '/api/teams/t1/providers')
       return json({ presets: [], providers: [], canTestConnection: false });
     return undefined;

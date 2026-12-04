@@ -19,14 +19,14 @@ const PANES = [
     endpoint: 'model-routing',
     errText: '路由图未能加载',
     empty: '[data-testid="routing-section"]',
-    ok: { edges: [], connections: [], quota: [] },
+    ok: { connections: [] },
   },
   { section: 'mcp', endpoint: 'mcp-*', empty: '[data-testid="mcp-catalog"]', ok: [] },
   { section: 'secrets', endpoint: 'secrets', empty: '[data-testid="resource-empty"]', ok: [] },
 ] as const;
 
 const ROUTING_PAGE_OK: Record<string, unknown> = {
-  'model-routing': { edges: [], connections: [], quota: [] },
+  'model-routing': { connections: [] },
   providers: { providers: [] },
   'claude-subscriptions': [],
   'devin-subscriptions': [],

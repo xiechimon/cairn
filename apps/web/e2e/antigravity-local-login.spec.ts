@@ -711,7 +711,7 @@ test('dismisses stale verify popover when login finishes elsewhere via SSE, refr
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') {
       routingFetches += 1;
-      return json({ edges: [], connections: [], quota: [] });
+      return json({ connections: [] });
     }
     if (path === '/api/teams/t1/antigravity-subscriptions') {
       return json([

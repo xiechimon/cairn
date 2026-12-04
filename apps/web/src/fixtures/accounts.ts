@@ -309,22 +309,6 @@ export const ACCOUNT_ROUTING: ModelRouting = {
       available: false,
     },
   ],
-  quota: [],
-  edges: [
-    { use: 'coordinator', modelId: 'claude-opus-5-5', effort: 'high', connectionId: ACCOUNT_OK_ID },
-    { use: 'implementation', modelId: 'gpt-6.1-sol', effort: 'high', connectionId: 'codex-main' },
-    { use: 'review', modelId: 'claude-sonnet-5-5', effort: 'high', connectionId: ACCOUNT_OK_ID },
-    { use: 'mechanical', modelId: 'claude-haiku-5-5', effort: 'low', connectionId: ACCOUNT_OK_ID },
-    { use: 'eval', modelId: 'claude-sonnet-5-5', effort: 'high', connectionId: ACCOUNT_COOLING_ID },
-    {
-      use: 'nightly-scan',
-      modelId: 'claude-haiku-5-5',
-      effort: 'low',
-      connectionId: null,
-      reason: 'no-connection',
-      unavailable: true,
-    },
-  ],
 };
 
 export const ACCOUNTS: AccountsContent = {
@@ -420,8 +404,6 @@ export const accountsEmpty: FixtureSet = {
       providers: [],
       routing: {
         connections: [],
-        quota: [],
-        edges: [],
       },
     },
   },

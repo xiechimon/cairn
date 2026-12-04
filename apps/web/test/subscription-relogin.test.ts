@@ -73,7 +73,7 @@ function renderProviders(opts: {
         otherAccounts: [],
         machines: [],
         providers: [],
-        routing: { edges: [], connections: opts.connections ?? [], quota: [] },
+        routing: { connections: opts.connections ?? [] },
       },
     },
   });

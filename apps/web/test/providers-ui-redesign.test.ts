@@ -254,7 +254,7 @@ describe('providers UI redesign invariants', () => {
           otherAccounts: [],
           machines: [],
           providers: [],
-          routing: { edges: [], connections: [], quota: [] },
+          routing: { connections: [] },
         },
       },
     });
@@ -347,7 +347,7 @@ describe('providers UI redesign invariants', () => {
           otherAccounts: [],
           machines: [],
           providers: [],
-          routing: { edges: [], connections: [], quota: [] },
+          routing: { connections: [] },
         },
       },
     });
@@ -414,7 +414,7 @@ describe('providers UI redesign invariants', () => {
             otherAccounts: [],
             machines: [],
             providers: [],
-            routing: { edges: [], connections: [], quota: [] },
+            routing: { connections: [] },
           },
         },
       });
@@ -520,7 +520,7 @@ describe('providers UI redesign invariants', () => {
           otherAccounts: [],
           machines: [],
           providers: [],
-          routing: { edges: [], connections: [], quota: [] },
+          routing: { connections: [] },
         },
       },
     });

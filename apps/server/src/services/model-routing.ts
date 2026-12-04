@@ -3,10 +3,7 @@ import {
   DEFAULT_DEVIN_MODELS,
   isDeprecatedPresetModel,
   isInternalAntigravityModelId,
-  ROUTING_USES,
   type RoutingConnection,
-  type RoutingQuota,
-  resolveRouting,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -25,7 +22,6 @@ export function isClaudeModel(providerId: string | null, modelId: string | null)
 export function getModelRouting(db: Db, teamId: string) {
   const now = nowMs();
   const connections: RoutingConnection[] = [];
-  const quota: RoutingQuota[] = [];
   for (const row of db
     .select()
     .from(claudeSubscription)
@@ -101,13 +97,5 @@ export function getModelRouting(db: Db, teamId: string) {
       });
     }
   }
-  return {
-    ...resolveRouting(
-      ROUTING_USES.map((use) => ({ use })),
-      connections,
-      quota,
-    ),
-    connections,
-    quota,
-  };
+  return { connections };
 }

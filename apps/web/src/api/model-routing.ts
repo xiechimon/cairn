@@ -3,8 +3,6 @@ import type {
   ProviderRecord,
   RouteUse,
   RoutingConnection,
-  RoutingEdge,
-  RoutingQuota,
   TeamRoutingSettings,
 } from '@cairn/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -15,9 +13,7 @@ import type { SubscriptionAccount } from './claude-accounts.js';
 import { api } from './client.js';
 
 export interface ModelRouting {
-  edges: RoutingEdge[];
   connections: RoutingConnection[];
-  quota: RoutingQuota[];
 }
 
 export const MODEL_ROUTING_KEY = 'model-routing';

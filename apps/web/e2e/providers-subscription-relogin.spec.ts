@@ -321,7 +321,6 @@ test('other expired or unauthenticated subscription cards (Claude, Devin, Codex)
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') {
       return json({
-        edges: [],
         connections: [
           {
             id: 'prov-codex',
@@ -331,7 +330,6 @@ test('other expired or unauthenticated subscription cards (Claude, Devin, Codex)
             available: false,
           },
         ],
-        quota: [],
       });
     }
     if (path === '/api/teams/t1/providers/oauth/openai-codex/device') {
@@ -399,7 +397,6 @@ test('a device login the server lost on restart shows one expired state, not a r
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') {
       return json({
-        edges: [],
         connections: [
           {
             id: 'prov-codex',
@@ -409,7 +406,6 @@ test('a device login the server lost on restart shows one expired state, not a r
             available: false,
           },
         ],
-        quota: [],
       });
     }
     if (path === '/api/teams/t1/providers/oauth/openai-codex/device') {

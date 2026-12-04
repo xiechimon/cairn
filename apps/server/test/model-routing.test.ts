@@ -1,4 +1,4 @@
-import type { RoutingConnection, RoutingEdge, RoutingQuota } from '@cairn/shared';
+import type { RoutingConnection } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -55,23 +55,15 @@ test('a Runner Claude login and its rate windows are no routing connection; a st
     .where(eq(machine.id, id))
     .run();
   const signedIn = (await (await req(s.app, 'GET', path)).json()) as {
-    edges: RoutingEdge[];
     connections: RoutingConnection[];
-    quota: RoutingQuota[];
   };
   expect(signedIn.connections).toEqual([]);
-  expect(signedIn.quota).toEqual([]);
-  expect(signedIn.edges.every((edge) => edge.unavailable === true)).toBe(true);
+  expect(Object.keys(signedIn)).toEqual(['connections']);
   const subscriptionId = insertClaudeSubscription(s);
   const subscribed = (await (await req(s.app, 'GET', path)).json()) as {
-    edges: RoutingEdge[];
     connections: RoutingConnection[];
   };
   expect(subscribed.connections.map((connection) => connection.id)).toEqual([subscriptionId]);
-  for (const edge of subscribed.edges.filter((entry) => entry.modelId.startsWith('claude-'))) {
-    expect(edge.connectionId).toBe(subscriptionId);
-    expect(edge.unavailable).toBeUndefined();
-  }
   expect(JSON.stringify(subscribed)).not.toMatch(/Cipher|apiKey|tokenHash|test-subscription-token/);
   expect((await req(s.app, 'GET', '/api/teams/other/model-routing')).status).toBe(404);
 });
@@ -280,37 +272,6 @@ test('a non-Claude model using Anthropic messages stays runnable under subscript
   });
 });
 
-test('Codex routing omits quota windows without a server usage source', async () => {
-  const s = bootServer();
-  createProvider(
-    { db: s.db, box: s.secretBox },
-    {
-      teamId: s.team.id,
-      createdBy: s.user.id,
-      body: {
-        providerId: 'openai-codex',
-        label: 'Codex',
-        api: 'openai-responses',
-        baseUrl: 'http://localhost:9',
-        apiKey: 'test-key',
-        models: [{ id: 'gpt-6.1-sol', name: 'Sol' }],
-      },
-    },
-  );
-  const body = (await (
-    await req(s.app, 'GET', `/api/teams/${s.team.id}/model-routing`)
-  ).json()) as {
-    edges: RoutingEdge[];
-    quota: RoutingQuota[];
-  };
-  expect(body.edges.find((edge) => edge.use === 'implementation')).toMatchObject({
-    modelId: 'gpt-6.1-sol',
-    connectionId: expect.any(String),
-  });
-  expect(body.quota).toEqual([]);
-  expect(body.edges.some((edge) => edge.reason === 'codex-quota<=30%')).toBe(false);
-});
-
 test.each([
   { triggerSource: 'user', mode: 'direct' },
   { triggerSource: 'schedule', mode: 'direct' },
@@ -504,9 +465,8 @@ test.each([
   insertMachine(s, { claudeCodeReport: { installed: true, hostname: 'test', models: [], auth } });
   const body = (await (
     await req(s.app, 'GET', `/api/teams/${s.team.id}/model-routing`)
-  ).json()) as { connections: RoutingConnection[]; quota: RoutingQuota[] };
+  ).json()) as { connections: RoutingConnection[] };
   expect(body.connections).toEqual([]);
-  expect(body.quota).toEqual([]);
 });
 
 test.each([
@@ -543,8 +503,7 @@ test.each([
     s.db.update(machine).set({ online }).where(eq(machine.id, id)).run();
     const body = (await (
       await req(s.app, 'GET', `/api/teams/${s.team.id}/model-routing`)
-    ).json()) as { connections: RoutingConnection[]; edges: RoutingEdge[] };
+    ).json()) as { connections: RoutingConnection[] };
     expect(body.connections).toEqual([]);
-    expect(body.edges.find((edge) => edge.use === 'implementation')?.unavailable).toBe(true);
   },
 );

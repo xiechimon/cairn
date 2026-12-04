@@ -1313,7 +1313,7 @@ async function openConfiguredPicker(path: typeof pickerPaths[number]) {
           : [],
       ] as const),
       ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-      ['model-routing', { edges: [], connections: [], quota: [] }],
+      ['model-routing', { connections: [] }],
     ] as const;
     api.get.mockImplementation(async (url: string) => {
       const entry = queryData.find(([key]) => url === `${prefix}/${key}`);
@@ -1398,7 +1398,7 @@ it.each([
       `${kind}-subscriptions`, kind === vendor ? [subscription] : [],
     ] as const),
     ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-    ['model-routing', { edges: [], connections: [], quota: [] }],
+    ['model-routing', { connections: [] }],
   ] as const;
   api.get.mockImplementation(async (path: string) => {
     const entry = queryData.find(([key]) => path === `${prefix}/${key}`);
@@ -1438,7 +1438,7 @@ it.each(['settled', 'late'] as const)('does not reuse a %s catalog from another 
     if (path === `${prefix}/antigravity-subscriptions`) return subscriptions;
     if (path === `${prefix}/providers`) return { providers: [] };
     if (path === `${prefix}/model-sources`) return { sources: [] };
-    if (path === `${prefix}/model-routing`) return { edges: [], connections: [], quota: [] };
+    if (path === `${prefix}/model-routing`) return { connections: [] };
     if (path === `${prefix}/devin-subscriptions` || path === `${prefix}/claude-subscriptions`) return [];
     throw new Error(`Unexpected GET ${path}`);
   });
@@ -1456,7 +1456,7 @@ it.each(['settled', 'late'] as const)('does not reuse a %s catalog from another 
   for (const [key, data] of [
     ['antigravity-subscriptions', subscriptions], ['claude-subscriptions', []], ['devin-subscriptions', []],
     ['providers', { providers: [] }], ['model-sources', { sources: [] }],
-    ['model-routing', { edges: [], connections: [], quota: [] }],
+    ['model-routing', { connections: [] }],
   ] as const) client.setQueryData([key, 'test-team'], data);
   const picker = await mount(h(QueryClientProvider, { client }, h(MemoryRouter, null, h(ProvidersSection))));
   await picker.button('Pick models');

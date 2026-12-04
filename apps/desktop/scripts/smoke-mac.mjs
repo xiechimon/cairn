@@ -2001,7 +2001,7 @@ async function verifyRemoteUpdate({ appRoot: sourceApp, screenshotPath: baseShot
     }
     if (pathname === '/api/teams/t1/model-routing') {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ edges: [], connections: [], quota: [] }));
+      res.end(JSON.stringify({ connections: [] }));
       return;
     }
     if (pathname === '/api/teams/t1/routing-settings') {

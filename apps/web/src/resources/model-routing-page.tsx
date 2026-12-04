@@ -99,7 +99,7 @@ function RoutingContent() {
     providers.length;
 
   const routing: ModelRouting | undefined = live
-    ? Array.isArray(routingQ.data?.edges)
+    ? Array.isArray(routingQ.data?.connections)
       ? routingQ.data
       : undefined
     : fixtureAccounts?.routing;

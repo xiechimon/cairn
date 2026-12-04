@@ -28,11 +28,9 @@ async function serve(page: Page, base: string, server: DeviceServer) {
     if (path === '/api/teams/t1/model-sources') return json({ sources: [] });
     if (path === '/api/teams/t1/model-routing') {
       return json({
-        edges: [],
         connections: server.completed
           ? [{ id: 'prov-signed-in', vendor: 'openai', kind: 'subscription', models: ['gpt-6.1-sol'], available: true }]
           : [],
-        quota: [],
       });
     }
     if (path === '/api/teams/t1/claude-subscriptions') return json([]);

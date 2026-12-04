@@ -60,7 +60,7 @@ for (const width of [1440, 390]) {
             runtime: 'claude-code', current: '2.0.0', required: '2.1.0',
           } }],
         }] });
-        if (path === '/api/teams/t1/model-routing') return json({ edges: [], connections: [], quota: [] });
+        if (path === '/api/teams/t1/model-routing') return json({ connections: [] });
         if (path === '/api/teams/t1/providers/failed/test') return json({
           configurationFingerprint: PROVIDERS[1]!.configurationFingerprint,
           status: 'failed', failure: 'network', reason: null,

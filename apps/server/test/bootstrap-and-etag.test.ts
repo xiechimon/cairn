@@ -65,7 +65,7 @@ describe('bootstrap endpoint and ETag conditional requests', () => {
       machines: { name: string }[];
       providers: { providers: unknown[] };
       modelSources: { sources: unknown[] };
-      modelRouting: { edges: unknown[] };
+      modelRouting: { connections: unknown[] };
       routingSettings: { rules: unknown[] };
       topModels: { models: unknown[] | null; updatedAt: number | null };
       skills: unknown[];
@@ -90,7 +90,7 @@ describe('bootstrap endpoint and ETag conditional requests', () => {
     expect(Array.isArray(payload.chiefThreads)).toBe(true);
     expect(Array.isArray(payload.providers.providers)).toBe(true);
     expect(Array.isArray(payload.modelSources.sources)).toBe(true);
-    expect(Array.isArray(payload.modelRouting.edges)).toBe(true);
+    expect(Array.isArray(payload.modelRouting.connections)).toBe(true);
     expect(Array.isArray(payload.routingSettings.rules)).toBe(true);
     expect('models' in payload.topModels).toBe(true);
     expect(Array.isArray(payload.skills)).toBe(true);

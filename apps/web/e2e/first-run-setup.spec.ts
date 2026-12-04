@@ -144,13 +144,11 @@ async function open(page: Page, world: World, path = '/app') {
       }
       if (p === '/api/teams/t1/model-routing') {
         return json({
-          edges: [],
           connections: [
             ...(world.subscription
               ? [{ id: 's1', vendor: 'anthropic', kind: 'subscription', models: [], available: true }]
               : []),
           ],
-          quota: [],
           settings: {},
         });
       }
