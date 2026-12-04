@@ -46,7 +46,7 @@ describe('protected categories: any depth, case-insensitive, one true and one fa
     ['钩子', 'apps/x/.husky/pre-commit', 'apps/web/src/husky.ts'],
     ['agent 设置', 'apps/web/.claude/skills/x/SKILL.md', 'apps/web/src/claude.ts'],
     ['pi 技能', '.pi/skills/x/SKILL.md', 'apps/web/src/pi.ts'],
-    ['cursor', '.cursor/skills/verify-cairn/SKILL.md', 'apps/web/src/cursor.ts'],
+    ['cursor', '.cursor/skills/verify-cairn/RUNBOOK.md', 'apps/web/src/cursor.ts'],
     ['MCP 配置', '.mcp.json', 'apps/web/src/mcp.json.ts'],
     ['scout 放行表', '.ckignore', 'apps/web/src/ckignore.ts'],
     ['CLAUDE 变体', 'CLAUDE.local.md', 'apps/web/src/claude-md.ts'],

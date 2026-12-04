@@ -32,7 +32,7 @@ Sources:
 
 1. **No outward morning brief.** The 08:00 digest compresses chat for memory. Nothing tells ian "yesterday: N merged, M failed or retried, K waiting on you, today's queue", built from the ledger.
 2. **No periodic sweep of the outside world.** PR staleness, CI, the omarchy deployed SHA versus main and quota are checked by hand in dev-workflow coordinator sessions today. Duet's "every few hours, speak only when needed" maps to #2488 plus #1784.
-3. **No retro.** Duet has none, so this is cairn's own addition. The method exists in `.claude/skills/retro-cairn/SKILL.md` (mistake → attribution → safeguard landed in code), but only as a dev skill a session runs by hand.
+3. **No retro.** Duet has none, so this is cairn's own addition. The method exists in `.claude/skills/retro-cairn/RUNBOOK.md` (mistake → attribution → safeguard landed in code), but only as a dev skill a session runs by hand.
 4. **No "what to hear and how often" setting.** #1784 plans a per-user fyi toggle and quiet hours only.
 
 ## 4. Duet versus the DSH super-agent

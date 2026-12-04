@@ -48,4 +48,4 @@ Evidence directories are ordinary directories: `--out` refuses only `docs/verify
 
 - Agent-passage commands: `.claude/skills/verify-cairn/features/agent-passages.md`.
 - Verification as part of landing: `AGENTS.md` Ship step 9.
-- Local isolated stacks and Playwright probes: `.claude/skills/verify-cairn/SKILL.md`.
+- Local isolated stacks and Playwright probes: `.claude/skills/verify-cairn/RUNBOOK.md`.

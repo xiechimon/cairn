@@ -1,6 +1,6 @@
 # Reference screenshot library
 
-Real screenshots of reference products, captured by operating each product (`walk`). `apps/web/DESIGN.md` (`## Surfaces`) maps each Cairn surface to its folder below; `.claude/skills/design-cairn/SKILL.md` defines the reference-versus-ours acceptance workflow.
+Real screenshots of reference products, captured by operating each product (`walk`). `apps/web/DESIGN.md` (`## Surfaces`) maps each Cairn surface to its folder below; `.claude/skills/design-cairn/RUNBOOK.md` defines the reference-versus-ours acceptance workflow.
 
 Capture notes: Claude.ai and Amp shots come from the owner's signed-in Chrome (mobile shots ~454px wide); t3code shots come from a local scratch instance; personal handles and extension artifacts were masked out.
 

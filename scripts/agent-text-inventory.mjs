@@ -54,6 +54,7 @@ export function surfaceFor(path) {
   if (path === 'CONTEXT.md') return 'domain-reference';
   if (path === 'apps/web/DESIGN.md') return 'path-scoped-design';
   if (/^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(path)) return 'skill-body';
+  if (/^\.(?:claude|cursor)\/skills\/[^/]+\/RUNBOOK\.md$/.test(path)) return 'demoted-runbook';
   if (/^\.cursor\/skills\/[^/]+\/SKILL\.md$/.test(path)) return 'skill-body-cursor';
   if (/^\.claude\/skills\/.+\/(?:upstream|references?|vendor|archive|changelog)\//.test(path))
     return 'skill-vendored-reference';

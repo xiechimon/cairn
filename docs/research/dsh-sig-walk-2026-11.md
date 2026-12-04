@@ -210,7 +210,7 @@ Spec 18 §1 still states the thesis as "two hard gates + AI review with teeth + 
 | P6 chief | Withdrawn from differentiation, survival by measurement | Unchanged in substance; its measurement now includes the slow-path share once #2487 lands |
 | Maintenance trigger | Multica adds gates or todos goes self-hosted | Add: DSH or sig ships a merge gate bound to judged patches, a protected eval ruler, or per-task containers |
 
-Sources for the rewrite: §2.5, §2.8, §3.6 of this document; `.claude/skills/verify-merge-gate/SKILL.md`; `docs/spec/29-evaluation-and-data-loop.md`; ADR 0021, 0025, 0026, 0028; `docs/research/amp-native-sandbox-orb.md`.
+Sources for the rewrite: §2.5, §2.8, §3.6 of this document; `.claude/skills/verify-merge-gate/RUNBOOK.md`; `docs/spec/29-evaluation-and-data-loop.md`; ADR 0021, 0025, 0026, 0028; `docs/research/amp-native-sandbox-orb.md`.
 
 
 ## 7. Should cairn build on DSH's plugin system?

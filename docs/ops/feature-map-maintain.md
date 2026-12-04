@@ -36,7 +36,7 @@ On failure it exits non-zero and, with `--file-issue`, opens or comments one ded
 
 ## Live maintain routine
 
-Use `.claude/skills/maintain-verify-cairn/SKILL.md`: index hygiene, a read-only source wave per feature, a live pass with verify-cairn Launch, Doctor and Drive, then one PR under the skill directory. When a live pass shows that a row's reach steps no longer get to the feature, fix the row in `feature-map.json` and regenerate. Do not edit product code to make a red drive look green; that is a product regression ticket.
+Use `.claude/skills/maintain-verify-cairn/RUNBOOK.md`: index hygiene, a read-only source wave per feature, a live pass with verify-cairn Launch, Doctor and Drive, then one PR under the skill directory. When a live pass shows that a row's reach steps no longer get to the feature, fix the row in `feature-map.json` and regenerate. Do not edit product code to make a red drive look green; that is a product regression ticket.
 
 ## Local commands
 

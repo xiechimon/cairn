@@ -24,7 +24,7 @@ A user installs Cairn today (the desktop app with an embedded runner, or a stand
    - `coordinator-steps.ts` delegates its `step` claim update in `claimPendingChiefStep` to `acquireChiefStepLease` in `step-lease.ts`.
    - `machines.ts` re-exports `heartbeatStep` from `step-lease.js` (alongside `claimStep` and `meetsMcpVersionGate` from `machine-claim.js`), preserving `Object.keys(machines).sort()` and function identity unchanged.
    - `machine-step-token.ts` imports `stepMcpGrant` from `./machine-claim-payload.js`.
-5. **TLC model coverage (`.claude/skills/verify-step-claim/SKILL.md`)**:
+5. **TLC model coverage (`.claude/skills/verify-step-claim/RUNBOOK.md`)**:
    - Add `apps/server/src/services/step-lease.ts` to the coverage record and update action-to-code correspondence (`acquireWorkerStepLease`, `heartbeatStep`, `releaseStepLease` in `step-lease.ts`; `tryClaim`, `claimStep`, `claimCandidates` in `machine-claim.ts`). Keep `StepClaim.tla` and `expected.txt` unchanged.
    - Verify `.claude/skills/verify-step-claim/scripts/run.sh` on `macmini`: **8 positive configs PASS and 4 negative-control configs FAIL with their exact expected counterexample traces in `expected.txt`** (TLC is a safety invariant guard for worker step claims, not a liveness proof or Coordinator attachment-wait proof).
 6. **Unchanged behavior**:

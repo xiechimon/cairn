@@ -1,7 +1,5 @@
 # Cairn Development Rules
 
-- **UI (`apps/web/src`)**: read `apps/web/DESIGN.md`, invoke `design-cairn`, and run `node scripts/design-rules-for.mjs <paths>` before reading or editing (`/design.html` is the living style guide).
-- **Tier-1 product design**: benchmark [OpenBot](https://github.com/nightly-labs/openbot) ([architecture](https://github.com/nightly-labs/openbot/blob/main/docs/ARCHITECTURE.md) and source) before designing user-facing behavior, starting from `docs/research/openbot-feature-audit-2026-12-02.md`; keep `apps/web/DESIGN.md` for visual craft.
 
 ## Safety
 
@@ -23,10 +21,3 @@
 - **Code & tests**: read before editing; fix the whole bug class, with a regression test that fails on the parent source. Run focused tests locally; never run lane suites on the owner's Mac mini. Comment, test-integrity, and Tier-1 real-model rules are enforced by `scripts/comment-discipline-gate.mjs`, `scripts/test-integrity-gate.mjs`, and `scripts/plan-gate.mjs`.
 - **Plans & docs**: `scripts/plan-gate.mjs` governs plan shape and proof. Retiring a mechanism updates living docs (`docs/README.md`) and `scripts/doc-retired-terms/<id>.json`. Keep verification evidence out of git.
 - **Communication**: repo content is English; reply to the owner in Chinese via concrete scenarios.
-
-## Where to look
-
-- Vocabulary & living docs: `CONTEXT.md`, `docs/README.md`, `docs/research/openbot-feature-audit-2026-12-02.md`
-- Feature map & verify: `.claude/skills/verify-cairn/feature-map.json` (`node scripts/generate-feature-map.mjs`), `.claude/skills/verify-cairn/SKILL.md`
-- Dispatch & retro: `docs/agent-dispatch-prompts.md`, `.claude/skills/retro-cairn/SKILL.md`
-- Tests, telemetry & daemons: `docs/spec/19-test-layering-and-blast-radius.md`, `docs/ops/langfuse.md`, `node scripts/owned-process.mjs`

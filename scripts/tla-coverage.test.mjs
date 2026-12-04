@@ -13,7 +13,7 @@ test('TLA coverage drift records are machine-readable JSON, not prose parsed out
     assert.equal(new Set(coverage.covered).size, coverage.covered.length);
     assert.ok(coverage.covered.every((path) => /^[\w./-]+$/.test(path)));
 
-    const prose = readFileSync(`.claude/skills/${skill}/SKILL.md`, 'utf8');
+    const prose = readFileSync(`.claude/skills/${skill}/RUNBOOK.md`, 'utf8');
     assert.ok(!prose.includes('```coverage'));
     assert.ok(!/^sync-commit:/m.test(prose));
 

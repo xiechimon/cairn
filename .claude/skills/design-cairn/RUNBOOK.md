@@ -16,7 +16,7 @@ Entry: `apps/web/DESIGN.md` (tokens, surface-to-reference map, component table, 
 
 ## Order & rules
 
-1. Idea -> 2. Draft-first prototype via `options-prototype-cairn` (new feature on first run, Coordinator chat, thread list/sidebar, thread/review, or settings; fixes/single-settings exempt) -> 3. Implement using [brief-template.md](brief-template.md) -> 4. Show real-stack screenshots/recordings via `.claude/skills/verify-cairn/SKILL.md` -> 5. Land via `scripts/ops/push-queue.mjs`.
+1. Idea -> 2. Draft-first prototype via `options-prototype-cairn` (new feature on first run, Coordinator chat, thread list/sidebar, thread/review, or settings; fixes/single-settings exempt) -> 3. Implement using [brief-template.md](brief-template.md) -> 4. Show real-stack screenshots/recordings via `.claude/skills/verify-cairn/RUNBOOK.md` -> 5. Land via `scripts/ops/push-queue.mjs`.
 - Seed unreachable states (`fixture` label) and stress-test `long content` with `upstream/break-ui/CATALOG.md`.
 - `M` rules need specs (`test/anti-slop-foundations.test.ts` checks live paths, `Scope:`, `<= 60` words/row, `DESIGN.md <= 150` lines); tag motion specs `@motion`.
 

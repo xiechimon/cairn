@@ -167,4 +167,4 @@ Pre-push self-review and the repo's ban on a local `codex exec` / `claude -p` re
 
 ## Code areas
 
-`scripts/mergify-config.mjs`, `.mergify.yml`, `scripts/mergify-config.test.mjs`, `scripts/ops/review-gate/codex-gate.mjs` and `codex-gate-host.test.mjs`, `apps/server/src/services/pr-wakes.ts`, `apps/server/src/services/pr-watch.ts`, `apps/server/src/services/pr-review-findings.ts`, `AGENTS.md`, `docs/agent-dispatch-prompts.md`, `.claude/skills/pr-cairn/SKILL.md`, and for Phase 2 `.github/workflows/ci.yml`.
+`scripts/mergify-config.mjs`, `.mergify.yml`, `scripts/mergify-config.test.mjs`, `scripts/ops/review-gate/codex-gate.mjs` and `codex-gate-host.test.mjs`, `apps/server/src/services/pr-wakes.ts`, `apps/server/src/services/pr-watch.ts`, `apps/server/src/services/pr-review-findings.ts`, `AGENTS.md`, `docs/agent-dispatch-prompts.md`, `.claude/skills/pr-cairn/RUNBOOK.md`, and for Phase 2 `.github/workflows/ci.yml`.
