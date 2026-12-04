@@ -170,6 +170,7 @@ jobs:
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: arm64
+          CAIRN_BUILD_COMMIT: ${{ needs.decide.outputs.sha }}
         run: |
           pnpm --filter @cairn/web build
           pnpm --filter @xiechimon/cairn build
@@ -286,6 +287,7 @@ jobs:
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: x64
+          CAIRN_BUILD_COMMIT: ${{ needs.decide.outputs.sha }}
         run: |
           pnpm --filter @cairn/web build
           pnpm --filter @xiechimon/cairn build
@@ -385,6 +387,7 @@ jobs:
         shell: pwsh
         env:
           CAIRN_DESKTOP_ARCH: x64
+          CAIRN_BUILD_COMMIT: ${{ needs.decide.outputs.sha }}
         run: |
           pnpm --filter @cairn/web build
           pnpm --filter @xiechimon/cairn build
@@ -448,6 +451,7 @@ jobs:
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: x64
+          CAIRN_BUILD_COMMIT: ${{ needs.decide.outputs.sha }}
           ARCH: x64
         run: |
           pnpm --filter @cairn/web build

@@ -32,6 +32,9 @@ const MODE_BRANCH = new RegExp(
     `\\[\\s*${MODE}\\s*\\]`,
     `\\.\\w+\\(\\s*${MODE}\\s*\\)`,
     `\\bswitch\\s*\\(\\s*${MODE}\\s*\\)`,
+    `${MODE}\\s*(?:\\?|&&|\\|\\|)`,
+    `\\bif\\s*\\(\\s*!?\\s*${MODE}`,
+    `${MODE}\\s+in\\b`,
   ].join('|'),
 );
 

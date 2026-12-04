@@ -150,6 +150,10 @@ test('a walk that takes a step in one mode only is refused, because ci walks bro
     'if (/server$/.test(mode)) await window.reload();',
     'await { browser: skip }[mode]?.(window);',
     "switch (mode) { case 'browser': break; default: await window.reload(); }",
+    'if (mode) await window.reload();',
+    'mode && (await window.reload());',
+    'const go = mode ? window.reload() : null;',
+    'if (mode in skips) return;',
   ]) {
     assert.match(
       errors(branch),
