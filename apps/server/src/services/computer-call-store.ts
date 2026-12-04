@@ -3,7 +3,6 @@ import {
   type ComputerCallState,
   type ComputerRelayResult,
   type ComputerTool,
-  HOST_SHELL_SANDBOX_BLOCKED_PREFIX,
   redactSecrets,
   type UserRecord,
 } from '@cairn/shared';
@@ -173,20 +172,6 @@ export function resultOfComputerCallRow(row: ComputerCallRow): ComputerRelayResu
     case 'done': {
       const exit =
         row.exitCode !== null && row.exitCode !== 0 ? `\n[exit code ${row.exitCode}]` : '';
-      const sandboxDeniedReason =
-        row.tool === 'user_computer_shell' &&
-        row.exitCode !== null &&
-        row.exitCode !== 0 &&
-        typeof row.params.sandboxDeniedReason === 'string'
-          ? row.params.sandboxDeniedReason.trim()
-          : '';
-      if (sandboxDeniedReason !== '') {
-        const body = row.outputChars > 0 ? shellOutputText(row).trimEnd() : '';
-        const detail = body !== '' ? `\n${body}${exit}` : exit;
-        return {
-          text: `${HOST_SHELL_SANDBOX_BLOCKED_PREFIX} ${sandboxDeniedReason}${detail}\nTry a different approach that works inside the sandbox first; only call user_computer_shell with escalate: true if this exact command must run without the sandbox.`,
-        };
-      }
       const text =
         SHELL_TOOLS.has(row.tool as ComputerTool) && row.outputChars > 0
           ? shellOutputText(row)

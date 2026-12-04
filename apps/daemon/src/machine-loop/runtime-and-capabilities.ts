@@ -30,7 +30,6 @@ import { browserMcpOpener, resolveBrowserMcp, userChromeInstalled } from '../bac
 import { createClaudeCodeBackend } from '../backend/claude-code.js';
 import { readCodexLogin } from '../backend/codex-login.js';
 import { createDevinUpdateNormalizer } from '../backend/devin-acp.js';
-import { runnerHostShellConfinement } from '../backend/host-shell-confinement.js';
 import type { ManagedRuntime } from '../backend/managed-runtime.js';
 import { createPiBackend, piSessionPolicyLine } from '../backend/pi.js';
 import {
@@ -89,7 +88,6 @@ export interface MachineRuntimeContext {
   stagingRoot: string;
   cairnOrigins: string[];
   workspaceFiles: WorkspaceFileService;
-  hostConfinement: ReturnType<typeof runnerHostShellConfinement> | undefined;
   hostComputer: ComputerProvider | undefined;
   hostScreen: HostScreen | undefined;
   ownBrowser: OwnBrowser | null;
@@ -266,22 +264,10 @@ export async function setupMachineRuntimes(opts: {
       onSupportChange: () => announcePresence(),
     });
   void workspaceFiles.probe().catch(() => false);
-  const hostConfinement =
-    capEnv.CAIRN_OWN_COMPUTER === '1'
-      ? runnerHostShellConfinement({
-          cairnHome: config.home,
-          serverUrl: config.serverUrl,
-          stagingRoot,
-          capabilityEnv: capEnv,
-        })
-      : undefined;
   const hostComputer =
     loopOpts.hostComputer ??
-    (hostConfinement !== undefined
-      ? new HostComputerProvider({
-          confinement: hostConfinement,
-          managedCwdRoot: stepWorkspacesRoot(stagingRoot),
-        })
+    (capEnv.CAIRN_OWN_COMPUTER === '1'
+      ? new HostComputerProvider({ managedCwdRoot: stepWorkspacesRoot(stagingRoot) })
       : undefined);
   const agentDesktop = agentDesktopBinary(
     loopOpts.agentDesktopManaged ??
@@ -833,7 +819,6 @@ export async function setupMachineRuntimes(opts: {
     stagingRoot,
     cairnOrigins,
     workspaceFiles,
-    hostConfinement,
     hostComputer,
     hostScreen,
     ownBrowser,

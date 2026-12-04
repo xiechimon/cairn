@@ -8,7 +8,7 @@ Run Cairn's Linux and Windows `@xiechimon/cairn-cli` (Runner) and `@cairn/deskto
 2. **Linux target (`--target linux`)**:
    - OrbStack installed at `/Applications/OrbStack.app/Contents/MacOS/bin/orb` (override with `--orb-bin` or `CROSS_OS_ORB_BIN`).
    - Running Ubuntu ARM64 machine named `dev` (override with `--orb-machine` or `CROSS_OS_ORB_MACHINE`).
-   - Passwordless `sudo` inside the OrbStack machine so the bootstrap step can prepare `/mtwork` and install `git`, `curl`, `fish`, `zsh`, `bubblewrap`, `zip`, `unzip`, `sqlite3`, and `gh` if missing, plus Node `v24.14.0` and `pnpm@12.5.1` under `~/mt`.
+   - Passwordless `sudo` inside the OrbStack machine so the bootstrap step can prepare `/mtwork` and install `git`, `curl`, `fish`, `zsh`, `zip`, `unzip`, `sqlite3`, and `gh` if missing, plus Node `v24.14.0` and `pnpm@12.5.1` under `~/mt`.
 3. **Windows target (`--target windows`)**:
    - VMware Fusion installed at `/Applications/VMware Fusion.app/Contents/Library/vmrun` (override with `--vmrun-bin` or `CROSS_OS_VMRUN_BIN`).
    - A running Windows 11 ARM64 VM (auto-detected via `vmrun list`, or specified with `--vmx` / `CROSS_OS_WIN_VMX`) with Node 24 and pnpm provisioned under `C:\Users\<user>\mt\node`.

@@ -22,7 +22,7 @@ import {
 import { sha256File, unsafeManagedVersion } from '@cairn/shared/managed-bin';
 import { z } from 'zod';
 import { ensurePrivateDir } from '../private-fs.js';
-import { contains } from './confine.js';
+import { contains } from './path-contains.js';
 
 const LOCK_STALE_MS = 15 * 60_000;
 export const DEFAULT_UPDATE_CHECK_INTERVAL_MS = 60 * 60_000;

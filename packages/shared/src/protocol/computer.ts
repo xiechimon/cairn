@@ -78,7 +78,6 @@ export const computerCallSchema = z.object({
     .optional(),
   agentBrowser: z.literal('agent-browser').optional(),
   computerGrant: z.enum(['browser', 'desktop']).optional(),
-  hostShellEscalation: z.literal('approved').optional(),
   coordinatorWorkspace: coordinatorWorkspaceSchema.optional(),
 });
 export type ComputerCall = z.infer<typeof computerCallSchema>;
@@ -116,11 +115,6 @@ export const computerFrameSchema = z.discriminatedUnion('kind', [
     exitCode: z.number().int().nullable().optional(),
     loginForm: loginFormSchema.optional(),
     workspace: workspaceFileInstanceSchema.optional(),
-    sandboxDenied: z
-      .strictObject({
-        reason: z.string().min(1).max(500),
-      })
-      .optional(),
   }),
   z.object({
     kind: z.literal('error'),

@@ -56,7 +56,7 @@
     "apps/daemon/src/credentials.ts",
     "apps/daemon/src/secret-channel.ts",
     "apps/daemon/src/machine-client.ts",
-    "apps/daemon/src/backend/host-shell-confinement.ts",
+    "apps/daemon/src/computer/host.ts",
     "apps/server/src/services/mcp-face.ts",
     "apps/server/src/services/mcp-servers.ts",
     "apps/server/src/services/composio.ts",
@@ -93,7 +93,7 @@
     "machineAndCommandBoundary": [
       "apps/server/src/routes-machine.ts",
       "apps/server/src/services/machine*.ts",
-      "apps/daemon/src/backend/host-shell-confinement.ts"
+      "apps/daemon/src/computer/host.ts"
     ],
     "externalEntryAuth": [
       "apps/server/src/services/mcp-face.ts",

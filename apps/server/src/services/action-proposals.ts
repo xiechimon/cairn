@@ -49,13 +49,6 @@ import {
   publishQuestion,
 } from './chief-question-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
-import {
-  HOST_SHELL_ESCALATION_ACTION,
-  hostShellEscalationWakePrompt,
-  parseHostShellEscalationInput,
-  pollOrStartApprovedHostShellEscalation,
-  validateHostShellEscalationApproval,
-} from './host-shell-escalation.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { isOwnerDecider } from './instance-owner.js';
 import { deleteProject, type ProjectTx } from './projects.js';
@@ -120,11 +113,7 @@ function sendsOutside(deps: AnswerDeps, actionId: string): boolean {
 }
 
 function approvedOnlyInteractively(deps: AnswerDeps, actionId: string): boolean {
-  return (
-    sendsOutside(deps, actionId) ||
-    actionId === HOST_SHELL_ESCALATION_ACTION ||
-    actionId === BROWSER_SECRET_AUTHORIZE_ACTION
-  );
+  return sendsOutside(deps, actionId) || actionId === BROWSER_SECRET_AUTHORIZE_ACTION;
 }
 
 export function isOwnerOnlyProposalAction(
@@ -132,9 +121,9 @@ export function isOwnerOnlyProposalAction(
   registry: readonly ActionEntry[] = SLICE1_ACTIONS,
 ): boolean {
   const entry = registry.find((item) => item.id === actionId) ?? connectorActionForId(actionId);
-  const external =
-    (entry !== undefined && isExternalActionClass(entry.class)) || isConnectorActionId(actionId);
-  return external || actionId === HOST_SHELL_ESCALATION_ACTION;
+  return (
+    (entry !== undefined && isExternalActionClass(entry.class)) || isConnectorActionId(actionId)
+  );
 }
 
 export const proposalCardId = (proposalId: string) => `${APPROVAL_CARD_ID_PREFIX}${proposalId}`;
@@ -529,11 +518,6 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
 }
 
 function runHandler(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: number) {
-  if (row.actionId === HOST_SHELL_ESCALATION_ACTION) {
-    validateHostShellEscalationApproval(tx, row.teamId, JSON.parse(row.inputJson));
-    journal(tx, row, 'run', now);
-    return;
-  }
   if (row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) {
     validateBrowserSecretApproval(tx, row.teamId, JSON.parse(row.inputJson));
     return;
@@ -576,16 +560,10 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
         throw new HttpError(409, `proposal ${input.proposalId} is not pending`);
       }
       if (
-        (row.actionId === HOST_SHELL_ESCALATION_ACTION ||
-          row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION) &&
+        row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION &&
         !isOwnerDecider(tx, input.decidedBy, input.teamId)
       ) {
-        throw new HttpError(
-          403,
-          row.actionId === BROWSER_SECRET_AUTHORIZE_ACTION
-            ? 'only the owner can approve filling a secret into a browser page'
-            : 'only the owner can approve running a command without the sandbox',
-        );
+        throw new HttpError(403, 'only the owner can approve filling a secret into a browser page');
       }
       const digest = storedCardDigest(row);
       if (digest !== null && input.viaCard !== true) {
@@ -721,21 +699,7 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       .get();
     const actionId = proposal?.actionId;
     let prompt: string;
-    if (actionId === HOST_SHELL_ESCALATION_ACTION && proposal !== undefined) {
-      let binding = null;
-      try {
-        binding = parseHostShellEscalationInput(JSON.parse(proposal.inputJson));
-      } catch {}
-      if (approved) {
-        const poll = pollOrStartApprovedHostShellEscalation(deps, proposal, () => {
-          dispatchActionWakes(deps);
-        });
-        if (poll.state === 'pending') continue;
-        prompt = hostShellEscalationWakePrompt('executed', binding, poll.resultText);
-      } else {
-        prompt = hostShellEscalationWakePrompt(row.outcome, binding);
-      }
-    } else if (actionId === BROWSER_SECRET_AUTHORIZE_ACTION && proposal !== undefined) {
+    if (actionId === BROWSER_SECRET_AUTHORIZE_ACTION && proposal !== undefined) {
       let binding = null;
       try {
         binding = parseBrowserSecretBinding(JSON.parse(proposal.inputJson));

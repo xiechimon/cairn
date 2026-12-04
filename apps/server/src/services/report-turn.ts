@@ -56,8 +56,6 @@ const MAIL_TURN_OPEN_TOOLS: ReadonlySet<string> = new Set([
 const ACTION_WAKE_PROVENANCE_PREFIX = 'action-proposal:';
 
 function mailTurnAllows(name: string, params: Record<string, unknown>): boolean {
-  if (name === 'user_computer_shell')
-    return params.escalate === true && params.cancelCallId === undefined;
   if (name === 'browser_act' && Array.isArray(params.actions)) {
     const usesSecret = params.actions.some(
       (item) =>

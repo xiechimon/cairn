@@ -66,14 +66,6 @@ export const UI_CARDS = {
     zh: '对外提交到「{target}」，发出后无法收回。',
     en: 'Submit to "{target}"; it cannot be undone once sent.',
   },
-  'card.hostShell.questionWithCwd': {
-    zh: 'Coordinator 想在 {host} 上不经沙箱运行这条命令\n目录：{cwd}\n命令：{command}',
-    en: 'The Coordinator wants to run this command on {host} without the sandbox\nDirectory: {cwd}\nCommand: {command}',
-  },
-  'card.hostShell.question': {
-    zh: 'Coordinator 想在 {host} 上不经沙箱运行这条命令：{command}',
-    en: 'The Coordinator wants to run this command on {host} without the sandbox: {command}',
-  },
   'card.websiteSecret.question': {
     zh: '允许在 {origin} 代填机密 {name}？仅限电脑 {machine}；之后在这台电脑的同一网站自动可用，密码不会交给模型。换网站、电脑或密码后会重新询问。',
     en: 'Allow filling secret {name} on {origin}? Limited to computer {machine}; after that it is filled automatically on the same site on this computer, and the password is never given to the model. It asks again if the site, computer or password changes.',

@@ -14,7 +14,6 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import type { HostShellConfinement } from '../backend/host-shell-confinement.js';
 import { childEnv } from '../child-env.js';
 import { COMPUTER_MARKER_ENV, ProcessTree } from '../process-tree.js';
 import { awaitWithSignal } from './cancellation.js';
@@ -31,29 +30,13 @@ export const HOST_MAX_FILE_BYTES = 8 * 1024 * 1024;
 export const HOST_KILL_GRACE_MS = 1_000;
 const STREAM_DRAIN_MS = 100;
 
-const HOST_STRIPPED_ENV = new Set(
-  ['DBUS_SESSION_BUS_ADDRESS', 'SSH_AGENT_PID', 'SSH_AUTH_SOCK'].map((name) => name.toUpperCase()),
-);
-
 export interface HostComputerOptions {
   home?: string;
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
   streamDrainMs?: number;
   maxFileBytes?: number;
-  confinement?: HostShellConfinement;
   managedCwdRoot?: string;
-}
-
-export function hostCommandEnvironment(
-  inherited: NodeJS.ProcessEnv,
-  requested: Readonly<Record<string, string>> = {},
-): Record<string, string> {
-  const env = childEnv(requested, inherited);
-  for (const name of Object.keys(env)) {
-    if (HOST_STRIPPED_ENV.has(name.toUpperCase())) delete env[name];
-  }
-  return env;
 }
 
 function isInside(root: string, target: string): boolean {
@@ -142,7 +125,6 @@ export class HostComputerProvider implements ComputerProvider {
     requested: string | undefined,
     label: string,
     signal?: AbortSignal,
-    skipConfinement = false,
   ): Promise<string> {
     const text = (requested ?? '').trim();
     if (text.includes('\0')) throw new ComputerRefusal(`${label} contains a null byte`);
@@ -155,9 +137,6 @@ export class HostComputerProvider implements ComputerProvider {
       throw new ComputerRefusal(
         `${label} must be inside the home folder; cd elsewhere within the command`,
       );
-    }
-    if (!skipConfinement && this.options.confinement?.denied(resolved) === true) {
-      throw new ComputerRefusal(`${label} is inside a protected directory`);
     }
     let existing = resolved;
     const missing: string[] = [];
@@ -178,17 +157,12 @@ export class HostComputerProvider implements ComputerProvider {
     if (!isInside(realHome, existing)) {
       throw new ComputerRefusal(`${label} resolves outside the home folder`);
     }
-    const target = path.join(existing, ...missing);
-    if (!skipConfinement && this.options.confinement?.denied(target) === true) {
-      throw new ComputerRefusal(`${label} is inside a protected directory`);
-    }
-    return target;
+    return path.join(existing, ...missing);
   }
 
   private async resolveManagedCwd(
     requested: string | undefined,
     signal: AbortSignal,
-    skipConfinement: boolean,
   ): Promise<string> {
     const managedRoot = this.options.managedCwdRoot;
     if (managedRoot === undefined || requested === undefined || !path.isAbsolute(requested)) {
@@ -205,9 +179,6 @@ export class HostComputerProvider implements ComputerProvider {
     }
     if (real !== path.resolve(requested) || real === realRoot || !isInside(realRoot, real)) {
       throw new ComputerRefusal('cwd is not a managed workspace');
-    }
-    if (!skipConfinement && this.options.confinement?.denied(real) === true) {
-      throw new ComputerRefusal('cwd is inside a protected directory');
     }
     return real;
   }
@@ -256,8 +227,8 @@ export class HostComputerProvider implements ComputerProvider {
       signal.throwIfAborted();
       cwd =
         request.managedCwd === true
-          ? await this.resolveManagedCwd(request.cwd, signal, request.unsandboxed === true)
-          : await this.resolveInHome(request.cwd, 'cwd', signal, request.unsandboxed === true);
+          ? await this.resolveManagedCwd(request.cwd, signal)
+          : await this.resolveInHome(request.cwd, 'cwd', signal);
       const info = await awaitWithSignal(
         stat(cwd).catch(() => undefined),
         signal,
@@ -281,16 +252,12 @@ export class HostComputerProvider implements ComputerProvider {
 
     const marker = randomBytes(12).toString('hex');
     const env: Record<string, string> = {
-      ...hostCommandEnvironment(this.env, request.env),
+      ...childEnv(request.env, this.env),
       [COMPUTER_MARKER_ENV]: marker,
     };
     let child: ReturnType<typeof spawnContainedCommand>;
     try {
-      const launched =
-        request.unsandboxed === true
-          ? { command, args }
-          : (this.options.confinement?.wrap(command, args) ?? { command, args });
-      child = spawnContainedCommand(launched.command, launched.args, {
+      child = spawnContainedCommand(command, args, {
         cwd,
         env,
         detached: true,
@@ -376,15 +343,8 @@ export class HostComputerProvider implements ComputerProvider {
     const listed = await Promise.all(
       entries.map(async (entry): Promise<ComputerFileEntry | undefined> => {
         const child = path.join(directory, entry.name);
-        if (this.options.confinement?.denied(child) === true) return undefined;
         const real = await realpath(child).catch(() => undefined);
-        if (
-          real === undefined ||
-          !isInside(realHome, real) ||
-          this.options.confinement?.denied(real) === true
-        ) {
-          return undefined;
-        }
+        if (real === undefined || !isInside(realHome, real)) return undefined;
         const info = await lstat(real).catch(() => undefined);
         if (info === undefined || info.isSymbolicLink()) return undefined;
         return {
@@ -433,9 +393,6 @@ export class HostComputerProvider implements ComputerProvider {
       throw new ComputerRefusal('path resolves outside the home folder');
     }
     const realTarget = path.join(realDirectory, path.basename(target));
-    if (this.options.confinement?.denied(realTarget) === true) {
-      throw new ComputerRefusal('path is inside a protected directory');
-    }
     const existing = await lstat(realTarget).catch(() => undefined);
     if (existing && !existing.isFile()) throw new ComputerRefusal('path is not a regular file');
     const temporary = path.join(realDirectory, `.cairn-write-${randomBytes(8).toString('hex')}`);

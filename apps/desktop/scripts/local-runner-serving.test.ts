@@ -67,7 +67,6 @@ function options(homeDir: string, fetchImpl: typeof fetch): Parameters<typeof st
   return {
     root: join(homeDir, 'runner-dist'),
     home: homeDir,
-    serverHome: join(homeDir, 'server-home'),
     origin: ORIGIN,
     ownerToken: 'owner-token',
     ownerChannelKey: 'owner-channel',

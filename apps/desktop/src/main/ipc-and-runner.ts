@@ -202,8 +202,6 @@ export function startRunnerManager(opts: {
   otelFile: string | null;
   activeConn: ActiveConnection;
   activeRunnerHome: string;
-  localOwnerHome: string | null;
-  localCandidateHomes: () => string[];
 }): {
   runnerState: () => DesktopRunnerState;
   setRunner: (on: boolean) => Promise<void>;
@@ -244,11 +242,6 @@ export function startRunnerManager(opts: {
         opts.activeConn.id === LOCAL_CONNECTION_ID
           ? [legacyRunnerDir, join(app.getPath('userData'), 'runner-home')]
           : [],
-      serverHome: cairnHome(),
-      deniedServerHomes: [
-        ...opts.localCandidateHomes(),
-        ...(opts.localOwnerHome === null ? [] : [opts.localOwnerHome]),
-      ],
       origin: opts.origin,
       keepAwakeFile: join(app.getPath('userData'), 'keep-awake'),
       ownerToken: opts.ownerToken,

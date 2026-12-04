@@ -12,7 +12,6 @@ import { join } from 'node:path';
 import type { ComputerCall, ComputerFrame } from '@cairn/shared';
 import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { createHostShellConfinement } from '../src/backend/host-shell-confinement.js';
 import { createComputerDispatcher } from '../src/computer/dispatch.js';
 import { HostComputerProvider } from '../src/computer/host.js';
 import { sweepStagedUploads, writeStagedUpload } from '../src/computer/staging.js';
@@ -28,16 +27,12 @@ function fixture() {
   const root = realpathSync(testTempDir('attach-file-'));
   const home = join(root, 'home');
   const stagingRoot = join(root, 'cairn-uploads');
-  mkdirSync(join(home, '.ssh'), { recursive: true });
-  writeFileSync(join(home, '.ssh', 'id_ed25519'), 'private-key');
   mkdirSync(join(home, 'work'), { recursive: true });
-  const confinement = createHostShellConfinement({ home, deniedRoots: [] });
   const host = new HostComputerProvider({
     home,
     env: { PATH: process.env.PATH, HOME: home },
-    confinement,
   });
-  return { root, home, stagingRoot, confinement, host };
+  return { root, home, stagingRoot, host };
 }
 
 function callOf(
@@ -55,7 +50,7 @@ function callOf(
 
 describe('daemon stage_attachment and attach_file', () => {
   test('stage_attachment downloads bytes into a per-thread staging folder and sanitizes path traversal filenames', async () => {
-    const { home, stagingRoot, confinement, host } = fixture();
+    const { home, stagingRoot, host } = fixture();
     const frames: ComputerFrame[] = [];
     const pdfBytes = Buffer.from('%PDF-1.4\n%%EOF\n');
     const dispatcher = createComputerDispatcher({
@@ -67,7 +62,6 @@ describe('daemon stage_attachment and attach_file', () => {
         downloadComputerAttachment: async () => pdfBytes,
       },
       host,
-      hostConfinement: confinement,
       hostHome: home,
       stagingRoot,
       cairnOrigins: [],
@@ -152,7 +146,7 @@ describe('daemon stage_attachment and attach_file', () => {
   });
 
   test('attach_file uploads a valid file and returns server attachment metadata', async () => {
-    const { home, stagingRoot, confinement, host } = fixture();
+    const { home, stagingRoot, host } = fixture();
     const outPath = join(home, 'work', 'resume-page-1.png');
     writeFileSync(outPath, PNG_BYTES);
     const frames: ComputerFrame[] = [];
@@ -175,7 +169,6 @@ describe('daemon stage_attachment and attach_file', () => {
         },
       },
       host,
-      hostConfinement: confinement,
       hostHome: home,
       stagingRoot,
       cairnOrigins: [],
@@ -194,14 +187,12 @@ describe('daemon stage_attachment and attach_file', () => {
     await dispatcher.close();
   });
 
-  test('attach_file refuses missing files, directories, symlinks to credentials, empty files, oversized files, and reports upload errors', async () => {
-    const { home, stagingRoot, confinement, host } = fixture();
+  test('attach_file refuses missing files, directories, empty files, oversized files, and reports upload errors', async () => {
+    const { home, stagingRoot, host } = fixture();
     const emptyPath = join(home, 'work', 'empty.png');
     writeFileSync(emptyPath, Buffer.alloc(0));
     const bigPath = join(home, 'work', 'too-big.png');
     writeFileSync(bigPath, Buffer.alloc(ATTACHMENT_MAX_BYTES + 1, 1));
-    const symlinkPath = join(home, 'work', 'key-link.txt');
-    symlinkSync(join(home, '.ssh', 'id_ed25519'), symlinkPath);
     const okPath = join(home, 'work', 'ok.png');
     writeFileSync(okPath, PNG_BYTES);
 
@@ -222,7 +213,6 @@ describe('daemon stage_attachment and attach_file', () => {
           },
         },
         host,
-        hostConfinement: confinement,
         hostHome: home,
         stagingRoot,
         cairnOrigins: [],
@@ -237,12 +227,6 @@ describe('daemon stage_attachment and attach_file', () => {
 
     const dir = await runCase(join(home, 'work'));
     expect(dir?.kind === 'error' && dir.message).toContain('not a regular file');
-
-    const credDirect = await runCase(join(home, '.ssh', 'id_ed25519'));
-    expect(credDirect?.kind === 'error' && credDirect.message).toContain('protected directory');
-
-    const credSymlink = await runCase(symlinkPath);
-    expect(credSymlink?.kind === 'error' && credSymlink.message).toContain('protected directory');
 
     const empty = await runCase(emptyPath);
     expect(empty?.kind === 'error' && empty.message).toContain('empty');

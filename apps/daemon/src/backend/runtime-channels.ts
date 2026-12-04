@@ -48,7 +48,6 @@ import { z } from 'zod';
 import { childEnv } from '../child-env.js';
 import { toolInstallRoot } from '../runtime-homes.js';
 import { DAEMON_VERSION } from '../version.js';
-import { contains } from './confine.js';
 import {
   createManagedRuntime,
   type ManagedRuntime,
@@ -59,6 +58,7 @@ import {
   type ManagedRuntimeRelease,
   type ManagedRuntimeValidationResult,
 } from './managed-runtime.js';
+import { contains } from './path-contains.js';
 
 const exec = promisify(execFile);
 

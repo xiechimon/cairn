@@ -24,7 +24,7 @@ Cairn keeps your source code, API keys, and credentials strictly on your own har
 
 - **Encrypted secrets (`secretbox.key`):** Model API keys, subscription tokens, team secrets, Vault entries, and integration credentials are sealed before storage in `server.db`.
 - **Isolated per-agent config homes:** Cairn maintains its own managed agent directories separate from your personal `~/.claude` or `~/.gemini` logins.
-- **macOS Seatbelt & Linux confinement:** Task harnesses run inside OS-level confinement rather than sharing unrestricted shell credentials across tasks, and team secrets are never exported into child shell environments.
+- **Team secrets stay out of shell environments:** Agents and Coordinator commands run as your own OS user, with no OS sandbox, so team secrets are never exported into child shell environments; a task fetches them through an audited channel when it needs them.
 - **Secret redaction in transcripts:** Before saving a step record to your own server, the Runner replaces token-like patterns (`sk-`, `token=`, bearer headers) with `[REDACTED]`.
 
 ## What leaves your machine (only when configured)

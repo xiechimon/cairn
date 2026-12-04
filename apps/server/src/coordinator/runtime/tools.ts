@@ -186,7 +186,7 @@ function toolYieldMode(def: RemoteToolDef, params: Record<string, unknown>): Too
   if (NON_YIELDING_TOOLS.has(def.name)) return 'none';
   if (def.name === 'user_computer_shell' || def.name === 'bash') {
     const hasCancel = typeof params.cancelCallId === 'string' && params.cancelCallId.trim() !== '';
-    return params.escalate === true || hasCancel ? 'none' : 'detach_shell';
+    return hasCancel ? 'none' : 'detach_shell';
   }
   return def.replaySafe === true ? 'interrupt_readonly' : 'none';
 }

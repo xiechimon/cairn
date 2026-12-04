@@ -36,7 +36,6 @@ export interface BootConnectionResult {
   origin: string;
   ownerToken: string;
   attachedToResident: boolean;
-  localOwnerHome: string | null;
   localCandidateHomes: () => string[];
 }
 
@@ -51,7 +50,6 @@ export async function resolveBootConnection(opts: {
   let origin: string;
   let ownerToken = '';
   let attachedToResident = false;
-  let localOwnerHome: string | null = null;
   desktopRuntime.localHostOwned = false;
   const localCandidateHomes = () =>
     defaultLocalServerHomes({
@@ -70,7 +68,6 @@ export async function resolveBootConnection(opts: {
     if (localOwner !== null) {
       origin = localOwner.origin;
       ownerToken = localOwner.token;
-      localOwnerHome = localOwner.home;
       desktopRuntime.localHostOwned = true;
       signOwnPagesIn(origin, ownerToken, false);
     } else {
@@ -162,7 +159,7 @@ export async function resolveBootConnection(opts: {
   }
 
   desktopRuntime.appOrigin = origin;
-  return { origin, ownerToken, attachedToResident, localOwnerHome, localCandidateHomes };
+  return { origin, ownerToken, attachedToResident, localCandidateHomes };
 }
 
 export function startLocalVersionPolling(

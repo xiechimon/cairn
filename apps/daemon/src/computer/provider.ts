@@ -9,7 +9,6 @@ export interface ComputerExecuteRequest {
   stdin?: string;
   timeoutMs?: number;
   signal: AbortSignal;
-  unsandboxed?: boolean;
   managedCwd?: true;
 }
 

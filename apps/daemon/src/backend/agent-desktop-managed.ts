@@ -14,7 +14,6 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BRAND } from '@cairn/shared';
 import { toolInstallRoot } from '../runtime-homes.js';
-import { contains } from './confine.js';
 import {
   createManagedRuntime,
   type ManagedRuntime,
@@ -22,6 +21,7 @@ import {
   type ManagedRuntimeOptions,
   type ManagedRuntimeRelease,
 } from './managed-runtime.js';
+import { contains } from './path-contains.js';
 import {
   DOWNLOAD_TIMEOUT_MS,
   isMuslLinux,

@@ -440,7 +440,6 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
     client,
     logger,
     ...(runtimes.hostComputer ? { host: runtimes.hostComputer } : {}),
-    ...(runtimes.hostConfinement ? { hostConfinement: runtimes.hostConfinement } : {}),
     stagingRoot: runtimes.stagingRoot,
     workspaceFiles: runtimes.workspaceFiles,
     ...(runtimes.hostScreen ? { screen: runtimes.hostScreen } : {}),

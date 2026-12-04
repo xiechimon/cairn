@@ -451,7 +451,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
       customModelReasoning,
       piCacheRetention,
       hookTimeoutMs,
-      confineDeniedRoots,
       claudeBin,
       agentImportHome,
       parentPid,
@@ -483,7 +482,6 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
     expect(customModelReasoning).toBe('CAIRN_CUSTOM_MODEL_REASONING');
     expect(piCacheRetention).toBe('CAIRN_PI_CACHE_RETENTION');
     expect(hookTimeoutMs).toBe('CAIRN_HOOK_TIMEOUT_MS');
-    expect(confineDeniedRoots).toBe('CAIRN_CONFINE_DENIED_ROOTS');
     expect(claudeBin).toBe('CAIRN_CLAUDE_BIN');
     expect(agentImportHome).toBe('CAIRN_AGENT_IMPORT_HOME');
     expect(ownerChannel).toBe('CAIRN_OWNER_CHANNEL');

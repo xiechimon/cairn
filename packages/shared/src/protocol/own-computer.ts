@@ -386,8 +386,6 @@ export const OWN_COMPUTER_NO_MAC =
   'No Mac with the Cairn app is connected, so the agent cannot use one now. Nothing ran.';
 export const OWN_COMPUTER_NO_ACCESSIBILITY = (mac: string) =>
   `Cairn lacks the macOS Accessibility permission on ${mac}; the user grants it in Settings, Computers. Nothing ran.`;
-export const HOST_SHELL_SANDBOX_BLOCKED_PREFIX = 'blocked by sandbox:';
-export const HOST_SHELL_ESCALATION_DENIED = 'denied by owner';
 
 const OWN_MAC_SCOPE =
   "The user's own Mac, not the Coordinator computer desktop. Use it when the work lives on their Mac (their apps, files, projects or signed-in sessions). Every call is logged and shown to the user in the conversation.";
@@ -431,7 +429,7 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
   },
   {
     name: 'user_computer_shell',
-    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes or fails, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Web pages are never opened or scripted from here (no osascript or open -a on a browser): the agent browser tools are the default, and the user's own signed-in Chrome goes through user_computer_browser. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone. Commands run in a sandbox that blocks credential paths and nested sandboxes; if a command returns "blocked by sandbox", try another approach first and set escalate: true only when no sandboxed alternative can do the job. An escalated command runs at once when the user typed the message that started this turn, and otherwise waits on one approval card with the exact command, because that turn was woken by mail, an issue, a schedule or another outside event rather than by the user's own words.`,
+    description: `${OWN_MAC_SCOPE} Run one bash command line as the user on their Mac, or pass cancelCallId to stop a command previously detached to the background. A slow command the user interrupts returns status "running_in_background" and keeps running; it wakes you when it finishes or fails, and if the user asks to stop it, pass its backgroundCallId as cancelCallId. Web pages are never opened or scripted from here (no osascript or open -a on a browser): the agent browser tools are the default, and the user's own signed-in Chrome goes through user_computer_browser. A short list of destructive commands (erasing disks, deleting the home folder or the disk root, shutting down, turning off System Integrity Protection) is always refused. Ask the user before anything else that cannot be undone.`,
     parameters: obj({
       command: str('The command line to run with bash -lc (omit when passing cancelCallId).'),
       cwd: str('Optional working folder inside the home folder; defaults to the home folder.'),
@@ -439,11 +437,6 @@ export const OWN_COMPUTER_TOOLS: readonly RemoteToolDef[] = [
         type: 'integer',
         description:
           'Optional foreground wait in milliseconds before the command continues in the background; it does not kill the command.',
-      },
-      escalate: {
-        type: 'boolean',
-        description:
-          'Set true only after a sandbox denial when no sandboxed alternative works; runs this exact command once without the sandbox — at once on a turn the user typed, or after the owner approves it on a card when this turn was woken by outside content.',
       },
       cancelCallId: str(
         'Optional backgroundCallId from a running_in_background result to cancel that background command.',

@@ -329,7 +329,7 @@ jobs:
       - name: Install fish and zsh for the login shell tests
         id: shells
         run: |
-          if [ -n "${CAIRN_VITEST_SELECTION:-}" ] && ! grep -qE '(shell-env|host-shell-confinement|host-developer-access)\.test\.' "$CAIRN_VITEST_SELECTION"; then
+          if [ -n "${CAIRN_VITEST_SELECTION:-}" ] && ! grep -qE '(shell-env|host-developer-access)\.test\.' "$CAIRN_VITEST_SELECTION"; then
             echo "skipping fish/zsh install: no login-shell tests selected"
             exit 0
           fi

@@ -1,6 +1,6 @@
 ---
 title: How Cairn Prevents Coding Agents from Irreversible Actions
-description: Cairn pauses before merging, pushing, deleting data, sending messages, or changing secrets until your explicit confirmation, backed by OS confinement and merge gates.
+description: Cairn pauses before merging, pushing, deleting data, sending messages, or changing secrets until your explicit confirmation, backed by worktree isolation and merge gates.
 geo:
   questionId: en-qa-irreversible-actions
   template: qa
@@ -24,7 +24,7 @@ Cairn separates autonomous background work from irreversible side effects: agent
 
 1. **Branch and worktree isolation:** Every task commits to its own branch inside `workspaces/<conversationId>` and never edits your `main` branch directly.
 2. **Action-bound confirmation cards:** When a task needs an irreversible action, Cairn pins a decision card (**Needs your decision** / **Needs input**) rather than proceeding silently. Approval-sensitive cards do not pre-select or recommend destructive execution by default.
-3. **OS-level task confinement:** On macOS, Cairn confines task harnesses using a Seatbelt profile rather than exposing unrestricted access to your personal credentials, and team secrets are retrieved via an audited channel instead of leaking into child shell environment variables.
+3. **Secrets kept out of shell environments:** Agents run as your own OS user, with no OS sandbox, so Cairn never exports team secrets into child shell environment variables; a task retrieves them through an audited channel when it needs them.
 4. **Evidence-bound merge checks:** Merge verdicts bind to the exact patch digest and head SHA so an outdated review cannot rubber-stamp newly pushed edits.
 
 This lets you step away from your desk—or go to sleep while your Mac mini works—without waking up to force-pushed branches or deleted files.

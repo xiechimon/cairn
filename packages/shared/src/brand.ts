@@ -62,7 +62,6 @@ export const ENV_VARS = {
   customModelReasoning: 'CAIRN_CUSTOM_MODEL_REASONING',
   piCacheRetention: 'CAIRN_PI_CACHE_RETENTION',
   hookTimeoutMs: 'CAIRN_HOOK_TIMEOUT_MS',
-  confineDeniedRoots: 'CAIRN_CONFINE_DENIED_ROOTS',
   claudeBin: 'CAIRN_CLAUDE_BIN',
   agentImportHome: 'CAIRN_AGENT_IMPORT_HOME',
   parentPid: 'CAIRN_PARENT_PID',

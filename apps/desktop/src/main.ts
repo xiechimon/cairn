@@ -292,7 +292,7 @@ async function boot(): Promise<void> {
       return;
     }
 
-    const { origin, ownerToken, attachedToResident, localOwnerHome, localCandidateHomes } =
+    const { origin, ownerToken, attachedToResident, localCandidateHomes } =
       await resolveBootConnection({
         userData,
         activeConn,
@@ -318,8 +318,6 @@ async function boot(): Promise<void> {
       otelFile,
       activeConn,
       activeRunnerHome,
-      localOwnerHome,
-      localCandidateHomes,
     });
     desktopRuntime.tray = showTray(origin, {
       connectionLabel: activeConn.kind === 'local' ? null : activeConn.name || new URL(origin).host,

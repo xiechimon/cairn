@@ -3,6 +3,7 @@ import type {
   AgentBackend,
   AgentSessionHandle,
   ClaimedStep,
+  ComputerFrame,
   MachineAntigravityVerifyBody,
   MachineAttachmentResponse,
   MachineCapabilities,
@@ -98,6 +99,16 @@ export class FakeMachineApi implements MachineApi {
   steerAckBodies: (MachineSteerAckBody | undefined)[] = [];
   attachments: Record<string, MachineAttachmentResponse | Error> = {};
   attachmentCalls: string[] = [];
+  computerFrameBodies: { callId: string; frames: ComputerFrame[] }[] = [];
+  computerUploads: { callId: string; fileName: string; bytes: Buffer }[] = [];
+  async computerFrames(callId: string, body: { frames: ComputerFrame[] }) {
+    this.computerFrameBodies.push({ callId, frames: body.frames });
+    return { ok: true as const, cancelled: false };
+  }
+  async uploadComputerAttachment(callId: string, input: { fileName: string; bytes: Buffer }) {
+    this.computerUploads.push({ callId, fileName: input.fileName, bytes: input.bytes });
+    return { id: `att-${callId}`, key: `key-${callId}`, token: 'tok', sha256: 'sha' };
+  }
   stopResponse: boolean | null = null;
   onStreamEvent: ((ev: MachineStreamEvent) => void) | null = null;
   claimCalls = 0;

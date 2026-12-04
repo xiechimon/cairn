@@ -1,13 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { BROWSER_AUTH_HEADER, ENV_VARS } from '@cairn/shared';
+import { BROWSER_AUTH_HEADER, connectorActionId, ENV_VARS } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { chief, chiefMessage, chiefThread, schedule } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { createServerLogger } from '../src/lib/logger.js';
 import { proposeAction } from '../src/services/action-proposals.js';
-import { HOST_SHELL_ESCALATION_ACTION } from '../src/services/host-shell-escalation.js';
 import { createLocalApiService } from '../src/services/local-api.js';
 import { bootServer, postProject, seedRoute } from './helpers.js';
 
@@ -370,11 +369,11 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       threadId: msgBody.threadId,
       scopeProjectId: projectId,
     });
-    const hostEscalationProposal = proposeAction(s.db, {
+    const ownerOnlyProposal = proposeAction(s.db, {
       teamId: s.team.id,
-      actionId: HOST_SHELL_ESCALATION_ACTION,
-      targetId: 'exec-1',
-      input: { stepId: 'step-1', command: 'echo hi' },
+      actionId: connectorActionId('gmail', 'send_email'),
+      targetId: 'mail-1',
+      input: { to: 'lena@example.com', subject: 'Quote' },
       threadId: msgBody.threadId,
       scopeProjectId: projectId,
     });
@@ -392,7 +391,7 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
       pending.approvals.find((a) => a.requestId === safeProposal.proposalId)?.requiresOwnerInApp,
     ).toBe(false);
     expect(
-      pending.approvals.find((a) => a.requestId === hostEscalationProposal.proposalId)
+      pending.approvals.find((a) => a.requestId === ownerOnlyProposal.proposalId)
         ?.requiresOwnerInApp,
     ).toBe(true);
 
@@ -410,15 +409,15 @@ describe('Local Scripts Safe HTTP API (127.0.0.1 + Bearer + CSRF/Host guard)', (
     });
     expect(ansAgain.status).toBe(409);
 
-    const escAccept = await fetch(
-      `${baseUrl}/v1/approvals/${hostEscalationProposal.proposalId}/respond`,
+    const ownerOnlyAccept = await fetch(
+      `${baseUrl}/v1/approvals/${ownerOnlyProposal.proposalId}/respond`,
       {
         method: 'POST',
         headers,
         body: JSON.stringify({ decision: 'accept' }),
       },
     );
-    expect(escAccept.status).toBe(403);
+    expect(ownerOnlyAccept.status).toBe(403);
 
     const safeDecline = await fetch(`${baseUrl}/v1/approvals/${safeProposal.proposalId}/respond`, {
       method: 'POST',

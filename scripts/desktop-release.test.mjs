@@ -35,7 +35,6 @@ test('a push to main runs the desktop unit tests and leaves packaging to the rel
   const runs = (job) => job.steps.map((step) => step.run ?? '').join('\n');
   assert.equal(mac.jobs['unit-tests'].if, undefined);
   assert.match(runs(mac.jobs['unit-tests']), /node --test apps\/desktop\/scripts\//);
-  assert.match(runs(mac.jobs['unit-tests']), /seatbelt-tls\.test\.ts/);
   assert.equal(mac.jobs.package.if, "github.event_name != 'push'");
   assert.match(runs(mac.jobs.package), /packaged-journey\.mjs/);
   const releaseRuns = Object.values(workflow.jobs)

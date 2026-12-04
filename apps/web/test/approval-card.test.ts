@@ -129,13 +129,12 @@ describe('an outbound approval card', () => {
   });
 });
 
-describe('an unsandboxed host shell escalation approval card', () => {
-  const SHELL_CARD =
+describe('a card from the retired run-without-sandbox request', () => {
+  const RETIRED_CARD =
     'Coordinator 想在 Owner Mac 上不经沙箱运行这条命令：qlmanage -t -s 800 -o /tmp/out /tmp/a.pdf';
 
-  function shellItem(
+  function retiredItem(
     status: ChiefQuestionItem['status'] = 'pending',
-    answers: ChiefQuestionItem['answers'] = null,
     cancelReason?: string,
   ): ChiefQuestionItem {
     return {
@@ -146,48 +145,33 @@ describe('an unsandboxed host shell escalation approval card', () => {
       questions: [
         {
           header: '审批',
-          question: SHELL_CARD,
-          options: [{ label: '批准执行' }, { label: '不执行' }],
-        },
-      ],
-      answers,
-      ...(cancelReason !== undefined ? { cancelReason } : {}),
-    };
-  }
-
-  test('renders exact monospace command, single-shot note, and Allow / Deny actions', () => {
-    const doc = render(shellItem());
-    expect(texts(doc, 'approval-card-title')).toEqual(['在 Owner Mac 上不经沙箱运行一条命令']);
-    expect(texts(doc, 'approval-card-note')).toEqual(['不经沙箱运行，仅对这一条命令生效']);
-    const [quote] = elements(doc, 'approval-card-quote');
-    expect(quote?.text).toBe('qlmanage -t -s 800 -o /tmp/out /tmp/a.pdf');
-    expect(texts(doc, 'chief-question-option-0-0')).toEqual(['批准执行']);
-    expect(texts(doc, 'chief-question-option-0-1')).toEqual(['不执行']);
-  });
-
-  test('renders cwd prominently and never folds multiline shell commands', () => {
-    const multiline = Array.from({ length: 8 }, (_, i) => `echo line-${i + 1}`).join('\n');
-    const item: ChiefQuestionItem = {
-      kind: 'question',
-      id: 'approval-s2',
-      requestId: 'approval-s2',
-      status: 'pending',
-      questions: [
-        {
-          header: '审批',
-          question: `Coordinator 想在 Owner Mac 上不经沙箱运行这条命令\n目录：~/.ssh\n命令：${multiline}`,
+          question: RETIRED_CARD,
           options: [{ label: '批准执行' }, { label: '不执行' }],
         },
       ],
       answers: null,
+      ...(cancelReason !== undefined ? { cancelReason } : {}),
     };
-    const doc = render(item);
-    expect(texts(doc, 'approval-card-context')).toEqual(['目录：~/.ssh']);
-    expect(texts(doc, 'approval-field-more')).toEqual([]);
-    expect(doc).not.toContain('line-clamp-5');
-    expect(elements(doc, 'approval-card-quote')[0]?.text).toContain('echo line-8');
+  }
+
+  test('renders as a generic approval card with its words intact', () => {
+    const doc = render(retiredItem());
+    expect(texts(doc, 'approval-card-title')).not.toContain('在 Owner Mac 上不经沙箱运行一条命令');
+    expect(texts(doc, 'approval-card-note')).toEqual([]);
+    expect(stripHtmlTags(doc)).toContain('qlmanage -t -s 800 -o /tmp/out /tmp/a.pdf');
   });
 
+  test('an expired one reads as an expired generic approval in history', () => {
+    const doc = inI18n(
+      createElement(ApprovalAnswered, { item: retiredItem('cancelled', '审批已过期，没有执行。') }),
+    );
+    const [history] = texts(doc, 'approval-history-text');
+    expect(history).toMatch(/^已过期 · /);
+    expect(history).not.toBe('已过期 · 在 Owner Mac 上不经沙箱运行一条命令');
+  });
+});
+
+describe('approval card language', () => {
   test('an English approval card keeps its English buttons and a keyed answer renders as approved', () => {
     const item: ChiefQuestionItem = {
       kind: 'question',
@@ -222,16 +206,6 @@ describe('an unsandboxed host shell escalation approval card', () => {
     expect(texts(answered, 'approval-history-text')).toEqual(['Approved · Approval']);
   });
 
-  test('renders expired cancelled approval card as expired', () => {
-    const doc = inI18n(
-      createElement(ApprovalAnswered, {
-        item: shellItem('cancelled', null, '审批已过期，没有执行。'),
-      }),
-    );
-    expect(texts(doc, 'approval-history-text')).toEqual([
-      '已过期 · 在 Owner Mac 上不经沙箱运行一条命令',
-    ]);
-  });
 });
 
 describe('English approval card localization', () => {

@@ -18,7 +18,6 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { ATTACHMENT_MAX_BYTES, STAGED_UPLOADS_DIR_NAME } from '@cairn/shared';
-import type { HostShellConfinement } from '../backend/host-shell-confinement.js';
 import { ComputerRefusal } from './provider.js';
 
 export const STAGED_UPLOADS_TTL_MS = 72 * 60 * 60 * 1000;
@@ -214,7 +213,6 @@ export function sweepStagedUploads(
 
 export function readHostFileForAttach(
   requestedPath: string,
-  confinement: Pick<HostShellConfinement, 'denied'>,
   opts: { home?: string; maxBytes?: number } = {},
 ): { fileName: string; bytes: Buffer } {
   const trimmed = requestedPath.trim();
@@ -229,9 +227,6 @@ export function readHostFileForAttach(
       : trimmed.startsWith('~/')
         ? join(home, trimmed.slice(2))
         : resolve(home, trimmed);
-  if (confinement.denied(expanded)) {
-    throw new ComputerRefusal('path is inside a protected directory');
-  }
   let resolved: string;
   try {
     resolved = realpathSync(expanded);
@@ -239,9 +234,6 @@ export function readHostFileForAttach(
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') throw new ComputerRefusal('file not found');
     throw new ComputerRefusal('file cannot be accessed');
-  }
-  if (confinement.denied(resolved)) {
-    throw new ComputerRefusal('path is inside a protected directory');
   }
   let fd: number;
   try {
@@ -260,8 +252,8 @@ export function readHostFileForAttach(
     if (!stat.isFile()) throw new ComputerRefusal('path is not a regular file');
     const openedPath = realpathSync(resolved);
     const current = statSync(openedPath);
-    if (confinement.denied(openedPath) || current.dev !== stat.dev || current.ino !== stat.ino) {
-      throw new ComputerRefusal('path changed or is inside a protected directory');
+    if (current.dev !== stat.dev || current.ino !== stat.ino) {
+      throw new ComputerRefusal('path changed while opening');
     }
     if (stat.size <= 0) throw new ComputerRefusal('file is empty');
     if (stat.size > maxBytes) {

@@ -2,7 +2,6 @@ import type { MachineStreamEvent } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { chiefThread as chiefThreadTable, machine as machineTable } from '../src/db/schema.js';
-import { validateHostShellEscalationApproval } from '../src/services/host-shell-escalation.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import {
   ownComputerOffered,
@@ -166,18 +165,5 @@ describe('a Mac the owner enrolled is a candidate, not only the server host', ()
       'user_computer_observe',
     );
     expect(screen).toMatchObject({ kind: 'refused' });
-  });
-
-  test('an approval card raised on an enrolled remote Mac still executes there', () => {
-    const { s, deps, thread } = boot([
-      { id: 'mini-host', kind: 'local' },
-      { id: 'owners-laptop', kind: 'remote', ownComputerShell: true },
-    ]);
-    const binding = validateHostShellEscalationApproval(s.db, s.team.id, {
-      machineId: 'owners-laptop',
-      command: 'qlmanage -t /tmp/a.pdf',
-    });
-    expect(binding.machineId).toBe('owners-laptop');
-    expect(shellTarget(deps, thread)).toEqual({ kind: 'ready', machineId: 'owners-laptop' });
   });
 });

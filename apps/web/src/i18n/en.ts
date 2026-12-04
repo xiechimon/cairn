@@ -487,11 +487,6 @@ export const EN: Record<string, string> = {
   '仅限电脑 {computer}': 'Only on computer {computer}',
   '之后在这台电脑的同一网站自动可用，密码不会交给模型。换网站、电脑或密码后会重新询问。':
     'Future logins to this site on this computer will autofill automatically without sharing the password with the model. Changing the site, computer, or password will ask again.',
-  '在 {computer} 上以你的身份运行一条命令': 'Run a command as you on {computer}',
-  '以你的身份运行，能读写你的文件': 'Runs as you and can read and write your files',
-  '在 {computer} 上不经沙箱运行一条命令': 'Run a command without the sandbox on {computer}',
-  '不经沙箱运行，仅对这一条命令生效': 'Runs without the sandbox, for this command only',
-  '目录：{cwd}': 'Directory: {cwd}',
   '在 {computer} 上读取和操作 {app}': 'Read and operate {app} on {computer}',
   以你的身份操作这个应用: 'Operates this app as you',
   已批准: 'Approved',

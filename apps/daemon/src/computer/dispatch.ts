@@ -22,8 +22,6 @@ import {
   WORKSPACE_FILE_CWD,
 } from '@cairn/shared';
 import { z } from 'zod';
-import type { HostShellConfinement } from '../backend/host-shell-confinement.js';
-import { detectHostShellSandboxDenial } from '../backend/sandbox-denial.js';
 import type { DaemonLogger } from '../log.js';
 import { type MachineApi, MachineApiError } from '../machine-client.js';
 import { STEP_TREE_ENV } from '../process-tree.js';
@@ -67,7 +65,6 @@ export const BROWSER_TRUNCATED_MARKER = '\n[browser output truncated]';
 export const COMPUTER_FRAME_ERROR_MAX_CHARS = 4096;
 
 export const COMPUTER_OUTPUT_CAP_CHARS = 2 * 1024 * 1024;
-const SANDBOX_DENIAL_SCAN_CHARS = 8 * 1024;
 export const COMPUTER_FLUSH_MS = 250;
 export const COMPUTER_HEARTBEAT_MS = 10_000;
 const FINAL_FRAME_MARGIN_MS = 5_000;
@@ -130,7 +127,6 @@ export async function rejectComputerCall(
 export interface ComputerDispatcherOptions {
   client: ComputerClient;
   host?: ComputerProvider;
-  hostConfinement?: Pick<HostShellConfinement, 'denied'>;
   hostHome?: string;
   stagingRoot?: string;
   workspaceFiles?: Pick<WorkspaceFileService, 'bind'>;
@@ -296,9 +292,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     managedDir?: string,
   ): Promise<void> {
     const poster = posterFor(call, controller, { unbounded: true });
-    const unsandboxed =
-      call.tool === 'user_computer_shell' && call.hostShellEscalation === 'approved';
-    const checkSandboxDenial = call.tool === 'user_computer_shell' && !unsandboxed;
     let events: AsyncIterable<ComputerProcessEvent>;
     try {
       const treeMarker = options.stepTreeMarkers?.get(call.stepId);
@@ -311,7 +304,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
             : {}),
         ...(treeMarker !== undefined ? { env: { [STEP_TREE_ENV]: treeMarker } } : {}),
         signal: controller.signal,
-        ...(unsandboxed ? { unsandboxed: true } : {}),
       });
     } catch (error) {
       const message = controller.signal.aborted
@@ -323,21 +315,10 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       return;
     }
     let exit: Extract<ComputerProcessEvent, { kind: 'exit' }> | undefined;
-    let stdoutTail = '';
-    let stderrTail = '';
     try {
       for await (const event of events) {
         if (event.kind === 'exit') exit = event;
-        else {
-          poster.output(event.kind, event.text);
-          if (checkSandboxDenial) {
-            if (event.kind === 'stderr') {
-              stderrTail = (stderrTail + event.text).slice(-SANDBOX_DENIAL_SCAN_CHARS);
-            } else {
-              stdoutTail = (stdoutTail + event.text).slice(-SANDBOX_DENIAL_SCAN_CHARS);
-            }
-          }
-        }
+        else poster.output(event.kind, event.text);
       }
     } catch (error) {
       if (error instanceof ComputerRefusal) {
@@ -367,22 +348,12 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       await poster.finish({ kind: 'error', message, delivery: 'unknown' });
     } else {
       const code = exit?.code ?? null;
-      const sandboxDenied = checkSandboxDenial
-        ? detectHostShellSandboxDenial({
-            exitCode: code,
-            stderr: stderrTail,
-            stdout: stdoutTail,
-            platform: process.platform,
-            isDeniedPath: (candidate) => options.hostConfinement?.denied(candidate) === true,
-          })
-        : null;
       const workspace =
         managedDir !== undefined ? options.workspaceFiles?.bind(managedDir) : undefined;
       await poster.finish({
         kind: 'done',
         text: `exit code: ${code ?? 'unknown'}`,
         exitCode: code,
-        ...(sandboxDenied !== null ? { sandboxDenied } : {}),
         ...(workspace !== null && workspace !== undefined ? { workspace } : {}),
       });
     }
@@ -419,10 +390,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
             ? error.message
             : 'The step workspace folder could not be prepared',
         );
-        return;
-      }
-      if (call.hostShellEscalation !== 'approved' && options.hostConfinement?.denied(managedDir)) {
-        await refuse(call, 'The step workspace folder is inside a protected path');
         return;
       }
     }
@@ -651,10 +618,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
       return;
     }
     const stagingRoot = options.stagingRoot ?? defaultStagingRoot();
-    if (options.hostConfinement?.denied(stagingRoot)) {
-      await refuse(call, 'The staging directory is inside a protected path');
-      return;
-    }
     const poster = posterFor(call, controller);
     try {
       const bytes = await options.client.downloadComputerAttachment(call.callId, controller.signal);
@@ -679,7 +642,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
   }
 
   async function handleAttachFile(call: ComputerCall, controller: AbortController): Promise<void> {
-    if (!options.host || !options.hostConfinement || !options.client.uploadComputerAttachment) {
+    if (!options.host || !options.client.uploadComputerAttachment) {
       await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
       return;
     }
@@ -694,7 +657,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     }
     let prepared: { fileName: string; bytes: Buffer };
     try {
-      prepared = readHostFileForAttach(parsed.data.path, options.hostConfinement, {
+      prepared = readHostFileForAttach(parsed.data.path, {
         ...(options.hostHome !== undefined ? { home: options.hostHome } : {}),
       });
     } catch (error) {

@@ -164,9 +164,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check that the host shell Seatbelt profile still reaches the network over TLS
-        run: pnpm --filter @xiechimon/cairn-cli exec vitest run test/seatbelt-tls.test.ts
-
       - name: Build the web UI, the server and the Runner
         env:
           CAIRN_DESKTOP_ARCH: arm64

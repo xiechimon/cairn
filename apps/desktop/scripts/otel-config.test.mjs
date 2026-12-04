@@ -99,7 +99,6 @@ test('spawn env keeps host git/gh credentials while dropping cairn internal and 
     CAIRN_HOME: '/x',
     CAIRN_SERVER: 'http://127.0.0.1:1',
     CAIRN_OWNER_CHANNEL: 'ipc',
-    CAIRN_CONFINE_DENIED_ROOTS: '/a:/b',
     GH_TOKEN: 'gho_x',
     GITHUB_TOKEN: 'ghp_x',
     HOMEBREW_GITHUB_API_TOKEN: 'ghp_y',

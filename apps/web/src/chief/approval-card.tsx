@@ -1,5 +1,5 @@
 import { cn } from 'cn';
-import { CircleAlert, KeyRound, Mail, Monitor, Send, Terminal } from 'lucide-react';
+import { CircleAlert, KeyRound, Mail, Monitor, Send } from 'lucide-react';
 import { type ComponentType, Fragment, type ReactNode, type SVGProps, useState } from 'react';
 import { NOTICE_ACTION_CLS, NoticeLine } from '../components/chat/notice-line.js';
 import { Disclosure } from '../components/disclosure.js';
@@ -29,7 +29,6 @@ export interface ApprovalCardProps {
 const KIND_ICON: Record<ApprovalKind, ComponentType<SVGProps<SVGSVGElement>>> = {
   mail: Mail,
   send: Send,
-  shell: Terminal,
   app: Monitor,
   secret: KeyRound,
   other: CircleAlert,
@@ -45,27 +44,16 @@ function variantAt(index: number, count: number): 'default' | 'outline' | 'ghost
   return index === count - 1 ? 'ghost' : 'outline';
 }
 
-function Preview({
-  value,
-  mono,
-  allowFold = true,
-}: {
-  value: string;
-  mono: boolean;
-  allowFold?: boolean;
-}) {
+function Preview({ value, mono }: { value: string; mono: boolean }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const lines = value.split('\n').length;
-  const foldable = allowFold && (lines > FOLD_LINES || value.length > FOLD_CHARS);
+  const foldable = lines > FOLD_LINES || value.length > FOLD_CHARS;
   return (
     <>
       <blockquote
         data-testid="approval-card-quote"
-        className={cn(
-          'm-0 mt-2 border-s-2 border-border ps-3.5 text-ui text-foreground',
-          !allowFold && 'max-h-60 overflow-y-auto',
-        )}
+        className="m-0 mt-2 border-s-2 border-border ps-3.5 text-ui text-foreground"
       >
         <span
           data-testid="approval-field-value"
@@ -192,9 +180,7 @@ export function ApprovalCard({
               .reverse()
       }
     >
-      {card.preview !== null && (
-        <Preview value={card.preview} mono={card.mono} allowFold={card.kind !== 'shell'} />
-      )}
+      {card.preview !== null && <Preview value={card.preview} mono={card.mono} />}
       {children}
       <Disclosure open={raw}>
         <RawArguments fields={card.details} />

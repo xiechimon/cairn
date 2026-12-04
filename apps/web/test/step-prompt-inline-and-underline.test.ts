@@ -452,7 +452,7 @@ describe('NoticeLine clickable ghost actions carry consistent subtle underlines'
     expect(tagWithTestId(traceHtml, 'run-trace-link')).toMatch(/\bunderline\b/);
 
     const card: ApprovalCardModel = {
-      kind: 'shell',
+      kind: 'other',
       title: 'Run test',
       context: 'Workspace',
       preview: 'vitest',

@@ -310,6 +310,76 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
     expect(notices).toHaveLength(1);
   });
 
+  it('detaches a slow user_computer_shell call that still carries a stray escalate flag', async () => {
+    const w = await world('跑一下构建脚本');
+    const pushed = attachLocalMac(w);
+    let status = '';
+    const p = makeProvider([
+      (_ctx, model) =>
+        instant(
+          model,
+          fauxAssistantMessage(
+            [
+              fauxToolCall(
+                'user_computer_shell',
+                { command: 'sleep 10 && echo BUILD_OK', escalate: true },
+                { id: 'tc-sh-escalate' },
+              ),
+            ],
+            { stopReason: 'toolUse' },
+          ),
+        ),
+      (ctx, model) => {
+        const toolResults = ctx.messages.filter((m) => m.role === 'toolResult');
+        status =
+          (
+            JSON.parse(
+              (toolResults[0]?.content[0] as { text?: string } | undefined)?.text ?? '{}',
+            ) as { status?: string }
+          ).status ?? '';
+        return instant(model, fauxAssistantMessage('构建转到后台了，当前没有阻塞任务。'));
+      },
+      (_ctx, model) => instant(model, fauxAssistantMessage('构建已完成。')),
+    ]);
+
+    const c = boot(w, p.base, {
+      fixedProviders: [p.provider],
+      stopPollMs: 25,
+      steerYieldGraceMs: 50,
+    });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+
+    const dispatched = await waitFor(() => pushed[0]);
+    receiveComputerFrames(w.s.db, w.s.hub, 'owner-mac', dispatched.callId, [
+      { kind: 'output', seq: 1, stream: 'stdout', text: 'step 1...\n' },
+    ]);
+    const steerRes = await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: '顺便问下现在有阻塞任务吗？',
+    });
+    expect(steerRes.status).toBe(201);
+
+    await idleWithin(c);
+    expect(status).toBe('running_in_background');
+    const running = w.s.db
+      .select()
+      .from(computerCall)
+      .where(eq(computerCall.id, dispatched.callId))
+      .get();
+    expect(running?.state).toBe('running');
+
+    receiveComputerFrames(
+      w.s.db,
+      w.s.hub,
+      'owner-mac',
+      dispatched.callId,
+      [{ kind: 'done', seq: 2, text: '', exitCode: 0 }],
+      { machineHub: w.s.machineHub, convHub: w.s.convHub, user: w.s.user },
+    );
+    await waitFor(() => p.requests[2]);
+    await idleWithin(c);
+  });
+
   it('detaches slow workspace bash on user interjection and wakes Coordinator when it finishes', async () => {
     const w = await world('帮我跑一下扫码脚本');
     w.s.db

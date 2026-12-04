@@ -207,7 +207,6 @@ test('runCrossOs executes Linux suite, writes SHA log, prints PASS summary, and 
     const bashCalls = calls.filter((c) => c.cmd === orbBin && c.args.includes('bash'));
     assert.ok(bashCalls.length >= 1);
     assert.match(bashCalls[0].input, /v24\.14\.0/);
-    assert.match(bashCalls[0].input, /bubblewrap/);
     assert.match(bashCalls[0].input, /sqlite3/);
     assert.match(bashCalls[0].input, /\bgh\b/);
   } finally {

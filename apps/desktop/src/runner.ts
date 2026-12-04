@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { hostname } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import {
   ENV_VARS,
   type MachineJson,
@@ -50,8 +50,6 @@ export interface RunnerOptions {
   root: string;
   home: string;
   legacyHomes?: readonly string[];
-  serverHome: string;
-  deniedServerHomes?: readonly string[];
   origin: string;
   keepAwakeFile?: string;
   ownerToken: string;
@@ -230,13 +228,6 @@ export function runnerEnv(options: RunnerOptions): NodeJS.ProcessEnv {
       CAIRN_DESKTOP_BUNDLED: '1',
       [ENV_VARS.home]: options.home,
       [ENV_VARS.parentPid]: String(process.pid),
-      [ENV_VARS.confineDeniedRoots]: [
-        ...new Set([
-          options.serverHome,
-          ...(options.deniedServerHomes ?? []),
-          ...(options.legacyHomes ?? []),
-        ]),
-      ].join(delimiter),
       [ENV_VARS.server]: options.origin,
       [ENV_VARS.skillsDir]: join(options.home, 'skills'),
       [ENV_VARS.mcpConfig]: join(options.home, 'mcp.json'),

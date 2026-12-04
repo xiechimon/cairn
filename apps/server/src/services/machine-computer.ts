@@ -45,7 +45,6 @@ import {
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { proposalCardId, proposeAction } from './action-proposals.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
 import {
   AGENT_BROWSER_OWNER_CONTROL_REFUSED,
@@ -65,7 +64,6 @@ import {
 } from './browser-vault.js';
 import { NotFoundError } from './builds.js';
 import { enqueueChiefStep, parseChiefTrigger } from './chief.js';
-import { announceQuestion } from './chief-questions.js';
 import {
   backgroundThreadIdOfParams,
   COMPUTER_CANCELLED,
@@ -125,12 +123,6 @@ import {
   coordinatorWorkspaceTarget,
 } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
-import {
-  HOST_SHELL_ESCALATION_ACTION,
-  hostShellEscalationCard,
-  hostShellEscalationTargetId,
-  validateHostShellEscalationParams,
-} from './host-shell-escalation.js';
 import { isOwner } from './instance-owner.js';
 import { type MachineDeps, ownedStepRow, upsertChiefRow } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -139,7 +131,6 @@ import { ownComputerTarget, workspaceCwdRefusal } from './own-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
 import { attachToolImage, withImageHandles } from './tool-images.js';
-import { turnOriginOf } from './turn-provenance.js';
 import { localeOfTeam, localeOfUser } from './user-locale.js';
 
 export {
@@ -266,14 +257,6 @@ function applyFrames(
           resultText: redact(frame.text, secrets),
           resultImages: frame.images ?? null,
           exitCode: frame.exitCode ?? null,
-          ...(frame.sandboxDenied !== undefined
-            ? {
-                params: {
-                  ...row.params,
-                  sandboxDeniedReason: redact(frame.sandboxDenied.reason, secrets),
-                },
-              }
-            : {}),
           ...(frame.workspace !== undefined &&
           row.state !== 'cancelled' &&
           row.tool === 'user_computer_shell' &&
@@ -1059,7 +1042,6 @@ async function relayComputerCall(
     return attachToolImage(deps, stepRow, body.params);
   let own: { machineId: string } | null = null;
   let workspaceTarget: Extract<CoordinatorWorkspaceTarget, { kind: 'ready' }> | null = null;
-  let escalatedTurn = false;
   let effectiveParams = body.params;
   if (isCoordinatorWorkspaceTool(tool)) {
     if (machineId !== null || stepRow.kind !== 'chief') {
@@ -1120,50 +1102,6 @@ async function relayComputerCall(
       if (cancelled !== null) return cancelled;
       const unsupported = workspaceCwdRefusal(db, target.machineId, body.params);
       if (unsupported !== null) return { text: unsupported };
-    }
-    if (tool === 'user_computer_shell' && body.params.escalate === true) {
-      const validated = validateHostShellEscalationParams(body.params);
-      if (validated.kind === 'refused') return { text: validated.text };
-      if (turnOriginOf(stepRow) === 'typed') {
-        escalatedTurn = true;
-      } else {
-        if (thread.id === NO_CARD_THREAD) {
-          throw new HttpError(
-            409,
-            'No Coordinator conversation can ask the owner to approve this command.',
-          );
-        }
-        const hostRow = db
-          .select({ name: machine.name })
-          .from(machine)
-          .where(eq(machine.id, target.machineId))
-          .get();
-        const binding = {
-          machineId: target.machineId,
-          command: validated.command,
-          ...(validated.cwd !== undefined ? { cwd: validated.cwd } : {}),
-          ...(validated.timeoutMs !== undefined ? { timeoutMs: validated.timeoutMs } : {}),
-        };
-        const proposal = proposeAction(db, {
-          teamId: thread.teamId,
-          actionId: HOST_SHELL_ESCALATION_ACTION,
-          targetId: hostShellEscalationTargetId(thread.id, binding),
-          input: binding,
-          threadId: thread.id,
-          scopeProjectId: stepRow.scopeProjectId,
-          card: hostShellEscalationCard(
-            hostRow?.name ?? 'Mac',
-            binding.command,
-            binding.cwd,
-            localeOfUser(db, thread.userId),
-          ),
-        });
-        if (proposal.created)
-          announceQuestion(deps, thread.id, proposalCardId(proposal.proposalId));
-        return {
-          text: `Waiting for owner approval (proposal ${proposal.proposalId}) to run this command without the sandbox. Nothing has run yet. Tell the owner this step needs their approval on the card and end your turn.`,
-        };
-      }
     }
   }
   const safe = COMPUTER_REPLAY_SAFE_TOOLS.has(tool);
@@ -1273,7 +1211,6 @@ async function relayComputerCall(
       computerId: null,
       hostTool: true,
       ...(tool === OWN_BROWSER_TOOL ? { scopeKey: `own-browser:${thread.id}` } : {}),
-      ...(escalatedTurn ? { hostShellEscalation: 'approved' as const } : {}),
     }).then((sent) => sent.result);
   const pinned = db
     .select()
@@ -1368,7 +1305,6 @@ interface DispatchRoute {
   computerId: string | null;
   scopeKey?: string;
   hostTool?: true;
-  hostShellEscalation?: 'approved';
   agentBrowser?: true;
   coordinatorWorkspace?: CoordinatorWorkspace;
 }
@@ -1515,10 +1451,7 @@ async function dispatchComputerCall(
     acquireExecutionLease(db, target.computerId, stepId, replaySafe, deadlineAt);
   }
 
-  const sanitizedParams =
-    tool === 'user_computer_shell'
-      ? (({ escalate: _escalate, sandboxDeniedReason: _denied, ...rest }) => rest)(params)
-      : repairedBrowserParams;
+  const sanitizedParams = tool === 'user_computer_shell' ? params : repairedBrowserParams;
   const fresh = {
     machineId: target.machineId,
     computerId: target.computerId,
@@ -1578,9 +1511,6 @@ async function dispatchComputerCall(
     deadlineAt,
     ...(target.scopeKey !== undefined ? { scopeKey: target.scopeKey } : {}),
     ...(target.agentBrowser === true ? { agentBrowser: 'agent-browser' as const } : {}),
-    ...(target.hostShellEscalation === 'approved'
-      ? { hostShellEscalation: 'approved' as const }
-      : {}),
     ...(target.coordinatorWorkspace !== undefined
       ? { coordinatorWorkspace: target.coordinatorWorkspace }
       : {}),

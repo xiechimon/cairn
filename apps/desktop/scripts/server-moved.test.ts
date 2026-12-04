@@ -192,7 +192,6 @@ function runnerOptions(home: string, fetchImpl: typeof fetch) {
   return {
     root: join(home, 'runner-dist'),
     home,
-    serverHome: join(home, 'server-home'),
     origin: NEW,
     ownerToken: '',
     ownerChannelKey: '',

@@ -3,7 +3,7 @@ export interface ApprovalField {
   value: string;
 }
 
-export type ApprovalKind = 'mail' | 'send' | 'shell' | 'app' | 'secret' | 'other';
+export type ApprovalKind = 'mail' | 'send' | 'app' | 'secret' | 'other';
 
 export interface ApprovalCardModel {
   kind: ApprovalKind;
@@ -54,11 +54,6 @@ const SUBJECT_LABEL = '主题';
 const BODY_LABELS = ['正文', '内容'];
 const SENDER_KEY = 'from';
 const LABELLED_LINE = /^([^>：\n]{1,60})：(.*)$/;
-const SHELL_SENTENCE = /^Coordinator 想在 (.+?) 上以你的身份运行这条命令：([\s\S]+)$/;
-const UNSANDBOXED_SHELL_WITH_CWD_SENTENCE =
-  /^Coordinator 想在 ([^\n：]+) 上不经沙箱运行这条命令\n目录：([^\n]+)\n命令：([\s\S]+)$/;
-const UNSANDBOXED_SHELL_SENTENCE =
-  /^Coordinator 想在 ([^\n：]+) 上不经沙箱运行这条命令：([\s\S]+)$/;
 const APP_SENTENCE = /^Coordinator 想在 (.+?) 上读取和操作 ([\s\S]+?)。$/;
 const DELETE_TODO_SENTENCE =
   /^删除 (\d+) 个任务：([\s\S]+?)。它们的构建、对话和定时会一起删除，无法恢复。$/;
@@ -156,39 +151,6 @@ function outboundCard(text: string, t: Translate): ApprovalCardModel {
 export function approvalCardOf(question: ApprovalQuestion, t: Translate): ApprovalCardModel {
   const text = question.question;
   if (text.startsWith(OUTBOUND_OPEN) && text.includes('\n')) return outboundCard(text, t);
-  const unsandboxedWithCwd = UNSANDBOXED_SHELL_WITH_CWD_SENTENCE.exec(text);
-  if (unsandboxedWithCwd !== null)
-    return {
-      kind: 'shell',
-      title: t('在 {computer} 上不经沙箱运行一条命令', { computer: unsandboxedWithCwd[1] ?? '' }),
-      context: t('目录：{cwd}', { cwd: unsandboxedWithCwd[2] ?? '' }),
-      preview: (unsandboxedWithCwd[3] ?? '').trim(),
-      mono: true,
-      note: t('不经沙箱运行，仅对这一条命令生效'),
-      details: [],
-    };
-  const unsandboxedShell = UNSANDBOXED_SHELL_SENTENCE.exec(text);
-  if (unsandboxedShell !== null)
-    return {
-      kind: 'shell',
-      title: t('在 {computer} 上不经沙箱运行一条命令', { computer: unsandboxedShell[1] ?? '' }),
-      context: null,
-      preview: (unsandboxedShell[2] ?? '').trim(),
-      mono: true,
-      note: t('不经沙箱运行，仅对这一条命令生效'),
-      details: [],
-    };
-  const shell = SHELL_SENTENCE.exec(text);
-  if (shell !== null)
-    return {
-      kind: 'shell',
-      title: t('在 {computer} 上以你的身份运行一条命令', { computer: shell[1] ?? '' }),
-      context: null,
-      preview: (shell[2] ?? '').trim(),
-      mono: true,
-      note: t('以你的身份运行，能读写你的文件'),
-      details: [],
-    };
   const app = APP_SENTENCE.exec(text);
   if (app !== null)
     return {

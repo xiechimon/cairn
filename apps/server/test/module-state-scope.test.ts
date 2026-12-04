@@ -28,7 +28,6 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/backend/acp.ts:spawnedProcessGroups':
     'process-wide registry of live ACP child process groups for cleanup on exit',
   'apps/daemon/src/computer-skills.ts:IGNORED_ENTRIES': 'constant lookup table',
-  'apps/daemon/src/computer/host.ts:HOST_STRIPPED_ENV': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:ACT_KINDS': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:turns':

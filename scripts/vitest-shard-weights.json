@@ -347,7 +347,6 @@
   "@xiechimon/cairn-cli:test/github-probe.test.ts": 88,
   "@xiechimon/cairn-cli:test/harness-hash.test.ts": 20,
   "@xiechimon/cairn-cli:test/host-permissions.test.ts": 10,
-  "@xiechimon/cairn-cli:test/host-shell-confinement.test.ts": 780,
   "@xiechimon/cairn-cli:test/image-support.test.ts": 96,
   "@xiechimon/cairn-cli:test/import-agent-config.test.ts": 40,
   "@xiechimon/cairn-cli:test/journal.test.ts": 58,

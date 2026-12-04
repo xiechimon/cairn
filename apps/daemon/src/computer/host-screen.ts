@@ -12,7 +12,7 @@ import {
   agentDesktopDisplayAvailable,
   agentDesktopTarget,
 } from '../backend/agent-desktop-managed.js';
-import { hostCommandEnvironment } from './host.js';
+import { childEnv } from '../child-env.js';
 import { fitPngUnderCap } from './host-screen-png.js';
 import { type AccessibilityNode, accessibilityRows } from './host-screen-rows.js';
 import { originHosts, showsCairn } from './host-screen-self.js';
@@ -336,7 +336,7 @@ export class AgentDesktopHostScreen implements HostScreen {
         binary,
         [...args],
         {
-          env: { ...hostCommandEnvironment(this.env), AGENT_DESKTOP_HOME: this.stateDir },
+          env: { ...childEnv({}, this.env), AGENT_DESKTOP_HOME: this.stateDir },
           signal,
           timeout,
           killSignal: 'SIGKILL',

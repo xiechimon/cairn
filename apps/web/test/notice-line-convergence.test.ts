@@ -15,7 +15,7 @@ import { I18nProvider } from '../src/i18n/provider.js';
 import { NOW, todo } from './helpers.js';
 
 const APPROVAL_CARD: ApprovalCardModel = {
-  kind: 'shell',
+  kind: 'other',
   title: 'Run pnpm test',
   context: 'Run unit verification in workspace',
   preview: 'pnpm --filter @cairn/web test',

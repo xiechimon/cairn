@@ -5,7 +5,6 @@ import { chief, chiefMessage, chiefThread, project as projectTable } from '../sr
 import { answerProposal, CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
 import { executeAction } from '../src/services/action-registry.js';
 import { askQuestionContentOf } from '../src/services/chief-question-store.js';
-import { hostShellEscalationCard } from '../src/services/host-shell-escalation.js';
 import { bootServer } from './helpers.js';
 
 const HAN = /[\p{Script=Han}]/u;
@@ -141,22 +140,6 @@ describe('approval card localization', () => {
     } finally {
       s.dispose();
     }
-  });
-
-  test('builds the host shell card in the reader language', () => {
-    const en = hostShellEscalationCard('Studio Mac', 'npm publish', undefined, 'en');
-    expect(en[0]?.header).toBe('Approval');
-    expect(en[0]?.question).toBe(
-      'The Coordinator wants to run this command on Studio Mac without the sandbox: npm publish',
-    );
-    expect(HAN.test(en[0]?.question ?? '')).toBe(false);
-    expect(en[0]?.options).toEqual([
-      { label: 'Approve', decision: 'allow-once' },
-      { label: 'Decline', decision: 'refuse' },
-    ]);
-    const zh = hostShellEscalationCard('Studio Mac', 'npm publish');
-    expect(zh[0]?.question).toBe('Coordinator 想在 Studio Mac 上不经沙箱运行这条命令：npm publish');
-    expect(zh[0]?.header).toBe('审批');
   });
 
   test('keeps every choice label and ending in both languages', () => {

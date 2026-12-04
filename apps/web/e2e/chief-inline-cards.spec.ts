@@ -47,10 +47,12 @@ const KINDS = [
   },
   {
     name: 'an approval',
-    row: card('approval-p1', '审批', 'Coordinator 想在 Mac 上不经沙箱运行这条命令：ls -la', [
-      { label: '批准执行' },
-      { label: '不执行' },
-    ]),
+    row: card(
+      'approval-p1',
+      '审批',
+      '删除项目「Demo」：它的任务、构建、对话和定时会一起删除，正在运行的工作会被移除，删除后无法恢复。',
+      [{ label: '删除' }, { label: '不删' }],
+    ),
     answer: async (page: Page) => {
       await page.getByTestId('chief-stream').getByTestId('chief-question-option-0-0').click();
     },
