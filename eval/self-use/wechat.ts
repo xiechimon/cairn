@@ -13,7 +13,7 @@ import type {
   ImOutboundMessage,
 } from '../../apps/server/src/services/im/types.js';
 import { req } from '../../apps/server/test/helpers.js';
-import { ASSIGNED_MODELS } from './classify.js';
+import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
   type AttachedDaemon,
   attachDaemon,
@@ -93,7 +93,7 @@ export interface TaskReturnObservation {
   releaseProjectId: string;
   buildStarted: boolean;
   todoPhase: string | null;
-  sonnetCalls: number;
+  taskCalls: number;
   ack: string[];
   resultSent: string[];
   threadTexts: string[];
@@ -170,8 +170,8 @@ export function gradeTaskReturn(obs: TaskReturnObservation): CaseGrade {
     add(CHECKS.taskNeverStarted, 'the task has no build');
     return { failedChecks, notes };
   }
-  if (obs.sonnetCalls === 0)
-    add(CHECKS.taskDidNotRun, `no model call used ${ASSIGNED_MODELS.task}`);
+  if (obs.taskCalls === 0)
+    add(CHECKS.taskDidNotRun, `no model call was made for the task (${ASSIGNED_MODELS.task})`);
   if (obs.todoPhase !== 'done') {
     add(CHECKS.taskNotDone, `the task is in phase ${obs.todoPhase}`);
     return { failedChecks, notes };
@@ -416,7 +416,7 @@ function textOf(content: unknown): string {
 
 export async function observeTaskReturn(
   w: ImWorld,
-  sonnetCalls: () => Promise<number>,
+  taskCallCount: () => Promise<number>,
 ): Promise<TaskReturnObservation> {
   w.session.handlers?.onMessage(inbound(REQUESTS.task));
   await waitFor(() => todosOf(w).length > 0, 120_000);
@@ -436,7 +436,7 @@ export async function observeTaskReturn(
       ...base,
       buildStarted: false,
       todoPhase: null,
-      sonnetCalls: await sonnetCalls(),
+      taskCalls: await taskCallCount(),
       failedSteps: failedChiefSteps(w),
     };
   const phaseOf = () =>
@@ -455,7 +455,7 @@ export async function observeTaskReturn(
     ...base,
     buildStarted: latest?.latestBuildId != null,
     todoPhase: latest?.phase ?? null,
-    sonnetCalls: await sonnetCalls(),
+    taskCalls: await taskCallCount(),
     resultSent: sentTexts(w).slice(ack.length),
     threadTexts: threadRows(w)
       .filter((row) => row.role !== 'user')
@@ -484,8 +484,7 @@ export async function runWechatTrial(
     if (costUsd > COST_CAP_USD) break;
     const w = await openImWorld({ apiKey, withDaemon: caseId === 'task-return', toolsHome });
     try {
-      const sonnet = async () =>
-        (await w.stack.tap.calls()).filter((c) => c.model === ASSIGNED_MODELS.task).length;
+      const taskCallCount = async () => taskCalls(await w.stack.tap.calls()).length;
       const run = async (): Promise<[CaseGrade, unknown]> => {
         if (caseId === 'burst') {
           const o = await observeBurst(w);
@@ -496,7 +495,7 @@ export async function runWechatTrial(
           return [gradeSingle(o), o];
         }
         if (caseId === 'task-return') {
-          const o = await observeTaskReturn(w, sonnet);
+          const o = await observeTaskReturn(w, taskCallCount);
           return [gradeTaskReturn(o), o];
         }
         const o = await observeNamedProject(w);
@@ -542,6 +541,7 @@ export async function runWechatTrial(
 function summarize(calls: readonly TappedProviderCall[]) {
   return calls.map((c) => ({
     model: c.model,
+    origin: c.origin,
     status: c.status,
     input: c.inputTokens,
     output: c.outputTokens,

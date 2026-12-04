@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const ASSIGNED_MODELS = {
-  coordinator: 'claude-haiku-5-5',
+  coordinator: 'claude-sonnet-5-5',
   task: 'claude-sonnet-5-5',
 } as const;
 
@@ -24,10 +24,18 @@ export function assignedModels(env: NodeJS.ProcessEnv = process.env): {
 export const MAX_RERUNS = 2;
 export const REPETITIONS = 3;
 
+export type CallOrigin = 'coordinator' | 'task';
+
 /** One outbound model call as the provider tap saw it; `status` is null when no response arrived. */
 export interface ProviderCall {
   model: string | null;
   status: number | null;
+  origin: CallOrigin;
+}
+
+/** The calls the daemon made for a task; a call by the Coordinator never counts, whatever model it used. */
+export function taskCalls<T extends ProviderCall>(calls: readonly T[]): T[] {
+  return calls.filter((call) => call.origin === 'task');
 }
 
 export const trialClassSchema = z.enum([
@@ -51,11 +59,13 @@ export function isTransientCall(call: ProviderCall): boolean {
 }
 
 function offAssignment(calls: readonly ProviderCall[]): string[] {
-  const assigned: readonly string[] = Object.values(assignedModels());
+  const assigned = assignedModels();
   return [
     ...new Set(
       calls.flatMap((call) =>
-        call.model === null || !assigned.includes(call.model) ? [call.model ?? 'unknown'] : [],
+        call.model === null || call.model !== assigned[call.origin]
+          ? [`${call.origin}:${call.model ?? 'unknown'}`]
+          : [],
       ),
     ),
   ];

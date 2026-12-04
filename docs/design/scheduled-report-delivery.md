@@ -1,6 +1,6 @@
 # Scheduled reports arrive as asked — plan, 2026-12-04
 
-On 2026-12-04 the owner asked his Coordinator for a daily report at 08:00 in an exact format (first line `Daily brief - <date>`, exactly three `<headline> (<source>)` bullets, last line `Sources: <n>`). It never arrived as asked. `eval/self-use/digest.ts` (scenario 2 of `self-use-acceptance-evals.md`) reproduces the journey on Haiku 5.5.
+On 2026-12-04 the owner asked his Coordinator for a daily report at 08:00 in an exact format (first line `Daily brief - <date>`, exactly three `<headline> (<source>)` bullets, last line `Sources: <n>`). It never arrived as asked. `eval/self-use/digest.ts` (scenario 2 of `self-use-acceptance-evals.md`) reproduces the journey on Haiku 5.5 (the eval Coordinator at the time; it is now Sonnet 5.5, and the runs described here used Haiku).
 
 Causes:
 
@@ -51,7 +51,7 @@ Someone who installed Cairn today asks the Coordinator, in Chinese, for a daily 
 
 ## Real-model verification
 
-`eval/self-use/digest.ts` from `eval/` on Anthropic `claude-haiku-5-5` (the eval's assigned Coordinator model): the 12-04 request in Chinese, a real `createScheduler` on a virtual clock, two firings on two later days, a real daemon with the managed browser, and a deterministic grader reading the schedule row, the thread's assistant messages per firing and the request log of the page server.
+`eval/self-use/digest.ts` from `eval/` on Anthropic `claude-haiku-5-5` (the eval's assigned Coordinator model when these runs were made; the default is now `claude-sonnet-5-5`): the 12-04 request in Chinese, a real `createScheduler` on a virtual clock, two firings on two later days, a real daemon with the managed browser, and a deterministic grader reading the schedule row, the thread's assistant messages per firing and the request log of the page server.
 
 The runner path cannot run the free model on a stock server, because the server always runs a pi Coordinator itself; a Coordinator lands on a runner only through a Claude Code, Devin or Antigravity subscription. It is verified with the integration harness's real server and real runner, the in-server switch off so the runner claims the Coordinator step, the `opencode-go/iceman-contributor-free` model, a typed turn and then one firing of a daily schedule.
 

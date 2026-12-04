@@ -21,6 +21,6 @@ After the change that adds these units is on `main`, run `scripts/ops/install-se
 
 Check with `systemctl --user list-timers 'cairn-self-use-*'`, run the free one with `systemctl --user start cairn-self-use-scorecard.service` and read it with `journalctl --user -u cairn-self-use-scorecard.service`.
 
-## Switch the eval Coordinator to Sonnet
+## The eval Coordinator model
 
-The eval Coordinator defaults to `claude-haiku-5-5`. To change it, uncomment the `Environment=SELF_USE_COORDINATOR_MODEL=claude-sonnet-5-5` line in `~/.config/systemd/user/cairn-self-use-weekly.service` (or edit the unit in the repository and reinstall) and run `systemctl --user daemon-reload`. Task runs stay on `claude-sonnet-5-5`.
+The eval Coordinator defaults to `claude-sonnet-5-5`, the model the owner's own Coordinator uses (owner decision, 2026-12-04: he answered "Yes" when asked to move off Haiku 5.5). Task runs stay on `claude-sonnet-5-5`. The weekly unit sets nothing. For a cheap probe, set `SELF_USE_COORDINATOR_MODEL=claude-haiku-5-5` in the shell of that one run; to move the weekly run, add an `Environment=SELF_USE_COORDINATOR_MODEL=<id>` line to the unit in the repository, reinstall and run `systemctl --user daemon-reload`.

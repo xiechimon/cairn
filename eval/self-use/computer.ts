@@ -236,6 +236,7 @@ export async function runComputerTrial(
         daemonLog: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((c) => ({
           model: c.model,
+          origin: c.origin,
           status: c.status,
           input: c.inputTokens,
           output: c.outputTokens,

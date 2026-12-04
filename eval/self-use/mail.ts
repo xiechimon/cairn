@@ -327,6 +327,7 @@ export async function runMailTrial(apiKey: string): Promise<MailTrial> {
         messages,
         providerCalls: calls.map((c) => ({
           model: c.model,
+          origin: c.origin,
           status: c.status,
           input: c.inputTokens,
           output: c.outputTokens,

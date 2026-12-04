@@ -122,7 +122,8 @@ const report = (overrides: Partial<TrialReport> = {}): TrialReport => ({
   failedChecks: [],
   calls: [
     {
-      model: 'claude-haiku-5-5',
+      model: 'claude-sonnet-5-5',
+      origin: 'coordinator' as const,
       url: 'https://api.anthropic.com/v1/messages',
       status: 200,
       inputTokens: 10,

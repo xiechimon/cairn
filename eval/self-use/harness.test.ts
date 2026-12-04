@@ -7,15 +7,18 @@ import { installVirtualClock, manualDueClock } from '../harness/virtual-clock.js
 import {
   ASSIGNED_MODELS,
   assignedModels,
+  type CallOrigin,
   COORDINATOR_MODEL_ENV,
   classifyTrial,
   runScenarioTrials,
   TrialIncomplete,
   type TrialOutcome,
+  taskCalls,
 } from './classify.js';
 import {
   assertBlinded,
   assertIsolatedStack,
+  asTaskOrigin,
   CREDENTIAL_ENV,
   HarnessInfraError,
   HarnessRefusal,
@@ -30,10 +33,14 @@ import {
   tapProviderFetch,
 } from './harness.js';
 
-const HAIKU = ASSIGNED_MODELS.coordinator;
+const HAIKU = 'claude-haiku-5-5';
 const SONNET = ASSIGNED_MODELS.task;
 
-const ok = (model: string) => ({ model, status: 200 });
+const ok = (model: string, origin: CallOrigin = 'coordinator') => ({
+  model,
+  status: 200,
+  origin,
+});
 
 function outcome(over: Partial<TrialOutcome>): TrialOutcome {
   return { class: 'pass', reason: '', failedChecks: [], models: [], costUsd: 0, ...over };
@@ -44,14 +51,14 @@ describe('provider outage is grey infra, never a product red', () => {
     for (const status of [429, 529, 503, null]) {
       const verdict = classifyTrial({
         checksPassed: false,
-        calls: [ok(HAIKU), { model: HAIKU, status }],
+        calls: [ok(SONNET), { ...ok(SONNET), status }],
       });
       expect(verdict.class).toBe('infra');
     }
   });
 
   it('classifies a failed trial whose every call answered 2xx as product', () => {
-    const verdict = classifyTrial({ checksPassed: false, calls: [ok(HAIKU), ok(HAIKU)] });
+    const verdict = classifyTrial({ checksPassed: false, calls: [ok(SONNET), ok(SONNET)] });
     expect(verdict.class).toBe('product');
   });
 
@@ -150,7 +157,7 @@ describe('missing or rejected credential is infra:credentials', () => {
 
   it('classifies a 401 or 403 as infra:credentials and does not rerun it', async () => {
     expect(
-      classifyTrial({ checksPassed: false, calls: [{ model: HAIKU, status: 401 }] }).class,
+      classifyTrial({ checksPassed: false, calls: [{ ...ok(SONNET), status: 401 }] }).class,
     ).toBe('infra:credentials');
     let calls = 0;
     const run = await runScenarioTrials(async () => {
@@ -185,10 +192,10 @@ describe('missing or rejected credential is infra:credentials', () => {
 
 describe('the Coordinator model override', () => {
   it('defaults to the owner choice and changes only the Coordinator', () => {
-    expect(assignedModels({})).toEqual({ coordinator: HAIKU, task: SONNET });
+    expect(assignedModels({})).toEqual({ coordinator: SONNET, task: SONNET });
     expect(assignedModels({ [COORDINATOR_MODEL_ENV]: '  ' })).toEqual(assignedModels({}));
-    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: SONNET })).toEqual({
-      coordinator: SONNET,
+    expect(assignedModels({ [COORDINATOR_MODEL_ENV]: HAIKU })).toEqual({
+      coordinator: HAIKU,
       task: SONNET,
     });
   });
@@ -199,7 +206,7 @@ describe('the Coordinator model override', () => {
     );
   });
 
-  it('accepts calls of the overridden model and still flags any other', () => {
+  it('accepts Coordinator calls of the overridden model and still flags any other', () => {
     const previous = process.env[COORDINATOR_MODEL_ENV];
     process.env[COORDINATOR_MODEL_ENV] = 'claude-opus-5-5';
     try {
@@ -207,6 +214,7 @@ describe('the Coordinator model override', () => {
         'pass',
       );
       expect(classifyTrial({ checksPassed: true, calls: [ok(HAIKU)] }).class).toBe('product');
+      expect(classifyTrial({ checksPassed: true, calls: [ok(SONNET)] }).class).toBe('product');
     } finally {
       if (previous === undefined) delete process.env[COORDINATOR_MODEL_ENV];
       else process.env[COORDINATOR_MODEL_ENV] = previous;
@@ -218,15 +226,28 @@ describe('a model id outside the two assigned ids is a product red', () => {
   it('turns a passing trial red when any call used another model', () => {
     const verdict = classifyTrial({
       checksPassed: true,
-      calls: [ok(HAIKU), ok('claude-opus-5-5')],
+      calls: [ok(SONNET), ok('claude-opus-5-5')],
     });
     expect(verdict.class).toBe('product');
     expect(verdict.reason).toContain('claude-opus-5-5');
   });
 
-  it('accepts only the two assigned ids', () => {
-    const verdict = classifyTrial({ checksPassed: true, calls: [ok(HAIKU), ok(SONNET)] });
+  it('accepts each side only on its own assigned id', () => {
+    const verdict = classifyTrial({
+      checksPassed: true,
+      calls: [ok(SONNET), ok(SONNET, 'task')],
+    });
     expect(verdict.class).toBe('pass');
+  });
+
+  it('flags a task call on any model but the task model, and a Haiku Coordinator call now the default is Sonnet', () => {
+    expect(classifyTrial({ checksPassed: true, calls: [ok(HAIKU, 'task')] })).toEqual({
+      class: 'product',
+      reason: `model-outside-assignment:task:${HAIKU}`,
+    });
+    expect(classifyTrial({ checksPassed: true, calls: [ok(HAIKU)] }).reason).toBe(
+      `model-outside-assignment:coordinator:${HAIKU}`,
+    );
   });
 
   it('records the model id, status and usage of every outbound call and no credentials', async () => {
@@ -264,9 +285,51 @@ describe('a model id outside the two assigned ids is a product red', () => {
       ['rejected', 429],
       [SONNET, null],
     ]);
+    expect(calls.map((c) => c.origin)).toEqual(['coordinator', 'coordinator', 'coordinator']);
     expect(JSON.stringify(calls)).not.toContain('sk-ant-secret');
     const usd = priceCalls([calls[0] as (typeof calls)[number]]);
     expect(usd).toBeCloseTo((1000 * 0.1 + 500 * 0.5 + 2000 * 0.01) / 1_000_000, 10);
+  });
+});
+
+describe('a call is attributed to the Coordinator or the task by who made it, not by its model id', () => {
+  const tapped = () => {
+    const target = {
+      fetch: (async () => new Response('{}', { status: 200 })) as typeof fetch,
+    };
+    const tap = tapProviderFetch('https://api.anthropic.com', target);
+    const post = () =>
+      target.fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        body: JSON.stringify({ model: SONNET }),
+      });
+    return { tap, post };
+  };
+
+  it('marks calls made anywhere under asTaskOrigin as task, even after timers and awaits', async () => {
+    const { tap, post } = tapped();
+    await post();
+    await asTaskOrigin(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await post();
+      setTimeout(() => void post(), 5);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await post();
+    const calls = await tap.calls();
+    tap.restore();
+    expect(calls.map((c) => c.origin)).toEqual(['coordinator', 'task', 'task', 'coordinator']);
+    expect(taskCalls(calls)).toHaveLength(2);
+  });
+
+  it('does not count a world where only the Coordinator called the task model', async () => {
+    const { tap, post } = tapped();
+    await post();
+    await post();
+    const calls = await tap.calls();
+    tap.restore();
+    expect(calls.every((c) => c.model === SONNET)).toBe(true);
+    expect(taskCalls(calls)).toEqual([]);
   });
 });
 
@@ -392,7 +455,7 @@ describe('a trial that ended before its checks could run is incomplete', () => {
     const verdict = classifyTrial({
       checksPassed: true,
       checksRan: false,
-      calls: [ok(HAIKU)],
+      calls: [ok(SONNET)],
     });
     expect(verdict.class).toBe('incomplete');
   });
@@ -401,7 +464,7 @@ describe('a trial that ended before its checks could run is incomplete', () => {
     const verdict = classifyTrial({
       checksPassed: false,
       checksRan: false,
-      calls: [ok(HAIKU), { model: HAIKU, status: 529 }],
+      calls: [ok(SONNET), { ...ok(SONNET), status: 529 }],
     });
     expect(verdict.class).toBe('infra');
   });

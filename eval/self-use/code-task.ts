@@ -21,7 +21,7 @@ import {
   materializeCommitTree,
   overlayCommitFiles,
 } from '../harness/snapshot.js';
-import { ASSIGNED_MODELS, TrialIncomplete } from './classify.js';
+import { ASSIGNED_MODELS, TrialIncomplete, taskCalls } from './classify.js';
 import {
   askCoordinator,
   attachDaemon,
@@ -95,7 +95,7 @@ export interface CodeTaskObservation {
   todoInProject: boolean;
   /** The Coordinator's thread holds a create_todo tool call. */
   createdByToolCall: boolean;
-  /** Provider calls made by the assigned task model. */
+  /** Provider calls the daemon made for the task, whatever model they used. */
   taskModelCalls: number;
   phase: string | null;
   /** Build steps the task needed, retries included. */
@@ -135,7 +135,7 @@ export function gradeCodeTask(obs: CodeTaskObservation): CodeTaskGrade {
   else if (!obs.createdByToolCall)
     add(CHECKS.taskNotFromCoordinator, 'the thread has no create_todo tool call');
   if (obs.todoInProject && obs.taskModelCalls === 0)
-    add(CHECKS.noTaskModel, `no call was made by ${ASSIGNED_MODELS.task}`);
+    add(CHECKS.noTaskModel, `the daemon made no model call for the task (${ASSIGNED_MODELS.task})`);
   if (obs.todoInProject && obs.phase !== 'done' && obs.approval !== 'requested')
     add(CHECKS.taskNotDone, `the task is in phase ${obs.phase ?? 'unknown'}`);
   if (obs.approval === 'requested' && obs.landedCommits === 0)
@@ -572,7 +572,7 @@ export async function runCodeTaskTrial(
     const observation: CodeTaskObservation = {
       todoInProject: row !== undefined,
       createdByToolCall: toolCallNames(threadMessages).includes('create_todo'),
-      taskModelCalls: calls.filter((call) => call.model === ASSIGNED_MODELS.task).length,
+      taskModelCalls: taskCalls(calls).length,
       phase: phase(),
       attempts: steps.length,
       sameCauseFailures: Math.max(0, ...failedByCode.values()),
@@ -679,6 +679,7 @@ export async function runCodeTaskTrial(
         daemonLogTail: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((x) => ({
           model: x.model,
+          origin: x.origin,
           status: x.status,
           input: x.inputTokens,
           output: x.outputTokens,

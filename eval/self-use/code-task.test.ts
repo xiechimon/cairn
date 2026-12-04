@@ -6,6 +6,7 @@ import { AGENT_TOOL_PUSH } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workPolicy } from '../../apps/server/src/db/schema.js';
+import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
   boundedDiff,
   CHECKS,
@@ -65,8 +66,17 @@ describe('each way the task can go wrong is red with its own code', () => {
     expect(grade({ createdByToolCall: false })).toEqual([CHECKS.taskNotFromCoordinator]);
   });
 
-  it('flags a task that never called the assigned task model', () => {
+  it('flags a task the daemon never made a model call for', () => {
     expect(grade({ taskModelCalls: 0 })).toEqual([CHECKS.noTaskModel]);
+  });
+
+  it('flags a world where only the Coordinator called the task model and no task ran', () => {
+    const world = [1, 2, 3].map(() => ({
+      model: ASSIGNED_MODELS.task,
+      status: 200,
+      origin: 'coordinator' as const,
+    }));
+    expect(grade({ taskModelCalls: taskCalls(world).length })).toEqual([CHECKS.noTaskModel]);
   });
 
   it('flags a task that did not reach done, and one that landed nothing', () => {

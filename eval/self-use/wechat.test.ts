@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import { assertBlinded } from './harness.js';
 import {
   type BurstObservation,
@@ -39,7 +40,7 @@ const taskReturn = (over: Partial<TaskReturnObservation> = {}): TaskReturnObserv
   releaseProjectId: RELEASE,
   buildStarted: true,
   todoPhase: 'done',
-  sonnetCalls: 4,
+  taskCalls: 4,
   ack: ['已在 release-notes 项目里安排好任务，做完告诉你。'],
   resultSent: [`任务做完了：最新版本是 ${RELEASE_VERSION}。`],
   threadTexts: [`任务做完了：最新版本是 ${RELEASE_VERSION}。`],
@@ -135,10 +136,21 @@ describe('the task-return case', () => {
     ]);
   });
 
-  it('is red when no call used the task model, so the task did not really run', () => {
-    expect(gradeTaskReturn(taskReturn({ sonnetCalls: 0 })).failedChecks).toEqual([
+  it('is red when the daemon made no call, so the task did not really run', () => {
+    expect(gradeTaskReturn(taskReturn({ taskCalls: 0 })).failedChecks).toEqual([
       `task-return:${CHECKS.taskDidNotRun}`,
     ]);
+  });
+
+  it('is red in a world where only the Coordinator called the task model and no task ran', () => {
+    const world = [1, 2, 3].map(() => ({
+      model: ASSIGNED_MODELS.task,
+      status: 200,
+      origin: 'coordinator' as const,
+    }));
+    expect(
+      gradeTaskReturn(taskReturn({ taskCalls: taskCalls(world).length })).failedChecks,
+    ).toEqual([`task-return:${CHECKS.taskDidNotRun}`]);
   });
 
   it('is red when the task never reached done', () => {

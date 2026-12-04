@@ -1,6 +1,6 @@
 # cairn eval suite
 
-Protected path holding Cairn's evaluation code. The headline is the five self-use acceptance scenarios (`docs/design/self-use-acceptance-evals.md`), each a real-model run on an isolated server with the Coordinator on Haiku 5.5 and tasks on Sonnet 5.5, each ending pass or red with infra kept apart:
+Protected path holding Cairn's evaluation code. The headline is the five self-use acceptance scenarios (`docs/design/self-use-acceptance-evals.md`), each a real-model run on an isolated server with the Coordinator and tasks on Sonnet 5.5 (`SELF_USE_COORDINATOR_MODEL` overrides the Coordinator for one run; task checks count calls by origin, not by model id), each ending pass or red with infra kept apart:
 
 | Scenario | Command (`pnpm --filter @cairn/eval ...`) | Cap per repetition |
 |---|---|---|

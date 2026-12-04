@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   chmodSync,
   existsSync,
@@ -42,6 +43,7 @@ import { findBlindingLeaks } from '../harness/product-tasks.js';
 import { installVirtualClock, type VirtualClock } from '../harness/virtual-clock.js';
 import {
   assignedModels,
+  type CallOrigin,
   type CanaryProbe,
   classifyCanary,
   classifyTrial,
@@ -180,6 +182,17 @@ function safeJson(text: string): Record<string, unknown> {
   }
 }
 
+const callOriginStore = new AsyncLocalStorage<CallOrigin>();
+
+/**
+ * Runs `fn` so that every model call made by anything it starts, however deep and however
+ * late, is attributed to the task side. The daemon runs in this process, so the origin
+ * of a call is the async context that made it, not the model id it asked for.
+ */
+export function asTaskOrigin<T>(fn: () => T): T {
+  return callOriginStore.run('task', fn);
+}
+
 function requestModel(body: unknown): string | null {
   if (typeof body !== 'string') return null;
   const model = safeJson(body).model;
@@ -203,11 +216,12 @@ export function tapProviderFetch(
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (!url.startsWith(baseUrl)) return original(input, init);
     const model = requestModel(init?.body);
+    const origin = callOriginStore.getStore() ?? 'coordinator';
     let response: Response;
     try {
       response = await original(input, init);
     } catch (error) {
-      pending.push(Promise.resolve({ url, model, status: null, ...empty }));
+      pending.push(Promise.resolve({ url, model, origin, status: null, ...empty }));
       throw error;
     }
     pending.push(
@@ -219,6 +233,7 @@ export function tapProviderFetch(
           return {
             url,
             model,
+            origin,
             status: response.status,
             inputTokens: usage.input,
             outputTokens: usage.output,
@@ -226,7 +241,7 @@ export function tapProviderFetch(
             cacheWriteTokens: usage.cacheWrite,
           };
         })
-        .catch(() => ({ url, model, status: null, ...empty })),
+        .catch(() => ({ url, model, origin, status: null, ...empty })),
     );
     return response;
   }) as typeof fetch;
@@ -335,7 +350,9 @@ export async function runCanary(
   deps: CanaryDeps,
   startedAt = new Date().toISOString(),
 ): Promise<RunResult | null> {
-  const probes = await Promise.all(Object.values(assignedModels()).map((m) => deps.probe(m)));
+  const probes = await Promise.all(
+    [...new Set(Object.values(assignedModels()))].map((m) => deps.probe(m)),
+  );
   const verdict = classifyCanary(probes);
   if (verdict === 'ok') return null;
   return { schema: 'self-use-run/1', status: verdict, startedAt, scenarios: [] };
@@ -414,7 +431,7 @@ async function api(s: TestServer, method: string, path: string, body?: unknown):
 
 /**
  * A fresh isolated server with the real Coordinator. The provider is registered
- * through the product's own HTTP API; Haiku serves the Coordinator and Sonnet the tasks.
+ * through the product's own HTTP API; the Coordinator and the tasks each have their own routing rule.
  */
 export async function openStack(
   spec: StackSpec,
@@ -450,7 +467,7 @@ export async function openStack(
     insertMachine(s);
     seedDefaultRouting(s.db);
     const preset = PROVIDER_PRESET_DEFAULTS[PROVIDER_ID];
-    const entries = Object.values(assignedModels()).map((id) => {
+    const entries = [...new Set(Object.values(assignedModels()))].map((id) => {
       const known = preset?.models.find((m) => m.id === id);
       return known ?? { id, name: id };
     });
@@ -652,34 +669,36 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
   const paths = statePaths(config.home, config.workspacesDir);
   const hostHome = spec.hostHome;
   if (hostHome !== undefined) assertIsolatedStack({ homeDir: hostHome });
-  const handle = await runMachine({
-    ...offlineDaemonRuntimeOpts(),
-    ...(hostHome === undefined
-      ? {}
-      : {
-          hostComputer: ownComputerProvider(
-            new HostComputerProvider({
-              home: hostHome,
-              env: { PATH: process.env.PATH ?? '', HOME: hostHome, LANG: 'C.UTF-8' },
-            }),
-            { home: hostHome, shimDir: stack.shellClock.dir },
-          ),
-          ownBrowser: null,
-        }),
-    agentBrowserManaged: createAgentBrowserManaged({
-      root: join(spec.toolsHome, 'tools', 'agent-browser'),
+  const handle = await asTaskOrigin(() =>
+    runMachine({
+      ...offlineDaemonRuntimeOpts(),
+      ...(hostHome === undefined
+        ? {}
+        : {
+            hostComputer: ownComputerProvider(
+              new HostComputerProvider({
+                home: hostHome,
+                env: { PATH: process.env.PATH ?? '', HOME: hostHome, LANG: 'C.UTF-8' },
+              }),
+              { home: hostHome, shimDir: stack.shellClock.dir },
+            ),
+            ownBrowser: null,
+          }),
+      agentBrowserManaged: createAgentBrowserManaged({
+        root: join(spec.toolsHome, 'tools', 'agent-browser'),
+      }),
+      chromeManaged: createChromeManaged({
+        root: join(spec.toolsHome, 'tools', 'chrome-for-testing'),
+      }),
+      config,
+      paths,
+      logger: createDaemonLogger({ logFile: paths.daemonLog }),
+      idleSleepPrevention: false,
+      proxyEnv: {},
+      claimBackoffBaseMs: 50,
+      heartbeatIntervalMs: 500,
     }),
-    chromeManaged: createChromeManaged({
-      root: join(spec.toolsHome, 'tools', 'chrome-for-testing'),
-    }),
-    config,
-    paths,
-    logger: createDaemonLogger({ logFile: paths.daemonLog }),
-    idleSleepPrevention: false,
-    proxyEnv: {},
-    claimBackoffBaseMs: 50,
-    heartbeatIntervalMs: 500,
-  });
+  );
   const readLog = () => {
     try {
       return readFileSync(paths.daemonLog, 'utf8');

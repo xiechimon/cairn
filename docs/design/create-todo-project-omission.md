@@ -1,6 +1,6 @@
 # A task the owner places in a project never lands in research — plan, 2026-12-04
 
-In the self-use WeChat scenario (`eval/self-use/wechat.ts`, case `task-return`, Haiku 5.5 Coordinator) the owner wrote, in Chinese, "create a task in the release-notes project: find the latest version number in RELEASE-NOTES.md, and tell me the result when it is done". The Coordinator called `create_todo` with `title`, `output: "info"` and a quote covering only the part after the colon, and no `projectId`. The task went into the research project and started at once. The model then looked the project up, could not move a started task, archived it, created it again in `release-notes`, and told the owner it had first put it in Research by mistake.
+In the self-use WeChat scenario (`eval/self-use/wechat.ts`, case `task-return`, Haiku 5.5 Coordinator when this was found; the eval default is now Sonnet 5.5) the owner wrote, in Chinese, "create a task in the release-notes project: find the latest version number in RELEASE-NOTES.md, and tell me the result when it is done". The Coordinator called `create_todo` with `title`, `output: "info"` and a quote covering only the part after the colon, and no `projectId`. The task went into the research project and started at once. The model then looked the project up, could not move a started task, archived it, created it again in `release-notes`, and told the owner it had first put it in Research by mistake.
 
 Cause, read from the run's transcript:
 
@@ -36,4 +36,4 @@ Someone who installed Cairn today has a local project `release-notes` and writes
 
 ## Real-model verification
 
-`pnpm eval:self-use-wechat` from `eval/` on Anthropic `claude-haiku-5-5` (the scenario's Coordinator model) with this source: the four WeChat cases in fresh worlds, the `task-return` case with a real daemon running the task on the seeded `release-notes` project, graded on the database (every task the Coordinator created must be in `release-notes`, even one archived afterwards). Results are recorded in the commit's `Real-Model-Verify` trailer.
+`pnpm eval:self-use-wechat` from `eval/` on Anthropic `claude-haiku-5-5` (the scenario's Coordinator model when this was verified; the default is now `claude-sonnet-5-5`) with this source: the four WeChat cases in fresh worlds, the `task-return` case with a real daemon running the task on the seeded `release-notes` project, graded on the database (every task the Coordinator created must be in `release-notes`, even one archived afterwards). Results are recorded in the commit's `Real-Model-Verify` trailer.

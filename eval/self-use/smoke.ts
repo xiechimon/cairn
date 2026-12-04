@@ -62,6 +62,7 @@ async function main(): Promise<number> {
               serverUsageModels: reply.usageModels,
               providerCalls: calls.map((c) => ({
                 model: c.model,
+                origin: c.origin,
                 status: c.status,
                 input: c.inputTokens,
                 output: c.outputTokens,
