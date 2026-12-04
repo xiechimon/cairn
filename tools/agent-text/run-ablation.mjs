@@ -239,8 +239,14 @@ async function runOne({ task, arm, replicate, canonicalDir, outDir, pilot }) {
     : { missingExport: true, suspicious: [], leak: false, openedTextFiles: [], unopenedTextFiles: textFiles };
   writeJson(join(runDir, 'transcript-audit.json'), audit);
 
+  const stagedWork = join(runDir, 'changed-work');
+  rmSync(stagedWork, { recursive: true, force: true });
+  mkdirSync(stagedWork, { recursive: true });
+  copyAllowedChangesToScorer(workDir, stagedWork, changed, new Set(), () => false);
+  rmSync(workDir, { recursive: true, force: true });
   const baselineStats = await baselineProbe(task, outDir);
-  const probe = await runProbe(task, workDir, changed, runDir, 'agent');
+  const probe = await runProbe(task, stagedWork, changed, runDir, 'agent');
+  rmSync(stagedWork, { recursive: true, force: true });
   const correctness = correctnessScore({
     passed: probe.passed,
     total: probe.total,
