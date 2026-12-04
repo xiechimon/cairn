@@ -182,6 +182,9 @@ Schedule approved by the owner on 2026-12-04, after he judged the daily 3-repeti
 | Schedule created in UTC instead of `Asia/Shanghai`, or bound to another thread | Scenario 2 red with `wrong-timezone` or `wrong-thread` | `eval/self-use/digest.test.ts` | this change |
 | Coordinator asks a question about the headlines and stops without creating a schedule | Scenario 2 red with `no-schedule`; the harness does not answer | `eval/self-use/digest.test.ts` | this change |
 | Provider 429, 529 or timeout during a trial | Grey infra count for that scenario, trial rerun at most twice, never red as product | `eval/self-use/harness.test.ts` | this change |
+| A trial throws (fixture or harness failure, not a product red) | Grey infra count, rerun at most twice; a harness refusal still stops the run | `eval/self-use/harness.test.ts` | landed (harness follow-ups) |
+| A trial ends before its checks could run (cost or wall cap) | Scenario and run `incomplete`, never pass; a failed repetition still makes the scenario `fail` | `eval/self-use/harness.test.ts` | landed (harness follow-ups) |
+| A task or scheduled step runs `date` in the daemon shell after the clock advanced | The shell prints the virtual day (a `date` ahead on PATH reads the harness offset); an absolute `/bin/date` is not covered | `eval/self-use/harness.test.ts` | landed (harness follow-ups) |
 | Missing or rejected credential at start | Whole run `infra:credentials`, nothing green, owner told at once | `eval/self-use/harness.test.ts` | this change |
 | A model id outside the two assigned ids appears in a call | Product red (no automatic switching) | `eval/self-use/harness.test.ts` | this change |
 | A harness-authored string contains a blinded token | The run refuses to start and names the string | `eval/self-use/harness.test.ts` | this change |

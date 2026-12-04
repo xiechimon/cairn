@@ -6,7 +6,12 @@ import { chiefMessage, schedule, step } from '../../apps/server/src/db/schema.js
 import { extractText } from '../../apps/server/src/services/chief.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { manualDueClock } from '../harness/virtual-clock.js';
-import { classifyTrial, runScenarioTrials, type TrialOutcome } from './classify.js';
+import {
+  classifyTrial,
+  runScenarioTrials,
+  TrialIncomplete,
+  type TrialOutcome,
+} from './classify.js';
 import {
   type HeadlinesRequest,
   headlinesOfDay,
@@ -25,6 +30,7 @@ import {
   redact,
   runCanary,
   runResultSchema,
+  runStatus,
   type SelfUseStack,
   type TappedProviderCall,
 } from './harness.js';
@@ -51,7 +57,6 @@ export const CHECKS = {
   wrongContent: 'wrong-content',
   noRefetch: 'no-refetch',
   scheduleStuck: 'schedule-stuck',
-  costCap: 'cost-cap-exceeded',
 } as const;
 
 /** The 12-04 request in the owner's language, with the format spec kept verbatim. */
@@ -332,7 +337,7 @@ export function startVirtualScheduler(stack: SelfUseStack): VirtualWorld {
 async function within<T>(label: string, work: Promise<T>, ms = PHASE_TIMEOUT_MS): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} exceeded ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new TrialIncomplete(`${label} exceeded ${ms} ms`)), ms);
   });
   try {
     return await Promise.race([work, limit]);
@@ -360,6 +365,8 @@ export interface DigestTrial {
   grade: DigestGrade;
   calls: TappedProviderCall[];
   costUsd: number;
+  /** False when the cost cap stopped the trial before every firing was observed. */
+  checksRan: boolean;
   evidence: Record<string, unknown>;
 }
 
@@ -424,10 +431,9 @@ export async function runDigestTrial(
       firings,
     };
     const grade = gradeDigest(observation);
-    if (costUsd > COST_CAP_USD) {
-      grade.failedChecks.push(CHECKS.costCap);
-      grade.notes.push(`${CHECKS.costCap}: ${costUsd.toFixed(3)} USD exceeded ${COST_CAP_USD} USD`);
-    }
+    const checksRan = costUsd <= COST_CAP_USD || firings.length === FIRINGS;
+    if (!checksRan)
+      grade.notes.push(`cost cap: ${costUsd.toFixed(3)} USD exceeded ${COST_CAP_USD} USD`);
     const calls = await stack.tap.calls();
     if (grade.failedChecks.includes(CHECKS.noSchedule) && reply.text.includes('ask_user_question'))
       grade.notes.push('no-schedule: the Coordinator ended its turn on a question to the owner');
@@ -447,6 +453,7 @@ export async function runDigestTrial(
       grade,
       calls,
       costUsd,
+      checksRan,
       evidence: {
         firstReply: reply.text,
         schedules,
@@ -482,6 +489,7 @@ export async function trialOutcome(
   evidence.push(trial.evidence);
   const verdict = classifyTrial({
     checksPassed: trial.grade.failedChecks.length === 0,
+    checksRan: trial.checksRan,
     calls: trial.calls,
   });
   return {
@@ -510,7 +518,7 @@ async function main(): Promise<number> {
     );
     const result = runResultSchema.parse({
       schema: 'self-use-run/1',
-      status: run.verdict === 'infra:credentials' ? 'infra:credentials' : 'complete',
+      status: runStatus([run.verdict]),
       startedAt,
       scenarios: [{ scenario: 'digest', verdict: run.verdict, repetitions: run.repetitions }],
     });

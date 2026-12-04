@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
@@ -26,6 +35,7 @@ import {
   type CanaryProbe,
   classifyCanary,
   type ProviderCall,
+  type ScenarioVerdict,
   scenarioVerdictSchema,
   trialClassSchema,
 } from './classify.js';
@@ -247,11 +257,59 @@ export const scenarioResultSchema = z.object({
 
 export const runResultSchema = z.object({
   schema: z.literal('self-use-run/1'),
-  status: z.enum(['complete', 'infra', 'infra:credentials']),
+  status: z.enum(['complete', 'incomplete', 'infra', 'infra:credentials']),
   startedAt: z.string(),
   scenarios: z.array(scenarioResultSchema),
 });
 export type RunResult = z.infer<typeof runResultSchema>;
+
+/** `incomplete` when any scenario ended before its checks could run; credentials win over everything. */
+export function runStatus(verdicts: readonly ScenarioVerdict[]): RunResult['status'] {
+  if (verdicts.includes('infra:credentials')) return 'infra:credentials';
+  return verdicts.includes('incomplete') ? 'incomplete' : 'complete';
+}
+
+const DATE_SHIM = `#!/bin/sh
+# Prints the virtual date: the real clock plus the offset the harness keeps in clock-offset-ms.
+offset=$(cat "$(dirname "$0")/clock-offset-ms" 2>/dev/null || echo 0)
+now_ms=$(( $(/bin/date +%s) * 1000 + offset ))
+epoch=$(( now_ms / 1000 ))
+for arg in "$@"; do
+  case "$arg" in
+    -d|--date|--date=*|-s|--set|--set=*|-r|--reference|--reference=*) exec /bin/date "$@" ;;
+  esac
+done
+exec /bin/date -d "@$epoch" "$@"
+`;
+
+export interface ShellClockShim {
+  dir: string;
+  setOffset: (offsetMs: number) => void;
+  restore: () => void;
+}
+
+/**
+ * The daemon's children inherit this process's PATH but not its patched `Date.now`, so a
+ * shell `date` would print the real day. A `date` ahead on PATH prints the virtual one.
+ * Only the `date` command found through PATH is covered; an absolute `/bin/date` is not.
+ */
+export function installShellClockShim(dir: string): ShellClockShim {
+  mkdirSync(dir, { recursive: true });
+  const script = join(dir, 'date');
+  writeFileSync(script, DATE_SHIM);
+  chmodSync(script, 0o755);
+  const offsetFile = join(dir, 'clock-offset-ms');
+  writeFileSync(offsetFile, '0');
+  const previousPath = process.env.PATH ?? '';
+  process.env.PATH = `${dir}:${previousPath}`;
+  return {
+    dir,
+    setOffset: (offsetMs) => writeFileSync(offsetFile, String(offsetMs)),
+    restore: () => {
+      process.env.PATH = previousPath;
+    },
+  };
+}
 
 export interface CanaryDeps {
   probe: (model: string) => Promise<CanaryProbe>;
@@ -324,6 +382,7 @@ export interface SelfUseStack {
   clock: VirtualClock;
   tap: ProviderTap;
   coordinator: Coordinator;
+  shellClock: ShellClockShim;
   close: () => Promise<void>;
 }
 
@@ -352,7 +411,8 @@ export async function openStack(
   let tap: ProviderTap | undefined;
   let s: TestServer | undefined;
   let coordinator: Coordinator | undefined;
-  const clock = installVirtualClock();
+  const shellClock = installShellClockShim(join(homeDir, 'shell-bin'));
+  const clock = installVirtualClock({ onAdvance: shellClock.setOffset });
   try {
     assertIsolatedStack({ homeDir }, env);
     tap = tapProviderFetch(ANTHROPIC_BASE_URL);
@@ -411,7 +471,7 @@ export async function openStack(
     const running = coordinator;
     setCoordinatorInServer(true);
     setCoordinatorWake((threadId) => running.wake(threadId));
-    const opened = { s, teamId, homeDir, clock, tap, coordinator };
+    const opened = { s, teamId, homeDir, clock, tap, coordinator, shellClock };
     return {
       ...opened,
       close: async () => {
@@ -420,6 +480,7 @@ export async function openStack(
         await opened.coordinator.close();
         opened.tap.restore();
         opened.clock.restore();
+        opened.shellClock.restore();
         await opened.s.mail.shutdown();
         opened.s.dispose();
         rmSync(homeDir, { recursive: true, force: true });
@@ -431,6 +492,7 @@ export async function openStack(
     await coordinator?.close();
     tap?.restore();
     clock.restore();
+    shellClock.restore();
     s?.dispose();
     rmSync(homeDir, { recursive: true, force: true });
     throw error;

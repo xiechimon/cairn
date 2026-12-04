@@ -1,12 +1,14 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { manualDueClock } from '../harness/virtual-clock.js';
+import { installVirtualClock, manualDueClock } from '../harness/virtual-clock.js';
 import {
   ASSIGNED_MODELS,
   classifyTrial,
   runScenarioTrials,
+  TrialIncomplete,
   type TrialOutcome,
 } from './classify.js';
 import {
@@ -16,10 +18,13 @@ import {
   HarnessInfraError,
   HarnessRefusal,
   harnessAuthoredStrings,
+  installShellClockShim,
   priceCalls,
   readCredential,
   redact,
   runCanary,
+  runResultSchema,
+  runStatus,
   tapProviderFetch,
 } from './harness.js';
 
@@ -296,5 +301,136 @@ describe('virtual clock', () => {
     expect(fired).toEqual([]);
     await clock.advance(2_000);
     expect(fired).toEqual([6_000]);
+  });
+});
+
+describe('a trial that throws is infra, never a product red', () => {
+  it('classifies a thrown trial as infra and reruns it at most twice', async () => {
+    let calls = 0;
+    const run = await runScenarioTrials(
+      async () => {
+        calls += 1;
+        throw new Error('ECONNRESET talking to the fixture');
+      },
+      { repetitions: 1 },
+    );
+    expect(calls).toBe(3);
+    expect(run.repetitions[0]?.attempts.map((a) => a.class)).toEqual(['infra', 'infra', 'infra']);
+    expect(run.repetitions[0]?.attempts[0]?.reason).toContain('trial-threw');
+    expect(run.verdict).toBe('no-verdict');
+  });
+
+  it('keeps a product failure red even when another repetition threw', async () => {
+    const sequence: (TrialOutcome | Error)[] = [new Error('boom'), outcome({ class: 'product' })];
+    let i = 0;
+    const run = await runScenarioTrials(
+      async () => {
+        const next = sequence[Math.min(i, sequence.length - 1)];
+        i += 1;
+        if (next instanceof Error) throw next;
+        return next as TrialOutcome;
+      },
+      { repetitions: 2, maxReruns: 0 },
+    );
+    expect(run.verdict).toBe('fail');
+  });
+
+  it('ends the run at once when a thrown error is a credential failure', async () => {
+    let calls = 0;
+    const run = await runScenarioTrials(async () => {
+      calls += 1;
+      throw new HarnessInfraError('infra:credentials', 'key missing');
+    });
+    expect(run.verdict).toBe('infra:credentials');
+    expect(calls).toBe(1);
+  });
+
+  it('lets a harness refusal stop the run instead of becoming a trial outcome', async () => {
+    await expect(
+      runScenarioTrials(async () => {
+        throw new HarnessRefusal('blinding leak');
+      }),
+    ).rejects.toThrow(HarnessRefusal);
+  });
+});
+
+describe('a trial that ended before its checks could run is incomplete', () => {
+  it('classifies a capped trial as incomplete, not pass or product', () => {
+    const verdict = classifyTrial({
+      checksPassed: true,
+      checksRan: false,
+      calls: [ok(HAIKU)],
+    });
+    expect(verdict.class).toBe('incomplete');
+  });
+
+  it('prefers infra when a provider error explains the early end', () => {
+    const verdict = classifyTrial({
+      checksPassed: false,
+      checksRan: false,
+      calls: [ok(HAIKU), { model: HAIKU, status: 529 }],
+    });
+    expect(verdict.class).toBe('infra');
+  });
+
+  it('makes the scenario incomplete and the run status incomplete, never pass', async () => {
+    const run = await runScenarioTrials(
+      async () => {
+        throw new TrialIncomplete('the Coordinator turn exceeded 300000 ms');
+      },
+      { repetitions: 1 },
+    );
+    expect(run.verdict).toBe('incomplete');
+    expect(run.repetitions[0]?.attempts).toHaveLength(1);
+    expect(runStatus([run.verdict])).toBe('incomplete');
+    expect(
+      runResultSchema.safeParse({
+        schema: 'self-use-run/1',
+        status: runStatus([run.verdict]),
+        startedAt: 'now',
+        scenarios: [{ scenario: 'x', verdict: run.verdict, repetitions: run.repetitions }],
+      }).success,
+    ).toBe(true);
+  });
+
+  it('still fails the scenario when another repetition failed its checks', async () => {
+    const sequence = [outcome({ class: 'incomplete' }), outcome({ class: 'product' })];
+    let i = 0;
+    const run = await runScenarioTrials(async () => sequence[i++] as TrialOutcome, {
+      repetitions: 2,
+    });
+    expect(run.verdict).toBe('fail');
+  });
+
+  it('keeps credentials above incomplete in the run status', () => {
+    expect(runStatus(['incomplete', 'infra:credentials'])).toBe('infra:credentials');
+    expect(runStatus(['pass', 'fail'])).toBe('complete');
+  });
+});
+
+describe('the daemon shell sees the virtual date', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('prints the virtual day through PATH after the clock advances', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-run-'));
+    made.push(dir);
+    const shim = installShellClockShim(join(dir, 'shell-bin'));
+    const clock = installVirtualClock({ onAdvance: shim.setOffset });
+    try {
+      const shellSeconds = () =>
+        Number(execFileSync('date', ['+%s'], { encoding: 'utf8', env: process.env }).trim());
+      expect(Math.abs(shellSeconds() - Date.now() / 1000)).toBeLessThan(3);
+      clock.advance(3 * 86_400_000);
+      expect(Math.abs(shellSeconds() - Date.now() / 1000)).toBeLessThan(3);
+      expect(
+        execFileSync('date', ['-u', '+%Y-%m-%d'], { encoding: 'utf8', env: process.env }).trim(),
+      ).toBe(new Date(Date.now()).toISOString().slice(0, 10));
+    } finally {
+      clock.restore();
+      shim.restore();
+    }
   });
 });

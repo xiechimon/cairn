@@ -14,7 +14,13 @@ export interface ProviderCall {
   status: number | null;
 }
 
-export const trialClassSchema = z.enum(['pass', 'product', 'infra', 'infra:credentials']);
+export const trialClassSchema = z.enum([
+  'pass',
+  'product',
+  'infra',
+  'infra:credentials',
+  'incomplete',
+]);
 export type TrialClass = z.infer<typeof trialClassSchema>;
 
 export interface TrialClassification {
@@ -39,8 +45,18 @@ function offAssignment(calls: readonly ProviderCall[]): string[] {
   ];
 }
 
+/** Thrown by a trial that hit its wall-clock or cost cap before its checks could run. */
+export class TrialIncomplete extends Error {
+  override readonly name = 'TrialIncomplete';
+}
+
+/**
+ * `checksRan: false` means the trial ended before its checks could run (a cap was hit),
+ * so there is nothing to call green or red: `incomplete`, unless a provider error explains it.
+ */
 export function classifyTrial(input: {
   checksPassed: boolean;
+  checksRan?: boolean;
   calls: readonly ProviderCall[];
 }): TrialClassification {
   const foreign = offAssignment(input.calls);
@@ -48,6 +64,11 @@ export function classifyTrial(input: {
     return { class: 'product', reason: `model-outside-assignment:${foreign.join(',')}` };
   if (input.calls.some((call) => call.status !== null && CREDENTIAL_STATUSES.has(call.status)))
     return { class: 'infra:credentials', reason: 'provider-rejected-credential' };
+  if (input.checksRan === false) {
+    return input.calls.some(isTransientCall)
+      ? { class: 'infra', reason: 'provider-error-during-trial' }
+      : { class: 'incomplete', reason: 'ended-before-checks-could-run' };
+  }
   if (input.checksPassed) return { class: 'pass', reason: 'checks-passed' };
   if (input.calls.some(isTransientCall))
     return { class: 'infra', reason: 'provider-error-during-trial' };
@@ -77,8 +98,34 @@ export interface TrialOutcome {
   costUsd: number;
 }
 
-export const scenarioVerdictSchema = z.enum(['pass', 'fail', 'no-verdict', 'infra:credentials']);
+export const scenarioVerdictSchema = z.enum([
+  'pass',
+  'fail',
+  'no-verdict',
+  'incomplete',
+  'infra:credentials',
+]);
 export type ScenarioVerdict = z.infer<typeof scenarioVerdictSchema>;
+
+/**
+ * What a trial that threw says about the trial. Never `product`: an exception is the
+ * harness or its world failing, not evidence about Cairn. A harness refusal is a
+ * configuration error that must stop the run, so it propagates.
+ */
+export function outcomeOfThrow(error: unknown): TrialOutcome {
+  const base = { failedChecks: [], models: [], costUsd: 0 };
+  const name = error instanceof Error ? error.name : '';
+  const message = error instanceof Error ? error.message : String(error);
+  if (name === 'HarnessRefusal') throw error;
+  if (
+    name === 'HarnessInfraError' &&
+    (error as { infraClass?: string }).infraClass === 'infra:credentials'
+  )
+    return { ...base, class: 'infra:credentials', reason: `credentials:${message}` };
+  if (name === 'TrialIncomplete')
+    return { ...base, class: 'incomplete', reason: `ended-before-checks-could-run:${message}` };
+  return { ...base, class: 'infra', reason: `trial-threw:${message.split('\n')[0] ?? ''}` };
+}
 
 export interface ScenarioRun {
   verdict: ScenarioVerdict;
@@ -91,7 +138,9 @@ export interface ScenarioRun {
  * Any non-infra repetition that failed its checks makes the scenario fail, so a
  * product failure never hides behind infra ones. A pass needs every non-infra
  * repetition to pass and at least `required` of them (default: all repetitions).
- * No verdict only when nothing failed and fewer than `required` were non-infra.
+ * A repetition that ended before its checks could run makes the scenario `incomplete`,
+ * never pass. No verdict only when nothing failed and fewer than `required` were non-infra.
+ * A trial that throws is an infra outcome, never a product one.
  */
 export async function runScenarioTrials(
   runTrial: (attempt: number) => Promise<TrialOutcome>,
@@ -106,7 +155,7 @@ export async function runScenarioTrials(
     const attempts: TrialOutcome[] = [];
     for (let rerun = 0; rerun <= maxReruns; rerun += 1) {
       attempt += 1;
-      const outcome = await runTrial(attempt);
+      const outcome = await runTrial(attempt).catch(outcomeOfThrow);
       attempts.push(outcome);
       if (outcome.class === 'infra:credentials') {
         done.push({ attempts, final: 'infra:credentials' });
@@ -117,10 +166,12 @@ export async function runScenarioTrials(
     done.push({ attempts, final: attempts[attempts.length - 1]?.class ?? 'infra' });
   }
   const settled = done.filter((r) => r.final !== 'infra');
-  const verdict: ScenarioVerdict = settled.some((r) => r.final !== 'pass')
+  const verdict: ScenarioVerdict = settled.some((r) => r.final === 'product')
     ? 'fail'
-    : settled.length >= required
-      ? 'pass'
-      : 'no-verdict';
+    : settled.some((r) => r.final === 'incomplete')
+      ? 'incomplete'
+      : settled.length >= required
+        ? 'pass'
+        : 'no-verdict';
   return { verdict, repetitions: done };
 }

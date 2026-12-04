@@ -7,13 +7,16 @@ export interface VirtualClock {
 }
 
 /** Offsets `Date.now` so server code that reads the wall clock sees time pass without waiting. */
-export function installVirtualClock(): VirtualClock {
+export function installVirtualClock(
+  options: { onAdvance?: (offsetMs: number) => void } = {},
+): VirtualClock {
   const realNow = Date.now.bind(Date);
   let offset = 0;
   Date.now = () => realNow() + offset;
   return {
     advance: (ms) => {
       offset += ms;
+      options.onAdvance?.(offset);
     },
     elapsed: () => offset,
     restore: () => {
