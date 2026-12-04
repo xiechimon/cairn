@@ -9,7 +9,8 @@
     "eval:self-use-smoke": "node --import tsx self-use/smoke.ts",
     "eval:self-use-digest": "node --import tsx self-use/digest.ts",
     "eval:self-use-mail": "node --import tsx self-use/mail.ts",
-    "eval:self-use-wechat": "node --import tsx self-use/wechat.ts"
+    "eval:self-use-wechat": "node --import tsx self-use/wechat.ts",
+    "eval:self-use-computer": "node --import tsx self-use/computer.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",

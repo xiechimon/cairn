@@ -16,7 +16,12 @@ import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
-import { chiefMessage, chiefTurnUsage, step } from '../../apps/server/src/db/schema.js';
+import {
+  chiefMessage,
+  chiefTurnUsage,
+  machine as machineTable,
+  step,
+} from '../../apps/server/src/db/schema.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
 import {
   setCoordinatorInServer,
@@ -586,6 +591,11 @@ export interface DaemonSpec {
   toolsHome: string;
   name?: string;
   waitMs?: number;
+  /**
+   * Registers the daemon as the stack's own computer: its shell tool runs in this throwaway
+   * home folder, and no owner browser is attached. The daemon's other tools stay as they are.
+   */
+  hostHome?: string;
 }
 
 /**
@@ -603,6 +613,7 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
     '../../apps/daemon/src/backend/agent-browser-managed.js'
   );
   const { offlineDaemonRuntimeOpts } = await import('../../apps/daemon/test/runtime-stubs.js');
+  const { HostComputerProvider } = await import('../../apps/daemon/src/computer/host.js');
   const server = serve({ fetch: s.app.fetch, port: 0, hostname: '127.0.0.1' });
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const address = server.address();
@@ -635,8 +646,19 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
     {},
   );
   const paths = statePaths(config.home, config.workspacesDir);
+  const hostHome = spec.hostHome;
+  if (hostHome !== undefined) assertIsolatedStack({ homeDir: hostHome });
   const handle = await runMachine({
     ...offlineDaemonRuntimeOpts(),
+    ...(hostHome === undefined
+      ? {}
+      : {
+          hostComputer: new HostComputerProvider({
+            home: hostHome,
+            env: { PATH: process.env.PATH ?? '', HOME: hostHome, LANG: 'C.UTF-8' },
+          }),
+          ownBrowser: null,
+        }),
     agentBrowserManaged: createAgentBrowserManaged({
       root: join(spec.toolsHome, 'tools', 'agent-browser'),
     }),
@@ -670,6 +692,25 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       throw new Error('the daemon did not connect to the stack server');
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (hostHome !== undefined) {
+    s.db
+      .update(machineTable)
+      .set({ apiKeyId: null })
+      .where(eq(machineTable.id, handle.machineId))
+      .run();
+    const offeredBy = performance.now() + (spec.waitMs ?? 60_000);
+    const offers = () =>
+      s.db.select().from(machineTable).where(eq(machineTable.id, handle.machineId)).get()
+        ?.capabilities?.ownComputerShell === true;
+    while (!offers()) {
+      if (performance.now() > offeredBy) {
+        await handle.stop();
+        await stopServer();
+        throw new Error('the daemon never advertised its shell as the own computer');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
   return {
     serverUrl,
