@@ -24,5 +24,7 @@ A user sets their Mac mini as the default Runner and starts two tasks while a la
 | Routing rule names a non-default Runner | Default still wins for ordinary tasks | `apps/server/test/machine-load-placement.test.ts` | this change |
 | Task explicitly moved to another Runner | That Runner is the only target | `apps/server/test/machine-pool-claim.test.ts` | this change |
 | Continuing session lives on a non-default Runner | Continuation waits for/uses the session machine rather than losing its session | `apps/server/test/machine-pool-claim.test.ts` | this change |
+| Default Runner online but lacks a hard capability the step needs (GitHub push login, Claude Code, OS) | The step is not held for it; another online Runner that has the capability claims it | `apps/server/test/github-push-capability.test.ts` | this change |
+| Board while the default Runner is offline | The task reads "Waiting for the default Runner", judged against the default Runner, not a routing-rule machine | `apps/server/test/machine-load-placement.test.ts` | this change |
 | Local-folder or local-merge task | Home machine constraint still wins | `apps/server/test/machine-pool-claim.test.ts` | this change |
 | No default Runner configured | Existing fallback discovery behavior is unchanged | `apps/server/test/machine-pool-claim.test.ts` | this change |

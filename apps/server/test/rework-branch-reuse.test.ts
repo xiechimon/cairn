@@ -16,6 +16,7 @@ import {
   message as messageTable,
   project as projectTable,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
@@ -93,7 +94,12 @@ function makeWorld(opts: WorldOpts = {}): World {
       }),
     )
     .run();
-  seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model', machineId: machineAId });
+  seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model' });
+  s.db
+    .update(teamTable)
+    .set({ defaultMachineId: machineAId })
+    .where(eq(teamTable.id, s.team.id))
+    .run();
   s.db
     .insert(todoTable)
     .values({

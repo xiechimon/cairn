@@ -7,6 +7,7 @@ import {
   project as projectTable,
   routingRule as routingRuleTable,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import {
@@ -86,6 +87,13 @@ function makeWorld(step: {
               : step.pin,
       })
     : null;
+  if (withRoute && (step.pin === undefined || step.pin === 'self')) {
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: machineId })
+      .where(eq(teamTable.id, teamId))
+      .run();
+  }
   s.db
     .insert(todoTable)
     .values({

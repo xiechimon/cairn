@@ -611,7 +611,7 @@ describe('GitHub push capability queue reason and presence repo list', () => {
     expect(claimed?.step.id).toBe(pending.stepId);
   });
 
-  test('runner-offline notice omits alternative while claim rejects unauthenticated runner and picks push-capable runner', async () => {
+  test('runner-offline notice omits alternative while the step keeps waiting for its offline default Runner instead of moving to a push-capable one', async () => {
     const w = setupWorld();
     const t0 = Date.now();
     const sweepAt = t0 + RUNNER_OFFLINE_NOTICE_MS + 10_000;
@@ -654,9 +654,20 @@ describe('GitHub push capability queue reason and presence repo list', () => {
       name: 'runner-online-with-gh',
       capabilities: baseCapabilities(pushReport('write', REPO, sweepAt + 1)),
     });
-    const claimed = await claimAs(w, capable.machineId);
+    expect(await claimAs(w, capable.machineId)).toBeNull();
+
+    w.s.db
+      .update(machineTable)
+      .set({
+        online: true,
+        lastSeenAt: sweepAt + 2,
+        capabilities: baseCapabilities(pushReport('write', REPO, sweepAt + 2)),
+      })
+      .where(eq(machineTable.id, offlineHome.machineId))
+      .run();
+    const claimed = await claimAs(w, offlineHome.machineId);
     expect(claimed?.step.id).toBe(inserted.stepId);
-    expect(claimed?.step.machineId).toBe(capable.machineId);
+    expect(claimed?.step.machineId).toBe(offlineHome.machineId);
   });
 
   test('sweepUnplaceableSteps raises a no_machine alert with gh auth login guidance', async () => {

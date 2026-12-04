@@ -7,6 +7,7 @@ import {
   machine as machineTable,
   project as projectTable,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { claimStep } from '../src/services/machines.js';
@@ -67,6 +68,11 @@ function makeWorld(): World {
       .run();
   }
   seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model', machineId: machineBId });
+  s.db
+    .update(teamTable)
+    .set({ defaultMachineId: machineBId })
+    .where(eq(teamTable.id, teamId))
+    .run();
   s.db
     .insert(projectTable)
     .values({ id: `proj-${suffix}`, name: 'zombie', teamId })
@@ -263,11 +269,12 @@ describe('#1065 route wiring (claim route passes the request signal through)', (
     });
     const todoId = ((await todoRes.json()) as { id: string }).id;
 
-    seedSessionRoute(s, {
-      provider: 'stub-gw',
-      modelId: 'stub-model',
-      machineId: machineB.machineId,
-    });
+    seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model' });
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: machineB.machineId })
+      .where(eq(teamTable.id, s.team.id))
+      .run();
     const ctrl = new AbortController();
     const claimReq = new Request('http://localhost/api/machine/tasks/claim', {
       method: 'POST',

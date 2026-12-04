@@ -10,7 +10,14 @@ import {
   todo as todoTable,
 } from '../src/db/schema.js';
 import { resolveWorkerCandidates } from '../src/services/machine-routing.js';
-import { bootServer, issueApiKey, postProject, type TestServer } from './helpers.js';
+import { toTodoRecord } from '../src/services/todos.js';
+import {
+  bootServer,
+  issueApiKey,
+  postProject,
+  seedSessionRoute,
+  type TestServer,
+} from './helpers.js';
 
 const servers: TestServer[] = [];
 afterEach(() => {
@@ -53,7 +60,13 @@ function setHardware(s: TestServer, machineId: string, hw: MachineHardware): voi
     .run();
 }
 
-function insertRunningStep(s: TestServer, projectId: string, machineId: string, tag: string): void {
+function insertRunningStep(
+  s: TestServer,
+  projectId: string,
+  machineId: string | null,
+  tag: string,
+  status: 'claimed' | 'pending' = 'claimed',
+): void {
   const now = Date.now();
   s.db
     .insert(todoTable)
@@ -86,7 +99,7 @@ function insertRunningStep(s: TestServer, projectId: string, machineId: string, 
       buildId: `build-${tag}`,
       kind: 'build',
       machineId,
-      status: 'claimed',
+      status,
       prompt: null,
       freshSession: false,
       createdAt: now,
@@ -187,5 +200,29 @@ describe('default Runner routing', () => {
     expect(resolution.failover).toBeUndefined();
     expect(resolution.claimableIds).toEqual([]);
     expect(resolution.waitingForId).toBe(preferred.id);
+  });
+
+  test('a task whose default Runner is offline reads as waiting even when a rule names another online Runner', async () => {
+    const s = bootServer({ claimHoldMs: 50 });
+    servers.push(s);
+    const projectId = await postProject(s.app, 'wait-proj');
+    const home = await enroll(s, 'home');
+    const ruled = await enroll(s, 'ruled');
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, home.id)).run();
+    s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, ruled.id)).run();
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: home.id })
+      .where(eq(teamTable.id, s.team.id))
+      .run();
+    seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model', machineId: ruled.id });
+    insertRunningStep(s, projectId, null, 'wait-1', 'pending');
+    s.db
+      .update(todoTable)
+      .set({ latestBuildId: 'build-wait-1' })
+      .where(eq(todoTable.id, 'todo-wait-1'))
+      .run();
+    const row = s.db.select().from(todoTable).where(eq(todoTable.id, 'todo-wait-1')).get()!;
+    expect(toTodoRecord(s.svc, row).waitingOn).toEqual({ on: 'machine', retryAt: null });
   });
 });

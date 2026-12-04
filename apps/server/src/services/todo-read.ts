@@ -48,12 +48,7 @@ import {
 } from './dispatch-eligibility.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { projectOfTodo } from './git.js';
-import {
-  liveMachineId,
-  priorSessionOf,
-  soleOnlineMachineId,
-  teamDefaultMachineId,
-} from './machine-routing.js';
+import { priorSessionOf, soleOnlineMachineId, teamDefaultMachineId } from './machine-routing.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   activeOrchestrationTodoIds,
@@ -404,16 +399,16 @@ function waitingOnOf(deps: Pick<TodoDeps, 'db'>, row: TodoRow): TodoWaitingOn | 
     const named =
       !prior.freshSession && prior.priorSessionId !== null
         ? prior.priorMachineLiveId
-        : ((localProject ? agentRow.machineId : liveMachineId(deps.db, agentRow.machineId)) ??
-          sole);
+        : ((localProject ? agentRow.machineId : null) ?? sole);
     const provider = s.fallback?.model?.provider ?? agentRow.provider;
-    const target = online.find(
-      (m) =>
-        m.id === named &&
-        runtimeGatePasses(m, provider, antigravityUsesHostLogin(deps.db, row.teamId)) &&
-        capabilityGatePasses(m, agentRow),
-    );
-    if (target === undefined) return { on: 'machine', retryAt: null };
+    const fits = (m: (typeof online)[number]) =>
+      runtimeGatePasses(m, provider, antigravityUsesHostLogin(deps.db, row.teamId)) &&
+      capabilityGatePasses(m, agentRow);
+    const target = online.find((m) => m.id === named && fits(m));
+    const namedOnlineButUnfit = online.some((m) => m.id === named) && target === undefined;
+    if (target === undefined && !(namedOnlineButUnfit && online.some(fits))) {
+      return { on: 'machine', retryAt: null };
+    }
   }
   if (online.length === 0) {
     return { on: 'machine', retryAt: null };

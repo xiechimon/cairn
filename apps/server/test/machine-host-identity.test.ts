@@ -1004,11 +1004,12 @@ describe('one computer keeps one identity across runner homes and X.local / X na
         .set({ online: true })
         .where(eq(machineTable.id, activeStepRow.machineId))
         .run();
-      seedSessionRoute(s, {
-        provider: 'stub-gw',
-        modelId: 'stub-model',
-        machineId: activeStepRow.machineId,
-      });
+      seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model' });
+      s.db
+        .update(teamTable)
+        .set({ defaultMachineId: activeStepRow.machineId })
+        .where(eq(teamTable.id, s.team.id))
+        .run();
       const projectId = await postProject(s.app, 'active-step-guard');
       const todoRes = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
         title: '',

@@ -12,6 +12,7 @@ import {
   chief as chiefTable,
   machine as machineTable,
   step as stepTable,
+  team as teamTable,
 } from '../src/db/schema.js';
 import {
   bootServer,
@@ -100,6 +101,14 @@ async function setupWorld(): Promise<World> {
   return { s, tokenA, tokenB, machineAId, machineBId, projectId };
 }
 
+function setDefaultRunner(w: World, machineId: string): void {
+  w.s.db
+    .update(teamTable)
+    .set({ defaultMachineId: machineId })
+    .where(eq(teamTable.id, w.s.team.id))
+    .run();
+}
+
 async function createTodo(s: TestServer, projectId: string): Promise<string> {
   const res = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
     title: '',
@@ -118,8 +127,9 @@ async function startBuild(s: TestServer, projectId: string, todoId: string): Pro
 }
 
 describe('#1259 worker home-machine gate', () => {
-  test('pinned to A -> A claims, B comes up empty; re-pinned to B -> B claims (reassignment immediate)', async () => {
+  test('default Runner A -> A claims, B comes up empty; default moved to B -> B claims (reassignment immediate)', async () => {
     const w = await setupWorld();
+    setDefaultRunner(w, w.machineAId);
     const todoId = await createTodo(w.s, w.projectId);
     await startBuild(w.s, w.projectId, todoId);
 
@@ -128,8 +138,7 @@ describe('#1259 worker home-machine gate', () => {
     expect(got).not.toBeNull();
     expect(got!.step.machineId).toBe(w.machineAId);
 
-    const repin = await rebind(w, 'session', w.machineBId);
-    expect(repin.status).toBe(200);
+    setDefaultRunner(w, w.machineBId);
     const todoId2 = await createTodo(w.s, w.projectId);
     await startBuild(w.s, w.projectId, todoId2);
     expect(await claim(w.s.app, w.tokenA)).toBeNull();
@@ -219,8 +228,9 @@ describe('#682 runtime real gate (semantics unchanged, home-machine version)', (
     expect(await claim(w.s.app, w.tokenA)).not.toBeNull();
   });
 
-  test('a claude-code step cannot be claimed on a home machine without Claude Code; re-pin to one that has it claims', async () => {
+  test('a claude-code step is not held for a default Runner without Claude Code; another Runner that has it claims', async () => {
     const w = await setupWorld();
+    setDefaultRunner(w, w.machineAId);
     w.s.db
       .update(machineTable)
       .set({ claudeCodeReport: { ...subscriptionClaudeReport, installed: false } })
@@ -248,8 +258,6 @@ describe('#682 runtime real gate (semantics unchanged, home-machine version)', (
       })
       .where(eq(machineTable.id, w.machineBId))
       .run();
-    const repin = await rebind(w, 'session', w.machineBId);
-    expect(repin.status).toBe(200);
     const got = await claim(w.s.app, w.tokenB);
     expect(got).not.toBeNull();
   });

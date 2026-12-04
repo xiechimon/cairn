@@ -22,6 +22,7 @@ import {
   provider as providerTable,
   stepRoute,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newUuidv7, nowMs } from '../src/lib/ids.js';
@@ -558,11 +559,16 @@ describe('a step runs the task choice or the session rule and nothing else', () 
     expect((await claim(w))?.agent).toMatchObject({ provider: 'primary', modelId: 'p-1' });
   });
 
-  test('when the rule computer is offline another computer runs the rule model, never another provider', async () => {
+  test('when the default computer is offline the task waits for it: no other computer and no other provider takes it', async () => {
     const w = await setupWorld();
     addApiProvider(w, 'primary', [{ id: 'p-1', name: 'P 1' }]);
     addApiProvider(w, 'backup-api', [{ id: 'b-fast', name: 'B Fast' }]);
-    seedRoute(w.s, 'session', { provider: 'primary', modelId: 'p-1', machineId: w.machineId });
+    seedRoute(w.s, 'session', { provider: 'primary', modelId: 'p-1' });
+    w.s.db
+      .update(teamTable)
+      .set({ defaultMachineId: w.machineId })
+      .where(eq(teamTable.id, w.s.team.id))
+      .run();
     const enroll = await w.s.app.request('/api/machine/enroll', {
       method: 'POST',
       headers: {
@@ -581,7 +587,9 @@ describe('a step runs the task choice or the session rule and nothing else', () 
       .where(eq(machineTable.id, w.machineId))
       .run();
     await createAndBuild(w, 'pinned task');
-    expect((await claim(w, otherToken))?.agent).toMatchObject({
+    expect(await claim(w, otherToken)).toBeNull();
+    w.s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, w.machineId)).run();
+    expect((await claim(w))?.agent).toMatchObject({
       provider: 'primary',
       modelId: 'p-1',
     });

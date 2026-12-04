@@ -536,12 +536,18 @@ export function resolveWorkerCandidates(input: {
     facts.agentRow.requiredCapabilities?.os,
   );
 
+  const preferredId = liveMachineId(db, input.sessionMachineId) ?? fallbackDefault;
+  const preferredOnlineButUnfit =
+    preferredId !== null &&
+    activeMachines.some((m) => m.id === preferredId && isOnline(m)) &&
+    !eligibleOnline.some((m) => m.id === preferredId);
+
   return poolResolution({
     db,
-    preferredId: liveMachineId(db, input.sessionMachineId) ?? fallbackDefault,
+    preferredId,
     defaultMachineId: fallbackDefault,
     eligibleOnline,
-    holdPreferred: true,
+    holdPreferred: !preferredOnlineButUnfit,
   });
 }
 

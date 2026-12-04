@@ -8,6 +8,7 @@ import {
   machine as machineTable,
   routingRule as routingRuleTable,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { listChiefThreads } from '../src/services/chief.js';
@@ -362,11 +363,11 @@ describe('chief turns never wait behind a worker step another machine owns', () 
       .set({ online: true })
       .where(eq(machineTable.id, otherMachineId))
       .run();
-    seedSessionRoute(w.s, {
-      provider: 'stub-gw',
-      modelId: 'stub-model',
-      machineId: otherMachineId,
-    });
+    w.s.db
+      .update(teamTable)
+      .set({ defaultMachineId: otherMachineId })
+      .where(eq(teamTable.id, w.s.team.id))
+      .run();
     const elsewhere = insertPendingBuildStep(w.s, w);
     w.s.db
       .update(stepTable)
