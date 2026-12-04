@@ -21,12 +21,13 @@ Asked as a numbered round on 2026-12-04; his reply (translated): "What does 3 me
 | 5 | Remove agent test leftovers from production (archived test projects with their tasks and Coordinator threads), after a database snapshot. | Approved; done 2026-12-04 |
 | 6 | Self-use acceptance is five scenarios (below); everything else is frozen. | Approved |
 | 7 | The owner's own instance routes the Coordinator and tasks to `anthropic-ultra` / `claude-sonnet-5-5`. This is his setting, not a product default. | Done 2026-12-04 |
+| 8 | The Phase 4 exit bar is an eval set, not three days of his real use. His words (translated): "Why accept over 3 consecutive days — can't an eval set replace it?"; then "For the eval, the Coordinator uses Haiku 5.5, and tasks use Sonnet 5.5."; and "Move the daily eval run to tw-dev." Five real-model evals, one per acceptance scenario, each 3 of 3 repetitions, run daily; his real use becomes monitoring through `scripts/ops/self-use-scorecard.mjs`, and each new failure class becomes a new eval case. Plan: `self-use-acceptance-evals.md`. The host move is a separate slice (`scripts/ops/eval-daily*`). | Approved 2026-12-04; plan awaiting review |
 
 Out of scope while the freeze holds: new tools, new settings, new integrations, new pages, new model-routing modes.
 
 ## Acceptance scenarios
 
-Each is walked on production by its real trigger.
+Each is an eval scenario of `self-use-acceptance-evals.md`, run daily on an isolated real server with the real Coordinator on Haiku 5.5 and tasks on Sonnet 5.5, against a fake external world (seeded mailbox, recording WeChat adapter, local job board and résumé). His real use is monitored through the scorecard.
 
 1. Dispatch a code task that fixes Cairn and see it reach a landed commit.
 2. A scheduled daily information digest arrives on time.
@@ -36,10 +37,10 @@ Each is walked on production by its real trigger.
 
 ## Phases and exit bars
 
-| Phase | Work | Exit bar (measured over three consecutive days of owner use) |
+| Phase | Work | Exit bar (Phases 0 to 3 measured over three consecutive days of owner use; Phase 4 by the eval set) |
 |---|---|---|
 | 0 | Scorecard, freeze, production cleanup, model setting | Done when the scorecard reproduces the evidence numbers above |
 | 1 | One task state machine: `self-use-task-state.md` | No task retries one cause more than three times in a row; every waiting task shows its reason; task run success at least 70% excluding the owner's own stops |
 | 2 | Child questions and messages reach the owner (decision 3) | Every child question is visible in the owner's conversation and in Needs You within one minute |
 | 3 | Coordinator reliability: failures shown with cause and actions, image input, wake ordering, a fixed tool set | Coordinator turn failure rate below 3% (baseline 6.3%) |
-| 4 | The five acceptance scenarios | Each scenario passes on production on three consecutive days |
+| 4 | The five acceptance scenarios as evals (`self-use-acceptance-evals.md`) | The five evals pass in the daily run on tw-dev: each scenario 3 of 3 repetitions, provider outages counted as infra and not as passes. A red day reopens Phase 4. The scorecard keeps watching his real use; each new failure class becomes a new eval case |
