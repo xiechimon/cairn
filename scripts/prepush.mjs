@@ -64,7 +64,6 @@ export const selfTests = [
   'scripts/ops/merge-queue-invariants.test.mjs',
   'scripts/ops/runner-release-decide.test.mjs',
   'scripts/ops/main-guard.test.mjs',
-  'scripts/ops/eval-daily.test.mjs',
   'scripts/ops/eval-public-results.test.mjs',
   'scripts/ops/preflight-fast-gate.test.mjs',
   'scripts/ops/migration-repair.test.mjs',

@@ -47,7 +47,7 @@ Completion criteria:
 
 ### E2 · pacman-bench: the harness measured on real work (#1517, #1518, #1519, #1532)
 
-Status (2026-11-28): the coding bench below is not scheduled as its own task set. The live eval line is the system-level suite in `eval/` — recorded Coordinator turns, real coding tasks and canaries, run daily on a macOS host (`docs/ops/eval-daily.md`) — plus Langfuse for Coordinator routing (`docs/design/eval-on-langfuse.md`). The ruler and the exam protection are not shelved, and the keep rule is planned in `docs/design/harness-self-improve.md`; only the coding bench content waits.
+Status (2026-11-28): the coding bench below is not scheduled as its own task set. The live eval line is the system-level suite in `eval/` — recorded Coordinator turns, real coding tasks and canaries, whose daily host run was retired on 2026-12-04 — plus Langfuse for Coordinator routing (`docs/design/eval-on-langfuse.md`). The ruler and the exam protection are not shelved, and the keep rule is planned in `docs/design/harness-self-improve.md`; only the coding bench content waits.
 
 A bench of ~30 tasks distilled from merged PRs (issue text + base SHA as the prompt, the PR's own tests hidden in the grading container), run under Harbor for isolation, wired into CI as a regression gate, plus a same-model cross-harness page-generation comparison.
 

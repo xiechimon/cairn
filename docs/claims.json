@@ -78,9 +78,7 @@
       ],
       "proof": [
         "eval/README.md",
-        "packages/shared/merge-gate-paths.json",
-        "docs/ops/eval-daily.md",
-        "test:scripts/ops/eval-daily.test.mjs"
+        "packages/shared/merge-gate-paths.json"
       ]
     },
     {

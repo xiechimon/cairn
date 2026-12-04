@@ -9,7 +9,6 @@ The system-level change gate and daily real-task eval suite. Design and rational
 - `harness/` — boots the stack under test (in-server Coordinator + `fauxProvider`), materializes isolated `parentCommit` snapshots (`snapshot.ts`), and runs `devin -p` + overlaid regression tests (`lane.ts`).
 - `scorers/` — deterministic check functions only; no LLM judge.
 - `run.ts` — one arm: `node --import tsx eval/run.ts --arm <name> [--exam <dir>] [--out <file>] [--offline] [--require-langfuse]`.
-- Daily host execution — `scripts/ops/eval-daily.mjs` + `scripts/ops/install-eval-daily.sh` (`docs/ops/eval-daily.md`) run the suite daily on the `tw-dev` host via a systemd user timer outside GitHub Actions; no CI job runs or gates on it.
 - `compare.ts` — paired verdict: `node --import tsx eval/compare.ts base.json cand.json <baseSha> <candSha>`.
 - `harvest.ts` — owner-run: sealed `coordinator_turn_snapshot` rows -> dataset items (`HARVEST_UPLOAD=1` to push).
 - `harvest-git.ts` — git-history curator & verifier: `--scan` lists candidate `fix(` commits; `--verify [id]` checks baseline, nop (parent fails), and oracle (patched parent passes).
