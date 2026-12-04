@@ -5,6 +5,7 @@ import { MACHINE_CREDENTIAL_SIGNATURE_PURPOSE } from '@cairn/shared';
 import { readDeviceKey } from '@cairn/shared/runner-credential';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import { MachineClient } from '../src/machine-client.js';
 import { RunnerAccess, startRunnerAccess } from '../src/machine-credential.js';
 
 const ORIGIN = 'http://server.test';
@@ -26,6 +27,7 @@ interface FakeServer {
   boundKey: string | null;
   issued: string[];
   validTokens: Set<string>;
+  offline: boolean;
   bindStatus: number | null;
   mintStatus: number | null;
   expiresInMs: number;
@@ -37,12 +39,14 @@ function fakeServer(pairingToken: string): FakeServer {
     boundKey: null,
     issued: [],
     validTokens: new Set(),
+    offline: false,
     bindStatus: null,
     mintStatus: null,
     expiresInMs: 600_000,
     fetch: undefined as unknown as typeof fetch,
   };
   state.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (state.offline) throw new TypeError('fetch failed');
     const url = new URL(String(input));
     state.calls.push(url.pathname);
     const headers = new Headers(init?.headers);
@@ -85,7 +89,19 @@ function fakeServer(pairingToken: string): FakeServer {
       return json(200, { token, expiresInMs: state.expiresInMs });
     }
     const bearer = headers.get('authorization')?.slice('Bearer '.length) ?? '';
-    return state.validTokens.has(bearer) ? json(200, { ok: true }) : json(401, {});
+    if (!state.validTokens.has(bearer)) return json(401, {});
+    if (url.pathname === '/api/machine/me') {
+      return json(200, {
+        id: 'm1',
+        name: 'tw-dev',
+        teamId: 'team-1',
+        online: true,
+        latestCliVersion: null,
+        kind: 'local',
+        enabledRuntimes: [],
+      });
+    }
+    return json(200, { ok: true });
   }) as typeof fetch;
   return state;
 }
@@ -192,5 +208,57 @@ describe('Runner device credential', () => {
     await access.fetch(server.fetch)(`${ORIGIN}/api/machine/me`);
     expect(access.token()).not.toBe(first);
     access.stop();
+  });
+
+  test('server unreachable at startup then reachable before first request mints and authenticates', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const initial = await start(home, server.fetch, 'p'.repeat(64));
+    if (initial.kind !== 'device-key') throw new Error('expected device key');
+    initial.access.stop();
+
+    server.offline = true;
+    const booted = await start(home, server.fetch, undefined);
+    if (booted.kind !== 'device-key') throw new Error('expected device key');
+    expect(booted.access.token()).toBe('');
+
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => booted.access.bearerHint(),
+      fetchImpl: booted.access.fetch(server.fetch),
+    });
+
+    await expect(client.me()).rejects.toThrow('fetch failed');
+    expect(server.calls).not.toContain('/api/machine/me');
+
+    server.offline = false;
+    const me = await client.me();
+    expect(me.id).toBe('m1');
+    expect(booted.access.token()).toMatch(/^cmt1\./);
+    booted.access.stop();
+  });
+
+  test('a revoked machine after offline startup still returns 401 on client.me()', async () => {
+    const server = fakeServer('p'.repeat(64));
+    const home = newHome();
+    const initial = await start(home, server.fetch, 'p'.repeat(64));
+    if (initial.kind !== 'device-key') throw new Error('expected device key');
+    initial.access.stop();
+
+    server.offline = true;
+    const booted = await start(home, server.fetch, undefined);
+    if (booted.kind !== 'device-key') throw new Error('expected device key');
+
+    const client = new MachineClient({
+      serverUrl: ORIGIN,
+      getToken: () => booted.access.bearerHint(),
+      fetchImpl: booted.access.fetch(server.fetch),
+    });
+
+    server.offline = false;
+    server.validTokens.clear();
+    server.mintStatus = 401;
+    await expect(client.me()).rejects.toMatchObject({ status: 401 });
+    booted.access.stop();
   });
 });

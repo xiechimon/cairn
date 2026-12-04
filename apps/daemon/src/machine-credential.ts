@@ -31,6 +31,8 @@ export class RunnerAccess {
   private inflight: Promise<boolean> | undefined;
   private timer: NodeJS.Timeout | undefined;
   private stopped = false;
+  private lastExchangeFailure: { kind: 'network'; error: unknown } | { kind: 'rejected' } | null =
+    null;
 
   constructor(private readonly opts: RunnerAccessOptions) {}
 
@@ -40,6 +42,10 @@ export class RunnerAccess {
 
   token(): string {
     return this.current?.token ?? '';
+  }
+
+  bearerHint(): string {
+    return this.current?.token ?? TOKEN_PREFIX;
   }
 
   private nearExpiry(): boolean {
@@ -62,11 +68,16 @@ export class RunnerAccess {
         this.opts.key,
         this.opts.fetchImpl,
       );
-    } catch {
+    } catch (error) {
+      this.lastExchangeFailure = { kind: 'network', error };
       this.schedule(RENEW_RETRY_MS);
       return false;
     }
-    if (minted === 'rejected') return false;
+    if (minted === 'rejected') {
+      this.lastExchangeFailure = { kind: 'rejected' };
+      return false;
+    }
+    this.lastExchangeFailure = null;
     this.current = minted;
     this.expiresAt = this.now() + minted.expiresInMs;
     this.schedule(Math.floor(minted.expiresInMs * RENEW_AT_FRACTION));
@@ -87,14 +98,25 @@ export class RunnerAccess {
 
   fetch(base: typeof fetch): typeof fetch {
     return async (input, init) => {
+      const wantsMachineAuth = this.hasMachineAuth(init);
       if (this.nearExpiry()) await this.renew();
       const sent = this.token();
+      if (wantsMachineAuth && sent === '' && this.lastExchangeFailure?.kind === 'network') {
+        throw this.lastExchangeFailure.error;
+      }
       const first = await base(input, this.withToken(init, sent));
       if (first.status !== 401 || sent === '' || !isReplayable(init?.body)) return first;
       if (this.token() === sent && !(await this.renew())) return first;
       if (this.token() === sent) return first;
       return base(input, this.withToken(init, this.token()));
     };
+  }
+
+  private hasMachineAuth(init: RequestInit | undefined): boolean {
+    return (
+      init !== undefined &&
+      new Headers(init.headers).get('authorization')?.startsWith(`Bearer ${TOKEN_PREFIX}`) === true
+    );
   }
 
   private withToken(init: RequestInit | undefined, token: string): RequestInit | undefined {

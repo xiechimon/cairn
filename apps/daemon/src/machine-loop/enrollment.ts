@@ -188,7 +188,7 @@ export async function enrollAndAuthenticateMachine(opts: {
     loopOpts.client ??
     new MachineClient({
       serverUrl: config.serverUrl,
-      getToken: () => runnerAccess?.token() ?? inMemoryToken,
+      getToken: () => runnerAccess?.bearerHint() ?? inMemoryToken,
       fetchImpl: (input, init) => activeFetch(input, init),
     });
 
