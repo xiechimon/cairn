@@ -12,9 +12,10 @@ import { and, eq, like } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, describe, expect, test } from 'vitest';
 import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
-import { chiefMessage } from '../src/db/schema.js';
-import { enqueueChiefStep } from '../src/services/chief.js';
+import { chiefMessage, schedule } from '../src/db/schema.js';
+import { enqueueChiefStep, scheduleChiefThreadTurn } from '../src/services/chief.js';
 import { chiefRemoteTools } from '../src/services/routing-rules.js';
+import { createSchedule } from '../src/services/schedules.js';
 import {
   bootServer,
   claimedGeneration,
@@ -320,6 +321,45 @@ describe('suggest_replies (Coordinator quick replies)', () => {
       expect(res.status, JSON.stringify(replies)).toBe(400);
       expect(await res.text()).toContain(SUGGEST_REPLIES_TOOL_NAME);
     }
+    expect(quickRows(w)).toEqual([]);
+  });
+
+  test('is refused after a scheduled firing, on both the post-turn and the tool path', async () => {
+    const w = await setup();
+    const now = Date.now();
+    const row = createSchedule(w.s.svc, {
+      teamId: w.s.team.id,
+      chiefThreadId: w.threadId,
+      kind: 'daily',
+      at: now,
+      tz: 'UTC',
+      prompt: 'Write the daily brief.',
+      createdBy: w.s.user.id,
+    });
+    w.s.db.update(schedule).set({ nextRunAt: now }).where(eq(schedule.id, row.id)).run();
+    expect(
+      scheduleChiefThreadTurn(w.s.svc, {
+        scheduleId: row.id,
+        teamId: w.s.team.id,
+        threadId: w.threadId,
+        prompt: row.prompt,
+        createdBy: w.s.user.id,
+        now,
+        expectedNextRunAt: now,
+        nextRunAt: now + 86_400_000,
+        recurring: true,
+      }),
+    ).toBe('fired');
+    const firing = await w.claim();
+    const api = createCoordinatorServerApi({
+      ...w.s.svc,
+      box: w.s.secretBox,
+      reposDir: w.s.reposDir,
+      attachmentsDir: w.s.attachmentsDir,
+    });
+    expect(await api.canSuggestReplies?.(firing.step.id)).toBe(false);
+    await api.suggestReplies?.(firing.step.id, ['Send it again']);
+    expect((await w.tool(firing.step.id, { replies: ['Send it again'] })).status).toBe(400);
     expect(quickRows(w)).toEqual([]);
   });
 

@@ -12,6 +12,7 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { parseChiefTrigger, upsertChiefMessage } from './chief.js';
 import type { ConversationStreamHub } from './events.js';
+import { readSchedule } from './step-groups/schedule.js';
 
 export function storeQuickReplies(
   deps: { db: Db; convHub?: ConversationStreamHub },
@@ -59,6 +60,12 @@ export function suggestQuickReplies(
     .get();
   if (turn === undefined) {
     throw new HttpError(409, `${SUGGEST_REPLIES_TOOL_NAME} requires a running Coordinator turn`);
+  }
+  if (readSchedule(deps.db, turn.id).scheduleId !== null) {
+    throw new HttpError(
+      400,
+      `${SUGGEST_REPLIES_TOOL_NAME} rejected: a scheduled run is not a conversation, so there is no reply to suggest`,
+    );
   }
   storeQuickReplies(deps, ctx.threadId, turn.id, sanitized.replies);
   return JSON.stringify({ shown: sanitized.replies });

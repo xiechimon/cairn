@@ -87,7 +87,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
   const canSuggestReplies = (stepId: string): boolean => {
     const owned = stepRow(stepId);
     if (owned.status !== 'claimed') return false;
-    if (readSchedule(deps.db, stepId).noUpdate === true) return false;
+    if (readSchedule(deps.db, stepId).scheduleId !== null) return false;
     if (deps.db.select().from(stopPending).where(eq(stopPending.stepId, stepId)).get())
       return false;
     const rows = deps.db
