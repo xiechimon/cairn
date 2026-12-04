@@ -7,6 +7,7 @@ import {
   type ModelCostRates,
   type PiCatalogSource,
   type ProviderConfig,
+  type ProviderModel,
   piCatalogProviderId,
   resolveModelFieldDefaults,
   resolveModelInput,
@@ -186,6 +187,32 @@ function withOpenCodeRouting(
   };
 }
 
+type StepModelSource = Pick<ProviderConfig, 'providerId' | 'baseUrl' | 'api'>;
+
+function stepModelFields(config: StepModelSource, model: ProviderModel) {
+  const subscription = isCodexSubscription(config);
+  const entry = catalogModel(
+    config.providerId,
+    model.id,
+    subscription,
+    subscription ? CODEX_API : config.api,
+  );
+  const resolved = resolveModelFieldDefaults(model, entry, {
+    contextWindow: DEFAULT_CONTEXT_WINDOW,
+    maxTokens: DEFAULT_MAX_TOKENS,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  });
+  return { entry, resolved };
+}
+
+export function stepModelContextWindow(
+  config: StepModelSource & { models: readonly ProviderModel[] },
+  modelId: string,
+): number | undefined {
+  const model = config.models.find((m) => m.id === modelId);
+  return model === undefined ? undefined : stepModelFields(config, model).resolved.contextWindow;
+}
+
 export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): Provider | null {
   const subscription = isCodexSubscription(config);
   const api = subscription ? CODEX_API : config.api;
@@ -193,16 +220,11 @@ export function stepProvider(config: ProviderConfig, resolveKey?: KeyResolver): 
   const baseUrl = subscription ? CODEX_BASE_URL : config.baseUrl;
   if (api === undefined || streams === undefined || baseUrl === undefined) return null;
   const models: Model<Api>[] = (config.models ?? []).map((m) => {
-    const entry = catalogModel(config.providerId, m.id, subscription, api);
+    const { entry, resolved } = stepModelFields(config, m);
     const compat = {
       ...(entry?.compat as Record<string, unknown> | undefined),
       ...(config.compat ?? {}),
     };
-    const resolved = resolveModelFieldDefaults(m, entry, {
-      contextWindow: DEFAULT_CONTEXT_WINDOW,
-      maxTokens: DEFAULT_MAX_TOKENS,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    });
     return {
       id: m.id,
       name: m.name,

@@ -4,7 +4,11 @@ import {
   summarizePromptCacheAudit,
 } from '@cairn/shared/prompt-cache-audit';
 import { and, eq } from 'drizzle-orm';
-import { catalogContextWindow, DEFAULT_CONTEXT_WINDOW } from '../coordinator/runtime/provider.js';
+import {
+  catalogContextWindow,
+  DEFAULT_CONTEXT_WINDOW,
+  stepModelContextWindow,
+} from '../coordinator/runtime/provider.js';
 import type { Db } from '../db/client.js';
 import { provider } from '../db/schema.js';
 
@@ -59,12 +63,17 @@ export function contextWindowOf(db: Db, teamId: string, usageModel: string): num
   const providerId = usageModel.slice(0, slash);
   const modelId = usageModel.slice(slash + 1);
   const providerRow = db
-    .select({ models: provider.models })
+    .select({
+      providerId: provider.providerId,
+      baseUrl: provider.baseUrl,
+      api: provider.api,
+      models: provider.models,
+    })
     .from(provider)
     .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
     .get();
   return (
-    providerRow?.models.find((m) => m.id === modelId)?.contextWindow ??
+    (providerRow === undefined ? undefined : stepModelContextWindow(providerRow, modelId)) ??
     catalogContextWindow(providerId, modelId)
   );
 }
