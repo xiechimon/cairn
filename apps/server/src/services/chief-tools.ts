@@ -139,6 +139,7 @@ import {
   requireTeamConversation,
   requireTeamTodo,
   str,
+  teamProjectRow,
 } from './tool-guards.js';
 import { readTopModels } from './top-models.js';
 import { insertGateAnnouncement } from './transcript.js';
@@ -1033,6 +1034,7 @@ export async function executeChiefTool(
     }
     case 'update_todo': {
       const { platform, ...body } = parseWith(coordinatorUpdateTodoParamsSchema, params, 'params');
+      if (body.projectId !== undefined) requireProjectRow(db, body.projectId, ctx.teamId);
       const os = platform === undefined ? undefined : platform === 'any' ? null : platform;
       const moves =
         os !== undefined &&
@@ -1221,6 +1223,7 @@ export async function executeChiefTool(
       const name = str(params, 'name');
       if (isMailSecretName(name)) throw new HttpError(400, SECRET_NAME_RULE);
       const projectId = optStr(params, 'projectId') ?? null;
+      if (projectId !== null) requireProjectRow(db, projectId, ctx.teamId);
       const existing = listSecrets(keysvc, ctx.teamId).find(
         (s) => s.name === name && s.projectId === projectId,
       );
@@ -1505,7 +1508,9 @@ export async function executeChiefTool(
       const targets = todoIds.flatMap((todoId) => {
         const record = getTodo(svc, todoId);
         if (!record || record.teamId !== ctx.teamId) return [];
-        return [{ record, projectName: requireProjectRow(db, record.projectId, ctx.teamId).name }];
+        const owner = teamProjectRow(db, record.projectId, ctx.teamId);
+        if (!owner) throw new HttpError(404, `project ${record.projectId}`);
+        return [{ record, projectName: owner.name }];
       });
       for (const { record, projectName } of targets) {
         addChiefWatch(deps, {

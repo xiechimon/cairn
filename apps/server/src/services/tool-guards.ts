@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefThread, project, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects, projectNotFound } from './personal-space.js';
 
 export type ToolParams = Record<string, unknown>;
 
@@ -26,13 +26,17 @@ export function optStr(params: ToolParams, key: string): string | undefined {
   return value;
 }
 
-export function requireProjectRow(db: Db, projectId: string, teamId: string) {
-  const row = db
+export function teamProjectRow(db: Db, projectId: string, teamId: string) {
+  return db
     .select()
     .from(project)
     .where(and(eq(project.id, projectId), listedProjects(teamId)))
     .get();
-  if (!row) throw new HttpError(404, `project ${projectId}`);
+}
+
+export function requireProjectRow(db: Db, projectId: string, teamId: string) {
+  const row = teamProjectRow(db, projectId, teamId);
+  if (!row) throw projectNotFound(db, teamId, projectId);
   return row;
 }
 

@@ -17,7 +17,7 @@ import {
   searchMemoryEntries,
   validateMemoryText,
 } from './memory.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects, projectNotFound } from './personal-space.js';
 import { guardTeamMemory, syncTeamMemoryEntries } from './team-memory.js';
 
 export { memoryDocumentVersion } from './memory.js';
@@ -42,7 +42,7 @@ function namespace(db: Db | Tx, owner: MemoryDocumentOwner, scope: string, write
       .from(project)
       .where(and(eq(project.id, projectId), listedProjects(owner.teamId)))
       .get();
-    if (!row) throw new HttpError(404, `project ${projectId}`);
+    if (!row) throw projectNotFound(db, owner.teamId, projectId);
     if (write && row.archivedAt !== null)
       throw new HttpError(409, `project ${projectId} is archived`);
   }

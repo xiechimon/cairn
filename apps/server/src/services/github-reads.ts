@@ -21,7 +21,7 @@ import { githubAppRegistration } from './github-app-registration.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { refreshingGithubFetch, teamUserToken } from './github-connection.js';
 import { githubConnectionInstallUrl } from './github-connection-device.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects, projectNotFound } from './personal-space.js';
 
 export const GITHUB_READ_TIMEOUT_MS = 6_000;
 
@@ -68,7 +68,7 @@ async function openTarget(
     .from(project)
     .where(and(eq(project.id, projectId), listedProjects(teamId)))
     .get();
-  if (!row) throw new HttpError(404, `project ${projectId} not found`);
+  if (!row) throw projectNotFound(deps.db, teamId, projectId);
   if (row.repoKind !== 'github') {
     throw new HttpError(409, `project ${projectId} is not GitHub-backed`);
   }

@@ -14,7 +14,7 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { H, ownerTodo, registerChiefHarness, relay, seedMachineReport } from './chief-harness.js';
-import { insertClaudeSubscription, req, startLegacyBuild } from './helpers.js';
+import { insertClaudeSubscription, postProject, req, startLegacyBuild } from './helpers.js';
 
 registerChiefHarness();
 
@@ -340,6 +340,43 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
       expect(crossTeam).toBe(404);
       expect(missing).toBe(404);
     });
+  });
+});
+
+describe('a project name passed where a project id belongs', () => {
+  const boardTask = async () =>
+    (
+      (await relay('create_todo', {
+        title: 'notes',
+        output: 'code',
+        ...ownerTodo('整理发布说明'),
+      })) as {
+        id: string;
+      }
+    ).id;
+  test.each([
+    [
+      'create_todo',
+      async () => ({
+        title: 'notes',
+        output: 'code',
+        ...ownerTodo('整理发布说明', 'release-notes'),
+      }),
+    ],
+    ['update_todo', async () => ({ todoId: await boardTask(), projectId: 'release-notes' })],
+    ['docs', async () => ({ projectId: 'release-notes' })],
+    ['memories', async () => ({ scope: 'release-notes' })],
+    ['issues', async () => ({ projectId: 'release-notes' })],
+    ['set_secret', async () => ({ name: 'RELEASE_TOKEN', value: 'x', projectId: 'release-notes' })],
+  ] as const)('%s is refused with every project of the team and its id', async (name, params) => {
+    const releaseNotes = await postProject(H.s.app, 'release-notes');
+    const error = await relay(name, await params()).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toMatchObject({ status: 404 });
+    expect((error as Error).message).toContain(`release-notes (id: ${releaseNotes})`);
+    expect((error as Error).message).toContain(`demo (id: ${H.projectId})`);
   });
 });
 

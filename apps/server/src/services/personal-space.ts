@@ -37,6 +37,24 @@ export function listedProjects(teamId: string) {
   return and(eq(project.teamId, teamId), isNull(project.personalOwnerId));
 }
 
+export function projectNotFound(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  projectId: string,
+): HttpError {
+  const rows = db
+    .select({ id: project.id, name: project.name })
+    .from(project)
+    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
+    .orderBy(project.name)
+    .all();
+  const known =
+    rows.length === 0
+      ? 'This team has no projects.'
+      : `This team's projects: ${rows.map((row) => `${row.name} (id: ${row.id})`).join(', ')}. Pass one of these ids.`;
+  return new HttpError(404, `project ${projectId} not found. ${known}`);
+}
+
 const SPACE_PUSH_DENIED_REFS = [`refs/heads/${DEFAULT_HEAD_BRANCH}`];
 
 const creatingByDb = new WeakMap<Db, Map<string, Promise<ProjectRow>>>();
