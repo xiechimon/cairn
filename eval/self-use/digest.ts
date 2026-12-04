@@ -1,17 +1,10 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { and, asc, eq } from 'drizzle-orm';
 import { chiefMessage, schedule, step } from '../../apps/server/src/db/schema.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { manualDueClock } from '../harness/virtual-clock.js';
-import {
-  classifyTrial,
-  runScenarioTrials,
-  TrialIncomplete,
-  type TrialOutcome,
-} from './classify.js';
 import {
   type HeadlinesRequest,
   headlinesOfDay,
@@ -20,26 +13,21 @@ import {
   startHeadlinesServer,
 } from './fixtures/headlines-server.js';
 import {
-  anthropicCanaryProbe,
   askCoordinator,
   attachDaemon,
-  HarnessInfraError,
+  isEntryPoint,
   openStack,
   priceCalls,
-  readCredential,
-  redact,
-  runCanary,
-  runResultSchema,
-  runStatus,
   type SelfUseStack,
+  scenarioMain,
   type TappedProviderCall,
+  withinMs,
 } from './harness.js';
 
 export const DIGEST_TIMEZONE = 'Asia/Shanghai';
 export const DAY_MS = 86_400_000;
 export const HOUR_MS = 3_600_000;
 export const COST_CAP_USD = 0.3;
-const PHASE_TIMEOUT_MS = 5 * 60_000;
 const FIRING_GRACE_MS = 60_000;
 const FIRINGS = 2;
 
@@ -334,18 +322,6 @@ export function startVirtualScheduler(stack: SelfUseStack): VirtualWorld {
   };
 }
 
-async function within<T>(label: string, work: Promise<T>, ms = PHASE_TIMEOUT_MS): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new TrialIncomplete(`${label} exceeded ${ms} ms`)), ms);
-  });
-  try {
-    return await Promise.race([work, limit]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function waitForStart(
   stack: SelfUseStack,
   scheduleId: string,
@@ -384,7 +360,7 @@ export async function runDigestTrial(
     const eveningBefore = nextShanghaiEight(Date.now()) - 11 * HOUR_MS;
     await world.advanceTo(eveningBefore > Date.now() ? eveningBefore : eveningBefore + DAY_MS);
     const requestedAtMs = Date.now();
-    const reply = await within(
+    const reply = await withinMs(
       'the first Coordinator turn',
       askCoordinator(stack, digestRequest(fixture.url), { tz: DIGEST_TIMEZONE }),
     );
@@ -407,7 +383,7 @@ export async function runDigestTrial(
         target === undefined
           ? null
           : await waitForStart(stack, target.id, beforeRow?.lastRunStepId ?? null);
-      await within(`the Coordinator turn of firing ${n}`, stack.coordinator.idle());
+      await withinMs(`the Coordinator turn of firing ${n}`, stack.coordinator.idle());
       firings.push({
         day,
         advancedToMs: advancedTo,
@@ -481,61 +457,15 @@ export async function runDigestTrial(
   }
 }
 
-export async function trialOutcome(
-  run: () => Promise<DigestTrial>,
-  evidence: Record<string, unknown>[],
-): Promise<TrialOutcome> {
-  const trial = await run();
-  evidence.push(trial.evidence);
-  const verdict = classifyTrial({
-    checksPassed: trial.grade.failedChecks.length === 0,
-    checksRan: trial.checksRan,
-    calls: trial.calls,
+if (isEntryPoint(import.meta.url)) {
+  process.exitCode = await scenarioMain('digest', async (apiKey) => {
+    const trial = await runDigestTrial(apiKey);
+    return {
+      failedChecks: trial.grade.failedChecks,
+      calls: trial.calls,
+      costUsd: trial.costUsd,
+      checksRan: trial.checksRan,
+      evidence: trial.evidence,
+    };
   });
-  return {
-    class: verdict.class,
-    reason: verdict.reason,
-    failedChecks: trial.grade.failedChecks,
-    models: [...new Set(trial.calls.map((c) => c.model ?? 'unknown'))],
-    costUsd: trial.costUsd,
-  };
-}
-
-async function main(): Promise<number> {
-  const startedAt = new Date().toISOString();
-  let apiKey = '';
-  try {
-    apiKey = readCredential();
-    const canary = await runCanary({ probe: anthropicCanaryProbe(apiKey) }, startedAt);
-    if (canary !== null) {
-      console.log(JSON.stringify(runResultSchema.parse(canary)));
-      return 2;
-    }
-    const evidence: Record<string, unknown>[] = [];
-    const run = await runScenarioTrials(
-      () => trialOutcome(() => runDigestTrial(apiKey), evidence),
-      { repetitions: 1, required: 1 },
-    );
-    const result = runResultSchema.parse({
-      schema: 'self-use-run/1',
-      status: runStatus([run.verdict]),
-      startedAt,
-      scenarios: [{ scenario: 'digest', verdict: run.verdict, repetitions: run.repetitions }],
-    });
-    console.log(redact(JSON.stringify({ ...result, evidence }), apiKey));
-    return run.verdict === 'pass' ? 0 : 1;
-  } catch (error) {
-    if (error instanceof HarnessInfraError) {
-      console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
-      return 2;
-    }
-    console.error(
-      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
-    );
-    return 1;
-  }
-}
-
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exitCode = await main();
 }

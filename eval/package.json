@@ -8,7 +8,8 @@
     "eval:suggest-replies": "node --import tsx suggest-replies/run.ts",
     "eval:im-delivery": "node --import tsx im-delivery/run.ts",
     "eval:self-use-smoke": "node --import tsx self-use/smoke.ts",
-    "eval:self-use-digest": "node --import tsx self-use/digest.ts"
+    "eval:self-use-digest": "node --import tsx self-use/digest.ts",
+    "eval:self-use-mail": "node --import tsx self-use/mail.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",

@@ -11,6 +11,7 @@ import {
 import type { Server as HttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -21,6 +22,8 @@ import {
   setCoordinatorInServer,
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-mode.js';
+import type { MailReader, OpenMailbox } from '../../apps/server/src/services/mail-imap.js';
+import type { SendMail } from '../../apps/server/src/services/mail-smtp.js';
 import {
   bootServer,
   createTestApiKey,
@@ -34,9 +37,13 @@ import {
   ASSIGNED_MODELS,
   type CanaryProbe,
   classifyCanary,
+  classifyTrial,
   type ProviderCall,
+  runScenarioTrials,
   type ScenarioVerdict,
   scenarioVerdictSchema,
+  TrialIncomplete,
+  type TrialOutcome,
   trialClassSchema,
 } from './classify.js';
 
@@ -354,6 +361,10 @@ export function anthropicCanaryProbe(apiKey: string, fetchImpl: typeof fetch = f
 export interface StackSpec {
   apiKey: string;
   requestProject?: string;
+  /** Mail seams the product already exposes to its tests: the reader behind the mail tools, the sender, the inbox watcher. */
+  mailRead?: MailReader;
+  mailSend?: SendMail;
+  openMailbox?: OpenMailbox;
 }
 
 const AUTHORED_LABELS = {
@@ -417,6 +428,9 @@ export async function openStack(
     assertIsolatedStack({ homeDir }, env);
     tap = tapProviderFetch(ANTHROPIC_BASE_URL);
     s = bootServer({
+      ...(spec.mailRead === undefined ? {} : { mailRead: spec.mailRead }),
+      ...(spec.mailSend === undefined ? {} : { mailSend: spec.mailSend }),
+      ...(spec.openMailbox === undefined ? {} : { openMailbox: spec.openMailbox }),
       homeDir: sub('home'),
       dataDir: sub('data'),
       reposDir: sub('repos'),
@@ -461,6 +475,8 @@ export async function openStack(
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
         convHub: s.convHub,
+        ...(spec.mailRead === undefined ? {} : { mailRead: spec.mailRead }),
+        ...(spec.mailSend === undefined ? {} : { mailSend: spec.mailSend }),
       },
       storageDir: sub('coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -502,6 +518,8 @@ export async function openStack(
 export interface CoordinatorReply {
   threadId: string;
   text: string;
+  /** Every assistant message of the thread in order; the last one is the answer. */
+  texts: string[];
   usageModels: string[];
 }
 
@@ -540,7 +558,20 @@ export async function askCoordinator(
       .all()
       .map((row) => row.model),
   );
-  return { threadId, text: texts.join('\n'), usageModels: [...new Set(usageModels)] };
+  return { threadId, text: texts.join('\n'), texts, usageModels: [...new Set(usageModels)] };
+}
+
+/** Rejects with TrialIncomplete when `work` outlasts `ms`: a wall cap is not evidence about the product. */
+export async function withinMs<T>(label: string, work: Promise<T>, ms = 5 * 60_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new TrialIncomplete(`${label} exceeded ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface AttachedDaemon {
@@ -650,4 +681,75 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       await stopServer();
     },
   };
+}
+
+export interface TrialReport {
+  failedChecks: string[];
+  calls: TappedProviderCall[];
+  costUsd: number;
+  /** False when a cap stopped the trial before its checks could run. */
+  checksRan: boolean;
+  evidence: Record<string, unknown>;
+}
+
+export function outcomeOfReport(report: TrialReport): TrialOutcome {
+  const verdict = classifyTrial({
+    checksPassed: report.failedChecks.length === 0,
+    checksRan: report.checksRan,
+    calls: report.calls,
+  });
+  return {
+    class: verdict.class,
+    reason: verdict.reason,
+    failedChecks: report.failedChecks,
+    models: [...new Set(report.calls.map((c) => c.model ?? 'unknown'))],
+    costUsd: report.costUsd,
+  };
+}
+
+/** Canary, one repetition, one JSON line with the evidence; the key is redacted from every output. */
+export async function scenarioMain(
+  scenario: string,
+  runTrial: (apiKey: string) => Promise<TrialReport>,
+): Promise<number> {
+  const startedAt = new Date().toISOString();
+  let apiKey = '';
+  try {
+    apiKey = readCredential();
+    const canary = await runCanary({ probe: anthropicCanaryProbe(apiKey) }, startedAt);
+    if (canary !== null) {
+      console.log(JSON.stringify(runResultSchema.parse(canary)));
+      return 2;
+    }
+    const evidence: Record<string, unknown>[] = [];
+    const run = await runScenarioTrials(
+      async () => {
+        const report = await runTrial(apiKey);
+        evidence.push(report.evidence);
+        return outcomeOfReport(report);
+      },
+      { repetitions: 1, required: 1 },
+    );
+    const result = runResultSchema.parse({
+      schema: 'self-use-run/1',
+      status: runStatus([run.verdict]),
+      startedAt,
+      scenarios: [{ scenario, verdict: run.verdict, repetitions: run.repetitions }],
+    });
+    console.log(redact(JSON.stringify({ ...result, evidence }), apiKey));
+    return run.verdict === 'pass' ? 0 : 1;
+  } catch (error) {
+    if (error instanceof HarnessInfraError) {
+      console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
+      return 2;
+    }
+    console.error(
+      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
+    );
+    return 1;
+  }
+}
+
+export function isEntryPoint(metaUrl: string): boolean {
+  return process.argv[1] !== undefined && metaUrl === pathToFileURL(process.argv[1]).href;
 }
