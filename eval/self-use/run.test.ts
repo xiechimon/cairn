@@ -118,6 +118,7 @@ const report = (overrides: Partial<TrialReport> = {}): TrialReport => ({
   calls: [
     {
       model: 'claude-haiku-5-5',
+      url: 'https://api.anthropic.com/v1/messages',
       status: 200,
       inputTokens: 10,
       outputTokens: 10,
@@ -258,8 +259,8 @@ describe('the history file and the scorecard section', () => {
       entry('2026-12-09T00:00:00Z', 'no-verdict'),
     ];
     const section = evalSection(runs);
-    const mail = section.scenarios.find((s: { scenario: string }) => s.scenario === 'mail');
-    expect(mail.last).toHaveLength(7);
+    const mail = section.scenarios.find((s) => s.scenario === 'mail');
+    expect(mail?.last).toHaveLength(7);
     const text = formatEvalSection(section).join('\n');
     expect(text).toContain('mail: pass pass pass pass pass pass infra+infra');
     expect(text).toContain('digest: never run');
