@@ -465,8 +465,11 @@ async function main() {
   const workers = Number(args[args.indexOf('--workers') + 1] ?? 3);
   const skipAgents = args.includes('--skip-agents');
   const judgeOnly = args.includes('--judge-only');
+  const taskFilter = args[args.indexOf('--task') + 1] ?? null;
+  const armFilter = args[args.indexOf('--arm') + 1] ?? null;
   mkdirSync(outDir, { recursive: true });
-  const tasks = loadTasks();
+  const tasks = loadTasks().filter((task) => taskFilter === null || task.id === taskFilter);
+  if (tasks.length === 0) throw new Error(`no tasks matched ${taskFilter}`);
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   for (const task of tasks) {
     for (const sha of [task.parentCommit, task.fixCommit, CANONICAL_TEXT_SHA]) {
@@ -480,7 +483,9 @@ async function main() {
       const units = [];
       for (const replicate of Array.from({ length: replicateCount }, (_, index) => index + 1)) {
         for (const task of tasks) {
-          for (const arm of ARMS) units.push({ task, arm, replicate });
+          for (const arm of ARMS) {
+            if (armFilter === null || arm === armFilter) units.push({ task, arm, replicate });
+          }
         }
       }
       await mapPool(units, workers, async (unit) => {
