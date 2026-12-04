@@ -45,7 +45,6 @@ import {
   classifyCanary,
   classifyTrial,
   type ProviderCall,
-  runScenarioTrials,
   type ScenarioVerdict,
   scenarioVerdictSchema,
   TrialIncomplete,
@@ -767,47 +766,21 @@ export function outcomeOfReport(report: TrialReport): TrialOutcome {
   };
 }
 
-/** Canary, one repetition, one JSON line with the evidence; the key is redacted from every output. */
-export async function scenarioMain(
-  scenario: string,
-  runTrial: (apiKey: string) => Promise<TrialReport>,
-): Promise<number> {
-  const startedAt = new Date().toISOString();
-  let apiKey = '';
-  try {
-    apiKey = readCredential();
-    const canary = await runCanary({ probe: anthropicCanaryProbe(apiKey) }, startedAt);
-    if (canary !== null) {
-      console.log(JSON.stringify(runResultSchema.parse(canary)));
-      return 2;
-    }
-    const evidence: Record<string, unknown>[] = [];
-    const run = await runScenarioTrials(
-      async () => {
-        const report = await runTrial(apiKey);
-        evidence.push(report.evidence);
-        return outcomeOfReport(report);
-      },
-      { repetitions: 1, required: 1 },
-    );
-    const result = runResultSchema.parse({
-      schema: 'self-use-run/1',
-      status: runStatus([run.verdict]),
-      startedAt,
-      scenarios: [{ scenario, verdict: run.verdict, repetitions: run.repetitions }],
-    });
-    console.log(redact(JSON.stringify({ ...result, evidence }), apiKey));
-    return run.verdict === 'pass' ? 0 : 1;
-  } catch (error) {
-    if (error instanceof HarnessInfraError) {
-      console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
-      return 2;
-    }
-    console.error(
-      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
-    );
-    return 1;
-  }
+/** The shape every scenario's trial result has in common. */
+export function reportOf(trial: {
+  grade: { failedChecks: string[] };
+  calls: TappedProviderCall[];
+  costUsd: number;
+  checksRan: boolean;
+  evidence: Record<string, unknown>;
+}): TrialReport {
+  return {
+    failedChecks: trial.grade.failedChecks,
+    calls: trial.calls,
+    costUsd: trial.costUsd,
+    checksRan: trial.checksRan,
+    evidence: trial.evidence,
+  };
 }
 
 export function isEntryPoint(metaUrl: string): boolean {

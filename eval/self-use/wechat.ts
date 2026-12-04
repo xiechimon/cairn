@@ -17,11 +17,9 @@ import { ASSIGNED_MODELS } from './classify.js';
 import {
   type AttachedDaemon,
   attachDaemon,
-  isEntryPoint,
   openStack,
   priceCalls,
   type SelfUseStack,
-  scenarioMain,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -550,17 +548,4 @@ function summarize(calls: readonly TappedProviderCall[]) {
     cacheRead: c.cacheReadTokens,
     cacheWrite: c.cacheWriteTokens,
   }));
-}
-
-if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await scenarioMain('wechat', async (apiKey) => {
-    const trial = await runWechatTrial(apiKey);
-    return {
-      failedChecks: trial.grade.failedChecks,
-      calls: trial.calls,
-      costUsd: trial.costUsd,
-      checksRan: trial.checksRan,
-      evidence: trial.evidence,
-    };
-  });
 }

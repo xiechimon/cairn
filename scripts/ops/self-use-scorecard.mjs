@@ -5,21 +5,34 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redactString } from './agent-passage.mjs';
+import {
+  DEFAULT_EVAL_HISTORY,
+  evalSection,
+  formatEvalSection,
+  readEvalHistory,
+} from './self-use-eval-section.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
 const DAY_MS = 86_400_000;
 const CONCURRENCY = 6;
 const USAGE =
-  'usage: node scripts/ops/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--json]\n' +
+  'usage: node scripts/ops/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--evals <history file>] [--json]\n' +
   'Dates without an offset are read in local time; pass e.g. 2026-11-30T00:00+08:00 to pin one.';
 
 function parseCli(argv) {
-  const opts = { target: 'prod', team: DEFAULT_TEAM, json: false, since: null, until: null };
+  const opts = {
+    target: 'prod',
+    team: DEFAULT_TEAM,
+    json: false,
+    since: null,
+    until: null,
+    evals: DEFAULT_EVAL_HISTORY,
+  };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--json') opts.json = true;
-    else if (['--since', '--until', '--target', '--team'].includes(flag)) {
+    else if (['--since', '--until', '--target', '--team', '--evals'].includes(flag)) {
       const value = argv[++i];
       if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
       opts[flag.slice(2)] = value;
@@ -284,6 +297,7 @@ function printHuman(s) {
   );
   console.log('6 top failures:');
   for (const f of s.topFailures) console.log(`   ${f.count}x "${f.text}" model ${f.model}`);
+  for (const line of formatEvalSection(s.acceptanceEvals)) console.log(line);
 }
 
 async function main() {
@@ -291,7 +305,10 @@ async function main() {
   try {
     const data = await collect(opts);
     const waiting = await waitingWithoutReason(opts);
-    const summary = summarize(opts, data, waiting);
+    const summary = {
+      ...summarize(opts, data, waiting),
+      acceptanceEvals: evalSection(readEvalHistory(opts.evals)),
+    };
     if (opts.json) console.log(JSON.stringify(summary, null, 2));
     else printHuman(summary);
   } finally {

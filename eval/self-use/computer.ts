@@ -13,10 +13,8 @@ import {
 import {
   askCoordinator,
   attachDaemon,
-  isEntryPoint,
   openStack,
   priceCalls,
-  scenarioMain,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -254,17 +252,4 @@ export async function runComputerTrial(
     await stack.close();
     await board.close();
   }
-}
-
-if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await scenarioMain('computer', async (apiKey) => {
-    const trial = await runComputerTrial(apiKey);
-    return {
-      failedChecks: trial.grade.failedChecks,
-      calls: trial.calls,
-      costUsd: trial.costUsd,
-      checksRan: trial.checksRan,
-      evidence: trial.evidence,
-    };
-  });
 }

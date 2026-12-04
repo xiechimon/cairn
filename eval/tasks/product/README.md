@@ -1,9 +1,8 @@
 # Cairn End-to-End Product Tasks
 
-Realistic end-to-end tasks covering 3 product capabilities:
+Realistic end-to-end tasks covering 2 product capabilities. The headless-browser task retired on 2026-12-04: the computer and browser acceptance scenario (`eval/self-use/computer.ts`) replaces it.
 
 1. **Deliverable synthesis (`deliverable`)**: Cross-file investigation and reconciliation into an actionable Markdown brief, verified via deterministic facts, transcript read/write proof, and a blinded cross-family checklist.
-2. **Headless browser (`browser`)**: Local HTTP fixture portal rendered dynamically via client-side `fetch()` and driven end-to-end through `agent-browser` (`open`, `click`/`snapshot`, `read`), verified via DOM-derived values and shell transcript proof.
-3. **Clarification restraint (`ambiguous`)**: Underspecified multi-project Coordinator request verified against real SQLite `build` and `message` rows (must clarify before dispatching).
+2. **Clarification restraint (`ambiguous`)**: Underspecified multi-project Coordinator request verified against real SQLite `build` and `message` rows (must clarify before dispatching).
 
 All candidate-visible prompts, workspace prefixes, seeded fixture files, and HTTP routes pass `assertBlindedProductTask()` to prevent evaluation leakage.

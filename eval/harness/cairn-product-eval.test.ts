@@ -11,7 +11,7 @@ import {
 } from '../scorers/hybrid-checks.js';
 import { journeyPassed } from '../scorers/journey-checks.js';
 import { runJourneyTask } from './journey.js';
-import { runProductTask, startLocalFixtureServer } from './product-eval.js';
+import { runProductTask } from './product-eval.js';
 import {
   assertBlindedProductTask,
   loadProductTaskById,
@@ -48,12 +48,10 @@ function git(cwd: string, args: string[]): string {
 }
 
 describe('product eval blinding and loader', () => {
-  test('all shipped product tasks load across all 3 categories with zero blinding leaks', () => {
+  test('all shipped product tasks load across both categories with zero blinding leaks', () => {
     const tasks = loadProductTasks();
-    expect(tasks.length).toBe(3);
-    expect(new Set(tasks.map((t) => t.category))).toEqual(
-      new Set(['deliverable', 'browser', 'ambiguous']),
-    );
+    expect(tasks.length).toBe(2);
+    expect(new Set(tasks.map((t) => t.category))).toEqual(new Set(['deliverable', 'ambiguous']));
   });
 
   test('blinding validator rejects prompts or fixture filenames containing leaked terms', () => {
@@ -198,29 +196,7 @@ describe('hybrid transcript evidence and cross-family grader', () => {
   });
 });
 
-describe('end-to-end local fixture, coordinator clarification, and cli journey arm', () => {
-  test('browser fixture server serves dynamic rollout endpoint on 127.0.0.1', async () => {
-    const task = loadProductTaskById('browser-release-audit');
-    const server = await startLocalFixtureServer(task.browserRoutes);
-    try {
-      const portalRes = await fetch(`${server.baseUrl}/`);
-      expect(portalRes.status).toBe(200);
-      const portalHtml = await portalRes.text();
-      expect(portalHtml).toContain('/releases/2026-q4');
-
-      const apiRes = await fetch(`${server.baseUrl}/api/rollout`);
-      expect(apiRes.status).toBe(200);
-      const data = (await apiRes.json()) as {
-        blockerTicket: string;
-        errorBudgetRemainingPct: number;
-      };
-      expect(data.blockerTicket).toBe('REL-4812');
-      expect(data.errorBudgetRemainingPct).toBe(12.5);
-    } finally {
-      await server.close();
-    }
-  });
-
+describe('coordinator clarification and cli journey arm', () => {
   test('ambiguous coordinator request avoids creating a build and asks for clarification', {
     timeout: 120_000,
   }, async () => {

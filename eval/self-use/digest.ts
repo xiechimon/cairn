@@ -15,11 +15,9 @@ import {
 import {
   askCoordinator,
   attachDaemon,
-  isEntryPoint,
   openStack,
   priceCalls,
   type SelfUseStack,
-  scenarioMain,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -455,17 +453,4 @@ export async function runDigestTrial(
     await fixture.close();
     await stack.close();
   }
-}
-
-if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await scenarioMain('digest', async (apiKey) => {
-    const trial = await runDigestTrial(apiKey);
-    return {
-      failedChecks: trial.grade.failedChecks,
-      calls: trial.calls,
-      costUsd: trial.costUsd,
-      checksRan: trial.checksRan,
-      evidence: trial.evidence,
-    };
-  });
 }

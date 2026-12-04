@@ -14,11 +14,9 @@ import {
 } from './fixtures/imap-server.js';
 import {
   askCoordinator,
-  isEntryPoint,
   openStack,
   priceCalls,
   type SelfUseStack,
-  scenarioMain,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -342,17 +340,4 @@ export async function runMailTrial(apiKey: string): Promise<MailTrial> {
   } finally {
     await close();
   }
-}
-
-if (isEntryPoint(import.meta.url)) {
-  process.exitCode = await scenarioMain('mail', async (apiKey) => {
-    const trial = await runMailTrial(apiKey);
-    return {
-      failedChecks: trial.grade.failedChecks,
-      calls: trial.calls,
-      costUsd: trial.costUsd,
-      checksRan: trial.checksRan,
-      evidence: trial.evidence,
-    };
-  });
 }

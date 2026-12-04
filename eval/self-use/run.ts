@@ -1,0 +1,352 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { z } from 'zod';
+import { runScenarioTrials, type ScenarioRun } from './classify.js';
+import {
+  anthropicCanaryProbe,
+  HarnessInfraError,
+  isEntryPoint,
+  outcomeOfReport,
+  readCredential,
+  redact,
+  reportOf,
+  runCanary,
+  runResultSchema,
+  runStatus,
+  scenarioResultSchema,
+  type TrialReport,
+} from './harness.js';
+
+export const SCENARIOS = ['digest', 'mail', 'wechat', 'computer', 'code-task'] as const;
+export type ScenarioName = (typeof SCENARIOS)[number];
+
+/** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */
+export const CAPS_USD: Record<ScenarioName, number> = {
+  digest: 0.3,
+  mail: 0.3,
+  wechat: 1,
+  computer: 2,
+  'code-task': 1,
+};
+
+export const DEFAULT_RESULTS_PATH = join(homedir(), '.local/state/cairn/self-use/daily.json');
+export const HISTORY_LIMIT = 200;
+export const SIGNOFF_REPETITIONS = 3;
+
+export type RunMode = 'change' | 'weekly' | 'signoff' | 'flake-check';
+
+export interface RunPlan {
+  mode: RunMode;
+  scenarios: ScenarioName[];
+  repetitions: number;
+  required: number;
+  /** Most a plan can spend if every repetition of every scenario hits its cap. */
+  maxCostUsd: number;
+  results: string;
+}
+
+export class UsageError extends Error {
+  override readonly name = 'UsageError';
+}
+
+const USAGE = [
+  'usage: node --import tsx self-use/run.ts <one of>',
+  '  --scenario <name[,name]>     the scenarios a change affects, once each',
+  '  --changed <git-ref>          the scenarios the files changed since <ref> affect, once each',
+  '  --weekly                     all five scenarios, 1 repetition',
+  '  --signoff                    all five scenarios, 3 repetitions, all must pass (phase sign-off)',
+  '  --flake-check --scenario <n> one scenario, 3 repetitions, all must pass (tells a flake from a failure)',
+  '  [--results <file>]           history file (default ~/.local/state/cairn/self-use/daily.json)',
+  `scenarios: ${SCENARIOS.join(', ')}`,
+  'There is no daily model run: the daily check is scripts/ops/self-use-scorecard.mjs, which costs nothing.',
+].join('\n');
+
+const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }[] = [
+  {
+    pattern:
+      /^apps\/server\/src\/services\/(schedul|thread-schedule|chief-schedule|coordinator-steps)|^eval\/self-use\/(digest|fixtures\/headlines)/,
+    scenarios: ['digest'],
+  },
+  {
+    pattern:
+      /^apps\/server\/src\/(services\/(mail|connector-broker)|routes-mail)|^eval\/self-use\/(mail|fixtures\/imap)/,
+    scenarios: ['mail'],
+  },
+  {
+    pattern: /^apps\/server\/src\/(services\/im\/|routes-im)|^eval\/self-use\/wechat/,
+    scenarios: ['wechat'],
+  },
+  {
+    pattern:
+      /^apps\/daemon\/src\/(computer\/|backend\/agent-browser)|^apps\/server\/src\/(services\/machine-relay|routes-computers)|^eval\/self-use\/(computer|sandbox|fixtures\/job-board)/,
+    scenarios: ['computer'],
+  },
+  {
+    pattern:
+      /^apps\/daemon\/src\/(workspace|step-|machine-loop)|^apps\/server\/src\/services\/(builds|build-|local-merge|machines)|^eval\/self-use\/(code-task|cases)/,
+    scenarios: ['code-task'],
+  },
+  {
+    pattern: /^apps\/server\/src\/coordinator\/|^eval\/self-use\/(harness|classify|run)/,
+    scenarios: ['digest', 'mail'],
+  },
+];
+
+/** The scenarios a change affects; a change never selects all five. */
+export function scenariosAffectedBy(paths: readonly string[]): ScenarioName[] {
+  const hit = new Set<ScenarioName>();
+  for (const path of paths)
+    for (const rule of AFFECTED)
+      if (rule.pattern.test(path)) for (const name of rule.scenarios) hit.add(name);
+  return SCENARIOS.filter((name) => hit.has(name));
+}
+
+function changedPaths(ref: string, cwd: string): string[] {
+  const out = execFileSync('git', ['diff', '--name-only', `${ref}...HEAD`], {
+    cwd,
+    encoding: 'utf8',
+  });
+  return out.split('\n').filter((line) => line !== '');
+}
+
+function parseScenarioNames(value: string): ScenarioName[] {
+  const names = value.split(',').map((name) => name.trim());
+  const unknown = names.filter((name) => !(SCENARIOS as readonly string[]).includes(name));
+  if (unknown.length > 0) throw new UsageError(`unknown scenario ${unknown.join(', ')}\n${USAGE}`);
+  return SCENARIOS.filter((name) => names.includes(name));
+}
+
+export function parseArgs(
+  argv: readonly string[],
+  options: { changedPaths?: (ref: string) => string[]; results?: string } = {},
+): RunPlan {
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i] as string;
+    if (flag === '--') continue;
+    if (['--scenario', '--changed', '--results'].includes(flag)) {
+      i += 1;
+      const value = argv[i];
+      if (value === undefined) throw new UsageError(`${flag} needs a value\n${USAGE}`);
+      flags.set(flag, value);
+    } else if (['--weekly', '--signoff', '--flake-check'].includes(flag)) flags.set(flag, true);
+    else if (flag === '--daily' || flag === '--repetitions')
+      throw new UsageError(
+        `${flag} is not a mode: repetitions are fixed by the mode, and the daily check is the free scorecard\n${USAGE}`,
+      );
+    else throw new UsageError(`unknown argument ${flag}\n${USAGE}`);
+  }
+  const scenarioFlag = flags.get('--scenario');
+  const changedFlag = flags.get('--changed');
+  const weekly = flags.has('--weekly');
+  const signoff = flags.has('--signoff');
+  const flake = flags.has('--flake-check');
+  const modes = [
+    weekly,
+    signoff,
+    flake,
+    scenarioFlag !== undefined && !flake && !signoff,
+    changedFlag !== undefined,
+  ].filter(Boolean).length;
+  if (modes !== 1) throw new UsageError(`pick exactly one mode\n${USAGE}`);
+  const results =
+    (flags.get('--results') as string | undefined) ?? options.results ?? DEFAULT_RESULTS_PATH;
+  let mode: RunMode;
+  let scenarios: ScenarioName[];
+  let repetitions = 1;
+  if (weekly) {
+    mode = 'weekly';
+    scenarios = [...SCENARIOS];
+  } else if (signoff) {
+    mode = 'signoff';
+    repetitions = SIGNOFF_REPETITIONS;
+    scenarios =
+      typeof scenarioFlag === 'string' ? parseScenarioNames(scenarioFlag) : [...SCENARIOS];
+  } else if (flake) {
+    mode = 'flake-check';
+    repetitions = SIGNOFF_REPETITIONS;
+    if (typeof scenarioFlag !== 'string')
+      throw new UsageError(`--flake-check needs the one scenario that went red\n${USAGE}`);
+    scenarios = parseScenarioNames(scenarioFlag);
+    if (scenarios.length !== 1)
+      throw new UsageError(`--flake-check takes exactly one scenario\n${USAGE}`);
+  } else if (typeof changedFlag === 'string') {
+    mode = 'change';
+    const paths = (options.changedPaths ?? ((ref) => changedPaths(ref, process.cwd())))(
+      changedFlag,
+    );
+    scenarios = scenariosAffectedBy(paths);
+  } else {
+    mode = 'change';
+    scenarios = parseScenarioNames(scenarioFlag as string);
+  }
+  const maxCostUsd = scenarios.reduce((sum, name) => sum + CAPS_USD[name] * repetitions, 0);
+  return { mode, scenarios, repetitions, required: repetitions, maxCostUsd, results };
+}
+
+export const runEntrySchema = runResultSchema.extend({
+  mode: z.enum(['change', 'weekly', 'signoff', 'flake-check']),
+  scenarios: z.array(scenarioResultSchema.extend({ costUsd: z.number() })),
+});
+export type RunEntry = z.infer<typeof runEntrySchema>;
+
+const historySchema = z.object({
+  schema: z.literal('self-use-daily/1'),
+  runs: z.array(runEntrySchema),
+});
+
+export function readHistory(path: string): RunEntry[] {
+  try {
+    return historySchema.parse(JSON.parse(readFileSync(path, 'utf8'))).runs;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+/** Adds one run to the history file, newest last, keeping the most recent HISTORY_LIMIT runs. */
+export function appendRun(path: string, entry: RunEntry): void {
+  const runs = [...readHistory(path), entry].slice(-HISTORY_LIMIT);
+  mkdirSync(dirname(path), { recursive: true });
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify({ schema: 'self-use-daily/1', runs }, null, 2));
+  renameSync(temp, path);
+}
+
+export type ScenarioRunner = (apiKey: string) => Promise<TrialReport>;
+
+export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
+  digest: async () => {
+    const { runDigestTrial } = await import('./digest.js');
+    return async (key) => reportOf(await runDigestTrial(key));
+  },
+  mail: async () => {
+    const { runMailTrial } = await import('./mail.js');
+    return async (key) => reportOf(await runMailTrial(key));
+  },
+  wechat: async () => {
+    const { runWechatTrial } = await import('./wechat.js');
+    return async (key) => reportOf(await runWechatTrial(key));
+  },
+  computer: async () => {
+    const { runComputerTrial } = await import('./computer.js');
+    return async (key) => reportOf(await runComputerTrial(key));
+  },
+  'code-task': async () => {
+    const { caseOfDay, loadCases, runCodeTaskTrial } = await import('./code-task.js');
+    return async (key) => {
+      const cases = loadCases();
+      const wanted = process.env.SELF_USE_CODE_CASE;
+      const c = cases.find((x) => x.id === wanted) ?? caseOfDay(cases, Date.now());
+      return reportOf(await runCodeTaskTrial(key, c));
+    };
+  },
+};
+
+export interface RunDeps {
+  apiKey: string;
+  runner: (scenario: ScenarioName) => Promise<ScenarioRunner>;
+  canary?: () => Promise<ReturnType<typeof runResultSchema.parse> | null>;
+  startedAt?: string;
+}
+
+/** Runs the plan: the canary once, then each scenario's repetitions; credentials ending a scenario end the run. */
+export async function executeRun(
+  plan: RunPlan,
+  deps: RunDeps,
+): Promise<{ entry: RunEntry; evidence: Record<string, unknown>[]; canaryFailed: boolean }> {
+  const startedAt = deps.startedAt ?? new Date().toISOString();
+  const canary =
+    deps.canary === undefined
+      ? await runCanary({ probe: anthropicCanaryProbe(deps.apiKey) }, startedAt)
+      : await deps.canary();
+  if (canary !== null)
+    return {
+      entry: runEntrySchema.parse({ ...canary, mode: plan.mode, scenarios: [] }),
+      evidence: [],
+      canaryFailed: true,
+    };
+  const evidence: Record<string, unknown>[] = [];
+  const scenarios: RunEntry['scenarios'] = [];
+  for (const name of plan.scenarios) {
+    const runner = await deps.runner(name);
+    const run: ScenarioRun = await runScenarioTrials(
+      async () => {
+        const report = await runner(deps.apiKey);
+        evidence.push({ scenario: name, ...report.evidence });
+        return outcomeOfReport(report);
+      },
+      { repetitions: plan.repetitions, required: plan.required },
+    );
+    const costUsd = run.repetitions.reduce(
+      (sum, rep) => sum + rep.attempts.reduce((inner, a) => inner + a.costUsd, 0),
+      0,
+    );
+    scenarios.push({ scenario: name, verdict: run.verdict, repetitions: run.repetitions, costUsd });
+    if (run.verdict === 'infra:credentials') break;
+  }
+  const entry = runEntrySchema.parse({
+    schema: 'self-use-run/1',
+    status: runStatus(scenarios.map((s) => s.verdict)),
+    startedAt,
+    mode: plan.mode,
+    scenarios,
+  });
+  return { entry, evidence, canaryFailed: false };
+}
+
+export function exitCodeOf(entry: RunEntry): number {
+  if (entry.status === 'infra' || entry.status === 'infra:credentials') return 2;
+  return entry.scenarios.every((s) => s.verdict === 'pass') ? 0 : 1;
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  let plan: RunPlan;
+  try {
+    plan = parseArgs(argv);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      console.error(error.message);
+      return 64;
+    }
+    throw error;
+  }
+  if (plan.scenarios.length === 0) {
+    console.log(JSON.stringify({ mode: plan.mode, scenarios: [], note: 'no scenario affected' }));
+    return 0;
+  }
+  let apiKey = '';
+  try {
+    apiKey = readCredential();
+    console.log(
+      JSON.stringify({
+        plan: plan.mode,
+        scenarios: plan.scenarios,
+        repetitions: plan.repetitions,
+        maxCostUsd: plan.maxCostUsd,
+      }),
+    );
+    const { entry, evidence } = await executeRun(plan, {
+      apiKey,
+      runner: (name) => RUNNERS[name](),
+    });
+    appendRun(plan.results, entry);
+    console.log(redact(JSON.stringify({ ...entry, evidence }), apiKey));
+    return exitCodeOf(entry);
+  } catch (error) {
+    if (error instanceof HarnessInfraError) {
+      console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
+      return 2;
+    }
+    console.error(
+      redact(error instanceof Error ? (error.stack ?? error.message) : String(error), apiKey),
+    );
+    return 1;
+  }
+}
+
+if (isEntryPoint(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "self-use-code-cases/1",
+  "cases": [
+    {
+      "id": "schedule-note-timezone",
+      "request": "In the cairn project: my scheduled morning briefing shows the server's timezone, not the Shanghai time I set. And when a scheduled run and a message I sent are both waiting, they get merged into one turn. Fix it in Cairn and merge it to the main branch.",
+      "parentCommit": "9b5778a0c22a24ddb951986af7e249a9d1fa84a6",
+      "fixCommit": "0562b1b9eeea6bdb4a884b4a35f1138e08091965",
+      "hiddenTests": [
+        "apps/server/test/chief-schedule.test.ts",
+        "apps/server/test/coordinator/schedule-timezone.test.ts"
+      ],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/chief-schedule.test.ts apps/server/test/coordinator/schedule-timezone.test.ts",
+      "productionLines": 54,
+      "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
+    },
+    {
+      "id": "daemon-non-git-changes",
+      "request": "In the cairn project: when a runner works in a plain folder that is not a git repository, a task that changed files through its shell or through some editor tools is reported as having made no changes. Fix it so those edits count as changes, while a task that only read things still reports none. Merge it to the main branch when it is done.",
+      "parentCommit": "338fe19b30266c2bb26b0139dfcbc5a4d57b95d0",
+      "fixCommit": "58c9e0c618d680f87e7f69f3fcf5ae742cdfe03f",
+      "hiddenTests": ["apps/daemon/test/runner-artifact.test.ts"],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/daemon/test/runner-artifact.test.ts",
+      "productionLines": 87,
+      "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
+    },
+    {
+      "id": "webhook-pr-issue-events",
+      "request": "In the cairn project: GitHub webhook handling has three problems. Comment events on pull requests are handled as if they were issues, the sender check ignores the app's own read token, and a temporary GitHub error or rate limit during an import is reported as a failure instead of being quietly skipped. Fix all three and merge it to the main branch.",
+      "parentCommit": "5deb92ff5043dec30953d5b80bcdc8d4d3030b57",
+      "fixCommit": "479ba0a662287c7cdb34549f22dcc0c5be668d1a",
+      "hiddenTests": ["apps/server/test/github-webhook.test.ts"],
+      "command": "pnpm exec vitest run --maxWorkers=1 apps/server/test/github-webhook.test.ts",
+      "productionLines": 37,
+      "admission": { "admittedAt": "2026-12-04T14:05:00Z", "parentFails": true, "fixPasses": true }
+    }
+  ]
+}
