@@ -37,14 +37,14 @@
       "totalBytes": 5546
     },
     ".claude/skills/verify-merge-gate/SKILL.md": {
-      "bodyBytes": 1719,
+      "bodyBytes": 956,
       "descriptionBytes": 236,
-      "totalBytes": 2001
+      "totalBytes": 1238
     },
     ".claude/skills/verify-step-claim/SKILL.md": {
-      "bodyBytes": 2176,
+      "bodyBytes": 1066,
       "descriptionBytes": 432,
-      "totalBytes": 2654
+      "totalBytes": 1544
     },
     ".cursor/skills/verify-cairn/SKILL.md": {
       "bodyBytes": 3272,
