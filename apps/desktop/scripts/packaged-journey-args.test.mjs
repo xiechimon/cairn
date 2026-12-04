@@ -61,3 +61,21 @@ test('parsePackagedJourneyArgs rejects missing appPath or unknown mode', () => {
   assert.throws(() => parsePackagedJourneyArgs(['/work/Cairn.app', '--mode', 'bogus']), /unknown/);
   assert.throws(() => parsePackagedJourneyArgs(['/work/Cairn.app', '--unknown']), /unknown option/);
 });
+
+test('packagedAppVersion reads the version the packaged app announces, so the remote host matches it', async () => {
+  const { packagedAppVersion } = await import('./packaged-journey.mjs');
+  const { makeTestTempDir, releaseTestTempDir } = await import('../../../scripts/test-tmpdir.mjs');
+  const { mkdirSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const scratch = makeTestTempDir('packaged-journey-version-');
+  try {
+    mkdirSync(join(scratch, 'Contents'), { recursive: true });
+    writeFileSync(
+      join(scratch, 'Contents', 'Info.plist'),
+      '<dict><key>CFBundleVersion</key>\n<string>9</string>\n<key>CFBundleShortVersionString</key>\n\t<string>0.1.1172</string></dict>',
+    );
+    assert.equal(packagedAppVersion(scratch), '0.1.1172');
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});

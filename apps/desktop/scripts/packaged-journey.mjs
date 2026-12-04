@@ -94,7 +94,14 @@ async function waitForRemote(url, child, logPath) {
   throw new Error(`remote server did not answer ${url}/api/remote/descriptor; log ${logPath}`);
 }
 
-async function startRemoteServer(evidenceDir, webDir) {
+export function packagedAppVersion(appRoot) {
+  const plist = readFileSync(join(appRoot, 'Contents', 'Info.plist'), 'utf8');
+  const match = plist.match(/<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/);
+  assert.ok(match, `${appRoot} has no CFBundleShortVersionString`);
+  return match[1].trim();
+}
+
+async function startRemoteServer(evidenceDir, webDir, version) {
   const home = mkdtempSync(join(tmpdir(), 'cairn-journey-server-'));
   const token = randomBytes(32).toString('hex');
   const port = await freePort();
@@ -109,6 +116,7 @@ async function startRemoteServer(evidenceDir, webDir) {
       CAIRN_REQUIRE_TOKEN: '1',
       CAIRN_DISABLE_EXTERNAL_CONNECTORS: '1',
       CAIRN_WEB_DIR: webDir,
+      ...(version === null ? {} : { CAIRN_SERVER_VERSION: version }),
       HOST: '127.0.0.1',
       PORT: String(port),
     },
@@ -295,6 +303,7 @@ async function main(argv) {
               mode === 'browser'
                 ? appRoot
                 : join(appRoot, 'Contents', 'Resources', 'server', 'web'),
+              mode === 'browser' ? null : packagedAppVersion(appRoot),
             );
       let running;
       let userData = null;
