@@ -1,14 +1,5 @@
 import assert from 'node:assert/strict';
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
@@ -17,9 +8,10 @@ import {
   collectTextFiles,
   domainRootText,
 } from '../tools/agent-text/text-set.mjs';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'agent-text-set-'));
+  const root = makeTestTempDir('agent-text-set-');
   const canonical = join(root, 'canonical');
   const work = join(root, 'work');
   for (const dir of [canonical, work]) {
@@ -58,7 +50,7 @@ test('text arms copy canonical text, remove skill bodies, or reduce to the minim
     assert.deepEqual(collectTextFiles(work), ['AGENTS.md', 'CLAUDE.md']);
     assert.equal(readFileSync(join(work, 'AGENTS.md'), 'utf8'), '# Cairn Development Rules\n');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });
 

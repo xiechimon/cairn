@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { runAgent } from '../tools/agent-text/run-agent.mjs';
@@ -10,9 +9,10 @@ import {
   optionValue,
   parseJudgeOutput,
 } from '../tools/agent-text/runner-utils.mjs';
+import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 test('changedFilesSince includes committed and uncommitted agent changes but excludes nothing else', () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-text-git-'));
+  const root = makeTestTempDir('agent-text-git-');
   try {
     execFileSync('git', ['init', '-q'], { cwd: root });
     writeFileSync(join(root, 'a.txt'), 'base\n');
@@ -36,7 +36,7 @@ test('changedFilesSince includes committed and uncommitted agent changes but exc
     writeFileSync(join(root, 'b.txt'), 'new\n');
     assert.deepEqual(changedFilesSince(root, baseline), ['a.txt', 'b.txt']);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });
 
@@ -57,7 +57,7 @@ test('optionValue distinguishes absent flags from positional arguments', () => {
 });
 
 test('runAgent runs overlapping agent processes instead of blocking the event loop', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-text-runner-'));
+  const root = makeTestTempDir('agent-text-runner-');
   try {
     const fake = join(root, 'fake-devin');
     writeFileSync(fake, '#!/bin/sh\necho out\necho err >&2\nsleep 1\n', { mode: 0o755 });
@@ -87,12 +87,12 @@ test('runAgent runs overlapping agent processes instead of blocking the event lo
     assert.equal(readFileSync(join(root, 'two.stderr'), 'utf8'), 'err\n');
     assert.ok(elapsed < 1_800, `overlapping runs took ${elapsed}ms`);
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });
 
 test('runAgent reports a timeout and preserves process output', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agent-text-runner-timeout-'));
+  const root = makeTestTempDir('agent-text-runner-timeout-');
   try {
     const fake = join(root, 'fake-devin');
     writeFileSync(fake, '#!/bin/sh\necho partial\nsleep 5\n', { mode: 0o755 });
@@ -113,6 +113,6 @@ test('runAgent reports a timeout and preserves process output', async () => {
     assert.equal(result.error.code, 'ETIMEDOUT');
     assert.equal(readFileSync(join(root, 'stdout'), 'utf8'), 'partial\n');
   } finally {
-    rmSync(root, { recursive: true, force: true });
+    releaseTestTempDir(root);
   }
 });
