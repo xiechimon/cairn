@@ -56,6 +56,7 @@ export class SegmentBuffer {
 export class SegmentEmitter {
   private readonly buffer = new SegmentBuffer();
   private emittedInMessage = false;
+  private readonly thinkingShown = new Set<string>();
 
   constructor(private readonly emit: (seg: SealedSegment) => Promise<void>) {}
 
@@ -64,6 +65,12 @@ export class SegmentEmitter {
   }
 
   async replace(kind: SegmentKind, text: string): Promise<void> {
+    if (
+      kind === 'thinking' &&
+      this.buffer.current()?.kind !== 'thinking' &&
+      this.thinkingShown.has(text)
+    )
+      return;
     await this.deliver(this.buffer.replace(kind, text));
   }
 
@@ -74,6 +81,7 @@ export class SegmentEmitter {
   discard(): void {
     this.buffer.discard();
     this.emittedInMessage = false;
+    this.thinkingShown.clear();
   }
 
   async endAssistantMessage(content: unknown): Promise<void> {
@@ -83,6 +91,7 @@ export class SegmentEmitter {
     if (hadRows || trailing !== null) {
       await this.deliver(trailing);
       this.emittedInMessage = false;
+      this.thinkingShown.clear();
       return;
     }
     const blocks = Array.isArray(content) ? content : [content];
@@ -101,11 +110,13 @@ export class SegmentEmitter {
     }
     await this.seal();
     this.emittedInMessage = false;
+    this.thinkingShown.clear();
   }
 
   private async deliver(seg: SealedSegment | null): Promise<void> {
     if (seg === null) return;
     this.emittedInMessage = true;
+    if (seg.kind === 'thinking') this.thinkingShown.add(seg.text);
     await this.emit(seg);
   }
 }

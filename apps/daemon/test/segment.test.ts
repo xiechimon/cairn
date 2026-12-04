@@ -149,6 +149,23 @@ describe('SegmentEmitter', () => {
     ]);
   });
 
+  test('a thinking block whose end arrives after the reply started shows once', async () => {
+    const { emitter, rows } = collectingEmitter();
+    await emitter.append('thinking', 'Checking the ');
+    await emitter.append('thinking', 'board');
+    await emitter.append('text', "I'll check the board now.");
+    await emitter.replace('thinking', 'Checking the board');
+    await emitter.seal();
+    await emitter.endAssistantMessage([
+      { type: 'thinking', thinking: 'Checking the board' },
+      { type: 'text', text: "I'll check the board now." },
+    ]);
+    expect(rows).toEqual([
+      { kind: 'thinking', text: 'Checking the board' },
+      { kind: 'text', text: "I'll check the board now." },
+    ]);
+  });
+
   test('two full messages in a row are both emitted', async () => {
     const { emitter, rows } = collectingEmitter();
     await emitter.endAssistantMessage([{ type: 'text', text: 'one' }]);
