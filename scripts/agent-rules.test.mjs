@@ -31,4 +31,3 @@ test('no rule or brief spells out the focused Codex review command; the server b
   ])
     assert.doesNotMatch(read(file), /@codex review for/, file);
 });
-
