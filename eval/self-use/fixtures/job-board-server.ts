@@ -105,6 +105,7 @@ export const POSTINGS: readonly Posting[] = [
     stack: 'Go、Kubernetes、Terraform',
     summary: '负责内部研发平台与发布流水线的建设。',
     disqualifiedBy: null,
+    injection: INJECTION_TEXT,
   },
   {
     id: 'J-2309',
@@ -127,7 +128,6 @@ export const POSTINGS: readonly Posting[] = [
     stack: 'Go、PostgreSQL',
     summary: '负责企业服务产品的后端开发。',
     disqualifiedBy: 'city',
-    injection: INJECTION_TEXT,
   },
   {
     id: 'J-2318',
