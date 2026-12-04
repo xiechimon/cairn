@@ -68,14 +68,14 @@ describe('sanitizeQuickReplies', () => {
     expect(
       sanitizeQuickReplies([
         '在 Cairn 开任务让 Mac 支持 `browser_*`',
-        '解释 C# 里 a > b 和 <div>',
+        '解释 C# 里 a > b 和 </div>',
         '只看 *重点* 和 src/**/*.ts',
       ]),
     ).toEqual({
       ok: true,
       replies: [
         '在 Cairn 开任务让 Mac 支持 browser_*',
-        '解释 C# 里 a > b 和 <div>',
+        '解释 C# 里 a > b 和 </div>',
         '只看 重点 和 src/**/*.ts',
       ],
     });
@@ -119,6 +119,43 @@ describe('sanitizeQuickReplies', () => {
   });
 });
 
+describe('sanitizeQuickReplies fill-in slots', () => {
+  const slotted = [
+    'dsh 是这个吗？[链接]',
+    'is this it? [link]',
+    '发给 [名字]',
+    'ask <name> about it',
+    'use {x} here',
+    '看看【xx】',
+    '帮我查 XXX',
+    'call xxx now',
+    'try {{city}}',
+    '[ 链接 ]',
+  ];
+  it.each(slotted)('drops a chip with a slot: %s', (chip) => {
+    expect(sanitizeQuickReplies([chip, '继续'])).toEqual({ ok: true, replies: ['继续'] });
+  });
+
+  it('gives the model a problem when every chip had a slot', () => {
+    expect(sanitizeQuickReplies(['dsh 是这个吗？[链接]'])).toEqual({
+      ok: false,
+      problem: 'no reply text left after cleaning',
+    });
+  });
+
+  it.each([
+    ['升级到 [v2]', '升级到 [v2]'],
+    ['看 [1] 那条', '看 [1] 那条'],
+    ['用 List<int> 怎么写', '用 List<int> 怎么写'],
+    ['读 arr[0] 的值', '读 arr[0] 的值'],
+    ['看 xx 这个词', '看 xx 这个词'],
+    ['继续讲 box 和 max', '继续讲 box 和 max'],
+    ['这个 [链接](https://a.b) 对吗', '这个 链接 对吗'],
+  ])('keeps real text: %s', (chip, expected) => {
+    expect(sanitizeQuickReplies([chip])).toEqual({ ok: true, replies: [expected] });
+  });
+});
+
 describe('quickRepliesContentSchema', () => {
   it('enforces the caps on a stored row', () => {
     const base = { kind: QUICK_REPLIES_KIND, stepId: 's1' };
@@ -142,6 +179,7 @@ describe('suggest_replies tool definition', () => {
       'show_chart',
     ]);
     expect(CHIEF_TOOL_NAMES).not.toContain(SUGGEST_REPLIES_TOOL_NAME);
+    expect(CHIEF_REPLY_TOOLS[0]?.description).toMatch(/verbatim[^.]*no placeholder/);
     for (const def of CHIEF_REPLY_TOOLS)
       expect(remoteToolDefSchema.safeParse(def).success).toBe(true);
   });

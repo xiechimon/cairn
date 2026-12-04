@@ -30,6 +30,16 @@ export function quickRepliesRowId(stepId: string): string {
   return `${QUICK_REPLIES_ROW_ID_PREFIX}${stepId}`;
 }
 
+const SLOT_PAIRS =
+  /(?<![A-Za-z0-9_])(?:\[[^[\]\n]{1,40}\]|\u3010[^\u3010\u3011\n]{1,40}\u3011|<[^/<>\n][^<>\n]{0,39}>|\{\{?[^{}\n]{1,40}\}?\})/gu;
+const NUMERIC_TAG = /^.[v]?\d[\d.]*.$/i;
+const BARE_X_SLOT = /(?<![\p{L}\p{N}_])x{3,}(?![\p{L}\p{N}_])/iu;
+
+function hasFillInSlot(text: string): boolean {
+  if (BARE_X_SLOT.test(text)) return true;
+  return (text.match(SLOT_PAIRS) ?? []).some((slot) => !NUMERIC_TAG.test(slot));
+}
+
 export type QuickRepliesSanitized =
   | { ok: true; replies: string[] }
   | { ok: false; problem: string };
@@ -57,7 +67,7 @@ export function sanitizeQuickReplies(raw: unknown): QuickRepliesSanitized {
       .replace(/(^|[^\p{L}\p{N}_*])\*(?=[^\s*])([^*]*?[^\s*])\*(?![\p{L}\p{N}_*])/gu, '$1$2')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!/[\p{L}\p{N}]/u.test(text)) continue;
+    if (!/[\p{L}\p{N}]/u.test(text) || hasFillInSlot(text)) continue;
     const length = [...text].length;
     if (length > QUICK_REPLY_MAX_CHARS) {
       return {
