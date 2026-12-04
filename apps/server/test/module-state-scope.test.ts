@@ -69,6 +69,8 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
   'apps/server/src/services/computer-call-store.ts:pendingCalls':
     'in-flight computer calls keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',
+  'apps/server/src/services/computer-call-store.ts:runnerHeardAt':
+    'when this process last heard a runner frame for an in-flight call keyed on unique callIds; cleared on settle and by dropComputerWaiters',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
     'in-server coordinator capture registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',

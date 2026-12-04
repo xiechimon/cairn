@@ -6,7 +6,7 @@ import {
   redactSecrets,
   type UserRecord,
 } from '@cairn/shared';
-import { and, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { computerCall } from '../db/schema.js';
@@ -24,6 +24,7 @@ export const COMPUTER_SCREEN_DEADLINE_MS = 2 * 60_000;
 export const COMPUTER_START_ALLOWANCE_MS = 5 * 60_000;
 export const COMPUTER_OTHER_DEADLINE_MS = 10 * 60_000;
 export const COMPUTER_STORED_PARAM_CHARS = 8 * 1024;
+export const COMPUTER_RUNNER_SILENCE_MS = 2 * 60_000;
 
 export const COMPUTER_NOT_CONNECTED = 'the computer is not connected';
 export const COMPUTER_INTERRUPTED = 'interrupted, may have partially run; it was not retried';
@@ -34,6 +35,7 @@ export const SHELL_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'user_computer_shell',
   'bash',
 ]);
+const UNBOUNDED_TOOLS: ReadonlySet<ComputerTool> = new Set(['user_computer_shell', 'shell']);
 const SCREEN_TOOLS: ReadonlySet<ComputerTool> = new Set([
   'computer_observe',
   'computer_act',
@@ -77,6 +79,8 @@ type ComputerCallSettledHook = (
 ) => void;
 
 const pendingCalls = new Map<string, PendingComputerCall>();
+const runnerHeardAt = new Map<string, number>();
+let runnerWatchSince = nowMs();
 let settledHook: ComputerCallSettledHook | null = null;
 
 export function setComputerCallSettledHook(hook: ComputerCallSettledHook | null): void {
@@ -104,6 +108,18 @@ export function getPendingComputerCall(callId: string): PendingComputerCall | un
 export function dropComputerWaiters(): void {
   for (const call of pendingCalls.values()) call.dispose();
   pendingCalls.clear();
+  runnerHeardAt.clear();
+  runnerWatchSince = nowMs();
+}
+
+export function noteComputerRunnerFrames(callId: string, at: number): void {
+  runnerHeardAt.set(callId, at);
+}
+
+function runnerIsStreaming(row: ComputerCallRow, now: number): boolean {
+  if (row.startedAt === null) return false;
+  const heardAt = Math.max(runnerHeardAt.get(row.id) ?? row.startedAt, runnerWatchSince);
+  return now - heardAt < COMPUTER_RUNNER_SILENCE_MS;
 }
 
 export function computerCallId(stepId: string, toolCallId: string, attempt = 1): string {
@@ -217,6 +233,7 @@ export function settleComputerCall(
   const live = pendingCalls.get(callId);
   const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
   if (!row || !isFinalComputerCallState(row.state)) return;
+  runnerHeardAt.delete(callId);
   if (live) {
     pendingCalls.delete(callId);
     live.dispose();
@@ -286,6 +303,27 @@ export function stopThreadBackgroundComputerCalls(
   return updated.changes;
 }
 
+function expireComputerCall(db: Db, row: ComputerCallRow, now: number): boolean {
+  const updated = db
+    .update(computerCall)
+    .set({
+      ...(row.replaySafe
+        ? { state: 'error' as const, errorMessage: 'the computer call timed out' }
+        : { state: 'interrupted' as const, errorMessage: 'the deadline passed with no result' }),
+      errorDelivery: 'unknown',
+      finishedAt: now,
+    })
+    .where(
+      and(
+        eq(computerCall.id, row.id),
+        inArray(computerCall.state, ['dispatched', 'running']),
+        isNull(computerCall.finishedAt),
+      ),
+    )
+    .run();
+  return updated.changes > 0;
+}
+
 export function sweepExpiredBackgroundComputerCalls(
   deps: { db: Db } & ComputerCallWakeDeps,
   now: number = nowMs(),
@@ -297,64 +335,18 @@ export function sweepExpiredBackgroundComputerCalls(
       and(
         inArray(computerCall.state, ['dispatched', 'running']),
         lte(computerCall.deadlineAt, now),
+        ne(computerCall.tool, 'request_takeover'),
       ),
     )
     .all()
-    .filter(
-      (row) =>
-        isBackgroundedComputerCall(row) ||
-        (SHELL_TOOLS.has(row.tool as ComputerTool) &&
-          row.startedAt === null &&
-          getPendingComputerCall(row.id) === undefined),
-    );
+    .filter((row) => !runnerIsStreaming(row, now));
   let count = 0;
   for (const row of candidates) {
-    const updated = deps.db
-      .update(computerCall)
-      .set({
-        state: 'interrupted',
-        errorMessage: 'the deadline passed with no result',
-        errorDelivery: 'unknown',
-        finishedAt: now,
-      })
-      .where(
-        and(
-          eq(computerCall.id, row.id),
-          inArray(computerCall.state, ['dispatched', 'running']),
-          isNull(computerCall.finishedAt),
-        ),
-      )
-      .run();
-    if (updated.changes > 0) {
-      count += 1;
-      settleComputerCall(deps.db, row.id, deps.hub, deps);
-    }
+    if (!expireComputerCall(deps.db, row, now)) continue;
+    count += 1;
+    settleComputerCall(deps.db, row.id, deps.hub, deps);
   }
   return count;
-}
-
-function expireComputerCall(db: Db, callId: string, wakeDeps: ComputerCallWakeDeps): void {
-  const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-  if (!row) {
-    settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
-    return;
-  }
-  if (isFinalComputerCallState(row.state)) {
-    settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
-    return;
-  }
-  if (row.tool === 'user_computer_shell' || row.tool === 'shell') return;
-  db.update(computerCall)
-    .set({
-      ...(row.replaySafe
-        ? { state: 'error' as const, errorMessage: 'the computer call timed out' }
-        : { state: 'interrupted' as const, errorMessage: 'the deadline passed with no result' }),
-      errorDelivery: 'unknown',
-      finishedAt: nowMs(),
-    })
-    .where(eq(computerCall.id, callId))
-    .run();
-  settleComputerCall(db, callId, wakeDeps.hub, wakeDeps);
 }
 
 export function openPendingComputerCall(
@@ -375,12 +367,17 @@ export function openPendingComputerCall(
   };
   const timer = setTimeout(
     () => {
-      const detached = onDeadline?.();
-      if (detached !== null && detached !== undefined) {
-        resolve(detached);
-        return;
+      const now = nowMs();
+      const row = deps.db.select().from(computerCall).where(eq(computerCall.id, call.callId)).get();
+      if (row && !isFinalComputerCallState(row.state)) {
+        if (UNBOUNDED_TOOLS.has(row.tool) && runnerIsStreaming(row, now)) {
+          const detached = onDeadline?.();
+          if (detached !== null && detached !== undefined) resolve(detached);
+          return;
+        }
+        expireComputerCall(deps.db, row, now);
       }
-      expireComputerCall(deps.db, call.callId, wakeDeps);
+      settleComputerCall(deps.db, call.callId, wakeDeps.hub, wakeDeps);
     },
     Math.max(0, call.deadlineAt - nowMs()),
   );

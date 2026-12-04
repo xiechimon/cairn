@@ -72,6 +72,7 @@ import {
   COMPUTER_OTHER_DEADLINE_MS,
   COMPUTER_OUTPUT_HEAD_CHARS,
   COMPUTER_OUTPUT_TAIL_CHARS,
+  COMPUTER_RUNNER_SILENCE_MS,
   COMPUTER_SCREEN_DEADLINE_MS,
   COMPUTER_SHELL_COMMAND_TIMEOUT_DEFAULT_MS,
   COMPUTER_SHELL_COMMAND_TIMEOUT_MAX_MS,
@@ -87,6 +88,7 @@ import {
   isBackgroundedComputerCall,
   isBackgroundShellTool,
   isFinalComputerCallState,
+  noteComputerRunnerFrames,
   openPendingComputerCall,
   type PendingComputerCall,
   publishComputerCallChanged,
@@ -140,6 +142,7 @@ export {
   COMPUTER_OTHER_DEADLINE_MS,
   COMPUTER_OUTPUT_HEAD_CHARS,
   COMPUTER_OUTPUT_TAIL_CHARS,
+  COMPUTER_RUNNER_SILENCE_MS,
   COMPUTER_SCREEN_DEADLINE_MS,
   COMPUTER_SHELL_COMMAND_TIMEOUT_DEFAULT_MS,
   COMPUTER_SHELL_COMMAND_TIMEOUT_MAX_MS,
@@ -317,7 +320,12 @@ function runningInBackgroundResult(
 function buildBackgroundShellWakePrompt(row: CallRow): string {
   const command = typeof row.params.command === 'string' ? redact(row.params.command) : '';
   const summary = resultOfComputerCallRow(row).text.trim().slice(0, 4_000);
-  const exitLine = row.state === 'done' ? `done (exit code ${row.exitCode ?? 0})` : row.state;
+  const exitLine =
+    row.state === 'done'
+      ? `done (exit code ${row.exitCode ?? 0})`
+      : row.state === 'interrupted' && row.errorMessage !== null
+        ? `interrupted (${row.errorMessage})`
+        : row.state;
   const where = row.tool === 'bash' ? 'workspace' : 'Mac';
   return [
     `Background ${where} shell command (${row.id}) finished: ${exitLine}.`,
@@ -485,6 +493,7 @@ export function receiveComputerFrames(
         pending: null,
         finished: cancelled,
         publishOutput: false,
+        heardAt: null,
       };
     }
     if (FINISHED_STATES.has(row.state) || (cancelled && row.finishedAt !== null)) {
@@ -494,13 +503,16 @@ export function receiveComputerFrames(
     const secrets = browserSecretsForRedaction(callId, now);
     const { patch, pending } = applyFrames(row, fresh, now, secrets);
     tx.update(computerCall).set(patch).where(eq(computerCall.id, callId)).run();
+    const finished = patch.finishedAt !== undefined || cancelled;
     return {
       response: { ok: true as const, cancelled },
       pending,
-      finished: patch.finishedAt !== undefined || cancelled,
+      finished,
       publishOutput: fresh.some((frame) => frame.kind === 'output'),
+      heardAt: finished ? null : now,
     };
   });
+  if (result.heardAt !== null) noteComputerRunnerFrames(callId, result.heardAt);
   if (result.pending === '') pendingOutput.delete(callId);
   else if (result.pending !== null) pendingOutput.set(callId, result.pending);
   const live = getPendingComputerCall(callId);

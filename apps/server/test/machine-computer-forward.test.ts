@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { ComputerCall, ComputerFrame, ComputerTool, MachineStreamEvent } from '@cairn/shared';
 import { OWN_COMPUTER_NO_MAC } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { computerMachineName as daemonComputerMachineName } from '../../daemon/src/computer/real-screen.js';
 import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
@@ -20,6 +20,7 @@ import {
   COMPUTER_BUSY,
   COMPUTER_EXECUTION_LEASE_MS,
   COMPUTER_NOT_CONNECTED,
+  COMPUTER_RUNNER_SILENCE_MS,
   COMPUTER_SCREEN_DEADLINE_MS,
   COMPUTER_START_ALLOWANCE_MS,
   COMPUTER_USER_CONTROL,
@@ -777,72 +778,28 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
     expect(wakes[0]?.prompt).toContain('finished: interrupted');
   });
 
-  test('a Shell call past its wait detaches to the background and wakes the thread when it finishes', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
-    const { s, deps } = boot();
-    s.db
-      .update(chiefThreadTable)
-      .set({ archivedAt: null })
-      .where(eq(chiefThreadTable.id, THREAD))
-      .run();
-    addMachine(s, 'omarchy', { computer: true });
-    s.db
-      .update(machineTable)
-      .set({
-        kind: 'local',
-        capabilities: {
-          mcpServers: [],
-          skills: [],
-          computer: true,
-          ownComputer: true,
-          ownComputerShell: true,
-          hostPermissions: {
-            accessibility: 'granted',
-            automation: 'unknown',
-            screenRecording: 'granted',
-          },
-        },
-      })
-      .where(eq(machineTable.id, 'omarchy'))
-      .run();
-    s.db.update(stepTable).set({ machineId: 'omarchy' }).where(eq(stepTable.id, 'step-a')).run();
-    connect(s, 'omarchy');
-    const body = {
-      computer: true as const,
-      name: 'user_computer_shell' as const,
-      toolCallId: 'tc-shell',
-      params: { command: 'sleep 10', timeoutMs: 1_000 },
-    };
-    const result = forwardComputerCall(deps, 'omarchy', 'step-a', body);
-    await vi.advanceTimersByTimeAsync(31_000);
-    const parsed = JSON.parse((await result).text) as {
-      status?: string;
-      backgroundCallId?: string;
-    };
-    expect(parsed.status).toBe('running_in_background');
-    const id = computerCallId('step-a', 'tc-shell');
-    expect(parsed.backgroundCallId).toBe(id);
-    expect(callRow(s, id).finishedAt).toBeNull();
-    expect(callRow(s, id).params.backgroundThreadId).toBe(THREAD);
+  describe('a computer call that outlives its deadline', () => {
+    const DEPLOY_OPEN_CALLS = sql`select count(*) as open from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'`;
 
-    receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'BUILD_OK')], {
-      machineHub: s.machineHub,
-      convHub: s.convHub,
-      user: s.user,
-    });
-    const wakes = s.db
-      .select()
-      .from(stepTable)
-      .where(eq(stepTable.buildId, THREAD))
-      .all()
-      .filter((row) => (row.prompt ?? '').includes(`provenance=shell:${id}`));
-    expect(wakes).toHaveLength(1);
-    expect(callRow(s, id).state).toBe('done');
-  });
+    function world(s: TestServer) {
+      const wakeDeps = { machineHub: s.machineHub, convHub: s.convHub, user: s.user };
+      return {
+        tick: () => sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub, ...wakeDeps }),
+        deployBlockers: () => s.db.get<{ open: number }>(DEPLOY_OPEN_CALLS)?.open,
+        wakes: (id: string) =>
+          s.db
+            .select()
+            .from(stepTable)
+            .where(eq(stepTable.buildId, THREAD))
+            .all()
+            .filter((row) => (row.prompt ?? '').includes(`provenance=shell:${id}`)),
+        frames: (id: string, frames: ComputerFrame[]) =>
+          receiveComputerFrames(s.db, s.hub, 'omarchy', id, frames, wakeDeps),
+      };
+    }
 
-  describe('a shell call that outlives its deadline with no result', () => {
-    async function detachedMacShell(toolCallId: string) {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    function macShell() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
       const { s, deps } = boot();
       s.db
         .update(chiefThreadTable)
@@ -870,97 +827,202 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
         .where(eq(machineTable.id, 'omarchy'))
         .run();
       s.db.update(stepTable).set({ machineId: 'omarchy' }).where(eq(stepTable.id, 'step-a')).run();
-      const pushed = connect(s, 'omarchy');
-      const result = forwardComputerCall(deps, 'omarchy', 'step-a', {
-        computer: true,
-        name: 'user_computer_shell',
-        toolCallId,
-        params: { command: 'sleep 10', timeoutMs: 1_000 },
-      });
-      await vi.advanceTimersByTimeAsync(31_000);
-      await result;
-      const id = computerCallId('step-a', toolCallId);
-      return { s, id, deadlineAt: pushed[0]?.deadlineAt ?? 0 };
+      connect(s, 'omarchy');
+      return {
+        s,
+        ...world(s),
+        run: (toolCallId: string, detachSignal?: AbortSignal) =>
+          forwardComputerCall(
+            deps,
+            'omarchy',
+            'step-a',
+            {
+              computer: true,
+              name: 'user_computer_shell',
+              toolCallId,
+              params: { command: 'make resume.pdf', timeoutMs: 1_000 },
+            },
+            detachSignal === undefined ? {} : { detachSignal },
+          ),
+        endTurn: () => {
+          s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-a')).run();
+          stopStepComputer(deps, 'step-a', { includeBackgrounded: false });
+        },
+      };
     }
 
-    test('a call the Mac never started is closed by the sweep once its turn has detached it', async () => {
-      const { s, id, deadlineAt } = await detachedMacShell('tc-never-started');
-      s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-a')).run();
-      const open = callRow(s, id);
-      expect(open.state).toBe('dispatched');
-      expect(open.startedAt).toBeNull();
-      expect(open.params.backgroundThreadId).toBe(THREAD);
+    test('a Mac shell the Mac never acknowledged ends at its deadline instead of waiting in the background', async () => {
+      const mac = macShell();
+      const id = computerCallId('step-a', 'tc-never-acked');
+      const result = mac.run('tc-never-acked');
+      await vi.advanceTimersByTimeAsync(31_000);
+      const answer = (await result).text;
+      mac.endTurn();
+      await vi.advanceTimersByTimeAsync(5_000);
+      mac.tick();
 
-      expect(
-        sweepExpiredBackgroundComputerCalls(
-          { db: s.db, hub: s.hub, machineHub: s.machineHub, convHub: s.convHub },
-          deadlineAt + 1,
-        ),
-      ).toBe(1);
-      const closed = callRow(s, id);
-      expect(closed.state).toBe('interrupted');
-      expect(closed.errorMessage).toBe('the deadline passed with no result');
-      expect(closed.errorDelivery).toBe('unknown');
-      expect(closed.finishedAt).not.toBeNull();
+      const row = callRow(mac.s, id);
+      expect(row.state).toBe('interrupted');
+      expect(row.errorMessage).toBe('the deadline passed with no result');
+      expect(row.errorDelivery).toBe('unknown');
+      expect(row.startedAt).toBeNull();
+      expect(mac.deployBlockers()).toBe(0);
+      expect(mac.wakes(id)).toHaveLength(0);
+      expect(answer).not.toContain('running_in_background');
+      expect(answer).toContain('interrupted, may have partially run');
+      expect(() =>
+        mac.frames(id, [
+          {
+            kind: 'error',
+            seq: 1,
+            message: 'The call deadline had already passed, so nothing ran',
+            delivery: 'not_delivered',
+          },
+        ]),
+      ).toThrow('already interrupted');
     });
 
-    test('a never-started shell nobody awaits any more is closed, and a late frame from the Mac is refused', async () => {
-      const { s, id, deadlineAt } = await detachedMacShell('tc-orphan');
-      s.db
-        .update(computerCallTable)
-        .set({ params: { command: 'sleep 10', timeoutMs: 1_000 } })
-        .where(eq(computerCallTable.id, id))
-        .run();
-      dropComputerWaiters();
-      expect(callRow(s, id).params.backgroundThreadId).toBeUndefined();
+    test('a Mac shell still running at its deadline detaches and wakes the thread when it finishes', async () => {
+      const mac = macShell();
+      const id = computerCallId('step-a', 'tc-shell');
+      const result = mac.run('tc-shell');
+      await vi.advanceTimersByTimeAsync(5_000);
+      mac.frames(id, [{ kind: 'output', seq: 1, stream: 'stdout', text: 'building' }]);
+      await vi.advanceTimersByTimeAsync(26_000);
+      const parsed = JSON.parse((await result).text) as {
+        status?: string;
+        backgroundCallId?: string;
+      };
+      expect(parsed.status).toBe('running_in_background');
+      expect(parsed.backgroundCallId).toBe(id);
+      expect(callRow(mac.s, id).finishedAt).toBeNull();
+      expect(callRow(mac.s, id).params.backgroundThreadId).toBe(THREAD);
 
-      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(1);
-      expect(callRow(s, id).state).toBe('interrupted');
+      mac.frames(id, [done(2, 'BUILD_OK')]);
+      expect(mac.wakes(id)).toHaveLength(1);
+      expect(callRow(mac.s, id).state).toBe('done');
+    });
 
-      expect(() => receiveComputerFrames(s.db, s.hub, 'omarchy', id, [done(1, 'LATE')])).toThrow(
+    test('a backgrounded Mac shell keeps running while the Mac streams past its deadline, and the tick closes it once the Mac falls silent', async () => {
+      const mac = macShell();
+      const id = computerCallId('step-a', 'tc-streaming');
+      const result = mac.run('tc-streaming');
+      let seq = 0;
+      await vi.advanceTimersByTimeAsync(5_000);
+      mac.frames(id, [{ kind: 'heartbeat', seq: ++seq }]);
+      await vi.advanceTimersByTimeAsync(26_000);
+      expect(JSON.parse((await result).text).status).toBe('running_in_background');
+      mac.endTurn();
+
+      for (let beat = 0; beat < 18; beat += 1) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        mac.frames(id, [{ kind: 'heartbeat', seq: ++seq }]);
+        expect(mac.tick()).toBe(0);
+      }
+      expect(callRow(mac.s, id).state).toBe('running');
+      expect(mac.deployBlockers()).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(COMPUTER_RUNNER_SILENCE_MS - 1);
+      expect(mac.tick()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(mac.tick()).toBe(1);
+      const row = callRow(mac.s, id);
+      expect(row.state).toBe('interrupted');
+      expect(row.errorMessage).toBe('the deadline passed with no result');
+      expect(mac.deployBlockers()).toBe(0);
+      const wakes = mac.wakes(id);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.prompt).toContain(
+        'finished: interrupted (the deadline passed with no result)',
+      );
+      expect(() => mac.frames(id, [{ kind: 'heartbeat', seq: ++seq }])).toThrow(
         'already interrupted',
       );
-      expect(callRow(s, id).state).toBe('interrupted');
     });
 
-    test('a started backgrounded shell is left running before its deadline and interrupted after it', async () => {
-      const { s, id, deadlineAt } = await detachedMacShell('tc-running');
-      receiveComputerFrames(s.db, s.hub, 'omarchy', id, [
-        { kind: 'output', seq: 1, stream: 'stdout', text: 'tick' },
-      ]);
+    test('a Mac shell detached before the Mac answered is left alone until its deadline, then closed with one wake that says why', async () => {
+      const mac = macShell();
+      const id = computerCallId('step-a', 'tc-detached');
+      const detach = new AbortController();
+      detach.abort();
+      const result = mac.run('tc-detached', detach.signal);
+      expect(JSON.parse((await result).text).status).toBe('running_in_background');
+      mac.endTurn();
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mac.tick()).toBe(0);
+      expect(callRow(mac.s, id).state).toBe('dispatched');
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      mac.tick();
+      expect(callRow(mac.s, id).state).toBe('interrupted');
+      expect(mac.deployBlockers()).toBe(0);
+      const wakes = mac.wakes(id);
+      expect(wakes).toHaveLength(1);
+      expect(wakes[0]?.prompt).toContain(
+        'finished: interrupted (the deadline passed with no result)',
+      );
+    });
+
+    test('a running Mac shell whose turn ended without it is closed once its deadline passes and the Mac has been silent since the restart', async () => {
+      const mac = macShell();
+      const id = computerCallId('step-a', 'tc-restarted');
+      mac.run('tc-restarted').catch(() => {});
+      await vi.advanceTimersByTimeAsync(5_000);
+      mac.frames(id, [{ kind: 'output', seq: 1, stream: 'stdout', text: 'page 1' }]);
+      await vi.advanceTimersByTimeAsync(1_000);
       dropComputerWaiters();
-      expect(callRow(s, id).state).toBe('running');
+      const restartedAt = Date.now();
+      mac.s.db.update(stepTable).set({ status: 'stopped' }).where(eq(stepTable.id, 'step-a')).run();
 
-      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt - 1)).toBe(0);
-      expect(callRow(s, id).state).toBe('running');
-      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(1);
-      expect(callRow(s, id).state).toBe('interrupted');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(mac.tick()).toBe(0);
+      expect(callRow(mac.s, id).state).toBe('running');
+
+      await vi.advanceTimersByTimeAsync(restartedAt + COMPUTER_RUNNER_SILENCE_MS - Date.now());
+      expect(mac.tick()).toBe(1);
+      const row = callRow(mac.s, id);
+      expect(row.state).toBe('interrupted');
+      expect(row.errorMessage).toBe('the deadline passed with no result');
+      expect(mac.deployBlockers()).toBe(0);
+      expect(mac.wakes(id)).toHaveLength(0);
     });
 
-    test('a started foreground shell with no waiter is not closed by the never-started rule', async () => {
-      const { s, id, deadlineAt } = await detachedMacShell('tc-started-fg');
-      s.db
-        .update(computerCallTable)
-        .set({ params: { command: 'sleep 10' }, startedAt: deadlineAt - 500 })
-        .where(eq(computerCallTable.id, id))
-        .run();
-      dropComputerWaiters();
+    test.each([
+      ['computer_act', { command: 'ls' }, 'interrupted', 'the deadline passed with no result'],
+      ['computer_observe', {}, 'error', 'the computer call timed out'],
+    ] as const)(
+      'a %s call a restarted server lost track of is closed by the tick after its deadline',
+      async (tool, params, state, message) => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const { s, deps } = boot();
+        addMachine(s, 'omarchy', { computer: true });
+        const pushed = connect(s, 'omarchy');
+        forwardComputerCall(deps, 'sidecar', 'step-a', {
+          computer: true,
+          name: tool,
+          toolCallId: 'tc-lost',
+          params,
+        }).catch(() => {});
+        await vi.advanceTimersByTimeAsync(1_000);
+        const id = computerCallId('step-a', 'tc-lost');
+        expect(callRow(s, id).state).toBe('dispatched');
+        dropComputerWaiters();
+        s.db.update(stepTable).set({ status: 'stopped' }).where(eq(stepTable.id, 'step-a')).run();
+        const lost = world(s);
 
-      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(0);
-      expect(callRow(s, id).state).toBe('dispatched');
-    });
-
-    test('a never-started foreground shell whose turn still awaits it is left to that turn', async () => {
-      const { s, id, deadlineAt } = await detachedMacShell('tc-awaited');
-      s.db
-        .update(computerCallTable)
-        .set({ params: { command: 'sleep 10' } })
-        .where(eq(computerCallTable.id, id))
-        .run();
-
-      expect(sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub }, deadlineAt + 1)).toBe(0);
-      expect(callRow(s, id).state).toBe('dispatched');
-    });
+        await vi.advanceTimersByTimeAsync((pushed[0]?.deadlineAt ?? 0) - Date.now() - 1);
+        expect(lost.tick()).toBe(0);
+        expect(lost.deployBlockers()).toBe(1);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(lost.tick()).toBe(1);
+        const row = callRow(s, id);
+        expect(row.state).toBe(state);
+        expect(row.errorMessage).toBe(message);
+        expect(lost.deployBlockers()).toBe(0);
+        expect(lost.wakes(id)).toHaveLength(0);
+      },
+    );
   });
 
   test('deadlines follow Rakazo: shell timeout plus 30 s, screen 2 min, the rest 10 min', () => {
