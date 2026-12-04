@@ -108,7 +108,6 @@ export async function requestMerge(
   if (projectRow?.repoKind === 'local') {
     if (todoRow.phase === 'failed') assertDeliveredBuild(deps, row);
     else if (todoRow.phase !== 'done') assertPhaseTransition(todoRow.phase, 'done');
-    assertMergeTools(deps, todoRow);
     const git = deps.gitOps ?? systemGitOps;
     const localPath = projectRow.localPath;
     if (localPath === null) {
@@ -129,6 +128,7 @@ export async function requestMerge(
       insertGateAnnouncement(deps, buildId, MERGE_ANNOUNCEMENT, actor ?? deps.user.displayName);
       return { state: 'requested', stepId: res.stepId };
     }
+    assertMergeTools(deps, todoRow);
     const listing = await git.listBranches(localPath).catch(() => null);
     if (listing === null || listing.defaultBranch === null) {
       throw new HttpError(409, t('http.merge.local_default_branch_unreadable'));

@@ -64,7 +64,13 @@ import {
   machineRuntimeAvailable,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
-import { DEFAULT_SESSION_MODEL, DEFAULT_SESSION_PROVIDER } from './routing-migration.js';
+import {
+  DEFAULT_SESSION_MODEL,
+  DEFAULT_SESSION_PROVIDER,
+  defaultWorkPolicy,
+  storedWorkPolicy,
+  type WorkPolicyValues,
+} from './routing-migration.js';
 import type { RouteProfile } from './routing-types.js';
 import { isKeylessEndpoint } from './source-tiers.js';
 
@@ -435,20 +441,21 @@ function policyUse(kind: StepKind): 'session' | 'review' | null {
   return kind === 'review' ? 'review' : null;
 }
 
+export function workPolicyFor(
+  db: Pick<Db, 'select'>,
+  teamId: string,
+  use: PolicyUse,
+): WorkPolicyValues {
+  return storedWorkPolicy(db, teamId, use) ?? defaultWorkPolicy(use);
+}
+
 export function policyForStep(
   db: Pick<Db, 'select'>,
   todoRow: Pick<RoutedTodo, 'teamId'>,
   kind: StepKind,
-): WorkPolicyRow | null {
+): WorkPolicyValues | null {
   const use = policyUse(kind);
-  if (use === null) return null;
-  return (
-    db
-      .select()
-      .from(workPolicy)
-      .where(and(eq(workPolicy.teamId, todoRow.teamId), eq(workPolicy.use, use)))
-      .get() ?? null
-  );
+  return use === null ? null : workPolicyFor(db, todoRow.teamId, use);
 }
 
 export function withOverride(
@@ -505,7 +512,7 @@ export function setTodoPlatform(
 
 export function routeProfile(
   route: RoutingRuleRow,
-  policy: WorkPolicyRow | null = null,
+  policy: WorkPolicyValues | null = null,
   override: RouteOverride | null = null,
 ): RouteProfile {
   const session = route.use === 'session';
@@ -1014,24 +1021,22 @@ export function upsertWorkPolicy(
   use: PolicyUse,
   body: PatchWorkPolicyBody,
 ): WorkPolicyRecord {
-  const existing = db
-    .select()
-    .from(workPolicy)
-    .where(and(eq(workPolicy.teamId, teamId), eq(workPolicy.use, use)))
-    .get();
+  const existing = storedWorkPolicy(db, teamId, use);
   const now = nowMs();
-  if (existing === undefined) {
+  if (existing === null) {
     const id = newRecordId();
+    const defaults = defaultWorkPolicy(use);
     db.insert(workPolicy)
       .values({
         id,
         teamId,
         use,
-        tools: filterAgentTools(body.tools ?? []),
+        tools: filterAgentTools(body.tools ?? defaults.tools),
         mcpServers: [],
-        skillsAllowlist: body.skillsAllowlist ?? null,
-        defaultSkill: body.defaultSkill ?? null,
-        secrets: body.secrets ?? [],
+        skillsAllowlist:
+          body.skillsAllowlist === undefined ? defaults.skillsAllowlist : body.skillsAllowlist,
+        defaultSkill: body.defaultSkill === undefined ? defaults.defaultSkill : body.defaultSkill,
+        secrets: body.secrets ?? defaults.secrets,
         seededFromAgentId: null,
         createdAt: now,
         updatedAt: now,

@@ -33,6 +33,10 @@ export const AGENT_TOOL_SKILL_UPDATE: AgentToolSwitch = UI_SHARED['agent.tool.sk
 
 export const AGENT_TOOL_DEFAULTS: readonly AgentToolSwitch[] = [AGENT_TOOL_PUSH];
 
+export function missingMergeTools(tools: readonly string[]): AgentToolSwitch[] {
+  return [AGENT_TOOL_PUSH].filter((tool) => !tools.includes(tool));
+}
+
 export const AGENT_TOOL_COPY: Record<(typeof AGENT_TOOL_SWITCHES)[number], string> = {
   [UI_SHARED['agent.tool.merge'].zh]: UI_SHARED['agent.tool.merge.copy'].zh,
   [UI_SHARED['agent.tool.push'].zh]: UI_SHARED['agent.tool.push.copy'].zh,

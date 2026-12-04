@@ -24,7 +24,6 @@ import { t } from '../lib/ui.js';
 import { claimAutonomousMerge, settleAutonomousMerge } from './autonomous-merge.js';
 import type { BuildDeps, MergeRequestOutcome } from './build-core.js';
 import { assertDeliveredBuild } from './build-delivery.js';
-import { assertMergeTools } from './build-merge-permission.js';
 import { assertNoMergedPrElsewhere } from './build-pr-probe.js';
 import { finishTodoDone } from './build-rows.js';
 import { lastPushedCheckpoint, mergingBuildsOf } from './build-step-state.js';
@@ -120,7 +119,6 @@ export async function mergeThroughGithub(
   const targetProject = projectOfTodo(deps.db, initial.todoRow);
   await assertNoMergedPrElsewhere(deps, row, prNumber);
   const gate = apiMergeGate(deps, row);
-  assertMergeTools(deps, gate.todoRow);
   const hint = t('http.merge.keep_branch_hint');
   const access = await teamUserToken(deps, gate.todoRow.teamId);
   if ('reason' in access) {

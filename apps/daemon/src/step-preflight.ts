@@ -1,8 +1,7 @@
 import {
-  AGENT_TOOL_MERGE,
-  AGENT_TOOL_PUSH,
   type AgentBackend,
   type DeliveredImage,
+  missingMergeTools,
   type ProviderConfig,
 } from '@cairn/shared';
 import { claudeCodeSubscriptionMissingMessage } from './claude-code-auth.js';
@@ -28,7 +27,7 @@ export function agentStepRefusal(input: {
 }): string | null {
   const agentTools = input.agentTools;
   if (input.stepKind === 'merge' && agentTools !== undefined) {
-    const missing = [AGENT_TOOL_MERGE, AGENT_TOOL_PUSH].filter((t) => !agentTools.includes(t));
+    const missing = missingMergeTools(agentTools);
     if (missing.length > 0) {
       return daemonText('daemon.preflight.missing_tools', {
         tools: missing.join(daemonText('daemon.list.quoted_separator')),

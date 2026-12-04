@@ -1,4 +1,9 @@
-import { conversationBranch, MERGE_ANNOUNCEMENT, type Phase } from '@cairn/shared';
+import {
+  AGENT_TOOL_DEFAULTS,
+  conversationBranch,
+  MERGE_ANNOUNCEMENT,
+  type Phase,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import {
@@ -88,6 +93,7 @@ function makeWorld(opts: WorldOpts = {}): World {
   seedSessionRoute(s, {
     provider: 'stub-gw',
     modelId: 'stub-model',
+    tools: [...AGENT_TOOL_DEFAULTS],
   });
   s.db
     .insert(todoTable)

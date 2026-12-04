@@ -1,5 +1,5 @@
 import type { ClaimedStep, LocalMergeCommand, MachineDoneBody } from '@cairn/shared';
-import { AGENT_TOOL_MERGE, AGENT_TOOL_PUSH } from '@cairn/shared';
+import { missingMergeTools } from '@cairn/shared';
 import { type StepJournalEntry, TranscriptBuffer } from './journal.js';
 import { landLocalMerge } from './local-merge.js';
 import type { RunStepDeps } from './runner.js';
@@ -19,11 +19,10 @@ export async function localMergeDoneBody(
       claimed.step.buildId !== command.buildId
     )
       throw new Error('Local merge command does not match the claim');
-    if (
-      claimed.agent?.tools !== undefined &&
-      [AGENT_TOOL_MERGE, AGENT_TOOL_PUSH].some((tool) => !claimed.agent?.tools?.includes(tool))
-    )
-      throw new Error('Local merge requires merge and push permission');
+    const tools = claimed.agent?.tools;
+    const missing = tools === undefined ? [] : missingMergeTools(tools);
+    if (missing.length > 0)
+      throw new Error(`Local merge requires the ${missing.join(', ')} permission`);
     const result = stopRequested()
       ? { outcome: 'held' as const, reason: 'stopped' }
       : await landLocalMerge(repo.cloneUrl, command, stopRequested);

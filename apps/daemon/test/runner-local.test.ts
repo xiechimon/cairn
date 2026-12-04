@@ -420,24 +420,18 @@ describe('runner permission gate: merge branch / push branch (XMON-77)', () => {
     expect(calls.some((c) => c.startsWith('push'))).toBe(false);
   });
 
-  test('failure mode 6b: merge step with all switches off ([]) → same rejection, both switches named', async () => {
+  test('failure mode 6b: merge step with all switches off ([]) → same rejection, the push switch named', async () => {
     const { client } = await setup(
       claimedStep('merge', { kind: 'local', cloneUrl: USER_REPO }, { tools: [] }),
     );
     expect(client.doneBodies[0]!.body.status).toBe('failed');
-    expect(client.doneBodies[0]!.body.errorMessage).toContain('合并分支');
     expect(client.doneBodies[0]!.body.errorMessage).toContain('推送分支');
+    expect(client.doneBodies[0]!.body.errorMessage).not.toContain('合并分支');
   });
 
-  test('failure mode 7: merge step with both switches on → failure mode 1 full flow unchanged', async () => {
+  test('failure mode 7: merge step with the default push switch → failure mode 1 full flow unchanged', async () => {
     const { client, calls } = await setup(
-      claimedStep(
-        'merge',
-        { kind: 'local', cloneUrl: USER_REPO },
-        {
-          tools: ['合并分支', '推送分支'],
-        },
-      ),
+      claimedStep('merge', { kind: 'local', cloneUrl: USER_REPO }, { tools: ['推送分支'] }),
     );
     expect(calls).toEqual([
       `prepare:${USER_REPO}`,

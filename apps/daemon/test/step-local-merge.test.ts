@@ -28,11 +28,11 @@ describe('localMergeDoneBody', () => {
     });
   });
 
-  it('fails an agent without merge and push permission', async () => {
-    const body = await localMergeDoneBody(claim({ tools: ['merge'] }), command, () => false);
+  it('fails an agent without the push permission', async () => {
+    const body = await localMergeDoneBody(claim({ tools: ['合并分支'] }), command, () => false);
     expect(body).toEqual({
       status: 'failed',
-      errorMessage: 'Local merge requires merge and push permission',
+      errorMessage: 'Local merge requires the 推送分支 permission',
     });
   });
 

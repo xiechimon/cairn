@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  AGENT_TOOL_DEFAULTS,
   CLAIM_POLL_INTERVAL_MS,
   type ClaimedStep,
   claimedStepSchema,
@@ -100,7 +101,11 @@ async function setupWorld(
       updatedAt: Date.now(),
     })
     .run();
-  const sessionRouteId = seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model' });
+  const sessionRouteId = seedSessionRoute(s, {
+    provider: 'stub-gw',
+    modelId: 'stub-model',
+    tools: [...AGENT_TOOL_DEFAULTS],
+  });
   const enrollRes = await call(s.app, 'POST', '/api/machine/enroll', {
     cred: key.plain,
     body: readyMachine({ teamId: s.team.id, name: 'test-mbp', cliVersion: '0.1.0' }),

@@ -1,5 +1,5 @@
 import type { ClaimedStep, ClaudeCodeReport } from '@cairn/shared';
-import { claimedStepSchema } from '@cairn/shared';
+import { AGENT_TOOL_DEFAULTS, claimedStepSchema } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -19,6 +19,7 @@ import { createClaudeSubscription } from '../src/services/claude-subscriptions.j
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
 import { createProvider } from '../src/services/providers.js';
+import { seedDefaultRouting } from '../src/services/routing-migration.js';
 import {
   anthropicCoordinatorChoice,
   coordinatorMemoryOwner,
@@ -431,16 +432,6 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
     });
   });
 
-  test('a routing rule grants no permissions of its own', async () => {
-    const w = await setupWorld();
-    sessionRule(w.s);
-    const todoRow = await buildTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
-      tools: [],
-      secrets: [],
-    });
-  });
-
   test('another team policy is never applied', async () => {
     const w = await setupWorld();
     sessionRule(w.s);
@@ -462,15 +453,28 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
     expect(profileForStep(w.s.db, todoRow, 'build')?.secrets).toEqual([]);
   });
 
-  test('a session step with no policy gets no permissions', async () => {
+  test('a session step with no stored policy gets the default policy a new team is seeded with', async () => {
     const w = await setupWorld();
     sessionRule(w.s);
     const todoRow = await buildTodo(w);
-    expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
-      tools: [],
+    const permissions = (kind: 'build' | 'merge') => {
+      const profile = profileForStep(w.s.db, todoRow, kind);
+      return {
+        tools: profile?.tools,
+        secrets: profile?.secrets,
+        defaultSkill: profile?.defaultSkill,
+        skillsAllowlist: profile?.skillsAllowlist,
+      };
+    };
+    const unseeded = { build: permissions('build'), merge: permissions('merge') };
+    expect(unseeded.build).toEqual({
+      tools: [...AGENT_TOOL_DEFAULTS],
       secrets: [],
-      skillsAllowlist: [],
+      defaultSkill: null,
+      skillsAllowlist: null,
     });
+    seedDefaultRouting(w.s.db);
+    expect({ build: permissions('build'), merge: permissions('merge') }).toEqual(unseeded);
   });
 
   test('review steps read the review policy, not the session policy', async () => {

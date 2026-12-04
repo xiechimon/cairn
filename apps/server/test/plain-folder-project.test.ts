@@ -1,6 +1,10 @@
 import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type LocalErrorReason, parseLocalFolderActionInstruction } from '@cairn/shared';
+import {
+  AGENT_TOOL_DEFAULTS,
+  type LocalErrorReason,
+  parseLocalFolderActionInstruction,
+} from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -213,7 +217,7 @@ describe('plain-folder project API, browse, merge/undo orchestration', () => {
       } as never,
     });
     insertClaudeSubscription(s);
-    seedSessionRoute(s, { machineId });
+    seedSessionRoute(s, { machineId, tools: [...AGENT_TOOL_DEFAULTS] });
     const machineDeps = {
       ...s.svc,
       box: s.secretBox,

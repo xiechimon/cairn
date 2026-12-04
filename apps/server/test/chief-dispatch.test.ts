@@ -1,3 +1,4 @@
+import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
@@ -10,7 +11,7 @@ import {
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { AGENT_ID, H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
-import { insertMachine, postProject, req } from './helpers.js';
+import { insertMachine, postProject, req, seedPolicy } from './helpers.js';
 
 registerChiefHarness();
 
@@ -241,6 +242,7 @@ describe('Coordinator machine choice', () => {
 
 describe('merge_builds follows explicit user requests', () => {
   test('a completed hosted delivery stays done while its merge is queued exactly once', async () => {
+    seedPolicy(H.s, 'session', { tools: [...AGENT_TOOL_DEFAULTS] });
     const projectId = await postProject(H.s.app, 'hosted-delivery', { repoKind: 'hosted' });
     const delivered = (await relay('create_todo', ownerTodo('交付代码', projectId))) as {
       id: string;

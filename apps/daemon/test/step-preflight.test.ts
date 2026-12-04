@@ -1,4 +1,5 @@
 import {
+  AGENT_TOOL_DEFAULTS,
   AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
   type AgentBackend,
@@ -16,17 +17,21 @@ const base = {
 };
 
 describe('agentStepRefusal', () => {
-  it('refuses a merge step whose agent lacks the merge and push tools', async () => {
-    const refusal = agentStepRefusal({ ...base, stepKind: 'merge', agentTools: [] });
-    expect(refusal).toContain(AGENT_TOOL_MERGE);
-    expect(refusal).toContain(AGENT_TOOL_PUSH);
-  });
-
-  it('lets a merge step through when the agent holds both tools', async () => {
+  it('refuses a merge step whose agent lacks the push tool, naming only that tool', async () => {
     const refusal = agentStepRefusal({
       ...base,
       stepKind: 'merge',
-      agentTools: [AGENT_TOOL_MERGE, AGENT_TOOL_PUSH],
+      agentTools: [AGENT_TOOL_MERGE],
+    });
+    expect(refusal).toContain(AGENT_TOOL_PUSH);
+    expect(refusal).not.toContain(AGENT_TOOL_MERGE);
+  });
+
+  it('lets a merge step through with the default tools', async () => {
+    const refusal = agentStepRefusal({
+      ...base,
+      stepKind: 'merge',
+      agentTools: [...AGENT_TOOL_DEFAULTS],
     });
     expect(refusal).toBeNull();
   });
