@@ -223,14 +223,22 @@ export function buildChiefClaimPayload(
           boundSubscriptionId,
           runtime,
         ));
-  const { trigger, systemPrompt, memories, instruction, sections, memoryTrace, turnState } =
-    chiefTurnContext(
-      deps,
-      stepRow,
-      threadRow,
-      coordinatorMemoryOwner(deps.db, threadRow.teamId) ?? null,
-      continuesSession ? threadRow.sessionId : null,
-    );
+  const {
+    trigger,
+    scheduled,
+    systemPrompt,
+    memories,
+    instruction,
+    sections,
+    memoryTrace,
+    turnState,
+  } = chiefTurnContext(
+    deps,
+    stepRow,
+    threadRow,
+    coordinatorMemoryOwner(deps.db, threadRow.teamId) ?? null,
+    continuesSession ? threadRow.sessionId : null,
+  );
   const baseInstruction =
     instruction !== null && readmeSection !== null
       ? `${instruction}\n\n${readmeSection}`
@@ -328,6 +336,7 @@ export function buildChiefClaimPayload(
       threadId: threadRow.id,
       systemPrompt,
       trigger,
+      ...(scheduled ? { scheduled: true as const } : {}),
       ...(history !== null ? { history } : {}),
     },
     ...(channelProject !== undefined

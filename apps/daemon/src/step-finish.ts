@@ -125,6 +125,7 @@ export async function finishStepRun(input: StepFinishInput): Promise<void> {
   } = input;
   input.forgetHandle();
   await stream.segments.seal();
+  await stream.releaseReply();
   stream.flushDeltas();
   input.stopHeartbeat();
   watchdog.stop();

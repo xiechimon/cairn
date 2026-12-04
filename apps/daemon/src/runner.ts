@@ -774,6 +774,7 @@ async function runClaimedStep(
     agentTodo,
     now,
     log: (line) => logger.step(line),
+    finalReplyOnly: claimed.chief?.scheduled === true,
     ...(workspaceInstance !== null ? { workspace: workspaceInstance } : {}),
   });
   const noRepoFilesBefore =

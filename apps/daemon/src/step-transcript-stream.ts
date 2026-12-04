@@ -17,6 +17,7 @@ export interface StepTranscriptStreamOptions {
   log: (line: string) => void;
   leadingFirstDelta?: boolean;
   workspace?: string | null;
+  finalReplyOnly?: boolean;
 }
 
 export class StepTranscriptStream {
@@ -25,6 +26,7 @@ export class StepTranscriptStream {
   private readonly thinkingDeltas: DeltaRelay;
   private messageSeq = 0;
   private lastRowCreatedAt = 0;
+  private heldReply: SealedSegment | null = null;
 
   constructor(private readonly options: StepTranscriptStreamOptions) {
     const { client, stepId, log, leadingFirstDelta } = options;
@@ -54,6 +56,7 @@ export class StepTranscriptStream {
   }
 
   pushText(text: string): void {
+    if (this.options.finalReplyOnly === true) return;
     this.textDeltas.push(text);
   }
 
@@ -87,6 +90,7 @@ export class StepTranscriptStream {
   }
 
   discardAttempt(): void {
+    this.heldReply = null;
     this.thinkingDeltas.discard();
     this.textDeltas.discard();
     this.segments.discard();
@@ -97,7 +101,21 @@ export class StepTranscriptStream {
     this.thinkingDeltas.flush();
   }
 
+  async releaseReply(): Promise<void> {
+    const reply = this.heldReply;
+    this.heldReply = null;
+    if (reply !== null) await this.postSegment(reply);
+  }
+
   private async emitSegment(seg: SealedSegment): Promise<void> {
+    if (this.options.finalReplyOnly === true && seg.kind === 'text') {
+      this.heldReply = seg;
+      return;
+    }
+    await this.postSegment(seg);
+  }
+
+  private async postSegment(seg: SealedSegment): Promise<void> {
     const { client, stepId, transcript, agentTodo, log, workspace } = this.options;
     await this.thinkingDeltas.flushNow();
     await this.textDeltas.flushNow();

@@ -600,7 +600,16 @@ export function chiefTurnContext(
     stepRow.prompt === null
       ? null
       : [stepRow.prompt, ...sections].filter((part) => part).join('\n\n');
-  return { trigger, systemPrompt, memories, instruction, sections, memoryTrace, turnState };
+  return {
+    trigger,
+    scheduled: scheduledStep,
+    systemPrompt,
+    memories,
+    instruction,
+    sections,
+    memoryTrace,
+    turnState,
+  };
 }
 
 export function latestChiefMemoryUsage(db: Db, teamId: string) {

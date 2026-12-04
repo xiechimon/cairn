@@ -108,6 +108,7 @@ async function run(
     provider: PROVIDER,
     stream: {
       segments: { seal: async () => {} },
+      releaseReply: async () => {},
       flushDeltas: () => {},
     } as unknown as StepTranscriptStream,
     watchdog: {

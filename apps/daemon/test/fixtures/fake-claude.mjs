@@ -138,6 +138,31 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     model: 'claude-sonnet-5-5',
   });
   await Promise.race([contextUsageAnswered, new Promise((resolve) => setTimeout(resolve, 2000))]);
+  if (process.env.FAKE_CLAUDE_NARRATE === '1') {
+    emit({
+      type: 'assistant',
+      session_id: sessionId,
+      message: {
+        id: 'msg_fake_narration',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-sonnet-5-5',
+        content: [
+          { type: 'text', text: 'fake claude is reading the page first' },
+          { type: 'tool_use', id: 'toolu_fake_read', name: 'Bash', input: { command: 'true' } },
+        ],
+        usage: { input_tokens: 10, output_tokens: 5 },
+      },
+    });
+    emit({
+      type: 'user',
+      session_id: sessionId,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_fake_read', content: 'ok' }],
+      },
+    });
+  }
   emit({
     type: 'assistant',
     session_id: sessionId,

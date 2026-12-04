@@ -43,6 +43,7 @@ export function createStepPassControls(input: StepPassControlsInput): StepPassCo
     now: input.now,
     log,
     leadingFirstDelta: input.stepKind === 'chief',
+    ...(input.finalReplyOnly === true ? { finalReplyOnly: true } : {}),
     ...(input.workspace !== undefined ? { workspace: input.workspace } : {}),
   });
   input.sessionOpts.onClaudeRateLimit = (notice) => {

@@ -105,6 +105,7 @@ export const claimedStepV1Schema = z.object({
       threadId: recordId,
       systemPrompt: z.string(),
       trigger: z.enum(['user', 'gate', 'settle', 'failed', 'wake']),
+      scheduled: z.literal(true).optional(),
       history: z.string().optional(),
     })
     .optional(),

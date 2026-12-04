@@ -42,7 +42,12 @@ function seeded(overrides: Partial<StepTranscriptSeed>): TranscriptMessage[] {
 }
 
 function harness(
-  options: { now?: () => number; rowFails?: boolean; workspace?: string | null } = {},
+  options: {
+    now?: () => number;
+    rowFails?: boolean;
+    workspace?: string | null;
+    finalReplyOnly?: boolean;
+  } = {},
 ) {
   const calls: string[] = [];
   const rows: TranscriptMessage[] = [];
@@ -69,6 +74,7 @@ function harness(
     now: options.now ?? (() => 100),
     log: (line) => logs.push(line),
     ...(options.workspace !== undefined ? { workspace: options.workspace } : {}),
+    ...(options.finalReplyOnly === true ? { finalReplyOnly: true } : {}),
   });
   return { stream, calls, rows, todos, logs, transcriptRow };
 }
@@ -173,6 +179,28 @@ describe('StepTranscriptStream', () => {
     await h.stream.segments.seal();
     expect(h.rows).toHaveLength(1);
     expect(h.logs).toEqual(['segment row relay failed: relay down']);
+  });
+
+  test('a scheduled Coordinator run sends no live text and posts only its last text when it ends', async () => {
+    const h = harness({ finalReplyOnly: true });
+    h.stream.pushText('Reading the page first.');
+    await h.stream.segments.append('text', 'Reading the page first.');
+    await h.stream.segments.seal();
+    h.stream.pushThinking('hmm');
+    await h.stream.segments.append('thinking', 'hmm');
+    await h.stream.segments.seal();
+    h.stream.pushText('Daily brief');
+    await h.stream.segments.append('text', 'Daily brief');
+    await h.stream.segments.seal();
+    expect(h.calls).toEqual(['thinking:hmm', 'row:msg-s1-1']);
+    await h.stream.releaseReply();
+    h.stream.flushDeltas();
+    await Promise.resolve();
+    expect(h.calls).toEqual(['thinking:hmm', 'row:msg-s1-1', 'row:msg-s1-2']);
+    expect(h.rows.map((row) => row.content)).toEqual([
+      [{ type: 'thinking', thinking: 'hmm' }],
+      [{ type: 'text', text: 'Daily brief' }],
+    ]);
   });
 
   test('discarded deltas are never sent', async () => {
