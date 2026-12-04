@@ -1329,7 +1329,7 @@ describe('github app-configured step credential fails closed', () => {
         status: 'pending',
         claimedRepoId: null,
         holdReason: 'github-lookup',
-        holdCount: 1,
+        holdCount: 0,
       });
       expect(held?.holdUntil).toBeGreaterThan(Date.now());
       const heldBuild = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get();

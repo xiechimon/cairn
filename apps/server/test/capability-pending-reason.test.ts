@@ -523,7 +523,12 @@ describe('#1251x#1257 capability-block suspension: sweep does no failure wrap-up
     const todoRow = () =>
       w.s.db.select().from(todoTable).where(eq(todoTable.id, target.todoId)).get()!;
 
-    expect(toTodoRecord(w.s.svc, todoRow()).waitingOn).toEqual({ on: 'machine', retryAt: null });
+    expect(toTodoRecord(w.s.svc, todoRow()).waitingOn).toEqual({
+      on: 'machine',
+      retryAt: null,
+      waitingFor: { machineId: 'm-s2', name: 'm-s2' },
+      blocked: { kind: 'capability-missing', missing: ['MCP server "figma"'] },
+    });
 
     w.s.db
       .update(machineTable)

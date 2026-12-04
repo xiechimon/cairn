@@ -334,7 +334,12 @@ describe('#1257 the waitingOn board derivation (waiting-for-machine / waiting-fo
       .run();
 
     const record = toTodoRecord(w.s.svc, w.todoRow());
-    expect(record.waitingOn).toEqual({ on: 'machine', retryAt: null });
+    expect(record.waitingOn).toEqual({
+      on: 'machine',
+      retryAt: null,
+      waitingFor: { machineId: w.machineId, name: 'quota-mbp' },
+      blocked: { kind: 'machine-offline', missing: [] },
+    });
   });
 
   test('the team has zero online machines -> waitingOn {on:"machine"}', async () => {
@@ -347,7 +352,12 @@ describe('#1257 the waitingOn board derivation (waiting-for-machine / waiting-fo
       .run();
 
     const record = toTodoRecord(w.s.svc, w.todoRow());
-    expect(record.waitingOn).toEqual({ on: 'machine', retryAt: null });
+    expect(record.waitingOn).toEqual({
+      on: 'machine',
+      retryAt: null,
+      waitingFor: { machineId: w.machineId, name: 'quota-mbp' },
+      blocked: { kind: 'machine-offline', missing: [] },
+    });
   });
 
   test('the machine healthy and claimable -> waitingOn absent (ordinary queuing, not a hold)', async () => {

@@ -12,7 +12,7 @@ Four outer states with the reason or result in a field, the shape Letta and GitH
 
 | State | Phases today | Field |
 |---|---|---|
-| queued | `queued` | `waitingOn`: machine, capacity, strained, quota |
+| queued | `queued` | `waitingOn`: machine, quota, github-lookup |
 | running | `planning`, `building` | the step kind |
 | waiting | `confirm`, `needs_input` | who it waits for |
 | ended | `done`, `failed`, `stopped`, `closed` | the conclusion is the phase |

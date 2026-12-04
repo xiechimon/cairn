@@ -45,8 +45,10 @@ Someone who installed Cairn today connects one model provider and one computer a
 | Session rule names a model, task has no choice, task looks hard | Runs the rule's model, even when that model was marked unavailable | `apps/server/test/tier-routing.test.ts` | this change |
 | The picked model returns `model_not_found` | Parked with `model_unavailable` naming the model; no other model runs, and the next task on the same rule still runs that model | `apps/server/test/tier-routing.test.ts` | this change |
 | The picked provider's computer is offline | Waits with the existing no-computer reason; never moves to another provider | `apps/server/test/tier-routing.test.ts` | this change |
-| GitHub lookup rate-limited at claim | The GitHub lookup wait and its next try time, on the row and in the thread | `apps/server/test/waiting-reason.test.ts` | later: row 4 |
-| GitHub lookup held four times, then a quota hold | The quota hold starts at its first backoff step | `apps/server/test/waiting-reason.test.ts` | later: row 4 |
-| Claim, queue projector and task read asked about the same pending step | The same reason from all three | `apps/server/test/waiting-reason.test.ts` | later: row 4 |
+| GitHub lookup rate-limited at claim | The GitHub lookup wait and its next try time, on the row and in the thread | `apps/server/test/waiting-reason.test.ts`, `apps/web/test/thread-copy.test.ts` | this change |
+| GitHub lookup held four times, then a quota hold | The quota hold starts at its first backoff step | `apps/server/test/waiting-reason.test.ts` | this change |
+| Claim, queue projector and task read asked about the same pending step | The same reason from all three | `apps/server/test/waiting-reason.test.ts` | this change |
+| The default Runner is offline while another Runner is online | The row names the default Runner it waits for; the other Runner does not take the step | `apps/server/test/waiting-reason.test.ts`, `apps/web/test/thread-copy.test.ts` | this change |
+| The only online Runner, the default, lacks the GitHub login the step needs | The row and the thread give the same reason: that Runner cannot push to the repository | `apps/server/test/waiting-reason.test.ts`, `apps/web/test/thread-copy.test.ts` | this change |
 | Runner disappears mid-step; the step returns to pending | The task leaves Working and shows the waiting reason | `apps/server/test/needs-you.test.ts` | later: row 5 |
 | Each 2026-12-04 production failure message | One class and one reason code from every classifier | `packages/shared/src/task-failure.test.ts` | later: row 6 |

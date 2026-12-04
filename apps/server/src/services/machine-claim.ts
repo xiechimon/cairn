@@ -8,7 +8,7 @@ import {
   parseLocalMergeInstruction,
   parseVerifyPromptMeta,
 } from '@cairn/shared';
-import { and, asc, eq, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import {
   build,
   chief,
@@ -102,6 +102,7 @@ import {
   pendingClaimPredicate,
   releaseStepLease,
 } from './step-lease.js';
+import { GITHUB_LOOKUP_HOLD, stepHoldOf } from './step-queue.js';
 import { recordStepRoute } from './step-route.js';
 import { setTodoPhase } from './todos.js';
 import { turnProvenance } from './turn-provenance.js';
@@ -139,19 +140,21 @@ function claimCandidates(deps: MachineDeps, _machineId: string, teamId: string):
         isNull(todo.archivedAt),
         outsideArchivedProject(deps.db, todo.projectId),
         sql`coalesce(${todo.sourceKind}, '') NOT IN ('research-intake', 'research-citation-check')`,
-        or(isNull(step.holdUntil), lte(step.holdUntil, sql`${nowMs()}`)),
       ),
     )
     .orderBy(asc(step.createdAt))
     .all();
-  return rows.map((row) => ({
-    ...row,
-    stepRow: {
-      ...row.stepRow,
-      ...readQuota(deps.db, row.stepRow.id),
-      ...readSubscription(deps.db, row.stepRow.id),
-    },
-  }));
+  const now = nowMs();
+  return rows
+    .filter((row) => stepHoldOf(row.stepRow, now) === null)
+    .map((row) => ({
+      ...row,
+      stepRow: {
+        ...row.stepRow,
+        ...readQuota(deps.db, row.stepRow.id),
+        ...readSubscription(deps.db, row.stepRow.id),
+      },
+    }));
 }
 
 function claimChiefCandidates(deps: MachineDeps, _machineId: string, teamId: string) {
@@ -167,11 +170,11 @@ function claimChiefCandidates(deps: MachineDeps, _machineId: string, teamId: str
         eq(chiefThread.teamId, teamId),
         isNull(chiefThread.archivedAt),
         outsideArchivedProject(deps.db, chiefThread.projectId),
-        or(isNull(step.holdUntil), lte(step.holdUntil, sql`${nowMs()}`)),
       ),
     )
     .orderBy(asc(step.createdAt))
     .all()
+    .filter((row) => stepHoldOf(row.stepRow, nowMs()) === null)
     .flatMap((row) => {
       const agentRow = coordinatorProfile(
         deps.db,
@@ -618,7 +621,7 @@ async function tryClaim(
     const repoResolution: { id: number | null; error: Error | null; transientHoldMs?: number } =
       claimRepoRef === null
         ? { id: null, error: null }
-        : await resolveClaimRepoId(deps, teamId, claimRepoRef, cand.stepRow.holdCount);
+        : await resolveClaimRepoId(deps, teamId, claimRepoRef);
     let won: boolean | Error;
     let claimedAt = 0;
     let claimProject: ReturnType<typeof projectOfTodo>;
@@ -712,9 +715,8 @@ async function tryClaim(
         if (repoResolution.transientHoldMs !== undefined) {
           tx.update(step)
             .set({
-              holdReason: CLAIM_REPO_LOOKUP_HOLD_REASON,
+              holdReason: GITHUB_LOOKUP_HOLD,
               holdUntil: nowMs() + repoResolution.transientHoldMs,
-              holdCount: cand.stepRow.holdCount + 1,
             })
             .where(pendingClaimPredicate(cand.stepRow, nowMs()))
             .run();
@@ -840,9 +842,9 @@ async function tryClaim(
 }
 
 const CLAIM_REPO_ID_CACHE_TTL_MS = 10 * 60_000;
-const CLAIM_REPO_LOOKUP_HOLD_BASE_MS = 5_000;
+const CLAIM_REPO_LOOKUP_HOLD_MIN_MS = 5_000;
+const CLAIM_REPO_LOOKUP_HOLD_MS = 15_000;
 const CLAIM_REPO_LOOKUP_HOLD_MAX_MS = 120_000;
-const CLAIM_REPO_LOOKUP_HOLD_REASON = 'github-lookup';
 
 const claimRepoIdCache = new WeakMap<object, Map<string, { id: number; expiresAt: number }>>();
 
@@ -867,7 +869,7 @@ function isTransientClaimRepoLookupError(error: unknown): boolean {
   );
 }
 
-function claimRepoHoldMs(error: unknown, holdCount: number, now: number): number {
+function claimRepoHoldMs(error: unknown, now: number): number {
   const rawRetryMs =
     error instanceof GithubRateLimitedError
       ? (() => {
@@ -877,13 +879,9 @@ function claimRepoHoldMs(error: unknown, holdCount: number, now: number): number
       : error instanceof HttpError && typeof error.fields?.retryAfterMs === 'number'
         ? error.fields.retryAfterMs
         : null;
-  const exponential = Math.min(
-    CLAIM_REPO_LOOKUP_HOLD_BASE_MS * 2 ** Math.min(holdCount, 4),
-    CLAIM_REPO_LOOKUP_HOLD_MAX_MS,
-  );
-  if (rawRetryMs === null) return exponential;
+  if (rawRetryMs === null) return CLAIM_REPO_LOOKUP_HOLD_MS;
   return Math.max(
-    CLAIM_REPO_LOOKUP_HOLD_BASE_MS,
+    CLAIM_REPO_LOOKUP_HOLD_MIN_MS,
     Math.min(rawRetryMs, CLAIM_REPO_LOOKUP_HOLD_MAX_MS),
   );
 }
@@ -892,7 +890,6 @@ async function resolveClaimRepoId(
   deps: MachineDeps,
   teamId: string,
   ref: { owner: string; repo: string },
-  holdCount: number,
 ): Promise<{ id: number | null; error: Error | null; transientHoldMs?: number }> {
   const cache = claimRepoCacheFor(deps.db);
   const cacheKey = `${teamId}:${ref.owner.toLowerCase()}/${ref.repo.toLowerCase()}`;
@@ -933,7 +930,7 @@ async function resolveClaimRepoId(
       return {
         id: null,
         error: null,
-        transientHoldMs: claimRepoHoldMs(error, holdCount, nowMs()),
+        transientHoldMs: claimRepoHoldMs(error, nowMs()),
       };
     }
     return {

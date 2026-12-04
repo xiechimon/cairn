@@ -223,6 +223,11 @@ describe('default Runner routing', () => {
       .where(eq(todoTable.id, 'todo-wait-1'))
       .run();
     const row = s.db.select().from(todoTable).where(eq(todoTable.id, 'todo-wait-1')).get()!;
-    expect(toTodoRecord(s.svc, row).waitingOn).toEqual({ on: 'machine', retryAt: null });
+    expect(toTodoRecord(s.svc, row).waitingOn).toEqual({
+      on: 'machine',
+      retryAt: null,
+      waitingFor: { machineId: home.id, name: 'home' },
+      blocked: { kind: 'machine-offline', missing: [] },
+    });
   });
 });

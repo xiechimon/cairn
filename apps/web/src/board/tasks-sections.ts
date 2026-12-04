@@ -1,5 +1,5 @@
 import type { PrPanelRow, TasksQuery, TodoSection } from '@cairn/shared';
-import { toDisplayTodo } from '../api/mappers.js';
+import { toDisplayTodo, todoWaitLabel } from '../api/mappers.js';
 import {
   inflightOrchestrationFor,
   type OrchestratedThread,
@@ -90,6 +90,12 @@ function waitsForPhrase(
     : { key: '等「{title}」', params: { title: only.title } };
 }
 
+function waitPhrase(todo: TodoRecord): Phrase | null {
+  if (todo.waitingOn == null || todo.waitingOn.on === 'quota') return null;
+  const { label, vars } = todoWaitLabel(todo.waitingOn);
+  return { key: label, params: vars };
+}
+
 export function taskRowCopy(
   entry: TaskEntry,
   pr?: PrPanelRow,
@@ -98,6 +104,7 @@ export function taskRowCopy(
   const { todo, section } = entry;
   const base = { waiting: isWaiting(section), running: false };
   const retryPhrase = todoRetryPhrase(todo);
+  const waiting = waitPhrase(todo);
   switch (section) {
     case 'needs_input': {
       if (todo.phase === 'confirm' || todo.phase === 'needs_input' || todo.owner === 'owner')
@@ -114,6 +121,7 @@ export function taskRowCopy(
             ? (waitsForPhrase(todo, lookup) ?? { key: '已阻塞，等待你处理' })
             : { key: '已阻塞，等待你处理' }
           : (retryPhrase ??
+            waiting ??
             (todo.phase === 'failed' && todo.missingCommand != null && todo.missingCommand !== ''
               ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
               : { key: threadCopy(todo).reason }));
@@ -131,23 +139,25 @@ export function taskRowCopy(
           ? (waitsForPhrase(todo, lookup) ?? { key: threadCopy(todo).reason })
           : retryPhrase !== null
             ? retryPhrase
-            : todo.quotaWait != null
-              ? quotaResumePhrase(
-                  todo.quotaWait.kind,
-                  todo.quotaWait.probeAt,
-                  todo.quotaWait.modelId,
-                )
-              : todo.waitingOn?.on === 'quota'
-                ? { key: threadCopy(todo).reason }
-                : todo.owner === 'coordinator'
-                  ? { key: 'Coordinator 在跟进' }
-                  : todo.phase === 'failed'
-                    ? todo.missingCommand != null && todo.missingCommand !== ''
-                      ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
-                      : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
-                    : todo.phase === 'todo'
-                      ? { key: '正在启动' }
-                      : { key: threadCopy(todo).reason };
+            : waiting !== null
+              ? waiting
+              : todo.quotaWait != null
+                ? quotaResumePhrase(
+                    todo.quotaWait.kind,
+                    todo.quotaWait.probeAt,
+                    todo.quotaWait.modelId,
+                  )
+                : todo.waitingOn?.on === 'quota'
+                  ? { key: threadCopy(todo).reason }
+                  : todo.owner === 'coordinator'
+                    ? { key: 'Coordinator 在跟进' }
+                    : todo.phase === 'failed'
+                      ? todo.missingCommand != null && todo.missingCommand !== ''
+                        ? { key: '缺少命令 {command}', params: { command: todo.missingCommand } }
+                        : { key: '即将自动重试（第 {attempt} 次）', params: { attempt: 1 } }
+                      : todo.phase === 'todo'
+                        ? { key: '正在启动' }
+                        : { key: threadCopy(todo).reason };
       return {
         ...base,
         waiting: base.waiting || dead.length > 0,

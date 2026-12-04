@@ -6568,7 +6568,10 @@ exports[`body/envelope schema snapshots > conversationStreamEvent > conversation
                   "additionalProperties": false,
                   "properties": {
                     "reason": {
-                      "const": "quota",
+                      "enum": [
+                        "quota",
+                        "github-lookup",
+                      ],
                       "type": "string",
                     },
                     "retryAt": {
@@ -8446,7 +8449,10 @@ exports[`body/envelope schema snapshots > stepJournalRow > stepJournalRow.json 1
           "additionalProperties": false,
           "properties": {
             "reason": {
-              "const": "quota",
+              "enum": [
+                "quota",
+                "github-lookup",
+              ],
               "type": "string",
             },
             "retryAt": {
@@ -9791,10 +9797,64 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
             "waitingOn": {
               "additionalProperties": false,
               "properties": {
+                "blocked": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "deadEnd": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                    "kind": {
+                      "enum": [
+                        "machine-offline",
+                        "machine-retired",
+                        "runner-outdated",
+                        "capability-missing",
+                        "runtime-disabled",
+                        "model-unavailable",
+                        "local-path",
+                        "claude-rate-limited",
+                        "claude-logged-out",
+                        "devin-subscription",
+                        "antigravity-subscription",
+                        "account-switched",
+                        "coordinator-provider-missing",
+                        "coordinator-provider-no-key",
+                        "no-computer",
+                        "blocked-by",
+                        "github-push-missing",
+                        "server-updating",
+                      ],
+                      "type": "string",
+                    },
+                    "missing": {
+                      "items": {
+                        "type": "string",
+                      },
+                      "type": "array",
+                    },
+                    "platform": {
+                      "enum": [
+                        "linux",
+                        "macos",
+                        "windows",
+                      ],
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "kind",
+                    "missing",
+                  ],
+                  "type": "object",
+                },
                 "on": {
                   "enum": [
                     "machine",
                     "quota",
+                    "github-lookup",
                   ],
                   "type": "string",
                 },
@@ -9804,6 +9864,29 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                       "maximum": 9007199254740991,
                       "minimum": -9007199254740991,
                       "type": "integer",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
+                "waitingFor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "machineId": {
+                          "type": "string",
+                        },
+                        "name": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "machineId",
+                        "name",
+                      ],
+                      "type": "object",
                     },
                     {
                       "type": "null",
@@ -10932,7 +11015,10 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "additionalProperties": false,
                               "properties": {
                                 "reason": {
-                                  "const": "quota",
+                                  "enum": [
+                                    "quota",
+                                    "github-lookup",
+                                  ],
                                   "type": "string",
                                 },
                                 "retryAt": {
@@ -16740,10 +16826,64 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
     "waitingOn": {
       "additionalProperties": false,
       "properties": {
+        "blocked": {
+          "additionalProperties": false,
+          "properties": {
+            "deadEnd": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            "kind": {
+              "enum": [
+                "machine-offline",
+                "machine-retired",
+                "runner-outdated",
+                "capability-missing",
+                "runtime-disabled",
+                "model-unavailable",
+                "local-path",
+                "claude-rate-limited",
+                "claude-logged-out",
+                "devin-subscription",
+                "antigravity-subscription",
+                "account-switched",
+                "coordinator-provider-missing",
+                "coordinator-provider-no-key",
+                "no-computer",
+                "blocked-by",
+                "github-push-missing",
+                "server-updating",
+              ],
+              "type": "string",
+            },
+            "missing": {
+              "items": {
+                "type": "string",
+              },
+              "type": "array",
+            },
+            "platform": {
+              "enum": [
+                "linux",
+                "macos",
+                "windows",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "kind",
+            "missing",
+          ],
+          "type": "object",
+        },
         "on": {
           "enum": [
             "machine",
             "quota",
+            "github-lookup",
           ],
           "type": "string",
         },
@@ -16753,6 +16893,29 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
               "maximum": 9007199254740991,
               "minimum": -9007199254740991,
               "type": "integer",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "waitingFor": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "machineId": {
+                  "type": "string",
+                },
+                "name": {
+                  "type": "string",
+                },
+              },
+              "required": [
+                "machineId",
+                "name",
+              ],
+              "type": "object",
             },
             {
               "type": "null",

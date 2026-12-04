@@ -114,7 +114,7 @@ export const stepJournalRowSchema = stepRecordSchema.extend({
         .nullable(),
       hold: z
         .object({
-          reason: z.literal('quota'),
+          reason: z.enum(['quota', 'github-lookup']),
           retryAt: epochMs,
         })
         .optional(),

@@ -17,6 +17,8 @@ import type {
   SkillRecord,
   StepActivity,
   StepQueueBlocked,
+  StepQueueInfo,
+  TodoWaitingOn,
   ToolCallRecord,
   UsageCost,
   ScheduleRecord as WireSchedule,
@@ -200,13 +202,20 @@ const UNNAMED_RUNNER_REFUSAL_LABELS: Partial<Record<StepQueueBlocked['kind'], st
   'server-updating': '排队中：Cairn 正在更新，手头的任务做完后自动开始',
 };
 
-function queueLabel(queue: NonNullable<StepRow['queue']>): {
+type StepWait = Pick<StepQueueInfo, 'hold' | 'waitingFor' | 'blocked'>;
+
+const HOLD_LABELS: Record<NonNullable<StepQueueInfo['hold']>['reason'], string> = {
+  quota: '等待额度 · {time} 恢复',
+  'github-lookup': '等待 GitHub 仓库查询 · {time} 重试',
+};
+
+function queueLabel(queue: StepWait): {
   label: string;
   vars: Record<string, string | number>;
 } | null {
   if (queue.hold != null) {
     return {
-      label: '等待额度 · {time} 恢复',
+      label: HOLD_LABELS[queue.hold.reason],
       vars: { time: formatRetryWhen(queue.hold.retryAt) },
     };
   }
@@ -247,6 +256,23 @@ function queueLabel(queue: NonNullable<StepRow['queue']>): {
       name: blocked.missing.join('、'),
     },
   };
+}
+
+export function todoWaitLabel(wait: TodoWaitingOn): {
+  label: string;
+  vars: Record<string, string | number>;
+} {
+  const waitingFor = wait.waitingFor ?? null;
+  const blocked = wait.blocked;
+  const label =
+    wait.on !== 'machine'
+      ? queueLabel({ waitingFor, hold: { reason: wait.on, retryAt: wait.retryAt ?? Date.now() } })
+      : blocked !== undefined && blocked.kind !== 'machine-offline'
+        ? queueLabel({ waitingFor, blocked })
+        : waitingFor !== null
+          ? { label: '等 {machine} 上线', vars: { machine: waitingFor.name } }
+          : null;
+  return label ?? { label: '等默认执行机上线', vars: {} };
 }
 
 function connectingLine(queue: NonNullable<StepRow['queue']>): {

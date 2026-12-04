@@ -65,6 +65,49 @@ describe('threadCopy', () => {
     });
   });
 
+  it('the task row names the default Runner it waits for', () => {
+    const row = taskRowCopy({
+      todo: todo({
+        waitingOn: {
+          on: 'machine',
+          retryAt: null,
+          waitingFor: { machineId: 'm1', name: 'Mac mini' },
+          blocked: { kind: 'machine-offline', missing: [] },
+        },
+      }),
+      section: 'working',
+    });
+    expect(row.what).toEqual({ key: '等 {machine} 上线', params: { machine: 'Mac mini' } });
+  });
+
+  it('the task row says it waits for the GitHub lookup and when it tries again', () => {
+    const retryAt = new Date(2026, 11, 5, 4, 20, 0).getTime();
+    const row = taskRowCopy({
+      todo: todo({ waitingOn: { on: 'github-lookup', retryAt } }),
+      section: 'working',
+    });
+    expect(row.what).toEqual({
+      key: '等待 GitHub 仓库查询 · {time} 重试',
+      params: { time: formatRetryWhen(retryAt) },
+    });
+  });
+
+  it('the task row gives the reason a default Runner cannot take the step', () => {
+    const row = taskRowCopy({
+      todo: todo({
+        waitingOn: {
+          on: 'machine',
+          retryAt: null,
+          waitingFor: { machineId: 'm1', name: 'Mac mini' },
+          blocked: { kind: 'github-push-missing', missing: [] },
+        },
+      }),
+      section: 'working',
+    });
+    expect(row.what.params).toEqual(expect.objectContaining({ machine: 'Mac mini' }));
+    expect(row.what.key).toContain('gh auth login');
+  });
+
   it('an ordinary building task still says it is working', () => {
     expect(threadCopy(todo({})).reason).toBe('正在动手');
   });

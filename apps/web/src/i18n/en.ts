@@ -3514,6 +3514,7 @@ export const EN: Record<string, string> = {
   额度用完: 'Out of quota',
   已限流: 'Rate limited',
   '额度用完 · {time} 恢复': 'Out of quota · resumes {time}',
+  '等待 GitHub 仓库查询 · {time} 重试': 'Waiting for the GitHub repository lookup · retries {time}',
   '额度用完 · {model} · {time} 恢复': 'Out of quota · {model} · resumes {time}',
   '额度用完 · {model}': 'Out of quota · {model}',
   '已限流 · {time} 恢复': 'Rate limited · resumes {time}',

@@ -23,7 +23,6 @@ import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
 import {
   build,
-  machine,
   message,
   step,
   stepQuota,
@@ -36,19 +35,9 @@ import type { FetchLike } from '../lib/github.js';
 import type { GithubWriteToken } from '../lib/github-token.js';
 import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
-import { enabledAntigravitySubscriptionId } from './antigravity-subscriptions.js';
 import { BLOCKED_BY_HOLD } from './blockers.js';
-import { enabledSubscriptionId } from './claude-subscriptions.js';
 import { contextWindowOf } from './coordinator-mode.js';
-import { enabledDevinSubscriptionId } from './devin-subscriptions.js';
-import {
-  antigravityUsesHostLogin,
-  capabilityGatePasses,
-  runtimeGatePasses,
-} from './dispatch-eligibility.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
-import { projectOfTodo } from './git.js';
-import { priorSessionOf, soleOnlineMachineId, teamDefaultMachineId } from './machine-routing.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
   activeOrchestrationTodoIds,
@@ -59,6 +48,9 @@ import {
 import type { VapidKeys } from './push.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
 import { profileForStep } from './routing-rules.js';
+import { stepQueueProjector, todoWaitOf } from './step-queue.js';
+
+type StepQueueProjector = ReturnType<typeof stepQueueProjector>;
 
 export type TodoRow = typeof todo.$inferSelect;
 
@@ -321,7 +313,16 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
     : new Set<string>();
+  const projectors = new Map<string, StepQueueProjector>();
+  const projectorOf = (teamId: string): StepQueueProjector => {
+    const cached = projectors.get(teamId);
+    if (cached !== undefined) return cached;
+    const created = stepQueueProjector(db, teamId);
+    projectors.set(teamId, created);
+    return created;
+  };
   return (row: TodoRow) => ({
+    projectorOf,
     deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
     githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
     history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({ buildId, createdAt })),
@@ -348,70 +349,37 @@ function lastProgressOf(deps: Pick<TodoDeps, 'db'>, row: TodoRow): number | unde
   return times.length === 0 ? undefined : Math.max(...times);
 }
 
-function waitingOnOf(deps: Pick<TodoDeps, 'db'>, row: TodoRow): TodoWaitingOn | undefined {
+function waitingOnOf(
+  deps: Pick<TodoDeps, 'db'>,
+  row: TodoRow,
+  projectorOf: (teamId: string) => StepQueueProjector,
+): TodoWaitingOn | undefined {
   if (!(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) || row.latestBuildId === null)
     return undefined;
   const pendingSteps = deps.db
-    .select({ step, fallback: stepQuota.fallback })
+    .select({
+      id: step.id,
+      kind: step.kind,
+      createdAt: step.createdAt,
+      holdReason: step.holdReason,
+      holdUntil: step.holdUntil,
+    })
     .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
     .where(and(eq(step.buildId, row.latestBuildId), eq(step.status, 'pending')))
+    .orderBy(asc(step.createdAt))
     .all()
-    .map(({ step: core, fallback }) => ({ ...core, fallback }))
     .filter((s) => s.holdReason !== BLOCKED_BY_HOLD);
-  if (pendingSteps.length === 0) return undefined;
-  const held = pendingSteps.find((s) => s.holdReason === 'quota');
-  if (held !== undefined) {
-    return { on: 'quota', retryAt: held.holdUntil ?? null };
-  }
-  const online = deps.db
-    .select()
-    .from(machine)
-    .where(and(eq(machine.teamId, row.teamId), eq(machine.online, true)))
-    .all();
-  const buildRow = deps.db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
-  const localProject = projectOfTodo(deps.db, row)?.repoKind === 'local';
-  const sole =
-    teamDefaultMachineId(deps.db, row.teamId) ?? soleOnlineMachineId(online.map((m) => m.id));
   for (const s of pendingSteps) {
-    const agentRow = profileForStep(deps.db, row, s.kind);
-    if (agentRow === null) continue;
-    const prior =
-      buildRow === undefined
-        ? {
-            priorSessionId: null,
-            priorMachineId: null,
-            priorMachineLiveId: null,
-            priorSubscriptionId: null,
-            freshSession: true,
-          }
-        : priorSessionOf(
-            deps.db,
-            s,
-            buildRow,
-            {
-              claude: enabledSubscriptionId(deps, row.teamId),
-              devin: enabledDevinSubscriptionId(deps, row.teamId),
-              antigravity: enabledAntigravitySubscriptionId(deps, row.teamId),
-            },
-            agentRow.provider,
-          );
-    const named =
-      !prior.freshSession && prior.priorSessionId !== null
-        ? prior.priorMachineLiveId
-        : ((localProject ? agentRow.machineId : null) ?? sole);
-    const provider = s.fallback?.model?.provider ?? agentRow.provider;
-    const fits = (m: (typeof online)[number]) =>
-      runtimeGatePasses(m, provider, antigravityUsesHostLogin(deps.db, row.teamId)) &&
-      capabilityGatePasses(m, agentRow);
-    const target = online.find((m) => m.id === named && fits(m));
-    const namedOnlineButUnfit = online.some((m) => m.id === named) && target === undefined;
-    if (target === undefined && !(namedOnlineButUnfit && online.some(fits))) {
-      return { on: 'machine', retryAt: null };
-    }
-  }
-  if (online.length === 0) {
-    return { on: 'machine', retryAt: null };
+    const wait = todoWaitOf(
+      projectorOf(row.teamId).project({
+        id: s.id,
+        createdAt: s.createdAt,
+        homeMachineId: profileForStep(deps.db, row, s.kind)?.machineId ?? null,
+        holdReason: s.holdReason,
+        holdUntil: s.holdUntil,
+      }),
+    );
+    if (wait !== undefined) return wait;
   }
   return undefined;
 }
@@ -420,6 +388,7 @@ function todoRecordOf(
   deps: Pick<TodoDeps, 'db'>,
   row: TodoRow,
   {
+    projectorOf,
     deliverables,
     githubLabelIds,
     history,
@@ -432,7 +401,7 @@ function todoRecordOf(
   }: ReturnType<ReturnType<typeof todoRelations>>,
   now: number,
 ): TodoRecord & { section: TodoSection | null } {
-  const waitingOn = waitingOnOf(deps, row);
+  const waitingOn = waitingOnOf(deps, row, projectorOf);
   const lastProgressAt = lastProgressOf(deps, row);
   const ownership = ownershipOf(deps.db, row);
   const retry = todoRetryStateOf(deps.db, row, latestBuild, now);

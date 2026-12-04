@@ -28,7 +28,7 @@ Strain never holds a task. Since 2026-11-25 it redirects one: when the preferred
 
 ## Queue reasons
 
-`TodoRecord.waitingOn.on` is `machine` (no runnable computer) or `quota` (a quota hold).
+`TodoRecord.waitingOn` is the pending step's queue reason from the step-queue projector (`self-use-task-state.md` row 4): `on` is `quota` or `github-lookup` (a timed hold, with `retryAt`) or `machine` (no Runner can take the step now, with `waitingFor` and the projector's `blocked` reason).
 
 `MachineRecord` gains `strain` (the reasons above, empty when fine) and `queued`, the tasks whose next step waits for this computer, each with its reason (`quota` with `retryAt`, or `waiting` for a step that will be claimed on the next poll).
 

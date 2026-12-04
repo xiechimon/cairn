@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { RETRY_FAILURE_CLASSES, RETRY_REASON_CODES } from '../task-failure.js';
 import { CHIEF_THREAD_ID_PREFIX } from './chief.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
+import { stepQueueBlockedSchema } from './machine-capabilities.js';
 import { parseGithubRepoRef } from './project.js';
 import { deliverablesMessageSchema } from './report.js';
 import { routeOverrideSchema } from './routing-rule.js';
@@ -145,8 +146,10 @@ export const todoRecordSchema = z.object({
   section: todoSectionSchema.nullable().optional(),
   waitingOn: z
     .object({
-      on: z.enum(['machine', 'quota']),
+      on: z.enum(['machine', 'quota', 'github-lookup']),
       retryAt: epochMs.nullable(),
+      waitingFor: z.object({ machineId: recordId, name: z.string() }).nullable().optional(),
+      blocked: stepQueueBlockedSchema.optional(),
     })
     .optional(),
   quotaWait: quotaWaitSchema.nullable().optional(),
