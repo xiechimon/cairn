@@ -354,7 +354,6 @@ const scenarios = {
   '56': rerunDialog12,
   '67': revisionStreaming,
   '68': detailV3Collapsed,
-  '69': detailV3Collapsed,
   '73': detailFailed15Set,
   '74': rerunDialog15,
   '75': reusePanel15,
