@@ -100,6 +100,8 @@ export function revertMessage({ redSha, runUrl, jobs, baselineSha, suspects }) {
     'Reverted:',
     ...lines,
     '',
+    ...suspects.map((commit) => `This reverts commit ${commit.sha}.`),
+    '',
     `Lane: ${GUARD_LANE}`,
   ].join('\n');
 }

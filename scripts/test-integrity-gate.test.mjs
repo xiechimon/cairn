@@ -115,6 +115,7 @@ test('the gate refuses to pass without a base and judges against origin/main whe
     'regression-inversion-gate.mjs',
     'plan-spec.mjs',
     'diff-base.mjs',
+    'exact-revert.mjs',
   ].map((name) => {
     mkdirSync(join(root, 'scripts'), { recursive: true });
     copyFileSync(join(import.meta.dirname, name), join(root, 'scripts', name));

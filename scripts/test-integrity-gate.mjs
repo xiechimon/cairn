@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 
 import { execFileSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mergeBase } from './diff-base.mjs';
+import { assertExactRevertTree, git as gitIn, revertedShas } from './exact-revert.mjs';
 import { changedFilesForCommit, commitsInRange } from './regression-inversion-gate.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..');
@@ -86,9 +89,36 @@ export function analyzeTestAdditions(addedLines, { isNewFile = false, filePath =
   };
 }
 
+export function isExactRevertOfLanded(cwd, commit, message) {
+  let dir = null;
+  try {
+    const names = revertedShas(message);
+    const parent = gitIn(cwd, 'rev-parse', `${commit}^`);
+    if (gitIn(cwd, 'show', '-s', '--format=%P', commit).split(' ').length !== 1) return false;
+    const history = gitIn(cwd, 'rev-list', '--first-parent', parent).split('\n');
+    if (names.some((sha) => !history.includes(sha))) return false;
+    dir = mkdtempSync(join(tmpdir(), 'test-integrity-revert-'));
+    gitIn(cwd, 'clone', '--shared', '--no-checkout', cwd, dir);
+    assertExactRevertTree(dir, {
+      baseSha: parent,
+      headSha: gitIn(cwd, 'rev-parse', commit),
+      names,
+      history,
+    });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 export function evaluateTestIntegrityCommit(cwd, commit) {
   const message = git(cwd, ['show', '-s', '--format=%B', commit]);
   const subject = message.split('\n', 1)[0];
+  if (isExactRevertOfLanded(cwd, commit, message)) {
+    return { commit, subject, ok: true, violations: [] };
+  }
   const allowsRemoval = REMOVAL_REASON.test(message);
   const allowsWeakening = WEAKENING_REASON.test(message);
   const allowsAllMock = MOCK_REASON.test(message);

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
+import { evaluateTestIntegrityCommit } from '../test-integrity-gate.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   buildRevert,
@@ -15,6 +16,7 @@ import {
   retryGreenJobs,
   revertMessage,
 } from './main-guard.mjs';
+import { checkReverts } from './revert-guard.mjs';
 
 const commit = (sha, lane) => ({
   sha: sha.repeat(40).slice(0, 40),
@@ -196,6 +198,7 @@ function repo() {
   const git = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', env }).trim();
   git(['init', '-q', '-b', 'main']);
   const change = (file, text, message) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
     git(['add', file]);
     git(['commit', '-qm', message]);
@@ -267,6 +270,73 @@ test('a revert is refused on a runner with no git identity instead of failing la
   } finally {
     process.env.GIT_CONFIG_GLOBAL = globalConfig;
     process.env.GIT_CONFIG_SYSTEM = systemConfig;
+    releaseTestTempDir(root);
+  }
+});
+
+function landedIncident() {
+  const { root, git, change } = repo();
+  change('lib.mjs', 'export const v = 1;\n', 'chore: base');
+  change('scripts/lib.test.mjs', 'assert.equal(v, 1);\nassert.equal(v, 1);\n', 'test: base');
+  const lane = change(
+    'scripts/lib.test.mjs',
+    'assert.equal(v, 1);\nassert.equal(v, 1);\nassert.equal(w, 2);\nassert.equal(w, 3);\n',
+    'feat: routing\n\nLane: m-1/default-runner-routing',
+  );
+  const added = change(
+    'routing.mjs',
+    'export const w = 2;\n',
+    'feat: routing file\n\nLane: m-1/default-runner-routing',
+  );
+  git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  const suspects = [added, lane];
+  const message = revertMessage({
+    redSha: added.sha,
+    runUrl: 'https://github.com/xiechimon/cairn/actions/runs/1',
+    jobs: ['check'],
+    baselineSha: git(['rev-parse', 'HEAD~2']),
+    suspects,
+  });
+  return { root, git, change, suspects, message };
+}
+
+test('a main-guard revert of commits that added a file and assertions passes the revert and test-integrity gates', () => {
+  const { root, git, suspects, message } = landedIncident();
+  try {
+    const built = buildRevert({ cwd: root, suspects, message });
+    assert.equal(built.ok, true);
+    assert.deepEqual(checkReverts(root).findings, []);
+    assert.equal(checkReverts(root).code, 0);
+    const integrity = evaluateTestIntegrityCommit(root, built.sha);
+    assert.deepEqual(integrity.violations, []);
+    assert.match(
+      git(['log', '-1', '--format=%B']),
+      new RegExp(`^This reverts commit ${suspects[0].sha}\\.$`, 'm'),
+    );
+  } finally {
+    releaseTestTempDir(root);
+  }
+});
+
+test('a normal commit that silently undoes landed content or drops assertions is still red', () => {
+  const { root, git, change, suspects } = landedIncident();
+  try {
+    git(['rm', '-q', 'routing.mjs']);
+    git(['commit', '-qm', 'chore: tidy']);
+    assert.equal(checkReverts(root).code, 1);
+    git(['reset', '-q', '--hard', 'origin/main']);
+
+    change('scripts/lib.test.mjs', 'assert.equal(v, 1);\n', 'test: trim');
+    assert.equal(evaluateTestIntegrityCommit(root, git(['rev-parse', 'HEAD'])).ok, false);
+    git(['reset', '-q', '--hard', 'origin/main']);
+
+    const forged = change(
+      'scripts/lib.test.mjs',
+      'assert.equal(v, 1);\n',
+      `test: sneaky\n\nThis reverts commit ${suspects[1].sha}.`,
+    );
+    assert.equal(evaluateTestIntegrityCommit(root, forged.sha).ok, false);
+  } finally {
     releaseTestTempDir(root);
   }
 });
