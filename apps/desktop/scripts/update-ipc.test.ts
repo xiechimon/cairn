@@ -1,13 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DesktopUpdateState } from '@cairn/shared';
+import { type DesktopUpdateState, HOST_UPDATE_STATUS_FILE } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import {
+  initialHandledHostRequestId,
   isManualHostUpdateRequest,
-  readHostLastAutoAppliedAt,
-  recordHostLastAutoAppliedAt,
-  writeHostUpdateStatus,
+  readHostRollbackNotice,
 } from '../src/host-update.js';
 import { resolveWindowLocale } from '../src/locale.js';
 import {
@@ -251,44 +250,54 @@ describe('desktop update install IPC', () => {
     ).toBe(true);
   });
 
-  test('parseUpdateState round-trips valid lastAutoAppliedAt and rejects invalid values', () => {
-    const base = emptyUpdateState();
+  test('an update-state.json from an older build loads without the time of its last automatic apply', () => {
+    const notice = {
+      failedVersion: '0.1.730',
+      restoredVersion: '0.1.729',
+      reason: 'health check failed',
+      logPath: '/tmp/update.log',
+      at: 1_699_000_000_000,
+    };
     expect(
-      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: 1_700_000_000_000 }))
-        .lastAutoAppliedAt,
-    ).toBe(1_700_000_000_000);
-    expect(
-      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: null })).lastAutoAppliedAt,
-    ).toBeNull();
-    expect(
-      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: -10 })).lastAutoAppliedAt,
-    ).toBeUndefined();
-    expect(
-      parseUpdateState(JSON.stringify({ ...base, lastAutoAppliedAt: 'bad' })).lastAutoAppliedAt,
-    ).toBeUndefined();
+      parseUpdateState(
+        JSON.stringify({
+          ...emptyUpdateState(),
+          notice,
+          knownVersion: '0.1.729',
+          lastAutoAppliedAt: 1_700_000_000_000,
+        }),
+      ),
+    ).toEqual({ ...emptyUpdateState(), notice, knownVersion: '0.1.729' });
   });
 
-  test('recordHostLastAutoAppliedAt updates existing host status and no-ops cleanly when absent', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cairn-host-last-auto-'));
+  test('a host-update-status.json from an older build still yields its rollback notice and handled request', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cairn-host-status-old-'));
     try {
-      expect(readHostLastAutoAppliedAt(dir)).toBeNull();
-      recordHostLastAutoAppliedAt(dir, 1_700_000_100_000);
-      expect(readHostLastAutoAppliedAt(dir)).toBeNull();
-
-      writeHostUpdateStatus(dir, {
-        pid: 1234,
-        kind: 'desktop',
-        supported: true,
-        blocker: null,
-        state: 'waiting-idle',
-        targetVersion: '0.1.731',
-        percent: 100,
-        reason: null,
-        handledRequestId: 'req-1',
-        updatedAt: 1_700_000_000_000,
-      });
-      recordHostLastAutoAppliedAt(dir, 1_700_000_123_000);
-      expect(readHostLastAutoAppliedAt(dir)).toBe(1_700_000_123_000);
+      const rollback = {
+        failedVersion: '0.1.731',
+        restoredVersion: '0.1.730',
+        reason: 'health check failed',
+        at: 1_700_000_050_000,
+      };
+      writeFileSync(
+        join(dir, HOST_UPDATE_STATUS_FILE),
+        JSON.stringify({
+          pid: 1234,
+          kind: 'desktop',
+          supported: true,
+          blocker: null,
+          state: 'idle',
+          targetVersion: null,
+          percent: null,
+          reason: 'blocked',
+          handledRequestId: 'req-1',
+          updatedAt: 1_700_000_100_000,
+          rollback,
+          lastAutoAppliedAt: 1_700_000_000_000,
+        }),
+      );
+      expect(readHostRollbackNotice(dir)).toEqual(rollback);
+      expect(initialHandledHostRequestId(dir)).toBe('req-1');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

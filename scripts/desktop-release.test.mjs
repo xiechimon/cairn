@@ -2038,123 +2038,8 @@ test('publish uploads only arm64/linux/manifest assets when FULL_PLATFORMS is fa
   ]);
 });
 
-test('automatic desktop-release promotion cadence throttles to 12h while workflow_dispatch stays immediate', async () => {
-  const { RELEASE_PROMOTE_INTERVAL_MS, decidePromotionCadence, decideRelease } = await import(
-    './ops/release-decide.mjs'
-  );
-  assert.equal(RELEASE_PROMOTE_INTERVAL_MS, 12 * 60 * 60 * 1000);
-  const nowMs = Date.parse('2026-12-02T12:00:00Z');
-  const greenPlan = { released: false, version: '0.1.1200' };
-  const greenVerdict = { action: 'release', reason: 'green' };
-  const recentAndIgnored = [
-    {
-      tag_name: 'desktop-v0.1.1201',
-      draft: true,
-      prerelease: false,
-      published_at: '2026-12-02T11:55:00Z',
-    },
-    {
-      tag_name: 'desktop-v0.1.1200',
-      draft: false,
-      prerelease: true,
-      published_at: '2026-12-02T11:50:00Z',
-    },
-    {
-      tag_name: 'desktop-v0.1.1199',
-      draft: false,
-      prerelease: false,
-      published_at: '2026-12-02T06:00:00Z',
-    },
-  ];
-  const draftOnly = [
-    {
-      tag_name: 'desktop-v0.1.1201',
-      draft: true,
-      prerelease: false,
-      published_at: '2026-12-02T11:55:00Z',
-    },
-    {
-      tag_name: 'web-v0.1.9999',
-      draft: false,
-      prerelease: false,
-      published_at: '2026-12-02T11:59:00Z',
-    },
-  ];
-  assert.equal(
-    decidePromotionCadence({ eventName: 'workflow_run', releases: draftOnly, nowMs }).allowed,
-    true,
-  );
-  assert.equal(
-    decidePromotionCadence({
-      eventName: 'workflow_run',
-      releases: [
-        {
-          tag_name: 'desktop-v0.1.1199',
-          draft: false,
-          prerelease: false,
-          created_at: '2026-12-02T11:00:00Z',
-        },
-      ],
-      nowMs,
-    }).allowed,
-    false,
-  );
-
-  for (const eventName of ['workflow_run', 'schedule']) {
-    const throttled = decidePromotionCadence({
-      eventName,
-      releases: recentAndIgnored,
-      nowMs,
-    });
-    assert.equal(throttled.allowed, false);
-    assert.equal(
-      decideRelease({
-        plan: greenPlan,
-        verdict: greenVerdict,
-        changed: true,
-        eventName,
-        releases: recentAndIgnored,
-        nowMs,
-      }).release,
-      false,
-    );
-  }
-
-  assert.equal(
-    decideRelease({
-      plan: greenPlan,
-      verdict: greenVerdict,
-      changed: true,
-      eventName: 'workflow_dispatch',
-      releases: recentAndIgnored,
-      nowMs,
-    }).release,
-    true,
-  );
-
-  const elapsed = [
-    {
-      tag_name: 'desktop-v0.1.1199',
-      draft: false,
-      prerelease: false,
-      published_at: '2026-12-01T23:59:59Z',
-    },
-  ];
-  assert.equal(
-    decideRelease({
-      plan: greenPlan,
-      verdict: greenVerdict,
-      changed: true,
-      eventName: 'schedule',
-      releases: elapsed,
-      nowMs,
-    }).release,
-    true,
-  );
-});
-
-test('release-decide CLI short-circuits on EVENT_NAME within 12h cadence before querying tags or CI', (t) => {
-  const root = makeTestTempDir('desktop-release-cli-cadence-');
+test('release-decide releases a green changed main tip an hour after the last stable release on every trigger', (t) => {
+  const root = makeTestTempDir('desktop-release-cli-every-tip-');
   t.after(() => releaseTestTempDir(root));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
   git('init', '--quiet');
@@ -2174,7 +2059,7 @@ test('release-decide CLI short-circuits on EVENT_NAME within 12h cadence before 
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const callsFile = join(root, 'gh-calls.log');
-  const recentRelease = JSON.stringify([
+  const releasedAnHourAgo = JSON.stringify([
     {
       tag_name: 'desktop-v0.1.1',
       draft: false,
@@ -2229,7 +2114,7 @@ test('release-decide CLI short-circuits on EVENT_NAME within 12h cadence before 
           GH_TOKEN: 'fixture-token',
           EVENT_NAME: eventName,
           GH_CALLS: callsFile,
-          RELEASES_PAGE1: recentRelease,
+          RELEASES_PAGE1: releasedAnHourAgo,
           TAGS_READ: tags,
           RUNS_PAGE: JSON.stringify({ workflow_runs: [ciRun] }),
           RUN_READ: JSON.stringify(ciRun),
@@ -2246,15 +2131,11 @@ test('release-decide CLI short-circuits on EVENT_NAME within 12h cadence before 
     return { stdout, calls: readFileSync(callsFile, 'utf8') };
   };
 
-  const throttled = runCli('workflow_run');
-  assert.match(throttled.stdout, /^release=false$/m);
-  assert.match(throttled.stdout, /^sha=$/m);
-  assert.doesNotMatch(throttled.calls, /workflows\/ci\.yml/);
-  assert.doesNotMatch(throttled.calls, /matching-refs/);
-
-  const dispatched = runCli('workflow_dispatch');
-  assert.match(dispatched.stdout, /^release=true$/m);
-  assert.match(dispatched.stdout, new RegExp(`^sha=${tipSha}$`, 'm'));
-  assert.match(dispatched.stdout, /^version=0\.1\.2$/m);
-  assert.match(dispatched.calls, /workflows\/ci\.yml/);
+  for (const eventName of ['workflow_run', 'schedule', 'workflow_dispatch']) {
+    const run = runCli(eventName);
+    assert.match(run.stdout, /^release=true$/m, eventName);
+    assert.match(run.stdout, new RegExp(`^sha=${tipSha}$`, 'm'), eventName);
+    assert.match(run.stdout, /^version=0\.1\.2$/m, eventName);
+    assert.match(run.calls, /workflows\/ci\.yml/, eventName);
+  }
 });

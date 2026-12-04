@@ -148,8 +148,8 @@ revisions and do not rerun one: GitHub reruns its original definition.
 
 Standalone Cairn Runner (`cairn-daemon`) bundles publish through a
 lightweight rolling prerelease channel (`runner-artifacts`) driven by
-`.github/workflows/runner-release.yml`, decoupled from the 12-hour Electron
-`desktop-release` cadence:
+`.github/workflows/runner-release.yml`, decoupled from the Electron
+`desktop-release` workflow:
 
 - Wakes on completed `ci` runs on `main` and manual `workflow_dispatch`
   (optional `sha` input).

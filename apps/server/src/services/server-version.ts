@@ -6,7 +6,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  AUTO_UPDATE_COOLDOWN_MS,
   HOST_UPDATE_REQUEST_FILE,
   HOST_UPDATE_REQUEST_MESSAGE,
   HOST_UPDATE_STATUS_FILE,
@@ -262,10 +261,6 @@ export function readHostRollbackNotice(homeDir: string): HostRollbackNotice | nu
   return readRawHostUpdateStatus(homeDir)?.rollback ?? null;
 }
 
-export function readHostLastAutoAppliedAt(homeDir: string): number | null {
-  return readRawHostUpdateStatus(homeDir)?.lastAutoAppliedAt ?? null;
-}
-
 export function readHostUpdateRequest(homeDir: string): HostUpdateRequest | null {
   const path = join(homeDir, HOST_UPDATE_REQUEST_FILE);
   if (!existsSync(path)) return null;
@@ -440,12 +435,6 @@ export async function requestHostUpdate(opts: {
       (opts.targetVersion === undefined || opts.targetVersion === rollback.failedVersion)
     ) {
       return { accepted: false, updater };
-    }
-    if (opts.origin === 'auto') {
-      const lastAutoAppliedAt = readHostLastAutoAppliedAt(opts.homeDir);
-      if (lastAutoAppliedAt !== null && now - lastAutoAppliedAt < AUTO_UPDATE_COOLDOWN_MS) {
-        return { accepted: false, updater };
-      }
     }
   }
   const existingRequest = readHostUpdateRequest(opts.homeDir);

@@ -20,7 +20,6 @@ import {
 import {
   consumeHostUpdateForce,
   initialHandledHostRequestId,
-  readHostLastAutoAppliedAt,
   readHostRollbackNotice,
   readHostUpdateRequest,
   writeHostUpdateStatus,
@@ -89,8 +88,7 @@ async function main(): Promise<void> {
   const leaseOwner = randomUUID();
   const leaseTtlMs = 120_000;
   const plan = resolveBackgroundRequestPlan(request, previousHandledId);
-  const { forceActive, manualRequest } = plan;
-  let lastAutoAppliedAt = readHostLastAutoAppliedAt(cairnHome);
+  const { forceActive } = plan;
   let handledRequestId = plan.initialHandledRequestId;
   let rollbackNotice: HostRollbackNotice | null | undefined = forceActive
     ? null
@@ -116,7 +114,6 @@ async function main(): Promise<void> {
         handledRequestId,
         updatedAt: Date.now(),
         ...(rollbackNotice !== undefined ? { rollback: rollbackNotice } : {}),
-        ...(lastAutoAppliedAt !== null ? { lastAutoAppliedAt } : {}),
       });
     } catch (error) {
       console.debug('cairn: recoverable operation failed', error);
@@ -128,8 +125,6 @@ async function main(): Promise<void> {
     userData,
     force: forceActive,
     forceVersion: request?.requestedVersion ?? null,
-    bypassCooldown: manualRequest,
-    lastAutoAppliedAt,
     logPath: updateLogPath(userData),
     bundleVersion: async () =>
       bundle.endsWith('.app') && (await verifyCairnSignature(bundle)) === 'accepted'
@@ -197,24 +192,15 @@ async function main(): Promise<void> {
         }),
     log,
   });
-  const post = resolveBackgroundPostOutcome({
-    outcome,
-    request,
-    plan,
-    previousLastAutoAppliedAt: lastAutoAppliedAt,
-    now: Date.now(),
-  });
+  const post = resolveBackgroundPostOutcome({ outcome, request, plan });
   handledRequestId = post.handledRequestId;
   if (post.consumeForce && request !== null) {
     consumeHostUpdateForce(cairnHome, request.id);
   }
-  lastAutoAppliedAt = post.lastAutoAppliedAt;
   if (outcome === 'installed') writeStatus('restarting', request?.requestedVersion ?? null, 100);
   else if (outcome === 'confirmed') {
     if (post.clearRollback) rollbackNotice = null;
     writeStatus('up-to-date', null, null, null);
-  } else if (outcome === 'cooldown') {
-    writeStatus('idle', null, null, null);
   } else if (outcome === 'rolled-back' || outcome === 'rolled-back-code') {
     writeStatus('idle', null, null, 'blocked');
   } else if (outcome === 'rollback-failed' || outcome === 'repair-held') {

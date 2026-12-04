@@ -200,10 +200,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       const response = await client.presence(body, signal);
       runtimes.githubPushProbe.setRepos(response.githubRepos ?? []);
       if (response.update?.targetVersion !== undefined) {
-        void selfUpdater.notifyUpdateAvailable(
-          response.update.targetVersion,
-          response.update.required === true ? { required: true } : undefined,
-        );
+        void selfUpdater.notifyUpdateAvailable(response.update.targetVersion);
       }
       if (enrolled.hostKey !== null && enrolled.machineJson.hostKey === undefined) {
         const next = { ...enrolled.machineJson, hostKey: enrolled.hostKey };

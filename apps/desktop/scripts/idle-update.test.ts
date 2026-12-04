@@ -1,8 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AUTO_UPDATE_COOLDOWN_MS } from '@cairn/shared';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { StepJournal } from '../../daemon/src/journal.js';
 import { LOCAL_CONNECTION_ID, runnerHomeForConnection } from '../src/connections.js';
 import {
@@ -13,8 +12,11 @@ import {
   NO_INPUT_FOR_MS,
   STEP_WAIT_CAP_MS,
 } from '../src/idle-update.js';
+import { UPDATE_CHECK_EVERY_MS } from '../src/main/env-and-paths.js';
 import { parseRelaunchWindow, relaunchWindowOf, restoredUrl } from '../src/relaunch-window.js';
 import { runnerStepsInFlight } from '../src/runner-activity.js';
+
+vi.mock('electron', () => ({ app: {} }));
 
 const MINUTE = 60_000;
 const START = 1_000_000;
@@ -155,47 +157,18 @@ describe('when a downloaded update applies by itself', () => {
     });
   });
 
-  test('automatic background apply respects 12h cooldown while manual remoteRequested bypasses cooldown', () => {
+  test('an update an hour after the previous automatic one applies once the screen has been locked a minute', () => {
     const watch = createIdleWatch();
-    const recentAuto = START - AUTO_UPDATE_COOLDOWN_MS / 2;
-    watch.sample(sample(0, { locked: true, lastAutoAppliedAt: recentAuto }));
-    expect(
-      watch.sample(sample(LOCKED_FOR_MS, { locked: true, lastAutoAppliedAt: recentAuto })),
-    ).toEqual({
-      apply: false,
-      hold: 'cooldown',
-    });
-
-    expect(
-      watch.sample(
-        sample(LOCKED_FOR_MS, {
-          cairnFocused: false,
-          lastAutoAppliedAt: recentAuto,
-          remoteRequested: true,
-        }),
-      ),
-    ).toEqual({
-      apply: true,
-      trigger: 'remote-request',
-    });
-
-    watch.sample(
-      sample(2 * LOCKED_FOR_MS, {
-        locked: true,
-        lastAutoAppliedAt: START - AUTO_UPDATE_COOLDOWN_MS,
-      }),
-    );
-    expect(
-      watch.sample(
-        sample(3 * LOCKED_FOR_MS, {
-          locked: true,
-          lastAutoAppliedAt: START - AUTO_UPDATE_COOLDOWN_MS,
-        }),
-      ),
-    ).toEqual({
+    const appliedAnHourAgo = { lastAutoAppliedAt: START - 60 * MINUTE };
+    watch.sample(sample(0, { locked: true, ...appliedAnHourAgo }));
+    expect(watch.sample(sample(LOCKED_FOR_MS, { locked: true, ...appliedAnHourAgo }))).toEqual({
       apply: true,
       trigger: 'locked',
     });
+  });
+
+  test('a new release is looked for at least every five minutes', () => {
+    expect(UPDATE_CHECK_EVERY_MS).toBeLessThanOrEqual(5 * MINUTE);
   });
 });
 

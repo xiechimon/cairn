@@ -15,7 +15,6 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
-  AUTO_UPDATE_COOLDOWN_MS,
   isServerVersionNewer,
   isValidSemverVersion,
   type RunnerAutoUpdateReason,
@@ -30,7 +29,6 @@ import { DAEMON_BUILD_RELEASE_VERSION } from './build-info.js';
 const execFileAsync = promisify(execFile);
 
 export const SELF_UPDATE_EXIT_CODE = 75;
-export const RUNNER_AUTO_UPDATE_COOLDOWN_MS = AUTO_UPDATE_COOLDOWN_MS;
 export const RUNNER_SELF_UPDATE_BACKOFF_MS = 30 * 60_000;
 export const RUNNER_SELF_UPDATE_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 export const RUNNER_SELF_UPDATE_DRAIN_CAP_MS = 30 * 60_000;
@@ -50,7 +48,6 @@ export interface SelfUpdateDiskState {
   pending: string | null;
   blocked: Record<string, { at: number; reason: string }>;
   notice: SelfUpdateNotice | null;
-  lastAutoUpdatedAt?: number | null;
 }
 
 export interface SelfUpdateHealthyRecord {
@@ -96,7 +93,6 @@ export function emptySelfUpdateState(): SelfUpdateDiskState {
     pending: null,
     blocked: {},
     notice: null,
-    lastAutoUpdatedAt: null,
   };
 }
 
@@ -139,10 +135,6 @@ export function readSelfUpdateState(cairnHome: string): SelfUpdateDiskState {
       pending: typeof raw.pending === 'string' && raw.pending !== '' ? raw.pending : null,
       blocked,
       notice,
-      lastAutoUpdatedAt:
-        typeof raw.lastAutoUpdatedAt === 'number' && Number.isFinite(raw.lastAutoUpdatedAt)
-          ? raw.lastAutoUpdatedAt
-          : null,
     };
   } catch {
     return emptySelfUpdateState();
@@ -486,7 +478,7 @@ async function smokeTestSlot(cliPath: string): Promise<void> {
 
 export interface RunnerSelfUpdater {
   report(): RunnerAutoUpdateReport;
-  notifyUpdateAvailable(targetVersion: string, options?: { required?: boolean }): Promise<void>;
+  notifyUpdateAvailable(targetVersion: string): Promise<void>;
   tickDrain(): Promise<void>;
   markBooted(): void;
   recordPresenceResult(ok: boolean): void;
@@ -508,7 +500,6 @@ export function createRunnerSelfUpdater(opts: {
   exitForSwap: (code: number) => void;
   drainCapMs?: number;
   probationMs?: number;
-  autoCooldownMs?: number;
   onStateChange?: () => void;
   log?: (line: string) => void;
 }): RunnerSelfUpdater {
@@ -520,7 +511,6 @@ export function createRunnerSelfUpdater(opts: {
     opts.install ?? classifyRunnerInstall({ cairnHome: opts.cairnHome, scriptPath, env });
   const drainCapMs = opts.drainCapMs ?? RUNNER_SELF_UPDATE_DRAIN_CAP_MS;
   const probationMs = opts.probationMs ?? RUNNER_PROBATION_SUSTAINED_MS;
-  const autoCooldownMs = opts.autoCooldownMs ?? RUNNER_AUTO_UPDATE_COOLDOWN_MS;
 
   let state: RunnerAutoUpdateState = install.supported ? 'idle' : 'unsupported';
   let targetVersion: string | null = null;
@@ -726,24 +716,12 @@ export function createRunnerSelfUpdater(opts: {
         ...(reason !== null ? { reason } : {}),
       };
     },
-    async notifyUpdateAvailable(
-      nextVersion: string,
-      options?: { required?: boolean },
-    ): Promise<void> {
+    async notifyUpdateAvailable(nextVersion: string): Promise<void> {
       if (!install.supported || stopped) return;
       if (!isValidSemverVersion(nextVersion)) return;
       if (state === 'waiting-idle' || state === 'swapping') return;
       const disk = readSelfUpdateState(opts.cairnHome);
       if (disk.blocked[nextVersion] !== undefined) return;
-      if (
-        options?.required !== true &&
-        autoCooldownMs > 0 &&
-        typeof disk.lastAutoUpdatedAt === 'number' &&
-        now() >= disk.lastAutoUpdatedAt &&
-        now() - disk.lastAutoUpdatedAt < autoCooldownMs
-      ) {
-        return;
-      }
       const backoff = backoffUntil.get(nextVersion);
       if (backoff !== undefined && now() < backoff) return;
       if (opts.currentVersion !== null && !isServerVersionNewer(nextVersion, opts.currentVersion)) {
@@ -788,11 +766,6 @@ export function createRunnerSelfUpdater(opts: {
       healthySince ??= ts;
       if (ts - healthySince >= probationMs) {
         probationConfirmed = true;
-        const currentDisk = readSelfUpdateState(opts.cairnHome);
-        writeSelfUpdateState(opts.cairnHome, {
-          ...currentDisk,
-          lastAutoUpdatedAt: ts,
-        });
         writeHealthyRecord(opts.cairnHome, {
           attemptId,
           version: attemptTarget,

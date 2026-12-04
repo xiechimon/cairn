@@ -64,32 +64,6 @@ export function shouldHandleHostUpdateRequest(
   return true;
 }
 
-export function readHostLastAutoAppliedAt(cairnHome: string): number | null {
-  const path = join(cairnHome, HOST_UPDATE_STATUS_FILE);
-  if (!existsSync(path)) return null;
-  try {
-    const parsed = hostUpdateStatusSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
-    return parsed.success ? (parsed.data.lastAutoAppliedAt ?? null) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function recordHostLastAutoAppliedAt(cairnHome: string, at: number): void {
-  const path = join(cairnHome, HOST_UPDATE_STATUS_FILE);
-  if (!existsSync(path)) return;
-  try {
-    const parsed = hostUpdateStatusSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
-    if (!parsed.success) return;
-    writeHostUpdateStatus(cairnHome, {
-      ...(parsed.data as HostUpdateStatus),
-      lastAutoAppliedAt: at,
-    });
-  } catch (error) {
-    console.debug('cairn: recoverable operation failed', error);
-  }
-}
-
 export function readHostRollbackNotice(cairnHome: string): HostRollbackNotice | null {
   const path = join(cairnHome, HOST_UPDATE_STATUS_FILE);
   if (!existsSync(path)) return null;
@@ -115,7 +89,6 @@ export function desktopStateToHostStatus(
     pid?: number;
     handledRequestId: string | null;
     rollback?: HostRollbackNotice | null;
-    lastAutoAppliedAt?: number | null;
     now?: number;
   },
 ): HostUpdateStatus {
@@ -125,7 +98,6 @@ export function desktopStateToHostStatus(
     handledRequestId: opts.handledRequestId,
     updatedAt: opts.now ?? Date.now(),
     ...(opts.rollback !== undefined ? { rollback: opts.rollback } : {}),
-    ...(opts.lastAutoAppliedAt !== undefined ? { lastAutoAppliedAt: opts.lastAutoAppliedAt } : {}),
   };
   switch (state.status) {
     case 'unsupported':

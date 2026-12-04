@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {
-  AUTO_UPDATE_COOLDOWN_MS,
-  type DesktopUpdate,
-  type HostRollbackNotice,
-  type HostUpdateRequest,
-} from '@cairn/shared';
+import type { DesktopUpdate, HostRollbackNotice, HostUpdateRequest } from '@cairn/shared';
 import { isManualHostUpdateRequest } from './host-update.js';
 import type { ResidentHealthProbe } from './resident-host.js';
 import {
@@ -51,7 +46,6 @@ export type BackgroundOutcome =
   | 'unconfirmed'
   | 'current'
   | 'blocked'
-  | 'cooldown'
   | 'resident-busy'
   | 'lock-busy'
   | 'installed'
@@ -80,9 +74,6 @@ export interface BackgroundDeps {
   log(line: string): void;
   force?: boolean;
   forceVersion?: string | null;
-  bypassCooldown?: boolean;
-  autoCooldownMs?: number;
-  lastAutoAppliedAt?: number | null;
   logPath?: string;
   attemptId?: string;
   acquireLease?(): Promise<boolean>;
@@ -198,7 +189,6 @@ async function runHeadlessProbation(
   let healthySince: number | null = null;
   let consecutiveFailures = 0;
   let failureReason = 'The Cairn resident server did not become healthy after restarting.';
-  const stampCooldown = deps.force !== true && deps.bypassCooldown !== true;
 
   for (;;) {
     const sample = await probe();
@@ -220,13 +210,9 @@ async function runHeadlessProbation(
           deps.log(`${installed.version} is not the replacement the held repair is waiting for`);
           return 'unconfirmed';
         }
-        if (repaired === 'none' || stampCooldown) {
+        if (repaired === 'none') {
           const current = readUpdateState(statePath);
-          writeUpdateState(statePath, {
-            ...current,
-            ...(repaired === 'none' ? { installed: null } : {}),
-            ...(stampCooldown ? { lastAutoAppliedAt: now() } : {}),
-          });
+          writeUpdateState(statePath, { ...current, installed: null });
         }
         await removeFolder(previousAppPath(deps.bundle)).catch((error) => {
           console.debug('cairn: recoverable operation failed', error);
@@ -402,19 +388,6 @@ export async function runBackgroundUpdate(deps: BackgroundDeps): Promise<Backgro
     writeUpdateState(statePath, { ...readUpdateState(statePath), knownVersion: version });
   }
   const repair = state.repair ?? null;
-  const nowFn = deps.now ?? Date.now;
-  const cooldownMs = deps.autoCooldownMs ?? AUTO_UPDATE_COOLDOWN_MS;
-  const lastAuto = Math.max(state.lastAutoAppliedAt ?? -1, deps.lastAutoAppliedAt ?? -1);
-  if (
-    deps.force !== true &&
-    deps.bypassCooldown !== true &&
-    repair === null &&
-    lastAuto >= 0 &&
-    nowFn() - lastAuto < cooldownMs
-  ) {
-    deps.log(`skipping auto update during ${Math.round(cooldownMs / 3_600_000)}h cooldown`);
-    return 'cooldown';
-  }
   let staged: StagedUpdate | null = null;
   const lease = { held: false };
   try {
@@ -502,12 +475,7 @@ export async function runBackgroundUpdate(deps: BackgroundDeps): Promise<Backgro
     });
     deps.log(`installed ${staged.version} over ${version} while Cairn was closed`);
     await deps.restartResident();
-    if (deps.probeHealth === undefined) {
-      if (deps.force !== true && deps.bypassCooldown !== true) {
-        writeUpdateState(statePath, { ...readUpdateState(statePath), lastAutoAppliedAt: nowFn() });
-      }
-      return 'installed';
-    }
+    if (deps.probeHealth === undefined) return 'installed';
     return await runHeadlessProbation(
       deps,
       statePath,
@@ -543,7 +511,6 @@ export async function runBackgroundUpdate(deps: BackgroundDeps): Promise<Backgro
 
 export interface BackgroundRequestPlan {
   forceActive: boolean;
-  manualRequest: boolean;
   initialHandledRequestId: string | null;
 }
 
@@ -556,7 +523,6 @@ export function resolveBackgroundRequestPlan(
   const manualRequest = unhandled && isManualHostUpdateRequest(request);
   return {
     forceActive,
-    manualRequest,
     initialHandledRequestId:
       forceActive || manualRequest ? previousHandledId : (request?.id ?? null),
   };
@@ -566,13 +532,10 @@ export function resolveBackgroundPostOutcome(opts: {
   outcome: BackgroundOutcome;
   request: HostUpdateRequest | null;
   plan: BackgroundRequestPlan;
-  previousLastAutoAppliedAt: number | null;
-  now: number;
 }): {
   deferred: boolean;
   handledRequestId: string | null;
   consumeForce: boolean;
-  lastAutoAppliedAt: number | null;
   clearRollback: boolean;
 } {
   const deferred =
@@ -581,16 +544,11 @@ export function resolveBackgroundPostOutcome(opts: {
     opts.outcome === 'low-battery' ||
     opts.outcome === 'lock-busy';
   const completedRequest = !deferred && opts.request !== null;
-  const autoApplied =
-    (opts.outcome === 'installed' || opts.outcome === 'confirmed') &&
-    !opts.plan.forceActive &&
-    !opts.plan.manualRequest;
   return {
     deferred,
     handledRequestId:
       !deferred && opts.request !== null ? opts.request.id : opts.plan.initialHandledRequestId,
     consumeForce: completedRequest && opts.plan.forceActive,
-    lastAutoAppliedAt: autoApplied ? opts.now : opts.previousLastAutoAppliedAt,
     clearRollback: opts.outcome === 'confirmed',
   };
 }

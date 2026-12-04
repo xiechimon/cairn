@@ -1,7 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AUTO_UPDATE_COOLDOWN_MS,
   HOST_UPDATE_REQUEST_FILE,
   HOST_UPDATE_STATUS_FILE,
   type HostUpdateStatus,
@@ -889,7 +888,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(isServerBusy(s.db, now + 5 * 60_000)).toBe(false);
   });
 
-  test('requestHostUpdate enforces 12h auto cooldown while letting manual clicks upgrade waiting-idle auto requests', async () => {
+  test('requestHostUpdate accepts an automatic request an hour after the previous automatic apply and lets a manual click upgrade a waiting one', async () => {
     const homeDir = makeTestTempDir('cairn-ver-auto-manual-');
     cleanupDirs.push(homeDir);
     const plistPath = join(homeDir, 'app.cairn.updater.plist');
@@ -915,41 +914,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       reason: null,
       handledRequestId: null,
       updatedAt: now,
-      lastAutoAppliedAt: now - AUTO_UPDATE_COOLDOWN_MS + 60_000,
-    });
-
-    const autoBlocked = await requestHostUpdate({
-      homeDir,
-      targetVersion: '0.1.730',
-      origin: 'auto',
-      hostUpdate: { trigger, now: () => now },
-    });
-    expect(autoBlocked.accepted).toBe(false);
-    expect(triggers).toHaveLength(0);
-
-    const manualDuringCooldown = await requestHostUpdate({
-      homeDir,
-      targetVersion: '0.1.730',
-      origin: 'manual',
-      hostUpdate: { trigger, now: () => now },
-    });
-    expect(manualDuringCooldown.accepted).toBe(true);
-    expect(triggers).toEqual([{ origin: 'manual', version: '0.1.730' }]);
-
-    triggers.length = 0;
-    now += 120_000;
-    writeStatus(homeDir, {
-      pid: process.pid,
-      kind: 'desktop',
-      supported: true,
-      blocker: null,
-      state: 'idle',
-      targetVersion: null,
-      percent: null,
-      reason: null,
-      handledRequestId: null,
-      updatedAt: now,
-      lastAutoAppliedAt: now - AUTO_UPDATE_COOLDOWN_MS - 1_000,
+      lastAutoAppliedAt: now - 60 * 60_000,
     });
 
     const autoAllowed = await requestHostUpdate({
@@ -982,8 +947,10 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       hostUpdate: { trigger, now: () => now },
     });
     expect(upgraded.accepted).toBe(true);
-    expect(triggers).toHaveLength(2);
-    expect(triggers[1]).toEqual({ origin: 'manual', version: '0.1.731' });
+    expect(triggers).toEqual([
+      { origin: 'auto', version: '0.1.731' },
+      { origin: 'manual', version: '0.1.731' },
+    ]);
     const persisted = JSON.parse(readFileSync(join(homeDir, HOST_UPDATE_REQUEST_FILE), 'utf8')) as {
       origin?: string;
     };

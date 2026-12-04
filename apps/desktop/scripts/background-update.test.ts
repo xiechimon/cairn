@@ -14,7 +14,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DesktopUpdate } from '@cairn/shared';
-import { AUTO_UPDATE_COOLDOWN_MS, HOST_UPDATE_REQUEST_FILE } from '@cairn/shared';
+import { HOST_UPDATE_REQUEST_FILE } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
   type BackgroundDeps,
@@ -1224,81 +1224,38 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
     expect(rbEvents).toContain('stop(lease=true)');
     expect(rbEvents).toContain('restore-bundle(lease=true)');
     expect(rbEvents).toContain('restore-db(lease=true)');
-    expect(readUpdateState(updateStatePath(rbUser)).lastAutoAppliedAt ?? null).toBeNull();
   });
 
-  test('enforces 12h auto-update cooldown unless forced or bypassed and stamps lastAutoAppliedAt on confirm', async () => {
+  test('installs an automatic update an hour after the previous automatic one', async () => {
     const { bundle, root, userData } = mac('1.0.0');
-    const snap = join(root, 'snap-cooldown.db');
+    const snap = join(root, 'snap-recent-auto.db');
     let clock = 1_700_000_000_000;
-    writeUpdateState(updateStatePath(userData), {
-      ...emptyUpdateState(),
-      lastAutoAppliedAt: clock - AUTO_UPDATE_COOLDOWN_MS + 60_000,
-    });
-
-    const wSkip = world(bundle, userData);
-    wSkip.deps.now = () => clock;
-    expect(await runBackgroundUpdate(wSkip.deps)).toBe('cooldown');
-    expect(wSkip.downloads).toEqual([]);
-
-    wSkip.deps.bypassCooldown = true;
-    wSkip.deps.acquireLease = async () => true;
-    wSkip.deps.releaseLease = async () => {};
-    wSkip.deps.snapshotDb = async () => {
+    writeFileSync(
+      updateStatePath(userData),
+      JSON.stringify({ ...emptyUpdateState(), lastAutoAppliedAt: clock - 60 * 60_000 }),
+    );
+    const w = world(bundle, userData);
+    w.deps.now = () => clock;
+    w.deps.acquireLease = async () => true;
+    w.deps.releaseLease = async () => {};
+    w.deps.snapshotDb = async () => {
       writeFileSync(snap, 'snap');
       return snap;
     };
-    let skipPid = 555;
-    wSkip.deps.restartResident = async () => {
-      skipPid += 1;
+    let pid = 777;
+    w.deps.restartResident = async () => {
+      pid += 1;
     };
-    wSkip.deps.probeHealth = async () => ({
-      ok: true,
-      version: '1.1.0',
-      pid: skipPid,
-      busy: false,
-    });
-    wSkip.deps.sleep = async (ms) => {
+    w.deps.probeHealth = async () => ({ ok: true, version: '1.1.0', pid, busy: false });
+    w.deps.sleep = async (ms) => {
       clock += ms;
     };
-    wSkip.deps.probationMs = 10_000;
-    wSkip.deps.probeIntervalMs = 2_000;
-    expect(await runBackgroundUpdate(wSkip.deps)).toBe('confirmed');
-    expect(wSkip.downloads).toEqual(['1.1.0']);
+    w.deps.probationMs = 10_000;
+    w.deps.probeIntervalMs = 2_000;
 
-    const { bundle: bAuto, root: rAuto, userData: uAuto } = mac('1.0.0');
-    const autoSnap = join(rAuto, 'snap-auto.db');
-    let autoClock = 1_800_000_000_000;
-    writeUpdateState(updateStatePath(uAuto), {
-      ...emptyUpdateState(),
-      lastAutoAppliedAt: autoClock - AUTO_UPDATE_COOLDOWN_MS - 1_000,
-    });
-    const wAuto = world(bAuto, uAuto);
-    wAuto.deps.now = () => autoClock;
-    wAuto.deps.acquireLease = async () => true;
-    wAuto.deps.releaseLease = async () => {};
-    wAuto.deps.snapshotDb = async () => {
-      writeFileSync(autoSnap, 'snap');
-      return autoSnap;
-    };
-    let autoPid = 777;
-    wAuto.deps.restartResident = async () => {
-      autoPid += 1;
-    };
-    wAuto.deps.probeHealth = async () => ({
-      ok: true,
-      version: '1.1.0',
-      pid: autoPid,
-      busy: false,
-    });
-    wAuto.deps.sleep = async (ms) => {
-      autoClock += ms;
-    };
-    wAuto.deps.probationMs = 10_000;
-    wAuto.deps.probeIntervalMs = 2_000;
-
-    expect(await runBackgroundUpdate(wAuto.deps)).toBe('confirmed');
-    expect(readUpdateState(updateStatePath(uAuto)).lastAutoAppliedAt).toBe(autoClock);
+    expect(await runBackgroundUpdate(w.deps)).toBe('confirmed');
+    expect(w.downloads).toEqual(['1.1.0']);
+    expect(await readBundleVersion(bundle)).toBe('1.1.0');
   });
 
   test('releases draining lease restored from DB snapshot even when rollback acquireLease fails against a hung candidate', async () => {
@@ -1357,7 +1314,7 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
     expect(leaseHeld).toBe(false);
   });
 
-  test('resolveBackgroundRequestPlan preserves manualRequest across deferred retries without stamping auto cooldown', () => {
+  test('a manual request deferred by a busy resident stays unhandled so the next run retries it', () => {
     const manualReq = {
       id: 'req-manual-1',
       requestedVersion: '1.1.0',
@@ -1367,7 +1324,6 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
     const firstPlan = resolveBackgroundRequestPlan(manualReq, 'req-prev');
     expect(firstPlan).toEqual({
       forceActive: false,
-      manualRequest: true,
       initialHandledRequestId: 'req-prev',
     });
 
@@ -1375,33 +1331,26 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
       outcome: 'resident-busy',
       request: manualReq,
       plan: firstPlan,
-      previousLastAutoAppliedAt: 1_699_990_000_000,
-      now: 1_700_000_010_000,
     });
     expect(deferredPost).toEqual({
       deferred: true,
       handledRequestId: 'req-prev',
       consumeForce: false,
-      lastAutoAppliedAt: 1_699_990_000_000,
       clearRollback: false,
     });
 
     const retryPlan = resolveBackgroundRequestPlan(manualReq, deferredPost.handledRequestId);
-    expect(retryPlan.manualRequest).toBe(true);
-    expect(retryPlan.initialHandledRequestId).toBe('req-prev');
+    expect(retryPlan).toEqual({ forceActive: false, initialHandledRequestId: 'req-prev' });
 
     const confirmedManualPost = resolveBackgroundPostOutcome({
       outcome: 'confirmed',
       request: manualReq,
       plan: retryPlan,
-      previousLastAutoAppliedAt: 1_699_990_000_000,
-      now: 1_700_000_060_000,
     });
     expect(confirmedManualPost).toEqual({
       deferred: false,
       handledRequestId: 'req-manual-1',
       consumeForce: false,
-      lastAutoAppliedAt: 1_699_990_000_000,
       clearRollback: true,
     });
 
@@ -1414,27 +1363,19 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
     const autoPlan = resolveBackgroundRequestPlan(autoReq, 'req-manual-1');
     expect(autoPlan).toEqual({
       forceActive: false,
-      manualRequest: false,
       initialHandledRequestId: 'req-auto-1',
     });
-    const cooldownPost = resolveBackgroundPostOutcome({
-      outcome: 'cooldown',
-      request: autoReq,
-      plan: autoPlan,
-      previousLastAutoAppliedAt: 1_699_990_000_000,
-      now: 1_700_000_110_000,
-    });
-    expect(cooldownPost.handledRequestId).toBe('req-auto-1');
-    expect(cooldownPost.lastAutoAppliedAt).toBe(1_699_990_000_000);
-
     const confirmedAutoPost = resolveBackgroundPostOutcome({
       outcome: 'confirmed',
       request: autoReq,
       plan: autoPlan,
-      previousLastAutoAppliedAt: 1_699_990_000_000,
-      now: 1_700_050_000_000,
     });
-    expect(confirmedAutoPost.lastAutoAppliedAt).toBe(1_700_050_000_000);
+    expect(confirmedAutoPost).toEqual({
+      deferred: false,
+      handledRequestId: 'req-auto-1',
+      consumeForce: false,
+      clearRollback: true,
+    });
 
     const forcedReq = {
       id: 'req-force-1',
@@ -1449,12 +1390,9 @@ describe('headless resident probation, lease drain, DB snapshot, and rollback', 
       outcome: 'confirmed',
       request: forcedReq,
       plan: forcedPlan,
-      previousLastAutoAppliedAt: 1_700_050_000_000,
-      now: 1_700_060_050_000,
     });
     expect(forcedDone.consumeForce).toBe(true);
     expect(forcedDone.handledRequestId).toBe('req-force-1');
-    expect(forcedDone.lastAutoAppliedAt).toBe(1_700_050_000_000);
   });
 });
 

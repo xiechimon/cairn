@@ -45,7 +45,7 @@ export const STOP_TIMEOUT_MS = 10_000;
 export const SERVER_RESTART_MAX = 3;
 export const SERVER_RESTART_STABLE_MS = 60_000;
 export const UPDATE_FIRST_CHECK_MS = 10_000;
-export const UPDATE_CHECK_EVERY_MS = 60 * 60 * 1000;
+export const UPDATE_CHECK_EVERY_MS = 5 * 60 * 1000;
 export const UPDATE_CHECK_ON_FOCUS_AFTER_MS = 10 * 60 * 1000;
 export const HEALTH_PROBE_MS = 5_000;
 export const HEALTH_PROBE_TIMEOUT_MS = 5_000;
@@ -115,7 +115,7 @@ export const desktopRuntime = {
   remoteVersionState: null as RemoteVersionState | null,
   publishRemoteState: null as ((state: RemoteVersionState) => void) | null,
   hostUpdateRequestHandler: null as (() => void) | null,
-  hostIdleState: { remoteRequested: false, serverBusy: false, pendingAutoApply: false },
+  hostIdleState: { remoteRequested: false, serverBusy: false },
   pageActivity: null as DesktopActivity | null,
   openMessageBoxes: 0,
   launchActivationPending: BACKGROUND_LAUNCH,

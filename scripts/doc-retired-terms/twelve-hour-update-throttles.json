@@ -1,0 +1,6 @@
+{
+  "pattern": "AUTO_UPDATE_COOLDOWN_MS|RELEASE_PROMOTE_INTERVAL_MS|decidePromotionCadence|lastAutoUpdatedAt|12-hour (?:Electron )?`?desktop-release`? cadence|12h (?:auto-update |release )?(?:cooldown|cadence)",
+  "canary": "decoupled from the 12-hour Electron `desktop-release` cadence",
+  "reason": "a green main tip with shipped changes is released on the next poller run, and hosts and runners apply it without a 12-hour wait; docs/design/remove-update-throttles.md describes it (2026-12-04)",
+  "baseline": {}
+}

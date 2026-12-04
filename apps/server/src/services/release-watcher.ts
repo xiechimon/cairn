@@ -1,5 +1,4 @@
 import {
-  AUTO_UPDATE_COOLDOWN_MS,
   desktopReleaseManifestSchema,
   isServerVersionNewer,
   resolveUpdateFeedBase,
@@ -9,14 +8,13 @@ import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
 import {
   type HostUpdateContext,
-  readHostLastAutoAppliedAt,
   readHostRollbackNotice,
   readHostUpdateStatus,
   readServerVersionInfo,
   requestHostUpdate,
 } from './server-version.js';
 
-const DEFAULT_POLL_INTERVAL_MS = 60 * 60_000;
+const DEFAULT_POLL_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_RUNNER_POLL_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_INITIAL_DELAY_MS = 30_000;
 const MANIFEST_TIMEOUT_MS = 15_000;
@@ -99,11 +97,6 @@ export function createReleaseWatcher(opts: {
 
     const rollback = readHostRollbackNotice(opts.homeDir);
     if (rollback !== null && rollback.failedVersion === latest) return latest;
-
-    const lastAutoAppliedAt = readHostLastAutoAppliedAt(opts.homeDir);
-    if (lastAutoAppliedAt !== null && now - lastAutoAppliedAt < AUTO_UPDATE_COOLDOWN_MS) {
-      return latest;
-    }
 
     try {
       await requestHostUpdate({

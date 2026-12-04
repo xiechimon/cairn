@@ -150,7 +150,7 @@ describe('createReleaseWatcher', () => {
     watcher.stop();
   });
 
-  test('polls hourly by default and preserves latest release on ETag 304', async () => {
+  test('polls every five minutes by default and preserves latest release on ETag 304', async () => {
     vi.useFakeTimers();
     const homeDir = makeTestTempDir('cairn-watcher-etag-');
     cleanupDirs.push(homeDir);
@@ -190,10 +190,10 @@ describe('createReleaseWatcher', () => {
       expect(seenIfNoneMatch).toEqual([null]);
       expect(watcher.latestRelease()).toBe('0.1.725');
 
-      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
       expect(seenIfNoneMatch).toEqual([null]);
 
-      await vi.advanceTimersByTimeAsync(58 * 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
       expect(seenIfNoneMatch).toEqual([null, '"etag-725"']);
       expect(watcher.latestRelease()).toBe('0.1.725');
     } finally {
@@ -202,8 +202,8 @@ describe('createReleaseWatcher', () => {
     }
   });
 
-  test('skips auto-trigger during 12h cooldown and resumes once elapsed', async () => {
-    const homeDir = makeTestTempDir('cairn-watcher-cooldown-');
+  test('asks the host to update an hour after its previous automatic apply', async () => {
+    const homeDir = makeTestTempDir('cairn-watcher-recent-apply-');
     cleanupDirs.push(homeDir);
     writePlist(homeDir);
     vi.stubEnv('CAIRN_MANAGED_BY', 'launchd');
@@ -212,7 +212,6 @@ describe('createReleaseWatcher', () => {
 
     const db = openMemoryDb();
     const baseNow = 1_700_000_000_000;
-    let currentNow = baseNow;
     writeStatus(homeDir, {
       pid: process.pid,
       kind: 'desktop',
@@ -224,17 +223,17 @@ describe('createReleaseWatcher', () => {
       reason: null,
       handledRequestId: null,
       updatedAt: baseNow,
-      lastAutoAppliedAt: baseNow - 6 * 60 * 60_000,
+      lastAutoAppliedAt: baseNow - 60 * 60_000,
     });
 
-    const triggers: string[] = [];
+    const triggers: Array<{ requestedVersion: string | null; origin?: string }> = [];
     const watcher = createReleaseWatcher({
       db,
       homeDir,
       hostUpdate: {
-        now: () => currentNow,
+        now: () => baseNow,
         trigger: async (request) => {
-          triggers.push(request.id);
+          triggers.push({ requestedVersion: request.requestedVersion, origin: request.origin });
         },
       },
       fetchImpl: async () =>
@@ -250,11 +249,7 @@ describe('createReleaseWatcher', () => {
     });
 
     expect(await watcher.checkNow()).toBe('0.1.725');
-    expect(triggers).toHaveLength(0);
-
-    currentNow = baseNow + 7 * 60 * 60_000;
-    expect(await watcher.checkNow()).toBe('0.1.725');
-    expect(triggers).toHaveLength(1);
+    expect(triggers).toEqual([{ requestedVersion: '0.1.725', origin: 'auto' }]);
     watcher.stop();
   });
 });

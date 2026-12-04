@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, powerMonitor } from 'electron';
-import { readHostLastAutoAppliedAt } from '../host-update.js';
 import { createIdleWatch } from '../idle-update.js';
 import { LAUNCH_SETTLED_FLAG, type LaunchVerdict, settleBundleAtLaunch } from '../launch-update.js';
 import { runnerStepsInFlight } from '../runner-activity.js';
@@ -231,9 +230,6 @@ export function watchIdleUpdate(runnerHomePath: string): void {
     const current = desktopRuntime.updater;
     if (current === null) return;
     const state = current.state();
-    const stateFile = updateStatePath(app.getPath('userData'));
-    const lastAutoAppliedAt =
-      readUpdateState(stateFile).lastAutoAppliedAt ?? readHostLastAutoAppliedAt(cairnHome());
     const verdict = watch.sample({
       now: Date.now(),
       ready: state.status === 'ready',
@@ -247,23 +243,18 @@ export function watchIdleUpdate(runnerHomePath: string): void {
       stepsInFlight: desktopRuntime.runner === null ? 0 : runnerStepsInFlight(runnerHomePath),
       remoteRequested: desktopRuntime.hostIdleState.remoteRequested,
       serverBusy: desktopRuntime.hostIdleState.serverBusy,
-      lastAutoAppliedAt,
     });
     if (!verdict.apply || state.status !== 'ready') return;
     appendUpdateLog(
       app.getPath('userData'),
       `applying ${state.version} while the user is away (${verdict.trigger})`,
     );
-    desktopRuntime.hostIdleState.pendingAutoApply = verdict.trigger !== 'remote-request';
     desktopRuntime.hostIdleState.remoteRequested = false;
     void current
       .apply('background')
       .catch((error: unknown) =>
         console.error('applying the idle update failed:', messageOf(error)),
-      )
-      .finally(() => {
-        desktopRuntime.hostIdleState.pendingAutoApply = false;
-      });
+      );
   };
   setInterval(tick, IDLE_TICK_MS).unref();
   powerMonitor.on('lock-screen', tick);
