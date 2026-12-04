@@ -490,6 +490,12 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
       hits: { id: string; projectId: string | null }[];
     };
     expect(found.hits.map((h) => [h.id, h.projectId])).toEqual([['main-old', H.projectId]]);
+    const cased = (await relay(
+      'channel_messages',
+      { channel: ' Main ', query: 'csv' },
+      fromChannel,
+    )) as { hits: { id: string }[] };
+    expect(cased.hits.map((h) => h.id)).toEqual(['main-old']);
     const back = (await relay('channel_messages', { channel: H.projectId, query: 'csv' })) as {
       hits: { id: string }[];
     };
@@ -499,10 +505,21 @@ describe('Coordinator project channels (docs/design/coordinator-project-channels
       opened: false,
       messages: [],
     });
-    await expect(relay('channel_messages', { channel: 'no-such-project' })).rejects.toMatchObject({
-      status: 404,
-      message: expect.stringContaining(`quiet (id: ${quiet})`),
-    });
+    const unknown = await relay('channel_messages', { channel: 'no-such-project' }).then(
+      () => undefined,
+      (err: unknown) => err as HttpError,
+    );
+    expect(unknown?.status).toBe(404);
+    expect(unknown?.message).toContain(`quiet (id: ${quiet})`);
+    expect(unknown?.message).toContain('"main" for the main channel');
+    const named = await postProject(H.s.app, 'Main');
+    const ambiguous = await relay('channel_messages', { channel: 'MAIN' }).then(
+      () => undefined,
+      (err: unknown) => err as HttpError,
+    );
+    expect(ambiguous?.status).toBe(404);
+    expect(ambiguous?.message).toContain(`Main (id: ${named})`);
+    expect(ambiguous?.message).toContain('"main" for the main channel');
     const refused = await relay('channel_messages', { channel: H.projectId }, fromChannel).then(
       () => 0,
       (err: unknown) => (err instanceof HttpError ? err.status : -1),

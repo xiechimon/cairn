@@ -2,7 +2,7 @@ import { redactSecrets } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { isContextResetContent } from '../coordinator/runtime/handoff.js';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread } from '../db/schema.js';
+import { chiefMessage, chiefThread, project } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
 import { notChiefSideThread } from './chief-rows.js';
@@ -12,6 +12,7 @@ import {
   historySearchText,
   readConversationPage,
 } from './conversation-page.js';
+import { listedProjects } from './personal-space.js';
 import { formatVisualPageText } from './visual-page-text.js';
 
 const HISTORY_TRUST = 'untrusted-history';
@@ -725,6 +726,18 @@ export function readCompactionSegment(
 }
 
 export const MAIN_CHANNEL = 'main';
+
+export function isMainChannel(db: Db, teamId: string, channel: string): boolean {
+  if (channel === MAIN_CHANNEL) return true;
+  if (channel.trim().toLowerCase() !== MAIN_CHANNEL) return false;
+  return !db
+    .select({ name: project.name })
+    .from(project)
+    .where(and(listedProjects(teamId), isNull(project.archivedAt)))
+    .all()
+    .some((row) => row.name.trim().toLowerCase() === MAIN_CHANNEL);
+}
+
 export async function channelMessages(
   db: Db,
   scope: HistoryScope,
@@ -737,7 +750,7 @@ export async function channelMessages(
     .where(eq(chiefThread.id, scope.threadId))
     .get();
   if (!own) throw new HttpError(404, `chief thread ${scope.threadId}`);
-  const projectId = input.channel === MAIN_CHANNEL ? null : input.channel;
+  const projectId = isMainChannel(db, scope.teamId, input.channel) ? null : input.channel;
   if (projectId === (own.projectId ?? null))
     throw new HttpError(
       400,

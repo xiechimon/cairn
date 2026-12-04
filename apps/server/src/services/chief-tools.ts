@@ -65,7 +65,7 @@ import {
   setChiefWake,
   taskLink,
 } from './chief.js';
-import { channelMessages, MAIN_CHANNEL, readHistory, searchHistory } from './chief-history.js';
+import { channelMessages, isMainChannel, readHistory, searchHistory } from './chief-history.js';
 import { APPROVAL_CARD_ID_PREFIX } from './chief-question-store.js';
 import {
   announceQuestion,
@@ -95,7 +95,7 @@ import { executeMemoryEditTool } from './memory-edit.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { notifyChiefMessage } from './notifications.js';
 import type { OAuthClientConfig } from './oauth.js';
-import { listedProjects, teamProjectsListing } from './personal-space.js';
+import { listedProjects, projectNotFound, teamProjectsListing } from './personal-space.js';
 import {
   assertGithubRepoReachable,
   createProject,
@@ -314,21 +314,26 @@ const PROJECT_ID_TOOLS: ReadonlySet<string> = new Set(
 );
 
 function requireKnownProjects(db: Db, teamId: string, name: string, params: Params): void {
-  const given: [string, unknown][] = [
-    ['projectId', PROJECT_ID_TOOLS.has(name) ? params.projectId : undefined],
-    [
-      'channel',
-      name === 'channel_messages' && params.channel !== MAIN_CHANNEL ? params.channel : undefined,
-    ],
+  const channel =
+    name === 'channel_messages' &&
+    typeof params.channel === 'string' &&
+    !isMainChannel(db, teamId, params.channel)
+      ? params.channel
+      : undefined;
+  const given: [string, unknown, string][] = [
+    ['projectId', PROJECT_ID_TOOLS.has(name) ? params.projectId : undefined, ''],
+    ['channel', channel, ' Or pass "main" for the main channel.'],
   ];
   const created = name === 'create_todo' ? researchProjectId(teamId) : undefined;
-  for (const [key, id] of given) {
+  for (const [key, id, main] of given) {
+    if (typeof id !== 'string' || id === created) continue;
     if (id === '')
       throw new HttpError(
         400,
-        `invalid params.${key}: expected a project id. ${teamProjectsListing(db, teamId, '')}`,
+        `invalid params.${key}: expected a project id. ${teamProjectsListing(db, teamId, '')}${main}`,
       );
-    if (typeof id === 'string' && id !== created) requireProjectRow(db, id, teamId);
+    if (!teamProjectRow(db, id, teamId))
+      throw new HttpError(404, `${projectNotFound(db, teamId, id).message}${main}`);
   }
 }
 
