@@ -1,13 +1,7 @@
-import {
-  CHIEF_NOTICE_KIND,
-  newChiefThreadId,
-  orchestrationSourceRef,
-  REPORT_ACK_KIND,
-} from '@cairn/shared';
-import { and, eq, like } from 'drizzle-orm';
+import { newChiefThreadId, orchestrationSourceRef } from '@cairn/shared';
+import { eq, like } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
-  attachment as attachmentTable,
   chiefMessage,
   chiefThread,
   project as projectTable,
@@ -15,15 +9,12 @@ import {
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { ATTACHMENT_ORPHAN_GRACE_MS, sweepAttachments } from '../src/services/attachment-gc.js';
-import { coordinatorThreadRow, ensureChief, removeChiefWatches } from '../src/services/chief.js';
-import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
-import { storeInfoReport } from '../src/services/info-handoff.js';
-import { reconcileOwners } from '../src/services/owner.js';
+import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
+import type { ChiefToolCtx } from '../src/services/chief-tools.js';
 import { deleteProject } from '../src/services/projects.js';
-import { getTodo, setTodoPhase } from '../src/services/todos.js';
-import { ctx, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { getTodo } from '../src/services/todos.js';
+import { H, registerChiefHarness, relay } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
 
@@ -34,7 +25,6 @@ const researchId = () => `research-${H.teamId}`;
 const researchRow = () =>
   H.s.db.select().from(projectTable).where(eq(projectTable.id, researchId())).get();
 const todos = () => H.s.db.select().from(todoTable).all();
-const quiet = { warn: () => {}, info: () => {}, debug: () => {} };
 
 function openSource(): string {
   const main = coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId));
@@ -58,40 +48,6 @@ async function ask(threadId: string, params: Record<string, unknown> = { output:
 function settleSteps(buildId: string) {
   H.s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, buildId)).run();
 }
-
-function deliver(task: { id: string; buildId: string }) {
-  settleSteps(task.buildId);
-  const attachmentId = storeInfoReport(
-    { db: H.s.db, attachmentsDir: H.s.attachmentsDir },
-    { buildId: task.buildId, teamId: H.teamId, createdBy: H.userId, report: '# WAL\n没有硬上限' },
-  );
-  setTodoPhase(deps(), task.id, 'building');
-  setTodoPhase(deps(), task.id, 'done');
-  reconcileOwners(deps());
-  return attachmentId;
-}
-
-const reportWakes = (todoId: string) =>
-  H.s.db
-    .select()
-    .from(stepTable)
-    .where(and(eq(stepTable.kind, 'chief'), like(stepTable.prompt, `%report:${todoId}%`)))
-    .all();
-
-const rowsOf = (kind: string) =>
-  H.s.db
-    .select()
-    .from(chiefMessage)
-    .all()
-    .filter((row) => typeof row.content === 'string' && row.content.includes(`"${kind}"`));
-
-const turnCall = (turn: typeof stepTable.$inferSelect, name: string, params: object) =>
-  executeChiefTool(
-    toolDeps(),
-    ctx({ threadId: turn.buildId, conversationId: turn.buildId, turnPrompt: turn.prompt ?? '' }),
-    name,
-    params as Record<string, unknown>,
-  );
 
 describe('info work that belongs to no project lands in the research project', () => {
   test('the first info todo without a project creates the research project and watches the asking conversation', async () => {
