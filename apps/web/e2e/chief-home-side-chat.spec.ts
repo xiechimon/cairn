@@ -19,6 +19,7 @@ const slideInDone = (page: Page) =>
 test('a task row expands its thread between the Coordinator and the list, and the same row collapses it', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 1680, height: 800 });
   await page.goto(`${HOME}&pane=tasks`);
   const row = tasksPanel(page)
     .locator('[data-slot="task-row"]')
@@ -44,9 +45,9 @@ test('a task row expands its thread between the Coordinator and the list, and th
     ),
   );
   expect(boxes).toEqual([
-    [0, 459],
-    [459, 1020],
-    [1020, 1440],
+    [221, 689],
+    [689, 1260],
+    [1260, 1680],
   ]);
 
   await row.click();
@@ -83,10 +84,16 @@ test('an expanded thread floats over the Coordinator when docking would leave it
   await page.goto(`${HOME}&pane=tasks&thread=home-c-working-a`);
   await expect(page.getByTestId('side-chat-panel')).toHaveAttribute('data-docked', 'floating');
   await expect(tasksPanel(page)).toBeVisible();
-  const conversation = await page
-    .getByTestId('home-c')
-    .evaluate((node) => Math.round(node.getBoundingClientRect().width));
-  expect(conversation).toBe(780);
+  const boxes = await page.evaluate(() =>
+    ['[data-testid="home-c"]', 'aside[aria-label="任务"]'].map((selector) => {
+      const box = document.querySelector(selector)!.getBoundingClientRect();
+      return [Math.round(box.left), Math.round(box.right)];
+    }),
+  );
+  expect(boxes).toEqual([
+    [221, 780],
+    [780, 1200],
+  ]);
 });
 
 test('a waiting task in the Tasks panel opens the thread in the side chat', async ({ page }) => {
@@ -204,7 +211,7 @@ test('narrowing the window during a held drag clamps only the display and saves 
 });
 
 test('an expanded thread follows the Tasks panel while it is being dragged', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.setViewportSize({ width: 1680, height: 800 });
   await page.goto(`${HOME}&pane=tasks&thread=home-c-working-a`);
   const transcript = page.getByTestId('side-chat-panel');
   const tasksHandle = tasksPanel(page).getByTestId('side-panel-resize');
@@ -222,7 +229,7 @@ test('an expanded thread follows the Tasks panel while it is being dragged', asy
   const conversation = await page
     .getByTestId('home-c')
     .evaluate((node) => Math.round(node.getBoundingClientRect().width));
-  expect(conversation).toBe(820);
+  expect(conversation).toBe(839);
   await page.mouse.up();
   await expect(transcript).toHaveAttribute('data-docked', 'floating');
 });

@@ -61,7 +61,6 @@ test('switching to another project closes a task that belongs elsewhere, keeps o
   await page.goto('/app?scenario=home-c&pane=tasks&thread=home-c-working-a');
   const sideChat = page.getByTestId('side-chat');
   await expect(sideChat).toContainText('Push for finished threads');
-  await page.getByRole('button', { name: 'Expand sidebar' }).first().click();
   await projectRow(page, 'cairn').click();
   await expect(page).toHaveURL(new RegExp(`project=${PROJECT_ID}`));
   await expect(page).toHaveURL(/thread=home-c-working-a/);
