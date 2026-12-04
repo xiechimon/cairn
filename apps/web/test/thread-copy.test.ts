@@ -58,6 +58,13 @@ describe('threadCopy', () => {
     expect(taskRowCopy({ todo: asking, section: 'needs_input' }).word).toBe('待回答');
   });
 
+  it('a building task waiting for its default Runner says so on the board', () => {
+    expect(threadCopy(todo({ waitingOn: { on: 'machine', retryAt: null } }))).toEqual({
+      state: '等待执行机上线',
+      reason: '等默认执行机上线',
+    });
+  });
+
   it('an ordinary building task still says it is working', () => {
     expect(threadCopy(todo({})).reason).toBe('正在动手');
   });

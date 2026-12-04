@@ -117,8 +117,8 @@ function setHardware(s: TestServer, machineId: string, hardware: MachineHardware
     .run();
 }
 
-describe('multi-machine failover and overflow', () => {
-  test('worker step fails over immediately to online backup when preferred machine is offline', async () => {
+describe('default Runner holds worker routing', () => {
+  test('worker step waits for the offline default Runner while an online backup stays unused', async () => {
     const { s, mini, laptop, projectId } = await setupPair();
     const recentlyOffline = Date.now() - 2_000;
     s.db
@@ -128,13 +128,18 @@ describe('multi-machine failover and overflow', () => {
       .run();
 
     const { stepId } = await createAndStartTodo(s, projectId);
-    const claimed = await claim(s.app, laptop.token);
-    expect(claimed?.step.id).toBe(stepId);
-    expect(claimed?.step.machineId).toBe(laptop.id);
+    expect(await claim(s.app, laptop.token)).toBeNull();
 
     const row = s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!;
-    expect(row.routedFromMachineId).toBe(mini.id);
-    expect(row.routedReason).toBe('offline');
+    expect(row.status).toBe('pending');
+    expect(row.routedFromMachineId).toBeNull();
+    expect(row.routedReason).toBeNull();
+    const queue = stepQueueProjector(s.db, s.team.id).project({
+      id: stepId,
+      createdAt: Date.now(),
+      homeMachineId: null,
+    });
+    expect(queue?.waitingFor?.machineId).toBe(mini.id);
   });
 
   test('worker step waits for preferred machine when it is offline and zero online backups exist', async () => {
@@ -161,25 +166,20 @@ describe('multi-machine failover and overflow', () => {
     expect('alternateMachines' in (queue ?? {})).toBe(false);
   });
 
-  test('a preferred Runner under load overflows the next task to a calm one, and keeps it when every Runner is under load', async () => {
+  test('a busy default Runner still claims the next task while a calm backup stays unused', async () => {
     const { s, mini, laptop, projectId } = await setupPair();
     setHardware(s, mini.id, { ...CALM, cpuUtilization: 0.97 });
     setHardware(s, laptop.id, CALM);
 
     const overflow = await createAndStartTodo(s, projectId, 'overflow');
-    expect(await claim(s.app, mini.token)).toBeNull();
-    expect((await claim(s.app, laptop.token))?.step.id).toBe(overflow.stepId);
-    const row = s.db.select().from(stepTable).where(eq(stepTable.id, overflow.stepId)).get()!;
-    expect(row.routedFromMachineId).toBe(mini.id);
-    expect(row.routedReason).toBe('busy');
-
-    setHardware(s, laptop.id, { ...CALM, memoryPressure: 0.95 });
-    const kept = await createAndStartTodo(s, projectId, 'kept');
     expect(await claim(s.app, laptop.token)).toBeNull();
-    expect((await claim(s.app, mini.token))?.step.id).toBe(kept.stepId);
+    expect((await claim(s.app, mini.token))?.step.id).toBe(overflow.stepId);
+    const row = s.db.select().from(stepTable).where(eq(stepTable.id, overflow.stepId)).get()!;
+    expect(row.routedFromMachineId).toBeNull();
+    expect(row.routedReason).toBeNull();
   });
 
-  test('a Runner that was manual-only takes offline failover work', async () => {
+  test('an online backup does not take work while the default Runner is offline', async () => {
     const { s, mini, laptop, projectId } = await setupPair();
     const pastOffline = Date.now() - 5_000;
     s.db
@@ -189,7 +189,10 @@ describe('multi-machine failover and overflow', () => {
       .run();
 
     const { stepId } = await createAndStartTodo(s, projectId);
-    expect((await claim(s.app, laptop.token))?.step.id).toBe(stepId);
+    expect(await claim(s.app, laptop.token)).toBeNull();
+    expect(s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()?.status).toBe(
+      'pending',
+    );
   });
 
   test('local-path project never auto-fails over to another machine', async () => {

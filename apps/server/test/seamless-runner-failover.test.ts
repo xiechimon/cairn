@@ -225,7 +225,7 @@ function seedChiefThread(s: TestServer, priorMachineId: string | null, suffix: s
 }
 
 describe('seamless runner sticky preference & zero-wait auto-failover', () => {
-  test('worker with prior session prefers its last runner when online & calm, and fails over with 0ms wait when offline or under load', async () => {
+  test('worker with a prior session uses that runner online and waits for it offline', async () => {
     const { s, a, b, projectId } = await setupPair();
     try {
       const sticky = seedWorkerWithPriorSession(s, projectId, a.id, 'sticky');
@@ -239,30 +239,30 @@ describe('seamless runner sticky preference & zero-wait auto-failover', () => {
         .set({ online: false, lastSeenAt: Date.now() - 1_000 })
         .where(eq(machineTable.id, a.id))
         .run();
-      const offlineClaim = await claim(s.app, b.token);
-      expect(offlineClaim?.step.id).toBe(offlineStep.stepId);
-      expect(offlineClaim?.step.machineId).toBe(b.id);
+      expect(await claim(s.app, b.token)).toBeNull();
       const offlineRow = s.db
         .select()
         .from(stepTable)
         .where(eq(stepTable.id, offlineStep.stepId))
         .get()!;
-      expect(offlineRow.routedFromMachineId).toBe(a.id);
-      expect(offlineRow.routedReason).toBe('offline');
+      expect(offlineRow.status).toBe('pending');
+      expect(offlineRow.routedFromMachineId).toBeNull();
+      expect(offlineRow.routedReason).toBeNull();
+    } finally {
+      s.dispose();
+    }
+  });
 
-      s.db
-        .update(machineTable)
-        .set({ online: true, lastSeenAt: Date.now() })
-        .where(eq(machineTable.id, a.id))
-        .run();
+  test('worker with a prior session stays on that runner even when it is under load', async () => {
+    const { s, a, b, projectId } = await setupPair();
+    try {
       setHardware(s, a.id, { ...CALM, cpuUtilization: 0.96 });
       const busyStep = seedWorkerWithPriorSession(s, projectId, a.id, 'busy');
-      expect(await claim(s.app, a.token)).toBeNull();
-      const busyClaim = await claim(s.app, b.token);
-      expect(busyClaim?.step.id).toBe(busyStep.stepId);
+      expect(await claim(s.app, b.token)).toBeNull();
+      expect((await claim(s.app, a.token))?.step.id).toBe(busyStep.stepId);
       const busyRow = s.db.select().from(stepTable).where(eq(stepTable.id, busyStep.stepId)).get()!;
-      expect(busyRow.routedFromMachineId).toBe(a.id);
-      expect(busyRow.routedReason).toBe('busy');
+      expect(busyRow.routedFromMachineId).toBeNull();
+      expect(busyRow.routedReason).toBeNull();
     } finally {
       s.dispose();
     }

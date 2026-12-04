@@ -373,6 +373,7 @@ function poolResolution(input: {
   preferredId: string | null;
   defaultMachineId?: string | null;
   eligibleOnline: readonly MachineRow[];
+  holdPreferred?: boolean;
 }): CandidateResolution {
   const { db, preferredId, defaultMachineId = null, eligibleOnline } = input;
   if (preferredId === null) {
@@ -385,6 +386,12 @@ function poolResolution(input: {
     };
   }
   const preferred = eligibleOnline.find((m) => m.id === preferredId);
+  if (input.holdPreferred === true) {
+    return {
+      claimableIds: preferred !== undefined ? [preferred.id] : [],
+      waitingForId: preferred !== undefined ? null : preferredId,
+    };
+  }
   const backups = eligibleOnline
     .filter((m) => m.id !== preferredId)
     .map((m) => ({ id: m.id, running: machineRunningCount(db, m.id), load: loadOf(m) }))
@@ -531,12 +538,10 @@ export function resolveWorkerCandidates(input: {
 
   return poolResolution({
     db,
-    preferredId:
-      liveMachineId(db, input.sessionMachineId) ??
-      liveMachineId(db, input.ruleMachineId) ??
-      fallbackDefault,
+    preferredId: liveMachineId(db, input.sessionMachineId) ?? fallbackDefault,
     defaultMachineId: fallbackDefault,
     eligibleOnline,
+    holdPreferred: true,
   });
 }
 

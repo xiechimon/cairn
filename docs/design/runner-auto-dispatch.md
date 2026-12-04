@@ -1,18 +1,18 @@
-# Every Runner takes work; load decides where the next task goes
+# Every Runner takes work; the default Runner owns ordinary tasks
 
-mon X, 2026-11-25: the per-Runner "Enable/Disable auto-dispatch" and "Concurrency: N" menu items are removed. Every Runner always accepts work, and the computer's live load decides whether the next task stays on the preferred Runner or overflows to another one. Supersedes the `autoDispatch` and `maxConcurrency` columns added by migration `0254_machine_failover_overflow`.
+mon X, 2026-11-25: the per-Runner "Enable/Disable auto-dispatch" and "Concurrency: N" menu items are removed. Every Runner always accepts work when a task explicitly names it. Ordinary worker tasks now stay with the team default Runner even when that computer is busy or offline; Coordinator turns may still move to keep the control plane responsive. Supersedes the `autoDispatch` and `maxConcurrency` columns added by migration `0254_machine_failover_overflow`.
 
 ## Newcomer
 
-Someone who installed Cairn today with one Mac sees nothing new: the Runners menu has two fewer items ("Set as default" and "Delete" remain). With two computers, a task they start goes to the default Runner unless that computer is under load, in which case it starts on the other one. They configure nothing; no account, key or payment is involved.
+Someone who installed Cairn today with one Mac sees nothing new: the Runners menu has two fewer items ("Set as default" and "Delete" remain). With two computers, a task they start waits for the default Runner even when that computer is under load or briefly offline. They configure nothing; no account, key or payment is involved.
 
 ## Scenarios
 
 | When you | Before | After |
 |---|---|---|
-| Start a task while your default Mac is pinned at 95% CPU and the mini is idle | It ran on the Mac (no cap set) | It starts on the mini; the step records `routedReason: busy` |
+| Start a task while your default Mac is pinned at 95% CPU and the mini is idle | It moved to the mini with `routedReason: busy` | It waits for the default Mac; no busy failover is recorded |
 | Start a task when your only Runner is under load | It ran there | It still runs there: load moves work, it never holds it (mon X, 2026-11-19) |
-| Your MacBook was set to "Manual only" and the default mini goes offline | Tasks waited for the mini | After the 15 s grace the MacBook takes them |
+| Your MacBook is online and the default mini goes offline | After a grace period the MacBook took them | Tasks keep waiting for the mini; the queue names the mini |
 | Your default Mac is calm | It ran there | It runs there |
 | Both computers are under load | Default Runner | Default Runner |
 
@@ -35,12 +35,9 @@ Missing or unparsable hardware (an old Runner, a failed probe): not under load. 
 `resolveWorkerCandidates` and `resolveChiefCandidates` in `apps/server/src/services/machine-routing.ts`:
 
 - Pinned paths (active session, local-path project or local merge, explicit pick, host Antigravity subscription): the pinned Runner claims whenever it is online and eligible. No slot check; load does not hold pinned work.
-- Pool path, preferred Runner eligible and online:
-  - not under load → preferred claims;
-  - under load and at least one other eligible online Runner is not under load → those Runners claim (fewest running first), `failover.reason = 'busy'`;
-  - otherwise → preferred claims.
-- Pool path, preferred offline past the 15 s grace → every other eligible online Runner may claim, calm ones first then fewest running; `failover.reason = 'offline'`. Under load does not exclude a backup here: an online Runner beats an offline one.
-- Offline within grace → wait for the preferred Runner (unchanged).
+- Worker pool path: the selected ordinary-task target is the live session machine or the team default Runner. It remains the only claimable machine whether it is calm, under load, or offline; no busy/offline failover is recorded.
+- Coordinator pool path keeps the older responsive failover rule: an offline or strained preferred Runner can yield to another eligible online Runner so the owner can still operate Cairn.
+- An explicit per-task machine pick still pins the task to that machine.
 
 The claim-side cap (`runnerFull` in `machine-claim.ts`) keeps only `maxWorkers`, the orb Runner's own sandbox cap sent on claim (`no-machine-concurrency-cap.md`).
 
@@ -68,6 +65,6 @@ The claim-side cap (`runnerFull` in `machine-claim.ts`) keeps only `maxWorkers`,
 
 ## Tests
 
-- A preferred Runner under CPU load overflows the next task to a calm backup (`routedReason: busy`); when the backup is also under load, the preferred Runner takes it.
-- A Runner that was "Manual only" before the migration takes failover work after it; the migration keeps every machine row and drops both columns.
+- A default Runner under CPU load remains the only target for the next task; a calm backup does not claim it and no `routedReason: busy` is written.
+- An offline default Runner keeps the task pending while an online backup stays unused; the migration only removed the old per-runner manual/concurrency columns.
 - Existing: a sole strained Runner still starts the next task (`machine-concurrency.test.ts`, "machine strain never holds a task").

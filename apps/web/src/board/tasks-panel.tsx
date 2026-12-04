@@ -314,9 +314,7 @@ function PanelTaskRow({
     );
   const showWorkingRetry =
     entry.section === 'working' &&
-    (entry.todo.retry != null ||
-      entry.todo.quotaWait != null ||
-      entry.todo.waitingOn?.on === 'quota');
+    (entry.todo.retry != null || entry.todo.quotaWait != null || entry.todo.waitingOn != null);
   const open = () => onOpenThread(entry.todo.id);
   const unfinishable = canMarkDone(entry.todo) ? null : unfinishableLead(entry.todo);
   return (

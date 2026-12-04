@@ -238,15 +238,14 @@ function occupy(w: World, machineId: string, n: number): void {
 }
 
 describe('a worker step runs only on its named machine', () => {
-  test('preferred machine offline past grace: another eligible auto-dispatch machine takes the step', async () => {
+  test('preferred machine offline: the step waits for it instead of moving to another machine', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
     routeOf(w, omarchy);
     const stepId = pendingStep(w, { ageMs: 20_000 });
-    const claimed = await claimOn(w, mac);
-    expect(claimed?.step.id).toBe(stepId);
-    expect(statusOf(w, stepId)).toBe('claimed');
+    expect(await claimOn(w, mac)).toBeNull();
+    expect(statusOf(w, stepId)).toBe('pending');
   });
 
   test('preferred machine online and free: another machine leaves the step to it', async () => {
@@ -298,15 +297,14 @@ describe('a worker step runs only on its named machine', () => {
     expect(statusOf(w, stepId)).toBe('pending');
   });
 
-  test('an OS-required route moves to another eligible OS machine when its preferred one is offline past grace', async () => {
+  test('an OS-required route waits for its preferred OS machine even when another eligible OS machine is online', async () => {
     const w = await world();
     const linux1 = await machineOf(w, 'omarchy-linux', { online: false, osPlatform: 'linux' });
     const linux2 = await machineOf(w, 'debian-linux', { osPlatform: 'linux' });
     routeOf(w, linux1, { os: 'linux' });
     const stepId = pendingStep(w, { ageMs: 20_000 });
-    const claimed = await claimOn(w, linux2);
-    expect(claimed?.step.id).toBe(stepId);
-    expect(statusOf(w, stepId)).toBe('claimed');
+    expect(await claimOn(w, linux2)).toBeNull();
+    expect(statusOf(w, stepId)).toBe('pending');
   });
 
   test('a local-path project never leaves its preferred machine', async () => {
@@ -324,7 +322,7 @@ describe('a worker step runs only on its named machine', () => {
     expect(statusOf(w, stepId)).toBe('pending');
   });
 
-  test('a session step fails over when its prior session machine is offline and an online backup exists', async () => {
+  test('a session step waits for its prior session machine instead of losing that session on a backup', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy', { online: false });
     const mac = await machineOf(w, 'mac');
@@ -333,8 +331,8 @@ describe('a worker step runs only on its named machine', () => {
       ageMs: 60 * 60_000,
       priorSession: { machineId: omarchy, sessionId: 'sess-late' },
     });
-    expect((await claimOn(w, mac))?.step.id).toBe(stepId);
-    expect(statusOf(w, stepId)).toBe('claimed');
+    expect(await claimOn(w, mac)).toBeNull();
+    expect(statusOf(w, stepId)).toBe('pending');
   });
 
   test('a session step goes back to its session machine before the preferred machine', async () => {
@@ -351,7 +349,7 @@ describe('a worker step runs only on its named machine', () => {
     expect(claimed?.session).toEqual({ action: 'continue', sessionId: 'sess-mac' });
   });
 
-  test('the queue names the preferred machine and the moment the step may fall back', async () => {
+  test('the queue names the machine the step is waiting for', async () => {
     const w = await world();
     const omarchy = await machineOf(w, 'omarchy');
     routeOf(w, omarchy);
@@ -536,27 +534,28 @@ describe('the default Runner', () => {
     expect((await claimOn(w, linux))?.step.id).toBe(stepId);
   });
 
-  test('an offline default Runner past grace fails over to any online backup', async () => {
+  test('an offline default Runner keeps waiting even when an online backup exists', async () => {
     const w = await world();
-    const linux = await machineOf(w, 'linux', { online: false });
+    const _linux = await machineOf(w, 'linux', { online: false });
     const mac = await machineOf(w, 'mac');
     routeOf(w, null);
     const stepId = pendingStep(w, { ageMs: 60 * 60_000 });
-    expect((await claimOn(w, mac))?.step.id).toBe(stepId);
+    expect(await claimOn(w, mac)).toBeNull();
+    expect(statusOf(w, stepId)).toBe('pending');
     const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!;
-    expect(row.routedFromMachineId).toBe(linux);
-    expect(row.routedReason).toBe('offline');
+    expect(row.routedFromMachineId).toBeNull();
+    expect(row.routedReason).toBeNull();
   });
 
-  test('a rule machine and a task pick both outrank the default Runner', async () => {
+  test('a task pick outranks the default Runner while a routing rule does not', async () => {
     const w = await world();
     const linux = await machineOf(w, 'linux');
     const mac = await machineOf(w, 'mac');
     const win = await machineOf(w, 'win');
     routeOf(w, mac);
     const ruled = pendingStep(w);
-    expect(await claimOn(w, linux)).toBeNull();
-    expect((await claimOn(w, mac))?.step.id).toBe(ruled);
+    expect(await claimOn(w, mac)).toBeNull();
+    expect((await claimOn(w, linux))?.step.id).toBe(ruled);
     const picked = pendingStep(w);
     setOverride(w, picked, { machineId: win });
     expect(await claimOn(w, linux)).toBeNull();

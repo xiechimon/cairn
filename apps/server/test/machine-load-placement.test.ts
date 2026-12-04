@@ -94,8 +94,8 @@ function insertRunningStep(s: TestServer, projectId: string, machineId: string, 
     .run();
 }
 
-describe('calm backups are ranked by reported load before running-task count', () => {
-  test('the calmer backup is offered before a busier backup with fewer tasks', async () => {
+describe('default Runner routing', () => {
+  test('a busy default Runner stays the only target instead of overflowing to a calm backup', async () => {
     const s = bootServer({ claimHoldMs: 50 });
     servers.push(s);
     const projectId = await postProject(s.app, 'load-proj');
@@ -140,7 +140,52 @@ describe('calm backups are ranked by reported load before running-task count', (
       now: Date.now(),
     });
 
-    expect(resolution.failover).toEqual({ fromMachineId: preferred.id, reason: 'busy' });
-    expect(resolution.claimableIds).toEqual([calmer.id, busier.id]);
+    expect(resolution.failover).toBeUndefined();
+    expect(resolution.claimableIds).toEqual([preferred.id]);
+    expect(resolution.waitingForId).toBeNull();
+  });
+
+  test('an offline default Runner keeps the task waiting for it while backups stay unused', async () => {
+    const s = bootServer({ claimHoldMs: 50 });
+    servers.push(s);
+    await postProject(s.app, 'offline-default-proj');
+
+    const preferred = await enroll(s, 'preferred-offline');
+    const backup = await enroll(s, 'backup-online');
+    setHardware(s, backup.id, hardware(0.1, 0.2));
+    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, preferred.id)).run();
+    s.db
+      .update(teamTable)
+      .set({ defaultMachineId: preferred.id })
+      .where(eq(teamTable.id, s.team.id))
+      .run();
+
+    const resolution = resolveWorkerCandidates({
+      db: s.db,
+      teamId: s.team.id,
+      teamMachines: s.db
+        .select()
+        .from(machineTable)
+        .where(eq(machineTable.teamId, s.team.id))
+        .all(),
+      facts: {
+        agentRow: { machineId: backup.id, requiredCapabilities: null },
+        model: { provider: 'stub-gw', modelId: 'stub-model' },
+        localProject: false,
+        localMerge: false,
+        githubPushRepo: null,
+      },
+      catalog: [],
+      sessionMachineId: null,
+      explicitOverrideMachineId: null,
+      ruleMachineId: backup.id,
+      defaultMachineId: preferred.id,
+      stepCreatedAt: Date.now(),
+      now: Date.now(),
+    });
+
+    expect(resolution.failover).toBeUndefined();
+    expect(resolution.claimableIds).toEqual([]);
+    expect(resolution.waitingForId).toBe(preferred.id);
   });
 });

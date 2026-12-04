@@ -60,6 +60,9 @@ export interface ThreadCopy {
 }
 
 export function threadCopy(todo: TodoRecord): ThreadCopy {
+  if (todo.waitingOn?.on === 'machine') {
+    return { state: '等待执行机上线', reason: '等默认执行机上线' };
+  }
   if (todo.quotaWait != null) {
     const quota = todo.quotaWait.kind === 'quota';
     return {

@@ -304,6 +304,7 @@ export const EN: Record<string, string> = {
   等你确认: 'Waiting for you',
   出错了: 'Something went wrong',
   等待执行机上线: 'Waiting for the Runner',
+  等默认执行机上线: 'Waiting for the default Runner',
   等待恢复: 'Waiting to resume',
   '正在读 {n} 个文件': 'Reading {n#1 file|# files}',
   '正在搜索 {n} 次': 'Searching {n#once|# times}',
