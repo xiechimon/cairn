@@ -6,7 +6,7 @@ export const COORDINATOR_SILENCE_ELAPSED_MS = 12_000;
 export const COORDINATOR_REMINDER_SILENCE = [
   '<system_reminder>',
   'You have run multiple tool steps without sending a user-facing reply or update.',
-  'Briefly tell the user what you are checking now via notify_user, or answer directly if you already have enough to reply, before running further tools.',
+  'Briefly tell the user, in the language they wrote in, what you are checking now via notify_user, or answer directly if you already have enough to reply, before running further tools.',
   '</system_reminder>',
 ].join(' ');
 

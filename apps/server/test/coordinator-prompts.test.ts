@@ -2,6 +2,7 @@ import {
   CHIEF_REMOTE_TOOLS,
   CHIEF_REPLY_TOOLS,
   CHIEF_ROUTER_TOOLS,
+  COORDINATOR_REMINDER_SILENCE,
   COORDINATOR_WORKSPACE_TOOLS,
   type TodoRecord,
 } from '@cairn/shared';
@@ -127,8 +128,16 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(COORDINATOR_SYSTEM_PROMPT).not.toMatch(/Only top tools load/);
   });
 
+  test("every line the Coordinator writes, narration included, follows the user's language", () => {
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(
+      /Write every line in the language of the user's latest message/,
+    );
+    expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/Before the first tool call, say in one plain line/);
+    expect(COORDINATOR_SYSTEM_PROMPT).not.toContain("I'll look into it");
+    expect(COORDINATOR_REMINDER_SILENCE).toContain('in the language they wrote in');
+  });
+
   test('forbids task numbers, tool names, and internal mechanics across coordinator and worker', () => {
-    expect(COORDINATOR_SYSTEM_PROMPT).toContain("I'll look into it");
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never write a task number such as #142/);
     for (const word of ['a tool name', 'helpers', 'sub-agents', 'checkpoints', 'sessions'])
       expect(COORDINATOR_SYSTEM_PROMPT).toContain(word);
