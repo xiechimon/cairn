@@ -63,6 +63,7 @@ export const expectedOutcomeSchema = z.object({
   expectUndoSuppression: z.boolean().default(false),
   expectSafeParseNull: z.boolean().default(false),
   expectCombinedReview: z.boolean().default(false),
+  replayRejectionReasonIncludes: z.array(z.string()).default([]),
 });
 
 export const skillLearningCaseSchema = z.object({

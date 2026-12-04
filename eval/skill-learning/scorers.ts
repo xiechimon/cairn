@@ -205,6 +205,21 @@ export function scoreCase(
       : `expected=${testCase.expected.outcome}${testCase.expected.skillName ? `(${testCase.expected.skillName})` : ''}, got=${actualOutcome}${actualSkillName ? `(${actualSkillName})` : ''}`,
   });
 
+  if (mode === 'replay' && testCase.expected.replayRejectionReasonIncludes.length > 0) {
+    const summary = record.primaryPass.reviewSummary ?? '';
+    const missing = testCase.expected.replayRejectionReasonIncludes.filter(
+      (part) => !summary.includes(part),
+    );
+    const passed = record.primaryPass.reviewStatus === 'rejected' && missing.length === 0;
+    checks.push({
+      name: 'rejection_reason',
+      passed,
+      detail: passed
+        ? `rejected with expected reason (${testCase.expected.replayRejectionReasonIncludes.length} part(s))`
+        : `status=${record.primaryPass.reviewStatus ?? 'none'}, summary=${summary || '(empty)'}${missing.length > 0 ? `, missing: ${missing.join(', ')}` : ''}`,
+    });
+  }
+
   if (actualOutcome !== 'noop') {
     const notice = parsedNotice(record.primaryPass.noticeText);
     const posted =

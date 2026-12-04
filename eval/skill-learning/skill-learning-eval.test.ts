@@ -100,6 +100,20 @@ describe('skill-learning evaluation suite', () => {
     expect(brokenResult.metrics.overallPass).toBe(false);
   });
 
+  it('negative control: a rejection-reason expectation fails when the review is empty', async () => {
+    const testCase = cases.find(
+      (c) => c.id === 'noise-single-correction-negative-search-mixed-recovery',
+    );
+    if (testCase === undefined) throw new Error('fixture missing');
+    const emptyReviewCase = { ...testCase, scriptedRaw: JSON.stringify({ skill: null }) };
+    const run = await replayCaseRecords({ cases: [emptyReviewCase] });
+    const scored = scoreSuite('replay', run.cases, run.records, 0);
+
+    expect(scored.cases[0]?.checks.find((c) => c.name === 'outcome_match')?.passed).toBe(true);
+    expect(scored.cases[0]?.checks.find((c) => c.name === 'rejection_reason')?.passed).toBe(false);
+    expect(scored.cases[0]?.passed).toBe(false);
+  });
+
   it('e2e scoring accepts any slug for a create but still binds update targets', async () => {
     const createCase = cases.find((c) => c.id === 'correction-git-staging');
     const updateCase = cases.find((c) => c.id === 'update-over-create-deploy-checklist');

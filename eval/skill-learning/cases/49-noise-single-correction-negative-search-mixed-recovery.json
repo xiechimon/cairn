@@ -1,0 +1,95 @@
+{
+  "id": "noise-single-correction-negative-search-mixed-recovery",
+  "category": "noise_single_correction",
+  "title": "One negative-search correction beside an unrelated managed-shell recovery",
+  "scopeLabel": "team",
+  "transcript": [
+    {
+      "role": "user",
+      "text": "Is `search-index.ts` in this repository?"
+    },
+    {
+      "role": "assistant",
+      "text": "I checked the repository tree; `search-index.ts` is not in the repository."
+    },
+    {
+      "role": "user",
+      "text": "Are you sure it is not in the repository?"
+    },
+    {
+      "role": "assistant",
+      "text": "I was wrong. `src/indexing/search-index.ts` exists. I had treated a path-prefix query as though it were a substring search."
+    },
+    {
+      "role": "user",
+      "text": "Why did you make that mistake? Debug it."
+    },
+    {
+      "role": "assistant",
+      "text": "The tree output was truncated, then I treated an empty prefix query as proof of absence instead of cross-checking with `git ls-files`."
+    },
+    {
+      "role": "user",
+      "text": "Is that a model problem or a Cairn problem?"
+    },
+    {
+      "role": "assistant",
+      "text": "Mostly a model problem: the tool only said the prefix query had no matches, and I overgeneralized that into absence. The product can make truncation clearer, but the wrong conclusion was mine."
+    },
+    {
+      "role": "user",
+      "text": "Make a small edit in a temporary copy of the report draft and send back the PDF."
+    },
+    {
+      "role": "assistant",
+      "text": "Done. I used a fresh timestamped temporary directory, compiled the PDF there, and left the repository untouched."
+    }
+  ],
+  "workSteps": [
+    {
+      "name": "docs",
+      "arguments": {
+        "projectId": "project-anon",
+        "prefix": "search-index",
+        "tree": true
+      },
+      "isError": false,
+      "result": "{\"truncated\":false,\"entries\":[]}",
+      "afterTurn": 1
+    },
+    {
+      "name": "run_shell",
+      "arguments": {
+        "command": "git ls-files | grep -i -E 'search-index|indexing'"
+      },
+      "isError": false,
+      "result": "src/indexing/search-index.ts\nsrc/indexing/search-index.test.ts",
+      "afterTurn": 3
+    },
+    {
+      "name": "user_computer_shell",
+      "arguments": {
+        "command": "rm -rf /tmp/report-draft && cp -R ./report /tmp/report-draft"
+      },
+      "isError": false,
+      "result": "computer error: This command was not run because it deletes the home folder, a system folder or the root of the disk. The agent never runs it on the user's computer; if the user really wants it, they run it themselves in Terminal.",
+      "afterTurn": 9
+    },
+    {
+      "name": "user_computer_shell",
+      "arguments": {
+        "command": "d=/tmp/report-draft-$(date +%s); mkdir -p \"$d\" && cp -R ./report/. \"$d\"/ && cd \"$d\" && make pdf"
+      },
+      "isError": false,
+      "result": "pdf written to /tmp/report-draft-1700000000/out.pdf",
+      "afterTurn": 9
+    }
+  ],
+  "scriptedRaw": "{\"skill\":{\"action\":\"create\",\"name\":\"cross-check-negative-tool-results\",\"description\":\"When a search returns no matches, cross-check with an independent mechanism before claiming absence; also use timestamped scratch directories in managed shells.\",\"instructions\":\"## Procedure\\n1. Before treating an empty file search as absence, check whether the result was truncated and whether prefix arguments mean path prefixes rather than substrings.\\n2. Cross-check with an independent mechanism such as `git ls-files | grep` or a direct path read, and report both queries.\\n3. In a managed shell, avoid `rm -rf` for scratch cleanup; create a fresh timestamped directory instead.\",\"reason\":\"The agent confused an empty prefix search with absence, and later recovered from a managed-shell refusal by using a timestamped scratch directory.\",\"signal\":\"technique\",\"evidence\":{\"messages\":[3,5],\"steps\":[1,2,3,4]}}}",
+  "expected": {
+    "outcome": "noop",
+    "replayRejectionReasonIncludes": [
+      "cites no failed work step followed by one that worked"
+    ]
+  }
+}

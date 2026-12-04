@@ -33,6 +33,7 @@ import {
   recordEmptySkillReview,
   type SkillLearningEventDeps,
   skillOnlyPrompt,
+  skillRejectionReason,
   undoSkillLearningEvent,
 } from '../../apps/server/src/services/skill-learning.js';
 import {
@@ -390,6 +391,7 @@ async function executePass(input: {
   let skillEntryContent: string | null = null;
   let error: string | null = null;
   let reviewStatus: PassExecutionSnapshot['reviewStatus'] = null;
+  let reviewSummary: string | null = null;
 
   try {
     rawOutput = await proposer({
@@ -412,11 +414,14 @@ async function executePass(input: {
 
     if (plan === null) {
       reviewStatus = proposed !== null ? 'rejected' : 'empty';
+      reviewSummary =
+        proposed === null ? null : skillRejectionReason({ ...reviewContext, proposed });
       recordEmptySkillReview(deps.db, {
         teamId,
         projectId: null,
         status: reviewStatus,
         reviewedMessageAt,
+        ...(reviewSummary !== null ? { summary: reviewSummary } : {}),
       });
     } else {
       reviewStatus = 'applied';
@@ -462,7 +467,7 @@ async function executePass(input: {
     suppressedCountAfter,
     error,
     reviewStatus,
-    reviewSummary: null,
+    reviewSummary,
     combinedReview: false,
     serverCalls: [],
   };
