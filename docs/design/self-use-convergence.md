@@ -1,0 +1,45 @@
+# Self-use convergence — record, 2026-12-04
+
+The owner's goal on 2026-12-04: Cairn reliable enough for his own daily use, with no more features until then. His words (translated): "it only has to get to where I can use it myself"; on what blocks him: "it gets stuck at every step" and "I added many features and many tools, but none of them was finished or closed the loop".
+
+## Evidence (production, 2026-11-30 to 2026-12-04, read through `agent-passage` GETs)
+
+- Task runs: 154, of which 45 done and 105 failed. 78 failures were one storm: three tasks retried 26–28 times each over 12 hours on a dead custom endpoint (`Connection error.`), because `b07c905530` (2026-11-30) removed every retry cap. 7 more were Devin `ACP initialize failed … Invalid params`, retried as an unknown error.
+- Coordinator turns: 446, 28 failed. 24% of turns were mail or IM wakes.
+- Step wait-to-start: p90 about 55 minutes. A GitHub lookup hold is not shown anywhere; a task whose step went back to pending still reads as running.
+
+## Owner decisions
+
+Asked as a numbered round on 2026-12-04; his reply (translated): "What does 3 mean? 4: no need to switch automatically, right? The user chose it. 7: switch everything to Sonnet 5.5 in anthropic-ultra. I agree with the rest."
+
+| # | Decision | Status |
+|---|---|---|
+| 1 | Freeze new features until Phase 3 meets its exit bar: land only bug fixes and deletions. Lanes already running finish; no new feature lanes start. | Approved |
+| 2 | Automatic retry gets a cap: the same cause three times in a row with no progress stops the task, which moves to Needs You with the cause, a retry action and the model picker. Configuration errors stop on the first failure. This reverses the "retry forever" rule of `quiet-retry-alignment.md`. | Approved |
+| 3 | A child task's question appears directly in the owner's own conversation and in Needs You, instead of reaching the Coordinator first. | Asked to explain; pending |
+| 4 | No automatic model switching: the model the user picked is the model that runs, and a failing model is shown to the user, who picks another. | Owner's answer |
+| 5 | Remove agent test leftovers from production (archived test projects with their tasks and Coordinator threads), after a database snapshot. | Approved; done 2026-12-04 |
+| 6 | Self-use acceptance is five scenarios (below); everything else is frozen. | Approved |
+| 7 | The owner's own instance routes the Coordinator and tasks to `anthropic-ultra` / `claude-sonnet-5-5`. This is his setting, not a product default. | Done 2026-12-04 |
+
+Out of scope while the freeze holds: new tools, new settings, new integrations, new pages, new model-routing modes.
+
+## Acceptance scenarios
+
+Each is walked on production by its real trigger.
+
+1. Dispatch a code task that fixes Cairn and see it reach a landed commit.
+2. A scheduled daily information digest arrives on time.
+3. Ask the Coordinator to look something up in mail and get the answer.
+4. Talk to the Coordinator in WeChat, both directions.
+5. Have Cairn operate the owner's computer and browser (for example a job search on a recruiting site).
+
+## Phases and exit bars
+
+| Phase | Work | Exit bar (measured over three consecutive days of owner use) |
+|---|---|---|
+| 0 | Scorecard, freeze, production cleanup, model setting | Done when the scorecard reproduces the evidence numbers above |
+| 1 | One task state machine: `self-use-task-state.md` | No task retries one cause more than three times in a row; every waiting task shows its reason; task run success at least 70% excluding the owner's own stops |
+| 2 | Child questions and messages reach the owner (decision 3) | Every child question is visible in the owner's conversation and in Needs You within one minute |
+| 3 | Coordinator reliability: failures shown with cause and actions, image input, wake ordering, a fixed tool set | Coordinator turn failure rate below 3% (baseline 6.3%) |
+| 4 | The five acceptance scenarios | Each scenario passes on production on three consecutive days |
