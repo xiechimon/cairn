@@ -205,7 +205,11 @@ test.describe('wide screens', () => {
     await page.goto(`${HOME}&pane=tasks`);
     await reopen(page).click();
     const rows = docked(page).locator('[data-slot="sidebar-project-row"]');
+    const projectName = (await rows.nth(1).innerText()).trim();
     await rows.nth(1).click();
+    await expect(page.getByTestId('home-c').getByRole('heading', { level: 1 })).toHaveText(
+      projectName,
+    );
     await tasksToggle(page).click();
     await expect(page).toHaveURL(/pane=tasks/);
     await expectCollapsed(page);
