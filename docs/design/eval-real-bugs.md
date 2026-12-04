@@ -1,5 +1,8 @@
 # Real-work exam — plan, 2026-11-29
 
+> Status: superseded by the owner on 2026-12-04. The exam families, the paired A/B harness (`experiment`, `calibrate`, `pilot`, `paired`, `scorecard`, `reserve`, `cli-arm` case runner) and `product-ab` were removed from `eval/`; the self-use acceptance evals in `docs/design/self-use-acceptance-evals.md` replace them. What follows is the historical design.
+
+
 Owner request (11-29): the 100 toy single-function families are too easy and both arms pass about 90%; the exam must measure the work Cairn really does, using this repository's own fixed bugs and the public SWE-bench Verified / Terminal-Bench subsets. The owner approved changing `eval/**` for this.
 
 ## Boundaries

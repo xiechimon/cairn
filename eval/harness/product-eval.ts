@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   build as buildTable,
@@ -19,14 +19,12 @@ import {
 } from '../../apps/server/src/db/schema.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
-import { EXAM_FAMILIES } from '../exam/index.js';
 import {
   evaluateHybridProductTask,
   extractTranscriptEvidence,
   type HybridGradeResult,
   type TranscriptEvidence,
 } from '../scorers/hybrid-checks.js';
-import { journeyPassed } from '../scorers/journey-checks.js';
 import {
   billedEquivalentTokens,
   type CliLaunch,
@@ -36,8 +34,6 @@ import {
   DEFAULT_OPENCODE_TIMEOUT_MS,
   launchCliAgent,
 } from './cli-arm.js';
-import type { RepoFamily } from './exam.js';
-import { runJourneyTask } from './journey.js';
 import {
   assertBlindedProductTask,
   type BrowserRoute,
@@ -52,7 +48,6 @@ import {
   seedProjects,
   seedStubRoute,
 } from './script.js';
-import type { JourneyTask } from './types.js';
 import { activateInServer, deactivateInServer } from './world.js';
 
 export interface AgentBrowserPaths {
@@ -415,103 +410,6 @@ async function runAmbiguousCoordinatorTask(
   }
 }
 
-async function runMultifileJourneyProductTask(
-  task: ProductTask,
-  options: { cliModel: CliModel; repoRoot?: string },
-): Promise<ProductTaskResult> {
-  const repoRoot = options.repoRoot ?? resolve(import.meta.dirname, '../..');
-  const family = EXAM_FAMILIES.find((f) => f.id === task.familyId);
-  if (family?.kind !== 'repo') {
-    throw new Error(
-      `Unknown or non-repo familyId for multifile task: ${task.familyId ?? '(none)'}`,
-    );
-  }
-  const repoFamily: RepoFamily = family;
-  const primaryProject = 'cairn';
-  const journeyTask: JourneyTask = {
-    kind: 'journey',
-    id: task.id,
-    request: repoFamily.request,
-    world: { projects: [primaryProject], todos: [] },
-    script: [
-      {
-        toolCalls: [
-          {
-            name: 'create_todo',
-            args: {
-              projectId: `@${primaryProject}`,
-              title: `Resolve ${repoFamily.surface} issue`,
-              quotes: [repoFamily.request.slice(0, 80)],
-            },
-          },
-        ],
-      },
-      { text: 'Dispatched to runner.' },
-    ],
-    expected: {
-      decision: 'route',
-      projects: [primaryProject],
-      promptContains: [],
-      promptExcludes: [],
-    },
-    source: {
-      parentCommit: repoFamily.parentCommit,
-      fixCommit: repoFamily.fixCommit,
-      testFiles: repoFamily.testFiles,
-      existingTestFiles: repoFamily.preserveFiles,
-    },
-    checks: {
-      files: [],
-      commands: [repoFamily.testCommand],
-    },
-    gate: true,
-  };
-
-  const outcome = await runJourneyTask(journeyTask, {
-    repoRoot,
-    arm: 'cli',
-    cliModel: options.cliModel,
-  });
-  const passed = journeyPassed(journeyTask, outcome.record);
-  const cmdChecks = outcome.record.journey?.commandChecks ?? [];
-  const passRate =
-    cmdChecks.length > 0 ? cmdChecks.filter((c) => c.ok).length / cmdChecks.length : passed ? 1 : 0;
-
-  return {
-    taskId: task.id,
-    category: task.category,
-    passed,
-    grade: {
-      passed,
-      deterministic: {
-        passed,
-        checks: cmdChecks.map((c) => ({
-          name: `command:${c.command}`,
-          ok: c.ok,
-          detail: c.ok ? 'passed' : (outcome.diagnostics ?? 'failed'),
-        })),
-        passRate,
-      },
-      overallScore: passRate,
-    },
-    evidence: {
-      filesRead: [],
-      filesWritten: outcome.record.journey?.changedFiles ?? [],
-      commandsRun: cmdChecks.map((c) => c.command),
-      toolCalls: outcome.record.journey?.changedFiles.length ?? 0,
-      finalText: outcome.record.diagnostics ?? '',
-    },
-    wallMs: outcome.record.durationMs ?? 0,
-    steps: outcome.record.journey?.claimed ? 1 : 0,
-    freshTokens: 0,
-    cacheReadTokens: 0,
-    billedEquivalentTokens: 0,
-    costUsd: 0,
-    timedOut: false,
-    ...(outcome.diagnostics === undefined ? {} : { error: outcome.diagnostics }),
-  };
-}
-
 /** Runs one blinded end-to-end Cairn product task with hybrid deterministic + judge grading. */
 export async function runProductTask(
   task: ProductTask,
@@ -531,12 +429,6 @@ export async function runProductTask(
   if (task.category === 'ambiguous') {
     return runAmbiguousCoordinatorTask(task, {
       ...(options.brokered === undefined ? {} : { brokered: options.brokered }),
-    });
-  }
-  if (task.category === 'multifile') {
-    return runMultifileJourneyProductTask(task, {
-      cliModel,
-      ...(options.repoRoot === undefined ? {} : { repoRoot: options.repoRoot }),
     });
   }
   return runDeliverableOrBrowserTask(task, {

@@ -48,11 +48,11 @@ function git(cwd: string, args: string[]): string {
 }
 
 describe('product eval blinding and loader', () => {
-  test('all shipped product tasks load across all 4 categories with zero blinding leaks', () => {
+  test('all shipped product tasks load across all 3 categories with zero blinding leaks', () => {
     const tasks = loadProductTasks();
-    expect(tasks.length).toBe(4);
+    expect(tasks.length).toBe(3);
     expect(new Set(tasks.map((t) => t.category))).toEqual(
-      new Set(['deliverable', 'browser', 'ambiguous', 'multifile']),
+      new Set(['deliverable', 'browser', 'ambiguous']),
     );
   });
 

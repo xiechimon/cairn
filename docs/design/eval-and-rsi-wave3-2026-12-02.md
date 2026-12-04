@@ -1,5 +1,8 @@
 # Cairn Wave 3: Paired Product A/B, Whitelisted Worktree Evolver, and Online Learning Boundary — plan, 2026-12-02
 
+> Status: superseded by the owner on 2026-12-04. The exam families, the paired A/B harness (`experiment`, `calibrate`, `pilot`, `paired`, `scorecard`, `reserve`, `cli-arm` case runner) and `product-ab` were removed from `eval/`; the self-use acceptance evals in `docs/design/self-use-acceptance-evals.md` replace them. What follows is the historical design.
+
+
 ## Boundaries
 
 | # | In scope | Out of scope | Files | Red test |

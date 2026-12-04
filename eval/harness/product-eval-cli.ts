@@ -21,10 +21,7 @@ export async function runProductEvalCli(argv = process.argv.slice(2)): Promise<v
   const taskId = values.task?.trim();
   const rawCategory = values.category?.trim();
   const category =
-    rawCategory === 'browser' ||
-    rawCategory === 'deliverable' ||
-    rawCategory === 'ambiguous' ||
-    rawCategory === 'multifile'
+    rawCategory === 'browser' || rawCategory === 'deliverable' || rawCategory === 'ambiguous'
       ? (rawCategory as ProductTask['category'])
       : undefined;
   const judgeModel = values['no-judge']

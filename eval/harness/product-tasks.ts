@@ -68,7 +68,7 @@ export const productTaskSchema = z
   .object({
     version: z.literal(1),
     id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
-    category: z.enum(['browser', 'deliverable', 'ambiguous', 'multifile']),
+    category: z.enum(['browser', 'deliverable', 'ambiguous']),
     workspacePrefix: z
       .string()
       .regex(/^[a-z][a-z0-9-]*$/)
@@ -93,7 +93,6 @@ export const productTaskSchema = z
           .default([]),
       })
       .optional(),
-    familyId: z.string().min(1).optional(),
     checks: productDeterministicChecksSchema,
     checklist: z.array(checklistCriterionSchema).default([]),
   })

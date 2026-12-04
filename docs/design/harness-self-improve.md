@@ -1,5 +1,8 @@
 # Cairn harness self-improvement — plan, 2026-11-28
 
+> Status: superseded by the owner on 2026-12-04. The exam families, the paired A/B harness (`experiment`, `calibrate`, `pilot`, `paired`, `scorecard`, `reserve`, `cli-arm` case runner) and `product-ab` were removed from `eval/`; the self-use acceptance evals in `docs/design/self-use-acceptance-evals.md` replace them. What follows is the historical design.
+
+
 ## Schedule (2026-11-29)
 
 Owner decision 11-29 (asks 243/254): expand the exam, set the budget, measure, and deliver in one pass. Phases 1 and 4 landed in `1f3cf3990`; calibration showed 35.8% power at the then-preregistered 24 confirmation pairs, so phases 2, 3, 5 and 6 were held. This schedule replaces the hold.

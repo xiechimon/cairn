@@ -1,0 +1,6 @@
+{
+  "pattern": "eval/exam\\b|eval/harness/(?:exam|experiment|calibrate|pilot|paired|scorecard|reserve|public-subset|arm-eval-cli|product-ab)|\\bEXAM_FAMILIES\\b|\\bReservationLedger\\b",
+  "canary": "eval/harness/paired.ts",
+  "reason": "the exam families, the paired A/B harness (experiment, calibrate, pilot, scorecard, reserve, product-ab) and the multifile product task were removed on 2026-12-04: they scripted or leaked the answer and nothing ever acted on their score; the self-use acceptance evals replace them",
+  "baseline": {}
+}
