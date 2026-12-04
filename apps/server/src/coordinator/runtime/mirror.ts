@@ -54,8 +54,11 @@ export function entryRowSources(
   entries: readonly EntryRecord[],
   storeId?: string,
   stoppedEntry?: EntryId,
+  finalReplyOnly = false,
 ): EntryRow[] {
   const results = new Map<string, ToolResultMessage>();
+  let lastTextEntry: string | undefined;
+  let lastTextBesideTools = false;
   for (const entry of entries) {
     const message = entry.model?.[0];
     if (ToolResultEntry.is(entry) && message?.role === 'toolResult') {
@@ -100,6 +103,9 @@ export function entryRowSources(
     const finishedAt = message.timestamp + (message.durationMs ?? 0);
     const text = extractTextBlocks(message.content);
     if (text !== '') {
+      lastTextEntry = String(entry.id);
+      lastTextBesideTools =
+        message.stopReason !== 'aborted' && message.content.some((b) => b.type === 'toolCall');
       rows.push({
         entryId: String(entry.id),
         row: {
@@ -136,11 +142,23 @@ export function entryRowSources(
       });
     }
   }
-  return rows.map((row, index) => ({
-    ...row,
-    messageAt: messageAt.get(row.entryId) ?? row.row.createdAt,
-    lastOfEntry: rows[index + 1]?.entryId !== row.entryId,
-  }));
+  return rows
+    .map((row, index) => ({
+      ...row,
+      messageAt: messageAt.get(row.entryId) ?? row.row.createdAt,
+      lastOfEntry: rows[index + 1]?.entryId !== row.entryId,
+    }))
+    .filter(
+      (row) =>
+        !finalReplyOnly ||
+        !isTextRow(row.row) ||
+        row.lastOfEntry ||
+        (lastTextBesideTools && row.entryId === lastTextEntry),
+    );
+}
+
+function isTextRow(row: TranscriptRow): boolean {
+  return row.role === 'assistant' && Array.isArray(row.content) && row.content[0]?.type === 'text';
 }
 
 function liveStateOf(view: ConversationView): {
@@ -175,31 +193,29 @@ export function createTurnMirror(
   stepId: string,
   afterEntryId: EntryId | undefined,
   storeId?: string,
+  finalReplyOnly = false,
 ): TurnMirror {
   const posted = new Map<string, string>();
   const suppressedTasks = new Set<string>();
   let streamed = '';
   let lastCommittedAssistantTs: number | undefined;
   let activeView: Promise<void> = Promise.resolve();
-  const post = async (entries: readonly EntryRecord[], stoppedEntry?: EntryId) => {
+  const post = async (entries: readonly EntryRecord[], stoppedEntry?: EntryId, settled = false) => {
     let assistantTextTs: number | undefined;
     for (const { row, entryId, messageAt, lastOfEntry } of entryRowSources(
       stepId,
       entries,
       storeId,
       stoppedEntry,
+      finalReplyOnly,
     )) {
+      const isText = isTextRow(row);
+      if (finalReplyOnly && isText && !settled) continue;
       const body = JSON.stringify(row.content);
       if (posted.get(row.id) === body) continue;
       await api.transcriptRow(stepId, row, entryId, lastOfEntry);
       posted.set(row.id, body);
-      if (
-        row.role === 'assistant' &&
-        Array.isArray(row.content) &&
-        row.content[0]?.type === 'text'
-      ) {
-        assistantTextTs = messageAt;
-      }
+      if (isText) assistantTextTs = messageAt;
     }
     return assistantTextTs;
   };
@@ -209,6 +225,7 @@ export function createTurnMirror(
         const committedTs = await post(
           view.entries.filter((entry) => afterEntryId === undefined || entry.id > afterEntryId),
         );
+        if (finalReplyOnly) return;
         const live = liveStateOf(view);
         if (committedTs !== undefined) {
           lastCommittedAssistantTs = committedTs;
@@ -243,6 +260,7 @@ export function createTurnMirror(
                 (minStoppedEntryId === undefined || Number(entry.id) > Number(minStoppedEntryId)),
             )?.id
           : undefined,
+        true,
       );
     },
   };

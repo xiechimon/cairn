@@ -55,5 +55,6 @@ export interface MachineApi {
   resetLive?(stepId: string): Promise<void>;
   done(stepId: string, body: MachineDoneBody, observation?: OtelObservation): Promise<void>;
   canSuggestReplies?(stepId: string): Promise<boolean>;
+  scheduledRun?(stepId: string): Promise<boolean>;
   suggestReplies?(stepId: string, replies: readonly string[]): Promise<void>;
 }

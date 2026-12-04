@@ -1,4 +1,6 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
+import { chief } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
 import { createSchedule, updateSchedule } from '../src/services/schedules.js';
@@ -38,7 +40,7 @@ describe('a one-off reminder keeps the minute the user asked for', () => {
     const created = JSON.parse(
       await executeChiefTool(deps, ctx, 'schedule_todo', {
         kind: 'once',
-        at,
+        at: '2026-11-29T13:47',
         tz: 'Asia/Shanghai',
         prompt: '提醒 xmon 13:47 该去倒杯水喝啦',
       }),
@@ -66,5 +68,33 @@ describe('a one-off reminder keeps the minute the user asked for', () => {
       createdBy: s.user.id,
     });
     expect(direct.at).toBe(Date.UTC(2026, 10, 29, 5, 37, 0));
+  });
+});
+
+describe('the Coordinator names times as the clock reads where the user is', () => {
+  test('a daily brief at 8 fires at 08:00 in the user timezone, and a wake at 15:30 wakes then', async () => {
+    const { s, deps, ctx } = setupWorld();
+    s.db.update(chief).set({ tz: 'Asia/Shanghai' }).where(eq(chief.id, ctx.chiefId)).run();
+    const daily = JSON.parse(
+      await executeChiefTool(deps, ctx, 'schedule_todo', {
+        kind: 'daily',
+        at: '2026-12-05T08:00',
+        prompt: 'Write the daily brief.',
+      }),
+    ) as { cron: string; tz: string };
+    expect(daily).toMatchObject({ cron: '0 8 * * *', tz: 'Asia/Shanghai' });
+
+    const wake = JSON.parse(
+      await executeChiefTool(deps, ctx, 'set_wake', { at: '2026-12-05T15:30', note: 'check' }),
+    ) as { at: number };
+    expect(wake.at).toBe(Date.UTC(2026, 11, 5, 7, 30, 0));
+
+    await expect(
+      executeChiefTool(deps, ctx, 'schedule_todo', {
+        kind: 'daily',
+        at: 1796428800000,
+        prompt: 'Write the daily brief.',
+      }),
+    ).rejects.toThrow(/YYYY-MM-DDTHH:mm/);
   });
 });

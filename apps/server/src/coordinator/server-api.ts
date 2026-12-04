@@ -397,6 +397,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
       applyResetLive(stepId);
     },
     canSuggestReplies: async (stepId) => canSuggestReplies(stepId),
+    scheduledRun: async (stepId) => readSchedule(deps.db, stepId).scheduleId !== null,
     suggestReplies: async (stepId, replies) => {
       if (!canSuggestReplies(stepId)) return;
       storeQuickReplies(deps, stepRow(stepId).buildId, stepId, replies);

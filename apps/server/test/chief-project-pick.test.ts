@@ -179,7 +179,7 @@ describe('moving an unstarted todo to another project (#2009)', () => {
   test('a move carries the todo schedule to the new project', async () => {
     const site = await postProject(H.s.app, 'cairn-site');
     const created = await postTodo(H.projectId);
-    await relay('schedule_todo', { todoId: created.id, kind: 'daily', at: Date.now() + 3_600_000 });
+    await relay('schedule_todo', { todoId: created.id, kind: 'daily', at: '2026-12-05T08:00' });
     await req(H.s.app, 'PATCH', `/api/todos/${created.id}`, { projectId: site });
     const rows = H.s.db
       .select()

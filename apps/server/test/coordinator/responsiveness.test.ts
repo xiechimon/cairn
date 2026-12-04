@@ -256,6 +256,9 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(describe('schedule_todo')).toMatch(/do not ask for the list or for confirmation first/);
     expect(describe('schedule_todo')).toMatch(/defaults you chose in the prompt/);
     expect(describe('schedule_todo')).toMatch(/schedule directly on the current thread/);
+    expect(describe('ask_user')).toMatch(
+      /How to carry out a clear request is yours to decide[\s\S]*pick the option you would recommend, carry on, and say what you chose/,
+    );
     expect(CORE_COORDINATOR_TOOLS.has('schedule_todo')).toBe(true);
     expect(CORE_COORDINATOR_TOOLS.has('unschedule_todo')).toBe(true);
   });

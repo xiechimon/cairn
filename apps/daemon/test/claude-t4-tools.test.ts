@@ -68,9 +68,12 @@ describe('parametersToShape (failure modes 2/3)', () => {
       'includeInvalid',
     );
     expect(includeInvalid.type).toBe('boolean');
-    const wake = roundTrip(byName('set_wake').parameters);
-    const at = must((wake.properties as Record<string, Record<string, unknown>>).at, 'at');
-    expect(at.type).toBe('number');
+    const history = roundTrip(byName('search_history').parameters);
+    const limit = must(
+      (history.properties as Record<string, Record<string, unknown>>).limit,
+      'limit',
+    );
+    expect(limit.type).toBe('number');
   });
 
   test('no-arg tool: parameters default = shape {}', () => {

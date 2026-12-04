@@ -565,7 +565,7 @@ export function chiefTurnContext(
   const extraNotes = [
     scheduleZone === null ? null : `Schedule time zone: ${scheduleZone}`,
     scheduledStep
-      ? 'Scheduled run policy: inspect task/build state quietly first; if everything is healthy or running normally with no failed, stalled, blocked, or needs-input tasks, call schedule_no_update and emit zero notify_user or ask_user calls. When an actionable anomaly or waiting needs_input task requires owner attention, report it once via notify_user (do not open a duplicate ask_user card for an existing task question).'
+      ? 'Scheduled run policy: a schedule sent the message above, not the user, and the user is not waiting on this turn, so the rule to say what is happening before the first tool call does not apply here: write nothing before or between tool calls, since only your final reply reaches their thread. Do the work the message asks for now, with your tools, reading every source again; never reuse content from earlier in this thread. If it asks for something to be delivered (a report, digest, summary or reminder), your final reply is that deliverable alone, exactly in the format it asks for: no line before it and no note, question or explanation of your choices after it; if you cannot produce it, reply with one line saying what failed. If it asks you to check on work and nothing is failed, stalled, blocked or waiting on the user, call schedule_no_update and write nothing; report an actionable anomaly or a waiting needs_input task once via notify_user (do not open a duplicate ask_user card for an existing task question).'
       : null,
     ctx ? offlineOwnBrowserNote(deps, threadRow) : null,
   ].filter((note): note is string => note !== null);

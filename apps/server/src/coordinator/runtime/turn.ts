@@ -250,6 +250,7 @@ export async function runCoordinatorTurn(
     );
     const newest = (await root.entries({}, 1, undefined, context)).items[0]?.id;
     const threadId = claimed.chief.threadId;
+    const scheduledRun = (await api.scheduledRun?.(stepId)) === true;
     const mirror = createTurnMirror(
       {
         ...api,
@@ -269,6 +270,7 @@ export async function runCoordinatorTurn(
       stepId,
       newest,
       deps.inputs?.storeId(),
+      scheduledRun,
     );
     const drainSteers = async () => {
       if (mailTurn) return;
@@ -449,7 +451,7 @@ export async function runCoordinatorTurn(
     deps.setupPhase?.('input prepare');
     await cancelStoppedRequests(harness, root, await api.stoppedTurns(threadId), context);
     deps.responsiveness?.beginTurn(activeRootKey, {
-      interactive: !mailTurn && claimed.chief.trigger === 'user',
+      interactive: !mailTurn && claimed.chief.trigger === 'user' && !scheduledRun,
       mailTurn,
     });
     const initialRequestId = initial?.id ?? stepId;

@@ -18,6 +18,7 @@ import {
   isMailSecretName,
   isRegisteredMachine,
   isWaitingPhase,
+  parseScheduleAt,
   parseStoredCapabilities,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
@@ -110,6 +111,7 @@ import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js
 import {
   createSchedule,
   deleteSchedule,
+  isValidTimezone,
   listSchedules,
   markStepNoUpdate,
   recordScheduledDelivery,
@@ -183,6 +185,21 @@ function skillAuditActor(ctx: ChiefToolCtx): { type: 'member' | 'agent'; id: str
 }
 
 type Params = Record<string, unknown>;
+
+function coordinatorTimezone(db: Db, chiefId: string): string {
+  return (
+    db.select({ tz: chief.tz }).from(chief).where(eq(chief.id, chiefId)).get()?.tz ??
+    serverTimezone()
+  );
+}
+
+function localTimeAt(params: Params, tz: string): number {
+  if (!isValidTimezone(tz)) throw new HttpError(400, 'invalid schedule timezone');
+  const at = typeof params.at === 'string' ? parseScheduleAt(params.at, nowMs(), tz) : null;
+  if (at === null)
+    throw new HttpError(400, 'invalid params.at: expected a local time YYYY-MM-DDTHH:mm');
+  return at;
+}
 
 function strArr(params: Params, key: string): string[] {
   const v = params[key];
@@ -1226,15 +1243,9 @@ export async function executeChiefTool(
     case 'schedule_todo': {
       const todoId = optStr(params, 'todoId');
       const kind = str(params, 'kind') as 'once' | 'hourly' | 'daily' | 'weekly';
-      const at = num(params, 'at');
-      if (at === undefined) throw new HttpError(400, 'invalid params.at: expected number');
       const prompt = optStr(params, 'prompt');
-      const chiefTz = db
-        .select({ tz: chief.tz })
-        .from(chief)
-        .where(eq(chief.id, ctx.chiefId))
-        .get()?.tz;
-      const tz = optStr(params, 'tz') ?? chiefTz ?? serverTimezone();
+      const tz = optStr(params, 'tz') ?? coordinatorTimezone(db, ctx.chiefId);
+      const at = localTimeAt(params, tz);
       if (todoId !== undefined) {
         const row = requireTeamTodo(db, todoId, ctx.teamId);
         const record = createSchedule(
@@ -1486,10 +1497,8 @@ export async function executeChiefTool(
       return json(row?.wakes ?? []);
     }
     case 'set_wake': {
-      const at = num(params, 'at');
-      if (at === undefined) throw new HttpError(400, 'invalid params.at: expected number');
       const wake = setChiefWake(deps, ctx.teamId, {
-        at,
+        at: localTimeAt(params, coordinatorTimezone(db, ctx.chiefId)),
         ...(optStr(params, 'note') ? { note: optStr(params, 'note') } : {}),
         ...(optStr(params, 'todoId') ? { todoId: optStr(params, 'todoId') } : {}),
         threadId: ctx.threadId,

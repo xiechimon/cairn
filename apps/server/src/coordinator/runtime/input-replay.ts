@@ -25,7 +25,7 @@ import { StoppedEntry } from './stopped-turn.js';
 export async function replayCoordinatorInputs(
   harness: Harness,
   channel: InputChannel,
-  api: Pick<MachineApi, 'transcriptRow'>,
+  api: Pick<MachineApi, 'transcriptRow' | 'scheduledRun'>,
   threadId: string,
   storeId: string,
   context: Context,
@@ -152,7 +152,14 @@ export async function replayCoordinatorInputs(
     handled = Math.max(handled, Number(entry.id));
   }
   for (const [producer, group] of verified) {
-    for (const { row, entryId, lastOfEntry } of entryRowSources(producer, group, storeId)) {
+    const finalReplyOnly = (await api.scheduledRun?.(producer)) === true;
+    for (const { row, entryId, lastOfEntry } of entryRowSources(
+      producer,
+      group,
+      storeId,
+      undefined,
+      finalReplyOnly,
+    )) {
       await channel.assertConversation(threadId, conversationKey);
       await api.transcriptRow(producer, row, entryId, lastOfEntry);
     }

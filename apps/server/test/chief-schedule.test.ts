@@ -138,14 +138,14 @@ describe('Coordinator-thread scheduling', () => {
     await expect(
       executeChiefTool(deps, ctx, 'schedule_todo', {
         kind: 'daily',
-        at: Date.UTC(2026, 10, 1, 0, 0, 0),
+        at: '2026-11-01T09:00',
         prompt: '   ',
       }),
     ).rejects.toMatchObject({ status: 400 });
 
     const createdJson = await executeChiefTool(deps, ctx, 'schedule_todo', {
       kind: 'daily',
-      at: Date.UTC(2026, 10, 1, 0, 0, 0),
+      at: '2026-11-01T09:00',
       prompt: '每天早上 9 点帮我总结竞品新功能',
     });
     const created = scheduleRecordSchema.parse(JSON.parse(createdJson));
@@ -162,7 +162,7 @@ describe('Coordinator-thread scheduling', () => {
 
     const explicitTzJson = await executeChiefTool(deps, ctx, 'schedule_todo', {
       kind: 'daily',
-      at: Date.UTC(2026, 10, 1, 1, 0, 0),
+      at: '2026-11-01T01:00',
       tz: 'UTC',
       prompt: 'Weekly follow-up',
     });
@@ -201,7 +201,7 @@ describe('Coordinator-thread scheduling', () => {
       JSON.parse(
         await executeChiefTool(deps, ctx, 'schedule_todo', {
           kind: 'daily',
-          at: Date.UTC(2026, 10, 1, 1, 0, 0),
+          at: '2026-11-01T09:00',
           tz: 'Asia/Shanghai',
           prompt: '每天早上 9 点帮我总结竞品新功能',
         }),
