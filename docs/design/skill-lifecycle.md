@@ -2,7 +2,7 @@
 
 Follows [skill-learning-evidence-gate.md](skill-learning-evidence-gate.md). Prior art: [hermes-learning-loop-2026-12-03.md](../research/hermes-learning-loop-2026-12-03.md).
 
-Owner decision, 2026-12-03, on the three recommendations of that research (usage counting with deterministic stale and archive plus restore; a lock that keeps agents from changing a skill; the review prompt changes): "agree, and it must be verified end to end with a real model, for real inside the Coordinator" (translated from his Chinese reply). Not adopted: the "Be ACTIVE" bias, in-session review forks, LLM consolidation.
+Owner decision, 2026-12-03, on the three recommendations of that research (usage counting with deterministic stale and archive plus restore; a lock that keeps agents from changing a skill; the review prompt changes): "agree, and it must be verified end to end with a real model, for real inside the Coordinator" (translated from his Chinese reply). Not adopted: the "Be ACTIVE" bias, in-session review forks, LLM consolidation. Owner decision, 2026-12-04: Settings does not show a skill's use count or last-used time; the counts only drive stale and archive.
 
 ## Boundaries
 
@@ -58,7 +58,6 @@ Newcomer first: someone has used Cairn for a few months with background skill le
 | Review prompt with a skill loaded in the conversation | Prompt lists it under "Skills loaded in this conversation" and asks to update it first | `apps/server/test/coordinator/skill-learning.test.ts` | this change |
 | Settings rows for stale, locked and archived skills; Restore; Lock/Unlock from the menu | The lines and actions above; a failed lock or restore puts the row back and toasts | `apps/web/e2e/skills-lifecycle.spec.ts` | this change |
 | Stale row on a 390-pixel-wide phone | "Unused N days" and "archives <date>" stack at the right of the row and the skill name stays whole | `apps/web/e2e/skills-lifecycle.spec.ts` | this change |
-| Skill opened in Settings after use | Header shows "Used N times" and "last used <date>"; a never-used skill shows neither | `apps/web/e2e/skills-lifecycle.spec.ts` | this change |
 
 ## State
 

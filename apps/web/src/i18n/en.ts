@@ -3644,8 +3644,6 @@ export const EN: Record<string, string> = {
   '已归档（{count}）': 'Archived ({count})',
   '{date}归档': 'Archived {date}',
   '{days} 天未用': 'Unused {days#1 day|# days}',
-  '已用 {count} 次': 'Used {count#1 time|# times}',
-  '上次使用 {date}': 'last used {date}',
   '{date}自动归档': 'archives {date}',
   '已锁定：Agent 不会再修改或归档「{name}」。':
     'Locked: agents will no longer change or archive "{name}".',

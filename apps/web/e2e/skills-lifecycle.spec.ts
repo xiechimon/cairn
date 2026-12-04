@@ -141,23 +141,6 @@ test('a stale learned skill says how long it has been unused and when it archive
   await expect(row(page, 'release-checklist')).toContainText('已锁定');
 });
 
-test('opening a skill shows how many times it was used and when it was last used; a never-used one shows neither', async ({
-  page,
-}) => {
-  await stub(page);
-  await page.goto(SKILLS);
-  await row(page, 'release-checklist').click();
-  const usage = page.getByTestId('skill-detail-view').getByTestId('skill-detail-usage');
-  await expect(usage).toContainText('已用 9 次');
-  await expect(usage).toContainText('上次使用');
-  await page.goto(SKILLS);
-  await page.getByTestId('archived-skills-toggle').click();
-  await page.getByTestId('archived-skill-restore').click();
-  await row(page, 'old-ci-fix').click();
-  await expect(page.getByTestId('skill-detail-view')).toContainText('old-ci-fix');
-  await expect(page.getByTestId('skill-detail-usage')).toHaveCount(0);
-});
-
 test('on a phone the unused line wraps beside the skill name instead of squeezing it out', async ({
   page,
 }) => {

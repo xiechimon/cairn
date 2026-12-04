@@ -2,7 +2,6 @@ import {
   MAX_SKILL_FILE_BYTES,
   SKILL_DIR_NAME_RE,
   SKILL_ENTRY_FILE,
-  type SkillLifecycle,
   type SkillSourceStatus,
 } from '@cairn/shared';
 import {
@@ -16,7 +15,6 @@ import { useContext, useEffect, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations, useSkillDetail, useSkillFile } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import { joinMeta, shortDate } from '../board/rel-time.js';
 import { FORM_CONTROL_CLS, FormField, FormStack } from '../components/form-layout.js';
 import { InfoTip } from '../components/info-tip.js';
 import { SegmentedTabs } from '../components/segmented.js';
@@ -48,7 +46,6 @@ export interface SkillDetailItem {
   description: string;
   computerName?: string;
   source?: SkillSourceStatus;
-  lifecycle?: SkillLifecycle;
 }
 
 export function skillSourceMarks(
@@ -198,16 +195,6 @@ export function SkillDetailView({
   const computerName = live ? detailQ.data?.computerName : skill?.computerName;
   const isComputer = computerName !== undefined;
   const source = live ? detailQ.data?.source : skill?.source;
-  const life = skill?.lifecycle;
-  const usage =
-    life === undefined || life.useCount === 0
-      ? ''
-      : joinMeta([
-          t('已用 {count} 次', { count: life.useCount }),
-          life.lastUsedAt === null
-            ? null
-            : t('上次使用 {date}', { date: shortDate(life.lastUsedAt, t) }),
-        ]);
   const kindKnown = !live || detailQ.isSuccess;
 
   useEffect(() => {
@@ -448,11 +435,6 @@ export function SkillDetailView({
               <Badge variant="secondary">{t('来自 {name}', { name: computerName })}</Badge>
             )}
             {source !== undefined && <SkillSourceLine source={source} />}
-            {usage !== '' && (
-              <span data-testid="skill-detail-usage" className="text-meta text-content-tertiary">
-                {usage}
-              </span>
-            )}
             {isComputer && (
               <InfoTip
                 info={t(
