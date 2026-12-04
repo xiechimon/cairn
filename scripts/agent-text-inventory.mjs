@@ -26,7 +26,8 @@ const TEST_REF = /[\w./-]+\.test\.(?:mjs|mts|ts|js)/;
 const PATH_TOKEN = /(?:^|\s|`)(?:\.?[A-Za-z0-9_-]+\/)+[\w.*{}-]+(?:\.[\w]+)?(?::\d+)?/g;
 
 export function isAgentTextPath(path) {
-  if (path === 'AGENTS.md' || path === 'CLAUDE.md' || path === 'CONTEXT.md') return true;
+  const basename = path.split('/').pop();
+  if (basename === 'AGENTS.md' || basename === 'CLAUDE.md' || path === 'CONTEXT.md') return true;
   if (/^(README(?:\.zh)?|CONTRIBUTING|SECURITY|CHANGELOG)\.md$/.test(path)) return true;
   if (path === 'apps/web/DESIGN.md') return true;
   if (path.startsWith('.agents/')) return true;
@@ -49,6 +50,7 @@ export function inventoryPaths(root = ROOT) {
 export function surfaceFor(path) {
   if (path === 'AGENTS.md') return 'always-loaded-root';
   if (path === 'CLAUDE.md') return 'alias-root';
+  if (path.endsWith('/AGENTS.md') || path.endsWith('/CLAUDE.md')) return 'path-scoped-root';
   if (path === 'CONTEXT.md') return 'domain-reference';
   if (path === 'apps/web/DESIGN.md') return 'path-scoped-design';
   if (/^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(path)) return 'skill-body';

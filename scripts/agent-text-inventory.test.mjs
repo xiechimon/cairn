@@ -5,12 +5,15 @@ import {
   classifyClaim,
   extractClaims,
   inventoryPaths,
+  isUnstructuredTextPath,
   surfaceFor,
 } from './agent-text-inventory.mjs';
 
 test('inventory covers root instructions, skills, docs, and cursor compatibility paths', () => {
   const paths = inventoryPaths();
   assert.ok(paths.includes('AGENTS.md'));
+  assert.ok(paths.includes('apps/web/AGENTS.md'));
+  assert.equal(isUnstructuredTextPath('apps/web/AGENTS.md'), true);
   assert.ok(paths.includes('CONTEXT.md'));
   assert.ok(paths.includes('.claude/skills/design-cairn/SKILL.md'));
   assert.ok(paths.includes('.cursor/skills/verify-cairn/SKILL.md'));
@@ -20,6 +23,7 @@ test('inventory covers root instructions, skills, docs, and cursor compatibility
 
 test('surface classification separates always loaded, on-demand, living, and record text', () => {
   assert.equal(surfaceFor('AGENTS.md'), 'always-loaded-root');
+  assert.equal(surfaceFor('apps/web/AGENTS.md'), 'path-scoped-root');
   assert.equal(surfaceFor('.claude/skills/design-cairn/SKILL.md'), 'skill-body');
   assert.equal(
     surfaceFor('.claude/skills/design-cairn/upstream/break-ui/CATALOG.md'),
