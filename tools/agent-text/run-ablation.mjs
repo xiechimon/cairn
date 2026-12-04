@@ -215,15 +215,25 @@ async function runOne({ task, arm, replicate, canonicalDir, outDir, pilot }) {
   isolateDependencyDirs(ROOT, workDir);
 
   const exportPath = join(runDir, 'export.atif.json');
+  const stdoutPath = join(runDir, 'agent.stdout');
+  const stderrPath = join(runDir, 'agent.stderr');
   const agent = await runAgent({
     task,
     workDir,
     home,
     exportPath,
-    stdoutPath: join(runDir, 'agent.stdout'),
-    stderrPath: join(runDir, 'agent.stderr'),
+    stdoutPath,
+    stderrPath,
     model: pilot ? PILOT_MODEL : AGENT_MODEL,
   });
+  if (/rate limit/i.test(existsSync(stderrPath) ? readFileSync(stderrPath, 'utf8') : '')) {
+    writeJson(join(runDir, 'infrastructure-error.json'), {
+      message: 'model provider rate limit before or during agent execution',
+    });
+    rmSync(workDir, { recursive: true, force: true });
+    rmSync(join(runDir, 'isolated'), { recursive: true, force: true });
+    return null;
+  }
   const changed = changedSourceFiles(workDir, baseline);
   writeJson(join(runDir, 'changed-files.json'), changed);
   const rawDiff = writeWorkspaceDiff(workDir, baseline, join(runDir, 'diff.patch'));
