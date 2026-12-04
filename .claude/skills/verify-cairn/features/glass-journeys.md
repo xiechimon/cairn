@@ -1,6 +1,6 @@
 # Control Glass journeys
 
-`node .cursor/skills/verify-cairn/scripts/glass.mjs` walks these journeys on a scratch stack (free server/web ports recorded in the worktree's `ports.json`, scratch `CAIRN_HOME`). This file is the map. The thin skill at `.cursor/skills/verify-cairn/SKILL.md` does not restate the clicks.
+`node .cursor/skills/verify-cairn/scripts/glass.mjs` walks these journeys on a scratch stack (free server/web ports recorded in the worktree's `ports.json`, scratch `CAIRN_HOME`). This file is the map. The thin skill at `.cursor/skills/verify-cairn/RUNBOOK.md` does not restate the clicks.
 
 Through the single entry point, each journey below is one case: `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys <journey>` (the Drive line under each journey). A glass case starts and stops its own stack, so `vp.mjs drive` refuses it while a stack is up in `VERIFY_RUN_DIR`; run `vp.mjs cleanup` first. `vp.mjs drive glass-journeys board` and `vp.mjs drive glass-journeys all` are registered stale: the board journey waits for a board title element that #1375 removed, so drive refuses them without `--force`.
 

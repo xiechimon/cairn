@@ -10,7 +10,7 @@ First slice, and the only one this design authorizes next: the pre-push hook, it
 
 ## Part 1: cheap pre-push review
 
-`pnpm prepush` already runs from `.husky/pre-push`. Add the review only to the local plan in `scripts/prepush.mjs`. `pnpm prepush --ci` (what `.github/workflows/ci.yml` runs) must not call `pi`. A skill step in `pr-cairn` is a second place an agent can skip; the hook is the one trigger. The same implementation PR updates the forbid-local-review sentence in `AGENTS.md` and `.claude/skills/pr-cairn/SKILL.md`.
+`pnpm prepush` already runs from `.husky/pre-push`. Add the review only to the local plan in `scripts/prepush.mjs`. `pnpm prepush --ci` (what `.github/workflows/ci.yml` runs) must not call `pi`. A skill step in `pr-cairn` is a second place an agent can skip; the hook is the one trigger. The same implementation PR updates the forbid-local-review sentence in `AGENTS.md` and `.claude/skills/pr-cairn/RUNBOOK.md`.
 
 Trigger when either is true, on the committed diff from the merge base with `origin/main` to `HEAD`. Unstaged and untracked content is not part of the push, so the hook never reads it:
 
@@ -74,7 +74,7 @@ Observed in `AGENTS.md` on this branch: path class does not keep a PR on ian's r
 
 | Future path | Class | What the PR needs |
 | --- | --- | --- |
-| `scripts/prepush-review.mjs`, `scripts/prepush-review.md`, `scripts/prepush.mjs`, `AGENTS.md`, `.claude/skills/pr-cairn/SKILL.md` | `protected` | Codex review, no unresolved P0/P1 |
+| `scripts/prepush-review.mjs`, `scripts/prepush-review.md`, `scripts/prepush.mjs`, `AGENTS.md`, `.claude/skills/pr-cairn/RUNBOOK.md` | `protected` | Codex review, no unresolved P0/P1 |
 | `scripts/ops/systemd/cairn-review-metrics.*` | `protected` (`scripts/ops/**` is also `humanQueue.releaseAndControlPlane`) | Codex review, no unresolved P0/P1. Not a security surface, so no disposition line |
 | `integration/eval/review/experiment.mjs` | eval ruler (`integration/eval/**`) and `CODEOWNERS` `@xiechimon` | must not share a PR with a review-behavior change |
 | this file, `docs/design/*.md` | `autoMerge` (`docs/**/*.md`) | this PR only; it edits no gate |

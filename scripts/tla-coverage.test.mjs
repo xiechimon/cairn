@@ -22,12 +22,12 @@ for (const skill of ['verify-merge-gate', 'verify-step-claim']) {
       assert.equal(typeof rel, 'string');
       assert.ok(existsSync(resolve(ROOT, rel)), `${skill}: missing covered file ${rel}`);
     }
-    const skillDoc = readFileSync(resolve(ROOT, `.claude/skills/${skill}/SKILL.md`), 'utf8');
+    const skillDoc = readFileSync(resolve(ROOT, `.claude/skills/${skill}/RUNBOOK.md`), 'utf8');
     assert.doesNotMatch(
       skillDoc,
       /^```coverage$/m,
-      `${skill}/SKILL.md still embeds prose coverage`,
+      `${skill}/RUNBOOK.md still embeds prose coverage`,
     );
-    assert.doesNotMatch(skillDoc, /^sync-commit:/m, `${skill}/SKILL.md still embeds sync-commit`);
+    assert.doesNotMatch(skillDoc, /^sync-commit:/m, `${skill}/RUNBOOK.md still embeds sync-commit`);
   });
 }

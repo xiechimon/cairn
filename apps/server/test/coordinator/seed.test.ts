@@ -79,6 +79,24 @@ describe('seeding the Coordinator store from thread rows', () => {
     expect(seedMessageText(toolCallRow)).toBeNull();
   });
 
+  it('omits toolcall-only assistant turns cleanly without breaking surrounding turns', () => {
+    const messages = seedMessages([
+      { id: 'u1', role: 'user', content: JSON.stringify('check status'), createdAt: 1 },
+      toolCallRow,
+      {
+        id: 'c2',
+        role: 'assistant',
+        content: JSON.stringify({
+          kind: 'toolcall',
+          call: { id: 'c2', name: 'bash', arguments: { command: 'ls' } },
+        }),
+        createdAt: 2,
+      },
+      { id: 'u2', role: 'user', content: JSON.stringify('done?'), createdAt: 3 },
+    ]);
+    expect(messages).toEqual([{ role: 'user', text: 'check status\n\ndone?' }]);
+  });
+
   const threadRow = (id: string, role: string, content: unknown) => ({
     id,
     role,

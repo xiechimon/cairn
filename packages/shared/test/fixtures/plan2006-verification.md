@@ -87,5 +87,5 @@ grep -n "join(home, 'team-skills')\|join(home, 'step-attachments')" apps/daemon/
 ```
 
 Expected: the three greps return the lines above; cite them (plus
-`.claude/skills/verify-cairn/SKILL.md:36` for the verify stack's `CAIRN_HOME` axis) in
+`.claude/skills/verify-cairn/RUNBOOK.md:36` for the verify stack's `CAIRN_HOME` axis) in
 the PR body's Verified section.
