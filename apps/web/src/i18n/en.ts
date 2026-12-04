@@ -1851,7 +1851,7 @@ export const EN: Record<string, string> = {
   查看会话: 'View session',
   未能开始编排: 'Could not start orchestration',
   选择执行机: 'Choose a Runner',
-  '等 {machine} 上线': 'waiting for {machine} to come online',
+  '等 {machine} 上线': 'Waiting for {machine} to come online',
   等执行机上线: 'waiting for a Runner to come online',
   '缺 {missing}': 'missing {missing}',
   排队中: 'Queued',
