@@ -477,12 +477,6 @@
     },
     {
       "type": "env",
-      "key": "CAIRN_SELF_IMPROVE_STATE",
-      "scope": "dev-tooling",
-      "userScenario": "Nothing to set: optional state directory used only by the operator self-improvement scripts under scripts/ops/self-improve."
-    },
-    {
-      "type": "env",
       "key": "CAIRN_DAEMON_LOG_REDIRECTED",
       "scope": "product",
       "userScenario": "Nothing to set: passed internally by the Runner supervisor when stdout and stderr are already redirected to daemon.log so the child Runner does not write each line twice."

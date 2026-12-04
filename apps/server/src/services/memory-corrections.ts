@@ -463,8 +463,6 @@ function hasCheckPointer(tx: Tx, owner: MemoryDocumentOwner, entry: Entry): bool
   }
 }
 
-export const ONLINE_LEARNING_SURFACE = 'user-visible-memory-and-skills' as const;
-
 const FORBIDDEN_ONLINE_SCOPES: readonly string[] = [
   'system',
   'prompt',

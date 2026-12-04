@@ -1,5 +1,7 @@
 # Cairn self-improvement closed loop — plan, 2026-12-02
 
+> Status: superseded by the owner on 2026-12-04. The self-improvement loop (`scripts/ops/self-improve/`), the failure-signals service and the experiment-policy hooks were removed; self-improvement is rebuilt as Phase 5 of `docs/design/self-use-convergence.md` on the self-use acceptance evals. What follows is the historical record.
+
 ## Boundaries
 
 | # | In scope | Out of scope | Files | Red test |

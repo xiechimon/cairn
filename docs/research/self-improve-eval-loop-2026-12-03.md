@@ -1,5 +1,7 @@
 # Prior-Art Follow-Up: Cairn Round-3 Self-Improve (`0W/0L`) Root-Cause Analysis & Optimization-Loop Comparison
 
+> Status: superseded by the owner on 2026-12-04. The self-improvement loop (`scripts/ops/self-improve/`), the failure-signals service and the experiment-policy hooks were removed; self-improvement is rebuilt as Phase 5 of `docs/design/self-use-convergence.md` on the self-use acceptance evals. What follows is the historical record.
+
 - **Date:** 2026-12-03
 - **Continuation of:** [eval-and-rsi-prior-art-2026-12-02.md](./eval-and-rsi-prior-art-2026-12-02.md)
 - **Cairn baseline commit:** `7f1386f967`

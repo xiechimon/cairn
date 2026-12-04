@@ -83,7 +83,7 @@
     },
     {
       "id": "keep-rule",
-      "statement": "A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam with delivery and interruption guards; this rule is being built, not shipped.",
+      "statement": "A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam with delivery and interruption guards; this rule is Phase 5 of the self-use plan and is not shipped.",
       "anchors": [
         {
           "file": "README.md",
@@ -103,7 +103,7 @@
         }
       ],
       "proof": [
-        "docs/design/harness-self-improve.md"
+        "docs/design/self-use-convergence.md"
       ]
     },
     {

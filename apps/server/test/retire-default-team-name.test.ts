@@ -1,8 +1,7 @@
 import * as os from 'node:os';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { memoryCorrection, team as teamTable, user as userTable } from '../src/db/schema.js';
+import { team as teamTable, user as userTable } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { collectFailureClusters } from '../src/services/self-improve-signals.js';
 import { bootServer, req } from './helpers.js';
 
 vi.mock('node:os', async (importOriginal) => {
@@ -74,41 +73,11 @@ describe('retire single-user default team name', () => {
     },
   );
 
-  test('startup preserves custom non-default team names and self-improve signals keep Cairn unredacted while redacting custom names', () => {
+  test('startup preserves custom non-default team names', () => {
     const s = bootServer();
     try {
-      const now = Date.UTC(2026, 11, 2, 12, 0, 0);
-      const recent = now - 60_000;
-      s.db.update(teamTable).set({ name: 'Cairn' }).run();
-      s.db
-        .insert(memoryCorrection)
-        .values({
-          id: 'mc-1',
-          teamId: s.team.id,
-          projectId: null,
-          pointedFile: null,
-          pointedRule: 'Always run Cairn runner check before Private Lab deploy',
-          inTurnIndex: true,
-          buildId: 'build-1',
-          stepId: 'step-1',
-          ownerMessageId: 'msg-1',
-          ownerWords: 'Check Cairn runner before Private Lab deploy',
-          createdAt: recent,
-        })
-        .run();
-
-      const defaultDigest = collectFailureClusters(s.db, { nowMs: now });
-      expect(defaultDigest.clusters[0]?.summary).toBe(
-        'Always run Cairn runner check before Private Lab deploy',
-      );
-      expect(defaultDigest.clusters[0]?.summary).not.toContain('[REDACTED]');
-
       s.db.update(teamTable).set({ name: 'Private Lab' }).run();
       expect(seed(s.db).team.name).toBe('Private Lab');
-      const customDigest = collectFailureClusters(s.db, { nowMs: now });
-      expect(customDigest.clusters[0]?.summary).toBe(
-        'Always run Cairn runner check before [REDACTED] deploy',
-      );
     } finally {
       s.dispose();
     }

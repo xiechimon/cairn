@@ -1,0 +1,6 @@
+{
+  "pattern": "scripts/ops/self-improve|self-improve-signals|self-improve-daily|\\bcollectFailureClusters\\b|\\bCAIRN_SELF_IMPROVE_STATE\\b",
+  "canary": "scripts/ops/self-improve/runner.mjs",
+  "reason": "the self-improvement loop (proposer, harvester, promoter, rollback, worktree evolver) and the server failure-signals service were removed on 2026-12-04: the one real campaign promoted nothing; self-improvement is rebuilt as Phase 5 of docs/design/self-use-convergence.md on the self-use acceptance evals",
+  "baseline": {}
+}

@@ -30,7 +30,7 @@ Cairn runs your coding agents on your own machines, with your own subscriptions,
 - **It remembers your corrections.** A correction worth keeping becomes memory the Coordinator brings back when it matters, and a failed run writes its lessons into the next attempt. <!-- claim: memory -->
 - **A mistake you correct twice becomes a check.** The second time you correct the same thing, the Coordinator points at the saved rule and offers to add a repository check as a task. It never installs one unasked. <!-- claim: repeat-check -->
 - **It is measured on an exam it cannot edit.** Recorded Coordinator turns, real coding tasks and canaries run daily; the cases and scorers are a protected path read from the merge base, so an agent change cannot rewrite the exam it is judged by ([eval/](./eval/README.md), [public results](https://cairn.xmon.me/eval/)). <!-- claim: eval-exam -->
-- **Improvements are kept only after they pass (being built).** A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam, with guards for delivery and your interruptions. That loop is a plan today, not shipped ([plan](./docs/design/harness-self-improve.md)). <!-- claim: keep-rule -->
+- **Improvements are kept only after they pass (being built).** A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam, with guards for delivery and your interruptions. That loop is a plan today, not shipped ([plan](./docs/design/self-use-convergence.md)). <!-- claim: keep-rule -->
 - **Research, then build.** Before it changes anything, a thread reads how strong open-source projects solved the problem, then decides the details itself. <!-- claim: research-first -->
 - **Your machines, your subscriptions.** One Runner per machine runs threads in their own git worktree, on your ChatGPT / Codex subscription, Claude Code, or an API key. Cairn resells no compute, and code and credentials stay on your machines. <!-- claim: own-machines -->
 - **Nothing irreversible without your yes.** Merges, sends, deletes and credential changes wait for you. <!-- claim: irreversible-approval -->
@@ -118,7 +118,7 @@ It is not the right fit if you want:
 | [docs/getting-started.md](./docs/getting-started.md) | Run the server, enroll a machine, Docker, deploy publicly, build from source |
 | [docs/configuration.md](./docs/configuration.md) | Every server and daemon environment variable |
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | Private access from your phone over Tailscale |
-| [eval/README.md](./eval/README.md) | The public exam: its cases, scorers and the daily run. The keep rule's plan is [docs/design/harness-self-improve.md](./docs/design/harness-self-improve.md) |
+| [eval/README.md](./eval/README.md) | The public exam: its cases, scorers and the daily run. The keep rule's plan is [docs/design/self-use-convergence.md](./docs/design/self-use-convergence.md) |
 | [CONTEXT.md](./CONTEXT.md) | Domain model and glossary |
 | [docs/spec/](./docs/spec/) | Implementation canon |
 
