@@ -4,6 +4,7 @@ import { fauxAssistantMessage, fauxProvider } from '@earendil-works/pi-ai';
 import type { Report } from '@earendil-works/pi-durable';
 import { afterEach, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
+import type { InputChannel, NativeInput } from '../../src/coordinator/runtime/input-channel.js';
 import { createServerRuntime } from '../../src/coordinator/runtime/server-runtime.js';
 import { chiefStep, fakeMachineApi } from './fake-machine-api.js';
 
@@ -11,6 +12,50 @@ const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) releaseTestTempDir(dir);
 });
+
+function memoryInputChannel(): InputChannel {
+  const inputs: NativeInput[] = [];
+  return {
+    position: async () => null,
+    targets: async () => [],
+    assertConversation: async () => {},
+    runs: async () => [],
+    bindRun: async () => {},
+    list: async () => inputs,
+    prepare: async (stepId, conversationId, content) => {
+      const existing = inputs.find(
+        (input) => input.stepId === stepId && input.kind === 'initial' && input.state === 'pending',
+      );
+      if (existing !== undefined) return existing;
+      const input: NativeInput = {
+        id: stepId,
+        stepId,
+        kind: 'initial',
+        content,
+        ownerMessageIds: [],
+        conversationId,
+        state: 'pending',
+        entryId: null,
+        requestIds: [stepId],
+        live: true,
+      };
+      inputs.push(input);
+      return input;
+    },
+    consume: async (requestId, _conversationId, entryId) => {
+      const input = inputs.find((candidate) => candidate.id === requestId);
+      if (input !== undefined) {
+        input.state = 'consumed';
+        input.entryId = entryId;
+      }
+    },
+    release: async (requestId) => {
+      const input = inputs.find((candidate) => candidate.id === requestId);
+      if (input !== undefined) input.state = 'released';
+    },
+    checkpoint: async () => {},
+  };
+}
 
 function writeTaskFailureTrigger(path: string, create: boolean): void {
   const db = new DatabaseSync(path);
@@ -92,6 +137,7 @@ test('a Coordinator thread reopens its durable store after a storage failure, so
   const storePath = join(dir, 'chief-thread-1.sqlite');
   writeTaskFailureTrigger(storePath, true);
   const secondApi = fakeMachineApi();
+  secondApi.inputs = memoryInputChannel();
   const second = makeRuntime(secondApi);
   await expect(
     second.runTurn({
