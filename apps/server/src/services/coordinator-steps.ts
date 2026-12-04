@@ -255,7 +255,7 @@ function nowNote(at: number, timeZone: string): string {
   const date = new Date(at);
   const stamp = date.toLocaleString('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'short' });
   const weekday = date.toLocaleDateString('en-US', { timeZone, weekday: 'long' });
-  return `Now: ${stamp}, ${weekday} (${timeZone})`;
+  return `Now: ${stamp}, ${weekday} (${timeZone}). Take today's date and the year from this line, not from memory or a computer's clock.`;
 }
 
 function sessionTurnStateBaseline(db: Db, threadId: string, sessionId: string): string | null {
@@ -295,11 +295,10 @@ function turnStateSection(
       ? null
       : sessionTurnStateBaseline(deps.db, threadRow.id, continuedSessionId);
   const body = baseline === null ? current : turnStateDelta(baseline, current);
-  if (body === null) return '';
   return [
     TURN_STATE_OPEN,
     nowNote(at, scheduleTimeZoneOfStep(deps, stepRow, threadRow.teamId)),
-    body,
+    ...(body === null ? [] : [body]),
     '</turn_state>',
   ].join('\n');
 }

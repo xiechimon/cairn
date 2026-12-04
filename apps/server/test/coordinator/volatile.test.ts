@@ -180,7 +180,7 @@ describe('volatile turn context', () => {
     expect(requests[1]).not.toContain('PROMPT-V2');
     expect(requests[2]).not.toContain('PROMPT-V2');
     expect(requests[1]).toContain('second');
-    expect(requests[1]).not.toContain('Now: 10:01');
+    expect(requests[1]).toContain('second\\n\\n<turn_state>\\nNow: 10:01\\n</turn_state>');
     expect(requests[2]).toContain(
       'third\\n\\n<turn_state>\\nNow: 10:02\\nChanged since your last note:\\nRunning tasks: TASKS-TWO',
     );

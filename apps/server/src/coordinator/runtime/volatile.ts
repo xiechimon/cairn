@@ -264,15 +264,10 @@ interface SentRequest {
 }
 
 const TURN_STATE = /(<turn_state>\n[^\n]*\n)([\s\S]*?)(\n<\/turn_state>)/;
-const TURN_STATE_BLOCK = /<turn_state>\n[\s\S]*?\n<\/turn_state>(\n\n)?/;
 
-function withTurnStateDelta(section: string, baseline: string, state: string): string | undefined {
+function withTurnStateDelta(section: string, baseline: string, state: string): string {
   const delta = turnStateDelta(baseline, state);
-  const shown =
-    delta === null
-      ? section.replace(TURN_STATE_BLOCK, '').trim()
-      : section.replace(TURN_STATE, `$1${delta}$3`);
-  return shown === '' ? undefined : shown;
+  return section.replace(TURN_STATE, delta === null ? '$1</turn_state>' : `$1${delta}$3`);
 }
 
 function turnStateOf(section: string): string | undefined {
