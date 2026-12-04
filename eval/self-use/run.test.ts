@@ -10,17 +10,22 @@ import {
 import type { TrialReport } from './harness.js';
 import {
   appendRun,
+  assertSandboxWhenRequired,
+  type Budget,
+  budgetFrom,
   CAPS_USD,
   DEFAULT_RESULTS_PATH,
   executeRun,
   exitCodeOf,
   HISTORY_LIMIT,
   parseArgs,
+  REQUIRE_SANDBOX_ENV,
   type RunEntry,
   readHistory,
   SCENARIOS,
   scenariosAffectedBy,
   UsageError,
+  WEEKLY_BUDGET_ENV,
 } from './run.js';
 
 const plan = (...argv: string[]) => parseArgs(argv, { changedPaths: () => [] });
@@ -205,6 +210,88 @@ describe('the pass rule', () => {
     });
     expect(done.entry.scenarios).toEqual([]);
     expect(exitCodeOf(done.entry)).toBe(2);
+  });
+});
+
+const spentRun = (startedAt: string, costUsd: number): RunEntry => ({
+  schema: 'self-use-run/1',
+  status: 'complete',
+  startedAt,
+  mode: 'change',
+  scenarios: [{ scenario: 'mail', verdict: 'pass', repetitions: [], costUsd }],
+});
+
+describe('the weekly spend limit', () => {
+  const now = Date.parse('2026-12-06T12:00:00.000Z');
+
+  it('adds up the trailing seven days of history and nothing older', () => {
+    const history = [
+      spentRun('2026-11-28T11:00:00.000Z', 9),
+      spentRun('2026-11-30T12:00:00.000Z', 1.5),
+      spentRun('2026-12-05T08:00:00.000Z', 0.5),
+    ];
+    expect(budgetFrom({ [WEEKLY_BUDGET_ENV]: '6' }, history, now)).toEqual({
+      limitUsd: 6,
+      spentBeforeUsd: 2,
+    });
+    expect(budgetFrom({}, history, now)).toBeNull();
+    expect(() => budgetFrom({ [WEEKLY_BUDGET_ENV]: 'lots' }, history, now)).toThrow(UsageError);
+  });
+
+  async function weekly(budget: Budget | null, costUsd: number) {
+    const started: string[] = [];
+    let spendOf = 0;
+    const done = await executeRun(plan('--weekly'), {
+      apiKey: 'unused',
+      canary: noCanary,
+      budget,
+      startedAt: '2026-12-06T12:00:00.000Z',
+      runner: async (name) => async () => {
+        started.push(name);
+        spendOf += costUsd;
+        return report({ costUsd });
+      },
+    });
+    return { ...done, started, spendOf };
+  }
+
+  it('stops before a scenario whose cap would take the week past the limit', async () => {
+    const { entry, started, budgetStop } = await weekly({ limitUsd: 6, spentBeforeUsd: 4 }, 0.1);
+    expect(started).toEqual(['digest', 'mail', 'wechat']);
+    expect(budgetStop).toMatchObject({ scenario: 'computer', limitUsd: 6 });
+    expect(budgetStop?.wouldSpendUsd).toBeGreaterThan(6);
+    expect(entry.status).toBe('incomplete');
+    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'mail', 'wechat']);
+  });
+
+  it('refuses the first scenario when the week has already used the limit', async () => {
+    const { started, budgetStop, entry } = await weekly({ limitUsd: 6, spentBeforeUsd: 5.9 }, 0.1);
+    expect(started).toEqual([]);
+    expect(budgetStop?.scenario).toBe('digest');
+    expect(entry.scenarios).toEqual([]);
+  });
+
+  it('runs all five when the week has room for every cap, and with no limit set', async () => {
+    const roomy = await weekly({ limitUsd: 6, spentBeforeUsd: 1 }, 0.1);
+    expect(roomy.started).toHaveLength(5);
+    expect(roomy.budgetStop).toBeNull();
+    const unlimited = await weekly(null, 0.1);
+    expect(unlimited.started).toHaveLength(5);
+  });
+});
+
+describe('the sandbox requirement', () => {
+  it('refuses to run when the flag is set and the host cannot sandbox', () => {
+    expect(() => assertSandboxWhenRequired({ [REQUIRE_SANDBOX_ENV]: '1' }, () => false)).toThrow(
+      /bubblewrap/,
+    );
+  });
+
+  it('passes with a working sandbox, and without the flag', () => {
+    expect(() =>
+      assertSandboxWhenRequired({ [REQUIRE_SANDBOX_ENV]: '1' }, () => true),
+    ).not.toThrow();
+    expect(() => assertSandboxWhenRequired({}, () => false)).not.toThrow();
   });
 });
 

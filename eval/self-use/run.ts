@@ -7,6 +7,7 @@ import { runScenarioTrials, type ScenarioRun } from './classify.js';
 import {
   anthropicCanaryProbe,
   HarnessInfraError,
+  HarnessRefusal,
   isEntryPoint,
   outcomeOfReport,
   readCredential,
@@ -18,6 +19,7 @@ import {
   scenarioResultSchema,
   type TrialReport,
 } from './harness.js';
+import { sandboxAvailable } from './sandbox.js';
 
 export const SCENARIOS = ['digest', 'mail', 'wechat', 'computer', 'code-task'] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
@@ -245,8 +247,47 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
   },
 };
 
+export const WEEKLY_BUDGET_ENV = 'SELF_USE_WEEKLY_BUDGET_USD';
+export const REQUIRE_SANDBOX_ENV = 'SELF_USE_REQUIRE_SANDBOX';
+const WEEK_MS = 7 * 86_400_000;
+
+export interface Budget {
+  limitUsd: number;
+  /** What the history already holds for the trailing seven days. */
+  spentBeforeUsd: number;
+}
+
+/** Reads the optional rolling-week spend limit; unset means no limit. */
+export function budgetFrom(
+  env: NodeJS.ProcessEnv,
+  history: readonly RunEntry[],
+  now = Date.now(),
+): Budget | null {
+  const raw = env[WEEKLY_BUDGET_ENV]?.trim() ?? '';
+  if (raw === '') return null;
+  const limitUsd = Number(raw);
+  if (!Number.isFinite(limitUsd) || limitUsd <= 0)
+    throw new UsageError(`${WEEKLY_BUDGET_ENV} must be a positive number of USD, got ${raw}`);
+  const spentBeforeUsd = history
+    .filter((run) => now - Date.parse(run.startedAt) < WEEK_MS)
+    .reduce((sum, run) => sum + run.scenarios.reduce((inner, s) => inner + s.costUsd, 0), 0);
+  return { limitUsd, spentBeforeUsd };
+}
+
+/** With the env flag set, a host without a working sandbox refuses to run any scenario. */
+export function assertSandboxWhenRequired(
+  env: NodeJS.ProcessEnv,
+  available: () => boolean = sandboxAvailable,
+): void {
+  if ((env[REQUIRE_SANDBOX_ENV] ?? '') === '' || available()) return;
+  throw new HarnessRefusal(
+    `${REQUIRE_SANDBOX_ENV} is set and bubblewrap cannot start a sandbox on this host`,
+  );
+}
+
 export interface RunDeps {
   apiKey: string;
+  budget?: Budget | null;
   runner: (scenario: ScenarioName) => Promise<ScenarioRunner>;
   canary?: () => Promise<ReturnType<typeof runResultSchema.parse> | null>;
   startedAt?: string;
@@ -256,7 +297,12 @@ export interface RunDeps {
 export async function executeRun(
   plan: RunPlan,
   deps: RunDeps,
-): Promise<{ entry: RunEntry; evidence: Record<string, unknown>[]; canaryFailed: boolean }> {
+): Promise<{
+  entry: RunEntry;
+  evidence: Record<string, unknown>[];
+  canaryFailed: boolean;
+  budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null;
+}> {
   const startedAt = deps.startedAt ?? new Date().toISOString();
   const canary =
     deps.canary === undefined
@@ -267,10 +313,20 @@ export async function executeRun(
       entry: runEntrySchema.parse({ ...canary, mode: plan.mode, scenarios: [] }),
       evidence: [],
       canaryFailed: true,
+      budgetStop: null,
     };
   const evidence: Record<string, unknown>[] = [];
   const scenarios: RunEntry['scenarios'] = [];
+  let budgetStop: { scenario: ScenarioName; wouldSpendUsd: number; limitUsd: number } | null = null;
   for (const name of plan.scenarios) {
+    if (deps.budget != null) {
+      const spent = scenarios.reduce((sum, s) => sum + s.costUsd, 0);
+      const wouldSpendUsd = deps.budget.spentBeforeUsd + spent + CAPS_USD[name] * plan.repetitions;
+      if (wouldSpendUsd > deps.budget.limitUsd) {
+        budgetStop = { scenario: name, wouldSpendUsd, limitUsd: deps.budget.limitUsd };
+        break;
+      }
+    }
     const runner = await deps.runner(name);
     const run: ScenarioRun = await runScenarioTrials(
       async () => {
@@ -289,12 +345,12 @@ export async function executeRun(
   }
   const entry = runEntrySchema.parse({
     schema: 'self-use-run/1',
-    status: runStatus(scenarios.map((s) => s.verdict)),
+    status: budgetStop === null ? runStatus(scenarios.map((s) => s.verdict)) : 'incomplete',
     startedAt,
     mode: plan.mode,
     scenarios,
   });
-  return { entry, evidence, canaryFailed: false };
+  return { entry, evidence, canaryFailed: false, budgetStop };
 }
 
 export function exitCodeOf(entry: RunEntry): number {
@@ -319,23 +375,31 @@ export async function main(argv: readonly string[]): Promise<number> {
   }
   let apiKey = '';
   try {
+    assertSandboxWhenRequired(process.env);
     apiKey = readCredential();
+    const budget = budgetFrom(process.env, readHistory(plan.results));
     console.log(
       JSON.stringify({
         plan: plan.mode,
         scenarios: plan.scenarios,
         repetitions: plan.repetitions,
         maxCostUsd: plan.maxCostUsd,
+        ...(budget === null ? {} : { weeklyBudget: budget }),
       }),
     );
-    const { entry, evidence } = await executeRun(plan, {
+    const { entry, evidence, budgetStop } = await executeRun(plan, {
       apiKey,
+      budget,
       runner: (name) => RUNNERS[name](),
     });
     appendRun(plan.results, entry);
-    console.log(redact(JSON.stringify({ ...entry, evidence }), apiKey));
-    return exitCodeOf(entry);
+    console.log(redact(JSON.stringify({ ...entry, evidence, budgetStop }), apiKey));
+    return budgetStop === null ? exitCodeOf(entry) : 3;
   } catch (error) {
+    if (error instanceof HarnessRefusal) {
+      console.error(error.message);
+      return 78;
+    }
     if (error instanceof HarnessInfraError) {
       console.log(JSON.stringify({ status: error.infraClass, message: error.message }));
       return 2;

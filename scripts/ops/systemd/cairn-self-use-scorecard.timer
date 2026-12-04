@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Cairn self-use scorecard
+
+[Timer]
+OnCalendar=*-*-* 00:30:00 UTC
+Persistent=true
+RandomizedDelaySec=5m
+Unit=cairn-self-use-scorecard.service
+
+[Install]
+WantedBy=timers.target

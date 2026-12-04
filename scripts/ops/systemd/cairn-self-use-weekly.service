@@ -1,0 +1,21 @@
+[Unit]
+Description=Cairn weekly self-use acceptance run (five scenarios, one repetition, real model)
+ConditionEnvironment=!CI
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/cairn-eval/repo
+EnvironmentFile=%h/.config/cairn/self-use-acceptance.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=SELF_USE_WEEKLY_BUDGET_USD=6
+Environment=SELF_USE_REQUIRE_SANDBOX=1
+# To move the eval Coordinator off its default (claude-haiku-5-5), set it on one line:
+# Environment=SELF_USE_COORDINATOR_MODEL=claude-sonnet-5-5
+ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo fetch --quiet origin main
+ExecStartPre=/usr/bin/git -C %h/cairn-eval/repo checkout --quiet --detach origin/main
+ExecStartPre=/usr/local/bin/pnpm --dir %h/cairn-eval/repo install --frozen-lockfile --reporter=silent
+ExecStart=/usr/local/bin/pnpm --dir %h/cairn-eval/repo/eval run eval:self-use-weekly
+TimeoutStartSec=3h
+UMask=0077
+Nice=10
