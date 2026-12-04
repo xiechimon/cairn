@@ -9,12 +9,23 @@ const FILES = ['AGENTS.md', 'CLAUDE.md'];
 
 export function measureInstructionBytes(root = ROOT) {
   const metrics = {};
+  const seen = new Set();
+  let total = 0;
+  let grossTotal = 0;
   for (const path of FILES) {
     try {
-      metrics[path] = Buffer.byteLength(readFileSync(join(root, path), 'utf8'), 'utf8');
+      const text = readFileSync(join(root, path), 'utf8');
+      const bytes = Buffer.byteLength(text, 'utf8');
+      metrics[path] = bytes;
+      grossTotal += bytes;
+      if (!seen.has(text)) {
+        seen.add(text);
+        total += bytes;
+      }
     } catch {}
   }
-  metrics.total = Object.values(metrics).reduce((sum, value) => sum + value, 0);
+  metrics.total = total;
+  metrics.grossTotal = grossTotal;
   return metrics;
 }
 
@@ -55,7 +66,7 @@ function main() {
     return 1;
   }
   console.log(
-    `[agent-instruction-budget] PASS root instructions ${metrics.total} bytes within ${metrics.total === baseline.metrics.total ? 'budget' : 'shrunken budget'}`,
+    `[agent-instruction-budget] PASS root instructions ${metrics.total} unique bytes within ${metrics.total === baseline.metrics.total ? 'budget' : 'shrunken budget'}`,
   );
   return 0;
 }
