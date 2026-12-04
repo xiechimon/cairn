@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "skills": {
+    ".claude/skills/cairn-design-review/SKILL.md": {
+      "bodyBytes": 1093,
+      "descriptionBytes": 94,
+      "totalBytes": 1266
+    },
+    ".claude/skills/design-cairn/SKILL.md": {
+      "bodyBytes": 1827,
+      "descriptionBytes": 218,
+      "totalBytes": 2086
+    },
+    ".claude/skills/maintain-verify-cairn/SKILL.md": {
+      "bodyBytes": 651,
+      "descriptionBytes": 95,
+      "totalBytes": 829
+    },
+    ".claude/skills/options-prototype-cairn/SKILL.md": {
+      "bodyBytes": 1051,
+      "descriptionBytes": 110,
+      "totalBytes": 1213
+    },
+    ".claude/skills/pr-cairn/SKILL.md": {
+      "bodyBytes": 281,
+      "descriptionBytes": 75,
+      "totalBytes": 393
+    },
+    ".claude/skills/retro-cairn/SKILL.md": {
+      "bodyBytes": 1055,
+      "descriptionBytes": 104,
+      "totalBytes": 1201
+    },
+    ".claude/skills/verify-cairn/SKILL.md": {
+      "bodyBytes": 5048,
+      "descriptionBytes": 457,
+      "totalBytes": 5546
+    },
+    ".claude/skills/verify-merge-gate/SKILL.md": {
+      "bodyBytes": 1719,
+      "descriptionBytes": 236,
+      "totalBytes": 2001
+    },
+    ".claude/skills/verify-step-claim/SKILL.md": {
+      "bodyBytes": 2176,
+      "descriptionBytes": 432,
+      "totalBytes": 2654
+    },
+    ".cursor/skills/verify-cairn/SKILL.md": {
+      "bodyBytes": 3272,
+      "descriptionBytes": 313,
+      "totalBytes": 3626
+    }
+  }
+}

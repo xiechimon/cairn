@@ -43,6 +43,8 @@ export const prepushModules = [
   'scripts/deleted-referenced-file-gate.mjs',
   'scripts/living-docs.mjs',
   'scripts/prod-token-usage-gate.mjs',
+  'scripts/skill-contract-gate.mjs',
+  'scripts/skill-contract-baseline.json',
 ];
 
 export const ciOnlyScripts = {
@@ -72,6 +74,7 @@ export const selfTests = [
   'scripts/ops/remote-playwright-browser.test.mjs',
   'scripts/ops/agent-passage.test.mjs',
   'scripts/prod-token-usage-gate.test.mjs',
+  'scripts/skill-contract-gate.test.mjs',
   'scripts/ops/secret-redaction.test.mjs',
   'scripts/ops/revert-guard.test.mjs',
   'scripts/ops/secret-scan.test.mjs',
@@ -197,12 +200,14 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
   if (mode === 'advisory') return advisory;
   const language = ['node', 'scripts/english-only-gate.mjs'];
   const publicContent = ['node', 'scripts/public-content-gate.mjs'];
+  const skillContract = ['node', 'scripts/skill-contract-gate.mjs'];
   const codePaths = paths.filter((path) => hasCode([path]));
   const docPaths = paths.filter(isDocument);
   if (codePaths.length === 0 && !forceFull) {
     const checks = [
       language,
       publicContent,
+      skillContract,
       ['node', 'scripts/doc-refs-gate.mjs'],
       ['node', 'scripts/doc-retired-terms-gate.mjs'],
       ['node', 'scripts/claim-proof-gate.mjs'],
@@ -216,6 +221,7 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
   const required = [
     language,
     publicContent,
+    skillContract,
     ['node', 'scripts/cjk-literal-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
