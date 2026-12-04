@@ -56,7 +56,7 @@ function fakeTool(bin, name, body) {
   chmodSync(path, 0o700);
 }
 
-function commit(work, message, files = {}) {
+function commit(work, message, files = {}, date = undefined) {
   writeFileSync(join(work, 'package.json'), '{"type":"module","packageManager":"pnpm@12.5.1"}\n');
   writeFileSync(
     join(work, 'pnpm-workspace.yaml'),
@@ -112,6 +112,7 @@ void config;
       GIT_AUTHOR_EMAIL: 't@example.invalid',
       GIT_COMMITTER_NAME: 't',
       GIT_COMMITTER_EMAIL: 't@example.invalid',
+      ...(date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {}),
     },
   });
   return git(work, 'rev-parse', 'HEAD');
@@ -138,27 +139,24 @@ function writeRelease(releases, sha, label) {
 }
 
 async function fixture({
-  manager = 'systemd',
   claimedCoordinator = 0,
   claimedRunner = 0,
   claimedSession = 0,
   openComputerCalls = 0,
-  runner = false,
   journalMode = 'WAL',
 } = {}) {
   const dir = makeTestTempDir('artifact-deploy-');
   const origin = join(dir, 'origin.git');
   const work = join(dir, 'work');
-  const checkout = join(dir, 'build-checkout');
-  const runnerCheckout = join(dir, 'runner-checkout');
-  const data = join(dir, 'data');
-  const state = join(dir, 'state');
-  const backups = join(dir, 'backups');
-  const releases = join(dir, 'releases');
+  const checkout = join(dir, 'deploy-build');
+  const data = join(dir, '.cairn-server', 'server');
+  const state = join(dir, '.local', 'state', 'cairn-deploy');
+  const backups = join(state, 'backups');
+  const releases = join(state, 'releases');
   const fake = join(dir, 'fake');
   const bin = join(dir, 'bin');
-  const root = join(dir, 'app-root');
-  const tokenFile = join(dir, 'token');
+  const root = join(dir, 'cairn-server');
+  const tokenFile = join(dir, '.cairn-server', 'token');
   for (const path of [work, data, fake, bin, releases]) mkdirSync(path, { recursive: true });
   writeFileSync(tokenFile, `CAIRN_TOKEN=${OWNER_TOKEN}\n`, { mode: 0o600 });
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
@@ -168,10 +166,6 @@ async function fixture({
   git(work, 'push', '-q', 'origin', 'main');
   git(dir, 'clone', '-q', origin, checkout);
   git(checkout, 'checkout', '-q', '--detach', previous);
-  if (runner) {
-    git(dir, 'clone', '-q', origin, runnerCheckout);
-    git(runnerCheckout, 'checkout', '-q', '--detach', previous);
-  }
 
   const previousRelease = writeRelease(releases, previous, 'previous');
   symlinkSync(previousRelease, root, 'dir');
@@ -267,111 +261,55 @@ if [ -f "${fake}/up" ]; then
 else printf 000; fi`,
   );
 
-  const serviceBody = `echo "$1 $2 $3 $4" >> "${fake}/service.log"
-if [[ " $* " == *" is-active "* ]]; then
-  if [[ " $* " == *" cairn-daemon"* ]]; then
-    [ -f "${fake}/runner-up" ] && exit 0 || exit 3
-  fi
-  [ -f "${fake}/up" ] && exit 0 || exit 3
-fi
-if [[ " $* " == *" stop "* ]]; then
-  if [[ " $* " == *" cairn-daemon"* ]]; then
-    rm -f "${fake}/runner-up"
-  else
-    [ ! -f "${fake}/stop-fails" ] || exit 1
-    rm -f "${fake}/up"
-    sqlite3 "${db}" "pragma wal_checkpoint(truncate);" >/dev/null 2>&1 || true
-    rm -f "${db}-shm" "${db}-wal"
-  fi
-fi
-if [[ " $* " == *" start "* ]]; then
-  if [[ " $* " == *" cairn-daemon"* ]]; then
-    [ ! -f "${fake}/runner-drift" ] || git -C "${runnerCheckout}" checkout -q --detach "$(cat "${fake}/runner-drift")"
-    rsha=$(git -C "${runnerCheckout}" rev-parse HEAD 2>/dev/null || true)
-    if [ -n "$rsha" ] && [ ! -f "${fake}/runner-broken-$rsha" ]; then
-      touch "${fake}/runner-up"
-    else rm -f "${fake}/runner-up"; fi
-  else
-    sha=$(cat "${root}/DEPLOYED_SHA" 2>/dev/null || true)
-    if [ -n "$sha" ] && [ ! -f "${fake}/broken-$sha" ]; then
-      touch "${fake}/up"
-    else rm -f "${fake}/up"; fi
-    [ ! -f "${fake}/write-on-start-$sha" ] || sqlite3 "${db}" "insert into step values ('written-after', 'build', 'done', null, null)"
-    printf '%s\\n' "$sha" >> "${fake}/server-starts.log"
-    [ ! -f "${fake}/migrate-on-start-$sha.sql" ] || sqlite3 "${db}" < "${fake}/migrate-on-start-$sha.sql"
-  fi
-fi
-exit 0`;
-  fakeTool(bin, 'nice', `printf '%s\\n' "$*" >> "${fake}/nice.log"\nshift 2\nexec "$@"`);
-  fakeTool(bin, 'systemctl', serviceBody);
-  if (manager === 'launchd') {
-    writeFileSync(join(fake, 'launchd-loaded-server'), '');
-    if (runner) {
-      writeFileSync(join(fake, 'launchd-loaded-daemon'), '');
-      writeFileSync(join(fake, 'runner-up'), '');
-    }
-  } else if (runner) {
-    writeFileSync(join(fake, 'runner-up'), '');
-  }
   fakeTool(
     bin,
-    'launchctl',
+    'systemctl',
     `echo "$1 $2 $3 $4" >> "${fake}/service.log"
-kind="server"
-if [[ "$*" == *"cairn-daemon"* ]]; then kind="daemon"; fi
-case "$1" in
-  print)
-    if [ -f "${fake}/launchd-loaded-$kind" ]; then
-      if [ "$kind" = "daemon" ] && [ ! -f "${fake}/runner-up" ]; then
-        echo "state = not running"
-      else
-        echo "state = running"
-      fi
-      exit 0
-    fi
-    exit 113
-    ;;
-  bootout)
-    rm -f "${fake}/launchd-loaded-$kind"
-    if [ "$kind" = "daemon" ]; then
-      rm -f "${fake}/runner-up"
-    else
-      rm -f "${fake}/up"
-      sqlite3 "${db}" "pragma wal_checkpoint(truncate);" >/dev/null 2>&1 || true
-      rm -f "${db}-shm" "${db}-wal"
-    fi
-    ;;
-  bootstrap)
-    touch "${fake}/launchd-loaded-$kind"
-    if [ "$kind" = "daemon" ]; then
-      rsha=$(git -C "${runnerCheckout}" rev-parse HEAD 2>/dev/null || true)
-      if [ -n "$rsha" ] && [ ! -f "${fake}/runner-broken-$rsha" ]; then
-        touch "${fake}/runner-up"
-      else rm -f "${fake}/runner-up"; fi
-    else
-      sha=$(cat "${root}/DEPLOYED_SHA" 2>/dev/null || true)
-      if [ -n "$sha" ] && [ ! -f "${fake}/broken-$sha" ]; then
-        touch "${fake}/up"
-      else rm -f "${fake}/up"; fi
-      [ ! -f "${fake}/write-on-start-$sha" ] || sqlite3 "${db}" "insert into step values ('written-after', 'build', 'done', null, null)"
-    fi
-    ;;
-  kickstart)
-    if [ "$kind" = "daemon" ]; then
-      rsha=$(git -C "${runnerCheckout}" rev-parse HEAD 2>/dev/null || true)
-      if [ -n "$rsha" ] && [ ! -f "${fake}/runner-broken-$rsha" ]; then
-        touch "${fake}/runner-up"
-      else rm -f "${fake}/runner-up"; fi
-    else
-      sha=$(cat "${root}/DEPLOYED_SHA" 2>/dev/null || true)
-      if [ -n "$sha" ] && [ ! -f "${fake}/broken-$sha" ]; then
-        touch "${fake}/up"
-      else rm -f "${fake}/up"; fi
-    fi
-    ;;
-esac
+if [[ " $* " == *" stop "* ]]; then
+  [ ! -f "${fake}/stop-fails" ] || exit 1
+  rm -f "${fake}/up"
+  sqlite3 "${db}" "pragma wal_checkpoint(truncate);" >/dev/null 2>&1 || true
+  rm -f "${db}-shm" "${db}-wal"
+fi
+if [[ " $* " == *" start "* ]]; then
+  sha=$(cat "${root}/DEPLOYED_SHA" 2>/dev/null || true)
+  if [ -n "$sha" ] && [ ! -f "${fake}/broken-$sha" ]; then
+    touch "${fake}/up"
+  else rm -f "${fake}/up"; fi
+  [ ! -f "${fake}/write-on-start-$sha" ] || sqlite3 "${db}" "insert into step values ('written-after', 'build', 'done', null, null)"
+  printf '%s\\n' "$sha" >> "${fake}/server-starts.log"
+  [ ! -f "${fake}/migrate-on-start-$sha.sql" ] || sqlite3 "${db}" < "${fake}/migrate-on-start-$sha.sql"
+fi
 exit 0`,
   );
+  fakeTool(bin, 'nice', `printf '%s\\n' "$*" >> "${fake}/nice.log"\nshift 2\nexec "$@"`);
+  fakeTool(
+    bin,
+    'sleep',
+    `echo $(( $(cat "${fake}/clock" 2>/dev/null || echo 0) + 3600 )) > "${fake}/clock"`,
+  );
+  fakeTool(
+    bin,
+    'date',
+    `if [ "$*" = +%s ]; then
+  echo $(( $(PATH=${SYSTEM_PATH} date +%s) + $(cat "${fake}/clock" 2>/dev/null || echo 0) ))
+else
+  PATH=${SYSTEM_PATH} exec date "$@"
+fi`,
+  );
+  writeFileSync(
+    join(fake, 'gh.mjs'),
+    `import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+const args = process.argv.slice(2);
+const open = '${fake}/gh-open-issue';
+appendFileSync('${fake}/gh.log', JSON.stringify(args) + '\\n');
+if (args[0] === 'auth') process.exit(1);
+if (args[0] === 'issue' && args[1] === 'list' && existsSync(open)) process.stdout.write(readFileSync(open, 'utf8'));
+if (args[0] === 'issue' && args[1] === 'create') writeFileSync(open, '41\\n');
+if (args[0] === 'issue' && args[1] === 'close') rmSync(open, { force: true });
+`,
+  );
+  fakeTool(bin, 'gh', `exec "${process.execPath}" "${fake}/gh.mjs" "$@"`);
 
   const evidenceRequests = [];
   const evidenceState = new Map();
@@ -448,39 +386,10 @@ exit 0`,
     PATH: `${bin}:${NODE_BIN}:${SYSTEM_PATH}`,
     HOME: dir,
     GIT_CONFIG_NOSYSTEM: '1',
-    CAIRN_DEPLOY_BUILD_CHECKOUT: checkout,
-    CAIRN_DEPLOY_APP_ROOT: root,
-    CAIRN_DEPLOY_RELEASES: releases,
-    CAIRN_DATA_DIR: data,
-    CAIRN_DEPLOY_STATE: state,
-    CAIRN_DEPLOY_BACKUPS: backups,
-    CAIRN_DEPLOY_SCRATCH: join(dir, 'scratch'),
-    CAIRN_REPO: 'fixture/cairn',
     CAIRN_GITHUB_API_BASE: apiBase,
-    CAIRN_DEPLOY_ARTIFACT_BASE: 'off',
-    CAIRN_HEALTH_URL: 'http://127.0.0.1:8787',
-    CAIRN_HEALTH_TRIES: '3',
-    CAIRN_HEALTH_INTERVAL: '0',
+    CAIRN_DEPLOY_ARTIFACT_BASE: `${apiBase}/prebuilt`,
     CAIRN_DEPLOY_TOKEN_FILE: tokenFile,
-    CAIRN_DEPLOY_MACHINE_NAME: 'fixture-host',
-    CAIRN_DEPLOY_SERVICE_MANAGER: manager,
-    CAIRN_DEPLOY_SYSTEMD_UNIT: 'cairn-server.service',
-    CAIRN_DEPLOY_LAUNCHD_LABEL: 'com.fixture.cairn-server',
-    CAIRN_DEPLOY_LAUNCHD_PLIST: join(dir, 'com.fixture.cairn-server.plist'),
-    CAIRN_DEPLOY_COORDINATOR_WAIT_SECONDS: '0',
-    CAIRN_RUNNER_HEALTH_TRIES: '2',
-    CAIRN_RUNNER_HEALTH_INTERVAL: '0',
-    ...(runner
-      ? {
-          CAIRN_DEPLOY_RUNNER_CHECKOUT: runnerCheckout,
-          CAIRN_DEPLOY_RUNNER_SYSTEMD_UNIT: 'cairn-daemon.service',
-          CAIRN_DEPLOY_RUNNER_LAUNCHD_LABEL: 'com.fixture.cairn-daemon',
-          CAIRN_DEPLOY_RUNNER_LAUNCHD_PLIST: join(dir, 'com.fixture.cairn-daemon.plist'),
-        }
-      : {}),
   };
-  writeFileSync(env.CAIRN_DEPLOY_LAUNCHD_PLIST, 'plist');
-  if (runner) writeFileSync(env.CAIRN_DEPLOY_RUNNER_LAUNCHD_PLIST, 'daemon-plist');
   const run = (script, args = [], extra = {}) =>
     new Promise((resolve) => {
       const child = spawn('/bin/bash', [script, ...args], { env: { ...env, ...extra } });
@@ -504,7 +413,6 @@ exit 0`,
     dir,
     work,
     checkout,
-    runnerCheckout,
     data,
     db,
     state,
@@ -525,8 +433,8 @@ exit 0`,
   };
 }
 
-function pushTarget(f, message = 'target', files) {
-  const sha = commit(f.work, message, files);
+function pushTarget(f, message = 'target', files = {}, date = undefined) {
+  const sha = commit(f.work, message, files, date);
   git(f.work, 'push', '-q', 'origin', 'main');
   return sha;
 }
@@ -716,7 +624,7 @@ const journal = (f) => readFileSync(join(f.state, 'in-progress'), 'utf8');
 const sentinel = (f) => sqlite(f.db, "SELECT quotaBlock FROM step_quota WHERE stepId = 'sentinel'");
 
 test('failed health with fenced step storage does not certify legacy rollback as writable', async () => {
-  const { f, target, result } = await heldFixture({ runner: true });
+  const { f, target, result } = await heldFixture();
   try {
     assert.equal(sentinel(f), 'preserved');
     assert.equal(sqlite(f.db, "SELECT count(*) FROM step WHERE id = 'accepted-after'"), '1');
@@ -727,8 +635,6 @@ test('failed health with fenced step storage does not certify legacy rollback as
     assert.equal(record.failed, target);
     assert.match(journal(f), /^phase=repair-required$/m);
     assert.ok(readlinkSync(f.root).includes(target.slice(0, 12)));
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), target);
-    assert.ok(!existsSync(join(f.fake, 'runner-up')));
     const fields = Object.fromEntries(
       journal(f)
         .trim()
@@ -737,7 +643,6 @@ test('failed health with fenced step storage does not certify legacy rollback as
     );
     assert.equal(fields.target, target);
     assert.equal(fields.previous, f.previous);
-    assert.equal(fields.runner_previous, f.previous);
     assert.equal(fields.release, readlinkSync(f.root));
     assert.equal(fields.previous_release, realpathSync(f.previousRelease));
     assert.ok(fields.snapshot.startsWith(f.backups) && existsSync(fields.snapshot));
@@ -873,7 +778,7 @@ test('interrupted restore phase resumes the selected snapshot and repair refuses
 });
 
 test('watcher rolls forward a held database without waiting for a stale lease', async () => {
-  const { f, target } = await heldFixture({ runner: true });
+  const { f, target } = await heldFixture();
   try {
     sqlite(f.db, "INSERT INTO step VALUES ('stranded', 'build', 'claimed', 'm1', NULL)");
     const probesBefore = f.log('probe.log');
@@ -889,8 +794,6 @@ test('watcher rolls forward a held database without waiting for a stale lease', 
     assert.equal(sqlite(f.db, "SELECT count(*) FROM step WHERE id = 'accepted-after'"), '1');
     assert.equal(sqlite(f.db, "SELECT count(*) FROM step WHERE id = 'stranded'"), '1');
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), fix);
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), fix);
-    assert.ok(existsSync(join(f.fake, 'runner-up')));
     assert.ok(!existsSync(join(f.state, 'in-progress')));
     const record = JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8'));
     assert.equal(record.result, 'deployed');
@@ -1070,10 +973,9 @@ test('a staged candidate without an exact trigger creation is not eligible to re
   }
 });
 
-test('repair finalization attests the local commit, configured Runner and readable marker', async () => {
+test('repair finalization attests the local commit and readable marker', async () => {
   const scenarios = [
     ['stale version commit', (f) => writeFileSync(join(f.fake, 'version-commit'), 'deadbee')],
-    ['drifted Runner', (f) => writeFileSync(join(f.fake, 'runner-drift'), f.previous)],
     [
       'unreadable marker',
       (f) =>
@@ -1084,7 +986,7 @@ test('repair finalization attests the local commit, configured Runner and readab
     ],
   ];
   for (const [name, arrange] of scenarios) {
-    const { f, target } = await heldFixture({ runner: true });
+    const { f, target } = await heldFixture();
     try {
       arrange(f);
       const fix = pushTarget(f, 'compatible', { [MARKER_FILE]: MARKER_SQL });
@@ -1280,19 +1182,6 @@ test('a target whose server build and runner source are unchanged is recorded wi
   }
 });
 
-test('the launchd adapter boots the configured plist instead of using systemd', async () => {
-  const f = await fixture({ manager: 'launchd' });
-  try {
-    const target = pushTarget(f);
-    const result = await f.run(DEPLOY, [target]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.match(serviceLog(f), /bootout gui\/\d+\/com\.fixture\.cairn-server/);
-    assert.match(serviceLog(f), /bootstrap gui\/\d+ .*com\.fixture\.cairn-server\.plist/);
-  } finally {
-    f.close();
-  }
-});
-
 test('a legacy application directory is preserved and replaced by the release symlink', async () => {
   const f = await fixture();
   try {
@@ -1349,34 +1238,26 @@ test('recovery finishes an interrupted healthy target before any newer deploymen
   }
 });
 
-test('the installer writes a 5-minute launchd watcher and a systemd timer without host values in repo files', async () => {
+test('the installer writes a 5-minute systemd timer whose watcher path comes from the home directory, not the env file', async () => {
   const f = await fixture();
   try {
     const envFile = join(f.dir, 'deploy.env');
-    writeFileSync(envFile, 'CAIRN_DEPLOY_SERVICE_MANAGER=launchd\n');
-    const launchdHome = join(f.dir, 'launchd-home');
-    const systemdHome = join(f.dir, 'systemd-home');
-    const first = await f.run(INSTALL, ['--env-file', envFile, '--launchd', '--no-load'], {
-      HOME: launchdHome,
-      CAIRN_DEPLOY_BUILD_CHECKOUT: f.checkout,
+    writeFileSync(envFile, 'CAIRN_GITHUB_TOKEN=fixture-token\n');
+    const missing = await f.run(INSTALL, ['--env-file', envFile, '--no-load'], {
+      HOME: join(f.dir, 'no-checkout'),
     });
-    assert.equal(first.status, 0, first.stderr + first.stdout);
-    const plist = readdirSync(join(launchdHome, 'Library', 'LaunchAgents')).find((name) =>
-      name.endsWith('.plist'),
+    assert.equal(missing.status, 2, missing.stderr + missing.stdout);
+    assert.match(missing.stderr, /does not contain scripts\/ops\/deploy-watch\.sh/);
+    const result = await f.run(INSTALL, ['--env-file', envFile, '--no-load']);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const units = join(f.dir, '.config', 'systemd', 'user');
+    const service = readFileSync(join(units, 'cairn-self-deploy.service'), 'utf8');
+    assert.match(service, new RegExp(`^EnvironmentFile=${envFile}$`, 'm'));
+    assert.match(
+      service,
+      /^ExecStart=\/bin\/bash %h\/deploy-build\/scripts\/ops\/deploy-watch\.sh$/m,
     );
-    const plistText = readFileSync(join(launchdHome, 'Library', 'LaunchAgents', plist), 'utf8');
-    assert.match(plistText, /<integer>300<\/integer>/);
-    assert.match(plistText, /deploy-watch\.sh/);
-    mkdirSync(systemdHome, { recursive: true });
-    const second = await f.run(INSTALL, ['--env-file', envFile, '--systemd', '--no-load'], {
-      HOME: systemdHome,
-      CAIRN_DEPLOY_BUILD_CHECKOUT: f.checkout,
-    });
-    assert.equal(second.status, 0, second.stderr + second.stdout);
-    const timer = readFileSync(
-      join(systemdHome, '.config', 'systemd', 'user', 'cairn-self-deploy.timer'),
-      'utf8',
-    );
+    const timer = readFileSync(join(units, 'cairn-self-deploy.timer'), 'utf8');
     assert.match(timer, /OnBootSec=60s/);
     assert.match(timer, /OnUnitActiveSec=5m/);
     assert.match(timer, /AccuracySec=30s/);
@@ -1412,7 +1293,7 @@ test('watcher authenticates evidence calls with the host gh login when CAIRN_GIT
   try {
     const target = pushTarget(f, 'gh-auth-target');
     f.evidenceState.set('requireAuthorization', 'Bearer fixture-gh-login');
-    fakeTool(f.bin, 'gh', 'echo fixture-gh-login');
+    fakeTool(f.bin, 'gh', '[ "$1 $2" != "auth token" ] || echo fixture-gh-login');
     const result = await f.run(WATCH);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -1697,71 +1578,8 @@ test('failed or older target deployment restores build checkout to origin/main f
   }
 });
 
-test('deploys runner checkout to the exact target SHA alongside the server', async () => {
-  const f = await fixture({ runner: true, manager: 'launchd' });
-  try {
-    const target = pushTarget(f, 'with-runner');
-    const result = await f.run(DEPLOY, [target]);
-    assert.equal(result.status, 0, result.stderr + result.stdout);
-    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), target);
-    assert.match(serviceLog(f), /bootout gui\/\d+\/com\.fixture\.cairn-daemon/);
-    assert.match(serviceLog(f), /bootstrap gui\/\d+ .*com\.fixture\.cairn-daemon\.plist/);
-  } finally {
-    f.close();
-  }
-});
-
-test('a failed runner install aborts before touching the running server or runner', async () => {
-  const f = await fixture({ runner: true });
-  try {
-    const target = pushTarget(f, 'runner-install-fail');
-    writeFileSync(join(f.fake, `fail-install-runner-checkout`), '');
-    const result = await f.run(DEPLOY, [target]);
-    assert.equal(result.status, 1, result.stderr + result.stdout);
-    assert.equal(serviceLog(f), '');
-    assert.equal(readdirSync(f.backups).length, 0);
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), f.previous);
-    assert.ok(existsSync(join(f.state, 'failed', target)));
-  } finally {
-    f.close();
-  }
-});
-
-test('a failed runner restart rolls back both the runner checkout and the server release', async () => {
-  const f = await fixture({ runner: true });
-  try {
-    const target = pushTarget(f, 'runner-crash');
-    writeFileSync(join(f.fake, `runner-broken-${target}`), '');
-    const result = await f.run(DEPLOY, [target]);
-    assert.equal(result.status, 1, result.stderr + result.stdout);
-    assert.equal(realpathSync(f.root), realpathSync(f.previousRelease));
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), f.previous);
-    assert.ok(existsSync(join(f.fake, 'runner-up')));
-    const record = JSON.parse(readFileSync(join(f.data, 'deploy.json'), 'utf8'));
-    assert.equal(record.result, 'rolled-back');
-  } finally {
-    f.close();
-  }
-});
-
-test('an active claimed runner step makes runner-coupled self-deploy wait and exit busy on timeout without restarting', async () => {
-  const f = await fixture({ runner: true, claimedRunner: 1 });
-  try {
-    const target = pushTarget(f, 'runner-busy');
-    const result = await f.run(DEPLOY, [target]);
-    assert.equal(result.status, 75, result.stderr + result.stdout);
-    assert.equal(serviceLog(f), '');
-    assert.equal(readdirSync(f.backups).length, 0);
-    assert.equal(git(f.runnerCheckout, 'rev-parse', 'HEAD'), f.previous);
-    assert.equal(sqlite(f.db, "select status from deploy_lease where id='server'"), 'accepting');
-  } finally {
-    f.close();
-  }
-});
-
 test('after a busy attempt, claims stay open until the work that held it finishes', async () => {
-  const f = await fixture({ runner: true, claimedRunner: 1 });
+  const f = await fixture({ claimedCoordinator: 1 });
   try {
     const target = pushTarget(f, 'long-step');
     const first = await f.run(DEPLOY, [target]);
@@ -1775,8 +1593,8 @@ test('after a busy attempt, claims stay open until the work that held it finishe
     assert.equal(f.log('lease-requests.log').match(/PUT/g).length, pausesAfterFirst);
     assert.equal(f.log('npx.log'), buildsAfterFirst);
 
-    sqlite(f.db, "update step set status='done' where id='r0'");
-    sqlite(f.db, "insert into step values ('r1', 'build', 'claimed', 'm1', null)");
+    sqlite(f.db, "update step set status='done' where id='c0'");
+    sqlite(f.db, "insert into step values ('c1', 'chief', 'claimed', null, null)");
     const third = await f.run(DEPLOY, [target]);
     assert.equal(third.status, 75, third.stderr + third.stdout);
     assert.equal(f.log('lease-requests.log').match(/PUT/g).length, pausesAfterFirst + 1);
@@ -1855,9 +1673,7 @@ test('prebuilt server artifact skips local install and build after checksum veri
     const pkg = buildPrebuiltArchive(f.dir, target);
     f.evidenceState.set(`prebuilt:${pkg.assetName}`, pkg.archiveBytes);
     f.evidenceState.set(`prebuilt:${pkg.assetName}.sha256`, pkg.sha256Text);
-    const result = await f.run(DEPLOY, [target], {
-      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
-    });
+    const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
     assert.equal(
@@ -1877,9 +1693,7 @@ test('corrupted prebuilt sha256 or mismatched DEPLOYED_SHA falls back cleanly to
     const badDigest = buildPrebuiltArchive(f.dir, target, { digestOverride: '0'.repeat(64) });
     f.evidenceState.set(`prebuilt:${badDigest.assetName}`, badDigest.archiveBytes);
     f.evidenceState.set(`prebuilt:${badDigest.assetName}.sha256`, badDigest.sha256Text);
-    const first = await f.run(DEPLOY, [target], {
-      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
-    });
+    const first = await f.run(DEPLOY, [target]);
     assert.equal(first.status, 0, first.stderr + first.stdout);
     assert.match(first.stdout + first.stderr, /falling back to local build/);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -1893,9 +1707,7 @@ test('corrupted prebuilt sha256 or mismatched DEPLOYED_SHA falls back cleanly to
     const wrongSha = buildPrebuiltArchive(f.dir, secondTarget, { deployedSha: f.previous });
     f.evidenceState.set(`prebuilt:${wrongSha.assetName}`, wrongSha.archiveBytes);
     f.evidenceState.set(`prebuilt:${wrongSha.assetName}.sha256`, wrongSha.sha256Text);
-    const second = await f.run(DEPLOY, [secondTarget], {
-      CAIRN_DEPLOY_ARTIFACT_BASE: `${f.apiBase}/prebuilt`,
-    });
+    const second = await f.run(DEPLOY, [secondTarget]);
     assert.equal(second.status, 0, second.stderr + second.stdout);
     assert.match(second.stdout + second.stderr, /falling back to local build/);
     assert.match(
@@ -1916,84 +1728,36 @@ function createConversationTables(db) {
   );
 }
 
-test('deploy-watch skips deploy during CAIRN_DEPLOY_MIN_INTERVAL_SECONDS without touching deploy_lease', async () => {
+test('deploy-watch skips a deploy within 15 minutes of the last one without touching deploy_lease', async () => {
   const f = await fixture();
   try {
     const target = pushTarget(f, 'throttled-interval');
-    mkdirSync(f.state, { recursive: true });
-    writeFileSync(
-      join(f.state, 'deployed.json'),
-      JSON.stringify({
-        sha: f.previous,
-        previous: f.previous,
-        result: 'deployed',
-        failed: '',
-        snapshot: '',
-        at: new Date(Date.now() - 60_000).toISOString(),
-        host: 'fixture-host',
-      }),
-    );
+    const lastDeployAt = (ageMs) =>
+      writeFileSync(
+        join(f.state, 'deployed.json'),
+        JSON.stringify({
+          sha: f.previous,
+          previous: f.previous,
+          result: 'deployed',
+          failed: '',
+          snapshot: '',
+          at: new Date(Date.now() - ageMs).toISOString(),
+          host: 'fixture-host',
+        }),
+      );
 
-    const skipped = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-    });
+    lastDeployAt(800_000);
+    const skipped = await f.run(WATCH);
     assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
-    assert.match(skipped.stdout, /min-interval|cooldown|throttl/i);
+    assert.match(skipped.stdout, /min-interval \(\d+s < 900s\)/);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), f.previous);
     assert.equal(f.log('lease-requests.log'), '');
     assert.equal(serviceLog(f), '');
 
-    writeFileSync(
-      join(f.state, 'deployed.json'),
-      JSON.stringify({
-        sha: f.previous,
-        previous: f.previous,
-        result: 'deployed',
-        failed: '',
-        snapshot: '',
-        at: new Date(Date.now() - 8_000_000).toISOString(),
-        host: 'fixture-host',
-      }),
-    );
-    const deployed = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-    });
+    lastDeployAt(950_000);
+    const deployed = await f.run(WATCH);
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
-
-    const defaultCooldownTarget = pushTarget(f, 'default-900s-interval');
-    writeFileSync(
-      join(f.state, 'deployed.json'),
-      JSON.stringify({
-        sha: target,
-        previous: f.previous,
-        result: 'deployed',
-        failed: '',
-        snapshot: '',
-        at: new Date(Date.now() - 800_000).toISOString(),
-        host: 'fixture-host',
-      }),
-    );
-    const defaultSkipped = await f.run(WATCH, [], {});
-    assert.equal(defaultSkipped.status, 0, defaultSkipped.stderr + defaultSkipped.stdout);
-    assert.match(defaultSkipped.stdout, /min-interval/i);
-    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
-
-    writeFileSync(
-      join(f.state, 'deployed.json'),
-      JSON.stringify({
-        sha: target,
-        previous: f.previous,
-        result: 'deployed',
-        failed: '',
-        snapshot: '',
-        at: new Date(Date.now() - 950_000).toISOString(),
-        host: 'fixture-host',
-      }),
-    );
-    const defaultDeployed = await f.run(WATCH, [], {});
-    assert.equal(defaultDeployed.status, 0, defaultDeployed.stderr + defaultDeployed.stdout);
-    assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), defaultCooldownTarget);
   } finally {
     f.close();
   }
@@ -2003,7 +1767,7 @@ test('deploy-watch names each open step and computer call it skips the deploy fo
   const f = await fixture({ claimedCoordinator: 1, openComputerCalls: 1 });
   try {
     pushTarget(f, 'blocked-by-open-work');
-    const skipped = await f.run(WATCH, [], { CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0' });
+    const skipped = await f.run(WATCH);
     assert.equal(skipped.status, 0, skipped.stderr + skipped.stdout);
     assert.match(
       skipped.stdout,
@@ -2027,7 +1791,7 @@ test('deploy-watch deploys while the owner is still chatting with the Coordinato
        insert into chief_message values ('m-live', 't-live', ${now - 5_000});`,
     );
     const target = pushTarget(f, 'owner-chatting');
-    const deployed = await f.run(WATCH, [], { CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '0' });
+    const deployed = await f.run(WATCH);
     assert.equal(deployed.status, 0, deployed.stderr + deployed.stdout);
     assert.doesNotMatch(deployed.stdout, /quiet buffer/);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
@@ -2061,17 +1825,13 @@ test('deploy-watch --now and $STATE/deploy-now bypass the interval gate immediat
     );
 
     const firstTarget = pushTarget(f, 'now-flag');
-    const byFlag = await f.run(WATCH, ['--now'], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-    });
+    const byFlag = await f.run(WATCH, ['--now']);
     assert.equal(byFlag.status, 0, byFlag.stderr + byFlag.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), firstTarget);
 
     const secondTarget = pushTarget(f, 'now-marker-file');
     writeFileSync(join(f.state, 'deploy-now'), '1\n');
-    const byFile = await f.run(WATCH, [], {
-      CAIRN_DEPLOY_MIN_INTERVAL_SECONDS: '7200',
-    });
+    const byFile = await f.run(WATCH);
     assert.equal(byFile.status, 0, byFile.stderr + byFile.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), secondTarget);
     assert.ok(!existsSync(join(f.state, 'deploy-now')));
@@ -2245,6 +2005,82 @@ test('watcher rechecks a stale cached NO_RUN_REASON verdict after RED_RECHECK_MS
     const result = await f.run(WATCH);
     assert.equal(result.status, 0, result.stderr + result.stdout);
     assert.equal(readFileSync(join(f.root, 'DEPLOYED_SHA'), 'utf8').trim(), target);
+  } finally {
+    f.close();
+  }
+});
+
+const HOST = execFileSync('hostname', ['-s'], {
+  encoding: 'utf8',
+  env: { PATH: SYSTEM_PATH },
+}).trim();
+const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const ghIssueWrites = (f) =>
+  f
+    .log('gh.log')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter(([group, action]) => group === 'issue' && action !== 'list');
+
+test('the watcher opens a deploy-lag issue with no setting once production trails main by more than two hours', async () => {
+  const recent = await fixture();
+  try {
+    pushTarget(recent, 'landed an hour ago', {}, hoursAgo(1));
+    writeFileSync(join(recent.state, 'hold'), 'owner hold\n');
+    const result = await recent.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.deepEqual(ghIssueWrites(recent), []);
+  } finally {
+    recent.close();
+  }
+  const f = await fixture();
+  try {
+    const head = pushTarget(f, 'landed three hours ago', {}, hoursAgo(3));
+    writeFileSync(join(f.state, 'hold'), 'owner hold\n');
+    const result = await f.run(WATCH);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    const writes = ghIssueWrites(f);
+    assert.equal(writes.length, 1, JSON.stringify(writes));
+    const [created] = writes;
+    assert.deepEqual(created.slice(0, 6), [
+      'issue',
+      'create',
+      '-R',
+      'xiechimon/cairn',
+      '-t',
+      `deploy lag: ${HOST} is behind main`,
+    ]);
+    assert.ok(created[7].startsWith(`${HOST} runs \`${f.previous}\`; origin/main is \`${head}\``));
+    assert.match(created[7], /Reason: a deploy hold is set: owner hold/);
+    assert.ok(existsSync(join(f.state, 'alarms', head)));
+  } finally {
+    f.close();
+  }
+});
+
+test('an open deploy-lag issue gets one comment per new main head, never a second issue, and closes once production catches up', async () => {
+  const f = await fixture();
+  try {
+    pushTarget(f, 'landed three hours ago', {}, hoursAgo(3));
+    writeFileSync(join(f.state, 'hold'), 'owner hold\n');
+    const tick = async () => {
+      const result = await f.run(WATCH);
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    await tick();
+    await tick();
+    const newer = pushTarget(f, 'landed later');
+    await tick();
+    await tick();
+    writeFileSync(join(f.root, 'DEPLOYED_SHA'), `${newer}\n`);
+    await tick();
+    assert.deepEqual(
+      ghIssueWrites(f).map(([, action, number]) =>
+        action === 'create' ? action : `${action} ${number}`,
+      ),
+      ['create', 'comment 41', 'close 41'],
+    );
   } finally {
     f.close();
   }

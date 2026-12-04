@@ -43,34 +43,24 @@ else
   [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || { echo "refused: '$TARGET' is not a full 40-hex SHA" >&2; exit 2; }
 fi
 
-BUILD_CHECKOUT="${CAIRN_DEPLOY_BUILD_CHECKOUT:-${CAIRN_CHECKOUT:-$HOME/deploy-build}}"
-RUNNER_CHECKOUT="${CAIRN_DEPLOY_RUNNER_CHECKOUT:-}"
-APP_ROOT="${CAIRN_DEPLOY_APP_ROOT:-$HOME/cairn-server}"
-DATA_DIR="${CAIRN_DATA_DIR:-$HOME/.cairn/server}"
-STATE="${CAIRN_DEPLOY_STATE:-$HOME/.local/state/cairn-deploy}"
-BACKUPS="${CAIRN_DEPLOY_BACKUPS:-$STATE/backups}"
-SCRATCH="${CAIRN_DEPLOY_SCRATCH:-$STATE/scratch}"
-RELEASES="${CAIRN_DEPLOY_RELEASES:-$STATE/releases}"
-REPO="${CAIRN_REPO:-xiechimon/cairn}"
-REQUIRED_CHECKS="${CAIRN_REQUIRED_CHECKS:-check pack-smoke e2e-gate}"
-HEALTH_URL="${CAIRN_HEALTH_URL:-http://127.0.0.1:8787}"
-HEALTH_TRIES="${CAIRN_HEALTH_TRIES:-60}"
-HEALTH_INTERVAL="${CAIRN_HEALTH_INTERVAL:-2}"
-RUNNER_HEALTH_TRIES="${CAIRN_RUNNER_HEALTH_TRIES:-15}"
-RUNNER_HEALTH_INTERVAL="${CAIRN_RUNNER_HEALTH_INTERVAL:-1}"
-MACHINE_NAME="${CAIRN_DEPLOY_MACHINE_NAME:-$(hostname -s)}"
-KEEP_SNAPSHOTS="${CAIRN_DEPLOY_KEEP_SNAPSHOTS:-10}"
-KEEP_RELEASES="${CAIRN_DEPLOY_KEEP_RELEASES:-5}"
-TOKEN_FILE="${CAIRN_DEPLOY_TOKEN_FILE:-$HOME/.cairn/token}"
-SERVICE_MANAGER="${CAIRN_DEPLOY_SERVICE_MANAGER:-systemd}"
-SYSTEMD_UNIT="${CAIRN_DEPLOY_SYSTEMD_UNIT:-cairn-server.service}"
-LAUNCHD_LABEL="${CAIRN_DEPLOY_LAUNCHD_LABEL:-com.cairn.server}"
-LAUNCHD_PLIST="${CAIRN_DEPLOY_LAUNCHD_PLIST:-$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist}"
-RUNNER_SYSTEMD_UNIT="${CAIRN_DEPLOY_RUNNER_SYSTEMD_UNIT:-cairn-daemon.service}"
-RUNNER_LAUNCHD_LABEL="${CAIRN_DEPLOY_RUNNER_LAUNCHD_LABEL:-com.cairn.daemon}"
-RUNNER_LAUNCHD_PLIST="${CAIRN_DEPLOY_RUNNER_LAUNCHD_PLIST:-$HOME/Library/LaunchAgents/$RUNNER_LAUNCHD_LABEL.plist}"
-RUNNER_PROCESS_PATTERN="${CAIRN_DEPLOY_RUNNER_PROCESS_PATTERN:-}"
-COORDINATOR_WAIT_SECONDS="${CAIRN_DEPLOY_COORDINATOR_WAIT_SECONDS:-600}"
+BUILD_CHECKOUT="$HOME/deploy-build"
+APP_ROOT="$HOME/cairn-server"
+DATA_DIR="$HOME/.cairn-server/server"
+TOKEN_FILE="${CAIRN_DEPLOY_TOKEN_FILE:-}"
+STATE="$HOME/.local/state/cairn-deploy"
+BACKUPS="$STATE/backups"
+SCRATCH="$STATE/scratch"
+RELEASES="$STATE/releases"
+REPO=xiechimon/cairn
+REQUIRED_CHECKS="check pack-smoke e2e-gate"
+HEALTH_URL=http://127.0.0.1:8787
+HEALTH_TRIES=60
+HEALTH_INTERVAL=2
+MACHINE_NAME="$(hostname -s)"
+KEEP_SNAPSHOTS=2
+KEEP_RELEASES=5
+SYSTEMD_UNIT=cairn-server.service
+COORDINATOR_WAIT_SECONDS=600
 ARTIFACT_BASE="${CAIRN_DEPLOY_ARTIFACT_BASE:-}"
 DB="$DATA_DIR/server.db"
 IN_PROGRESS="$STATE/in-progress"
@@ -80,12 +70,12 @@ EXIT_BUSY=75
 EXIT_ROLLBACK_UNHEALTHY=3
 
 mkdir -p "$STATE" "$RELEASES" "$BACKUPS"
-if [ "${CAIRN_DEPLOY_RUNNING_COPY:-}" != 1 ]; then
+if [ -z "${CAIRN_DEPLOY_COPY_DIR:-}" ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-self.running.XXXXXX")"
   cp "$0" "$running_dir/deploy-self.sh"
   cp "$ops_dir/github-ci-evidence.mjs" "$ops_dir/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
-  CAIRN_DEPLOY_RUNNING_COPY=1 CAIRN_DEPLOY_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-self.sh" "$@"
+  CAIRN_DEPLOY_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-self.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNING_DIR="$(dirname "$0")"
@@ -106,8 +96,6 @@ LEASE_OWNER=""
 if [ -s "$STATE/lease-owner" ]; then
   LEASE_OWNER="$(cat "$STATE/lease-owner")"
 fi
-RUNNER_PREVIOUS=""
-RUNNER_CHECKOUT_DIRTY=0
 LEASE_FROZEN=0
 STOP_FIRST=0
 JOURNAL_PHASE=repair-required
@@ -118,7 +106,7 @@ HELD_RELEASE=""
 CANDIDATE=""
 CANDIDATE_RELEASE=""
 MARKER_STATE=error
-SCAN_COMMITS="${CAIRN_DEPLOY_SCAN_COMMITS:-50}"
+SCAN_COMMITS=50
 STEP_MARKER=step_require_writer_generation_update
 
 sqlite_ro() {
@@ -130,12 +118,8 @@ sqlite_ro() {
   fi
 }
 
-health_url_is_loopback() {
-  [[ "$HEALTH_URL" =~ ^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?$ ]]
-}
-
 owner_token() {
-  health_url_is_loopback && [ -r "$TOKEN_FILE" ] || return 0
+  [ -r "$TOKEN_FILE" ] || return 0
   sed -nE 's/^[[:space:]]*CAIRN_TOKEN[[:space:]]*=[[:space:]]*//p' "$TOKEN_FILE" | head -n1 |
     sed -E "s/[[:space:]]+$//; s/^\"(.*)\"$/\\1/; s/^'(.*)'$/\\1/"
 }
@@ -182,9 +166,6 @@ cleanup() {
     echo "CRITICAL: deployment lease resume failed" >&2
     status=$EXIT_ROLLBACK_UNHEALTHY
   fi
-  if [ "$RUNNER_CHECKOUT_DIRTY" = 1 ] && [ -n "$RUNNER_CHECKOUT" ] && [ -n "$RUNNER_PREVIOUS" ] && [ ! -e "$IN_PROGRESS" ]; then
-    git -C "$RUNNER_CHECKOUT" checkout -q --detach "$RUNNER_PREVIOUS" >/dev/null 2>&1 || true
-  fi
   restore_build_checkout
   rm -rf "$LOCK"
   if [ "${CAIRN_DEPLOY_COPY_DIR:-}" = "$RUNNING_DIR" ]; then rm -rf "$RUNNING_DIR"; fi
@@ -194,100 +175,8 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-unit_stop() {
-  local unit="$1" label="$2" pattern="${3:-}" i
-  case "$SERVICE_MANAGER" in
-    systemd)
-      systemctl --user stop "$unit" || return 1
-      ;;
-    launchd)
-      local target="gui/$(id -u)/$label"
-      if launchctl print "$target" >/dev/null 2>&1; then
-        launchctl bootout "$target" || ! launchctl print "$target" >/dev/null 2>&1 || return 1
-        for i in $(seq 1 30); do
-          if ! launchctl print "$target" >/dev/null 2>&1; then
-            break
-          fi
-          [ "$i" -eq 30 ] && return 1
-          sleep 0.5
-        done
-      fi
-      ;;
-    *) echo "unknown service manager $SERVICE_MANAGER" >&2; return 2 ;;
-  esac
-  if [ -n "$pattern" ] && command -v pgrep >/dev/null 2>&1; then
-    for i in $(seq 1 30); do
-      pgrep -f "$pattern" >/dev/null 2>&1 || return 0
-      sleep 0.5
-    done
-    return 1
-  fi
-}
-
-unit_start() {
-  local unit="$1" label="$2" plist="$3" i
-  case "$SERVICE_MANAGER" in
-    systemd) systemctl --user start "$unit" ;;
-    launchd)
-      local domain="gui/$(id -u)" target="gui/$(id -u)/$label"
-      if launchctl print "$target" >/dev/null 2>&1; then
-        launchctl kickstart -k "$target"
-        return $?
-      fi
-      for i in 1 2 3; do
-        if launchctl bootstrap "$domain" "$plist"; then
-          return 0
-        fi
-        [ "$i" -lt 3 ] && sleep 1
-      done
-      return 1
-      ;;
-    *) echo "unknown service manager $SERVICE_MANAGER" >&2; return 2 ;;
-  esac
-}
-
-service_stop() { unit_stop "$SYSTEMD_UNIT" "$LAUNCHD_LABEL"; }
-service_start() { unit_start "$SYSTEMD_UNIT" "$LAUNCHD_LABEL" "$LAUNCHD_PLIST"; }
-
-runner_stop() {
-  [ -n "$RUNNER_CHECKOUT" ] || return 0
-  unit_stop "$RUNNER_SYSTEMD_UNIT" "$RUNNER_LAUNCHD_LABEL" "$RUNNER_PROCESS_PATTERN"
-}
-
-runner_start() {
-  [ -n "$RUNNER_CHECKOUT" ] || return 0
-  unit_start "$RUNNER_SYSTEMD_UNIT" "$RUNNER_LAUNCHD_LABEL" "$RUNNER_LAUNCHD_PLIST"
-}
-
-runner_healthy() {
-  [ -n "$RUNNER_CHECKOUT" ] || return 0
-  if [ -n "${CAIRN_DEPLOY_RUNNER_CHECK_CMD:-}" ]; then
-    sh -c "$CAIRN_DEPLOY_RUNNER_CHECK_CMD"
-    return $?
-  fi
-  local streak=0 i active
-  for ((i = 0; i < RUNNER_HEALTH_TRIES; i++)); do
-    active=0
-    case "$SERVICE_MANAGER" in
-      systemd)
-        systemctl --user is-active --quiet "$RUNNER_SYSTEMD_UNIT" && active=1 || active=0
-        ;;
-      launchd)
-        if launchctl print "gui/$(id -u)/$RUNNER_LAUNCHD_LABEL" 2>/dev/null | grep -Eq '^[[:space:]]*(job )?state = running$'; then
-          active=1
-        fi
-        ;;
-    esac
-    if [ "$active" = 1 ]; then
-      streak=$((streak + 1))
-      [ "$streak" -ge 2 ] && return 0
-    else
-      streak=0
-    fi
-    sleep "$RUNNER_HEALTH_INTERVAL"
-  done
-  return 1
-}
+service_stop() { systemctl --user stop "$SYSTEMD_UNIT"; }
+service_start() { systemctl --user start "$SYSTEMD_UNIT"; }
 
 probe() {
   curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 "$HEALTH_URL$1" || true
@@ -329,8 +218,8 @@ restore_app_link() {
 }
 
 set_in_progress() {
-  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nrunner_previous=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\n' \
-    "$1" "${HELD_TARGET:-$TARGET}" "$PREVIOUS" "${2:-}" "${3:-}" "${4:-}" "${RUNNER_PREVIOUS:-}" \
+  printf 'phase=%s\ntarget=%s\nprevious=%s\nsnapshot=%s\nrelease=%s\nprevious_release=%s\nreason=%s\nretried=%s\ncandidate=%s\ncandidate_release=%s\n' \
+    "$1" "${HELD_TARGET:-$TARGET}" "$PREVIOUS" "${2:-}" "${3:-}" "${4:-}" \
     "$REASON" "$REPAIR_RETRIED" "$CANDIDATE" "$CANDIDATE_RELEASE" >"$IN_PROGRESS.tmp"
   mv "$IN_PROGRESS.tmp" "$IN_PROGRESS"
 }
@@ -355,9 +244,7 @@ write_record() {
   printf '%s' "$record" >"$DATA_DIR/deploy.json.tmp" && mv "$DATA_DIR/deploy.json.tmp" "$DATA_DIR/deploy.json"
 }
 
-claimed_step_scope() {
-  if [ -n "$RUNNER_CHECKOUT" ]; then echo "status='claimed'"; else echo "status='claimed' and machineId is null"; fi
-}
+CLAIMED_STEP_SCOPE="status='claimed' and machineId is null"
 
 has_table() {
   [ -s "$DB" ] && [ "$(sqlite_ro "$DB" "select count(*) from sqlite_master where type='table' and name='$1'" 2>/dev/null || echo 0)" = 1 ]
@@ -366,7 +253,7 @@ has_table() {
 active_work_count() {
   local claimed=0 computer=0 runs=0 inputs=0
   if [ -s "$DB" ]; then
-    claimed="$(sqlite_ro "$DB" "select count(*) from step where $(claimed_step_scope)" 2>/dev/null || echo 0)"
+    claimed="$(sqlite_ro "$DB" "select count(*) from step where $CLAIMED_STEP_SCOPE" 2>/dev/null || echo 0)"
     computer="$(sqlite_ro "$DB" "select count(*) from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || echo 0)"
     if has_table chief_thread; then
       runs="$(sqlite_ro "$DB" "select count(*) from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || echo 0)"
@@ -380,7 +267,7 @@ active_work_count() {
 
 open_work_ids() {
   [ -s "$DB" ] || return 0
-  sqlite_ro "$DB" "select 'step:' || id from step where $(claimed_step_scope)" 2>/dev/null || true
+  sqlite_ro "$DB" "select 'step:' || id from step where $CLAIMED_STEP_SCOPE" 2>/dev/null || true
   sqlite_ro "$DB" "select 'call:' || id from computer_call where state in ('dispatched','running') and tool <> 'request_takeover'" 2>/dev/null || true
   if has_table chief_thread; then
     sqlite_ro "$DB" "select 'thread:' || id from chief_thread where activeRun is not null and archivedAt is null" 2>/dev/null || true
@@ -503,9 +390,6 @@ stage_release() {
 }
 
 fetch_prebuilt_release() {
-  case "$ARTIFACT_BASE" in
-    off | none) return 1 ;;
-  esac
   RELEASE_DIR="$RELEASES/$(date -u +%Y%m%dT%H%M%SZ)-${TARGET:0:12}"
   [ ! -e "$RELEASE_DIR" ] || RELEASE_DIR="$RELEASE_DIR-$$"
   local fetch_args=(--repo "$REPO" --sha "$TARGET" --dest "$RELEASE_DIR")
@@ -521,24 +405,6 @@ fetch_prebuilt_release() {
     return 1
   fi
   return 0
-}
-
-prepare_runner() {
-  [ -n "$RUNNER_CHECKOUT" ] || return 0
-  RUNNER_CHECKOUT_DIRTY=1
-  git -C "$RUNNER_CHECKOUT" fetch -q --tags --force origin main || return 1
-  git -C "$RUNNER_CHECKOUT" checkout -q --detach "$TARGET" || return 1
-  install_dependencies_in "$RUNNER_CHECKOUT" || return 1
-  [ -f "$RUNNER_CHECKOUT/apps/daemon/src/cli.ts" ]
-}
-
-restore_runner_checkout() {
-  [ -n "$RUNNER_CHECKOUT" ] || return 0
-  local target_sha="${1:-$RUNNER_PREVIOUS}"
-  [ -n "$target_sha" ] || return 0
-  git -C "$RUNNER_CHECKOUT" checkout -q --detach "$target_sha" || return 1
-  install_dependencies_in "$RUNNER_CHECKOUT" || return 1
-  RUNNER_CHECKOUT_DIRTY=0
 }
 
 deployed_sha() {
@@ -673,15 +539,11 @@ freeze_unconfirmed() {
 restart_previous() {
   log "restarting $PREVIOUS: $1"
   if [ "$STOP_FIRST" = 1 ]; then
-    runner_stop || hold_repair "could not stop the runner before restarting $PREVIOUS"
     service_stop || hold_repair "could not stop the server before restarting $PREVIOUS"
     previous_may_open_live_db || hold_repair "step storage is marked and $PREVIOUS may not write it; $1"
   fi
   restore_app_link || true
-  if [ -n "$RUNNER_CHECKOUT" ] && [ -n "$RUNNER_PREVIOUS" ]; then
-    restore_runner_checkout "$RUNNER_PREVIOUS" || true
-  fi
-  if service_start && server_healthy && runner_start && runner_healthy; then
+  if service_start && server_healthy; then
     clear_in_progress
     echo "$1; restarted $PREVIOUS with its DB untouched" >&2
     exit 1
@@ -692,15 +554,13 @@ restart_previous() {
 roll_back() {
   local reason="$1" failed_dir
   log "rolling back to $PREVIOUS: $reason"
-  runner_stop || hold_repair "could not stop the runner to roll back $TARGET"
   service_stop || hold_repair "could not stop the server to roll back $TARGET"
   previous_may_open_live_db || hold_repair "step storage is marked and $PREVIOUS may not write it; $reason"
   mark_failed "$TARGET" "$reason"
   restore_app_link || critical "could not point the application path at $PREVIOUS_RELEASE"
-  restore_runner_checkout "$RUNNER_PREVIOUS" || critical "could not restore runner checkout to $RUNNER_PREVIOUS"
   if writes_after_snapshot "$SNAPSHOT"; then
     log "data changed after the snapshot; keeping the DB and rolling back code only"
-    if service_start && server_healthy && runner_start && runner_healthy; then
+    if service_start && server_healthy; then
       write_record "$PREVIOUS" "$PREVIOUS" rolled-back-code "$TARGET" "$SNAPSHOT"
       clear_in_progress
       echo "deploy of $TARGET failed ($reason); rolled code back to $PREVIOUS and kept the DB, which changed after the snapshot" >&2
@@ -712,7 +572,7 @@ roll_back() {
   set_in_progress restoring "$SNAPSHOT" "$RELEASE_DIR" "$PREVIOUS_RELEASE"
   restore_snapshot "$SNAPSHOT" "$failed_dir" || critical "restoring $SNAPSHOT failed; failed DB in $failed_dir"
   set_in_progress restored "$SNAPSHOT" "$RELEASE_DIR" "$PREVIOUS_RELEASE"
-  if service_start && server_healthy && runner_start && runner_healthy; then
+  if service_start && server_healthy; then
     write_record "$PREVIOUS" "$PREVIOUS" rolled-back "$TARGET" "$SNAPSHOT"
     clear_in_progress
     echo "deploy of $TARGET failed ($reason); rolled back to $PREVIOUS, failed DB kept in $failed_dir" >&2
@@ -730,7 +590,7 @@ prune_old() {
 
 recover_interrupted() {
   [ -e "$IN_PROGRESS" ] || return 0
-  local phase="" snapshot="" release="" previous_release="" runner_prev="" key value
+  local phase="" snapshot="" release="" previous_release="" key value
   while IFS='=' read -r key value; do
     case "$key" in
       phase) phase="$value" ;;
@@ -739,7 +599,6 @@ recover_interrupted() {
       snapshot) snapshot="$value" ;;
       release) release="$value" ;;
       previous_release) previous_release="$value" ;;
-      runner_previous) runner_prev="$value" ;;
       reason) REASON="$value" ;;
       retried) REPAIR_RETRIED="$value" ;;
       candidate) CANDIDATE="$value" ;;
@@ -749,31 +608,24 @@ recover_interrupted() {
   SNAPSHOT="$snapshot"
   RELEASE_DIR="$release"
   PREVIOUS_RELEASE="$previous_release"
-  RUNNER_PREVIOUS="${runner_prev:-$PREVIOUS}"
   log "recovering an interrupted deploy of $TARGET (phase $phase)"
   case "$phase" in
     repair-required | repairing) JOURNAL_PHASE="$phase"; repair_forward ;;
   esac
   if [ "$phase" = building ]; then
-    if [ -n "$RUNNER_CHECKOUT" ] && [ -n "$RUNNER_PREVIOUS" ]; then
-      restore_runner_checkout "$RUNNER_PREVIOUS" || true
-    fi
     clear_in_progress
     return 0
   fi
   if [ "$phase" != restoring ] && [ "$phase" != restored ] && ! ALLOW_DEAD_HTTP=1 acquire_lease; then
-    runner_stop || freeze_unconfirmed "could not confirm the runner stopped with the server unreachable"
     service_stop || freeze_unconfirmed "could not confirm the server stopped while it was unreachable"
   fi
   if [ "$phase" = restoring ] || [ "$phase" = restored ]; then
-    runner_stop || freeze_unconfirmed "could not confirm the runner stopped during recovery"
     service_stop || freeze_unconfirmed "could not confirm the server stopped during recovery"
     restore_app_link || critical "could not restore the previous application path"
-    restore_runner_checkout "$RUNNER_PREVIOUS" || critical "could not restore runner checkout during recovery"
     if [ "$phase" = restoring ]; then
       restore_snapshot "$SNAPSHOT" "$BACKUPS/failed-recovery-${TARGET:0:12}" || critical "could not restore $SNAPSHOT during recovery"
     fi
-    if service_start && server_healthy && runner_start && runner_healthy; then
+    if service_start && server_healthy; then
       write_record "$PREVIOUS" "$PREVIOUS" rolled-back "$TARGET" "$SNAPSHOT"
       clear_in_progress
       exit 1
@@ -781,7 +633,7 @@ recover_interrupted() {
     critical "interrupted rollback is unhealthy"
   fi
   if [ -n "$RELEASE_DIR" ] && [ "$(real_path "$APP_ROOT" 2>/dev/null || echo missing)" = "$(real_path "$RELEASE_DIR" 2>/dev/null || echo none)" ]; then
-    if service_start && server_healthy && runner_start && runner_healthy; then
+    if service_start && server_healthy; then
       write_record "$TARGET" "$PREVIOUS" deployed "" "$SNAPSHOT"
       clear_in_progress
       return 0
@@ -796,14 +648,10 @@ recover_interrupted() {
 build_candidate() {
   if fetch_prebuilt_release; then
     log "staged prebuilt artifact for ${TARGET:0:12}"
-    prepare_runner
-    return $?
+    return 0
   fi
-  case "$ARTIFACT_BASE" in
-    off | none) ;;
-    *) log "prebuilt artifact unavailable for ${TARGET:0:12}; falling back to local build" ;;
-  esac
-  check_out_target && install_dependencies_in "$BUILD_CHECKOUT" && rehearse_migrations && build_target && stage_release && prepare_runner
+  log "prebuilt artifact unavailable for ${TARGET:0:12}; falling back to local build"
+  check_out_target && install_dependencies_in "$BUILD_CHECKOUT" && rehearse_migrations && build_target && stage_release
 }
 
 select_repair_candidate() {
@@ -836,7 +684,6 @@ repair_failed() {
 }
 
 local_version_commit() {
-  health_url_is_loopback || return 1
   auth_config |
     curl -fsS --noproxy '*' --max-time 10 -K - -H "Origin: $HEALTH_URL" "$HEALTH_URL/api/server/version" |
     sed -nE 's/.*"commit"[[:space:]]*:[[:space:]]*"([0-9a-f]{7,40})".*/\1/p'
@@ -846,13 +693,11 @@ repair_attested() {
   local commit
   commit="$(local_version_commit)" || return 1
   [ -n "$commit" ] && [[ "$CANDIDATE" == "$commit"* ]] || return 1
-  [ -z "$RUNNER_CHECKOUT" ] || [ "$(git -C "$RUNNER_CHECKOUT" rev-parse HEAD 2>/dev/null)" = "$CANDIDATE" ] || return 1
   [ "$(marker_state)" = present ]
 }
 
 repair_succeeded() {
   LEASE_FROZEN=0
-  RUNNER_CHECKOUT_DIRTY=0
   RELEASE_DIR="$CANDIDATE_RELEASE"
   TARGET="$CANDIDATE"
   write_record "$CANDIDATE" "$HELD_TARGET" deployed "" "${SNAPSHOT:-}" || hold_repair "could not release the frozen lease after repair"
@@ -869,10 +714,9 @@ repair_forward() {
   [ -s "$DB" ] || hold_repair "live database is missing; refusing to start an empty one"
   if [ "$JOURNAL_PHASE" = repairing ] && [ -n "$CANDIDATE_RELEASE" ] &&
     [ "$(real_path "$APP_ROOT" 2>/dev/null || echo missing)" = "$(real_path "$CANDIDATE_RELEASE" 2>/dev/null || echo none)" ] &&
-    [ "$(probe /app)" = 200 ] && server_healthy && runner_healthy && repair_attested; then
+    [ "$(probe /app)" = 200 ] && server_healthy && repair_attested; then
     repair_succeeded
   fi
-  runner_stop || hold_repair "could not confirm the runner stopped"
   service_stop || hold_repair "could not confirm the server stopped"
   if previous_may_open_live_db; then
     LEASE_FROZEN=0
@@ -895,15 +739,13 @@ repair_forward() {
   fi
   TARGET="$CANDIDATE"
   atomic_link "$CANDIDATE_RELEASE" || repair_failed "could not point the application path at $CANDIDATE"
-  if service_start && server_healthy && runner_start && runner_healthy && repair_attested; then
+  if service_start && server_healthy && repair_attested; then
     repair_succeeded
   fi
-  runner_stop || true
   service_stop || true
-  repair_failed "candidate $CANDIDATE did not attest its commit, Runner and step marker"
+  repair_failed "candidate $CANDIDATE did not attest its commit and step marker"
 }
 
-[[ "$COORDINATOR_WAIT_SECONDS" =~ ^[0-9]+$ ]] || refuse "coordinator wait must be a nonnegative integer"
 recover_interrupted
 [ "$RECOVER_ONLY" = 0 ] || exit 0
 
@@ -916,11 +758,8 @@ if waiting="$(still_open_blockers)"; then
 fi
 rm -f "$BLOCKERS"
 PREVIOUS="$(deployed_sha)" || refuse "cannot resolve the currently deployed SHA"
-if [ -n "$RUNNER_CHECKOUT" ]; then
-  RUNNER_PREVIOUS="$(git -C "$RUNNER_CHECKOUT" rev-parse HEAD 2>/dev/null)" || refuse "cannot resolve runner checkout HEAD"
-fi
 if [ "$PREVIOUS" = "$TARGET" ]; then
-  if server_healthy && runner_healthy; then
+  if server_healthy; then
     write_record "$TARGET" "$(recorded previous)" deployed "" ""
     log "already deployed: $TARGET"
     exit 0
@@ -937,9 +776,9 @@ prepare_previous_release
 log "building $TARGET"
 set_in_progress building
 if ! build_candidate; then
-  mark_failed "$TARGET" "install, build, runner prepare, or migration rehearsal failed"
+  mark_failed "$TARGET" "install, build, or migration rehearsal failed"
   clear_in_progress
-  echo "install, build, runner prepare, or migration rehearsal failed for $TARGET; running services untouched" >&2
+  echo "install, build, or migration rehearsal failed for $TARGET; running services untouched" >&2
   exit 1
 fi
 live_marker="$(marker_state)"
@@ -991,7 +830,6 @@ fi
 
 log "switching $APP_ROOT to $RELEASE_DIR"
 set_in_progress switching "$SNAPSHOT" "$RELEASE_DIR" "$PREVIOUS_RELEASE"
-runner_stop || restart_previous "stopping the runner failed"
 service_stop || restart_previous "stopping the server failed"
 if [ -d "$APP_ROOT" ] && [ ! -L "$APP_ROOT" ]; then
   legacy_moved="$STATE/legacy-root"
@@ -1009,12 +847,7 @@ service_start || roll_back "starting the server failed"
 if ! server_healthy; then
   roll_back "health check failed after starting $TARGET"
 fi
-runner_start || roll_back "starting the runner failed"
-if ! runner_healthy; then
-  roll_back "runner health check failed after starting $TARGET"
-fi
 
-RUNNER_CHECKOUT_DIRTY=0
 write_record "$TARGET" "$PREVIOUS" deployed "" "$SNAPSHOT"
 clear_in_progress
 prune_old

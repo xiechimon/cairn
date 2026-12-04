@@ -2,31 +2,29 @@
 set -euo pipefail
 umask 077
 
-BUILD_CHECKOUT="${CAIRN_DEPLOY_BUILD_CHECKOUT:-${CAIRN_CHECKOUT:-$HOME/deploy-build}}"
-APP_ROOT="${CAIRN_DEPLOY_APP_ROOT:-$HOME/cairn-server}"
-STATE="${CAIRN_DEPLOY_STATE:-$HOME/.local/state/cairn-deploy}"
-DB="${CAIRN_DATA_DIR:-$HOME/.cairn/server}/server.db"
-REPO="${CAIRN_REPO:-xiechimon/cairn}"
-REQUIRED_CHECKS="${CAIRN_REQUIRED_CHECKS:-check pack-smoke e2e-gate}"
-SCAN_COMMITS="${CAIRN_DEPLOY_SCAN_COMMITS:-50}"
-MIN_INTERVAL_SECONDS="${CAIRN_DEPLOY_MIN_INTERVAL_SECONDS:-900}"
-LAG_LIMIT_SECONDS="${CAIRN_DEPLOY_LAG_LIMIT_SECONDS:-7200}"
-MACHINE_NAME="${CAIRN_DEPLOY_MACHINE_NAME:-$(hostname -s)}"
-LAG_ISSUES="${CAIRN_DEPLOY_LAG_ISSUES:-0}"
-GH_WRAPPER="${CAIRN_GH_WRAPPER:-}"
+BUILD_CHECKOUT="$HOME/deploy-build"
+APP_ROOT="$HOME/cairn-server"
+STATE="$HOME/.local/state/cairn-deploy"
+DB="$HOME/.cairn-server/server/server.db"
+REPO=xiechimon/cairn
+REQUIRED_CHECKS="check pack-smoke e2e-gate"
+SCAN_COMMITS=50
+MIN_INTERVAL_SECONDS=900
+LAG_LIMIT_SECONDS=7200
+MACHINE_NAME="$(hostname -s)"
 DEPLOY_NOW=0
 
 mkdir -p "$STATE"
-if [ "${CAIRN_DEPLOY_WATCH_COPY:-}" != 1 ]; then
+if [ -z "${CAIRN_DEPLOY_WATCH_COPY_DIR:-}" ]; then
   ops_dir="$(cd "$(dirname "$0")" && pwd)"
   running_dir="$(mktemp -d "$STATE/deploy-watch.running.XXXXXX")"
   cp "$0" "$running_dir/deploy-watch.sh"
   cp "$ops_dir/deploy-self.sh" "$ops_dir/github-ci-evidence.mjs" "$ops_dir/secret-redaction.mjs" "$ops_dir/stage-server-artifact.mjs" "$ops_dir/fetch-server-artifact.mjs" "$running_dir/"
-  CAIRN_DEPLOY_WATCH_COPY=1 CAIRN_DEPLOY_WATCH_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-watch.sh" "$@"
+  CAIRN_DEPLOY_WATCH_COPY_DIR="$running_dir" exec bash "$running_dir/deploy-watch.sh" "$@"
 fi
 OPS_DIR="$(cd "$(dirname "$0")" && pwd)"
 RUNNING_DIR="$(dirname "$0")"
-trap 'if [ "${CAIRN_DEPLOY_WATCH_COPY_DIR:-}" = "$RUNNING_DIR" ]; then rm -rf "$RUNNING_DIR"; fi' EXIT
+trap 'if [ "$CAIRN_DEPLOY_WATCH_COPY_DIR" = "$RUNNING_DIR" ]; then rm -rf "$RUNNING_DIR"; fi' EXIT
 
 for arg in "$@"; do
   case "$arg" in
@@ -52,7 +50,7 @@ has_table() {
 }
 
 precheck_cadence_and_work() {
-  if [ "$MIN_INTERVAL_SECONDS" -gt 0 ] 2>/dev/null && [ -s "$STATE/deployed.json" ]; then
+  if [ -s "$STATE/deployed.json" ]; then
     local elapsed_since_deploy
     elapsed_since_deploy="$(node -e '
       const fs = require("node:fs");
@@ -71,7 +69,6 @@ precheck_cadence_and_work() {
   fi
   [ -s "$DB" ] || return 0
   local active_count=0 scope="status='claimed' and machineId is null"
-  [ -z "${CAIRN_DEPLOY_RUNNER_CHECKOUT:-}" ] || scope="status='claimed'"
   if has_table step; then
     active_count=$((active_count + $(sqlite_ro "$DB" "select count(*) from step where $scope" 2>/dev/null || echo 0)))
   fi
@@ -104,20 +101,15 @@ lag_reason() {
   fi
 }
 
-gh_command() {
-  if [ -n "$GH_WRAPPER" ]; then "$GH_WRAPPER" gh "$@"; else command gh "$@"; fi
-}
-
 check_lag() {
-  [ "$LAG_ISSUES" = 1 ] || return 0
-  command -v gh >/dev/null 2>&1 || [ -n "$GH_WRAPPER" ] || return 0
+  command -v gh >/dev/null 2>&1 || return 0
   local head oldest committed age open_issue title body
   head="$(git -C "$BUILD_CHECKOUT" rev-parse origin/main)"
   title="deploy lag: $MACHINE_NAME is behind main"
-  open_issue="$(gh_command issue list -R "$REPO" --state open --author "@me" --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null)" || return 0
+  open_issue="$(gh issue list -R "$REPO" --state open --author "@me" --search "\"$title\" in:title" --json number --jq '.[0].number // empty' 2>/dev/null)" || return 0
   if [ "$deployed" = "$head" ]; then
     if [ -n "$open_issue" ]; then
-      gh_command issue close "$open_issue" -R "$REPO" -c "Caught up: $MACHINE_NAME runs $head." >/dev/null 2>&1 || true
+      gh issue close "$open_issue" -R "$REPO" -c "Caught up: $MACHINE_NAME runs $head." >/dev/null 2>&1 || true
     fi
     return 0
   fi
@@ -131,16 +123,16 @@ check_lag() {
   body="$(printf '%s runs `%s`; origin/main is `%s`. The oldest undeployed main commit `%s` landed %s minutes ago (limit %s).\n\nReason: %s\n\nOpened by deploy-watch; closed automatically once the deployed SHA equals main.' \
     "$MACHINE_NAME" "$deployed" "$head" "$oldest" "$((age / 60))" "$((LAG_LIMIT_SECONDS / 60)) minutes" "$(lag_reason)")"
   if [ -n "$open_issue" ]; then
-    gh_command issue comment "$open_issue" -R "$REPO" -b "$body" >/dev/null 2>&1 || return 0
+    gh issue comment "$open_issue" -R "$REPO" -b "$body" >/dev/null 2>&1 || return 0
   else
-    gh_command issue create -R "$REPO" -t "$title" -b "$body" >/dev/null 2>&1 || return 0
+    gh issue create -R "$REPO" -t "$title" -b "$body" >/dev/null 2>&1 || return 0
   fi
   touch "$STATE/alarms/$head"
 }
 
 if [ -e "$STATE/in-progress" ]; then
   log "recovering an interrupted deploy"
-  CAIRN_DEPLOY_RUNNING_COPY= bash "$OPS_DIR/deploy-self.sh" --recover
+  CAIRN_DEPLOY_COPY_DIR= bash "$OPS_DIR/deploy-self.sh" --recover
   exit $?
 fi
 
@@ -223,7 +215,7 @@ fi
 rm -f "$STATE/deploy-now"
 log "deploying $target (currently $deployed)"
 set +e
-CAIRN_DEPLOY_RUNNING_COPY= bash "$OPS_DIR/deploy-self.sh" "$target"
+CAIRN_DEPLOY_COPY_DIR= bash "$OPS_DIR/deploy-self.sh" "$target"
 status=$?
 set -e
 printf 'target=%s\nstatus=%s\nat=%s\n' "$target" "$status" "$(date -u +%FT%TZ)" >"$STATE/last-attempt"

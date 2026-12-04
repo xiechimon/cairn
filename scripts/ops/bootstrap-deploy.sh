@@ -7,8 +7,8 @@ if [ "$#" != 1 ] || ! [[ "$1" =~ ^[0-9a-f]{40}$ ]]; then
   exit 2
 fi
 
-CHECKOUT="${CAIRN_DEPLOY_BUILD_CHECKOUT:-${CAIRN_CHECKOUT:-$HOME/deploy-build}}"
-STATE="${CAIRN_DEPLOY_STATE:-$HOME/.local/state/cairn-deploy}"
+CHECKOUT="$HOME/deploy-build"
+STATE="$HOME/.local/state/cairn-deploy"
 TARGET="$1"
 git -C "$CHECKOUT" fetch -q origin main
 if ! git -C "$CHECKOUT" merge-base --is-ancestor "$TARGET" origin/main; then
@@ -22,4 +22,4 @@ trap 'rm -rf "$runner"' EXIT
 for script in deploy-self.sh github-ci-evidence.mjs secret-redaction.mjs stage-server-artifact.mjs fetch-server-artifact.mjs; do
   git -C "$CHECKOUT" show "$TARGET:scripts/ops/$script" >"$runner/$script"
 done
-CAIRN_DEPLOY_RUNNING_COPY=1 CAIRN_DEPLOY_OPS_DIR="$runner" exec bash "$runner/deploy-self.sh" "$TARGET"
+CAIRN_DEPLOY_COPY_DIR="$runner" exec bash "$runner/deploy-self.sh" "$TARGET"

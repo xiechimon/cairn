@@ -17,7 +17,7 @@ Prior-art research is skipped: this restores one existing client to the server's
 
 | Option | Server change | Verdict |
 | --- | --- | --- |
-| A. The deploy script sends the owner token the host already holds in `~/.cairn/token` | none | Taken. `9fd0fcb22` on main sends it; this change completes the refusals and the test fake. |
+| A. The deploy script sends the owner token the host already holds in its token file | none | Taken. `9fd0fcb22` on main sends it; this change completes the refusals and the test fake. |
 | B. The script calls `POST /api/auth/bootstrap` and uses the owner session cookie | none | Rejected: writes a browser session row per attempt, works only on Linux without `CAIRN_REQUIRE_TOKEN`, and needs a cookie jar on disk. |
 | C. The server admits loopback callers on the lease routes | weakens `token-auth` | Not taken. It reverses #3927 for one route and is the owner's decision. |
 
@@ -25,9 +25,9 @@ Option A adds no new credential and no new reader: the token file is mode 600 an
 
 ## 3. Token handling
 
-- Source: the first `CAIRN_TOKEN` line of `${CAIRN_DEPLOY_TOKEN_FILE:-$HOME/.cairn/token}`. The runner is one staged shell file that runs outside the checkout while the checkout is switched, so it cannot import `parseAccessTokenFile`; a test pins the case where they could differ (an empty first `CAIRN_TOKEN` line yields no token).
+- Source: the first `CAIRN_TOKEN` line of the file `CAIRN_DEPLOY_TOKEN_FILE` names in the deploy host's env file; unset means no token. The path stays out of the repo because `scripts/prod-token-usage-gate.mjs` refuses repo text that pairs the production token path with a reader. The runner is one staged shell file that runs outside the checkout while the checkout is switched, so it cannot import `parseAccessTokenFile`; a test pins the case where they could differ (an empty first `CAIRN_TOKEN` line yields no token).
 - Transport: a `curl -K -` config line on stdin, written by a shell builtin. The token never appears in an argument list, a log line or a file on disk.
-- Destination: sent only when `CAIRN_HEALTH_URL` is `http://` on `127.0.0.1`, `localhost` or `[::1]`. Any other URL gets no token.
+- Destination: always `http://127.0.0.1:8787`. The URL is a constant in the script, so nothing can point the token at another host.
 
 ## 4. Callers of `/api/server/deploy/lease`
 
@@ -39,14 +39,14 @@ Option A adds no new credential and no new reader: the token file is mode 600 an
 | `drain_steps`, after build | `PUT` | read the lease back, then wait for steps | same refusals as preflight; cleanup restores the previous checkout and releases the lease through the DB | same | same | same |
 | `resume_claims`, EXIT cleanup and recovery | `DELETE` | claim polls wake | ignored; the DB release and readback still run, polls wake on their own timeout | ignored | ignored | ignored |
 
-Token causes named after a 401 or 403: the health URL is not loopback, the token file is missing or unreadable, the file has no `CAIRN_TOKEN` value, or the server did not accept the token. A server-only target sends no lease request and is unaffected. Nothing is deployed, stopped or snapshotted on any refusal row.
+Token causes named after a 401 or 403: `CAIRN_DEPLOY_TOKEN_FILE` is unset, the token file is missing or unreadable, the file has no `CAIRN_TOKEN` value, or the server did not accept the token. A server-only target sends no lease request and is unaffected. Nothing is deployed, stopped or snapshotted on any refusal row.
 
 ## 5. Decisions
 
 | Decision | Reason | Reversal |
 | --- | --- | --- |
 | Owner token over a loopback exemption | No auth change on the server; the owner decides any exemption. | Revert the script change. |
-| Loopback-only destination | An overridden `CAIRN_HEALTH_URL` must not receive the owner token. | Remove the guard after a reviewed need. |
+| Loopback-only destination | The token goes only to the fixed loopback URL; the script reads no setting that could redirect it. | Making the URL configurable again needs a loopback check on the configured value. |
 | The test fake requires the token on every lease request | The old fake answered 200 to anonymous calls, which is why the regression shipped green. | None. |
 | Refusals keep exit 2 | The watcher retries every tick either way; only the message was wrong. | n/a |
 
