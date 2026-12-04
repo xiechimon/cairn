@@ -27,36 +27,5 @@ Requires Java 11+ and `~/.cache/cairn/tla2tools-1.7.4.jar` (SHA-256 `936a262061c
 
 `P1N`, `P2N_UnboundVerdicts`, `P1H_UnboundReviewHead`, `P4_MergeRechecksDigest`, `P3A`–`P3D`, `P3F`, `P3H`, `P1U`, `P2U`, `P1HU` drop one guard each; `R1`–`R6` and `P3R1`–`P3R5` are reachability witnesses (all expected FAIL in `expected.txt`). If any expected-FAIL turns PASS, the model lost coverage or went vacuous.
 
-On unexpected FAIL: walk the trace against [correspondence.md](correspondence.md) to separate real gaps from model mistakes. Never weaken a property or bound. Update `expected.txt` and `sync-commit` once verified.
+On unexpected FAIL: walk the trace against [correspondence.md](correspondence.md) to separate real gaps from model mistakes. Never weaken a property or bound. Update `expected.txt` and `coverage.json` once verified.
 
-## Coverage record
-
-```coverage
-  apps/server/src/services/merge-gate/readiness.ts
-  apps/server/src/services/merge-gate/github-facts.ts
-  apps/server/src/services/merge-gate/github-port.ts
-  apps/server/src/services/merge-gate/paths.ts
-  apps/server/src/services/merge-gate/model-identity.ts
-  apps/server/src/services/merge-gate/model-roster-data.ts
-  apps/server/src/services/merge-gate-github.ts
-  apps/server/src/services/builds.ts
-  apps/server/src/services/build-github-merge.ts
-  apps/server/src/services/build-merge-request.ts
-  apps/server/src/services/build-step-state.ts
-  apps/server/src/lib/git.ts
-  apps/server/src/services/machine-merge-landing.ts
-  apps/server/src/services/machine-finish-step.ts
-  apps/server/src/services/machine-claim.ts
-  apps/server/src/services/local-merge.ts
-  apps/server/src/routes-machine.ts
-  apps/server/src/lib/github.ts
-  packages/shared/src/records/project.ts
-  packages/shared/src/protocol/machine-wire.ts
-  apps/daemon/src/merge-decision.ts
-  apps/daemon/src/local-merge.ts
-  apps/daemon/src/step-local-merge.ts
-  apps/daemon/src/machine-client.ts
-  apps/daemon/src/git.ts
-```
-
-sync-commit: 58d7451ee

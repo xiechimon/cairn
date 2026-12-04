@@ -1,0 +1,30 @@
+{
+  "syncCommit": "58d7451ee",
+  "covered": [
+    "apps/server/src/services/merge-gate/readiness.ts",
+    "apps/server/src/services/merge-gate/github-facts.ts",
+    "apps/server/src/services/merge-gate/github-port.ts",
+    "apps/server/src/services/merge-gate/paths.ts",
+    "apps/server/src/services/merge-gate/model-identity.ts",
+    "apps/server/src/services/merge-gate/model-roster-data.ts",
+    "apps/server/src/services/merge-gate-github.ts",
+    "apps/server/src/services/builds.ts",
+    "apps/server/src/services/build-github-merge.ts",
+    "apps/server/src/services/build-merge-request.ts",
+    "apps/server/src/services/build-step-state.ts",
+    "apps/server/src/lib/git.ts",
+    "apps/server/src/services/machine-merge-landing.ts",
+    "apps/server/src/services/machine-finish-step.ts",
+    "apps/server/src/services/machine-claim.ts",
+    "apps/server/src/services/local-merge.ts",
+    "apps/server/src/routes-machine.ts",
+    "apps/server/src/lib/github.ts",
+    "packages/shared/src/records/project.ts",
+    "packages/shared/src/protocol/machine-wire.ts",
+    "apps/daemon/src/merge-decision.ts",
+    "apps/daemon/src/local-merge.ts",
+    "apps/daemon/src/step-local-merge.ts",
+    "apps/daemon/src/machine-client.ts",
+    "apps/daemon/src/git.ts"
+  ]
+}
