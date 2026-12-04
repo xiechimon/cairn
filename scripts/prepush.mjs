@@ -45,7 +45,7 @@ export const prepushModules = [
   'scripts/prod-token-usage-gate.mjs',
   'scripts/skill-contract-gate.mjs',
   'scripts/skill-contract-baseline.json',
-  'scripts/agent-instruction-budget.mjs',
+  'scripts/agent-instruction-budget-gate.mjs',
   'scripts/agent-instruction-budget.json',
 ];
 
@@ -77,7 +77,7 @@ export const selfTests = [
   'scripts/ops/agent-passage.test.mjs',
   'scripts/prod-token-usage-gate.test.mjs',
   'scripts/skill-contract-gate.test.mjs',
-  'scripts/agent-instruction-budget.test.mjs',
+  'scripts/agent-instruction-budget-gate.test.mjs',
   'scripts/ops/secret-redaction.test.mjs',
   'scripts/ops/revert-guard.test.mjs',
   'scripts/ops/secret-scan.test.mjs',
@@ -204,7 +204,7 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
   const language = ['node', 'scripts/english-only-gate.mjs'];
   const publicContent = ['node', 'scripts/public-content-gate.mjs'];
   const skillContract = ['node', 'scripts/skill-contract-gate.mjs'];
-  const instructionBudget = ['node', 'scripts/agent-instruction-budget.mjs'];
+  const instructionBudget = ['node', 'scripts/agent-instruction-budget-gate.mjs'];
   const codePaths = paths.filter((path) => hasCode([path]));
   const docPaths = paths.filter(isDocument);
   if (codePaths.length === 0 && !forceFull) {

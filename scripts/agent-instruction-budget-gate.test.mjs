@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { budgetViolations, measureInstructionBytes } from './agent-instruction-budget.mjs';
+import { budgetViolations, measureInstructionBytes } from './agent-instruction-budget-gate.mjs';
 
 test('root instruction byte budget measures AGENTS and the CLAUDE compatibility view', () => {
   const metrics = measureInstructionBytes();

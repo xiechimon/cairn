@@ -120,10 +120,10 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   assert.match(ci, /journeys:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
-test('governance invariant: AGENTS.md locks landing edits to invariant and efficiency checks', () => {
-  const agents = read('AGENTS.md');
-  assert.match(agents, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
-  assert.match(agents, /green-main/);
+test('governance invariant: landing instructions lock edits to invariant and efficiency checks', () => {
+  const guidance = `${read('AGENTS.md')}\n${read('docs/ops/ship.md')}`;
+  assert.match(guidance, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
+  assert.match(guidance, /green-main/);
 });
 
 test('efficiency & safety invariant: failed-only rerun binds to exact sha/run/attempt and covers every ci test job', () => {
