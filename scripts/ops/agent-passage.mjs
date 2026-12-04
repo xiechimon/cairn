@@ -1067,9 +1067,9 @@ function runProdCommand(
   cmd,
   args,
   stdinJson,
-  { env = process.env, spawnFn = spawnSync, rawStdin } = {},
+  { env = process.env, spawnFn = spawnSync, rawStdin, host = hostname() } = {},
 ) {
-  const local = isProdLocalHost(env);
+  const local = isProdLocalHost(env, host);
   const sshHost = env.AGENT_PASSAGE_SSH_HOST ?? DEFAULT_PROD_SSH_HOST;
   const input = rawStdin ?? (stdinJson === undefined ? undefined : JSON.stringify(stdinJson));
   const res = local
@@ -1196,6 +1196,7 @@ export async function createTargetClient(
     fetchImpl = fetch,
     spawnFn = spawnSync,
     execFileSyncFn = execFileSync,
+    host = hostname(),
   } = {},
 ) {
   if (opts.target === 'prod') {
@@ -1209,7 +1210,7 @@ export async function createTargetClient(
           'python3',
           ['-c', buildRemoteHttpScript()],
           { method, path, body, port, timeoutMs: 15_000 },
-          { env, spawnFn },
+          { env, spawnFn, host },
         );
         return parseRemoteJson(raw, 'remote request');
       },
@@ -1218,7 +1219,7 @@ export async function createTargetClient(
           'python3',
           ['-c', buildRemoteDbScript()],
           { sql, params },
-          { env, spawnFn },
+          { env, spawnFn, host },
         );
         return parseRemoteJson(raw, 'remote database query');
       },
@@ -1226,6 +1227,7 @@ export async function createTargetClient(
         const raw = runProdCommand('python3', ['-c', buildRemoteDeployScript()], undefined, {
           env,
           spawnFn,
+          host,
         });
         return parseRemoteJson(raw, 'remote deploy probe');
       },
@@ -1233,6 +1235,7 @@ export async function createTargetClient(
         const raw = runProdCommand('python3', ['-c', buildRemoteTailScript(lines)], undefined, {
           env,
           spawnFn,
+          host,
         });
         return parseRemoteJson(raw, 'remote log tail');
       },
@@ -1244,7 +1247,7 @@ export async function createTargetClient(
             'git',
             ['-C', 'cairn-runner', 'merge-base', '--is-ancestor', ancestorSha, descendantSha],
             undefined,
-            { env, spawnFn },
+            { env, spawnFn, host },
           );
           return true;
         } catch {
@@ -1448,9 +1451,12 @@ async function waitForDeploy(client, opts, deps = {}) {
   for (;;) {
     const report = await runHealth(client, opts);
     const deployed = report.checks.some((c) => c.id === 'expect-sha-ancestor' && c.ok);
-    if (deployed || now() >= deadline) return report;
+    const recording = report.checks.some((c) => c.id === 'deploy-record-match' && !c.ok);
+    if ((deployed && !recording) || now() >= deadline) return report;
     console.log(
-      `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
+      recording
+        ? `waiting: prod switched to ${report.effectiveSha ?? 'unknown'} and has not recorded the deploy yet`
+        : `waiting: ${opts.expectSha} is not deployed yet (prod at ${report.effectiveSha ?? 'unknown'})`,
     );
     await sleep(DEPLOY_POLL_MS);
   }

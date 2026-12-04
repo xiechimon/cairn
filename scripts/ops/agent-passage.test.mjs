@@ -510,6 +510,7 @@ test('createTargetClient prod mode invokes ssh BatchMode with shell-safe python3
     { target: 'prod' },
     {
       env: {},
+      host: 'laptop',
       spawnFn: (cmd, args, opts) => {
         sshCalls.push({ cmd, args, input: opts.input });
         if (cmd === 'ssh') {
@@ -997,6 +998,44 @@ test('health --wait-deploy keeps checking until the expected SHA is deployed and
   );
   assert.equal(stuck.exitCode, 1);
   assert.match(stuck.report.errors.join('\n'), /not an ancestor/);
+});
+
+test('health --wait-deploy keeps checking while a deploy has switched DEPLOYED_SHA but not yet written its record', async () => {
+  const OLD = '1111222233334444';
+  const NEW = '5555666677778888';
+  const clientAt = (sha) => createMockClient({ target: 'prod', deploySha: sha, runnerSha: sha });
+  const switching = clientAt(NEW);
+  const switchingArtifacts = switching.readDeployArtifacts();
+  switching.readDeployArtifacts = () => ({ ...switchingArtifacts, deployJson: { sha: OLD } });
+  const stages = [clientAt(OLD), switching, clientAt(NEW)];
+  let polls = 0;
+  const current = () => stages[Math.min(polls, stages.length - 1)];
+  const client = {
+    target: 'prod',
+    baseUrl: 'http://127.0.0.1:8791',
+    requestJson: (...args) => current().requestJson(...args),
+    readDeployArtifacts: () => {
+      const artifacts = current().readDeployArtifacts();
+      polls += 1;
+      return artifacts;
+    },
+    isAncestor: (_expected, deployed) => deployed === NEW,
+    tailLogs: () => ({}),
+    async cleanup() {},
+  };
+  let clock = 0;
+  const result = await runCli(
+    ['health', '--target', 'prod', '--expect-sha', NEW, '--wait-deploy'],
+    {
+      createClient: async () => client,
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    },
+  );
+  assert.equal(result.exitCode, 0, result.report.errors.join('\n'));
+  assert.equal(polls, 3);
 });
 
 test('api passes method, path and JSON body through and exits non-zero on an HTTP error', async () => {
