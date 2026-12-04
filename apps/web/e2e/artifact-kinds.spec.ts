@@ -4,18 +4,22 @@ import { mockLive, TASK, THREAD } from './chief-home-mock';
 const BOARD_TASK = { ...TASK, id: 'todo-b', title: '画一张流程图', phase: 'done', seqNum: 14 };
 
 function pdf(lines: readonly string[], box: readonly [number, number]): Buffer {
-  const font = 3 + lines.length * 2;
-  const kids = lines.map((_, index) => `${3 + index * 2} 0 R`).join(' ');
+  return pdfPages(
+    lines.map((line) => `BT /F1 24 Tf 72 ${box[1] - 72} Td (${line}) Tj ET`),
+    box,
+  );
+}
+
+function pdfPages(streams: readonly string[], box: readonly [number, number]): Buffer {
+  const font = 3 + streams.length * 2;
+  const kids = streams.map((_, index) => `${3 + index * 2} 0 R`).join(' ');
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    `<< /Type /Pages /Kids [${kids}] /Count ${lines.length} >>`,
-    ...lines.flatMap((line, index) => {
-      const stream = `BT /F1 24 Tf 72 ${box[1] - 72} Td (${line}) Tj ET`;
-      return [
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box[0]} ${box[1]}] /Contents ${4 + index * 2} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`,
-        `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-      ];
-    }),
+    `<< /Type /Pages /Kids [${kids}] /Count ${streams.length} >>`,
+    ...streams.flatMap((stream, index) => [
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${box[0]} ${box[1]}] /Contents ${4 + index * 2} 0 R /Resources << /Font << /F1 ${font} 0 R >> >> >>`,
+      `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    ]),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
   let body = '%PDF-1.4\n';
@@ -83,6 +87,18 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
   'att-sheet': { type: 'text/csv', body: '姓名,城市,分数\nAda,London,98\nGrace,"New York, NY",95\n' },
   'att-notes3': { type: 'application/pdf', body: pdf(['Offer A', 'Offer B', 'Offer C'], [612, 792]) },
   'att-resume': { type: 'application/pdf', body: pdf(['Ada Lovelace, analyst'], [612, 792]) },
+  'att-ledger': {
+    type: 'application/pdf',
+    body: pdfPages(
+      Array.from({ length: 12 }, (_, page) =>
+        Array.from(
+          { length: 48 },
+          (_, row) => `BT /F1 10 Tf 72 ${760 - row * 14} Td (Ledger ${page + 1}.${row + 1} settled) Tj ET`,
+        ).join('\n'),
+      ),
+      [612, 792],
+    ),
+  },
   'att-deck': {
     type: 'application/pdf',
     body: pdf(['Q3 review', 'Numbers', 'Next steps'], [960, 540]),
@@ -247,12 +263,15 @@ test('a ctrl+wheel pinch burst on a PDF re-rasters each page once after the gest
   await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
   const fitWidth = (await pdfPage.boundingBox())?.width ?? 0;
   const rasters = await panel.getByTestId('artifact-pdf').evaluate(async (stage) => {
-    const canvas = stage.querySelector('[data-testid="artifact-pdf-page"] canvas');
-    if (canvas === null) throw new Error('no page canvas');
+    const sheet = stage.querySelector('[data-testid="artifact-pdf-page"]');
+    if (sheet === null) throw new Error('no page');
     let count = 0;
     new MutationObserver((records) => {
-      count += records.length;
-    }).observe(canvas, { attributes: true, attributeFilter: ['width'] });
+      for (const record of records) {
+        if (record.type === 'attributes') count++;
+        else count += [...record.addedNodes].filter((node) => node.nodeName === 'CANVAS').length;
+      }
+    }).observe(sheet, { subtree: true, childList: true, attributes: true, attributeFilter: ['width'] });
     const box = stage.getBoundingClientRect();
     const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
     for (let step = 0; step < 8; step++) {
@@ -272,9 +291,60 @@ test('a ctrl+wheel pinch burst on a PDF re-rasters each page once after the gest
     await new Promise((resolve) => setTimeout(resolve, 600));
     return count;
   });
-  expect(rasters).toBeLessThanOrEqual(1);
+  expect(rasters).toBe(1);
   await expect.poll(async () => (await pdfPage.boundingBox())?.width ?? 0).toBeGreaterThan(fitWidth * 1.5);
   await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
+});
+
+test('a PDF page takes its text layer in one insertion, never line by line into the live page', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const counter = window as unknown as { lineInserts: number };
+    counter.lineInserts = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (!(record.target instanceof Element) || record.target.closest('.textLayer') === null) continue;
+        counter.lineInserts += [...record.addedNodes].filter((node) => node.nodeName === 'SPAN').length;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  const { panel } = await openArtifact(page, 'att-ledger.pdf', 'ledger.pdf');
+  const first = panel.getByTestId('artifact-pdf-page').first();
+  await expect(first.locator('.textLayer')).toContainText('Ledger 1.48 settled');
+  await expect(first.locator('.textLayer span')).toHaveCount(48);
+  expect(await page.evaluate(() => (window as unknown as { lineInserts: number }).lineInserts)).toBe(0);
+});
+
+test('zooming a long PDF redraws only the pages near the view and draws the rest as they scroll in', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel } = await openArtifact(page, 'att-ledger.pdf', 'ledger.pdf');
+  const pages = panel.getByTestId('artifact-pdf-page');
+  await expect(pages).toHaveCount(12);
+  await expect(pages.first().locator('.textLayer')).toContainText('Ledger 1.48 settled', { timeout: 30_000 });
+  const firstWidth = () => pages.first().locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width);
+  const before = await firstWidth();
+  await panel.getByTestId('artifact-pdf').evaluate((stage) => {
+    const counter = window as unknown as { redraws: number };
+    counter.redraws = 0;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === 'attributes') counter.redraws++;
+        else counter.redraws += [...record.addedNodes].filter((node) => node.nodeName === 'CANVAS').length;
+      }
+    }).observe(stage, { subtree: true, childList: true, attributes: true, attributeFilter: ['width'] });
+  });
+  await panel.getByTestId('artifact-zoom-in').click();
+  await expect.poll(firstWidth, { timeout: 30_000 }).toBeGreaterThan(before);
+  await page.waitForTimeout(1000);
+  const redraws = await page.evaluate(() => (window as unknown as { redraws: number }).redraws);
+  expect(redraws).toBeGreaterThan(0);
+  expect(redraws).toBeLessThanOrEqual(4);
+  const last = pages.last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last.locator('.textLayer')).toContainText('Ledger 12.1 settled');
+  await expect
+    .poll(() => last.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width))
+    .toBe(await firstWidth());
 });
 
 test('a Mermaid file draws its diagram and keeps the source one toggle away', async ({ page }) => {
@@ -470,6 +540,49 @@ test('an image smaller than the panel fills the panel width, and 适应 shows th
   await fitBtn.click();
   await expect(fitBtn).toHaveText('适应');
   await expect.poll(async () => Math.round((await img.boundingBox())?.width ?? 0)).toBe(240);
+});
+
+test('scrolling within one PDF page leaves the viewer alone until the page position changes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const scope = window as unknown as { commits: number; __REACT_DEVTOOLS_GLOBAL_HOOK__: unknown };
+    scope.commits = 0;
+    scope.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true,
+      renderers: new Map(),
+      inject: () => 1,
+      checkDCE: () => undefined,
+      onScheduleFiberRoot: () => undefined,
+      onCommitFiberRoot: () => {
+        scope.commits++;
+      },
+      onCommitFiberUnmount: () => undefined,
+      onPostCommitFiberRoot: () => undefined,
+    };
+  });
+  const { panel } = await openArtifact(page, 'att-ledger.pdf', 'ledger.pdf');
+  const position = panel.getByTestId('artifact-pdf-position');
+  await expect(panel.getByTestId('artifact-pdf-page').first().locator('.textLayer')).toContainText('Ledger 1.48 settled');
+  await expect(position).toHaveText('1 / 12');
+  const commits = await panel.getByTestId('artifact-pdf').evaluate(async (stage) => {
+    const scope = window as unknown as { commits: number };
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    let quiet = 0;
+    let seen = scope.commits;
+    while (quiet < 30) {
+      await frame();
+      quiet = scope.commits === seen ? quiet + 1 : 0;
+      seen = scope.commits;
+    }
+    for (let step = 1; step <= 10; step++) {
+      stage.scrollTop = step * 6;
+      await frame();
+      await frame();
+    }
+    return scope.commits - seen;
+  });
+  expect(commits).toBe(0);
+  await expect(position).toHaveText('1 / 12');
 });
 
 test('a multi-page PDF shows its page position beside zoom and follows the scroll', async ({ page }) => {

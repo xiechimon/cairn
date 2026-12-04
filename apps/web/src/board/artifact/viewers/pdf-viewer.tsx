@@ -256,36 +256,82 @@ export interface PdfPosition {
   count: number;
 }
 
-function currentScrollPage(stage: HTMLElement): number {
-  const pages = [...stage.querySelectorAll<HTMLElement>('[data-testid="artifact-pdf-page"]')];
-  if (pages.length === 0) return 1;
-  if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2) return pages.length;
-  const line = stage.getBoundingClientRect().top + stage.clientHeight / 3;
-  let current = 1;
-  pages.forEach((page, index) => {
-    if (page.getBoundingClientRect().top <= line) current = index + 1;
-  });
-  return current;
+export interface PageWindow {
+  first: number;
+  last: number;
+  current: number;
 }
 
-function useScrollPosition(
+export function pageWindow(
+  sizes: readonly PageSize[],
+  scale: number,
+  view: { top: number; height: number; atEnd: boolean },
+): PageWindow {
+  const from = view.top - view.height;
+  const to = view.top + view.height * 2;
+  const line = view.top + view.height / 3;
+  let top = PAGE_GAP;
+  let first = -1;
+  let last = -1;
+  let current = 0;
+  sizes.forEach((size, index) => {
+    const height = size.height * scale * CSS_UNITS;
+    if (top <= line) current = index;
+    if (top <= to && top + height >= from) {
+      if (first === -1) first = index;
+      last = index;
+    }
+    top += height + PAGE_GAP;
+  });
+  return { first, last, current: view.atEnd ? sizes.length - 1 : current };
+}
+
+function sameWindow(a: PageWindow, b: PageWindow): boolean {
+  return a.first === b.first && a.last === b.last && a.current === b.current;
+}
+
+function usePageWindow(
   stage: HTMLElement | null,
-  count: number,
+  sizes: readonly PageSize[],
+  scale: number,
   onPosition: ((position: PdfPosition | null) => void) | undefined,
-) {
+): PageWindow {
+  const [shown, setShown] = useState<PageWindow>({ first: 0, last: 0, current: 0 });
   useEffect(() => {
-    if (stage === null || onPosition === undefined || count < 2) return;
-    const report = () => onPosition({ current: currentScrollPage(stage), count });
-    report();
-    stage.addEventListener('scroll', report, { passive: true });
-    const observer = new ResizeObserver(report);
+    if (stage === null) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const next = pageWindow(sizes, scale, {
+        top: stage.scrollTop,
+        height: stage.clientHeight,
+        atEnd: stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2,
+      });
+      setShown((prev) => (sameWindow(prev, next) ? prev : next));
+    };
+    const schedule = () => {
+      if (frame === 0) frame = requestAnimationFrame(measure);
+    };
+    schedule();
+    stage.addEventListener('scroll', schedule, { passive: true });
+    const observer = new ResizeObserver(schedule);
     observer.observe(stage);
     return () => {
-      stage.removeEventListener('scroll', report);
+      cancelAnimationFrame(frame);
+      stage.removeEventListener('scroll', schedule);
       observer.disconnect();
-      onPosition(null);
     };
-  }, [stage, count, onPosition]);
+  }, [stage, sizes, scale]);
+  const count = sizes.length;
+  useEffect(() => {
+    if (onPosition === undefined || count < 2) return;
+    onPosition({ current: shown.current + 1, count });
+  }, [shown.current, count, onPosition]);
+  useEffect(() => {
+    if (onPosition === undefined || count < 2) return;
+    return () => onPosition(null);
+  }, [count, onPosition]);
+  return shown;
 }
 
 export function isDeck(sizes: readonly PageSize[]): boolean {
@@ -351,7 +397,6 @@ export function PdfViewer({
   }, [opened, report]);
   const scale = zoom === 'fit' ? fit : zoom;
   usePinchZoom({ stage: deck ? null : element, content, scale, onChange });
-  useScrollPosition(deck ? null : element, opened?.sizes.length ?? 0, onPosition);
   if (bytesQ.isError || failed)
     return (
       <EmptyState
@@ -384,23 +429,52 @@ export function PdfViewer({
           className="mx-auto my-4 aspect-[1/1.414] w-full max-w-2xl rounded-none"
         />
       ) : (
-        <div ref={setContent} className="flex w-max min-w-full flex-col items-center gap-4 p-4">
-          {opened.sizes.map((size, index) => (
-            <PdfPage
-              key={index}
-              pdfjs={opened.pdfjs}
-              doc={opened.doc}
-              number={index + 1}
-              size={size}
-              scale={scale}
-            />
-          ))}
-          {opened.doc.numPages > MAX_PAGES && (
-            <p className="m-0 text-meta text-content-tertiary">
-              {t('只显示前 {n} 页，下载查看全部', { n: MAX_PAGES })}
-            </p>
-          )}
-        </div>
+        <PdfPages
+          opened={opened}
+          scale={scale}
+          stage={element}
+          onContent={setContent}
+          onPosition={onPosition}
+        />
+      )}
+    </div>
+  );
+}
+
+function PdfPages({
+  opened,
+  scale,
+  stage,
+  onContent,
+  onPosition,
+}: {
+  opened: Opened;
+  scale: number;
+  stage: HTMLElement | null;
+  onContent: (content: HTMLDivElement | null) => void;
+  onPosition: ((position: PdfPosition | null) => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const settledScale = useSettled(scale, RASTER_SETTLE_MS);
+  const shown = usePageWindow(stage, opened.sizes, scale, onPosition);
+  return (
+    <div ref={onContent} className="flex w-max min-w-full flex-col items-center gap-4 p-4">
+      {opened.sizes.map((size, index) => (
+        <PdfPage
+          key={index}
+          pdfjs={opened.pdfjs}
+          doc={opened.doc}
+          number={index + 1}
+          size={size}
+          scale={scale}
+          settledScale={settledScale}
+          near={index >= shown.first && index <= shown.last}
+        />
+      ))}
+      {opened.doc.numPages > MAX_PAGES && (
+        <p className="m-0 text-meta text-content-tertiary">
+          {t('只显示前 {n} 页，下载查看全部', { n: MAX_PAGES })}
+        </p>
       )}
     </div>
   );
@@ -412,6 +486,8 @@ function PdfPage({
   number,
   size,
   scale,
+  settledScale,
+  near,
   textLayer = true,
 }: {
   pdfjs: PdfJs;
@@ -419,24 +495,31 @@ function PdfPage({
   number: number;
   size: PageSize;
   scale: number;
+  settledScale: number;
+  near: boolean;
   textLayer?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rasterRef = useRef<HTMLDivElement | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
+  const doneScale = useRef<number | null>(null);
   const [drawn, setDrawn] = useState(false);
   const cssScale = scale * CSS_UNITS;
-  const rasterScale = useSettled(cssScale, RASTER_SETTLE_MS);
+  const rasterScale = settledScale * CSS_UNITS;
+  const moving = scale !== settledScale;
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const raster = rasterRef.current;
     const text = textRef.current;
-    if (canvas === null || text === null) return;
+    if (!near || moving || doneScale.current === rasterScale || raster === null || text === null)
+      return;
     let live = true;
     let task: ReturnType<PDFPageProxy['render']> | null = null;
+    let words: InstanceType<PdfJs['TextLayer']> | null = null;
     void doc.getPage(number).then(async (page) => {
       if (!live) return;
       const viewport = page.getViewport({ scale: rasterScale });
       const ratio = rasterRatio(viewport, window.devicePixelRatio || 1);
       const buffer = document.createElement('canvas');
+      buffer.className = 'block size-full';
       buffer.width = Math.floor(viewport.width * ratio);
       buffer.height = Math.floor(viewport.height * ratio);
       task = page.render({
@@ -450,23 +533,32 @@ function PdfPage({
         return;
       }
       if (!live) return;
-      canvas.width = buffer.width;
-      canvas.height = buffer.height;
-      canvas.getContext('2d')?.drawImage(buffer, 0, 0);
+      raster.replaceChildren(buffer);
       setDrawn(true);
-      text.replaceChildren();
-      if (!textLayer) return;
-      await new pdfjs.TextLayer({
-        textContentSource: page.streamTextContent(),
-        container: text,
-        viewport,
-      }).render();
+      if (textLayer && text.firstChild === null) {
+        const layer = document.createElement('div');
+        layer.className = 'textLayer';
+        words = new pdfjs.TextLayer({
+          textContentSource: page.streamTextContent(),
+          container: layer,
+          viewport,
+        });
+        try {
+          await words.render();
+        } catch {
+          return;
+        }
+        if (!live) return;
+        text.replaceChildren(layer);
+      }
+      doneScale.current = rasterScale;
     });
     return () => {
       live = false;
       task?.cancel();
+      words?.cancel();
     };
-  }, [pdfjs, doc, number, rasterScale, textLayer]);
+  }, [pdfjs, doc, number, rasterScale, textLayer, near, moving]);
   const style = {
     width: size.width * cssScale,
     height: size.height * cssScale,
@@ -482,8 +574,8 @@ function PdfPage({
       style={style}
       className="relative flex-none bg-(--page-preview) shadow-(--e1)"
     >
-      <canvas ref={canvasRef} className="absolute inset-0 size-full" />
-      <div ref={textRef} className="textLayer" />
+      <div ref={rasterRef} className="absolute inset-0" />
+      <div ref={textRef} hidden={moving} className="absolute inset-0" />
       {!drawn && <Skeleton className="absolute inset-0 rounded-none" />}
       {textLayer && drawn && <RegionSurface page={number} />}
     </div>
@@ -514,6 +606,7 @@ function PdfDeck({
   const fit = stage.width === 0 ? MIN_ZOOM : deckFitScale(size, stage);
   useEffect(() => onFitScale(fit), [fit, onFitScale]);
   const scale = zoom === 'fit' ? fit : zoom;
+  const settledScale = useSettled(scale, RASTER_SETTLE_MS);
   usePinchZoom({ stage: stage.element, content, scale, onChange });
   useEffect(() => {
     if (count < 2 || onPosition === undefined) return;
@@ -574,6 +667,8 @@ function PdfDeck({
               number={index + 1}
               size={thumb}
               scale={96 / (thumb.width * CSS_UNITS)}
+              settledScale={96 / (thumb.width * CSS_UNITS)}
+              near
               textLayer={false}
             />
           </Button>
@@ -598,6 +693,8 @@ function PdfDeck({
               number={current + 1}
               size={size}
               scale={scale}
+              settledScale={settledScale}
+              near
             />
           </div>
         </div>
