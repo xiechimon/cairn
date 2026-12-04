@@ -174,11 +174,16 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const failed = failedJobNames(attemptJobs);
   const annotations = new Map();
   const annotationsOf = (job) => {
-    if (!annotations.has(job.id))
-      annotations.set(
-        job.id,
-        ghJson([`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`]),
-      );
+    if (!annotations.has(job.id)) {
+      try {
+        annotations.set(
+          job.id,
+          ghJson([`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`]),
+        );
+      } catch {
+        annotations.set(job.id, []);
+      }
+    }
     return annotations.get(job.id);
   };
   const mainRuns =
