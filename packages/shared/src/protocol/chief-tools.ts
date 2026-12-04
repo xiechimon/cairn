@@ -604,7 +604,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
           'Project id (or omit when creating a projectless research task in the research project).',
         ),
         messageIds: idArr(
-          'Unique ids of owner messages or owner-answered questions in this Coordinator thread. Omit it to cite the owner messages that started this turn; when the turn carries more than one owner message the call fails and lists them: pass the ids of the ones that state this task request, leaving out the rest. To also cite an earlier owner message, pass its id here. Required in event turns ([wake:…]). A message another task already cites may be cited again.',
+          'Unique ids of owner messages or owner-answered questions in this Coordinator thread. Omit it to cite the owner messages that started this turn; when the turn carries more than one owner message the call fails and lists them: pass the ids of the ones that state this task request, leaving out the rest. To also cite an earlier owner message, pass its id here. A [wake:…] turn started by an IM text message from the owner carries that message, so omitting it works there too; in a [wake:…] turn started by a task or another event, pass the ids of the owner messages that state the request. A message another task already cites may be cited again.',
         ),
         sourceTodoId: str(
           'Optional todo whose text this todo splits (a board task or an imported GitHub issue), instead of messageIds. This explicitly declares a split of the same request.',
