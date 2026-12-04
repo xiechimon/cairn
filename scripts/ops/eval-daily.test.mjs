@@ -824,7 +824,7 @@ test('preserves third-process lock during reclaim, aborts pnpm install cleanly o
   assert.match(killLatest.reason, /killed by signal \(SIGKILL\)/);
 });
 
-test('install-eval-daily generates valid 0600 plist with env sourcing and PATH fallback', (t) => {
+test('install-eval-daily writes 0600 systemd units with env sourcing and a Shanghai night schedule', (t) => {
   const dir = makeTempDir(t);
   const fakeHome = join(dir, 'home');
   const state = join(dir, 'state');
@@ -839,35 +839,35 @@ test('install-eval-daily generates valid 0600 plist with env sourcing and PATH f
   );
   const res = spawnSync(
     INSTALLER,
-    ['--env-file', envFile, '--launchd', '--hour', '5', '--minute', '30', '--no-load'],
+    ['--env-file', envFile, '--systemd', '--hour', '3', '--minute', '30', '--no-start'],
     {
-      env: { ...process.env, HOME: fakeHome },
+      env: { ...process.env, HOME: fakeHome, XDG_CONFIG_HOME: join(fakeHome, '.config') },
       encoding: 'utf8',
     },
   );
   assert.equal(res.status, 0, res.stderr);
-  const plistPath = join(
-    fakeHome,
-    'Library',
-    'LaunchAgents',
-    'com.xiechimon.cairn-eval-daily.plist',
-  );
-  assert.equal(existsSync(plistPath), true);
-  assert.equal(statSync(plistPath).mode & 0o777, 0o600);
-  const plist = readFileSync(plistPath, 'utf8');
-  assert.match(plist, /<string>com\.xiechimon\.cairn-eval-daily<\/string>/);
-  assert.match(plist, /set -a; \. "\$1"; set \+a;/);
-  assert.match(plist, /owned-process\.mjs/);
-  assert.match(plist, /eval-daily\.mjs/);
-  assert.match(plist, /<key>Hour<\/key>\s*<integer>5<\/integer>/);
-  assert.match(plist, /<key>Minute<\/key>\s*<integer>30<\/integer>/);
-  assert.match(plist, /<key>RunAtLoad<\/key>\s*<false\/>/);
-  assert.match(plist, /<key>PATH<\/key>/);
-  assert.match(plist, /<key>StandardOutPath<\/key>/);
-  if (process.platform === 'darwin') {
-    const lint = spawnSync('plutil', ['-lint', plistPath], { encoding: 'utf8' });
-    assert.equal(lint.status, 0, lint.stderr);
-  }
+  const unitDir = join(fakeHome, '.config', 'systemd', 'user');
+  const servicePath = join(unitDir, 'cairn-eval-daily.service');
+  const timerPath = join(unitDir, 'cairn-eval-daily.timer');
+  assert.equal(statSync(servicePath).mode & 0o777, 0o600);
+  assert.equal(statSync(timerPath).mode & 0o777, 0o600);
+  const service = readFileSync(servicePath, 'utf8');
+  assert.match(service, /Type=oneshot/);
+  assert.match(service, /set -a; \. "\$\$1"; set \+a;/);
+  assert.match(service, /owned-process\.mjs/);
+  assert.match(service, /--max-runtime-sec 8100/);
+  assert.match(service, /eval-daily\.mjs/);
+  assert.match(service, new RegExp(`Environment=CAIRN_HOME=${state}/cairn-home`));
+  assert.match(service, /MemoryMax=/);
+  const timer = readFileSync(timerPath, 'utf8');
+  assert.match(timer, /OnCalendar=\*-\*-\* 03:30:00 Asia\/Shanghai/);
+  assert.match(timer, /Persistent=true/);
+  assert.match(timer, /WantedBy=timers\.target/);
+  const rejected = spawnSync(INSTALLER, ['--env-file', envFile, '--launchd'], {
+    env: { ...process.env, HOME: fakeHome },
+    encoding: 'utf8',
+  });
+  assert.equal(rejected.status, 2);
 });
 
 test('doc-retired-terms-gate rejects eval-weekly.yml in living docs', () => {

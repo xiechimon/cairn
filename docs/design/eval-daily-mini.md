@@ -1,5 +1,8 @@
 # Daily Real-Task Eval on Host Timer — plan, 2026-11-27
 
+> 2026-12-04: the host moved from the macOS mini (`launchd`) to `tw-dev` (systemd user timer, 03:00 Asia/Shanghai). `docs/ops/eval-daily.md` is the living setup; this plan keeps the original macOS wording as history.
+
+
 Prior art: `docs/research/2026-11-22-real-task-eval.md`, `docs/design/eval-gate.md`.
 
 ## User scenario
