@@ -629,6 +629,7 @@ export type ChiefStreamItem =
       vars?: Record<string, string>;
       id?: string;
       machineName?: string;
+      machineFallback?: { fromId: string; toId: string };
     }
   | {
       kind: 'error';

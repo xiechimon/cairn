@@ -2587,6 +2587,17 @@ function collectChiefStream(
       if (ranOn.success) {
         if (!turnMachineIds.includes(ranOn.data.machineId))
           turnMachineIds = [...turnMachineIds, ranOn.data.machineId];
+        if (ranOn.data.fallbackFromMachineId !== undefined && !eventTurn) {
+          items.push({
+            kind: 'note',
+            text: '{from} 离线，这轮改在 {to} 上运行',
+            machineFallback: {
+              fromId: ranOn.data.fallbackFromMachineId,
+              toId: ranOn.data.machineId,
+            },
+            id: m.id,
+          });
+        }
         continue;
       }
       const switched = chiefModelFallbackContentSchema.safeParse(parsed);

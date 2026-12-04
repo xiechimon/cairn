@@ -1817,6 +1817,7 @@ export const EN: Record<string, string> = {
     'Main model {from} could not be reached over the network, so this turn uses {to}',
   '主模型 {model} 恢复了，这轮起改回 {model}':
     'Main model {model} is back, and replies use it again from this turn',
+  '{from} 离线，这轮改在 {to} 上运行': '{from} is offline, so this turn runs on {to}',
   'Coordinator 用的模型 {model} 额度已用完': "The Coordinator's model {model} is out of quota",
   'Coordinator 用的模型 {model} 暂时过载': "The Coordinator's model {model} is overloaded",
   'Coordinator 用的模型 {model} 订阅已过期或未授权':

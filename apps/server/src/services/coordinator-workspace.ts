@@ -38,7 +38,12 @@ export function coordinatorWorkspaceOffered(db: Pick<Db, 'select'>, threadId: st
 }
 
 export type CoordinatorWorkspaceTarget =
-  | { kind: 'ready'; machineId: string; workspace: CoordinatorWorkspace }
+  | {
+      kind: 'ready';
+      machineId: string;
+      fallbackFromMachineId?: string;
+      workspace: CoordinatorWorkspace;
+    }
   | { kind: 'refused'; text: string };
 
 export function coordinatorWorkspaceTarget(
@@ -68,6 +73,9 @@ export function coordinatorWorkspaceTarget(
   const preferred = [stepRow.targetMachineId, pinned, teamDefaultMachineId(db, teamId)].filter(
     (id): id is string => id !== null && id !== undefined,
   );
+  const preferredCapable = preferred
+    .map((id) => teamMachines.find((row) => row.id === id))
+    .find((row): row is MachineRow => row !== undefined && servesWorkspace(row));
   const ordered =
     repo?.kind === 'local'
       ? preferred.slice(0, 1)
@@ -90,6 +98,9 @@ export function coordinatorWorkspaceTarget(
   return {
     kind: 'ready',
     machineId: usable.id,
+    ...(preferredCapable !== undefined && preferredCapable.id !== usable.id
+      ? { fallbackFromMachineId: preferredCapable.id }
+      : {}),
     workspace: {
       conversationId: stepRow.buildId,
       ...(projectRow === undefined

@@ -68,4 +68,53 @@ describe('Coordinator reply meta machine name', () => {
   test('a reply that used no machine shows only the time', () => {
     expect(replyMeta([])).not.toContain('·');
   });
+
+  test('a fallback turn renders a NoticeLine naming the offline preferred runner and backup runner', () => {
+    const items = mapChiefStream([
+      row(
+        'ran-fallback',
+        'system',
+        JSON.stringify({
+          kind: 'chief_turn_machine',
+          stepId: 'step-1',
+          machineId: 'm2',
+          fallbackFromMachineId: 'm1',
+        }),
+      ),
+      row('assistant', 'assistant', 'Done.'),
+    ]);
+    const note = items.find((item) => item.kind === 'note' && item.machineFallback !== undefined);
+    expect(note).toBeDefined();
+    const html = render(createElement(ChiefStreamRow, { item: note! }));
+    expect(html).toContain('data-testid="chief-machine-fallback"');
+    expect(html).toContain('MacBook 离线，这轮改在 Mac mini 上运行');
+  });
+
+  test('a normal turn without fallbackFromMachineId does not emit a fallback NoticeLine', () => {
+    const items = mapChiefStream([
+      row('ran-normal', 'system', ranOn('m1')),
+      row('assistant', 'assistant', 'Done.'),
+    ]);
+    expect(items.some((item) => item.kind === 'note')).toBe(false);
+  });
+
+  test('a deleted machine in fallbackFromMachineId falls back gracefully to its id', () => {
+    const items = mapChiefStream([
+      row(
+        'ran-fallback-missing',
+        'system',
+        JSON.stringify({
+          kind: 'chief_turn_machine',
+          stepId: 'step-1',
+          machineId: 'm2',
+          fallbackFromMachineId: 'deleted-host',
+        }),
+      ),
+      row('assistant', 'assistant', 'Done.'),
+    ]);
+    const note = items.find((item) => item.kind === 'note' && item.machineFallback !== undefined);
+    expect(note).toBeDefined();
+    const html = render(createElement(ChiefStreamRow, { item: note! }));
+    expect(html).toContain('deleted-host 离线，这轮改在 Mac mini 上运行');
+  });
 });

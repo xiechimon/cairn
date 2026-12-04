@@ -174,6 +174,7 @@ export const chiefTurnMachineContentSchema = z.object({
   kind: z.literal(CHIEF_TURN_MACHINE_KIND),
   stepId: z.string(),
   machineId: z.string(),
+  fallbackFromMachineId: z.string().optional(),
 });
 export type ChiefTurnMachineContent = z.infer<typeof chiefTurnMachineContentSchema>;
 

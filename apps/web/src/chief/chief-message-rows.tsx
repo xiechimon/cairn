@@ -520,6 +520,29 @@ function TurnMachineNames({
   return children(names.length > 0 ? names.join(' → ') : undefined);
 }
 
+function MachineFallbackNote({
+  fromId,
+  toId,
+  text,
+}: {
+  fromId: string;
+  toId: string;
+  text: string;
+}) {
+  const { t } = useI18n();
+  const { live, teamId } = useLiveData();
+  const machines = useMachines(teamId, live).data ?? [];
+  const nameOf = (id: string) => {
+    const found = machines.find((m) => m.id === id);
+    return found === undefined ? id : machineDisplayName(found);
+  };
+  return (
+    <NoticeLine icon={null} testId="chief-machine-fallback">
+      {t(text, { from: nameOf(fromId), to: nameOf(toId) })}
+    </NoticeLine>
+  );
+}
+
 export const ChiefStreamRow = memo(function ChiefStreamRow({
   item,
   onWithdraw,
@@ -585,19 +608,27 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'note')
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>
-        <NoticeLine icon={null} testId="chief-note">
-          {item.key === undefined
-            ? t(item.text, item.vars)
-            : serverText(locale, item.key, item.vars)}
-          {item.machineName && (
-            <>
-              <span className="underline decoration-current/40 underline-offset-3">
-                <MachineName machine={{ name: item.machineName }} compact />
-              </span>
-              {t(' 上')}
-            </>
-          )}
-        </NoticeLine>
+        {item.machineFallback !== undefined ? (
+          <MachineFallbackNote
+            fromId={item.machineFallback.fromId}
+            toId={item.machineFallback.toId}
+            text={item.text}
+          />
+        ) : (
+          <NoticeLine icon={null} testId="chief-note">
+            {item.key === undefined
+              ? t(item.text, item.vars)
+              : serverText(locale, item.key, item.vars)}
+            {item.machineName && (
+              <>
+                <span className="underline decoration-current/40 underline-offset-3">
+                  <MachineName machine={{ name: item.machineName }} compact />
+                </span>
+                {t(' 上')}
+              </>
+            )}
+          </NoticeLine>
+        )}
       </MessageScrollerItem>
     );
   if (item.kind === 'user') {

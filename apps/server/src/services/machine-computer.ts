@@ -21,6 +21,7 @@ import {
   type MachineComputerRelayBody,
   OWN_BROWSER_COMMANDS_MAX_CHARS,
   OWN_BROWSER_TOOL,
+  parseStoredCapabilities,
   redactSecrets,
   repairBrowserToolInput,
   repairOwnBrowserToolParams,
@@ -1238,15 +1239,34 @@ async function relayComputerCall(
     return throughAgentBrowserOnly(deps, request, baseId);
   }
   const ranOn = workspaceTarget?.machineId ?? own?.machineId ?? null;
-  if (ranOn !== null && stepRow.kind === 'chief')
-    recordTurnMachine(deps, { threadId: stepRow.buildId, stepId: stepRow.id, machineId: ranOn });
-  if (workspaceTarget !== null)
-    return dispatchComputerCall(deps, request, {
+  const recordedTurnMachine =
+    ranOn !== null && stepRow.kind === 'chief'
+      ? recordTurnMachine(deps, {
+          threadId: stepRow.buildId,
+          stepId: stepRow.id,
+          machineId: ranOn,
+          ...(workspaceTarget?.fallbackFromMachineId !== undefined
+            ? { fallbackFromMachineId: workspaceTarget.fallbackFromMachineId }
+            : {}),
+        })
+      : false;
+  if (workspaceTarget !== null) {
+    const sent = await dispatchComputerCall(deps, request, {
       machineId: workspaceTarget.machineId,
       computerId: null,
       hostTool: true,
       coordinatorWorkspace: workspaceTarget.workspace,
-    }).then((sent) => sent.result);
+    });
+    if (workspaceTarget.fallbackFromMachineId !== undefined && recordedTurnMachine) {
+      const fromLabel = machineLabel(db, workspaceTarget.fallbackFromMachineId);
+      const toLabel = machineLabel(db, workspaceTarget.machineId);
+      return {
+        ...sent.result,
+        text: `[${fromLabel} is offline; this command ran on ${toLabel} instead.]\n${sent.result.text}`,
+      };
+    }
+    return sent.result;
+  }
   if (own !== null)
     return dispatchComputerCall(deps, request, {
       machineId: own.machineId,
@@ -1832,21 +1852,42 @@ export async function stageTurnAttachments(
   ].join('\n');
 }
 
+function machineLabel(db: Db, machineId: string): string {
+  const row = db
+    .select({ name: machine.name, capabilities: machine.capabilities })
+    .from(machine)
+    .where(eq(machine.id, machineId))
+    .get();
+  if (row === undefined) return machineId;
+  const reported = parseStoredCapabilities(row.capabilities);
+  return reported?.computerName !== undefined && reported.hostname === row.name
+    ? reported.computerName
+    : row.name;
+}
+
 function recordTurnMachine(
   deps: MachineDeps,
-  turn: { threadId: string; stepId: string; machineId: string },
-): void {
+  turn: {
+    threadId: string;
+    stepId: string;
+    machineId: string;
+    fallbackFromMachineId?: string;
+  },
+): boolean {
   const id = `chief-turn-machine-${turn.stepId}-${turn.machineId}`;
   const known = deps.db
     .select({ id: chiefMessage.id })
     .from(chiefMessage)
     .where(eq(chiefMessage.id, id))
     .get();
-  if (known !== undefined) return;
+  if (known !== undefined) return false;
   const content: ChiefTurnMachineContent = {
     kind: CHIEF_TURN_MACHINE_KIND,
     stepId: turn.stepId,
     machineId: turn.machineId,
+    ...(turn.fallbackFromMachineId !== undefined
+      ? { fallbackFromMachineId: turn.fallbackFromMachineId }
+      : {}),
   };
   upsertChiefRow(deps, {
     id,
@@ -1855,4 +1896,5 @@ function recordTurnMachine(
     content: JSON.stringify(content),
     createdAt: nowMs(),
   });
+  return true;
 }
