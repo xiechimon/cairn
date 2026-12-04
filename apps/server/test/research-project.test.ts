@@ -1,17 +1,18 @@
-import { newChiefThreadId, orchestrationSourceRef } from '@cairn/shared';
+import { orchestrationSourceRef } from '@cairn/shared';
 import { eq, like } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   chiefMessage,
-  chiefThread,
   project as projectTable,
   step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
-import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { nowMs } from '../src/lib/ids.js';
+import { enqueueChiefStep } from '../src/services/chief/steps.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import type { ChiefToolCtx } from '../src/services/chief-tools.js';
+import { stepScopeProjectId } from '../src/services/picked-project.js';
 import { deleteProject } from '../src/services/projects.js';
 import { getTodo } from '../src/services/todos.js';
 import { H, registerChiefHarness, relay } from './chief-harness.js';
@@ -26,22 +27,36 @@ const researchRow = () =>
   H.s.db.select().from(projectTable).where(eq(projectTable.id, researchId())).get();
 const todos = () => H.s.db.select().from(todoTable).all();
 
-function openSource(): string {
-  const main = coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId));
-  const id = newChiefThreadId(newUuidv7());
-  H.s.db
-    .insert(chiefThread)
-    .values({ ...main, id, projectId: H.projectId, title: 'demo channel' })
-    .run();
-  return id;
+async function openChannel(): Promise<string> {
+  const res = await req(H.s.app, 'POST', `/api/teams/${H.teamId}/chief/channels/${H.projectId}`);
+  return ((await res.json()) as { id: string }).id;
+}
+
+const mainThread = () => coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId)).id;
+
+function ownerTurn(threadId: string, words: string): Partial<ChiefToolCtx> {
+  const messageId = seedOwnerMessage(H.s.db, threadId, words);
+  enqueueChiefStep(deps(), threadId, {
+    prompt: words,
+    trigger: 'user',
+    id: messageId,
+    ownerMessageIds: [messageId],
+  });
+  const row = H.s.db.select().from(stepTable).where(eq(stepTable.id, messageId)).get()!;
+  return {
+    threadId,
+    conversationId: threadId,
+    turnPrompt: row.prompt ?? '',
+    turnMessageIds: row.ownerMessageIds ?? [],
+    turnScopeProjectId: stepScopeProjectId(row),
+  };
 }
 
 async function ask(threadId: string, params: Record<string, unknown> = { output: 'info' }) {
-  const messageId = seedOwnerMessage(H.s.db, threadId, '查一下 SQLite WAL 文件能涨到多大');
   return (await relay(
     'create_todo',
-    { ...params, messageIds: [messageId] },
-    { threadId, conversationId: threadId },
+    params,
+    ownerTurn(threadId, '查一下 SQLite WAL 文件能涨到多大'),
   )) as { id: string; projectId: string; buildId: string };
 }
 
@@ -51,7 +66,7 @@ function settleSteps(buildId: string) {
 
 describe('info work that belongs to no project lands in the research project', () => {
   test('the first info todo without a project creates the research project and watches the asking conversation', async () => {
-    const src = openSource();
+    const src = mainThread();
     const task = await ask(src);
     expect(task.projectId).toBe(researchId());
     expect(researchRow()).toMatchObject({
@@ -76,7 +91,7 @@ describe('info work that belongs to no project lands in the research project', (
   });
 
   test('two first calls in parallel share one research project', async () => {
-    const src = openSource();
+    const src = mainThread();
     const [a, b] = await Promise.all([ask(src), ask(src)]);
     expect(
       H.s.db.select().from(projectTable).where(like(projectTable.id, 'research-%')).all(),
@@ -105,7 +120,7 @@ describe('info work that belongs to no project lands in the research project', (
         ...(state === 'archived' ? { archivedAt: nowMs() } : {}),
       })
       .run();
-    await expect(ask(openSource())).rejects.toMatchObject({
+    await expect(ask(mainThread())).rejects.toMatchObject({
       status: 409,
       reason: 'research-project-unavailable',
     });
@@ -117,13 +132,13 @@ describe('info work that belongs to no project lands in the research project', (
     ['no output', {}],
     ['output code', { output: 'code' }],
   ])('a todo without a project and with %s is refused with 400', async (_, params) => {
-    await expect(ask(openSource(), params)).rejects.toMatchObject({ status: 400 });
+    await expect(ask(mainThread(), params)).rejects.toMatchObject({ status: 400 });
     expect(todos()).toEqual([]);
     expect(researchRow()).toBeUndefined();
   });
 
   test('a deleted research project takes its todos with it and comes back empty', async () => {
-    const src = openSource();
+    const src = mainThread();
     const first = await ask(src);
     settleSteps(first.buildId);
     expect(deleteProject(deps(), researchId())).toBe(true);
@@ -144,15 +159,10 @@ describe('info work without a projectId that points at a project is refused inst
 
   test('the owner names a project only outside the quoted words: refused with its id, then created there', async () => {
     const releaseNotes = await postProject(H.s.app, 'release-notes');
-    const turn = {
-      turnMessageIds: [
-        seedOwnerMessage(
-          H.s.db,
-          H.threadId,
-          '在 release-notes 项目里建一个任务：找出最新的版本号，做完把结果告诉我。',
-        ),
-      ],
-    };
+    const turn = ownerTurn(
+      mainThread(),
+      '在 release-notes 项目里建一个任务：找出最新的版本号，做完把结果告诉我。',
+    );
     const quotes = ['找出最新的版本号，做完把结果告诉我。'];
     await expect(infoTodo({ quotes }, turn)).rejects.toMatchObject({
       status: 400,
@@ -202,18 +212,21 @@ describe('info work without a projectId that points at a project is refused inst
     expect(todos()).toEqual([]);
   });
 
-  test('a turn bound to a project refuses the omission; the research id it offers creates the research project', async () => {
-    const messageIds = [seedOwnerMessage(H.s.db, H.threadId, '查一下 SQLite WAL 文件能涨到多大')];
-    await expect(
-      infoTodo({ messageIds }, { turnScopeProjectId: H.projectId }),
-    ).rejects.toMatchObject({ status: 400, message: listing(H.projectId, 'demo') });
+  test('a turn in a project channel refuses the omission; the research id it offers creates the research project and watches the channel', async () => {
+    const channel = await openChannel();
+    await expect(ask(channel)).rejects.toMatchObject({
+      status: 400,
+      message: listing(H.projectId, 'demo'),
+    });
     expect(todos()).toEqual([]);
     expect(researchRow()).toBeUndefined();
-    const task = await infoTodo(
-      { messageIds, projectId: researchId() },
-      { turnScopeProjectId: H.projectId },
-    );
+    const task = await ask(channel, { output: 'info', projectId: researchId() });
     expect(task.projectId).toBe(researchId());
+    expect(
+      ensureChief(deps(), H.teamId)
+        .watches.filter((w) => w.todoId === task.id)
+        .map((w) => w.threadId),
+    ).toEqual([channel]);
   });
 
   test('a split of a project task refuses the omission and lists that project', async () => {
