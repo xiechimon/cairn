@@ -1011,7 +1011,6 @@ export const EN: Record<string, string> = {
   文件: 'Files',
   历史: 'History',
   '1 次运行': '1 run',
-  '{n} 次运行': '{n## run|# runs}',
   根目录: 'Root',
   搜索任务: 'Search todos',
   筛选: 'Filter',
@@ -3136,6 +3135,7 @@ export const EN: Record<string, string> = {
   版本历史: 'Version history',
   '从第 {n} 版恢复': 'Restored from version {n}',
   你: 'You',
+  我: 'You',
   关闭版本历史: 'Close version history',
   '每次改动都会存一版，旧版不会被覆盖。':
     'Every change saves a version; old versions are never overwritten.',

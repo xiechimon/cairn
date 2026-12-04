@@ -1,6 +1,6 @@
 import { type BuildRecord, buildFailureRowContent, type TodoRecord as WireTodo } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { mapRunHistory, mapTranscript } from '../src/api/mappers.js';
+import { mapTranscript } from '../src/api/mappers.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { NOW, todo } from './helpers.js';
 
@@ -203,16 +203,4 @@ describe('mapTranscript failure dedup', () => {
       expect(items.filter((i) => i.kind === 'fail')).toHaveLength(1);
     },
   );
-});
-
-describe('mapRunHistory run history (#1262 fallback)', () => {
-  test('R2: polluted errorMessage → meta plain text (no escape fragments)', () => {
-    const rows = mapRunHistory(FAILED_WIRE_CARD, [POLLUTED_BUILD], NOW);
-    expect(rows).toHaveLength(1);
-    const row = rows[0] ?? { meta: '', status: '' };
-    expect(row.meta).not.toContain(ESC);
-    expect(row.meta).not.toContain(']8;;');
-    expect(row.meta).toContain(CLEAN.slice('git commit failed (1): '.length));
-    expect(row.status).toBe('failed-current');
-  });
 });

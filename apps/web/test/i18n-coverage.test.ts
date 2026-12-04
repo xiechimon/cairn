@@ -35,6 +35,7 @@ const ALLOWLIST: Record<string, string> = {
   'chief/approval-card-model.ts::参数': 'matches the server-generated approval card text verbatim, not UI copy',
   'chief/approval-card-model.ts::收件人': 'matches the server-generated approval card text verbatim, not UI copy',
   'chief/approval-card-model.ts::正文': 'matches the server-generated approval card text verbatim, not UI copy',
+  'api/mappers.ts::返工回到本分支继续': 'matches the server-generated rework note verbatim, not UI copy',
 };
 
 /** Latin strings allowed to reach the user without t(), keyed `rel::text`:
@@ -133,7 +134,7 @@ const COMPUTED_KEYS = new Set<string>([
   ...Object.values(PROVIDER_PRESET_LABELS).filter((label) => /[一-鿿]/.test(label)),
 ]);
 
-const EXCLUDED_DIRS = ['fixtures', 'api'];
+const EXCLUDED_DIRS = ['fixtures'];
 const EXCLUDED_FILES = ['i18n/en.ts'];
 const LATIN_EXCLUDED_DIRS = ['fixtures', 'api', 'design'];
 

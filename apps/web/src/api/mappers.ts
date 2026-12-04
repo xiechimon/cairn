@@ -138,7 +138,6 @@ import type {
   McpRow,
   ModelOption,
   ReviewFinding,
-  RunHistoryRow,
   SkillRow,
   TranscriptItem,
   UsageCostContent,
@@ -205,7 +204,7 @@ const UNNAMED_RUNNER_REFUSAL_LABELS: Partial<Record<StepQueueBlocked['kind'], st
 type StepWait = Pick<StepQueueInfo, 'hold' | 'waitingFor' | 'blocked'>;
 
 const HOLD_LABELS: Record<NonNullable<StepQueueInfo['hold']>['reason'], string> = {
-  quota: '等待额度 · {time} 恢复',
+  quota: '额度用完 · {time} 恢复',
   'github-lookup': '等待 GitHub 仓库查询 · {time} 重试',
 };
 
@@ -1657,33 +1656,6 @@ function echoNoteOf(toolName: string): string | null {
   if (toolName.includes('memory')) return '记忆已更新';
   if (toolName.includes('skill')) return '技能已更新';
   return null;
-}
-
-export function mapRunHistory(
-  todo: WireTodo,
-  builds: BuildRecord[],
-  now: number,
-  tokensByBuild?: Map<string, number>,
-): RunHistoryRow[] {
-  const byId = new Map(builds.map((b) => [b.id, b]));
-  const rows: RunHistoryRow[] = [];
-  const history = [...todo.buildHistory].reverse();
-  history.forEach((entry, idx) => {
-    const n = todo.buildHistory.length - idx;
-    const b = byId.get(entry.buildId);
-    const isCurrent = todo.latestBuildId === entry.buildId;
-    const failed = b?.errorMessage != null && b.errorMessage !== '';
-    const parts = [relativeTime(entry.createdAt, now)].filter((part) => part !== '');
-    const tokens = tokensByBuild?.get(entry.buildId);
-    if (tokens !== undefined) parts.push(`${formatTokens(tokens)} tokens`);
-    if (failed && b) parts.push(stripAnsiEscapes(b.errorMessage ?? ''));
-    rows.push({
-      label: `第 ${n} 次运行`,
-      meta: parts.join(' · '),
-      status: isCurrent ? (failed ? 'failed-current' : 'current') : failed ? 'failed' : 'done',
-    });
-  });
-  return rows;
 }
 
 export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {

@@ -108,7 +108,7 @@ describe('translate plural form', () => {
 
 describe('English count rendering', () => {
   it.each([0, 1, 2])('renders real dictionary counts for %s', (n) => {
-    expect(translate('en', EN, '{n} 次运行', { n })).toBe(`${n} ${n === 1 ? 'run' : 'runs'}`);
+    expect(translate('en', EN, '{n} 页', { n })).toBe(`${n} ${n === 1 ? 'page' : 'pages'}`);
   });
 
   it.each([-1, 1, 0, 2, 1.5, '1', 'many', Number.NaN, Number.POSITIVE_INFINITY])(

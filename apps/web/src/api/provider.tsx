@@ -167,7 +167,7 @@ export function LiveDataBridge() {
     () => ({
       live,
       teamId,
-      userName: session.data?.displayName ?? '我',
+      userName: session.data?.displayName ?? t('我'),
       user: live
         ? {
             displayName: session.data?.displayName ?? USER_NAME,
@@ -176,7 +176,7 @@ export function LiveDataBridge() {
         : FIXTURE_USER,
       teamsQuery: live ? teams : undefined,
     }),
-    [live, teamId, session.data, teams],
+    [live, teamId, session.data, teams, t],
   );
   const scenarioId =
     live || !SCENARIOS_ENABLED ? null : new URLSearchParams(search).get(SCENARIO_PARAM);
