@@ -60,21 +60,21 @@ This branch lands the measurement machinery: the sample repository and its 15-ta
 
 ## Cause table
 
-`classifyBuildCause` assigns exactly one cause per failed build:
+`classifyBuildCause` assigns exactly one cause per failed build. It is a view of the task retry classifier (`classifyRetryFailureWithCode` in `packages/shared/src/task-failure.ts`): the cause follows the retry reason code of the build's error, so the report, the retry policy and the task card give one error string one answer. A parked task's error is read by its last error.
 
 | cause | what it means |
 |---|---|
-| `provider-network` | the provider or its relay failed to answer: connection errors, 429/503/529, capacity exhaustion, bare "Connection error." |
-| `quota` | the account is out of credits or over its usage limit: 402, insufficient credit, billing |
-| `timeout` | a step stream ran past its own time limit (`stream timeout (arm=...)`) |
-| `git` | any git operation failed: push, commit, merge, fetch, clone, checkout, worktree |
+| `provider-network` | reason `network`, `server_error` or `rate_limit`: the provider, its relay or the network failed to answer (connection errors, 429/5xx, capacity exhaustion, bare "Connection error.") |
+| `quota` | reason `quota` or `spend_limit`: the account is out of credits, over its usage limit or at its spend limit |
+| `timeout` | reason `stream_timeout` or `runtime_startup_timeout`: a step stream or the agent runtime's startup ran past its time limit |
+| `git` | any git operation failed (push, commit, merge, fetch, clone, checkout, worktree), or reason `branch_divergence` |
 | `unstaffed` | nobody was assigned to the plan slot, so no machine could ever claim the step |
 | `unclaimed` | a pinned machine held an idle slot and never claimed the step within the claim window |
 | `session-lost` | a continue step could not resume a session the machine never stored |
-| `model-config` | the step asked for a model no configured account serves (`model_not_found`, "not supported by any configured account"); retrying cannot help until the model or its provider is configured |
-| `agent-gave-up` | a session ended with zero progress and no terminal outcome |
-| `gate-or-phase-bug` | a quality gate or phase contract rejected the run's own output |
+| `model-config` | reason `model_unavailable`, `config` or `auth`: the model, its provider key or the agent's setup is wrong (`model_not_found`, "not supported by any configured account", a rejected key, an ACP setup the runtime rejects); retrying cannot help until it is configured |
+| `agent-gave-up` | reason `silent_no_op`: a session ended with zero progress and no terminal outcome |
+| `gate-or-phase-bug` | reason `gate_rejection`: a quality gate or phase contract rejected the run's own output |
 | `stuck-waiting` | no error and no PR six hours after the build started |
-| `other` | none of the above; every entry here is a classifier gap to close before the next week |
+| `other` | any other reason; every entry here is a classifier gap to close in the retry classifier, which then fixes the report, the retry policy and the task card together |
 
-Order matters: `timeout` is checked first because a step cut off past its stream limit prints the timeout marker and nothing else worth trusting, and `git` is checked before `provider-network` because a `git push` that fails on a socket prints both (`git push failed (128): ... unable to connect ...`) and the failure is still the git step's.
+Order matters: `timeout` is checked first because a step cut off past its stream limit prints the timeout marker and nothing else worth trusting. The four stage causes (`git`, `unstaffed`, `unclaimed`, `session-lost`) come next, because they name the part of the build that broke, which a retry reason code does not carry: a `git push` that fails on a socket is reason `network` and still the git step's failure.

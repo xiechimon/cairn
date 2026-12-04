@@ -482,6 +482,35 @@ test('the CLI prints a JSON report and a markdown table from the real db path', 
   expect(readFileSync(join(home, 'server', 'server.db'), 'utf8')).toBeTruthy();
 });
 
+test('a production failure message gets the cause of its retry reason code', () => {
+  const production: Array<{ message: string; cause: BuildCause }> = [
+    { message: 'Session failed after a storage error; close and reopen it', cause: 'other' },
+    {
+      message: 'ACP initialize failed (protocolVersion client=1, agent=1): Invalid params',
+      cause: 'model-config',
+    },
+    {
+      message:
+        'Coordinator turn ended: model_error "429: {\\"type\\":\\"rate_limit_error\\",\\"message\\":\\"Please try again later.\\"}"',
+      cause: 'provider-network',
+    },
+    {
+      message: 'Coordinator turn ended: model_error "Connection error."',
+      cause: 'provider-network',
+    },
+    { message: 'ACP initialization timed out', cause: 'timeout' },
+    {
+      message: 'Task parked: automatic retries stopped. Last error: Connection error.',
+      cause: 'provider-network',
+    },
+  ];
+  for (const { message, cause } of production) {
+    expect(classifyBuildCause({ errorMessage: message, prNumber: null, ageMs: 0 }), message).toBe(
+      cause,
+    );
+  }
+});
+
 test('cause vocabulary and live failure message classification', () => {
   expect([...BUILD_CAUSES]).toEqual([
     'provider-network',
@@ -602,7 +631,7 @@ test('cause vocabulary and live failure message classification', () => {
       prNumber: null,
       ageMs: 0,
     }),
-  ).toBe('other');
+  ).toBe('model-config');
   expect(
     classifyBuildCause({
       errorMessage:

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { isConnectionFailure, redactSecrets, STOP_MESSAGE } from '@cairn/shared';
+import { failureReasonOf, type RetryReasonCode, redactSecrets, STOP_MESSAGE } from '@cairn/shared';
 import Database from 'better-sqlite3';
 import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -44,8 +44,7 @@ const NO_STEPS: ReliabilityStepCounts = {
   waitingQuota: 0,
 };
 
-const CAUSE_PATTERNS: readonly { cause: BuildCause; pattern: Pick<RegExp, 'test'> }[] = [
-  { cause: 'timeout', pattern: /\bstream timeout \(arm=/ },
+const STAGE_CAUSES: readonly { cause: BuildCause; pattern: RegExp }[] = [
   {
     cause: 'git',
     pattern:
@@ -57,31 +56,23 @@ const CAUSE_PATTERNS: readonly { cause: BuildCause; pattern: Pick<RegExp, 'test'
     cause: 'session-lost',
     pattern: /session \S+ not found on this machine|continue session impossible/,
   },
-  {
-    cause: 'model-config',
-    pattern:
-      /model_not_found|is not supported by any configured account|issue with the selected model|\bno_model\b|no keyed provider|\bmodel\b[^\n]{0,80}\b(?:does not exist|not found|is not supported)\b|模型未配置/i,
-  },
-  {
-    cause: 'quota',
-    pattern:
-      /\b402\b|usage[ _-]?limit|insufficient[ _](?:quota|credit|balance)|(?:quota|credit|balance)[ _]is[ _]insufficient|quota[ _](?:exceed|exhaust|limit)|credit[ _]balance|billing|you['’]ve hit your limit|credits/,
-  },
-  { cause: 'provider-network', pattern: { test: isConnectionFailure } },
-  {
-    cause: 'provider-network',
-    pattern:
-      /etimedout|stream disconnected|temporarily unavailable|rate[ _-]?limit|too many requests|overloaded|no capacity available|all available accounts exhausted|\b429\b|\b503\b|\b529\b|\bdns\b|deadline exceeded|request timed out/i,
-  },
-  {
-    cause: 'agent-gave-up',
-    pattern: /zero progress and no terminal outcome|silent no-op round/,
-  },
-  {
-    cause: 'gate-or-phase-bug',
-    pattern: /方案结构不合格|规划未产出方案|构建零改动|信息卡未产出报告|偏离工作分支/,
-  },
 ];
+
+const CAUSE_BY_REASON: Partial<Record<RetryReasonCode, BuildCause>> = {
+  stream_timeout: 'timeout',
+  runtime_startup_timeout: 'timeout',
+  quota: 'quota',
+  spend_limit: 'quota',
+  rate_limit: 'provider-network',
+  network: 'provider-network',
+  server_error: 'provider-network',
+  model_unavailable: 'model-config',
+  config: 'model-config',
+  auth: 'model-config',
+  branch_divergence: 'git',
+  silent_no_op: 'agent-gave-up',
+  gate_rejection: 'gate-or-phase-bug',
+};
 
 export interface BuildCauseInput {
   errorMessage: string | null;
@@ -103,10 +94,10 @@ export function classifyBuildCause(input: BuildCauseInput): BuildOutcome {
     return input.ageMs >= STUCK_THRESHOLD_MS ? 'stuck-waiting' : 'active';
   }
   if (input.errorMessage === STOP_MESSAGE) return 'cancelled';
-  for (const { cause, pattern } of CAUSE_PATTERNS) {
-    if (pattern.test(input.errorMessage)) return cause;
-  }
-  return 'other';
+  const byReason = CAUSE_BY_REASON[failureReasonOf(input.errorMessage)];
+  if (byReason === 'timeout') return byReason;
+  const message = input.errorMessage;
+  return STAGE_CAUSES.find(({ pattern }) => pattern.test(message))?.cause ?? byReason ?? 'other';
 }
 
 export function wilsonInterval(successes: number, total: number): [number, number] | null {

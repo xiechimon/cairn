@@ -166,13 +166,8 @@ export function isDiskFullFailure(text: string): boolean {
   return DISK_FULL_RE.test(scanSlice(text));
 }
 
-export function classifyStepFailure(rawError: string): StepFailureKind {
-  const trimmed = scanSlice(rawError).trim();
-  if (trimmed === '') return 'other';
+function stepSignal(trimmed: string): StepFailureKind {
   const lower = trimmed.toLowerCase();
-
-  if (isDiskFullFailure(trimmed)) return 'disk';
-  if (RUNTIME_UPDATE_REQUIRED_RE.test(trimmed)) return 'runtime_outdated';
 
   if (
     namesModelNotFound(lower) ||
@@ -351,10 +346,7 @@ export type AgentFailureKind = (typeof AGENT_FAILURE_KINDS)[number];
 
 const NETWORK_PATTERN = /upstream\s+stream\s+disconnected|ETIMEDOUT|temporarily\s+unavailable/i;
 
-export function classifyAgentFailure(message: string): AgentFailureKind {
-  const text = scanSlice(message);
-  if (text === '') return 'other';
-  if (isDiskFullFailure(text)) return 'disk';
+function agentSignal(text: string): AgentFailureKind {
   if (QUOTA_PATTERN.test(text)) return 'quota';
   if (CAPACITY_PATTERN.test(text)) return 'capacity';
   if (isConnectionFailure(text) || NETWORK_PATTERN.test(text)) return 'provider_network';
@@ -484,6 +476,20 @@ const MISSING_TOOL_RE =
 
 const CONFIG_ERROR_RE =
   /\binvalid_request_error\b|\bbad protocol\b|\bdoes not support this protocol\b|\binvalid config(?:uration)?\b|\bmissing environment variable\b|\benv(?:ironment)?\s+var(?:iable)?\s+\S+\s+(?:is\s+)?not set\b|\bunable to verify the first certificate\b|\bself-signed certificate\b|\bcert_has_expired\b|\berr_tls_cert_altname_invalid\b|\bcontext_length_exceeded\b|\bmaximum context length\b|\bcontext length exceeded\b|\bprompt is too long\b/i;
+
+const STREAM_TIMEOUT_RE = /\bstream timeout \(arm=/;
+
+const SILENT_NO_OP_RE = /zero progress and no terminal outcome|silent no-op round/;
+
+const ACP_STARTUP_TIMEOUT_RE = /^ACP initialization timed out\b/;
+
+const ACP_SETUP_REJECTED_RE =
+  /^ACP \S+(?: \([^)]*\))? failed \(protocolVersion [^)]*\): (?:Invalid params|Invalid request|Method not found|Parse error|Protocol version mismatch)\b/;
+
+const MODEL_UNSERVED_RE =
+  /is not supported by any configured account|there['’]s an issue with the selected model|\bthe model \S+ does not exist\b/i;
+
+const MODEL_UNCONFIGURED_RE = /\bno_model\b|no keyed provider/i;
 
 const TRANSIENT_NETWORK_RE =
   /\b(?:etimedout|econnreset|econnrefused|epipe|ehostunreach|enetunreach|eai_again|enotfound|tls handshake timeout|gateway timeout|timed out|socket closed|premature close|unexpected eof|body timeout|headers timeout|connection aborted)\b/i;
@@ -877,8 +883,36 @@ export function classifyRetryFailure(
     };
   }
 
-  const stepKind = classifyStepFailure(trimmed);
-  if (stepKind === 'model_unavailable') {
+  if (STREAM_TIMEOUT_RE.test(trimmed)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'stream_timeout',
+      retryAfterMs: null,
+      resetAt: null,
+    };
+  }
+  if (SILENT_NO_OP_RE.test(trimmed)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'silent_no_op',
+      retryAfterMs: null,
+      resetAt: null,
+    };
+  }
+  if (ACP_STARTUP_TIMEOUT_RE.test(trimmed)) {
+    return {
+      failureClass: 'transient',
+      reasonCode: 'runtime_startup_timeout',
+      retryAfterMs: null,
+      resetAt: null,
+    };
+  }
+  if (ACP_SETUP_REJECTED_RE.test(trimmed) && !/\bmcp\b/i.test(trimmed)) {
+    return { failureClass: 'permanent', reasonCode: 'config', retryAfterMs: null, resetAt: null };
+  }
+
+  const stepKind = stepSignal(trimmed);
+  if (stepKind === 'model_unavailable' || MODEL_UNSERVED_RE.test(trimmed)) {
     return {
       failureClass: 'permanent',
       reasonCode: 'model_unavailable',
@@ -899,7 +933,7 @@ export function classifyRetryFailure(
   }
 
   const lower = trimmed.toLowerCase();
-  const agentKind = classifyAgentFailure(trimmed);
+  const agentKind = agentSignal(trimmed);
   const isRateOrQuota =
     stepKind === 'quota' ||
     stepKind === 'capacity' ||
@@ -937,7 +971,7 @@ export function classifyRetryFailure(
       resetAt: null,
     };
   }
-  if (CONFIG_ERROR_RE.test(trimmed)) {
+  if (CONFIG_ERROR_RE.test(trimmed) || MODEL_UNCONFIGURED_RE.test(trimmed)) {
     return { failureClass: 'permanent', reasonCode: 'config', retryAfterMs: null, resetAt: null };
   }
 
@@ -1009,4 +1043,37 @@ export function classifyRetryFailureWithCode(
     return { failureClass, reasonCode: code, ...rateLimitTiming(trimmed, now) };
   }
   return { failureClass, reasonCode: code, retryAfterMs: null, resetAt: null };
+}
+
+const STEP_KIND_BY_REASON: Partial<Record<RetryReasonCode, StepFailureKind>> = {
+  disk: 'disk',
+  quota: 'quota',
+  rate_limit: 'capacity',
+  model_unavailable: 'model_unavailable',
+  runtime_outdated: 'runtime_outdated',
+  network: 'network',
+};
+
+const AGENT_KIND_BY_REASON: Partial<Record<RetryReasonCode, AgentFailureKind>> = {
+  disk: 'disk',
+  quota: 'quota',
+  rate_limit: 'capacity',
+  network: 'provider_network',
+};
+
+const LAST_ERROR_MARK = 'Last error: ';
+
+export function failureReasonOf(rawError: string): RetryReasonCode {
+  const text = rawError.trimStart();
+  const at = text.startsWith(RETRY_PARKED_MARK) ? text.lastIndexOf(LAST_ERROR_MARK) : -1;
+  const subject = at === -1 ? rawError : text.slice(at + LAST_ERROR_MARK.length);
+  return classifyRetryFailureWithCode(subject, null).reasonCode;
+}
+
+export function classifyStepFailure(rawError: string): StepFailureKind {
+  return STEP_KIND_BY_REASON[failureReasonOf(rawError)] ?? 'other';
+}
+
+export function classifyAgentFailure(message: string): AgentFailureKind {
+  return AGENT_KIND_BY_REASON[failureReasonOf(message)] ?? 'other';
 }
