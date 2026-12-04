@@ -83,6 +83,33 @@ const thread = (id: string, startedAt: number, lastProgressAt?: number) => ({
   ...(lastProgressAt === undefined ? {} : { lastProgressAt }),
 });
 
+test('a task waiting for a computer shows once, under that computer, not again in 等你', () => {
+  const now = 100 * MIN;
+  const view = {
+    questions: [],
+    entries: [
+      entry(1, 'needs_input', 5, { id: 'queued', title: 'queued' }),
+      entry(2, 'needs_input', 4, { id: 'asks', title: 'asks' }),
+    ],
+  };
+  const groups = trayGroups(
+    view,
+    [
+      machine({
+        running: [],
+        queued: [
+          { threadId: 'queued', title: 'queued', projectId: 'p', reason: 'waiting', retryAt: null },
+        ],
+      }),
+    ],
+    now,
+  );
+  expect(groups.map((g) => [g.label, g.rows.map((r) => r.title)])).toEqual([
+    ['等你', ['asks']],
+    ['xmon 的 MacBook Pro', ['queued']],
+  ]);
+});
+
 test('a computer groups its tasks: stalled first, then running oldest first, then queued', () => {
   const now = 100 * MIN;
   const view = { questions: [], entries: [entry(9, 'working', 1, { id: 'loose', title: 'loose' })] };

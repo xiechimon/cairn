@@ -213,12 +213,13 @@ export function sectionOf(
   now = Date.now(),
   waitsOnBlockers = false,
   starting = false,
+  waitingOnStep = false,
 ): TodoSection | null {
   if (isEndedPhase(row.phase)) {
     return row.phaseAt >= now - TASKS_RECENT_MS ? 'resolved' : null;
   }
   if (row.archivedAt !== null) return null;
-  if (ownership?.owner === 'owner') {
+  if (ownership?.owner === 'owner' || waitingOnStep) {
     return 'needs_input';
   }
   if (ownership === null && waitsOnBlockers) return 'up_next';

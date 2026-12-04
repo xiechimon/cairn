@@ -106,7 +106,7 @@ The server computes one more field next to `owner`, `section`, in one function `
 |---|---|---|---|
 | `null` (not listed) | archived in any phase other than `done` or `closed`; or `done` or `closed` with `phaseAt` older than 7 days | none | none |
 | `resolved` | phase `done` or `closed` with `phaseAt` within the last 7 days, archived or not | `Done` or `Closed` (the phase) | ink check, no color |
-| `needs_input` | `ownerOf` is `owner` with reason `question` or `confirm` | `Needs input`, then the reason (`Asked you a question.`, `Plan ready. Approve to start.`) | ochre needs-you glyph |
+| `needs_input` | `ownerOf` is `owner` with reason `question` or `confirm`; or the task's pending step has a waiting reason (`waitingOn`: a Runner that cannot take it, a quota hold or the repository lookup hold; `self-use-task-state.md` row 5), without changing `owner` | `Needs input`, then the reason (`Asked you a question.`, `Plan ready. Approve to start.`, or the waiting reason) | ochre needs-you glyph |
 | `ready_for_review` | `ownerOf` is `owner` with reason `review` | `Ready for review`, then the reason | ochre needs-you glyph |
 | `up_next` | phase `todo` | `Up next` | ink glyph |
 | `working` | everything else open: `queued`, `planning`, `building`, a `needs_input` or `failed` task owned by the Coordinator, a `review` waiting on the merge queue | `Working`, then who is on it (`Coordinator is on it.` when `owner = 'coordinator'`, else the run phrase from `status-words.ts`) | 6px green dot only while a run is active |

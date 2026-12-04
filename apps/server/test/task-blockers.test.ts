@@ -106,6 +106,7 @@ describe('blockedBy holds a task until its blockers are satisfied', () => {
   test('a task created behind an unfinished blocker is held, and released once the blocker is done', async () => {
     const blocker = await create();
     const id = await create({ blockedBy: [blocker] });
+    seedSessionRoute(H.s, { provider: 'stub-gw', modelId: 'stub-model-2' });
     expect(row(id).blockedBy).toEqual([blocker]);
     expect(sessions(id)[0]?.holdReason).toBe(BLOCKED_BY_HOLD);
     expect(getTodo(toolDeps(), id)).toMatchObject({ section: 'up_next' });

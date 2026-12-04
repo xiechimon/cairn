@@ -8,12 +8,18 @@ import {
 import {
   build as buildTable,
   chiefMessage,
+  machine as machineTable,
   message,
   project as projectTable,
   step as stepTable,
+  team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
+import {
+  BUILD_ABANDONED_STEP_MS,
+  sweepAbandonedBuildSteps,
+} from '../src/services/build-abandoned-sweep.js';
 import {
   applyBuildStepAction,
   applyStepFailure,
@@ -903,5 +909,59 @@ describe('needs you (#1800)', () => {
       .filter((notice) => notice.id.startsWith(`retry-parked-${w.buildId}-`));
     expect(notices).toHaveLength(1);
     expect(notices[0]?.content).toContain('runner disk full');
+  });
+});
+
+describe('the board follows the step', () => {
+  test('a task whose Runner disappears mid-step leaves Working and shows what it waits for', () => {
+    const w = openWorld();
+    seedSessionRoute(w.s, { provider: 'stub-gw', modelId: 'stub-model' });
+    const runner = w.s.db.select().from(machineTable).get()!;
+    w.s.db
+      .update(teamTable)
+      .set({ defaultMachineId: runner.id })
+      .where(eq(teamTable.id, w.s.team.id))
+      .run();
+    const claimedAt = nowMs() - BUILD_ABANDONED_STEP_MS - 60_000;
+    w.s.db
+      .update(stepTable)
+      .set({ machineId: runner.id, claimedAt })
+      .where(eq(stepTable.id, w.stepId))
+      .run();
+    expect(getTodo(w.s.svc, w.todoId)).toMatchObject({ section: 'working' });
+
+    w.s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, runner.id)).run();
+    sweepAbandonedBuildSteps(w.deps);
+
+    expect(w.s.db.select().from(stepTable).where(eq(stepTable.id, w.stepId)).get()?.status).toBe(
+      'pending',
+    );
+    const waiting = getTodo(w.s.svc, w.todoId);
+    expect(waiting).toMatchObject({ phase: 'building', owner: null, section: 'needs_input' });
+    expect(waiting?.waitingOn).toEqual({
+      on: 'machine',
+      retryAt: null,
+      waitingFor: { machineId: runner.id, name: runner.name },
+      blocked: { kind: 'machine-offline', missing: [] },
+    });
+    expect(groups(w).current).toEqual([]);
+
+    w.s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, runner.id)).run();
+    const back = getTodo(w.s.svc, w.todoId);
+    expect(back).toMatchObject({ section: 'working' });
+    expect(back?.waitingOn).toBeUndefined();
+  });
+
+  test('a task whose pending step is held for quota sits in the waiting group with its retry time', () => {
+    const w = openWorld();
+    const retryAt = nowMs() + 300_000;
+    w.s.db
+      .update(stepTable)
+      .set({ status: 'pending', holdReason: 'quota', holdUntil: retryAt })
+      .where(eq(stepTable.id, w.stepId))
+      .run();
+
+    const held = getTodo(w.s.svc, w.todoId);
+    expect(held).toMatchObject({ section: 'needs_input', waitingOn: { on: 'quota', retryAt } });
   });
 });
