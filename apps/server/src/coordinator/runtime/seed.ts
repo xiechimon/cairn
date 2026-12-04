@@ -7,7 +7,6 @@ import { STOPPED_NOTE } from './stopped-turn.js';
 
 export const SEED_MAX_ROWS = 100;
 export const SEED_ROW_MAX_CHARS = 8_000;
-const TOOL_ARGS_CHARS = 200;
 
 export interface SeedRow {
   id: string;
@@ -38,27 +37,20 @@ export function seedMessageText(row: SeedRow): { role: 'user' | 'assistant'; tex
   } catch {
     content = row.content;
   }
-  let role: 'user' | 'assistant';
-  let text: string;
   if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
-    const { kind, call } = content as {
-      kind?: unknown;
-      call?: { name?: unknown; arguments?: unknown };
-    };
-    if (kind === CHIEF_TURN_STOPPED_KIND) return { role: 'assistant', text: STOPPED_NOTE };
-    if (kind !== 'toolcall' || typeof call?.name !== 'string') return null;
-    role = 'assistant';
-    text = `[called ${call.name} ${JSON.stringify(call.arguments ?? {}).slice(0, TOOL_ARGS_CHARS)}]`;
-  } else {
-    text = blocksText(content).trim();
-    if (text === '' || text.startsWith('{')) return null;
-    if (row.role === 'assistant') role = 'assistant';
-    else if (row.role === 'user') {
-      role = 'user';
-      text = shortEvent(text, row.id) ?? text;
-    } else return null;
-    text = dropMailFence(text);
+    return (content as { kind?: unknown }).kind === CHIEF_TURN_STOPPED_KIND
+      ? { role: 'assistant', text: STOPPED_NOTE }
+      : null;
   }
+  let role: 'user' | 'assistant';
+  let text = blocksText(content).trim();
+  if (text === '' || text.startsWith('{')) return null;
+  if (row.role === 'assistant') role = 'assistant';
+  else if (row.role === 'user') {
+    role = 'user';
+    text = shortEvent(text, row.id) ?? text;
+  } else return null;
+  text = dropMailFence(text);
   if (text.length > SEED_ROW_MAX_CHARS) {
     text = `${text.slice(0, SEED_ROW_MAX_CHARS)}\n[cut: ${text.length} characters in all; read_history ids ["${row.id}"] offset ${SEED_ROW_MAX_CHARS} reads on]`;
   }

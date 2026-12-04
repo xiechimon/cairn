@@ -12,6 +12,7 @@ import {
   type SeedRow,
   seedCoordinator,
   seedMessages,
+  seedMessageText,
 } from '../../src/coordinator/runtime/seed.js';
 import { compactionMarkerId } from '../../src/services/compaction-state.js';
 
@@ -28,6 +29,15 @@ function tempDir(): string {
 }
 
 describe('seeding the Coordinator store from thread rows', () => {
+  const toolCallRow: SeedRow = {
+    id: 'c1',
+    role: 'assistant',
+    content: JSON.stringify({
+      kind: 'toolcall',
+      call: { id: 'c1', name: 'todos', arguments: { q: 1 }, result: 'HUGE' },
+    }),
+    createdAt: 22,
+  };
   const sampleRows: SeedRow[] = [
     {
       id: 'u1',
@@ -41,15 +51,7 @@ describe('seeding the Coordinator store from thread rows', () => {
       content: JSON.stringify([{ type: 'text', text: 'looking' }]),
       createdAt: 21,
     },
-    {
-      id: 'c1',
-      role: 'assistant',
-      content: JSON.stringify({
-        kind: 'toolcall',
-        call: { id: 'c1', name: 'todos', arguments: { q: 1 }, result: 'HUGE' },
-      }),
-      createdAt: 22,
-    },
+    toolCallRow,
     {
       id: 'a2',
       role: 'assistant',
@@ -58,15 +60,23 @@ describe('seeding the Coordinator store from thread rows', () => {
     },
   ];
 
-  it('renders rows like C3: events tagged, tool calls without results, long rows cut with a read_history pointer', () => {
+  it('renders rows like C3: events tagged, tool calls left out, long rows cut with a read_history pointer', () => {
     const messages = seedMessages(sampleRows);
     expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(messages[0]?.text).toBe(
       '[event failed] build 7 failed [full text: read_history ids ["u1"]]',
     );
-    expect(messages[1]?.text).toContain('looking\n\n[called todos {"q":1}]');
-    expect(messages[1]?.text).not.toContain('HUGE');
+    expect(messages[1]?.text).toMatch(/^looking\n\nx{100}/);
     expect(messages[1]?.text).toContain('read_history ids ["a2"]');
+    for (const message of messages) {
+      expect(message.text).not.toContain('[called ');
+      expect(message.text).not.toContain('todos');
+      expect(message.text).not.toContain('HUGE');
+    }
+  });
+
+  it('gives a stored tool call no seed text, so no summary input or seed turn shows it as words', () => {
+    expect(seedMessageText(toolCallRow)).toBeNull();
   });
 
   const threadRow = (id: string, role: string, content: unknown) => ({
@@ -108,6 +118,7 @@ describe('seeding the Coordinator store from thread rows', () => {
     await seedCoordinator(harness, sampleRows, { provider: 'stub', modelId: 'm' }, ctx);
     const view = await (await harness.root(ctx)).context(ctx);
     expect(view.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(JSON.stringify(view.messages)).not.toContain('[called ');
     await expect(
       seedCoordinator(harness, sampleRows, { provider: 'stub', modelId: 'm' }, ctx),
     ).rejects.toThrow(/already holds a conversation/);
