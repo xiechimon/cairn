@@ -53,8 +53,6 @@ export const PAGES: AuditPage[] = [
     name: 'new task home composer',
     url: '/app?scenario=01&pane=tasks&tab=scheduled',
     open: async (page) => {
-      await page.getByTestId('sidebar-reopen').click();
-      await page.mouse.move(700, 400);
       await page
         .getByRole('complementary')
         .locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' })
@@ -66,8 +64,6 @@ export const PAGES: AuditPage[] = [
     name: 'new task home composer filled',
     url: '/app?scenario=01&pane=tasks&tab=scheduled',
     open: async (page) => {
-      await page.getByTestId('sidebar-reopen').click();
-      await page.mouse.move(700, 400);
       await page
         .getByRole('complementary')
         .locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' })

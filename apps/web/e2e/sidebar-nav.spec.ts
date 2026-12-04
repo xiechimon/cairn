@@ -157,10 +157,6 @@ for (const locale of ['zh', 'en']) {
           .getByRole('complementary', { name: locale === 'zh' ? '任务' : 'Tasks', exact: true })
           .getByRole('tab', { name: locale === 'zh' ? '定时' : 'Schedules' }),
       ).toHaveAttribute('aria-selected', 'true');
-      if (layout === 'expanded') {
-        await page.getByTestId('sidebar-reopen').click();
-        await page.mouse.move(700, 400);
-      }
       await reveal();
       await expect(sidebar.locator('[aria-current="page"]')).toHaveCount(1);
       await expect(sidebar.locator('[aria-current="page"]')).toHaveAccessibleName(locale === 'zh' ? '定时' : 'Schedules');

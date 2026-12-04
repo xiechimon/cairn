@@ -10,8 +10,6 @@ const HOME = '/app?scenario=01&pane=tasks&tab=scheduled';
 
 const openHome = async (page: Page) => {
   await page.goto(HOME);
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page
     .getByRole('complementary')
     .locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' })

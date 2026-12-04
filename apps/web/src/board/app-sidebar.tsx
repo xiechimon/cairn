@@ -34,7 +34,7 @@ import { projectStatuses, waitingProjectIds } from './sidebar-projects.js';
 import { setSidebarRailed } from './sidebar-state.js';
 import { needsYouBadge } from './tasks-sections.js';
 import { THREAD_PARAM } from './thread-copy.js';
-import { useNarrow, usePanelDocked } from './use-narrow.js';
+import { useNarrow } from './use-narrow.js';
 import { useTasksView } from './use-tasks-view.js';
 import { PANE_PARAM, paneOf } from './work-panel.js';
 
@@ -157,7 +157,6 @@ export function AppSidebar({
   const searchResults = useSearchResults(search.query, live && search.open, teamId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(safeLocalStorage()));
   const narrow = useNarrow();
-  const docked = usePanelDocked();
   const drawerOpen = useDrawerOpen() && narrow;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   useDrawerSwipeClose(drawerOpen);
@@ -166,23 +165,13 @@ export function AppSidebar({
   useEffect(() => {
     setDrawerOpen(false);
   }, [locationKey]);
-  const panelOpen = useSidePanelOpen(location.pathname, location.search) && docked;
-  const conversation = conversationOf(location.search);
-  const [panelSeen, setPanelSeen] = useState({ open: panelOpen, conversation });
-  const [folded, setFolded] = useState(panelOpen);
-  if (panelSeen.open !== panelOpen || panelSeen.conversation !== conversation) {
-    setPanelSeen({ open: panelOpen, conversation });
-    if (panelSeen.conversation === conversation) setFolded(panelOpen);
-  }
-  const railed = collapsed || folded;
   const [collapsedByHand, setCollapsedByHand] = useState(false);
   const toggle = useCallback(() => {
-    const next = !railed;
-    setFolded(false);
+    const next = !collapsed;
     setCollapsed(next);
     setCollapsedByHand(next);
     safeSetItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
-  }, [railed]);
+  }, [collapsed]);
   const resolvedTodos = useMemo(
     () => todos ?? (live ? (todosQ.data ?? []).map(toDisplayTodo) : fixture.todos),
     [todos, live, todosQ.data, fixture.todos],
@@ -191,9 +180,9 @@ export function AppSidebar({
   const waiting = useMemo(() => waitingProjectIds(tasks), [tasks]);
   const statuses = useMemo(() => projectStatuses(tasks), [tasks]);
   useEffect(() => {
-    setSidebarRailed(!narrow && railed);
+    setSidebarRailed(!narrow && collapsed);
     return () => setSidebarRailed(false);
-  }, [narrow, railed]);
+  }, [narrow, collapsed]);
   const paramsProjectId = new URLSearchParams(location.search).get('project');
   const projectSettingsMatch = /^\/app\/project\/([^/]+)\/settings$/.exec(location.pathname);
   const titledProjectId =
@@ -370,7 +359,7 @@ export function AppSidebar({
             </DialogContent>
           </Dialog>
         </>
-      ) : railed ? (
+      ) : collapsed ? (
         <SidebarPeek armed={!collapsedByHand} onExpand={toggle}>
           <BoardSidebar collapsed onToggle={toggle} {...sidebarProps} />
         </SidebarPeek>

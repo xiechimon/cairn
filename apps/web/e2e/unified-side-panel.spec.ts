@@ -176,9 +176,6 @@ test.describe('unified side panel lifecycle and persistence', () => {
     ).toHaveAttribute('data-active', 'true');
 
     await expect(page).toHaveURL(/pane=tasks/);
-    const reopenSidebar = page.getByTestId('sidebar-reopen');
-    await expect(reopenSidebar).toBeVisible();
-    await reopenSidebar.click();
     const sidebar = page.locator('.board-shell > .board-sidebar');
     await expect(sidebar).toBeVisible();
     await sidebar.locator('[data-slot="sidebar-project-row"]').filter({ hasText: 'cairn' }).click();
@@ -194,8 +191,6 @@ test.describe('unified side panel lifecycle and persistence', () => {
     ).toHaveAttribute('data-active', 'true');
 
     await expect(page).toHaveURL(/pane=machines/);
-    await expect(reopenSidebar).toBeVisible();
-    await reopenSidebar.click();
     await expect(sidebar).toBeVisible();
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
@@ -208,8 +203,6 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
 
     await expect(page).toHaveURL(/pane=tasks/);
-    await expect(reopenSidebar).toBeVisible();
-    await reopenSidebar.click();
     await expect(sidebar).toBeVisible();
     await sidebar.locator('[data-slot="sidebar-project-row"]').filter({ hasText: 'cairn' }).click();
     await expect(page).toHaveURL(/project=proj-1/);
@@ -220,7 +213,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
     ).toHaveAttribute('data-active', 'true');
 
     await expect(sidebar).toBeVisible();
-    await expect(reopenSidebar).toHaveCount(0);
+    await expect(page.getByTestId('sidebar-reopen')).toHaveCount(0);
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
 

@@ -24,8 +24,6 @@ test('the settings icon opens the window on Account; Escape returns to the page 
   page,
 }) => {
   await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByTestId('sidebar-settings').click();
   await expect(page).toHaveURL(/\/app\/settings\/account\?/);
   await expect(settings(page)).toBeVisible();
@@ -81,8 +79,6 @@ test('section and scope changes keep the page settings will return to', async ({
   page,
 }) => {
   await page.goto('/app?scenario=model-routing&pane=tasks&tab=scheduled');
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByTestId('sidebar-settings').click();
   await navItem(page, 'routing').click();
   await expect(page).toHaveURL(/\/app\/settings\/routing\?scenario=model-routing/);
@@ -90,8 +86,6 @@ test('section and scope changes keep the page settings will return to', async ({
   await expect(page).toHaveURL(/\/app\?scenario=model-routing&pane=tasks&tab=scheduled$/);
 
   await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByTestId('sidebar-settings').click();
   await navItem(page, 'routing').click();
   await settings(page)

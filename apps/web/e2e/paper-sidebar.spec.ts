@@ -57,8 +57,6 @@ test('brand row, Coordinator, projects and footer stack top to bottom in a 220px
 test('`Coordinator` opens the home view and keeps the scenario', async ({ page }) => {
   await page.goto('/app?scenario=01&pane=tasks&tab=scheduled');
   await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   const home = sidebar(page).locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' });
   await expect(home).not.toHaveAttribute('aria-current');
 

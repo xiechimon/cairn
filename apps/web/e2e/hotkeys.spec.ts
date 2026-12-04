@@ -99,8 +99,6 @@ test('Space on a focused button activates it natively; ⌘J fires past button fo
 }) => {
   await page.goto(SCHEDULES);
   await page.waitForSelector('.board-sidebar', { state: 'attached' });
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   const searchRow = page.getByRole('button', { name: '搜索' });
   await expect(searchRow).toBeVisible();
 

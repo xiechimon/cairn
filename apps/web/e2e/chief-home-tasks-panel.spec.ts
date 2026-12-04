@@ -764,7 +764,6 @@ test('Schedules is a labelled row pinned above 新建项目, not a tree row or a
   await schedules.click();
   await expect(page).toHaveURL('/app?scenario=home-c&pane=tasks&tab=scheduled');
   await expect(panel(page).getByRole('tab', { name: '定时' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByTestId('sidebar-reopen').click();
   await expect(schedules).toHaveAttribute('aria-current', 'page');
   await expect(
     aside.locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }),
@@ -779,7 +778,6 @@ test('the old schedules URL opens the Tasks panel on 定时, and picking another
   const scheduledTab = panel(page).getByRole('tab', { name: '定时' });
   await expect(scheduledTab).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page).locator('[data-slot="schedule-row"]')).toHaveCount(3);
-  await page.getByTestId('sidebar-reopen').click();
   const row = page.getByTestId('sidebar-schedules');
   await expect(row).toHaveAttribute('aria-current', 'page');
 

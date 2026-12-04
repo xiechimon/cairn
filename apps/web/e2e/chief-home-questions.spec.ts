@@ -310,8 +310,6 @@ test('the tab title counts pending questions and the Coordinator row opens the q
   await page.goto('/app?pane=tasks&tab=scheduled');
   await expect(page).toHaveTitle('(2) Cairn');
   await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByRole('complementary').getByRole('button', { name: /Coordinator/ }).first().click();
   await expect(page).toHaveURL(/\/app(\?|$)/);
   await expect(page).not.toHaveURL(/tab=scheduled/);

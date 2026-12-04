@@ -36,8 +36,6 @@ test.describe('the Coordinator lives only on the home', () => {
 
   test('the sidebar Coordinator row from the schedules panel lands on the bare Coordinator page', async ({ page }) => {
     await page.goto('/app?scenario=11&pane=tasks&tab=scheduled');
-    await page.getByTestId('sidebar-reopen').click();
-    await page.mouse.move(700, 400);
     await page.getByRole('complementary').getByRole('button', { name: /Coordinator/ }).first().click();
     await expect(page).toHaveURL(/\/app\?scenario=11$/);
     await expect(page.getByTestId('home-c')).toBeVisible();
@@ -49,8 +47,7 @@ test.describe('the Coordinator lives only on the home', () => {
   }) => {
     await page.goto('/app?scenario=17b&thread=7ve0iOkQ-JBpSL98zSiGc');
     await expect(page.getByTestId('side-chat')).toBeVisible();
-    await expect(page.locator('.board-shell > .board-sidebar')).toHaveCount(0);
-    await page.getByTestId('sidebar-reopen').click();
+    await expect(page.locator('.board-shell > .board-sidebar')).toBeVisible();
     await page.getByRole('complementary').locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }).click();
     await expect(page).toHaveURL(/\/app\?scenario=17b$/);
     await expect(page.getByTestId('side-chat')).toHaveCount(0);

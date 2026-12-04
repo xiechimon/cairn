@@ -6,8 +6,6 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置' });
 
 test('settings open over the page they were opened from, which stays mounted', async ({ page }) => {
   await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
   const newSchedule = page.locator('[data-route="board"] [data-testid="schedule-new"]');
   await expect(newSchedule).toHaveCount(1);
@@ -43,8 +41,6 @@ test('a legacy settings URL opens the modal over the home and closes to it', asy
 
 test('browser back closes the modal even after switching sections', async ({ page }) => {
   await page.goto(`/app?${FLEET}&pane=tasks&tab=scheduled`);
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByTestId('sidebar-settings').click();
   await settings(page).locator('[data-settings-section="routing"]').click();
   await settings(page).locator('[data-settings-section="machines"]').click();

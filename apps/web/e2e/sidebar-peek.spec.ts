@@ -146,35 +146,34 @@ test.describe('wide screens', () => {
     await expectFull(page);
   });
 
-  test('opening a side panel collapses the sidebar and closing it restores the sidebar', async ({
-    page,
-  }) => {
+  test('opening and closing a side panel leaves the sidebar where it is', async ({ page }) => {
     await page.goto(HOME);
     await expectFull(page);
     await tasksToggle(page).click();
     await expect(page.locator('.side-panel')).toBeVisible();
-    await expectCollapsed(page);
-    const sheet = await page
-      .locator('.board-sheet')
-      .evaluate((el) => [el.getBoundingClientRect().left, getComputedStyle(el).borderLeftWidth]);
-    expect(sheet).toEqual([0, '0px']);
+    await expectFull(page);
     await tasksToggle(page).click();
     await expect(page.locator('.side-panel')).toHaveCount(0);
     await expectFull(page);
     expect(await page.evaluate((key) => localStorage.getItem(key), COLLAPSED)).not.toBe('1');
   });
 
-  test('a page opened with a panel or a task thread starts collapsed', async ({ page }) => {
+  test('a page opened with a panel or a task thread keeps the sidebar expanded', async ({
+    page,
+  }) => {
     await page.goto(`${HOME}&pane=tasks`);
-    await expectCollapsed(page);
+    await expect(page.locator('.side-panel')).toBeVisible();
+    await expectFull(page);
     await page.goto('/app?scenario=home-c&thread=home-c-working-a');
     await expect(page.getByTestId('side-chat')).toBeVisible();
-    await expectCollapsed(page);
+    await expectFull(page);
   });
 
   test('the toggle keeps its tooltip and stays on top while the peek is open', async ({ page }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, '1'), COLLAPSED);
     await page.goto(`${HOME}&pane=tasks`);
     await expect(reopen(page)).toHaveAttribute('aria-label', '展开侧边栏');
+    await page.mouse.move(700, 400);
     await reopen(page).hover();
     await expect(peek(page)).toHaveAttribute('data-open', '');
     await page.waitForTimeout(600);
@@ -186,24 +185,10 @@ test.describe('wide screens', () => {
     await expectFull(page);
   });
 
-  test('expanding while a panel is open sticks, also after the panel closes', async ({ page }) => {
-    await page.goto(`${HOME}&pane=tasks`);
-    await reopen(page).click();
-    await expectFull(page);
-    const made = page.getByTestId('home-c').getByRole('button', { name: '成果' });
-    await made.click();
-    await expect(page.locator('.side-panel')).toBeVisible();
-    await expectFull(page);
-    await made.click();
-    await expect(page.locator('.side-panel')).toHaveCount(0);
-    await expectFull(page);
-  });
-
-  test('switching projects never folds a sidebar expanded beside an open panel', async ({
+  test('switching between a project with an open panel and one without never moves the sidebar', async ({
     page,
   }) => {
-    await page.goto(`${HOME}&pane=tasks`);
-    await reopen(page).click();
+    await page.goto(HOME);
     const rows = docked(page).locator('[data-slot="sidebar-project-row"]');
     const projectName = (await rows.nth(1).innerText()).trim();
     await rows.nth(1).click();
@@ -212,8 +197,6 @@ test.describe('wide screens', () => {
     );
     await tasksToggle(page).click();
     await expect(page).toHaveURL(/pane=tasks/);
-    await expectCollapsed(page);
-    await reopen(page).click();
     await expectFull(page);
     await rows.nth(0).click();
     await expect(page).not.toHaveURL(/pane=/);

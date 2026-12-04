@@ -175,8 +175,6 @@ test('live face: route switches keep the draft (D6 zero regression)', async ({ p
   await expectDraft(input).toBe(DRAFT);
   await page.goto('/app?pane=tasks&tab=scheduled');
   await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
-  await page.getByTestId('sidebar-reopen').click();
-  await page.mouse.move(700, 400);
   await page.getByRole('complementary').locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }).click();
   await expect(page).toHaveURL(/\/app$/);
   await expectDraft(page.getByTestId('home-c').getByTestId('chief-composer-input')).toBe(DRAFT);
