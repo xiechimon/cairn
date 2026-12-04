@@ -131,7 +131,7 @@ describe('Coordinator turn state is sent once per session, then only what change
     const second = await turn('s2', 'second');
     expect(second?.instruction).toContain('second');
     expect(second?.instruction).toMatch(
-      /<turn_state>\nNow: \d{4}-\d{2}-\d{2} \d{2}:\d{2}, \w+ \([^)]+\)\. Take today's date and the year from this line, not from memory or a computer's clock\.\n<\/turn_state>/,
+      /<turn_state>\nNow: \d{4}-\d{2}-\d{2} \d{2}:\d{2}, \w+ \([^)]+\)\n<\/turn_state>/,
     );
     expect(second?.instruction).not.toContain('Running tasks');
   });
