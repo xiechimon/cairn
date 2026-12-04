@@ -500,3 +500,33 @@ test('an office file shows its extracted text, and one the server cannot read of
   await expect(fallback).toContainText('无法预览，下载查看');
   await expect(fallback.getByRole('button', { name: '下载' })).toBeVisible();
 });
+
+test('a workbook with several sheets shows one sheet at a time with a switcher at the bottom', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockLive(page, { threads: [], messages: HISTORY }, (path, route) =>
+    path === '/api/attachments/att-offers/document-preview'
+      ? route.fulfill({
+          json: {
+            kind: 'spreadsheet',
+            title: '三份 offer 对比',
+            sections: [
+              { title: '薪资', lines: ['公司 A | 45 万', '公司 B | 52 万'] },
+              { title: '福利', lines: ['公司 A | 六险一金', '公司 B | 补充医疗'] },
+            ],
+          },
+        })
+      : undefined,
+  );
+  await page.goto('/app?artifact=team-files/att-offers.xlsx&artifactName=offer对比.xlsx');
+  const panel = page.getByTestId('artifact-panel');
+  const document = panel.getByTestId('file-preview-document');
+  await expect(document).toContainText('公司 B | 52 万');
+  await expect(document).not.toContainText('补充医疗');
+  const switcher = panel.getByRole('tablist', { name: '工作表' });
+  await expect(switcher.getByRole('tab')).toHaveText(['薪资', '福利']);
+  const [switcherBox, bodyBox] = await Promise.all([switcher.boundingBox(), panel.getByTestId('artifact-body').boundingBox()]);
+  expect((switcherBox?.y ?? 0) + (switcherBox?.height ?? 0)).toBeGreaterThan((bodyBox?.y ?? 0) + (bodyBox?.height ?? 0) - 24);
+  await switcher.getByRole('tab', { name: '福利' }).click();
+  await expect(document).toContainText('补充医疗');
+  await expect(document).not.toContainText('52 万');
+});

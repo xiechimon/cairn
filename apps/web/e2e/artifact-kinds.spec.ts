@@ -72,6 +72,8 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const PNG_1200_1200_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="#ecebe6"/><circle cx="600" cy="600" r="400" fill="#9a6500"/></svg>`;
 
+const SMALL_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect width="240" height="160" fill="#ecebe6"/><circle cx="120" cy="80" r="50" fill="#9a6500"/></svg>`;
+
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
   'base64',
@@ -79,6 +81,7 @@ const PNG_1X1 = Buffer.from(
 
 const FILES: Record<string, { type: string; body: string | Buffer }> = {
   'att-sheet': { type: 'text/csv', body: '姓名,城市,分数\nAda,London,98\nGrace,"New York, NY",95\n' },
+  'att-notes3': { type: 'application/pdf', body: pdf(['Offer A', 'Offer B', 'Offer C'], [612, 792]) },
   'att-resume': { type: 'application/pdf', body: pdf(['Ada Lovelace, analyst'], [612, 792]) },
   'att-deck': {
     type: 'application/pdf',
@@ -87,6 +90,7 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
   'att-flow': { type: 'text/plain', body: 'flowchart LR\n  A[需求] --> B[设计] --> C[上线]\n' },
   'att-board': { type: 'application/json', body: SCENE },
   'att-photo': { type: 'image/svg+xml', body: PNG_1200_1200_SVG },
+  'att-small': { type: 'image/svg+xml', body: SMALL_SVG },
   'att-pic': { type: 'image/png', body: PNG_1X1 },
   'att-icon': { type: 'image/svg+xml', body: PNG_1200_1200_SVG },
   'att-page': {
@@ -446,4 +450,45 @@ test('Esc respects open menus, dialogs, and text inputs before closing the artif
 
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
+});
+
+test('an image smaller than the panel fills the panel width, and 适应 shows the whole image at its own size', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel } = await openArtifact(page, 'att-small.png', 'small.png');
+  const stage = panel.getByTestId('artifact-image-stage');
+  const img = panel.getByTestId('file-preview-image');
+  await expect(img).toBeVisible();
+  const fitBtn = panel.getByTestId('artifact-zoom-fit');
+  await expect(fitBtn).toHaveText(/^\d+%$/);
+  await expect
+    .poll(async () => {
+      const [stageBox, imgBox] = await Promise.all([stage.boundingBox(), img.boundingBox()]);
+      return Math.round((stageBox?.width ?? 0) - (imgBox?.width ?? 0));
+    })
+    .toBeLessThanOrEqual(18);
+  expect((await img.boundingBox())?.width ?? 0).toBeGreaterThan(240);
+  await fitBtn.click();
+  await expect(fitBtn).toHaveText('适应');
+  await expect.poll(async () => Math.round((await img.boundingBox())?.width ?? 0)).toBe(240);
+});
+
+test('a multi-page PDF shows its page position beside zoom and follows the scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { panel } = await openArtifact(page, 'att-notes3.pdf', 'offers.pdf');
+  await expect(panel.getByTestId('artifact-pdf-page')).toHaveCount(3);
+  const position = panel.getByTestId('artifact-pdf-position');
+  await expect(position).toHaveText('1 / 3');
+  await panel.getByTestId('artifact-pdf-page').nth(2).scrollIntoViewIfNeeded();
+  await expect(position).toHaveText('3 / 3');
+  const [zoomBox, positionBox, panelBox] = await Promise.all([
+    panel.getByTestId('artifact-zoom').boundingBox(),
+    position.boundingBox(),
+    panel.boundingBox(),
+  ]);
+  expect(positionBox?.x ?? 0).toBeGreaterThanOrEqual((zoomBox?.x ?? 0) + (zoomBox?.width ?? 0) - 1);
+  expect((positionBox?.x ?? 0) + (positionBox?.width ?? 0)).toBeLessThanOrEqual((panelBox?.x ?? 0) + (panelBox?.width ?? 0));
+
+  const single = await openArtifact(page, 'att-resume.pdf', 'resume.pdf');
+  await expect(single.panel.getByTestId('artifact-pdf-page')).toHaveCount(1);
+  await expect(single.panel.getByTestId('artifact-pdf-position')).toHaveCount(0);
 });

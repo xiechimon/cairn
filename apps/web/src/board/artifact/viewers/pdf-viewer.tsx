@@ -251,6 +251,43 @@ function useBox() {
   return { element, ref, ...box };
 }
 
+export interface PdfPosition {
+  current: number;
+  count: number;
+}
+
+function currentScrollPage(stage: HTMLElement): number {
+  const pages = [...stage.querySelectorAll<HTMLElement>('[data-testid="artifact-pdf-page"]')];
+  if (pages.length === 0) return 1;
+  if (stage.scrollTop + stage.clientHeight >= stage.scrollHeight - 2) return pages.length;
+  const line = stage.getBoundingClientRect().top + stage.clientHeight / 3;
+  let current = 1;
+  pages.forEach((page, index) => {
+    if (page.getBoundingClientRect().top <= line) current = index + 1;
+  });
+  return current;
+}
+
+function useScrollPosition(
+  stage: HTMLElement | null,
+  count: number,
+  onPosition: ((position: PdfPosition | null) => void) | undefined,
+) {
+  useEffect(() => {
+    if (stage === null || onPosition === undefined || count < 2) return;
+    const report = () => onPosition({ current: currentScrollPage(stage), count });
+    report();
+    stage.addEventListener('scroll', report, { passive: true });
+    const observer = new ResizeObserver(report);
+    observer.observe(stage);
+    return () => {
+      stage.removeEventListener('scroll', report);
+      observer.disconnect();
+      onPosition(null);
+    };
+  }, [stage, count, onPosition]);
+}
+
 export function isDeck(sizes: readonly PageSize[]): boolean {
   return sizes.length > 1 && sizes.every((size) => size.width > size.height);
 }
@@ -275,13 +312,13 @@ export function PdfViewer({
   zoom,
   onFitScale,
   onChange,
-  onPages,
+  onPosition,
 }: {
   src: string;
   zoom: Zoom;
   onFitScale: (scale: number) => void;
   onChange: (next: Zoom) => void;
-  onPages?: (count: number) => void;
+  onPosition?: (position: PdfPosition | null) => void;
 }) {
   const { t } = useI18n();
   const bytesQ = useFileBytes(src);
@@ -296,7 +333,6 @@ export function PdfViewer({
   const report = useCommentLayer()?.report;
   useEffect(() => {
     if (opened === null) return;
-    onPages?.(opened.doc.numPages);
     report?.({ pages: opened.doc.numPages });
     let live = true;
     void pdfWords(opened.doc).then(
@@ -312,9 +348,10 @@ export function PdfViewer({
     return () => {
       live = false;
     };
-  }, [opened, onPages, report]);
+  }, [opened, report]);
   const scale = zoom === 'fit' ? fit : zoom;
   usePinchZoom({ stage: deck ? null : element, content, scale, onChange });
+  useScrollPosition(deck ? null : element, opened?.sizes.length ?? 0, onPosition);
   if (bytesQ.isError || failed)
     return (
       <EmptyState
@@ -325,7 +362,15 @@ export function PdfViewer({
       />
     );
   if (opened !== null && deck)
-    return <PdfDeck opened={opened} zoom={zoom} onFitScale={onFitScale} onChange={onChange} />;
+    return (
+      <PdfDeck
+        opened={opened}
+        zoom={zoom}
+        onFitScale={onFitScale}
+        onChange={onChange}
+        onPosition={onPosition}
+      />
+    );
   return (
     <div
       ref={ref}
@@ -450,11 +495,13 @@ function PdfDeck({
   zoom,
   onFitScale,
   onChange,
+  onPosition,
 }: {
   opened: Opened;
   zoom: Zoom;
   onFitScale: (scale: number) => void;
   onChange: (next: Zoom) => void;
+  onPosition: ((position: PdfPosition | null) => void) | undefined;
 }) {
   const { t } = useI18n();
   const count = opened.sizes.length;
@@ -468,6 +515,11 @@ function PdfDeck({
   useEffect(() => onFitScale(fit), [fit, onFitScale]);
   const scale = zoom === 'fit' ? fit : zoom;
   usePinchZoom({ stage: stage.element, content, scale, onChange });
+  useEffect(() => {
+    if (count < 2 || onPosition === undefined) return;
+    onPosition({ current: current + 1, count });
+    return () => onPosition(null);
+  }, [current, count, onPosition]);
   const go = (next: number) => setCurrent(Math.min(count - 1, Math.max(0, next)));
   const layer = useCommentLayer();
   const focusedId = layer?.focusedId ?? null;

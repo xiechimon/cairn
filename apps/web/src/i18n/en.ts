@@ -3155,6 +3155,7 @@ export const EN: Record<string, string> = {
   放映: 'Present',
   未能全屏放映: 'Could not present full screen',
   幻灯片: 'Slides',
+  工作表: 'Sheets',
   '第 {n} 页': 'Page {n}',
   '{n} 页': '{n## page|# pages}',
   '文件 · {ext}': 'File · {ext}',

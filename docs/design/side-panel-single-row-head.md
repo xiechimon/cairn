@@ -38,22 +38,25 @@ A newcomer asks the Coordinator to compare three job offers and gets back a Mark
 - **A panel's title is a small menu** (close this panel, close other panels), so closing a panel keeps a keyboard and touch path now that tabs and their close buttons are gone.
 - **Download is both an icon and a menu row** (`D`), as in the prototype; `在浏览器打开` stays a menu row.
 - **A page keeps its existing tools** (zoom, viewport, source, share) beyond the four the prototype draws; at the default 560px they do not all fit beside a readable name, so the zoom stepper and the viewport switch show only when the panel is wider. The viewport stays in the title menu and zoom on its keys and pinch at every width. Undo: raise or drop the two `@max-[…]:hidden` wrappers in `page-artifact.tsx`.
+- **Image fill is a zoom value, not a mode.** An image narrower than the panel opens at the zoom that fills the panel width (capped at 400%), so the zoom button reads a percentage; `适应` (or `Cmd/Ctrl+0`) returns to the whole image at its own size. Larger images open on `适应` as before. Undo: delete the `filled` effect in `zoom-image.tsx`.
+- **A workbook's sheets are bottom tabs.** An `.xlsx` with more than one sheet shows one sheet at a time with a `工作表` tab strip under the body; one sheet shows no strip.
+- **PDF page position sits right of zoom** (`2 / 7`, scroll-driven for pages, current slide for a deck) and sheds below 360px of tool room, before the zoom stepper does at 340px, so it never clips a control; zoom is the control, the position is a read-out. Undo: raise or remove `@max-[360px]:hidden` on `artifact-pdf-position`.
 - **Two rows when one cannot hold the tools.** Below 340px of room the title and tools take the 44px row main used, so no control is lost on a phone.
 
 ## Edge cases
 
 | Edge case | What the user sees | Proving test | Slice/Status |
 |---|---|---|---|
-| One file open | The name once, in the title; the files button reads `打开的文件 1`; no tab | `apps/web/test/side-panel-head.test.ts` | this change |
-| Five files open | One title, the count 5, no other file's name in the head; the title menu lists all five | `apps/web/test/side-panel-head.test.ts` | this change |
-| A panel is showing while files are open | The title is the panel's name, its icon is current, no file title or tool; the files button keeps its count | `apps/web/test/side-panel-head.test.ts` | this change |
-| `关闭其他文件` with panels open, `关闭其他面板` with files open | Only the other files, or only the other panels, close; each closed item runs its release hook | `apps/web/test/side-panel-store.test.ts` | this change |
-| Switching and closing files from the title menu | The clicked file shows; a row's close removes that file and keeps the current one; closing the last file returns to the previous panel or closes the side panel | `apps/web/e2e/chief-files.spec.ts` | this change |
-| Closing a panel that holds a browser stream or a trace | The panel's icon menu or title menu closes it and the stream, control lease and trace are released as before | `apps/web/e2e/unified-side-panel.spec.ts` | this change |
-| A page in the default 560px panel beside the chat | One row, the name readable, every shown control inside the panel; the viewport switch is in the title menu and returns to the row in full screen | `apps/web/e2e/design-view.spec.ts` | this change |
-| 390px phone | The chat / file switch, files button and close on the first row; the title and tools on a second row with no horizontal overflow | `apps/web/e2e/design-view.spec.ts` | this change |
-| Long file name | The name clips inside its own button; no tool moves or leaves the panel | `apps/web/e2e/artifact-comments.spec.ts` | this change |
-| Mac desktop window with the panel leftmost | The first head control still starts past the traffic lights | `apps/web/e2e/shell-desktop-titlebar-inset.spec.ts` | this change |
-| An image smaller than the panel | It fills the panel width by default and `适应` still shows the whole image | `apps/web/e2e/artifact-kinds.spec.ts` | later: slice 2 of this plan (body details) |
-| A workbook with several sheets | A sheet switcher at the bottom shows one sheet at a time | `apps/web/e2e/chief-files.spec.ts` | later: slice 2 of this plan (body details) |
-| A multi-page PDF | The head shows the page position beside zoom | `apps/web/e2e/artifact-kinds.spec.ts` | later: slice 2 of this plan (body details) |
+| One file open | The name once, in the title; the files button reads `打开的文件 1`; no tab | `apps/web/test/side-panel-head.test.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| Five files open | One title, the count 5, no other file's name in the head; the title menu lists all five | `apps/web/test/side-panel-head.test.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| A panel is showing while files are open | The title is the panel's name, its icon is current, no file title or tool; the files button keeps its count | `apps/web/test/side-panel-head.test.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| `关闭其他文件` with panels open, `关闭其他面板` with files open | Only the other files, or only the other panels, close; each closed item runs its release hook | `apps/web/test/side-panel-store.test.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| Switching and closing files from the title menu | The clicked file shows; a row's close removes that file and keeps the current one; closing the last file returns to the previous panel or closes the side panel | `apps/web/e2e/chief-files.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| Closing a panel that holds a browser stream or a trace | The panel's icon menu or title menu closes it and the stream, control lease and trace are released as before | `apps/web/e2e/unified-side-panel.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| A page in the default 560px panel beside the chat | One row, the name readable, every shown control inside the panel; the viewport switch is in the title menu and returns to the row in full screen | `apps/web/e2e/design-view.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| 390px phone | The chat / file switch, files button and close on the first row; the title and tools on a second row with no horizontal overflow | `apps/web/e2e/design-view.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| Long file name | The name clips inside its own button; no tool moves or leaves the panel | `apps/web/e2e/artifact-comments.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| Mac desktop window with the panel leftmost | The first head control still starts past the traffic lights | `apps/web/e2e/shell-desktop-titlebar-inset.spec.ts` | later: landed in slice 1 (536cd7945, 358382e8c) |
+| An image smaller than the panel | It fills the panel width by default and `适应` still shows the whole image | `apps/web/e2e/artifact-kinds.spec.ts`, `apps/web/test/zoom.test.ts` | this change |
+| A workbook with several sheets | A sheet switcher at the bottom shows one sheet at a time | `apps/web/e2e/chief-files.spec.ts` | this change |
+| A multi-page PDF | The head shows the page position beside zoom | `apps/web/e2e/artifact-kinds.spec.ts` | this change |

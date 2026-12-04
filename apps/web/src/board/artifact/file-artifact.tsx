@@ -60,7 +60,7 @@ import { CodeComments } from './viewers/code-comments.js';
 import { DeckPager, useFullscreen } from './viewers/deck-pager.js';
 import { DocxViewer } from './viewers/docx-viewer.js';
 import { MarkdownComments } from './viewers/markdown-comments.js';
-import { PdfViewer } from './viewers/pdf-viewer.js';
+import { type PdfPosition, PdfViewer } from './viewers/pdf-viewer.js';
 import { SheetViewer } from './viewers/sheet-viewer.js';
 import type { SceneReader } from './viewers/whiteboard-canvas.js';
 import { WhiteboardViewer } from './viewers/whiteboard-viewer.js';
@@ -396,6 +396,7 @@ function FileView({
   const [mode, setMode] = useState<Mode>('preview');
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [fitScale, setFitScale] = useState(1);
+  const [pdfPosition, setPdfPosition] = useState<PdfPosition | null>(null);
   const zoomSupported =
     kind === 'image' ||
     kind === 'pdf' ||
@@ -490,7 +491,13 @@ function FileView({
         />
       ))
     ) : kind === 'pdf' ? (
-      <PdfViewer src={src} zoom={zoom} onFitScale={setFitScale} onChange={setZoom} />
+      <PdfViewer
+        src={src}
+        zoom={zoom}
+        onFitScale={setFitScale}
+        onChange={setZoom}
+        onPosition={setPdfPosition}
+      />
     ) : artifactKind === 'docx' ? (
       <DocxViewer src={src} fallback={extracted} />
     ) : kind === 'markdown' ? (
@@ -565,6 +572,14 @@ function FileView({
   const controls = (
     <>
       {zoomSupported && <ZoomControl zoom={zoom} fitScale={fitScale} onChange={setZoom} />}
+      {kind === 'pdf' && pdfPosition !== null && (
+        <span
+          data-testid="artifact-pdf-position"
+          className="px-1 text-meta whitespace-nowrap text-content-secondary tabular-nums @max-[360px]:hidden"
+        >
+          {pdfPosition.current} / {pdfPosition.count}
+        </span>
+      )}
       {artifactKind === 'whiteboard' && save !== null && mode === 'preview' && (
         <>
           {editing && (

@@ -1,9 +1,9 @@
 import { ImageOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EmptyState } from '../../../components/empty-state.js';
 import { useI18n } from '../../../i18n/provider.js';
 import { RegionSurface } from '../file-comments.js';
-import { MIN_ZOOM, usePinchZoom, type Zoom } from './zoom.js';
+import { fillZoom, MIN_ZOOM, usePinchZoom, type Zoom } from './zoom.js';
 
 interface Box {
   left: number;
@@ -70,6 +70,15 @@ export function ZoomImage({
     observer.observe(stage);
     return () => observer.disconnect();
   }, [stage, natural, onFitScale]);
+
+  const filled = useRef(false);
+  useEffect(() => {
+    if (filled.current || stage === null || natural === null || stage.clientWidth === 0) return;
+    filled.current = true;
+    const inset = 2 * Number.parseFloat(getComputedStyle(stage).paddingLeft);
+    const fill = fillZoom(stage.clientWidth, inset, natural.width);
+    if (zoom === 'fit' && fill !== null) onChange(fill);
+  }, [stage, natural, zoom, onChange]);
 
   const scale = zoom === 'fit' ? fitScale : zoom;
   usePinchZoom({ stage, content: image, scale, onChange });

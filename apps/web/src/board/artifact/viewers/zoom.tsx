@@ -31,6 +31,12 @@ export function clampZoom(scale: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, scale));
 }
 
+export function fillZoom(stageWidth: number, inset: number, naturalWidth: number): number | null {
+  if (stageWidth <= 0 || naturalWidth <= 0) return null;
+  const fill = (stageWidth - inset) / naturalWidth;
+  return fill > 1.01 ? Math.min(MAX_ZOOM, fill) : null;
+}
+
 export function stepZoom(current: number, direction: 1 | -1): number {
   if (direction > 0) return STEPS.find((step) => step > current + 0.001) ?? MAX_ZOOM;
   return [...STEPS].reverse().find((step) => step < current - 0.001) ?? MIN_ZOOM;

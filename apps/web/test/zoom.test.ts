@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  fillZoom,
   nextPinchZoom,
   stepZoom,
   zoomAnchorRatio,
@@ -8,6 +9,14 @@ import {
 } from '../src/board/artifact/viewers/zoom.js';
 
 describe('zoom math and shortcuts', () => {
+  test('fillZoom widens an image narrower than the stage to its padded width, capped at 400%', () => {
+    expect(fillZoom(556, 16, 240)).toBeCloseTo(2.25, 5);
+    expect(fillZoom(556, 16, 20)).toBe(4);
+    expect(fillZoom(556, 16, 540)).toBeNull();
+    expect(fillZoom(556, 16, 1200)).toBeNull();
+    expect(fillZoom(0, 16, 240)).toBeNull();
+  });
+
   test('stepZoom steps up and down including sub-25% fit scales', () => {
     expect(stepZoom(1, 1)).toBe(1.25);
     expect(stepZoom(1, -1)).toBe(0.75);
