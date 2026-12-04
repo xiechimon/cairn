@@ -1,6 +1,6 @@
 ---
 name: verify-step-claim
-description: TLA+ model checking (TLC, one command ~1 minute) of cairn's step claim / heartbeat / abandoned release / finish report / stop-on-close. Use when changing tryClaim, heartbeatStep, ownedStep, finishStep, sweepAbandonedBuildSteps, sweepStaleMachines, sweepQuotaWaitSteps, stopActiveStepsAfterExit, fetchStop, the scheduler tick order, or the daemon's claim loop, recover, deliverStop, runStep heartbeat / session registration / finish.
+description: TLA+ model checking of step claim, heartbeat, abandoned release, finish report, and stop-on-close. Use when changing scheduler or daemon claim, lease, heartbeat, stop, recovery, or finish paths.
 ---
 
 # verify-step-claim

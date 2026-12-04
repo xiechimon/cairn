@@ -1,6 +1,6 @@
 ---
 name: verify-cairn
-description: Drive cairn on a scratch stack (free server and Vite ports recorded in the worktree's ports.json) and prove a user journey with screenshots, console errors, and failed requests. Use when a change needs live UI evidence. Deterministic steps are scripts/glass.mjs. This file is only the flow and the judgment calls.
+description: Use when a change needs live UI evidence. Drives cairn on a scratch server/Vite stack and proves a journey with screenshots, console errors, and failed requests; deterministic steps live in scripts/glass.mjs.
 ---
 
 # verify-cairn

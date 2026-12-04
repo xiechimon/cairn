@@ -1,6 +1,6 @@
 ---
 name: design-cairn
-description: Use when a task or brief touches apps/web/src (new screen, UI fix, copy, layout, state handling). Carries the cairn UI brief template, draft-first rule for main surfaces, seed-missing-states rule, and procedure skills.
+description: Use when a task touches apps/web/src UI, copy, layout, or state handling. Provides the UI brief, draft-first rule, missing-state seeding, and procedure pointers.
 ---
 
 # design-cairn

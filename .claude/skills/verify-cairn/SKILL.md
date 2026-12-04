@@ -1,6 +1,6 @@
 ---
 name: verify-cairn
-description: Behavior verification for cairn - spin up an isolated live stack (server and vite dev on free ports allocated per worktree and recorded in its ports.json, independent CAIRN_HOME scratch), Playwright walks real user journeys (new task / create API key / search / theme), evidence (screenshots + API JSON + SQLite rows) available for review. Use when proving a live feature after a change; fixture-surface regression goes through apps/web e2e, not this skill.
+description: Use when proving a cairn change in a live UI. Spins up an isolated server/web stack, walks real journeys with Playwright, and collects screenshot/API/database evidence; fixture-surface regression belongs in apps/web e2e.
 ---
 
 # verify-cairn

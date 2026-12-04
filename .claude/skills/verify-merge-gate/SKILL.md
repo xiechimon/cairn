@@ -1,6 +1,6 @@
 ---
 name: verify-merge-gate
-description: TLA+ model checking for Cairn's local landing, plus a historical model of the retired verdict gate. Use when changing applyMergeLanding, decideLocalMerge, landLocalMerge, localMergeAuthorizationRefusal or localMergeRecheckAuthorization.
+description: TLA+ model checking of local/PR landing. Use when changing merge landing, authorization, recheck, or review-head binding paths.
 ---
 
 # verify-merge-gate

@@ -8,8 +8,8 @@
     },
     ".claude/skills/design-cairn/SKILL.md": {
       "bodyBytes": 1827,
-      "descriptionBytes": 218,
-      "totalBytes": 2086
+      "descriptionBytes": 161,
+      "totalBytes": 2029
     },
     ".claude/skills/maintain-verify-cairn/SKILL.md": {
       "bodyBytes": 651,
@@ -33,23 +33,23 @@
     },
     ".claude/skills/verify-cairn/SKILL.md": {
       "bodyBytes": 5048,
-      "descriptionBytes": 457,
-      "totalBytes": 5546
+      "descriptionBytes": 220,
+      "totalBytes": 5309
     },
     ".claude/skills/verify-merge-gate/SKILL.md": {
       "bodyBytes": 956,
-      "descriptionBytes": 236,
-      "totalBytes": 1238
+      "descriptionBytes": 127,
+      "totalBytes": 1129
     },
     ".claude/skills/verify-step-claim/SKILL.md": {
       "bodyBytes": 1066,
-      "descriptionBytes": 432,
-      "totalBytes": 1544
+      "descriptionBytes": 194,
+      "totalBytes": 1306
     },
     ".cursor/skills/verify-cairn/SKILL.md": {
       "bodyBytes": 3272,
-      "descriptionBytes": 313,
-      "totalBytes": 3626
+      "descriptionBytes": 208,
+      "totalBytes": 3521
     }
   }
 }
