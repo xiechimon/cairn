@@ -504,4 +504,74 @@ describe('ACP structured failure codes (real child processes)', () => {
       expect.objectContaining({ configId: 'thought_level', value: 'xhigh' }),
     ]);
   });
+  function devinSourceWithThoughtLevels(logFile: string, levels: string[] | null): string {
+    return [
+      ...FAKE_AGENT_PRELUDE,
+      `const logFile = ${JSON.stringify(logFile)};`,
+      `const levels = ${JSON.stringify(levels)};`,
+      'const thought = (cur) => ({ id: "thought_level", name: "Thought", category: "thought_level", type: "select", currentValue: cur, options: levels.map((value) => ({ value, name: value })) });',
+      'const model = { id: "model", name: "Model", category: "model", type: "select", currentValue: "swe-2-1-medium", options: [{ value: "swe-2-1-medium", name: "SWE-2.1" }] };',
+      'const configs = () => (levels === null ? [model] : [model, thought("medium")]);',
+      'const modes = { currentModeId: "accept-edits", availableModes: [{ id: "accept-edits", name: "Accept edits" }, { id: "bypass", name: "Bypass" }] };',
+      'for await (const line of createInterface({ input: process.stdin })) {',
+      '  const msg = JSON.parse(line);',
+      '  if (msg.method === "initialize") {',
+      '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: {} } });',
+      '  } else if (msg.method === "session/new") {',
+      '    send({ id: msg.id, result: { sessionId: "d1", configOptions: configs(), modes } });',
+      '  } else if (msg.method === "session/set_config_option") {',
+      '    appendFileSync(logFile, JSON.stringify(msg.params) + "\\n");',
+      '    send({ id: msg.id, result: { configOptions: configs() } });',
+      '  } else if (msg.method === "session/set_mode") {',
+      '    send({ id: msg.id, result: {} });',
+      '  }',
+      '}',
+    ].join('\n');
+  }
+
+  const devinXhighOpts = (dir: string): SessionOpts => ({
+    provider: { kind: 'api_key', providerId: 'devin' },
+    modelId: 'swe-2-1-xhigh',
+    thinkingLevel: 'xhigh',
+    cwd: dir,
+    prompt: 'Fix the issue.',
+  });
+
+  test('Devin offering swe-2-1 but not the xhigh level fails as config naming the model and level, never running a lower level', async () => {
+    const dir = tempDir('acp-devin-level-not-offered');
+    const logFile = join(dir, 'requests.log');
+    const bin = writeExecutableScript(
+      dir,
+      'devin-no-xhigh',
+      devinSourceWithThoughtLevels(logFile, ['low', 'medium', 'high']),
+    );
+    const caught = await failureOf(
+      { harness: 'devin', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      devinXhighOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    const failure = caught as StepFailureError;
+    expect(failure.failureCode).toBe('config');
+    expect(failure.message).toContain('swe-2-1');
+    expect(failure.message).toContain('xhigh');
+  });
+
+  test('Devin offering swe-2-1 with no thought_level option at all fails as config instead of running at its default', async () => {
+    const dir = tempDir('acp-devin-no-thought-option');
+    const logFile = join(dir, 'requests.log');
+    const bin = writeExecutableScript(
+      dir,
+      'devin-no-thought',
+      devinSourceWithThoughtLevels(logFile, null),
+    );
+    const caught = await failureOf(
+      { harness: 'devin', command: bin, args: ['acp'], initializeTimeoutMs: 2_000 },
+      devinXhighOpts(dir),
+    );
+    expect(caught).toBeInstanceOf(StepFailureError);
+    const failure = caught as StepFailureError;
+    expect(failure.failureCode).toBe('config');
+    expect(failure.message).toContain('swe-2-1');
+    expect(failure.message).toContain('xhigh');
+  });
 });

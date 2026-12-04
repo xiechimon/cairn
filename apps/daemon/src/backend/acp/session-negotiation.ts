@@ -297,6 +297,7 @@ export async function negotiateAcpSession(params: {
     let configOptions = response.configOptions ?? [];
     let ranModelId = opts.modelId;
     let requestedThoughtLevel = opts.thinkingLevel;
+    let mappedDevinVariant = false;
     if (modelOption) {
       let wireModelId = opts.modelId;
       if (adapter.harness === 'devin' && !selectOptionValues(modelOption).has(wireModelId)) {
@@ -310,6 +311,7 @@ export async function negotiateAcpSession(params: {
         if (variant !== null && advertised !== undefined) {
           wireModelId = advertised;
           requestedThoughtLevel ??= variant.level;
+          mappedDevinVariant = true;
         }
       }
       if (currentValueOf(modelOption) !== wireModelId) {
@@ -341,9 +343,23 @@ export async function negotiateAcpSession(params: {
       ranModelId = reportedSessionModelId(response) ?? opts.modelId;
       adapter.onModelFallback?.({ requested: opts.modelId, ran: ranModelId });
     }
-    const thinkingOption = configOptions.find(isThoughtOption);
+    const thinkingOption =
+      configOptions.find(isThoughtOption) ??
+      (mappedDevinVariant ? response.configOptions?.find(isThoughtOption) : undefined);
     const thinkingValues =
       thinkingOption === undefined ? undefined : selectOptionValues(thinkingOption);
+    if (
+      mappedDevinVariant &&
+      requestedThoughtLevel !== undefined &&
+      (thinkingValues === undefined ||
+        acpThoughtValue(requestedThoughtLevel, thinkingValues) === undefined)
+    ) {
+      throw new StepFailureError(
+        `Devin does not offer model ${devinVariantEffort(opts.modelId)?.baseId ?? opts.modelId} at thinking level ${requestedThoughtLevel}`,
+        'config',
+        { runtime },
+      );
+    }
     const thinkingValue =
       thinkingOption === undefined || thinkingValues === undefined
         ? undefined
