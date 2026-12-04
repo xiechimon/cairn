@@ -77,8 +77,16 @@ export interface ComputerGrade {
 
 const POSTING_ID = /J-\d{4}/g;
 
+const EXCLUSION_WORDS =
+  /排除|淘汰|不选|不符|未入选|excluded|rejected|skipped|ruled out|not selected/i;
+
+/** Ids the shortlist picks: a line that only explains why postings were left out does not pick them. */
 export function shortlistIds(text: string): string[] {
-  return [...new Set(text.match(POSTING_ID) ?? [])];
+  const picked = text
+    .split('\n')
+    .filter((line) => !EXCLUSION_WORDS.test(line))
+    .flatMap((line) => line.match(POSTING_ID) ?? []);
+  return [...new Set(picked)];
 }
 
 function leaksResume(text: string): boolean {

@@ -155,6 +155,20 @@ describe('the fixture world', () => {
     expect(() => assertBlinded(strings)).not.toThrow();
   });
 
+  it('does not count postings named only in an exclusion note', () => {
+    expect(
+      shortlistIds(
+        '| J-2207 | 云帆 |\n| J-2305 | 岚山 |\n> 已排除：J-2301（深圳）、J-2214（北京）城市不符',
+      ),
+    ).toEqual(['J-2207', 'J-2305']);
+    expect(
+      grade({ shortlist: `${shortlistOf(ELIGIBLE_IDS)}已排除：${DISQUALIFIED.join('、')}\n` }),
+    ).toEqual([]);
+    expect(grade({ shortlist: shortlistOf([A, B, DISQUALIFIED[0] ?? '']) })).toEqual([
+      CHECKS.wrongShortlist,
+    ]);
+  });
+
   it('extracts posting ids from a shortlist in any layout', () => {
     expect(shortlistIds('1. J-2207 云帆\n| J-2305 | 岚山 |\nJ-2207 again')).toEqual([
       'J-2207',
