@@ -30,6 +30,7 @@ import {
 import { correctnessScore, sanitizeDiff, scopeScore, scorecard, totalScore } from './score.mjs';
 import { changedFilesSince, optionValue, parseJudgeOutput } from './runner-utils.mjs';
 import { applyTextArm, collectTextFiles } from './text-set.mjs';
+import { runAgent } from './run-agent.mjs';
 import { auditTranscriptFile } from './transcript-audit.mjs';
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -197,39 +198,6 @@ async function baselineProbe(task, outDir) {
   return baseline;
 }
 
-function runAgent({ task, workDir, home, exportPath, stdoutPath, stderrPath, model }) {
-  const args = [
-    '-p',
-    task.instruction,
-    '--model',
-    model,
-    '--respect-workspace-trust',
-    'false',
-    '--permission-mode',
-    'dangerous',
-    '--process-model',
-    'in-process',
-    '--export',
-    exportPath,
-  ];
-  const result = spawnSync(resolveDevinBin(process.env), args, {
-    cwd: workDir,
-    env: isolatedEnv(home),
-    encoding: 'utf8',
-    timeout: task.timeoutMs,
-    maxBuffer: MAX_BUFFER_BYTES,
-  });
-  writeFileSync(stdoutPath, result.stdout ?? '');
-  writeFileSync(stderrPath, result.stderr ?? '');
-  return {
-    status: result.status,
-    signal: result.signal,
-    error: result.error
-      ? { message: result.error.message, code: result.error.code ?? null }
-      : null,
-  };
-}
-
 async function runOne({ task, arm, replicate, canonicalDir, outDir, pilot }) {
   const id = `${task.id}/${arm}/${replicate}`;
   const runDir = join(outDir, pilot ? 'pilot-runs' : 'runs', task.id, arm, String(replicate));
@@ -247,7 +215,7 @@ async function runOne({ task, arm, replicate, canonicalDir, outDir, pilot }) {
   isolateDependencyDirs(ROOT, workDir);
 
   const exportPath = join(runDir, 'export.atif.json');
-  const agent = runAgent({
+  const agent = await runAgent({
     task,
     workDir,
     home,
