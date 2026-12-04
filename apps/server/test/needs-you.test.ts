@@ -1,4 +1,4 @@
-import { chiefNoticeContentSchema, needsYouQuerySchema } from '@cairn/shared';
+import { needsYouQuerySchema } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import {
