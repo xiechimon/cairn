@@ -1,7 +1,7 @@
 # Cairn Development Rules
 
 - **UI (`apps/web/src`)**: read `apps/web/DESIGN.md`, invoke `design-cairn`, and run `node scripts/design-rules-for.mjs <paths>` before reading or editing (`/design.html` is the living style guide).
-- **Features & behavior**: benchmark [OpenBot](https://github.com/nightly-labs/openbot) ([architecture](https://github.com/nightly-labs/openbot/blob/main/docs/ARCHITECTURE.md) and source) before designing or changing user-facing features, starting from `docs/research/openbot-feature-audit-2026-12-02.md`; keep `apps/web/DESIGN.md` for visual craft.
+- **Tier-1 product design**: benchmark [OpenBot](https://github.com/nightly-labs/openbot) ([architecture](https://github.com/nightly-labs/openbot/blob/main/docs/ARCHITECTURE.md) and source) before designing user-facing behavior, starting from `docs/research/openbot-feature-audit-2026-12-02.md`; keep `apps/web/DESIGN.md` for visual craft.
 
 ## Safety
 
