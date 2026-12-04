@@ -35,13 +35,14 @@ function put(
 }
 
 function turnContext(prompt: string, trigger: 'user' | 'wake' = 'user') {
-  const ownerMessageId = seedOwnerMessage(H.s.db, H.threadId, prompt);
   const id = enqueueChiefStep(H.s.svc, H.threadId, {
     prompt,
     ...(trigger === 'user'
-      ? { trigger: 'user' as const }
-      : { trigger: 'wake' as const, provenance: 'test' }),
-    ownerMessageIds: [ownerMessageId],
+      ? {
+          trigger: 'user' as const,
+          ownerMessageIds: [seedOwnerMessage(H.s.db, H.threadId, prompt)],
+        }
+      : { trigger: 'wake' as const, provenance: 'test', ownerMessageIds: [] }),
   });
   const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
   const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;

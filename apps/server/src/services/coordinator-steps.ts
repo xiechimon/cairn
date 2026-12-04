@@ -69,6 +69,7 @@ import {
 } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { chiefRowOf } from './chief-rows.js';
+import { isOwnerTurn } from './chief-store.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { scanTeamSkills } from './computer-skills.js';
 import { coordinatorRunsOnPi } from './coordinator-context.js';
@@ -477,6 +478,27 @@ function replyLanguageWords(db: Db, stepRow: StepRow, threadRow: ThreadRow): str
   return stripTurnContext(prompt);
 }
 
+function ownerWordsOfTurn(db: Db, stepRow: StepRow, threadRow: ThreadRow): string | null {
+  if (parseChiefTrigger(stepRow.prompt) === 'user') return stepRow.prompt ?? '';
+  if (!isOwnerTurn(stepRow)) return null;
+  const ids = stepRow.ownerMessageIds ?? [];
+  const rows = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(
+      and(
+        inArray(chiefMessage.id, ids),
+        eq(chiefMessage.threadId, threadRow.id),
+        eq(chiefMessage.role, 'user'),
+      ),
+    )
+    .all();
+  return ids
+    .map((id) => ownerTextOf(rows.find((row) => row.id === id)?.content))
+    .filter((words) => words.trim() !== '')
+    .join('\n');
+}
+
 function offlineOwnBrowserNote(deps: MachineDeps, threadRow: ThreadRow): string | null {
   if (!isOwner(deps.db, threadRow.userId)) return null;
   const hosts = deps.db
@@ -506,10 +528,11 @@ export function chiefTurnContext(
   const ctx = chiefClaimContext(deps, threadRow.id);
   const trigger = parseChiefTrigger(stepRow.prompt);
   const systemPrompt = ctx?.systemPrompt ?? '';
+  const ownerWords = ctx ? ownerWordsOfTurn(deps.db, stepRow, threadRow) : null;
   let routeSection = '';
-  if (ctx && trigger === 'user') {
+  if (ownerWords !== null) {
     const hint = suggestSkillsForMessage(
-      stepRow.prompt ?? '',
+      ownerWords,
       scanTeamSkills(deps).map((s) => ({
         id: s.id,
         name: s.name,
@@ -547,11 +570,11 @@ export function chiefTurnContext(
     threadId: threadRow.id,
   });
   const recall =
-    ctx && trigger === 'user' && agentId !== null
+    ownerWords !== null && agentId !== null
       ? recallMemorySection(
           deps.db,
           { agentId, teamId: threadRow.teamId, threadId: threadRow.id },
-          stripTurnContext(stepRow.prompt ?? ''),
+          stripTurnContext(ownerWords),
           [
             ...injected.memories.map((memory) => `${memory.title}\n${memory.content}`),
             ...(project === null ? [] : [project.text]),
