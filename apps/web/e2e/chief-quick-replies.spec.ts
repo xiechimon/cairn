@@ -42,6 +42,9 @@ async function waitForQuickReplyLayout(page: Page) {
     .locator('[data-slot="message-scroller-viewport"][data-pending-scroll]')
     .waitFor({ state: 'detached' });
   await chips(page).first().waitFor({ state: 'visible' });
+  await chips(page).evaluateAll((els) =>
+    Promise.all(els.flatMap((el) => el.getAnimations()).map((animation) => animation.finished)),
+  );
 }
 
 function state(over: Partial<MockState> = {}): MockState {
