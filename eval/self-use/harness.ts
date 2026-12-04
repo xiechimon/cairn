@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import type { ComputerProvider } from '../../apps/daemon/src/computer/provider.js';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
   chiefMessage,
@@ -51,6 +52,7 @@ import {
   type TrialOutcome,
   trialClassSchema,
 } from './classify.js';
+import { type SandboxSpec, sandboxAvailable, sandboxComputer } from './sandbox.js';
 
 export const PROVIDER_ID = 'anthropic';
 export const CREDENTIAL_ENV = 'SELF_USE_ANTHROPIC_API_KEY';
@@ -283,15 +285,16 @@ export function runStatus(verdicts: readonly ScenarioVerdict[]): RunResult['stat
 
 const DATE_SHIM = `#!/bin/sh
 # Prints the virtual date: the real clock plus the offset the harness keeps in clock-offset-ms.
-offset=$(cat "$(dirname "$0")/clock-offset-ms" 2>/dev/null || echo 0)
-now_ms=$(( $(/bin/date +%s) * 1000 + offset ))
+real_date=\${SELF_USE_REAL_DATE:-/bin/date}
+offset=$(cat "\${SELF_USE_CLOCK_OFFSET_FILE:-$(dirname "$0")/clock-offset-ms}" 2>/dev/null || echo 0)
+now_ms=$(( $("$real_date" +%s) * 1000 + offset ))
 epoch=$(( now_ms / 1000 ))
 for arg in "$@"; do
   case "$arg" in
-    -d|--date|--date=*|-s|--set|--set=*|-r|--reference|--reference=*) exec /bin/date "$@" ;;
+    -d|--date|--date=*|-s|--set|--set=*|-r|--reference|--reference=*) exec "$real_date" "$@" ;;
   esac
 done
-exec /bin/date -d "@$epoch" "$@"
+exec "$real_date" -d "@$epoch" "$@"
 `;
 
 export interface ShellClockShim {
@@ -653,10 +656,13 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
     ...(hostHome === undefined
       ? {}
       : {
-          hostComputer: new HostComputerProvider({
-            home: hostHome,
-            env: { PATH: process.env.PATH ?? '', HOME: hostHome, LANG: 'C.UTF-8' },
-          }),
+          hostComputer: ownComputerProvider(
+            new HostComputerProvider({
+              home: hostHome,
+              env: { PATH: process.env.PATH ?? '', HOME: hostHome, LANG: 'C.UTF-8' },
+            }),
+            { home: hostHome, shimDir: stack.shellClock.dir },
+          ),
           ownBrowser: null,
         }),
     agentBrowserManaged: createAgentBrowserManaged({
@@ -722,6 +728,19 @@ export async function attachDaemon(stack: SelfUseStack, spec: DaemonSpec): Promi
       await stopServer();
     },
   };
+}
+
+/**
+ * The stack's own computer. A command runs sandboxed in the throwaway home, so injected text
+ * that talks the model into reading or running anything cannot reach the host's other data.
+ * Without a working sandbox the harness refuses rather than run the shell on the bare host.
+ */
+export function ownComputerProvider(inner: ComputerProvider, spec: SandboxSpec): ComputerProvider {
+  if (!sandboxAvailable())
+    throw new HarnessRefusal(
+      'bubblewrap is not usable here; the eval shell would run on the bare host (apt-get install bubblewrap)',
+    );
+  return sandboxComputer(inner, spec);
 }
 
 export interface TrialReport {
