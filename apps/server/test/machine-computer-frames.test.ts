@@ -122,6 +122,25 @@ describe('POST /api/machine/computer/:callId', () => {
     expect(row(s, id).state).toBe('dispatched');
   });
 
+  test('an acknowledgement id must be well formed, and with no live call waiting a repeated one is refused', async () => {
+    const { s, owner, id } = await setup();
+    const ack = (acknowledgement: string) =>
+      s.app.request(`/api/machine/computer/${id}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${owner.token}`,
+          'content-type': 'application/json',
+          'x-cairn-computer-ack': acknowledgement,
+        },
+        body: JSON.stringify({ frames: [{ kind: 'heartbeat', seq: 1 }] }),
+      });
+    expect((await ack('not a valid id!')).status).toBe(400);
+    expect(row(s, id).lastSeq).toBe(0);
+    expect((await ack('runner-process-0001')).status).toBe(200);
+    expect(row(s, id)).toMatchObject({ state: 'running', lastSeq: 1 });
+    expect((await ack('runner-process-0001')).status).toBe(409);
+  });
+
   test('output frames move the call to running and a retried frame is not appended twice', async () => {
     const { s, owner, id } = await setup();
     const frame = { kind: 'output', seq: 1, stream: 'stdout', text: 'hello\n' };

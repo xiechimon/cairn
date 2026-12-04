@@ -1,6 +1,8 @@
 import type { ToolCallRecord } from '@cairn/shared';
 import {
+  COMPUTER_ACK_HEADER,
   claudeRateLimitReportSchema,
+  computerAcknowledgementSchema,
   computerCallIdSchema,
   isServerVersionNewer,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
@@ -1044,12 +1046,19 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
       () => jsonBody(c),
       async (row, decoded) => {
         const body = parseWith(machineComputerFramesBodySchema, decoded, 'body');
+        const acknowledgement = c.req.header(COMPUTER_ACK_HEADER);
         return c.json(
-          receiveComputerFrames(ctx.db, ctx.hub, row.id, callId, body.frames, {
-            machineHub: ctx.machineHub,
-            convHub: ctx.convHub,
-            user: ctx.user,
-          }),
+          receiveComputerFrames(
+            ctx.db,
+            ctx.hub,
+            row.id,
+            callId,
+            body.frames,
+            { machineHub: ctx.machineHub, convHub: ctx.convHub, user: ctx.user },
+            acknowledgement === undefined
+              ? undefined
+              : parseWith(computerAcknowledgementSchema, acknowledgement, COMPUTER_ACK_HEADER),
+          ),
         );
       },
     );

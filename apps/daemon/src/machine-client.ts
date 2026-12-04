@@ -6,6 +6,7 @@ import {
   type ClaimedStep,
   type ClaudeCodeReport,
   type ClaudeRateLimitReport,
+  COMPUTER_ACK_HEADER,
   isConnectionFailure,
   type MachineAntigravityLoginEventBody,
   type MachineAntigravityUsageProbeClaim,
@@ -331,6 +332,7 @@ export interface MachineApi {
   ): Promise<MachineComputerFramesResponse>;
   acknowledgeComputerCall?(
     callId: string,
+    acknowledgement: string,
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse>;
   downloadComputerAttachment?(callId: string, signal?: AbortSignal): Promise<Buffer>;
@@ -427,13 +429,14 @@ export class MachineClient implements MachineApi {
     opts: {
       bearer?: string;
       body?: unknown;
+      headers?: Record<string, string>;
       signal?: AbortSignal;
       parse?: (raw: unknown) => T;
       raw?: boolean;
     } = {},
   ): Promise<T> {
     const token = opts.bearer ?? this.opts.getToken?.();
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...opts.headers };
     if (token) headers.authorization = `Bearer ${token}`;
     if (opts.body !== undefined) headers['content-type'] = 'application/json';
     const res = await this.fetchImpl(this.url(path), {
@@ -1200,9 +1203,15 @@ export class MachineClient implements MachineApi {
 
   async acknowledgeComputerCall(
     callId: string,
+    acknowledgement: string,
     signal?: AbortSignal,
   ): Promise<MachineComputerFramesResponse> {
-    return this.computerFrames(callId, { frames: [{ kind: 'heartbeat', seq: 1 }] }, signal);
+    return this.request('POST', `/api/machine/computer/${callId}`, {
+      body: { frames: [{ kind: 'heartbeat', seq: 1 }] },
+      headers: { [COMPUTER_ACK_HEADER]: acknowledgement },
+      signal,
+      parse: (raw) => machineComputerFramesResponseSchema.parse(raw),
+    });
   }
 
   async downloadComputerAttachment(callId: string, signal?: AbortSignal): Promise<Buffer> {

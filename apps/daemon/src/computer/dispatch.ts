@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   AGENT_BROWSER_UNAVAILABLE_PREFIX,
   type BrowserSecretGrantItem,
@@ -172,6 +174,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
   >();
   const seenCalls = new Set<string>();
   const acknowledges = options.client.acknowledgeComputerCall !== undefined;
+  const acknowledgement = randomBytes(16).toString('base64url');
   let closing = false;
   const postingLifetime = new AbortController();
   const desktopScreen = new DesktopScreen({ now });
@@ -188,16 +191,33 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     }
   }
 
-  async function admit(call: ComputerCall): Promise<'run' | 'cancelled' | 'gone' | 'unreachable'> {
+  async function admit(call: ComputerCall): Promise<'run' | 'cancelled' | 'gone'> {
     if (options.client.acknowledgeComputerCall === undefined) return 'run';
-    try {
-      const answer = await options.client.acknowledgeComputerCall(
-        call.callId,
-        AbortSignal.any([postingLifetime.signal, AbortSignal.timeout(FRAME_POST_TIMEOUT_MS)]),
-      );
-      return answer.cancelled ? 'cancelled' : 'run';
-    } catch (error) {
-      return isTerminalPostError(error) ? 'gone' : 'unreachable';
+    let backoff = options.retryBaseMs ?? 500;
+    for (;;) {
+      const remaining = call.deadlineAt - now();
+      if (remaining <= 0 || postingLifetime.signal.aborted) return 'gone';
+      try {
+        const answer = await options.client.acknowledgeComputerCall(
+          call.callId,
+          acknowledgement,
+          AbortSignal.any([
+            postingLifetime.signal,
+            AbortSignal.timeout(Math.min(FRAME_POST_TIMEOUT_MS, remaining)),
+          ]),
+        );
+        return answer.cancelled ? 'cancelled' : 'run';
+      } catch (error) {
+        if (isTerminalPostError(error)) return 'gone';
+      }
+      try {
+        await delay(Math.max(0, Math.min(backoff, call.deadlineAt - now())), undefined, {
+          signal: postingLifetime.signal,
+        });
+      } catch {
+        return 'gone';
+      }
+      backoff = Math.min(backoff * 2, options.retryMaxMs ?? 5_000);
     }
   }
 
@@ -825,10 +845,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
 
   async function admitAndHandle(call: ComputerCall, controller: AbortController): Promise<void> {
     const admission = await admit(call);
-    if (admission === 'unreachable') {
-      seenCalls.delete(call.callId);
-      return;
-    }
     if (admission === 'gone') return;
     if (admission === 'cancelled' || controller.signal.aborted) {
       await refuse(call, NOT_STARTED_MESSAGE);

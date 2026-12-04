@@ -49,6 +49,10 @@ export const STAGE_ATTACHMENT_TIMEOUT_MS = 30_000;
 
 export const computerCallIdSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
+export const COMPUTER_ACK_HEADER = 'x-cairn-computer-ack';
+
+export const computerAcknowledgementSchema = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/);
+
 export const COMPUTER_IMAGE_MAX_BASE64_CHARS = 4 * 1024 * 1024;
 export const COMPUTER_IMAGES_MAX = 4;
 export const COMPUTER_FRAME_TEXT_MAX_CHARS = 64 * 1024;

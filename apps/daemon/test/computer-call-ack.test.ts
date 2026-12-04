@@ -11,21 +11,22 @@ import type { ComputerProvider } from '../src/computer/provider.js';
 import { MachineApiError, MachineClient } from '../src/machine-client.js';
 import { boot, FakeMachineApi, waitFor } from './machine-loop-harness.js';
 
-type Ack = (callId: string) => Promise<MachineComputerFramesResponse>;
+type Ack = (callId: string, acknowledgement: string) => Promise<MachineComputerFramesResponse>;
 
-function shellCall(callId = 'a'.repeat(64)): ComputerCall {
+function shellCall(callId = 'a'.repeat(64), deadlineAt = Date.now() + 60_000): ComputerCall {
   return {
     callId,
     stepId: 'step-1',
     tool: 'user_computer_shell',
     params: { command: 'echo hi' },
-    deadlineAt: Date.now() + 60_000,
+    deadlineAt,
   };
 }
 
 function runner(ack: Ack = async () => ({ ok: true, cancelled: false })) {
   const log: string[] = [];
   const frames: ComputerFrame[] = [];
+  const acknowledgements: string[] = [];
   const host: ComputerProvider = {
     async execute(request) {
       log.push(`run ${request.argv.at(-1)}`);
@@ -59,9 +60,10 @@ function runner(ack: Ack = async () => ({ ok: true, cancelled: false })) {
     retryBaseMs: 5,
     retryMaxMs: 20,
     client: {
-      acknowledgeComputerCall: async (callId: string) => {
+      acknowledgeComputerCall: async (callId: string, acknowledgement: string) => {
         log.push('ack');
-        return ack(callId);
+        acknowledgements.push(acknowledgement);
+        return ack(callId, acknowledgement);
       },
       computerFrames: async (_callId: string, body: MachineComputerFramesBody) => {
         frames.push(...body.frames);
@@ -69,7 +71,7 @@ function runner(ack: Ack = async () => ({ ok: true, cancelled: false })) {
       },
     },
   });
-  return { dispatcher, log, frames };
+  return { dispatcher, log, frames, acknowledgements };
 }
 
 describe('a computer call is acknowledged before it runs', () => {
@@ -108,20 +110,40 @@ describe('a computer call is acknowledged before it runs', () => {
     await mac.dispatcher.close();
   });
 
-  test('an acknowledgement that cannot reach the server runs nothing, and the next push runs the call once', async () => {
+  test('an acknowledgement whose answer is lost is sent again with the same id, and the call runs once', async () => {
     let attempts = 0;
     const mac = runner(async () => {
       attempts += 1;
-      if (attempts === 1) throw new TypeError('fetch failed');
+      if (attempts <= 2) throw new TypeError('fetch failed');
       return { ok: true, cancelled: false };
     });
     await mac.dispatcher.dispatch(shellCall());
-    expect(mac.log).toEqual(['ack']);
-    expect(mac.frames).toEqual([]);
     await mac.dispatcher.dispatch(shellCall());
-    await mac.dispatcher.dispatch(shellCall());
-    expect(mac.log).toEqual(['ack', 'ack', 'run echo hi']);
+    expect(mac.log).toEqual(['ack', 'ack', 'ack', 'run echo hi']);
+    expect(new Set(mac.acknowledgements).size).toBe(1);
     await mac.dispatcher.close();
+  });
+
+  test('an acknowledgement that never gets through stops at the deadline and runs nothing', async () => {
+    const mac = runner(async () => {
+      throw new TypeError('fetch failed');
+    });
+    await mac.dispatcher.dispatch(shellCall('d'.repeat(64), Date.now() + 150));
+    expect(mac.log.length).toBeGreaterThan(1);
+    expect(mac.log).not.toContain('run echo hi');
+    expect(mac.frames).toEqual([]);
+    await mac.dispatcher.close();
+  });
+
+  test('each runner process acknowledges under its own id', async () => {
+    const first = runner();
+    const second = runner();
+    await first.dispatcher.dispatch(shellCall());
+    await second.dispatcher.dispatch(shellCall('e'.repeat(64)));
+    expect(first.acknowledgements[0]).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(first.acknowledgements[0]).not.toBe(second.acknowledgements[0]);
+    await first.dispatcher.close();
+    await second.dispatcher.close();
   });
 });
 
@@ -156,7 +178,8 @@ describe('a call delivered more than once runs once', () => {
 
 describe('the runner side of the acknowledgement', () => {
   test('the client acknowledges with frame 1 on the frames endpoint an older server already accepts', async () => {
-    const posts: { method: string; path: string; body: unknown }[] = [];
+    const posts: { method: string; path: string; body: unknown; acknowledgement: string | null }[] =
+      [];
     const client = new MachineClient({
       serverUrl: 'http://server',
       getToken: () => 't',
@@ -165,17 +188,19 @@ describe('the runner side of the acknowledgement', () => {
           method: init?.method ?? 'GET',
           path: new URL(String(input)).pathname,
           body: JSON.parse(String(init?.body)),
+          acknowledgement: new Headers(init?.headers).get('x-cairn-computer-ack'),
         });
         return Response.json({ ok: true, cancelled: true });
       },
     });
-    const answer = await client.acknowledgeComputerCall('c'.repeat(64));
+    const answer = await client.acknowledgeComputerCall('c'.repeat(64), 'runner-process-1');
     expect(answer).toEqual({ ok: true, cancelled: true });
     expect(posts).toEqual([
       {
         method: 'POST',
         path: `/api/machine/computer/${'c'.repeat(64)}`,
         body: { frames: [{ kind: 'heartbeat', seq: 1 }] },
+        acknowledgement: 'runner-process-1',
       },
     ]);
   });

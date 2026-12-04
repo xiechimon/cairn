@@ -465,6 +465,7 @@ export function receiveComputerFrames(
   callId: string,
   frames: readonly ComputerFrame[],
   wakeDeps?: ComputerCallWakeDeps,
+  acknowledgement?: string,
 ): MachineComputerFramesResponse {
   const result = db.transaction((tx) => {
     const row = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
@@ -491,6 +492,14 @@ export function receiveComputerFrames(
     const fresh = ordered.filter((f) => f.seq > row.lastSeq);
     const cancelled = row.state === 'cancelled';
     if (fresh.length === 0) {
+      if (acknowledgement !== undefined && !cancelled) {
+        if (FINISHED_STATES.has(row.state)) {
+          throw new HttpError(409, `computer call already ${row.state}`);
+        }
+        if (getPendingComputerCall(callId)?.acknowledgedBy !== acknowledgement) {
+          throw new HttpError(409, 'computer call already acknowledged by another runner');
+        }
+      }
       return {
         response: { ok: true as const, cancelled },
         pending: null,
@@ -506,6 +515,9 @@ export function receiveComputerFrames(
     const secrets = browserSecretsForRedaction(callId, now);
     const { patch, pending } = applyFrames(row, fresh, now, secrets);
     tx.update(computerCall).set(patch).where(eq(computerCall.id, callId)).run();
+    const waiter = getPendingComputerCall(callId);
+    if (acknowledgement !== undefined && waiter !== undefined)
+      waiter.acknowledgedBy = acknowledgement;
     const finished = patch.finishedAt !== undefined || cancelled;
     return {
       response: { ok: true as const, cancelled },

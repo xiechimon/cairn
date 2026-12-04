@@ -35,7 +35,7 @@ afterEach(() => {
   server = null;
 });
 
-function boot(opts: { acknowledges?: boolean; offlineGraceMs?: number } = {}) {
+function boot(opts: { acknowledges?: boolean; offlineGraceMs?: number; faults?: AckFaults } = {}) {
   const s = bootServer(
     opts.offlineGraceMs === undefined ? {} : { offlineGraceMs: opts.offlineGraceMs },
   );
@@ -109,7 +109,7 @@ function boot(opts: { acknowledges?: boolean; offlineGraceMs?: number } = {}) {
     attachmentsDir: s.attachmentsDir,
     skillsDir: s.skillsDir,
   };
-  return { s, deps, mac: macRunner(s, opts.acknowledges !== false) };
+  return { s, deps, mac: macRunner(s, opts.acknowledges !== false, opts.faults) };
 }
 
 function asRunnerError(error: unknown): never {
@@ -119,12 +119,18 @@ function asRunnerError(error: unknown): never {
   throw error;
 }
 
-function macRunner(s: TestServer, acknowledges: boolean) {
+interface AckFaults {
+  holdAck?: Promise<void>;
+  loseAckAnswers?: number;
+}
+
+function macRunner(s: TestServer, acknowledges: boolean, faults: AckFaults = {}) {
   const runs: string[] = [];
   const wakeDeps = { machineHub: s.machineHub, convHub: s.convHub, user: s.user };
-  const post = async (callId: string, frames: ComputerFrame[]) => {
+  let answersToLose = faults.loseAckAnswers ?? 0;
+  const post = async (callId: string, frames: ComputerFrame[], acknowledgement?: string) => {
     try {
-      return receiveComputerFrames(s.db, s.hub, MAC, callId, frames, wakeDeps);
+      return receiveComputerFrames(s.db, s.hub, MAC, callId, frames, wakeDeps, acknowledgement);
     } catch (error) {
       return asRunnerError(error);
     }
@@ -165,8 +171,15 @@ function macRunner(s: TestServer, acknowledges: boolean) {
       computerFrames: (callId, body) => post(callId, body.frames),
       ...(acknowledges
         ? {
-            acknowledgeComputerCall: (callId: string) =>
-              post(callId, [{ kind: 'heartbeat', seq: 1 }]),
+            acknowledgeComputerCall: async (callId: string, acknowledgement: string) => {
+              await faults.holdAck;
+              const answer = await post(callId, [{ kind: 'heartbeat', seq: 1 }], acknowledgement);
+              if (answersToLose > 0) {
+                answersToLose -= 1;
+                throw new TypeError('fetch failed');
+              }
+              return answer;
+            },
           }
         : {}),
     },
@@ -348,6 +361,65 @@ describe('a computer call reaches a Mac that acknowledges calls', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(mac.pushed).toEqual([]);
     expect(mac.runs).toEqual([]);
+    await mac.close();
+  });
+});
+
+describe('the acknowledgement belongs to the runner process that made it', () => {
+  test('a call that reaches an old and a new runner process on the same Mac runs once', async () => {
+    let releaseOld: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    const { s, deps, mac: oldProcess } = boot({ faults: { holdAck: held } });
+    oldProcess.connect();
+    const answer = run(deps, 'tc-two', 'echo two-processes');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const newProcess = macRunner(s, true);
+    newProcess.connect();
+    expect((await answer).text).toContain('shell-output');
+    releaseOld();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(newProcess.runs).toEqual(['echo two-processes']);
+    expect(oldProcess.runs).toEqual([]);
+    await oldProcess.close();
+    await newProcess.close();
+  });
+
+  test('a runner whose acknowledgement landed but whose answer was lost asks again and runs the call once', async () => {
+    const { s, deps, mac } = boot({ faults: { loseAckAnswers: 1 } });
+    mac.connect();
+    const result = await run(deps, 'tc-lost-answer', 'echo answer-lost');
+    expect(result.text).toContain('shell-output');
+    expect(mac.runs).toEqual(['echo answer-lost']);
+    expect(row(s, 'tc-lost-answer').state).toBe('done');
+    await mac.close();
+  });
+
+  test('a repeated acknowledgement for a call that already ended is refused', async () => {
+    const { s, deps, mac } = boot();
+    mac.connect(() => 'drop');
+    void run(deps, 'tc-ended', 'echo ended').catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const id = computerCallId('step-a', 'tc-ended');
+    const ack = () =>
+      receiveComputerFrames(
+        s.db,
+        s.hub,
+        MAC,
+        id,
+        [{ kind: 'heartbeat', seq: 1 }],
+        undefined,
+        'runner-a',
+      );
+    expect(ack()).toEqual({ ok: true, cancelled: false });
+    expect(ack()).toEqual({ ok: true, cancelled: false });
+    s.db
+      .update(computerCallTable)
+      .set({ state: 'interrupted', finishedAt: Date.now() })
+      .where(eq(computerCallTable.id, id))
+      .run();
+    expect(ack).toThrow(expect.objectContaining({ status: 409 }));
     await mac.close();
   });
 });

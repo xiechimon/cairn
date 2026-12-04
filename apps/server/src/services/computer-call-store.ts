@@ -69,6 +69,7 @@ export interface PendingComputerCall {
   hub: TeamStreamHub;
   wakeDeps: ComputerCallWakeDeps;
   delivery?: ComputerCallDelivery;
+  acknowledgedBy?: string;
   resolve: (result: ComputerRelayResult) => void;
   dispose: () => void;
 }
