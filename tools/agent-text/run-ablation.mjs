@@ -28,7 +28,7 @@ import {
   overlayCommitFiles,
 } from '../../eval/harness/snapshot.ts';
 import { correctnessScore, sanitizeDiff, scopeScore, scorecard, totalScore } from './score.mjs';
-import { changedFilesSince, parseJudgeOutput } from './runner-utils.mjs';
+import { changedFilesSince, optionValue, parseJudgeOutput } from './runner-utils.mjs';
 import { applyTextArm, collectTextFiles } from './text-set.mjs';
 import { auditTranscriptFile } from './transcript-audit.mjs';
 
@@ -461,12 +461,12 @@ async function main() {
   const args = process.argv.slice(2);
   const outDir = resolve(args[args.indexOf('--out') + 1] ?? join(tmpdir(), 'agent-text-ablation'));
   const pilot = args.includes('--pilot');
-  const replicateCount = pilot ? 1 : Number(args[args.indexOf('--replicates') + 1] ?? 3);
-  const workers = Number(args[args.indexOf('--workers') + 1] ?? 3);
+  const replicateCount = pilot ? 1 : Number(optionValue(args, '--replicates') ?? 3);
+  const workers = Number(optionValue(args, '--workers') ?? 3);
   const skipAgents = args.includes('--skip-agents');
   const judgeOnly = args.includes('--judge-only');
-  const taskFilter = args[args.indexOf('--task') + 1] ?? null;
-  const armFilter = args[args.indexOf('--arm') + 1] ?? null;
+  const taskFilter = optionValue(args, '--task');
+  const armFilter = optionValue(args, '--arm');
   mkdirSync(outDir, { recursive: true });
   const tasks = loadTasks().filter((task) => taskFilter === null || task.id === taskFilter);
   if (tasks.length === 0) throw new Error(`no tasks matched ${taskFilter}`);

@@ -2,6 +2,11 @@ import { spawnSync } from 'node:child_process';
 
 const MAX_BUFFER_BYTES = 16 * 1024 * 1024;
 
+export function optionValue(args, name) {
+  const index = args.indexOf(name);
+  return index === -1 ? null : (args[index + 1] ?? null);
+}
+
 function git(workDir, args) {
   return spawnSync('git', args, {
     cwd: workDir,

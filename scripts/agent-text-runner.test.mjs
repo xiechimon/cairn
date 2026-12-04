@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { changedFilesSince, parseJudgeOutput } from '../tools/agent-text/runner-utils.mjs';
+import {
+  changedFilesSince,
+  optionValue,
+  parseJudgeOutput,
+} from '../tools/agent-text/runner-utils.mjs';
 
 test('changedFilesSince includes committed and uncommitted agent changes but excludes nothing else', () => {
   const root = mkdtempSync(join(tmpdir(), 'agent-text-git-'));
@@ -42,4 +46,11 @@ test('judge parser accepts bare JSON and rejects markdown or invalid scores', ()
   });
   assert.equal(parseJudgeOutput('```json\n{"score":2,"reason":"bad"}\n```'), null);
   assert.equal(parseJudgeOutput('no json'), null);
+});
+
+test('optionValue distinguishes absent flags from positional arguments', () => {
+  assert.equal(optionValue(['--out', 'x'], '--task'), null);
+  assert.equal(optionValue(['--out', 'x'], '--arm'), null);
+  assert.equal(optionValue(['--task', 'server'], '--task'), 'server');
+  assert.equal(optionValue(['--replicates', '2'], '--replicates'), '2');
 });
