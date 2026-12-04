@@ -226,7 +226,7 @@ test('shared barrel pruning targets consumers of exported symbols and excludes u
   }
 });
 
-test('vitest-light selects affected tests with --preflight-direct before deciding whether fish and zsh must be installed', () => {
+test('vitest-light selects affected tests with --preflight-direct before deciding whether fish and zsh must be installed, then installs them from the package cache for the runner image', () => {
   const workflow = readFileSync(
     resolve(import.meta.dirname, '../.github/workflows/ci.yml'),
     'utf8',
@@ -239,6 +239,9 @@ test('vitest-light selects affected tests with --preflight-direct before decidin
   assert.match(lightSection, /CAIRN_VITEST_SELECTION/);
   assert.match(lightSection, /--preflight-direct/);
   assert.match(lightSection, /skipping fish\/zsh install/);
+  assert.match(lightSection, /key=fish-zsh-debs-\$\{ImageOS/);
+  assert.match(lightSection, /sudo dpkg -i "\$debs"\/\*\.deb/);
+  assert.doesNotMatch(lightSection, /ci-retry\.sh sudo apt-get install[^\n]*fish/);
 });
 
 test('shouldIncludeRepoReaders defers blanket repo-reading tests on preflight product-code changes only', () => {

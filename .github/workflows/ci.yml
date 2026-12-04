@@ -327,12 +327,49 @@ jobs:
           fi
 
       - name: Install fish and zsh for the login shell tests
+        id: shells
         run: |
           if [ -n "${CAIRN_VITEST_SELECTION:-}" ] && ! grep -qE '(shell-env|host-shell-confinement|host-developer-access)\.test\.' "$CAIRN_VITEST_SELECTION"; then
             echo "skipping fish/zsh install: no login-shell tests selected"
             exit 0
           fi
-          command -v fish zsh >/dev/null || { bash scripts/ci-retry.sh sudo apt-get update -q && bash scripts/ci-retry.sh sudo apt-get install -y -q --no-install-recommends fish zsh; }
+          command -v fish zsh >/dev/null && exit 0
+          echo "needed=true" >> "$GITHUB_OUTPUT"
+          echo "key=fish-zsh-debs-${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the fish and zsh packages
+        id: shell-debs
+        if: steps.shells.outputs.needed == 'true'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/fish-zsh-debs
+          key: ${{ steps.shells.outputs.key }}
+
+      # Both Ubuntu apt mirrors intermittently throttle runners to a few kB/s, so the packages come from the cache for this runner image.
+      - name: Install fish and zsh from the package cache
+        if: steps.shells.outputs.needed == 'true'
+        timeout-minutes: 10
+        run: |
+          debs="$HOME/.cache/fish-zsh-debs"
+          if compgen -G "$debs/*.deb" > /dev/null && sudo dpkg -i "$debs"/*.deb; then
+            exit 0
+          fi
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i 's#azure.archive.ubuntu.com#archive.ubuntu.com#g' /etc/apt/apt-mirrors.txt
+          fi
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-bounded > /dev/null
+          sudo apt-get clean
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends fish zsh
+          mkdir -p "$debs"
+          cp /var/cache/apt/archives/*.deb "$debs"/
+
+      - name: Save the fish and zsh packages
+        if: steps.shells.outputs.needed == 'true' && steps.shell-debs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/fish-zsh-debs
+          key: ${{ steps.shells.outputs.key }}
 
       - name: Test (vitest, light project)
         run: VITEST_PROJECT_SET=light node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }} ${CAIRN_VITEST_SELECTION:+--passWithNoTests}

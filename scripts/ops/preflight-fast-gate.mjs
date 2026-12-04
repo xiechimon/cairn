@@ -67,6 +67,7 @@ const SKIPPED_INLINE = new Set([
   'Aggregate the e2e tier',
   'Conflict markers',
   'Install fish and zsh for the login shell tests',
+  'Install fish and zsh from the package cache',
   'Verify module files are tidy',
   'Format',
   'Test',

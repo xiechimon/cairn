@@ -245,12 +245,15 @@ test('5. a one-line message keeps the one-line bubble height (no geometry drift)
   await stubWorld(page);
   const short = page.getByTestId('user-bubble').filter({ hasText: '收到，谢谢' });
   await expect(short).toBeVisible();
-  const box = await short.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    return { h: Math.round(r.height), font: getComputedStyle(el).fontSize };
-  });
-  expect(box.h).toBe(38);
-  expect(box.font).toBe('14px');
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(() =>
+      short.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { h: Math.round(r.height), font: getComputedStyle(el).fontSize };
+      }),
+    )
+    .toEqual({ h: 38, font: '14px' });
 });
 
 test('6. taskline does not mis-attach: after the task text row retires no #seq row residue remains', async ({ page }) => {
