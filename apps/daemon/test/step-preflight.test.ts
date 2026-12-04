@@ -1,6 +1,5 @@
 import {
   AGENT_TOOL_DEFAULTS,
-  AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
   type AgentBackend,
   CLAUDE_CODE_AUTH_FAILURE_MARKER,
@@ -17,14 +16,14 @@ const base = {
 };
 
 describe('agentStepRefusal', () => {
-  it('refuses a merge step whose agent lacks the push tool, naming only that tool', async () => {
+  it('refuses a merge step whose stored tools hold only the retired merge switch, naming the push tool', async () => {
     const refusal = agentStepRefusal({
       ...base,
       stepKind: 'merge',
-      agentTools: [AGENT_TOOL_MERGE],
+      agentTools: ['合并分支'],
     });
     expect(refusal).toContain(AGENT_TOOL_PUSH);
-    expect(refusal).not.toContain(AGENT_TOOL_MERGE);
+    expect(refusal).not.toContain('合并分支');
   });
 
   it('lets a merge step through with the default tools', async () => {

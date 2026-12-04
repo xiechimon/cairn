@@ -19,14 +19,12 @@ export type PersonaRole = (typeof PERSONA_ROLES)[number];
 export const agentStatusSchema = z.enum(['active']);
 
 export const AGENT_TOOL_SWITCHES = [
-  UI_SHARED['agent.tool.merge'].zh,
   UI_SHARED['agent.tool.push'].zh,
   UI_SHARED['agent.tool.skill_create'].zh,
   UI_SHARED['agent.tool.skill_update'].zh,
 ] as const;
 export type AgentToolSwitch = (typeof AGENT_TOOL_SWITCHES)[number];
 
-export const AGENT_TOOL_MERGE: AgentToolSwitch = UI_SHARED['agent.tool.merge'].zh;
 export const AGENT_TOOL_PUSH: AgentToolSwitch = UI_SHARED['agent.tool.push'].zh;
 export const AGENT_TOOL_SKILL_CREATE: AgentToolSwitch = UI_SHARED['agent.tool.skill_create'].zh;
 export const AGENT_TOOL_SKILL_UPDATE: AgentToolSwitch = UI_SHARED['agent.tool.skill_update'].zh;
@@ -38,7 +36,6 @@ export function missingMergeTools(tools: readonly string[]): AgentToolSwitch[] {
 }
 
 export const AGENT_TOOL_COPY: Record<(typeof AGENT_TOOL_SWITCHES)[number], string> = {
-  [UI_SHARED['agent.tool.merge'].zh]: UI_SHARED['agent.tool.merge.copy'].zh,
   [UI_SHARED['agent.tool.push'].zh]: UI_SHARED['agent.tool.push.copy'].zh,
   [UI_SHARED['agent.tool.skill_create'].zh]: UI_SHARED['agent.tool.skill_create.copy'].zh,
   [UI_SHARED['agent.tool.skill_update'].zh]: UI_SHARED['agent.tool.skill_update.copy'].zh,

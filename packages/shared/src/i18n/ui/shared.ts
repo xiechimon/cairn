@@ -53,14 +53,9 @@ export const UI_SHARED = {
     en: 'An info card produces report attachments and is never merged: to put the content in the repository, create a downstream code card and go through the normal flow',
   },
 
-  'agent.tool.merge': { zh: '合并分支', en: 'Merge branches' },
   'agent.tool.push': { zh: '推送分支', en: 'Push branches' },
   'agent.tool.skill_create': { zh: '创建技能', en: 'Create skills' },
   'agent.tool.skill_update': { zh: '更新技能', en: 'Update skills' },
-  'agent.tool.merge.copy': {
-    zh: '允许该 Agent 通过合并分支进行发布（例如将 develop 合并进 main）。',
-    en: 'Allow this Agent to publish by merging branches (for example, merging develop into main).',
-  },
   'agent.tool.push.copy': {
     zh: '允许该 Agent 随时提交并推送其工作分支（自行合并发布改动时需要）。',
     en: 'Allow this Agent to commit and push its work branch at any time (needed when it merges release changes itself).',

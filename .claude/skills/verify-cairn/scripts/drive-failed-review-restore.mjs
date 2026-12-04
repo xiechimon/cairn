@@ -162,7 +162,7 @@ try {
   if (!agentId) throw new Error(`agent create: ${JSON.stringify(agent.body)}`);
   const grant = await jpost(
     `/api/teams/${teamId}/work-policies/session`,
-    { tools: ['合并分支', '推送分支'] },
+    { tools: ['推送分支'] },
     undefined,
     'PATCH',
   );

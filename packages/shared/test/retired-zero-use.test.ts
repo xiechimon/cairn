@@ -27,6 +27,7 @@ describe('retired zero-use features (#1796)', () => {
   it('drops remote shell and create_tag from agent switches, chief tools, machine wire, and custom tools', () => {
     expect([...AGENT_TOOL_SWITCHES]).not.toContain('远程 shell');
     expect([...AGENT_TOOL_SWITCHES]).not.toContain('创建标签');
+    expect([...AGENT_TOOL_SWITCHES]).not.toContain('合并分支');
     expect(CHIEF_TOOL_NAMES).not.toContain('set_remote_shell');
     expect([...MACHINE_CUSTOM_TOOLS]).toEqual(['push_branch']);
     expect(MACHINE_WIRE_EXTENSIONS.some((endpoint) => endpoint.path.includes('/shell'))).toBe(

@@ -1536,13 +1536,10 @@ export const EN: Record<string, string> = {
   '暂无 MCP 服务器。': 'No MCP servers yet.',
   '该 Agent 执行任务时可读取的团队技能范围。开启「不限制」= 全量可读；关闭后仅勾选的技能可读，未勾选一律拒绝——「不限制」与全不勾是两种状态，可随时互转。':
     'Which team skills this Agent may read. Unrestricted reads everything; once restricted, only the checked skills are readable and every unchecked one is denied. Unrestricted and nothing-checked are two different states, switchable either way.',
-  合并分支: 'Merge branches',
   '、': ', ',
   推送分支: 'Push branches',
   创建技能: 'Create skills',
   更新技能: 'Update skills',
-  '允许该 Agent 通过合并分支进行发布（例如将 develop 合并进 main）。':
-    'Let this Agent publish by merging branches (for example develop into main).',
   '允许该 Agent 随时提交并推送其工作分支（自行合并发布改动时需要）。':
     'Let this Agent commit and push its working branch at any time (needed when it merges release changes itself).',
   '允许该 Agent 向团队技能库添加新技能。':

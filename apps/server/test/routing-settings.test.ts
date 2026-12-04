@@ -1,5 +1,4 @@
 import {
-  AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
   type RoutingRuleRecord,
   type TeamRoutingSettings,
@@ -15,6 +14,7 @@ import {
   insertClaudeSubscription,
   insertMachine,
   req,
+  seedPolicy,
   seedRoute,
   subscriptionClaudeReport,
   type TestServer,
@@ -86,10 +86,10 @@ describe('routing settings API (D60 PR8)', () => {
     expect(missingMachine.status).toBe(404);
   });
 
-  test('PATCH upserts a work policy and filters unknown tools', async () => {
+  test('PATCH upserts a work policy and filters unknown tools, the retired merge switch included', async () => {
     const s = bootServer();
     const created = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
-      tools: [AGENT_TOOL_PUSH, 'not-a-tool', AGENT_TOOL_MERGE],
+      tools: [AGENT_TOOL_PUSH, 'not-a-tool', '合并分支'],
       secrets: ['OPENAI_API_KEY'],
     });
     expect(created.status).toBe(200);
@@ -97,7 +97,7 @@ describe('routing settings API (D60 PR8)', () => {
     expect(policy).toMatchObject({
       teamId: s.team.id,
       use: 'session',
-      tools: [AGENT_TOOL_PUSH, AGENT_TOOL_MERGE],
+      tools: [AGENT_TOOL_PUSH],
       secrets: ['OPENAI_API_KEY'],
     });
     const updated = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/work-policies/session`, {
@@ -107,6 +107,18 @@ describe('routing settings API (D60 PR8)', () => {
       id: policy.id,
       tools: [AGENT_TOOL_PUSH],
     });
+  });
+
+  test('a stored policy that still lists the retired merge switch loads as stored', async () => {
+    const s = bootServer();
+    seedPolicy(s, 'session', { tools: ['合并分支', AGENT_TOOL_PUSH] });
+    const res = await req(s.app, 'GET', `/api/teams/${s.team.id}/routing-settings`);
+    expect(res.status).toBe(200);
+    const settings = (await res.json()) as TeamRoutingSettings;
+    expect(settings.policies.find((policy) => policy.use === 'session')?.tools).toEqual([
+      '合并分支',
+      AGENT_TOOL_PUSH,
+    ]);
   });
 
   test('foreign team returns 404', async () => {

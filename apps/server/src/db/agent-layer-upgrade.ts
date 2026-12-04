@@ -1,5 +1,4 @@
 import {
-  AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,
@@ -13,7 +12,6 @@ export const AGENT_LAYER_UPGRADE_ID = 'drop-agents';
 
 const REVIEWER_PERSONAS = new Set(['code_reviewer', 'security_auditor', 'test_engineer']);
 const REVIEWER_DENIED_TOOLS: readonly string[] = [
-  AGENT_TOOL_MERGE,
   AGENT_TOOL_PUSH,
   AGENT_TOOL_SKILL_CREATE,
   AGENT_TOOL_SKILL_UPDATE,

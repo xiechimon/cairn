@@ -210,7 +210,7 @@ try {
       provider: 'stub-gw',
       modelId: 'stub-model',
       machineId,
-      tools: ['合并分支', '推送分支'],
+      tools: ['推送分支'],
     });
     const agentId = agent?.id;
     if (!agentId) throw new Error(`seed: agent missing id (${JSON.stringify(agent).slice(0, 200)})`);

@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bAGENT_TOOL_MERGE\\b|agent\\.tool\\.merge|合并分支",
+  "canary": "AGENT_TOOL_MERGE",
+  "reason": "the merge switch was retired on 2026-12-04: a merge needs only the push switch, and stored policies that still list the merge switch keep loading",
+  "baseline": {}
+}

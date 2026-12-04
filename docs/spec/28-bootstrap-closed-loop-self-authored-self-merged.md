@@ -41,7 +41,7 @@ Conclusion: pacman's repo rules and gates have already climbed to the middle-upp
 - **Execution**: the 7-member persona roster (ADR 0018); per-machine worktree; daemon push; agents open PRs with the machine's `gh`; `github-probe.ts` backfills `prUrl/prNumber`; machine-switch continuation (#1153 leg-8).
 - **CI**: `ci-loop.ts` red → `[ci-fix]` same-branch repair step (3-round cap) → green → `review` + verify steps.
 - **Review / verification**: three-perspective review fan-out (CodeReviewer / SecurityAuditor / TestEngineer), `blocking` findings auto-rework; verify step structured verdict `{passed, conclusion, evidence[]}`.
-- **Guardrails**: the second-PR guard (#1217); merge/push permission switches (`AGENT_TOOL_SWITCHES`); branch protection `strict: true` + required checks `check` / `pack-smoke` / `e2e-gate`; `allow_auto_merge` / `allow_update_branch` already on.
+- **Guardrails**: the second-PR guard (#1217); the push permission switch (`AGENT_TOOL_PUSH`, which a merge requires); branch protection `strict: true` + required checks `check` / `pack-smoke` / `e2e-gate`; `allow_auto_merge` / `allow_update_branch` already on.
 - **Repo rules**: `pr-cairn` (What / Proof / Review / Risk body, with optional Upstream), `verify-pacman`, the PR review scorecard (removed 2026-11-26), the issue label vocabulary (`ready-for-agent` is ready-made as the ticket-claim queue), the chief-dispatch hillclimb evaluation (36–64 cases, a regression gate).
 
 ### 2.2 Break points (ordered by blocking severity)

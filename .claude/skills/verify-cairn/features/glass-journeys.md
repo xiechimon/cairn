@@ -4,7 +4,7 @@
 
 Through the single entry point, each journey below is one case: `node .claude/skills/verify-cairn/scripts/vp.mjs drive glass-journeys <journey>` (the Drive line under each journey). A glass case starts and stops its own stack, so `vp.mjs drive` refuses it while a stack is up in `VERIFY_RUN_DIR`; run `vp.mjs cleanup` first. `vp.mjs drive glass-journeys board` and `vp.mjs drive glass-journeys all` are registered stale: the board journey waits for a board title element that #1375 removed, so drive refuses them without `--force`.
 
-A review journey's seed is a precondition, not the user path: one plain project (no repo), one enrolled machine, one agent holding `合并分支` and `推送分支`, then a plan step and a build step whose `changesDiff` is a unified diff. Create task and dispatch are clicks on a board that may already contain that project. Dispatch also binds that agent onto the chief (`PATCH /api/teams/:id/chief` body `{agent:{agentId}}`) before the click. A fresh chief has `agentId` null; `保存并开始` then returns 409 `请先为总管选择一个 Agent`. That bind is seed, not the user path.
+A review journey's seed is a precondition, not the user path: one plain project (no repo), one enrolled machine, one agent holding `推送分支`, then a plan step and a build step whose `changesDiff` is a unified diff. Create task and dispatch are clicks on a board that may already contain that project. Dispatch also binds that agent onto the chief (`PATCH /api/teams/:id/chief` body `{agent:{agentId}}`) before the click. A fresh chief has `agentId` null; `保存并开始` then returns 409 `请先为总管选择一个 Agent`. That bind is seed, not the user path.
 
 ## Create task
 
@@ -52,4 +52,4 @@ Key actions: in the `完成任务` dialog, leave `将改动合并到默认分支
 
 Expected outcome: a toast reads `已发起合并`. The task already shows Done; a machine finishes the merge step. This command does not start a daemon, so the merge step staying pending is the stack boundary.
 
-The checkbox is absent when the reported diff is an empty commit (`substantiveChanges === false`). This journey uses a diff that names a file, so the checkbox is present. A new agent does not hold `合并分支`. Without that tool, `完成` is disabled and the dialog names the missing tool. The seed grants `合并分支` and `推送分支` so the click can land.
+The checkbox is absent when the reported diff is an empty commit (`substantiveChanges === false`). This journey uses a diff that names a file, so the checkbox is present. A merge needs only `推送分支` in the team's session work policy, which a new team holds. Without it, the merge request is refused with a message naming that tool. The seed grants `推送分支` so the click can land.
