@@ -97,7 +97,7 @@ import {
   settleComputerCall,
   stopThreadBackgroundComputerCalls,
   storedComputerParams,
-  sweepExpiredBackgroundComputerCalls,
+  sweepExpiredComputerCalls,
 } from './computer-call-store.js';
 import {
   COMPUTER_HANDOFF_POLL_MS,
@@ -154,7 +154,7 @@ export {
   dropBrowserSecretGrants,
   settleComputerCall,
   stopThreadBackgroundComputerCalls,
-  sweepExpiredBackgroundComputerCalls,
+  sweepExpiredComputerCalls,
 };
 
 export function dropComputerWaiters(): void {

@@ -324,7 +324,7 @@ function expireComputerCall(db: Db, row: ComputerCallRow, now: number): boolean 
   return updated.changes > 0;
 }
 
-export function sweepExpiredBackgroundComputerCalls(
+export function sweepExpiredComputerCalls(
   deps: { db: Db } & ComputerCallWakeDeps,
   now: number = nowMs(),
 ): number {

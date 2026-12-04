@@ -27,7 +27,7 @@ import {
   dropComputerWaiters,
   forwardComputerCall,
   receiveComputerFrames,
-  sweepExpiredBackgroundComputerCalls,
+  sweepExpiredComputerCalls,
 } from '../../src/services/machine-computer.js';
 import type { MachineDeps } from '../../src/services/machine-deps.js';
 import { req } from '../helpers.js';
@@ -777,7 +777,7 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
     expect(wakeSteps).toHaveLength(0);
   });
 
-  it('handles stop-vs-detach precedence, pending re-attach, backgrounded replay, error wake, and post-restart sweepExpiredBackgroundComputerCalls', async () => {
+  it('handles stop-vs-detach precedence, pending re-attach, backgrounded replay, error wake, and post-restart sweepExpiredComputerCalls', async () => {
     const w = await world('底层状态机检查');
     const pushed = attachLocalMac(w);
     const deps = machineDepsOf(w);
@@ -895,11 +895,11 @@ describe('Coordinator slow-tool interjection and background shell detach', () =>
     await expPromise;
 
     dropComputerWaiters();
-    const swept1 = sweepExpiredBackgroundComputerCalls(
+    const swept1 = sweepExpiredComputerCalls(
       { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, convHub: w.s.convHub },
       expCall.deadlineAt + 1,
     );
-    const swept2 = sweepExpiredBackgroundComputerCalls(
+    const swept2 = sweepExpiredComputerCalls(
       { db: w.s.db, hub: w.s.hub, machineHub: w.s.machineHub, convHub: w.s.convHub },
       expCall.deadlineAt + 2,
     );

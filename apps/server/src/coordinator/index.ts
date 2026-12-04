@@ -51,7 +51,7 @@ import { readDeployLease } from '../services/deploy-lease.js';
 import { serverTurnModel } from '../services/machine-claim.js';
 import {
   stageTurnAttachments,
-  sweepExpiredBackgroundComputerCalls,
+  sweepExpiredComputerCalls,
   teamOffersDesktop,
 } from '../services/machine-computer.js';
 import { type MachineDeps, publishStepStatus, upsertChiefRow } from '../services/machine-deps.js';
@@ -899,7 +899,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   const tick = (): void => {
     if (closing) return;
-    sweepExpiredBackgroundComputerCalls({
+    sweepExpiredComputerCalls({
       db: machine.db,
       hub: machine.hub,
       machineHub: machine.machineHub,

@@ -31,7 +31,7 @@ import {
   forwardComputerCall,
   receiveComputerFrames,
   stopStepComputer,
-  sweepExpiredBackgroundComputerCalls,
+  sweepExpiredComputerCalls,
   teamOffersDesktop,
 } from '../src/services/machine-computer.js';
 import { type MachineDeps, withFencedTransaction } from '../src/services/machine-deps.js';
@@ -784,7 +784,7 @@ describe('forwardComputerCall daemon errors and deadlines', () => {
     function world(s: TestServer) {
       const wakeDeps = { machineHub: s.machineHub, convHub: s.convHub, user: s.user };
       return {
-        tick: () => sweepExpiredBackgroundComputerCalls({ db: s.db, hub: s.hub, ...wakeDeps }),
+        tick: () => sweepExpiredComputerCalls({ db: s.db, hub: s.hub, ...wakeDeps }),
         deployBlockers: () => s.db.get<{ open: number }>(DEPLOY_OPEN_CALLS)?.open,
         wakes: (id: string) =>
           s.db
