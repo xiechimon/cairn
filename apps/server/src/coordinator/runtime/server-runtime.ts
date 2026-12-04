@@ -510,8 +510,7 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       const state = prepare(stateOf(threadId));
       state.syncConnectorTools();
       busy.set(threadId, (busy.get(threadId) ?? 0) + 1);
-      const suggestionYield = new AbortController();
-      suggestionYields.set(threadId, suggestionYield);
+      let suggestionYield: AbortController | undefined;
       try {
         let current = state;
         const mailTurn =
@@ -569,7 +568,11 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
               volatile: current.volatile,
               responsiveness: current.responsiveness,
               volatileText: turn.volatileText,
-              suggestionYield: suggestionYield.signal,
+              suggestionYield: () => {
+                suggestionYield = new AbortController();
+                suggestionYields.set(threadId, suggestionYield);
+                return suggestionYield.signal;
+              },
               setupPhase: (name) => setup.mark(threadId, name),
               registerSignals: (handlers) => {
                 turnSignals.set(threadId, handlers);
@@ -621,7 +624,8 @@ export function createServerRuntime(config: ServerRuntimeConfig, api: MachineApi
       } finally {
         subagentLimiter.clearStep(claimed.step.id);
         untrustedSteps.delete(claimed.step.id);
-        if (suggestionYields.get(threadId) === suggestionYield) suggestionYields.delete(threadId);
+        if (suggestionYield !== undefined && suggestionYields.get(threadId) === suggestionYield)
+          suggestionYields.delete(threadId);
         setup.end(threadId);
         const left = (busy.get(threadId) ?? 1) - 1;
         if (left <= 0) busy.delete(threadId);

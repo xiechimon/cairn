@@ -280,7 +280,7 @@ describe('runCoordinatorTurn', () => {
     }
   });
 
-  it('predicts after cold and warm ordinary replies but skips every event trigger', async () => {
+  it('predicts after cold and warm ordinary replies and after event turns only when the server allows it', async () => {
     const ordinary = setup();
     const ordinaryHarness = await openCoordinatorHarness(
       storagePath(),
@@ -288,7 +288,9 @@ describe('runCoordinatorTurn', () => {
       ctx,
     );
     const ordinaryApi = fakeMachineApi();
-    ordinaryApi.canSuggestReplies = async () => true;
+    const ownerJoined = 'step-settle';
+    ordinaryApi.canSuggestReplies = async (stepId) =>
+      !['step-wake', 'step-failed', 'step-gate'].includes(stepId);
     await runCoordinatorTurn(
       {
         harness: ordinaryHarness,
@@ -334,9 +336,13 @@ describe('runCoordinatorTurn', () => {
         },
         { ...step, chief: { ...step.chief!, trigger } },
       );
-      expect(ordinary.faux.state.callCount).toBe(calls + 1);
+      expect(ordinary.faux.state.callCount).toBe(calls + (step.step.id === ownerJoined ? 2 : 1));
     }
-    expect(ordinaryApi.suggestions).toHaveLength(2);
+    expect(ordinaryApi.suggestions).toEqual([
+      { stepId: 'step-cold', replies: ['继续看'] },
+      { stepId: 'step-say', replies: ['继续看'] },
+      { stepId: ownerJoined, replies: ['继续看'] },
+    ]);
     const calls = ordinary.faux.state.callCount;
     const expensive = await runCoordinatorTurn(
       {

@@ -269,6 +269,7 @@ export function applyResponsivenessBeforeRequest(
       (workStarted || (!state.interactive && lastIdx > state.turnStartIndex))
     ) {
       reminder = REMINDER_INTERJECTION;
+      if (lastIdx > state.turnStartIndex) state.interactive = true;
     } else if (
       rawLast?.role === 'toolResult' &&
       state.interactive &&

@@ -28,6 +28,7 @@ describe('create_todo provenance', () => {
     const created = (await relay(
       'create_todo',
       ownerTodo('帮 demo 写一份 CONTRIBUTING.md 贡献指南'),
+      { turnPrompt: '[wake:settle] provenance=watch:test\nTask completed' },
     )) as {
       id: string;
       createdBy: string | null;

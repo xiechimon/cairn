@@ -110,6 +110,11 @@ export function chiefStep(
       thinkingLevel: null,
       memories: [],
     },
-    chief: { threadId: 'chief-thread-1', systemPrompt, trigger: 'user' },
+    chief: {
+      threadId: 'chief-thread-1',
+      systemPrompt,
+      trigger: 'user',
+      ...(instruction.startsWith('[wake:') ? {} : { ownerTurn: true as const }),
+    },
   };
 }

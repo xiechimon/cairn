@@ -27,7 +27,8 @@ import {
   step,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { greetingReadmeSection, parseChiefTrigger } from '../services/chief.js';
+import { greetingReadmeSection } from '../services/chief.js';
+import { isOwnerTurn } from '../services/chief-store.js';
 import {
   CHIEF_STOP_ROW_ID_PREFIX,
   hasEarlierLiveChiefStep,
@@ -654,6 +655,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           threadId: row.buildId,
           systemPrompt: context.systemPrompt,
           trigger: context.trigger,
+          ...(isOwnerTurn(row) ? { ownerTurn: true as const } : {}),
         },
         remoteTools: resolveCoordinatorRemoteTools(machine, {
           teamId: threadRow.teamId,
@@ -791,11 +793,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     preExpiryFold.cancel(threadId);
     dirty.add(threadId);
     if (draining.has(threadId)) {
-      if (
-        liveSteps(threadId).some(
-          (row) => row.status === 'pending' && parseChiefTrigger(row.prompt) === 'user',
-        )
-      )
+      if (liveSteps(threadId).some((row) => row.status === 'pending' && isOwnerTurn(row)))
         runtime.yieldSuggestions(threadId);
       return;
     }

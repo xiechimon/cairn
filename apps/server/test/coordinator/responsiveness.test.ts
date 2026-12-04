@@ -3,6 +3,7 @@ import {
   CHIEF_REMOTE_TOOLS,
   CHIEF_TOOL_COUNT,
   CORE_COORDINATOR_TOOLS,
+  quickRepliesRowId,
   SUBAGENT_TOOL_DEF,
 } from '@cairn/shared';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
@@ -25,7 +26,7 @@ import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js
 import { SUGGEST_REPLIES_ASK } from '../../src/coordinator/runtime/suggest-replies.js';
 import { coordinatorToolsExtension, createStepGate } from '../../src/coordinator/runtime/tools.js';
 import { runCoordinatorTurn } from '../../src/coordinator/runtime/turn.js';
-import { chiefMessage, notification } from '../../src/db/schema.js';
+import { chiefMessage, notification, step } from '../../src/db/schema.js';
 import { COORDINATOR_SYSTEM_PROMPT, enqueueChiefStep } from '../../src/services/chief.js';
 import { executeChiefTool } from '../../src/services/chief-tools.js';
 import { setCoordinatorWake } from '../../src/services/coordinator-context.js';
@@ -48,7 +49,7 @@ type Handler = (
   rec: RecordedRequest,
 ) => ReturnType<Provider['streamSimple']>;
 
-function makeStreamingProvider(handlers: Handler[]) {
+function makeStreamingProvider(handlers: Handler[], predicted: string[] = []) {
   const base = fauxProvider({
     provider: 'stub',
     models: [{ id: 'm', contextWindow: 200_000 }],
@@ -62,7 +63,7 @@ function makeStreamingProvider(handlers: Handler[]) {
       if (context.messages[0]?.content === SUGGEST_REPLIES_ASK) {
         const stream = createAssistantMessageEventStream();
         const message: AssistantMessage = {
-          ...fauxAssistantMessage('{"replies":[]}'),
+          ...fauxAssistantMessage(JSON.stringify({ replies: predicted })),
           api: model.api,
           provider: model.provider,
           model: model.id,
@@ -667,6 +668,50 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(JSON.stringify(steered?.messages.at(-1)?.content)).toContain('<system_reminder>');
   }, 20_000);
 
+  it('offers quick replies after the reply to an owner message that joined an event turn', async () => {
+    const w = await world('初始');
+    let onWakeChunk = () => {};
+    const wakeChunkSent = new Promise<void>((r) => {
+      onWakeChunk = r;
+    });
+    const p = makeStreamingProvider(
+      [
+        (_ctx, model) => instantStream(model, fauxAssistantMessage('初始完成')),
+        (_ctx, model, options, rec) =>
+          slowTextStream(model, ['任务'], 1_500, options, rec, onWakeChunk),
+        (_ctx, model) => instantStream(model, fauxAssistantMessage('合并前先看一下改动')),
+      ],
+      ['看看改动'],
+    );
+    const c = boot(w, p.base, { fixedProviders: [p.provider], stopPollMs: 60_000 });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+    await c.idle();
+
+    enqueueChiefStep(
+      { db: w.s.db, hub: w.s.hub, user: w.s.user, machineHub: w.s.machineHub },
+      w.threadId,
+      { trigger: 'settle', provenance: 'todo-settle', ownerMessageIds: [], prompt: '任务完成了' },
+    );
+    await wakeChunkSent;
+    await req(w.s.app, 'POST', `/api/conversations/${w.threadId}/messages`, {
+      content: '合并前我该检查什么？',
+    });
+    await c.idle();
+    const report = w.s.db
+      .select()
+      .from(step)
+      .where(eq(step.buildId, w.threadId))
+      .all()
+      .find((row) => (row.prompt ?? '').startsWith('[wake:settle]'));
+    const chips = w.s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, quickRepliesRowId(report!.id)))
+      .get();
+    expect(JSON.parse(String(chips?.content ?? '{}')).replies).toEqual(['看看改动']);
+  }, 20_000);
+
   it('silence guard triggers at 4 silent tool calls and >=12s elapsed, ignores failed notify_user isError=true, resets on visible text or ok notify_user/ask_user, completes slow non-subagent tools before steer, keeps slow subagent barge-in, and stays off in event turns', async () => {
     const w = await world('连续查很多项');
     const p = makeStreamingProvider([
@@ -858,6 +903,43 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(JSON.stringify(pEvent.requests[5]!.messages)).not.toContain('<system_reminder>');
   }, 20_000);
 
+  it('silence guard covers an event-started turn that carries an owner message from its start', async () => {
+    const w = await world('init');
+    const silent =
+      (name: string, id: string): Handler =>
+      (_ctx, model) =>
+        instantStream(
+          model,
+          fauxAssistantMessage([fauxToolCall(name, {}, { id })], { stopReason: 'toolUse' }),
+        );
+    const p = makeStreamingProvider([
+      (_ctx, model) => instantStream(model, fauxAssistantMessage('ok')),
+      silent('todos', 'i1'),
+      silent('projects', 'i2'),
+      silent('machines', 'i3'),
+      silent('skills', 'i4'),
+      (_ctx, model) => instantStream(model, fauxAssistantMessage('done')),
+    ]);
+    const c = boot(w, p.base, { fixedProviders: [p.provider], stopPollMs: 60_000 });
+    setCoordinatorWake((threadId) => c.wake(threadId));
+    c.wake(w.threadId);
+    await c.idle();
+    enqueueChiefStep(
+      { db: w.s.db, hub: w.s.hub, user: w.s.user, machineHub: w.s.machineHub },
+      w.threadId,
+      {
+        trigger: 'wake',
+        provenance: 'im:feishu:conn-1:chat-1',
+        ownerMessageIds: ['im-owner-message'],
+        prompt: 'Check every project for me',
+      },
+    );
+    await c.idle();
+    expect(JSON.stringify(p.requests[5]!.messages.at(-1))).toContain(
+      'without sending a user-facing reply',
+    );
+  }, 20_000);
+
   it('ResponsivenessTracker preserves cache prefix across warm cross-turns, resets on cache epoch expiry and compaction/rewind, clears flags on endTurn and clearConversation', async () => {
     const mod = await import('../../src/coordinator/runtime/responsiveness.js');
     let clock = 1_000;
@@ -1013,5 +1095,49 @@ describe('Coordinator responsiveness contracts, prompt, tools, mirror, and runti
     expect(JSON.stringify(rCompacted!.messages.at(-1))).toContain('<system_reminder>');
 
     tracker.clear('conv-1');
+  });
+
+  it('holds an event turn the owner has written in to the same silence guard as a turn the owner started', async () => {
+    const mod = await import('../../src/coordinator/runtime/responsiveness.js');
+    const tracker = mod.createResponsivenessTracker({ now: () => 1_000, reuseMs: 60_000 });
+    const event = {
+      role: 'user' as const,
+      content: [
+        { type: 'text' as const, text: '[wake:settle] provenance=watch:t1\nTask #1 is done.' },
+      ],
+      timestamp: 1,
+    };
+    const owner = {
+      role: 'user' as const,
+      content: [{ type: 'text' as const, text: 'What changed, and add a changelog task' }],
+      timestamp: 2,
+    };
+    const silentTool = (id: string): [AssistantMessage, ToolResultMessage] => [
+      {
+        ...fauxAssistantMessage([fauxToolCall('todos', {}, { id })], { stopReason: 'toolUse' }),
+        timestamp: 3,
+      },
+      {
+        role: 'toolResult',
+        toolCallId: id,
+        toolName: 'todos',
+        content: [{ type: 'text', text: '[]' }],
+        isError: false,
+        timestamp: 4,
+      },
+    ];
+    const tools = ['c1', 'c2', 'c3', 'c4'].map(silentTool);
+
+    tracker.beginTurn('event-only', { interactive: false, mailTurn: false });
+    const alone = [event, ...tools.flat()];
+    expect(mod.applyResponsivenessBeforeRequest(tracker, 'event-only', alone)).toBeUndefined();
+
+    tracker.beginTurn('owner-joined', { interactive: false, mailTurn: false });
+    const joined = [event, ...tools[0]!, owner];
+    const steer = mod.applyResponsivenessBeforeRequest(tracker, 'owner-joined', joined);
+    expect(JSON.stringify(steer?.messages.at(-1))).toContain('<system_reminder>');
+    const working = [...joined, ...tools.slice(1).flat()];
+    const after = mod.applyResponsivenessBeforeRequest(tracker, 'owner-joined', working);
+    expect(JSON.stringify(after?.messages.at(-1))).toContain('without sending a user-facing reply');
   });
 });

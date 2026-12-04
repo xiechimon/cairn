@@ -5,7 +5,7 @@ import {
   quickRepliesRowId,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
-import { and, eq, gt, isNull, notLike, or } from 'drizzle-orm';
+import { and, eq, gt, isNull, notInArray, notLike, or } from 'drizzle-orm';
 import {
   chiefMessage,
   coordinatorConversation,
@@ -19,6 +19,7 @@ import { NotFoundError } from '../services/builds.js';
 import { chiefMessageStored } from '../services/chief.js';
 import { askQuestionContentOf } from '../services/chief-question-store.js';
 import { storeQuickReplies } from '../services/chief-quick-replies.js';
+import { isOwnerTurn } from '../services/chief-store.js';
 import {
   consumeCoordinatorInput,
   coordinatorInputIsLive,
@@ -86,7 +87,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
   };
   const canSuggestReplies = (stepId: string): boolean => {
     const owned = stepRow(stepId);
-    if (owned.status !== 'claimed') return false;
+    if (owned.status !== 'claimed' || !isOwnerTurn(owned)) return false;
     if (readSchedule(deps.db, stepId).scheduleId !== null) return false;
     if (deps.db.select().from(stopPending).where(eq(stopPending.stepId, stepId)).get())
       return false;
@@ -112,6 +113,7 @@ export function createCoordinatorServerApi(deps: MachineDeps): MachineApi {
           eq(chiefMessage.role, 'user'),
           or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
           notLike(chiefMessage.id, `${TRANSCRIPT_PROMPT_ROW_ID_PREFIX}%`),
+          notInArray(chiefMessage.id, owned.ownerMessageIds ?? []),
           gt(chiefMessage.createdAt, owned.claimedAt ?? owned.createdAt),
         ),
       )

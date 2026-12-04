@@ -63,7 +63,7 @@ export interface TurnDeps {
   responsiveness?: ResponsivenessTracker;
   volatileText?: string | null;
   onModel?: (ref: ModelRef) => void;
-  suggestionYield?: AbortSignal;
+  suggestionYield?: () => AbortSignal;
   setupPhase?: (name: string) => void;
   registerSignals?: (handlers: { onSteer(): void; onStop(): void }) => () => void;
   isInToolRound?: (conversationId: string) => boolean;
@@ -157,10 +157,6 @@ export async function runCoordinatorTurn(
   let rootKey: string | null = null;
   let watch: Awaited<ReturnType<Conversation['watch']>> | undefined;
   const suggestionAbort = new AbortController();
-  const suggestionSignal =
-    deps.suggestionYield === undefined
-      ? suggestionAbort.signal
-      : AbortSignal.any([suggestionAbort.signal, deps.suggestionYield]);
   try {
     const mailTurn = isMailWakeText(claimed.instruction ?? '');
     const root = await activeConversation(harness, deps.conversationId, context);
@@ -451,7 +447,7 @@ export async function runCoordinatorTurn(
     deps.setupPhase?.('input prepare');
     await cancelStoppedRequests(harness, root, await api.stoppedTurns(threadId), context);
     deps.responsiveness?.beginTurn(activeRootKey, {
-      interactive: !mailTurn && claimed.chief.trigger === 'user' && !scheduledRun,
+      interactive: !mailTurn && claimed.chief.ownerTurn === true && !scheduledRun,
       mailTurn,
     });
     const initialRequestId = initial?.id ?? stepId;
@@ -539,8 +535,11 @@ export async function runCoordinatorTurn(
         ? await root.commit((tx) => tx.entry(AssistantEntry, answerId), context)
         : undefined;
     const answer = answerEntry?.model?.[0];
+    const suggestionSignal =
+      deps.suggestionYield === undefined
+        ? suggestionAbort.signal
+        : AbortSignal.any([suggestionAbort.signal, deps.suggestionYield()]);
     const suggesting =
-      claimed.chief.trigger === 'user' &&
       stopping === null &&
       !suggestionSignal.aborted &&
       answer?.role === 'assistant' &&

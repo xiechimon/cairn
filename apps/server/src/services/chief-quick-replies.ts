@@ -10,7 +10,7 @@ import type { Db } from '../db/client.js';
 import { step } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { parseChiefTrigger, upsertChiefMessage } from './chief.js';
+import { isOwnerTurn, upsertChiefMessage } from './chief-store.js';
 import type { ConversationStreamHub } from './events.js';
 import { readSchedule } from './step-groups/schedule.js';
 
@@ -38,13 +38,13 @@ export function storeQuickReplies(
 
 export function suggestQuickReplies(
   deps: { db: Db; convHub?: ConversationStreamHub },
-  ctx: { threadId: string; turnPrompt?: string | null },
+  ctx: { threadId: string; turnPrompt?: string | null; turnMessageIds?: readonly string[] },
   params: Record<string, unknown>,
 ): string {
-  if (parseChiefTrigger(ctx.turnPrompt ?? null) !== 'user') {
+  if (!isOwnerTurn({ prompt: ctx.turnPrompt ?? null, ownerMessageIds: ctx.turnMessageIds ?? [] })) {
     throw new HttpError(
       400,
-      `${SUGGEST_REPLIES_TOOL_NAME} rejected: event turns do not reach the user, so there is no reply to attach suggestions to`,
+      `${SUGGEST_REPLIES_TOOL_NAME} rejected: an event turn the user has not written in does not reach them, so there is no reply to attach suggestions to`,
     );
   }
   const sanitized = sanitizeQuickReplies(params.replies);

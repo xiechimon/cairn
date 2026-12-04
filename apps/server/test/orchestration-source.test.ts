@@ -94,14 +94,23 @@ function seedChiefThread(): void {
     .run();
 }
 
-function ctx(): ChiefToolCtx {
-  return { teamId, userId, chiefId, threadId, chiefAgentId: AGENT_ID, conversationId: threadId };
+function ctx(over: Partial<ChiefToolCtx> = {}): ChiefToolCtx {
+  return {
+    teamId,
+    userId,
+    chiefId,
+    threadId,
+    chiefAgentId: AGENT_ID,
+    conversationId: threadId,
+    ...over,
+  };
 }
 
 async function relay(
   name: string,
   params: Record<string, unknown>,
   githubFetch?: FetchLike,
+  over?: Partial<ChiefToolCtx>,
 ): Promise<unknown> {
   const text = await executeChiefTool(
     {
@@ -115,7 +124,7 @@ async function relay(
       skillsDir: s.skillsDir,
       ...(githubFetch !== undefined ? { githubFetch } : {}),
     },
-    ctx(),
+    ctx(over),
     name,
     params,
   );
@@ -168,6 +177,8 @@ describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)
     const created = (await relay(
       'create_todo',
       ownerTodo('重构登录页表单校验', projectId),
+      undefined,
+      { turnPrompt: '[wake:settle] provenance=watch:test\nTask completed' },
     )) as TodoWire;
     expect(created.sourceKind).toBe('orchestration');
     expect(created.sourceRef).toBe(orchestrationSourceRef(threadId));

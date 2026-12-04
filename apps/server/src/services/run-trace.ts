@@ -57,6 +57,7 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { classifyBuildCause } from '../reliability-report.js';
 import { parseChiefTrigger } from './chief.js';
+import { isOwnerTurn } from './chief-store.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from './chief-turns.js';
 import { messageText } from './conversation-page.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
@@ -845,7 +846,7 @@ function turnRows(
     .all();
   return rows.map(({ row, quotaBlock, source }) => {
     const threadId = row.buildId;
-    const woke = parseChiefTrigger(row.prompt) !== 'user' && !row.ownerMessageIds?.length;
+    const woke = !isOwnerTurn(row);
     const { start, end } = turnWindow(db, row);
     const ownerId = row.ownerMessageIds?.[0] ?? row.id;
     const owner = db

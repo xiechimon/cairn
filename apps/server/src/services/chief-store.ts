@@ -50,6 +50,13 @@ export function parseChiefTrigger(prompt: string | null): 'user' | ChiefWakeKind
     : 'wake';
 }
 
+export function isOwnerTurn(turn: {
+  prompt: string | null;
+  ownerMessageIds: readonly string[] | null;
+}): boolean {
+  return parseChiefTrigger(turn.prompt) === 'user' || (turn.ownerMessageIds?.length ?? 0) > 0;
+}
+
 export function watchProvenance(todoId: string): string {
   return `watch:${todoId}`;
 }

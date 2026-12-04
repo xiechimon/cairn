@@ -60,7 +60,6 @@ import {
   clearChiefWake,
   insertChiefMessageOnce,
   messageProvenance,
-  parseChiefTrigger,
   removeChiefWatches,
   setChiefWake,
   taskLink,
@@ -76,6 +75,7 @@ import {
 import { suggestQuickReplies } from './chief-quick-replies.js';
 import { assertToolNotRemoved, executeRouterTool, isRouterTool } from './chief-router-tools.js';
 import { showChart, showDiff } from './chief-show.js';
+import { isOwnerTurn } from './chief-store.js';
 import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
 import { citedRequestText, createRequestTodo, updateRequestTodo } from './coordinator-request.js';
@@ -446,6 +446,7 @@ export async function executeChiefTool(
 ): Promise<string> {
   const turnPrompt = ctx.turnPrompt ?? null;
   const turnMessageIds = ctx.turnMessageIds ?? [];
+  const ownerTurn = isOwnerTurn({ prompt: turnPrompt, ownerMessageIds: turnMessageIds });
   refuseRestrictedTurnTool(deps.db, turnPrompt, name, params, turnMessageIds);
   const { db } = deps;
   requireCurrentReportTurn(db, turnPrompt, turnMessageIds, name, params);
@@ -1018,10 +1019,7 @@ export async function executeChiefTool(
           ctx,
           { ...body, projectId: projectRow.id },
           {
-            createdBy:
-              ctx.turnPrompt !== undefined && parseChiefTrigger(ctx.turnPrompt) === 'user'
-                ? ctx.userId
-                : ctx.chiefAgentId,
+            createdBy: ownerTurn ? ctx.userId : ctx.chiefAgentId,
             ownerId: ctx.userId,
             turnOrigin: turnOriginOfStep(db, ctx.stepId),
           },
@@ -1396,7 +1394,7 @@ export async function executeChiefTool(
     }
     case 'merge_builds': {
       const buildIds = strArr(params, 'buildIds');
-      if (parseChiefTrigger(turnPrompt) !== 'user' && turnMessageIds.length === 0)
+      if (!ownerTurn)
         throw new HttpError(403, 'A user instruction is required to merge; events cannot merge');
       for (const buildId of buildIds) requireTeamBuild(db, buildId, ctx.teamId);
       const merges: { buildId: string }[] = [];
@@ -1445,7 +1443,6 @@ export async function executeChiefTool(
     }
     case 'notify_user': {
       const provenance = messageProvenance(ctx.turnPrompt ?? null);
-      const isUserTurn = provenance === 'user';
       const report = reportRefOfPrompt(ctx.turnPrompt ?? null);
       if (report !== null && reportAcknowledged(db, ctx.threadId, report)) {
         return json({ notified: false, reason: 'already-acknowledged' });
@@ -1457,7 +1454,7 @@ export async function executeChiefTool(
       const noticeId =
         report !== null
           ? reportNoticeId(ctx.threadId, report)
-          : isUserTurn && ctx.toolCallId !== undefined && ctx.toolCallId !== ''
+          : ownerTurn && ctx.toolCallId !== undefined && ctx.toolCallId !== ''
             ? `notice-${effectDedupeKey(ctx.threadId, ctx.turnPrompt ?? '', provenance, ctx.toolCallId, text)}`
             : `notice-${effectDedupeKey(ctx.threadId, ctx.turnPrompt ?? '', provenance, text)}`;
       const notice = {
@@ -1479,7 +1476,7 @@ export async function executeChiefTool(
         const existing = db.select().from(chiefMessage).where(eq(chiefMessage.id, noticeId)).get();
         if (existing !== undefined) {
           deps.convHub?.publishMessage(ctx.threadId, existing);
-          if (!isUserTurn) {
+          if (!ownerTurn) {
             const notificationId = `${deps.user.id}:${ctx.threadId}`;
             const announced =
               db
@@ -1503,7 +1500,7 @@ export async function executeChiefTool(
       }
       deps.convHub?.publishMessage(ctx.threadId, stored);
       recordScheduledDelivery(db, ctx.stepId);
-      if (isUserTurn) {
+      if (ownerTurn) {
         runAfterCommit(deps, 'imNotice', () => imNotice(ctx.threadId, text));
       } else {
         notifyChiefMessage(

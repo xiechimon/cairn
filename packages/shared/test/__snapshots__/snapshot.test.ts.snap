@@ -119,6 +119,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
         "history": {
           "type": "string",
         },
+        "ownerTurn": {
+          "const": true,
+          "type": "boolean",
+        },
         "scheduled": {
           "const": true,
           "type": "boolean",
@@ -1128,6 +1132,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
               "properties": {
                 "history": {
                   "type": "string",
+                },
+                "ownerTurn": {
+                  "const": true,
+                  "type": "boolean",
                 },
                 "scheduled": {
                   "const": true,
