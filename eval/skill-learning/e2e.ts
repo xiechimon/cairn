@@ -26,6 +26,7 @@ import { readSkillFile } from '../../apps/server/src/services/skills.js';
 import { bootServer, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import type { BrokeredModel } from '../harness/script.js';
+import { installVirtualClock, type VirtualClock } from '../harness/virtual-clock.js';
 import { activateInServer, deactivateInServer } from '../harness/world.js';
 import {
   loadSkillLearningCases,
@@ -217,20 +218,6 @@ function tapProviderFetch(baseUrl: string): ProviderTap {
   };
 }
 
-function installVirtualClock(): { advance: (ms: number) => void; restore: () => void } {
-  const realNow = Date.now.bind(Date);
-  let offset = 0;
-  Date.now = () => realNow() + offset;
-  return {
-    advance: (ms) => {
-      offset += ms;
-    },
-    restore: () => {
-      Date.now = realNow;
-    },
-  };
-}
-
 function summaryCalls(spans: readonly CapturedSpan[]): ServerModelCall[] {
   return spans
     .filter((span) => span.name.startsWith('summary '))
@@ -331,7 +318,7 @@ export async function runSkillLearningE2e(options: E2eOptions): Promise<SkillLea
 interface Instruments {
   sink: Awaited<ReturnType<typeof startSpanSink>>;
   tap: ProviderTap;
-  clock: ReturnType<typeof installVirtualClock>;
+  clock: VirtualClock;
 }
 
 async function executeE2eCase(

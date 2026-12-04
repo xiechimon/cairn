@@ -6,7 +6,8 @@
   "scripts": {
     "eval:skill-learning": "node --import tsx skill-learning/run.ts",
     "eval:suggest-replies": "node --import tsx suggest-replies/run.ts",
-    "eval:im-delivery": "node --import tsx im-delivery/run.ts"
+    "eval:im-delivery": "node --import tsx im-delivery/run.ts",
+    "eval:self-use-smoke": "node --import tsx self-use/smoke.ts"
   },
   "dependencies": {
     "@cairn/shared": "workspace:*",
