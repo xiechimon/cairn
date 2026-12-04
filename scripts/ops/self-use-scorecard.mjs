@@ -1,0 +1,305 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { redactString } from './agent-passage.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const DEFAULT_TEAM = 'eKKX4acGL6e4fAmOb-42E';
+const DAY_MS = 86_400_000;
+const CONCURRENCY = 6;
+const USAGE =
+  'usage: node scripts/ops/self-use-scorecard.mjs [--since <ISO>] [--until <ISO>] [--target prod|local] [--team <id>] [--json]\n' +
+  'Dates without an offset are read in local time; pass e.g. 2026-11-30T00:00+08:00 to pin one.';
+
+function parseCli(argv) {
+  const opts = { target: 'prod', team: DEFAULT_TEAM, json: false, since: null, until: null };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--json') opts.json = true;
+    else if (['--since', '--until', '--target', '--team'].includes(flag)) {
+      const value = argv[++i];
+      if (value === undefined) throw new Error(`${flag} needs a value\n${USAGE}`);
+      opts[flag.slice(2)] = value;
+    } else throw new Error(`unknown argument ${flag}\n${USAGE}`);
+  }
+  const until = opts.until === null ? Date.now() : Date.parse(opts.until);
+  const since = opts.since === null ? until - 3 * DAY_MS : Date.parse(opts.since);
+  if (Number.isNaN(since) || Number.isNaN(until)) throw new Error(`invalid date\n${USAGE}`);
+  return { ...opts, sinceMs: since, untilMs: until };
+}
+
+const workDir = mkdtempSync(join(tmpdir(), 'self-use-scorecard-'));
+let fileCounter = 0;
+
+function apiGet(target, path) {
+  const out = join(workDir, `r${fileCounter++}.json`);
+  const fd = openSync(out, 'w');
+  return new Promise((resolveCall, reject) => {
+    const child = spawn(
+      process.execPath,
+      [join(REPO_ROOT, 'scripts/ops/agent-passage.mjs'), 'api', '--target', target, 'GET', path],
+      { cwd: REPO_ROOT, stdio: ['ignore', fd, 'pipe'] },
+    );
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      closeSync(fd);
+      try {
+        const report = JSON.parse(readFileSync(out, 'utf8'));
+        rmSync(out, { force: true });
+        if (code !== 0 || report.status !== 200) {
+          reject(new Error(`GET ${path} failed (exit ${code}, status ${report.status ?? '?'})`));
+        } else resolveCall(report.data);
+      } catch {
+        reject(
+          new Error(`GET ${path} failed (exit ${code}): ${redactString(stderr).slice(0, 200)}`),
+        );
+      }
+    });
+  });
+}
+
+async function mapPool(items, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker));
+  return results;
+}
+
+const failureKey = (text) =>
+  redactString(text ?? 'no failure text')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 90);
+const failureClass = (text) => failureKey(text).toLowerCase().replace(/\d+/g, '#');
+
+function percentile(sorted, p) {
+  if (sorted.length === 0) return null;
+  return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
+}
+
+function countBy(items, keyOf) {
+  const counts = new Map();
+  for (const item of items) counts.set(keyOf(item), (counts.get(keyOf(item)) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+async function listRunsInWindow(opts) {
+  const rows = [];
+  let before = null;
+  for (;;) {
+    const query = `limit=50${before === null ? '' : `&before=${encodeURIComponent(before)}`}`;
+    const page = await apiGet(opts.target, `/api/teams/${opts.team}/runs?${query}`);
+    for (const row of page.runs)
+      if (row.at >= opts.sinceMs && row.at < opts.untilMs) rows.push(row);
+    const last = page.runs.at(-1);
+    if (page.nextCursor === null || last === undefined || last.at < opts.sinceMs) break;
+    before = page.nextCursor;
+  }
+  return rows;
+}
+
+function longestStreaks(taskRuns) {
+  const byTask = new Map();
+  for (const run of taskRuns) {
+    if (run.todoId === null) continue;
+    byTask.set(run.todoId, [...(byTask.get(run.todoId) ?? []), run]);
+  }
+  const result = [];
+  for (const [todoId, runs] of byTask) {
+    runs.sort((a, b) => a.at - b.at);
+    let best = { length: 0, text: '' };
+    let current = { length: 0, key: '', text: '' };
+    for (const run of runs) {
+      if (run.status !== 'failed') {
+        current = { length: 0, key: '', text: '' };
+        continue;
+      }
+      const key = failureClass(run.failureText);
+      current =
+        current.length > 0 && current.key === key
+          ? { ...current, length: current.length + 1 }
+          : { length: 1, key, text: failureKey(run.failureText) };
+      if (current.length > best.length) best = { length: current.length, text: current.text };
+    }
+    result.push({ todoId, title: runs.at(-1).title, streak: best.length, failure: best.text });
+  }
+  return result.filter((entry) => entry.streak > 0).sort((a, b) => b.streak - a.streak);
+}
+
+async function collect(opts) {
+  const rows = await listRunsInWindow(opts);
+  const taskRows = rows.filter((row) => row.kind === 'task');
+  const coordRows = rows.filter((row) => row.kind === 'coordinator');
+  const fetchTrace = (row) => apiGet(opts.target, `/api/teams/${opts.team}/runs/${row.id}`);
+
+  const taskRuns = await mapPool(taskRows, async (row) => {
+    const [trace, steps] = await Promise.all([
+      fetchTrace(row),
+      apiGet(opts.target, `/api/builds/${row.id}/steps`),
+    ]);
+    return {
+      id: row.id,
+      at: row.at,
+      status: row.status,
+      todoId: trace.todoId,
+      title: trace.title,
+      failureText: trace.failure?.text ?? null,
+      models: trace.models,
+      steps,
+    };
+  });
+  const coordRuns = await mapPool(coordRows, async (row) => {
+    if (row.status !== 'failed') return { ...row, failureText: null, models: [] };
+    const trace = await fetchTrace(row);
+    return { ...row, failureText: trace.failure?.text ?? null, models: trace.models };
+  });
+  return { taskRuns, coordRuns };
+}
+
+async function waitingWithoutReason(opts) {
+  const { entries } = await apiGet(
+    opts.target,
+    `/api/tasks?teamId=${encodeURIComponent(opts.team)}`,
+  );
+  const checked = await mapPool(
+    entries.filter((entry) => entry.latestBuildId && entry.archivedAt == null),
+    async (entry) => {
+      const steps = await apiGet(opts.target, `/api/builds/${entry.latestBuildId}/steps`);
+      const waiting = steps.some((s) => s.status === 'pending' || s.status === 'waiting_quota');
+      if (!waiting) return null;
+      const hasReason =
+        entry.waitingOn != null ||
+        entry.quotaWait != null ||
+        entry.retry != null ||
+        (entry.blockedBy?.length ?? 0) > 0;
+      return { todoId: entry.id, seqNum: entry.seqNum, hasReason };
+    },
+  );
+  const waiting = checked.filter((entry) => entry !== null);
+  return {
+    waitingTasks: waiting.length,
+    withoutReason: waiting.filter((entry) => !entry.hasReason).map((entry) => `#${entry.seqNum}`),
+  };
+}
+
+function summarize(opts, { taskRuns, coordRuns }, waiting) {
+  const done = taskRuns.filter((run) => run.status === 'done').length;
+  const failed = taskRuns.filter((run) => run.status === 'failed').length;
+  const stopped = taskRuns.filter((run) => run.status === 'stopped').length;
+  const decided = taskRuns.length - stopped;
+  const waits = taskRuns
+    .flatMap((run) => run.steps)
+    .filter((step) => step.createdAt >= opts.sinceMs && step.createdAt < opts.untilMs)
+    .map((step) => ((step.startedAt ?? null) === null ? null : step.startedAt - step.createdAt))
+    .filter((ms) => ms !== null && ms >= 0)
+    .sort((a, b) => a - b);
+  const coordFailed = coordRuns.filter((run) => run.status === 'failed');
+  const wokenByMailOrIm = coordRuns.filter((run) => run.woke).length;
+  const failures = [...taskRuns.filter((run) => run.status === 'failed'), ...coordFailed].map(
+    (run) => ({ text: failureKey(run.failureText), model: run.models.at(-1) ?? 'unknown' }),
+  );
+  const topFailures = countBy(failures, (f) => `${f.text}\u0000${f.model}`)
+    .slice(0, 5)
+    .map(([key, count]) => {
+      const [text, model] = key.split('\u0000');
+      return { text, model, count };
+    });
+  return {
+    window: {
+      since: new Date(opts.sinceMs).toISOString(),
+      until: new Date(opts.untilMs).toISOString(),
+    },
+    target: opts.target,
+    taskRuns: {
+      total: taskRuns.length,
+      done,
+      failed,
+      stoppedByOwner: stopped,
+      other: taskRuns.length - done - failed - stopped,
+      successRateExcludingStops: decided === 0 ? null : done / decided,
+    },
+    retryStreaksOverThree: longestStreaks(taskRuns).filter((entry) => entry.streak > 3),
+    stepWaitToStartMs: {
+      steps: waits.length,
+      p50: percentile(waits, 50),
+      p90: percentile(waits, 90),
+    },
+    waitingNow: waiting,
+    coordinator: {
+      turns: coordRuns.length,
+      failed: coordFailed.length,
+      failureRate: coordRuns.length === 0 ? null : coordFailed.length / coordRuns.length,
+      failuresByCause: countBy(coordFailed, (run) => failureClass(run.failureText)).map(
+        ([cause, count]) => ({ cause: cause.slice(0, 90), count }),
+      ),
+      wokenByMailOrIm,
+      wokenShare: coordRuns.length === 0 ? null : wokenByMailOrIm / coordRuns.length,
+    },
+    topFailures,
+  };
+}
+
+const pct = (value) => (value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`);
+const minutes = (ms) => (ms === null ? 'n/a' : `${(ms / 60_000).toFixed(1)}m`);
+
+function printHuman(s) {
+  const t = s.taskRuns;
+  console.log(`window ${s.window.since} .. ${s.window.until} (target ${s.target})`);
+  console.log(
+    `1 task runs: ${t.total} total, ${t.done} done, ${t.failed} failed, ${t.stoppedByOwner} stopped by owner, ${t.other} other; success excl. stops ${pct(t.successRateExcludingStops)}`,
+  );
+  console.log(
+    `2 retry streaks > 3: ${
+      s.retryStreaksOverThree.length === 0
+        ? 'none'
+        : s.retryStreaksOverThree.map((e) => `${e.title} x${e.streak} [${e.failure}]`).join('; ')
+    }`,
+  );
+  console.log(
+    `3 step wait-to-start (${s.stepWaitToStartMs.steps} steps): p50 ${minutes(s.stepWaitToStartMs.p50)}, p90 ${minutes(s.stepWaitToStartMs.p90)}`,
+  );
+  console.log(
+    `4 waiting now: ${s.waitingNow.waitingTasks} tasks with a pending step, ${s.waitingNow.withoutReason.length} with no visible reason${
+      s.waitingNow.withoutReason.length === 0 ? '' : ` (${s.waitingNow.withoutReason.join(', ')})`
+    }`,
+  );
+  const c = s.coordinator;
+  console.log(
+    `5 coordinator turns: ${c.turns} total, ${c.failed} failed (${pct(c.failureRate)}); woken by a non-user trigger (mail, IM, task events) ${c.wokenByMailOrIm} (${pct(c.wokenShare)}); causes: ${
+      c.failuresByCause.map((x) => `${x.count}x ${x.cause}`).join(' | ') || 'none'
+    }`,
+  );
+  console.log('6 top failures:');
+  for (const f of s.topFailures) console.log(`   ${f.count}x "${f.text}" model ${f.model}`);
+}
+
+async function main() {
+  const opts = parseCli(process.argv.slice(2));
+  try {
+    const data = await collect(opts);
+    const waiting = await waitingWithoutReason(opts);
+    const summary = summarize(opts, data, waiting);
+    if (opts.json) console.log(JSON.stringify(summary, null, 2));
+    else printHuman(summary);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+main().catch((err) => {
+  console.error(redactString(err?.message ?? String(err)));
+  process.exit(1);
+});
