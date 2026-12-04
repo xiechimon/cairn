@@ -3,7 +3,7 @@ name: site-deploy
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'eval/suite.json', 'eval/tasks/**']
+    paths: ['site/**']
   workflow_dispatch:
 
 concurrency:

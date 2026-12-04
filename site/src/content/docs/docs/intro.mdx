@@ -9,7 +9,6 @@ Cairn is an open-source agent harness for your own machines: a desktop app for m
 
 - **It remembers what you correct.** A correction worth keeping becomes memory, brought back when it matters; a failed run writes its lessons into the next attempt.
 - **A repeated mistake becomes a check.** When the same mistake comes back, the agent points at the rule and offers to add a repository check as a task; it never installs one unasked.
-- **Its changes are measured.** The eval suite's cases and scorers are a protected path read from the merge base, so an agent change cannot rewrite the exam it is judged by. Keeping a change only after it beats the current harness on that exam is being built.
 - **Nothing irreversible without your yes.** Merging, sending, deleting and credential changes wait for you.
 
 Cairn is for one person. You run your own copy; someone else who wants it runs theirs.
@@ -35,7 +34,6 @@ You need all three before the Coordinator can answer. The pages below walk throu
 
 ## What is planned, not shipped
 
-- **Keep it only if it scores better.** A change to prompts, skills, routing or tool use is kept only when it beats the current harness on the protected eval exam, with guards for delivery and your interruptions. The memory, check proposals and retry lessons it builds on work today. Plan: `docs/design/self-use-convergence.md`.
 - **Your own affairs.** Mail, calendar and job search as a project with no repository, where agents read, sort and draft, and sending and submitting wait for you. Not available yet.
 - **Showcase recordings.** End-to-end recordings of real work, with the pull requests and numbers you can trace.
 

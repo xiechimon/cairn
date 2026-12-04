@@ -23,19 +23,17 @@
   </picture>
 </div>
 
-Cairn 让你的 agent 跑在你自己的机器上、用你自己的订阅，并且一次比一次更会干你的活。今天它已经会：记住你纠正过的事，把同一个重复出现的错变成你仓库里的一道检查，把失败那一轮的教训交给下一次重试。它还在做有评测的那一半：提示词、技能、路由和工具用法上的改动，要在这套 agent 自己改不了的评测上得分更高，才会被留下。你只跟一个 Coordinator 说要做什么；它给每件活开一个 thread，只有需要你拍板时才回来找你。
+Cairn 让你的 agent 跑在你自己的机器上、用你自己的订阅，并且一次比一次更会干你的活。今天它已经会：记住你纠正过的事，把同一个重复出现的错变成你仓库里的一道检查，把失败那一轮的教训交给下一次重试。你只跟一个 Coordinator 说要做什么；它给每件活开一个 thread，只有需要你拍板时才回来找你。
 
 ## 你会得到什么
 
 - **记住你纠正过的事。** 值得留下的纠正会变成记忆，之后相关的时候会被带回来；失败那一轮的教训会写进下一次重试。 <!-- claim: memory -->
 - **同一个错再犯，就加一道检查。** 同一个错第二次出现时，agent 会指回那条规则，提议建一个仓库检查任务。你不点头，它不会自己装。 <!-- claim: repeat-check -->
-- **用一套它改不了的评测量自己。** Coordinator 回合回放、真实编码任务和哨兵用例每天跑一遍；题目和评分代码是受保护路径，运行时从合并基点读取，agent 改不了自己要被考的那张卷子（[eval/](./eval/README.md)，[公开结果](https://cairn.xmon.me/zh-cn/eval/)）。 <!-- claim: eval-exam -->
-- **得分更高，才留下（正在做）。** 提示词、技能、路由和工具用法上的改动，要在这套评测上赢过现在的 harness，并守住交付和打扰次数，才会被保留。这一步现在还只是方案，没有上线（[方案](./docs/design/self-use-convergence.md)）。 <!-- claim: keep-rule -->
 - **先研究，再动手。** 动手之前，thread 先看几个强的开源项目是怎么解决的，细节自己定。 <!-- claim: research-first -->
 - **你的机器，你的订阅。** 每台机器一个 Runner，每件事在自己的 git worktree 里跑；ChatGPT / Codex 订阅、Claude Code 或任意 API key 直接用。Cairn 不转售算力，代码和凭据留在你自己的机器上。 <!-- claim: own-machines -->
 - **撤不回的事，先停下来问你。** 合并、发送、删除和改凭据，都等你点头。 <!-- claim: irreversible-approval -->
 
-今天真正在用的是学习本身，不是那个承诺：记忆、重复犯错的检查提议、重试教训，以及带受保护评分代码的评测。只留更好的那一步正在做。邮件、日程和求职这类不挂仓库的项目，还在计划里。
+今天真正在用的是学习本身，不是那个承诺：记忆、重复犯错的检查提议和重试教训。邮件、日程和求职这类不挂仓库的项目，还在计划里。
 
 <p align="center">
   <picture>
@@ -91,7 +89,7 @@ cairn start --server http://127.0.0.1:8787
 
 ## 「等等，你们卖什么？」
 
-目前什么都不卖。全部代码 Apache-2.0 开源，不做功能门控；只有私有轮换的评测任务 holdout 子集不公开。目前没有托管服务，也不转售算力：Cairn 跑在你的机器上，用你的订阅。自托管保持免费、功能完整。
+目前什么都不卖。全部代码 Apache-2.0 开源，不做功能门控。目前没有托管服务，也不转售算力：Cairn 跑在你的机器上，用你的订阅。自托管保持免费、功能完整。
 
 ## 适合谁
 
@@ -118,7 +116,6 @@ Cairn 是给一个人用的，不是给团队用的：你装一份自己用，�
 | [docs/getting-started.md](./docs/getting-started.md) | 跑起 server、登记机器、Docker、公网部署、从源码构建 |
 | [docs/configuration.md](./docs/configuration.md) | 全部 server 与 daemon 环境变量 |
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | 用 Tailscale 从手机私网访问 |
-| [eval/README.md](./eval/README.md) | 公开评测：题目、评分代码、每日运行和「只留更好」的方案 |
 | [CONTEXT.md](./CONTEXT.md) | 领域模型与术语表 |
 | [docs/spec/](./docs/spec/) | 实现规范 |
 

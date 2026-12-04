@@ -212,19 +212,6 @@ const jsonLd = {
                       <span class="pill">+ {t.viz.check.action}</span>
                     </div>
                   )}
-                  {item.claim === 'eval-exam' && (
-                    <div class="chip">
-                      <svg class="lock" viewBox="0 0 24 24"><rect width="16" height="11" x="4" y="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
-                      <code>{t.viz.exam.path}</code>
-                      <span class="muted">{t.viz.exam.note}</span>
-                    </div>
-                  )}
-                  {item.claim === 'keep-rule' && (
-                    <div class="bars">
-                      <span class="bar"><i style="--w: 62%"></i><em>{t.viz.keep.current}</em></span>
-                      <span class="bar next"><i style="--w: 78%"></i><em>{t.viz.keep.next}</em></span>
-                    </div>
-                  )}
                   {item.claim === 'own-machines' && (
                     <div class="chip stack">
                       {t.viz.machines.map((m) => (
@@ -241,7 +228,6 @@ const jsonLd = {
                 </div>
                 <h3>
                   {item.title}
-                  {'tag' in item && <span class="tag">{item.tag}</span>}
                 </h3>
                 <p>{item.body}</p>
               </li>
@@ -772,18 +758,6 @@ const jsonLd = {
     padding: 28px 28px 32px;
     background: var(--raised);
   }
-  .tag {
-    display: inline-block;
-    margin-left: 8px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: var(--secondary);
-    color: var(--ink-2);
-    font-size: 13px;
-    font-weight: 500;
-    line-height: 20px;
-    vertical-align: 1px;
-  }
   .fit {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -1041,11 +1015,6 @@ const jsonLd = {
     height: 14px;
     color: var(--accent);
   }
-  .lock {
-    flex: none;
-    width: 14px;
-    height: 14px;
-  }
   .pill {
     display: inline-flex;
     align-self: flex-start;
@@ -1082,39 +1051,6 @@ const jsonLd = {
   }
   .end {
     margin-left: auto;
-  }
-  .bars {
-    display: grid;
-    gap: 8px;
-    width: 100%;
-    max-width: 250px;
-  }
-  .bar {
-    position: relative;
-    display: block;
-    height: 24px;
-    overflow: hidden;
-    border-radius: 6px;
-    background: var(--sheet);
-    box-shadow: var(--ring);
-  }
-  .bar i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: var(--w);
-    background: color-mix(in srgb, var(--ink) 12%, transparent);
-    transform-origin: left;
-  }
-  .bar.next i {
-    background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 4px, transparent 4px 8px);
-  }
-  .bar em {
-    position: relative;
-    padding-left: 8px;
-    color: var(--ink-2);
-    font-size: 12px;
-    font-style: normal;
-    line-height: 24px;
   }
   .points .cell::after {
     content: "";
@@ -1181,26 +1117,6 @@ const jsonLd = {
     :global(html.motion) [data-reveal].in {
       opacity: 1;
       translate: 0 0;
-    }
-    :global(html.motion) .bar i {
-      scale: 0 1;
-      transition: scale 900ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--delay, 0ms) + 250ms);
-    }
-    :global(html.motion) .in .bar i {
-      scale: 1 1;
-    }
-    .tag {
-      background: linear-gradient(100deg, var(--secondary) 35%, color-mix(in srgb, var(--accent) 26%, var(--secondary)) 50%, var(--secondary) 65%);
-      background-size: 300% 100%;
-      animation: sheen 4s ease-in-out infinite;
-    }
-    @keyframes sheen {
-      0% {
-        background-position: 100% 0;
-      }
-      55%, 100% {
-        background-position: 0 0;
-      }
     }
     @supports (animation-timeline: view()) {
       .hero-shot img {

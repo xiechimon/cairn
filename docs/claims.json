@@ -56,57 +56,6 @@
       ]
     },
     {
-      "id": "eval-exam",
-      "statement": "Recorded Coordinator turns, coding tasks and canaries run daily against a task set and scorers kept in a protected path and read from the merge base, so an agent change cannot rewrite the exam it is judged by.",
-      "anchors": [
-        {
-          "file": "README.md",
-          "text": "It is measured on an exam it cannot edit."
-        },
-        {
-          "file": "README.zh.md",
-          "text": "用一套它改不了的评测量自己。"
-        },
-        {
-          "file": "site/src/components/copy.ts",
-          "text": "Measured on an exam it cannot edit"
-        },
-        {
-          "file": "docs/spec/18-positioning-and-differentiation.md",
-          "text": "An eval ruler the agents cannot edit"
-        }
-      ],
-      "proof": [
-        "eval/README.md",
-        "packages/shared/merge-gate-paths.json"
-      ]
-    },
-    {
-      "id": "keep-rule",
-      "statement": "A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam with delivery and interruption guards; this rule is Phase 5 of the self-use plan and is not shipped.",
-      "anchors": [
-        {
-          "file": "README.md",
-          "text": "Improvements are kept only after they pass (being built)."
-        },
-        {
-          "file": "README.zh.md",
-          "text": "得分更高，才留下（正在做）。"
-        },
-        {
-          "file": "site/src/components/copy.ts",
-          "text": "Kept only when it scores better"
-        },
-        {
-          "file": "docs/spec/18-positioning-and-differentiation.md",
-          "text": "The keep rule is being built"
-        }
-      ],
-      "proof": [
-        "docs/design/self-use-convergence.md"
-      ]
-    },
-    {
       "id": "research-first",
       "statement": "Before changing anything, a thread reads how strong open-source projects solved the problem, then decides the details itself.",
       "anchors": [

@@ -26,8 +26,4 @@ Cairn learns across three loops rather than treating every conversation as a bla
 2. **From repeated correction to repo check:** If you catch yourself correcting the same class of error more than once, Cairn proposes creating a task to encode that rule into your repository (such as a lint rule, test assertion, or CI check) so future agents cannot repeat it.
 3. **Retry lesson handoff:** When a task build fails or stalls, Cairn preserves the structured failure context and trace so the next retry does not blindly repeat the identical broken command.
 
-## Measured against a public eval suite
-
-To verify that Coordinator behavior and coding runs actually get better rather than drifting, Cairn includes a public `eval/` suite in the repository combining Coordinator turn replays, real coding tasks, and canary checks.
-
 Written with AI assistance from the Cairn source, verified on 2026-11-27 against desktop-v0.1.790.

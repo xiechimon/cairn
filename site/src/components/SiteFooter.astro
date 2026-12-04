@@ -8,7 +8,6 @@ interface Props {
 
 const { lang } = Astro.props;
 const t = copy[lang];
-const onEvalPage = Astro.url.pathname.replace(/\/+$/, '') === t.eval.replace(/\/+$/, '');
 ---
 
 <footer class="footer wrap">
@@ -21,7 +20,6 @@ const onEvalPage = Astro.url.pathname.replace(/\/+$/, '') === t.eval.replace(/\/
   </div>
   <nav class="foot-links" aria-label={t.footerNavLabel}>
     <a href={t.docs}>{t.footer.docs}</a>
-    {!onEvalPage && <a href={t.eval} class="eval-link">{t.footer.eval}</a>}
     <a href={links.repo}>GitHub</a>
     <a href={links.discussions}>{t.footer.discussions}</a>
     <a href={links.issues}>{t.footer.issues}</a>

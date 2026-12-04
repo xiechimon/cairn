@@ -97,7 +97,7 @@ describe('eval suite tasks', () => {
     }
   });
 
-  test('lane tasks declare valid git-snapshot sources, budget bounds, and build valid public results', () => {
+  test('lane tasks declare valid git-snapshot sources, and budget bounds', () => {
     const lanes = tasks.filter((t) => t.kind === 'lane').map((t) => laneTask.parse(t));
     expect(lanes).toHaveLength(20);
     const isShallow =
@@ -119,51 +119,6 @@ describe('eval suite tasks', () => {
       }
     }
     expect(totalBudgetMs).toBeLessThanOrEqual(6_000_000);
-
-    const suite = JSON.parse(readFileSync(join(EVAL, 'suite.json'), 'utf8')) as {
-      repeats: Record<string, number>;
-    };
-    const items = tasks.flatMap((task) => {
-      const repeats = suite.repeats[task.kind] ?? 1;
-      return Array.from({ length: repeats }, (_, repeat) => ({
-        caseId: task.id,
-        kind: task.kind,
-        repeat,
-        ...(task.kind === 'lane' ? { ranModel: 'swe-2-high' } : {}),
-        scores: { [task.kind === 'lane' ? 'lane.completed' : 'turn.completed']: 1 },
-      }));
-    });
-    const run = spawnSync(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `import { buildPublicResults } from './scripts/ops/eval-public-results.mjs';
-         const record = JSON.parse(process.argv[1]);
-         console.log(JSON.stringify(buildPublicResults(record, { repoDir: process.cwd(), env: {} })));`,
-        JSON.stringify({
-          sha: 'a'.repeat(40),
-          finishedAt: '2026-11-28T05:00:00.000Z',
-          status: 'ok',
-          evalExitCode: 0,
-          items,
-        }),
-      ],
-      { cwd: ROOT, encoding: 'utf8' },
-    );
-    expect(run.status, run.stderr).toBe(0);
-    const built = JSON.parse(run.stdout) as {
-      skipReason?: string;
-      payload?: {
-        suiteVersion: number;
-        summary: { byKind: { lane: { total: number } } };
-        cases: unknown[];
-      };
-    };
-    expect(built.skipReason).toBeUndefined();
-    expect(built.payload?.suiteVersion).toBe(2);
-    expect(built.payload?.summary.byKind.lane.total).toBe(20);
-    expect(built.payload?.cases).toHaveLength(tasks.length);
   });
 });
 

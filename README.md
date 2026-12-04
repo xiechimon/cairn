@@ -23,19 +23,17 @@
   </picture>
 </div>
 
-Cairn runs your coding agents on your own machines, with your own subscriptions, and works to make them better at your work over time. Today it remembers what you correct, turns a mistake that repeats into a check in your repo, and carries a failed run's lessons into the retry. It is also building the measured half: a change to prompts, skills, routing or tool use is kept only when it scores better on an exam the agent cannot edit. You tell one Coordinator what you want; it opens a thread for each piece of work and comes back when a decision is yours.
+Cairn runs your coding agents on your own machines, with your own subscriptions, and works to make them better at your work over time. Today it remembers what you correct, turns a mistake that repeats into a check in your repo, and carries a failed run's lessons into the retry. You tell one Coordinator what you want; it opens a thread for each piece of work and comes back when a decision is yours.
 
 ## What you get
 
 - **It remembers your corrections.** A correction worth keeping becomes memory the Coordinator brings back when it matters, and a failed run writes its lessons into the next attempt. <!-- claim: memory -->
 - **A mistake you correct twice becomes a check.** The second time you correct the same thing, the Coordinator points at the saved rule and offers to add a repository check as a task. It never installs one unasked. <!-- claim: repeat-check -->
-- **It is measured on an exam it cannot edit.** Recorded Coordinator turns, real coding tasks and canaries run daily; the cases and scorers are a protected path read from the merge base, so an agent change cannot rewrite the exam it is judged by ([eval/](./eval/README.md), [public results](https://cairn.xmon.me/eval/)). <!-- claim: eval-exam -->
-- **Improvements are kept only after they pass (being built).** A change to prompts, skills, routing or tool use is kept only when it beats the current harness on that exam, with guards for delivery and your interruptions. That loop is a plan today, not shipped ([plan](./docs/design/self-use-convergence.md)). <!-- claim: keep-rule -->
 - **Research, then build.** Before it changes anything, a thread reads how strong open-source projects solved the problem, then decides the details itself. <!-- claim: research-first -->
 - **Your machines, your subscriptions.** One Runner per machine runs threads in their own git worktree, on your ChatGPT / Codex subscription, Claude Code, or an API key. Cairn resells no compute, and code and credentials stay on your machines. <!-- claim: own-machines -->
 - **Nothing irreversible without your yes.** Merges, sends, deletes and credential changes wait for you. <!-- claim: irreversible-approval -->
 
-What ships today is the learning itself, not the promise: memory, the repeat-mistake check proposal, retry lessons, and the exam with its protected scorers. The keep-only-if-better rule is being built. Mail, calendar and job search as projects with no repository are still planned.
+What ships today is the learning itself, not the promise: memory, the repeat-mistake check proposal and retry lessons. Mail, calendar and job search as projects with no repository are still planned.
 
 <p align="center">
   <picture>
@@ -91,7 +89,7 @@ For optional Claude Code tasks, install `claude` on each Runner and connect a su
 
 ## "Wait, what are you selling?"
 
-Today, nothing. All code is Apache-2.0 with no feature gating; only a private, rotating holdout subset of the eval task set stays unpublished. There is no hosted service and no resold compute: Cairn runs on your machines with your subscriptions. Self-hosting stays free with full functionality.
+Today, nothing. All code is Apache-2.0 with no feature gating. There is no hosted service and no resold compute: Cairn runs on your machines with your subscriptions. Self-hosting stays free with full functionality.
 
 ## Who it's for
 
@@ -118,7 +116,7 @@ It is not the right fit if you want:
 | [docs/getting-started.md](./docs/getting-started.md) | Run the server, enroll a machine, Docker, deploy publicly, build from source |
 | [docs/configuration.md](./docs/configuration.md) | Every server and daemon environment variable |
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | Private access from your phone over Tailscale |
-| [eval/README.md](./eval/README.md) | The public exam: its cases, scorers and the daily run. The keep rule's plan is [docs/design/self-use-convergence.md](./docs/design/self-use-convergence.md) |
+| [eval/README.md](./eval/README.md) | The protected `eval/**` path and the self-use acceptance evals that replace the retired exam |
 | [CONTEXT.md](./CONTEXT.md) | Domain model and glossary |
 | [docs/spec/](./docs/spec/) | Implementation canon |
 

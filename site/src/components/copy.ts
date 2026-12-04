@@ -7,7 +7,6 @@ export const links = {
   releases: `${repo}/releases/latest`,
   discussions: `${repo}/discussions`,
   issues: `${repo}/issues`,
-  eval: `${repo}/tree/main/eval`,
   security: `${repo}/blob/main/SECURITY.md`,
   license: `${repo}/blob/main/LICENSE`,
 };
@@ -19,8 +18,6 @@ export const copy = {
     docs: '/zh-cn/docs/intro/',
     installHref: '/zh-cn/docs/install/',
     firstTask: '/zh-cn/docs/first-task/',
-    eval: '/zh-cn/eval/',
-    otherEval: '/eval/',
     other: { href: '/', label: 'EN', name: 'English' },
     skipToContent: '跳到正文',
     navLabel: '主导航',
@@ -38,43 +35,7 @@ export const copy = {
       themeToLight: '切换到浅色',
     },
     h1: ['越干越会干，', '越用越懂你'],
-    lede: 'Cairn 在你自己的电脑上、用你已经付费的模型订阅干活。你纠正过一次的事，它会记住；同一个错你说到第二次，它会提议在仓库里加一道检查；哪一轮失败了，下一次重试会带着这次的教训。「只留下考得更好的改法」这一半还在做。',
-    proof: {
-      label: '「变好」怎么量',
-      cases: '个固定用例',
-      kinds: { runtime: 'Coordinator 回合回放', lane: '真实编码任务', canary: '哨兵用例' },
-      trials: (n: number) => `每轮评测共 ${n} 次试验`,
-      source: '公开题目和评分代码在仓库 eval/ 目录',
-      chart: '最新一轮分组得分',
-      empty: '公开评测结果暂时不可用',
-      latestRun: '最新每日评测',
-      stale: '这不是今天的最新结果',
-      details: '逐题结果',
-      recordedReplay: '录制回放',
-      shortKinds: { lane: '真实编码', runtime: '回合回放', canary: '哨兵' },
-      table: {
-        case: '用例',
-        kind: '类型',
-        passed: '通过',
-        failed: '失败',
-        incomplete: '未完成',
-        status: '状态',
-        model: '模型 / 执行器',
-      },
-      status: {
-        pass: '通过',
-        partial: '部分通过',
-        fail: '失败',
-        incomplete: '未完成',
-      },
-    },
-    evalPage: {
-      title: '「变好」怎么量 · Cairn 公开评测',
-      description:
-        'Cairn 的公开评测：固定用例、每轮全部试验与最新一轮逐题结果，题目和评分代码都在仓库 eval/ 目录。',
-      lede: '这一页只放公开的固定用例：每轮评测跑完全部试验，结果逐题列出，不做挑选。',
-      back: '回到首页',
-    },
+    lede: 'Cairn 在你自己的电脑上、用你已经付费的模型订阅干活。你纠正过一次的事，它会记住；同一个错你说到第二次，它会提议在仓库里加一道检查；哪一轮失败了，下一次重试会带着这次的教训。',
     start: '下载桌面应用',
     copy: '复制',
     copied: '已复制',
@@ -118,17 +79,6 @@ export const copy = {
           body: '同一个错你纠正到第二次，Coordinator 会指出之前记下的那条规则，提议开个任务在仓库里加一道检查。你不点头，它不会自己装。',
         },
         {
-          title: '用一套它改不了的评测量自己',
-          claim: 'eval-exam',
-          body: '每天用同一套题考它一遍：录下来的真实对话、真实编码任务和哨兵用例。题目和评分代码放在受保护的路径里，它改不了自己要考的那张卷子。',
-        },
-        {
-          title: '得分更高，才留下',
-          claim: 'keep-rule',
-          tag: '正在做',
-          body: '对提示词、技能、路由和工具用法的改动，要在这套题上考赢现在的版本，而且交付没变少、打扰没变多，才会留下。这一步还在建；今天在用的是记忆、检查和重试。',
-        },
-        {
           title: '你的机器，你的订阅',
           claim: 'own-machines',
           body: '每台电脑跑一个 Runner，每件事在自己的 git worktree 里做；直接用你已有的 ChatGPT / Codex、Claude Code 订阅或任意 API key。Cairn 不转售算力。',
@@ -143,8 +93,6 @@ export const copy = {
     viz: {
       memory: { label: '记忆', text: '导出大表时用流式写，别一次读进内存' },
       check: { label: '第二次纠正同一个错', action: '加一道仓库检查' },
-      exam: { path: 'eval/', note: '受保护 · 从合并基点读取' },
-      keep: { current: '现在的 harness', next: '改过的 harness' },
       machines: [
         { name: 'MacBook', state: '在线' },
         { name: 'Mac mini', state: '在线' },
@@ -171,7 +119,7 @@ export const copy = {
     },
     selling: {
       title: '“那你们卖什么？”',
-      body: '现在什么都不卖。代码全部以 Apache-2.0 开源，没有付费才能用的功能；只有评测题库里一小部分轮换的留出题不公开，免得被背答案。以后可能会有一个省心的托管版 Cairn Cloud，但自己运行永远免费、功能完整。',
+      body: '现在什么都不卖。代码全部以 Apache-2.0 开源，没有付费才能用的功能。以后可能会有一个省心的托管版 Cairn Cloud，但自己运行永远免费、功能完整。',
     },
     install: {
       title: '下载应用，三分钟跑起第一件事',
@@ -199,7 +147,6 @@ export const copy = {
     footer: {
       tagline: 'Cairn 由 Cairn 自己开发。',
       docs: '文档',
-      eval: '评测',
       discussions: '讨论区',
       issues: '问题反馈',
       security: '安全',
@@ -212,8 +159,6 @@ export const copy = {
     docs: '/docs/intro/',
     installHref: '/docs/install/',
     firstTask: '/docs/first-task/',
-    eval: '/eval/',
-    otherEval: '/zh-cn/eval/',
     other: { href: '/zh-cn/', label: '中文', name: '简体中文' },
     skipToContent: 'Skip to content',
     navLabel: 'Primary',
@@ -231,43 +176,7 @@ export const copy = {
       themeToLight: 'Switch to light theme',
     },
     h1: ['Better at your work,', 'better at working with you'],
-    lede: 'Cairn runs your agents on your own computers, on the subscriptions you already pay for. Correct it once and it remembers. Correct the same mistake twice and it offers to add a check to your repo. When a run fails, the retry starts with what went wrong. The other half, keeping a change only when it scores better, is still being built.',
-    proof: {
-      label: 'How “better” is measured',
-      cases: 'fixed cases',
-      kinds: { runtime: 'Coordinator turns replayed', lane: 'real coding tasks', canary: 'canaries' },
-      trials: (n: number) => `${n} trials per eval run`,
-      source: 'Public tasks and scorers live in eval/',
-      chart: 'Latest run by task type',
-      empty: 'Public eval results are unavailable',
-      latestRun: 'Latest daily eval',
-      stale: 'This snapshot may be stale',
-      details: 'Per-case results',
-      recordedReplay: 'Recorded replay',
-      shortKinds: { lane: 'Real coding', runtime: 'Runtime', canary: 'Canaries' },
-      table: {
-        case: 'Case',
-        kind: 'Type',
-        passed: 'Passed',
-        failed: 'Failed',
-        incomplete: 'Incomplete',
-        status: 'Status',
-        model: 'Model / executor',
-      },
-      status: {
-        pass: 'Pass',
-        partial: 'Partial',
-        fail: 'Fail',
-        incomplete: 'Incomplete',
-      },
-    },
-    evalPage: {
-      title: 'How “better” is measured · Cairn eval',
-      description:
-        'Cairn’s public eval: fixed cases, every trial of each run, and the latest per-case results; the tasks and scorers live in eval/ in the repository.',
-      lede: 'This page holds the fixed public cases only: each run plays every trial and lists results per case, with no cherry-picking.',
-      back: 'Back to the homepage',
-    },
+    lede: 'Cairn runs your agents on your own computers, on the subscriptions you already pay for. Correct it once and it remembers. Correct the same mistake twice and it offers to add a check to your repo. When a run fails, the retry starts with what went wrong.',
     start: 'Download desktop app',
     copy: 'Copy',
     copied: 'Copied',
@@ -311,17 +220,6 @@ export const copy = {
           body: 'Correct the same thing a second time and the Coordinator points at the rule it saved and offers to add a repository check as a task. Nothing is installed until you say yes.',
         },
         {
-          title: 'Measured on an exam it cannot edit',
-          claim: 'eval-exam',
-          body: 'Every day it sits the same exam: recorded conversations, real coding tasks and canaries. The questions and scorers live in a protected path, so an agent cannot rewrite the exam it is graded on.',
-        },
-        {
-          title: 'Kept only when it scores better',
-          claim: 'keep-rule',
-          tag: 'Being built',
-          body: 'Changes to prompts, skills, routing or tool use stay only if they beat the current version on that exam, without delivering less or interrupting you more. This part is being built; memory, checks and retries are what work today.',
-        },
-        {
           title: 'On your machines, with your subscriptions',
           claim: 'own-machines',
           body: 'One Runner per computer and every task in its own git worktree, on the ChatGPT / Codex, Claude Code or API key you already have. Cairn resells no compute.',
@@ -336,8 +234,6 @@ export const copy = {
     viz: {
       memory: { label: 'Memory', text: 'Stream big exports; never load the table into memory' },
       check: { label: 'Second correction, same mistake', action: 'Add a repository check' },
-      exam: { path: 'eval/', note: 'protected · read from the merge base' },
-      keep: { current: 'current harness', next: 'changed harness' },
       machines: [
         { name: 'MacBook', state: 'online' },
         { name: 'Mac mini', state: 'online' },
@@ -364,7 +260,7 @@ export const copy = {
     },
     selling: {
       title: '“Wait, what are you selling?”',
-      body: 'Nothing, for now. All of it is Apache-2.0 with no paid tier; only a small rotating slice of eval tasks stays private so it cannot be memorised. A hosted Cairn Cloud may come later for convenience, and running it yourself stays complete and free.',
+      body: 'Nothing, for now. All of it is Apache-2.0 with no paid tier. A hosted Cairn Cloud may come later for convenience, and running it yourself stays complete and free.',
     },
     install: {
       title: 'Download the app, ship your first task in minutes',
@@ -392,7 +288,6 @@ export const copy = {
     footer: {
       tagline: 'Cairn is built with Cairn.',
       docs: 'Docs',
-      eval: 'Eval',
       discussions: 'Discussions',
       issues: 'Issues',
       security: 'Security',
