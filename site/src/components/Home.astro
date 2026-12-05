@@ -135,8 +135,11 @@ const jsonLd = {
                 <button
                   type="button"
                   role="tab"
+                  id={`wb-tab-${i}`}
                   class:list={['wb-tab', { on: i === 0 }]}
                   aria-selected={i === 0 ? 'true' : 'false'}
+                  aria-controls={`wb-panel-${i}`}
+                  tabindex={i === 0 ? 0 : -1}
                   data-wb-tab={i}
                 >
                   <span class="n">{tab.num}</span>
@@ -147,7 +150,14 @@ const jsonLd = {
           </div>
           {
             tabs.map((tab, i) => (
-              <div class="wb-body" data-wb-panel={i} hidden={i !== 0}>
+              <div
+                class="wb-body"
+                role="tabpanel"
+                id={`wb-panel-${i}`}
+                aria-labelledby={`wb-tab-${i}`}
+                data-wb-panel={i}
+                hidden={i !== 0}
+              >
                 <div class="wb-left">
                   <span class="step-badge">{wb.stepLabel} {tab.num}</span>
                   <h3 class="wb-step-title">{tab.title}</h3>
@@ -172,9 +182,22 @@ const jsonLd = {
                           ))}
                         </div>
                       </div>
-                      <div class="phone-chip">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2.5"></rect><path d="M11 18h2"></path></svg>
-                        {wb.scenes.goal.phone}
+                      <div class="phone-mirror" aria-hidden="true">
+                        <div class="pm-island"></div>
+                        <div class="pm-screen">
+                          <div class="pm-status">
+                            <span class="pm-time">9:41</span>
+                            <span class="pm-live"><i class="pulse"></i></span>
+                          </div>
+                          <div class="pm-head">
+                            <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"></rect><path d="M11 18h2"></path></svg>
+                            <span>{wb.scenes.goal.phone}</span>
+                          </div>
+                          <div class="pm-steps">
+                            <span class="pm-step done"><i></i>{wb.scenes.goal.plan[0]}</span>
+                            <span class="pm-step active"><i></i>{wb.scenes.goal.plan[1]}</span>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
@@ -188,6 +211,7 @@ const jsonLd = {
                         <circle cx="360" cy="34" r="5" class="br-node" />
                         <circle cx="480" cy="34" r="5" class="br-node" />
                         <circle cx="248" cy="78" r="5" class="br-feat" />
+                        <circle cx="330" cy="78" r="10" class="br-feat-halo" />
                         <circle cx="330" cy="78" r="5" class="br-feat" />
                         <text x="56" y="18" class="br-label">main</text>
                         <text x="248" y="102" class="br-label">feat/stream-export</text>
@@ -202,6 +226,16 @@ const jsonLd = {
                         <div class="mini-card diff">
                           <div class="diff-line old">{wb.scenes.work.diffOld}</div>
                           <div class="diff-line new">{wb.scenes.work.diffNew}</div>
+                          <div class="bench-bars" aria-hidden="true">
+                            <div class="bb-row">
+                              <span class="bb-track"><i class="bb-fill old" style="width: 100%"></i></span>
+                              <span class="bb-val old">41.0s</span>
+                            </div>
+                            <div class="bb-row">
+                              <span class="bb-track"><i class="bb-fill new" style="width: 8%"></i></span>
+                              <span class="bb-val new">3.2s</span>
+                            </div>
+                          </div>
                           <span class="bench">{wb.scenes.work.bench}</span>
                         </div>
                       </div>
@@ -221,18 +255,22 @@ const jsonLd = {
                       </div>
                       <div class="approval" data-approval>
                         <div class="approval-title">
-                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+                          <span class="approval-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+                          </span>
                           {wb.scenes.decide.askTitle}
                         </div>
                         <p class="approval-q">{wb.scenes.decide.ask}</p>
-                        <div class="approval-actions">
-                          <button type="button" class="ap-no" data-keep>{wb.scenes.decide.no}</button>
-                          <button type="button" class="ap-yes" data-approve>{wb.scenes.decide.yes} ✓</button>
-                        </div>
-                        <div class="approval-done" hidden>
-                          <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
-                          {wb.scenes.decide.done}
-                          <button type="button" class="ap-reset" data-reset>{wb.scenes.decide.reset}</button>
+                        <div class="approval-slot">
+                          <div class="approval-actions">
+                            <button type="button" class="ap-no" data-keep>{wb.scenes.decide.no}</button>
+                            <button type="button" class="ap-yes" data-approve>{wb.scenes.decide.yes} ✓</button>
+                          </div>
+                          <div class="approval-done" hidden>
+                            <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
+                            <span class="ap-done-text">{wb.scenes.decide.done}</span>
+                            <button type="button" class="ap-reset" data-reset>{wb.scenes.decide.reset}</button>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -255,27 +293,34 @@ const jsonLd = {
             t.compounds.stages.map((stage, i) => (
               <li class="flow-item" data-reveal>
                 {i > 0 && (
-                  <svg class="flow-link" viewBox="0 0 48 24" aria-hidden="true">
-                    <path d="M2 12h38" stroke-dasharray="3 5"></path>
-                    <path d="M34 6l8 6-8 6"></path>
+                  <svg class="flow-link" viewBox="0 0 50 24" aria-hidden="true">
+                    <path class="fl-line" d="M2 12h38" stroke-dasharray="3 4"></path>
+                    <path class="fl-head" d="M35 7l7 5-7 5"></path>
+                    <circle class="fl-dot" cx="10" cy="12" r="2.75"></circle>
                   </svg>
                 )}
                 <div class="flow-card">
-                  <span class="num">{stage.num}</span>
+                  <span class:list={['flow-index', `stage-${i}`]}>
+                    <i class="fi-dot" aria-hidden="true"></i>
+                    <span class="fi-num">{stage.num}</span>
+                  </span>
                   <h3>{stage.title}</h3>
                   <p>{stage.body}</p>
                   <div class="flow-viz">
                     {i === 0 && (
                       <div class="memory-note">
                         <span class="ribbon"></span>
-                        <span class="m-label">{stage.card.label}</span>
+                        <span class="m-label">
+                          <svg class="micro-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+                          {stage.card.label}
+                        </span>
                         <span class="m-text">{stage.card.text}</span>
                       </div>
                     )}
                     {i === 1 && (
                       <div class="escal">
                         <span class="esc-from">{stage.card.label}</span>
-                        <svg viewBox="0 0 24 24"><path d="M12 4v14M5 11l7 7 7-7"></path></svg>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14M5 11l7 7 7-7"></path></svg>
                         <span class="esc-to">{stage.card.action}</span>
                         <span class="esc-wait">{stage.card.wait}</span>
                       </div>
@@ -284,7 +329,7 @@ const jsonLd = {
                       <div class="retry">
                         <span class="retry-in">{stage.card.label}</span>
                         <span class="retry-ok">
-                          <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
                           {stage.card.ok}
                         </span>
                       </div>
@@ -312,7 +357,10 @@ const jsonLd = {
                       <div class="doc doc-front">
                         <span class="ribbon"></span>
                         <div class="m-head">
-                          <span class="m-label">{t.viz.memory.label}</span>
+                          <span class="m-label">
+                            <svg class="micro-ic" viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+                            {t.viz.memory.label}
+                          </span>
                           <span class="sv-badge">{t.viz.memory.badge}</span>
                         </div>
                         <span class="m-text">{t.viz.memory.text}</span>
@@ -326,9 +374,16 @@ const jsonLd = {
                           <span class="esc-tag">{t.viz.memory.label}</span>
                           <span class="esc-rule">{t.viz.check.label}</span>
                         </div>
-                        <svg class="esc-arrow" viewBox="0 0 64 24"><path d="M4 12h48" stroke-dasharray="3 5"></path><path d="M46 6l8 6-8 6"></path></svg>
+                        <svg class="esc-arrow" viewBox="0 0 64 24">
+                          <path d="M4 12h48" stroke-dasharray="3 5"></path>
+                          <path d="M46 6l8 6-8 6"></path>
+                          <circle class="esc-pulse-dot" cx="16" cy="12" r="2.5"></circle>
+                        </svg>
                         <div class="esc-node strong">
-                          <span class="esc-tag">CI</span>
+                          <span class="esc-tag ci">
+                            <svg class="micro-ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                            CI
+                          </span>
                           <span class="esc-rule">{t.viz.check.action}</span>
                         </div>
                       </div>
@@ -338,8 +393,13 @@ const jsonLd = {
                   {item.claim === 'own-machines' && (
                     <div class="sv sv-fleet">
                       <div class="fleet">
-                        {t.viz.machines.map((m) => (
-                          <div class="fleet-row"><span class="dot"></span>{m.name}<span class="fleet-state">{m.state}</span></div>
+                        {t.viz.machines.map((m, idx) => (
+                          <div class="fleet-row">
+                            <span class:list={['dot', { live: idx === 0 }]}></span>
+                            <svg class="micro-ic fleet-ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"></circle><circle cx="18" cy="18" r="2.5"></circle><path d="M6 8.5v7a2.5 2.5 0 0 0 2.5 2.5h7"></path></svg>
+                            <span>{m.name}</span>
+                            <span class="fleet-state">{m.state}</span>
+                          </div>
                         ))}
                       </div>
                       <div class="prov">
@@ -352,7 +412,9 @@ const jsonLd = {
                     <div class="sv sv-gate">
                       <div class="gate">
                         <div class="gate-title">
-                          <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+                          <span class="gate-ic">
+                            <svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>
+                          </span>
                           {t.viz.approval.ask}
                         </div>
                         <div class="gate-ops">
@@ -444,14 +506,17 @@ const jsonLd = {
             </ol>
           </div>
           <div class="install-card" data-reveal>
-            <div class="ic-tabs" role="tablist">
+            <div class="ic-tabs" role="tablist" aria-label={t.install.title}>
               {
                 t.install.tabs.map((tab, i) => (
                   <button
                     type="button"
                     role="tab"
+                    id={`ic-tab-${i}`}
                     class:list={['ic-tab', { on: i === 0 }]}
                     aria-selected={i === 0 ? 'true' : 'false'}
+                    aria-controls={`ic-panel-${i}`}
+                    tabindex={i === 0 ? 0 : -1}
                     data-ic-tab={i}
                   >
                     {tab}
@@ -459,12 +524,32 @@ const jsonLd = {
                 ))
               }
             </div>
-            <div class="ic-panel" data-ic-panel={0}>
+            <div class="ic-panel" role="tabpanel" id="ic-panel-0" aria-labelledby="ic-tab-0" data-ic-panel={0}>
               <ul class="plat">
                 {
                   t.install.platforms.map((p) => (
                     <li>
-                      <span class="plat-name">{p.name}</span>
+                      <span class="plat-id">
+                        <span class="plat-os" aria-hidden="true">
+                          {p.name === 'macOS' && (
+                            <svg class="os-fill" viewBox="0 0 24 24">
+                              <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z" />
+                            </svg>
+                          )}
+                          {p.name === 'Windows' && (
+                            <svg class="os-fill" viewBox="0 0 24 24">
+                              <path d="M3 4.5 11.2 3.3v8H3v-6.8zm9.3-1.35L21 2v9.3h-8.7V3.15zM3 12.7h8.2v8L3 19.5v-6.8zm9.3 0H21V22l-8.7-1.15V12.7z" />
+                            </svg>
+                          )}
+                          {p.name === 'Linux' && (
+                            <svg viewBox="0 0 24 24">
+                              <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                              <path d="m7.5 10 3 2.5-3 2.5M12.5 15h4"></path>
+                            </svg>
+                          )}
+                        </span>
+                        <span class="plat-name">{p.name}</span>
+                      </span>
                       <span class="plat-note">{p.note}</span>
                     </li>
                   ))
@@ -476,10 +561,13 @@ const jsonLd = {
               </a>
               <a class="ic-doc" href={t.installHref}>{t.install.first} →</a>
             </div>
-            <div class="ic-panel" data-ic-panel={1} hidden>
+            <div class="ic-panel" role="tabpanel" id="ic-panel-1" aria-labelledby="ic-tab-1" data-ic-panel={1} hidden>
               <div class="term" data-copy={t.install.steps[2].code}>
-                <div class="term-bar"><i></i><i></i><i></i></div>
-                <pre><code>{t.install.steps[2].code}</code></pre>
+                <div class="term-bar">
+                  <span class="term-dots"><i></i><i></i><i></i></span>
+                  <span class="term-title">sh — runner</span>
+                </div>
+                <pre><code><span class="tk-prompt" aria-hidden="true">$ </span><span class="tk-cmd">curl</span> <span class="tk-flag">-fsSL</span> <span class="tk-url">https://raw.githubusercontent.com/xiechimon/cairn/main/scripts/install-runner.sh</span> <span class="tk-op">|</span> <span class="tk-cmd">sh</span>{'\n'}<span class="tk-prompt" aria-hidden="true">$ </span><span class="tk-cmd">cairn</span> <span class="tk-arg">start</span></code></pre>
                 <button type="button" class="copy term-copy" aria-label={t.copy} title={t.copy} data-label={t.copy} data-done={t.copied}>
                   <svg class="i-copy" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
                   <svg class="i-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>
@@ -540,60 +628,106 @@ const jsonLd = {
         });
       });
 
-      /* workbench tabs */
+      /* workbench tabs with roving tabindex & subtle story progress */
+      const wbRoot = document.getElementById('workbench');
       const wbTabs = [...document.querySelectorAll('[data-wb-tab]')];
       const wbPanels = [...document.querySelectorAll('[data-wb-panel]')];
-      wbTabs.forEach((tab) =>
-        tab.addEventListener('click', () => {
-          const i = tab.dataset.wbTab;
-          wbTabs.forEach((x) => {
-            const on = x === tab;
-            x.classList.toggle('on', on);
-            x.setAttribute('aria-selected', String(on));
-          });
-          wbPanels.forEach((p) => {
-            p.hidden = p.dataset.wbPanel !== i;
-          });
-        }),
-      );
+      let wbIndex = 0;
+      const activateWbTab = (nextIndex, { focus = false, manual = true } = {}) => {
+        const count = wbTabs.length;
+        if (!count) return;
+        wbIndex = ((nextIndex % count) + count) % count;
+        if (manual && wbRoot) wbRoot.classList.add('wb-manual');
+        wbTabs.forEach((x, idx) => {
+          const on = idx === wbIndex;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', String(on));
+          x.setAttribute('tabindex', on ? '0' : '-1');
+        });
+        wbPanels.forEach((p, idx) => {
+          p.hidden = idx !== wbIndex;
+        });
+        if (focus) wbTabs[wbIndex]?.focus();
+      };
+      wbTabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => activateWbTab(idx, { manual: true }));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            activateWbTab(idx + 1, { focus: true, manual: true });
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            activateWbTab(idx - 1, { focus: true, manual: true });
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            activateWbTab(0, { focus: true, manual: true });
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            activateWbTab(wbTabs.length - 1, { focus: true, manual: true });
+          }
+        });
+        tab.addEventListener('animationend', (e) => {
+          if (e.animationName !== 'wb-story-progress') return;
+          if (!tab.classList.contains('on') || wbRoot?.classList.contains('wb-manual')) return;
+          activateWbTab(idx + 1, { focus: false, manual: false });
+        });
+      });
 
       /* approval card */
       document.querySelectorAll('[data-approval]').forEach((card) => {
         const actions = card.querySelector('.approval-actions');
         const done = card.querySelector('.approval-done');
-        card.querySelector('[data-approve]')?.addEventListener('click', () => {
+        const applyState = (mode) => {
           if (actions) actions.hidden = true;
           if (done) done.hidden = false;
-          card.classList.add('approved');
-        });
-        card.querySelector('[data-keep]')?.addEventListener('click', () => {
-          if (actions) actions.hidden = true;
-          if (done) done.hidden = false;
-          card.classList.add('approved');
-        });
+          card.classList.toggle('approved', mode === 'approve');
+          card.classList.toggle('kept', mode === 'keep');
+        };
+        card.querySelector('[data-approve]')?.addEventListener('click', () => applyState('approve'));
+        card.querySelector('[data-keep]')?.addEventListener('click', () => applyState('keep'));
         card.querySelector('[data-reset]')?.addEventListener('click', () => {
           if (actions) actions.hidden = false;
           if (done) done.hidden = true;
-          card.classList.remove('approved');
+          card.classList.remove('approved', 'kept');
         });
       });
 
-      /* install card tabs */
+      /* install card tabs with roving tabindex */
       const icTabs = [...document.querySelectorAll('[data-ic-tab]')];
       const icPanels = [...document.querySelectorAll('[data-ic-panel]')];
-      icTabs.forEach((tab) =>
-        tab.addEventListener('click', () => {
-          const i = tab.dataset.icTab;
-          icTabs.forEach((x) => {
-            const on = x === tab;
-            x.classList.toggle('on', on);
-            x.setAttribute('aria-selected', String(on));
-          });
-          icPanels.forEach((p) => {
-            p.hidden = p.dataset.icPanel !== i;
-          });
-        }),
-      );
+      const activateIcTab = (nextIndex, { focus = false } = {}) => {
+        const count = icTabs.length;
+        if (!count) return;
+        const target = ((nextIndex % count) + count) % count;
+        icTabs.forEach((x, idx) => {
+          const on = idx === target;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', String(on));
+          x.setAttribute('tabindex', on ? '0' : '-1');
+        });
+        icPanels.forEach((p, idx) => {
+          p.hidden = idx !== target;
+        });
+        if (focus) icTabs[target]?.focus();
+      };
+      icTabs.forEach((tab, idx) => {
+        tab.addEventListener('click', () => activateIcTab(idx));
+        tab.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            activateIcTab(idx + 1, { focus: true });
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            activateIcTab(idx - 1, { focus: true });
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            activateIcTab(0, { focus: true });
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            activateIcTab(icTabs.length - 1, { focus: true });
+          }
+        });
+      });
 
       /* scroll reveal */
       const revealTargets = document.querySelectorAll('[data-reveal]');
@@ -649,7 +783,7 @@ const jsonLd = {
     top: -40px;
     left: 50%;
     z-index: -1;
-    width: 720px;
+    width: min(720px, 100%);
     height: 460px;
     translate: -50% 0;
     background: radial-gradient(50% 50% at 50% 40%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 72%);
@@ -833,7 +967,11 @@ const jsonLd = {
     font: inherit;
     font-size: 13.5px;
     cursor: pointer;
-    transition: color 160ms ease, background 160ms ease;
+    transition: color 140ms ease-out, background 140ms ease-out;
+  }
+  .wb-tab:hover:not(.on) {
+    color: var(--ink-2);
+    background: var(--hover);
   }
   .wb-tab:last-child {
     border-right: 0;
@@ -842,11 +980,26 @@ const jsonLd = {
     color: var(--ink-4);
     font-family: var(--font-mono);
     font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .wb-tab.on .n {
+    color: var(--accent-ink);
   }
   .wb-tab .t {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .wb-tab::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    background: var(--line);
+    opacity: 0;
+    transition: opacity 140ms ease-out;
   }
   .wb-tab::after {
     content: "";
@@ -856,16 +1009,36 @@ const jsonLd = {
     left: 0;
     height: 2px;
     background: var(--ink);
+    transform-origin: left center;
+    transform: scaleX(0);
     opacity: 0;
-    transition: opacity 160ms ease;
+    transition: opacity 140ms ease-out;
   }
   .wb-tab.on {
     background: var(--raised);
     color: var(--ink);
     font-weight: 550;
   }
+  .wb-tab.on::before {
+    opacity: 1;
+  }
   .wb-tab.on::after {
     opacity: 1;
+    transform: scaleX(1);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .workbench:not(.wb-manual) .wb-tab.on::after {
+      background: linear-gradient(90deg, var(--accent), var(--ink));
+      animation: wb-story-progress 7s linear 1 forwards;
+    }
+    .workbench:not(.wb-manual):hover .wb-tab.on::after,
+    .workbench:not(.wb-manual):focus-within .wb-tab.on::after {
+      animation-play-state: paused;
+    }
+    @keyframes wb-story-progress {
+      from { transform: scaleX(0); }
+      to { transform: scaleX(1); }
+    }
   }
   .wb-body {
     display: grid;
@@ -1000,25 +1173,109 @@ const jsonLd = {
     font-family: var(--font-mono);
     font-size: 10.5px;
   }
-  .phone-chip {
+  .phone-mirror {
     position: absolute;
-    right: 4px;
-    bottom: 14px;
+    right: 2px;
+    bottom: 6px;
+    width: 186px;
+    padding: 5px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    border-radius: 20px;
+    background: #171817;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 14px 32px rgb(24 24 24 / 0.24),
+      0 2px 6px rgb(24 24 24 / 0.14);
+  }
+  .pm-island {
+    width: 44px;
+    height: 7px;
+    margin: 2px auto 5px;
+    border-radius: 999px;
+    background: #0a0b0a;
+  }
+  .pm-screen {
+    padding: 8px 9px 9px;
+    border-radius: 15px;
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .pm-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .pm-time {
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .pm-live {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 9px 14px;
-    border: 1px solid var(--line-strong);
-    border-radius: 12px;
-    background: var(--raised);
-    box-shadow: var(--shadow-float);
-    color: var(--ink-2);
-    font-size: 11.5px;
   }
-  .phone-chip svg {
-    width: 14px;
-    height: 14px;
+  .pm-live .pulse {
+    width: 5.5px;
+    height: 5.5px;
+  }
+  .pm-head {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-2);
+    font-size: 10px;
+    font-weight: 550;
+    line-height: 1.3;
+  }
+  .pm-head svg {
+    width: 11px;
+    height: 11px;
+    flex: none;
+    color: var(--accent-ink);
+  }
+  .pm-head span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pm-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .pm-step {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     color: var(--ink-3);
+    font-size: 9.5px;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pm-step i {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--line-strong);
+  }
+  .pm-step.done i {
+    background: var(--running);
+  }
+  .pm-step.active {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  .pm-step.active i {
+    background: var(--accent);
   }
 
   /* scene 2: worktree */
@@ -1047,6 +1304,10 @@ const jsonLd = {
   }
   .br-feat {
     fill: var(--accent);
+  }
+  .br-feat-halo {
+    fill: color-mix(in srgb, var(--accent) 22%, transparent);
+    stroke: none;
   }
   .br-label {
     fill: var(--ink-3);
@@ -1089,6 +1350,7 @@ const jsonLd = {
     color: var(--running-ink);
   }
   .diff {
+    flex: 1;
     min-width: 250px;
     font-family: var(--font-mono);
     font-size: 12px;
@@ -1108,15 +1370,65 @@ const jsonLd = {
     background: color-mix(in srgb, var(--running) 13%, transparent);
     color: var(--running-ink);
   }
+  .bench-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 9px 0 8px;
+    padding: 8px 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--sheet);
+  }
+  .bb-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .bb-track {
+    flex: 1;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--secondary);
+  }
+  .bb-fill {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+  }
+  .bb-fill.old {
+    background: color-mix(in srgb, var(--danger) 55%, var(--secondary));
+  }
+  .bb-fill.new {
+    min-width: 14px;
+    background: var(--running);
+  }
+  .bb-val {
+    width: 40px;
+    flex: none;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .bb-val.old {
+    color: var(--ink-4);
+  }
+  .bb-val.new {
+    color: var(--running-ink);
+    font-weight: 600;
+  }
   .bench {
     display: inline-block;
-    margin-top: 4px;
+    margin-top: 2px;
     padding: 3px 11px;
     border-radius: 999px;
     background: color-mix(in srgb, var(--running) 15%, transparent);
     color: var(--running-ink);
     font-size: 11.5px;
     font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .work-legend {
     display: flex;
@@ -1150,57 +1462,97 @@ const jsonLd = {
     border-radius: 14px;
     background: var(--raised);
     box-shadow: var(--shadow-float), 0 14px 40px rgb(24 24 24 / 0.1);
+    transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+  }
+  .approval.approved {
+    border-color: color-mix(in srgb, var(--running) 55%, var(--line-strong));
+    box-shadow: var(--shadow-float), 0 12px 32px color-mix(in srgb, var(--running) 14%, transparent);
+  }
+  .approval.kept {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
   }
   .approval-title {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     color: var(--ink);
     font-size: 13.5px;
     font-weight: 600;
   }
-  .approval-title svg {
-    width: 15px;
-    height: 15px;
+  .approval-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: 7px;
+    background: var(--accent-soft);
     color: var(--accent-ink);
   }
+  .approval-icon svg {
+    width: 13.5px;
+    height: 13.5px;
+  }
   .approval-q {
-    margin: 9px 0 0;
+    margin: 10px 0 0;
     color: var(--ink-2);
     font-size: 13px;
     line-height: 1.55;
   }
+  .approval-slot {
+    margin-top: 14px;
+    min-height: 38px;
+  }
+  .approval-actions[hidden],
+  .approval-done[hidden] {
+    display: none;
+  }
   .approval-actions {
     display: flex;
     gap: 8px;
-    margin-top: 14px;
   }
   .ap-no,
   .ap-yes {
     flex: 1;
-    padding: 8px 0;
+    min-height: 36px;
+    padding: 7px 0;
     border-radius: 8px;
     font: inherit;
     font-size: 12.5px;
     cursor: pointer;
+    transition: transform 120ms ease-out, background 140ms ease-out, border-color 140ms ease-out, opacity 140ms ease-out;
+  }
+  .ap-no:active,
+  .ap-yes:active {
+    transform: scale(0.98);
   }
   .ap-no {
     border: 1px solid var(--line-strong);
-    background: none;
+    background: var(--card);
     color: var(--ink-2);
+  }
+  .ap-no:hover {
+    background: var(--hover);
+    border-color: var(--ink-4);
+    color: var(--ink);
   }
   .ap-yes {
     border: 1px solid var(--primary);
     background: var(--primary);
     color: var(--on-primary);
     font-weight: 550;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 2px 6px rgb(0 0 0 / 0.12);
+  }
+  .ap-yes:hover {
+    opacity: 0.92;
   }
   .approval-done {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 14px;
-    padding: 9px 12px;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: 1px solid color-mix(in srgb, var(--running) 30%, transparent);
     border-radius: 9px;
     background: color-mix(in srgb, var(--running) 14%, transparent);
     color: var(--running-ink);
@@ -1214,8 +1566,9 @@ const jsonLd = {
   }
   .ap-reset {
     margin-left: auto;
-    padding: 0;
+    padding: 2px 6px;
     border: 0;
+    border-radius: 5px;
     background: none;
     color: var(--running-ink);
     font: inherit;
@@ -1223,6 +1576,10 @@ const jsonLd = {
     text-decoration: underline;
     text-underline-offset: 2px;
     cursor: pointer;
+    transition: background 120ms ease-out;
+  }
+  .ap-reset:hover {
+    background: color-mix(in srgb, var(--running) 16%, transparent);
   }
 
   /* ---------- sections ---------- */
@@ -1296,25 +1653,86 @@ const jsonLd = {
   }
   .flow-link {
     position: absolute;
-    top: 44px;
-    left: -25px;
+    top: 38px;
+    left: -50px;
     z-index: 2;
     width: 50px;
     height: 24px;
     color: var(--ink-4);
+    overflow: visible;
+  }
+  .flow-link .fl-line {
+    stroke: var(--line-strong);
+    stroke-width: 1.5;
+  }
+  .flow-link .fl-head {
+    stroke: var(--ink-3);
+    stroke-width: 1.65;
+  }
+  .flow-link .fl-dot {
+    fill: var(--accent);
+    stroke: none;
+    opacity: 0.9;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .flow-link .fl-dot {
+      animation: flow-travel 2.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes flow-travel {
+      0% { transform: translateX(0); opacity: 0; }
+      18% { opacity: 1; }
+      82% { opacity: 1; }
+      100% { transform: translateX(26px); opacity: 0; }
+    }
   }
   .flow-card {
     flex: 1;
     display: flex;
     flex-direction: column;
-    padding: 24px 24px 28px;
+    padding: 22px 24px 26px;
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
     background: var(--raised);
     box-shadow: var(--ring);
+    transition: border-color 140ms ease-out, box-shadow 140ms ease-out;
+  }
+  .flow-card:hover {
+    border-color: var(--line-strong);
   }
   .flow-item + .flow-item {
     margin-left: 50px;
+  }
+  .flow-index {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    align-self: flex-start;
+    margin-bottom: 14px;
+    padding: 3px 10px 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--sheet);
+    box-shadow: var(--top-hi);
+  }
+  .fi-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .flow-index.stage-1 .fi-dot {
+    background: var(--ink-3);
+  }
+  .flow-index.stage-2 .fi-dot {
+    background: var(--running);
+  }
+  .fi-num {
+    color: var(--ink-2);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
   }
   .flow-card p {
     margin: 8px 0 0;
@@ -1323,11 +1741,18 @@ const jsonLd = {
     line-height: 1.6;
   }
   .flow-viz {
-    margin-top: 20px;
+    margin-top: auto;
+    padding-top: 20px;
+  }
+  .micro-ic {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    stroke-width: 2;
   }
   .memory-note {
     position: relative;
-    padding: 13px 15px 13px 21px;
+    padding: 13px 15px 13px 20px;
     border: 1px solid var(--line);
     border-left: 3px solid var(--accent);
     border-radius: 10px;
@@ -1335,7 +1760,9 @@ const jsonLd = {
     box-shadow: var(--ring);
   }
   .m-label {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     color: var(--accent-ink);
     font-family: var(--font-mono);
     font-size: 10.5px;
@@ -1345,7 +1772,7 @@ const jsonLd = {
   }
   .m-text {
     display: block;
-    margin-top: 4px;
+    margin-top: 5px;
     color: var(--ink);
     font-size: 13px;
     line-height: 1.5;
@@ -1428,6 +1855,7 @@ const jsonLd = {
     border-radius: var(--radius-panel);
     background: var(--raised);
     box-shadow: var(--ring);
+    transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
   }
   .cap h3, .cap p {
     padding: 0 26px;
@@ -1445,25 +1873,48 @@ const jsonLd = {
     position: relative;
     display: grid;
     place-items: center;
-    height: 190px;
+    height: 196px;
     overflow: hidden;
     border-bottom: 1px solid var(--line);
     background:
+      radial-gradient(65% 80% at 50% 42%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 72%),
       radial-gradient(circle, var(--line) 1px, transparent 1px) 0 0 / 16px 16px,
       var(--sheet);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55);
+  }
+  .cap::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 42%, transparent), transparent 68%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    transition: opacity 150ms ease-out;
   }
   .cap::after {
     content: "";
     position: absolute;
     inset: 0;
+    z-index: 1;
     pointer-events: none;
     opacity: 0;
-    background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%);
-    transition: opacity 200ms ease-out;
+    background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+    transition: opacity 150ms ease-out;
   }
   @media (hover: hover) and (pointer: fine) {
+    .caps:hover .cap::before,
     .caps:hover .cap::after {
       opacity: 1;
+    }
+    .cap:hover {
+      border-color: color-mix(in srgb, var(--accent) 28%, var(--line-strong));
+      box-shadow: var(--top-hi), 0 8px 24px rgb(24 24 24 / 0.08), 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent);
     }
   }
   .sv {
@@ -1493,7 +1944,7 @@ const jsonLd = {
   /* memory docs */
   .sv-memory .doc {
     position: absolute;
-    width: 190px;
+    width: 224px;
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: 11px;
@@ -1501,7 +1952,7 @@ const jsonLd = {
     box-shadow: var(--shadow-float);
   }
   .doc-back {
-    height: 96px;
+    height: 98px;
     rotate: -4deg;
     translate: -14px -6px;
     opacity: 0.6;
@@ -1510,7 +1961,7 @@ const jsonLd = {
     position: relative;
     padding-left: 20px;
     border-left: 3px solid var(--accent);
-    rotate: 1.5deg;
+    rotate: 1.2deg;
     translate: 6px 2px;
   }
   .doc-front .m-head {
@@ -1518,6 +1969,9 @@ const jsonLd = {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+  }
+  .doc-front .m-text {
+    margin-top: 9px;
   }
   .doc-front .sv-badge {
     padding: 2px 9px;
@@ -1546,15 +2000,22 @@ const jsonLd = {
     text-align: center;
   }
   .esc-node.strong {
-    border-color: var(--line-strong);
+    border-color: color-mix(in srgb, var(--accent) 36%, var(--line-strong));
   }
   .esc-tag {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     color: var(--ink-4);
     font-family: var(--font-mono);
     font-size: 9.5px;
     letter-spacing: 0.1em;
     text-transform: uppercase;
+  }
+  .esc-tag.ci {
+    color: var(--accent-ink);
+    font-weight: 600;
   }
   .esc-rule {
     display: block;
@@ -1570,6 +2031,21 @@ const jsonLd = {
     flex: none;
     color: var(--ink-4);
   }
+  .esc-pulse-dot {
+    fill: var(--accent);
+    stroke: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .esc-pulse-dot {
+      animation: esc-travel 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+    }
+    @keyframes esc-travel {
+      0% { transform: translateX(0); opacity: 0; }
+      20% { opacity: 1; }
+      80% { opacity: 1; }
+      100% { transform: translateX(30px); opacity: 0; }
+    }
+  }
   /* fleet */
   .sv-fleet {
     flex-direction: column;
@@ -1577,7 +2053,7 @@ const jsonLd = {
     align-items: center;
   }
   .fleet {
-    width: 250px;
+    width: 262px;
     padding: 10px 14px;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -1587,10 +2063,13 @@ const jsonLd = {
   .fleet-row {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     padding: 4.5px 0;
     color: var(--ink-2);
     font-size: 12.5px;
+  }
+  .fleet-ic {
+    color: var(--ink-4);
   }
   .fleet-state {
     margin-left: auto;
@@ -1603,6 +2082,11 @@ const jsonLd = {
     flex: none;
     border-radius: 50%;
     background: var(--running);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dot.live {
+      animation: pulse 2.4s ease-out infinite;
+    }
   }
   .prov {
     display: flex;
@@ -1622,7 +2106,7 @@ const jsonLd = {
   }
   /* approval gate */
   .sv-gate .gate {
-    width: 260px;
+    width: 264px;
     padding: 15px 17px;
     border: 1px solid var(--line-strong);
     border-radius: 14px;
@@ -1632,20 +2116,29 @@ const jsonLd = {
   .gate-title {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     color: var(--ink);
     font-size: 13.5px;
     font-weight: 600;
   }
-  .gate-title svg {
-    width: 15px;
-    height: 15px;
+  .gate-ic {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: 7px;
+    background: var(--accent-soft);
     color: var(--accent-ink);
+  }
+  .gate-ic svg {
+    width: 13.5px;
+    height: 13.5px;
   }
   .gate-ops {
     display: flex;
     gap: 6px;
-    margin-top: 9px;
+    margin-top: 10px;
   }
   .gate-ops span {
     padding: 3px 9px;
@@ -1668,12 +2161,14 @@ const jsonLd = {
   }
   .g-no {
     border: 1px solid var(--line-strong);
+    background: var(--card);
     color: var(--ink-3);
   }
   .g-yes {
     background: var(--primary);
     color: var(--on-primary);
     font-weight: 550;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
   }
 
   /* ---------- fit ---------- */
@@ -1779,14 +2274,29 @@ const jsonLd = {
   .stats {
     display: flex;
     justify-content: center;
-    gap: 56px;
-    margin-top: 34px;
+    align-items: center;
+    gap: 0;
+    margin-top: 36px;
+  }
+  .stat {
+    position: relative;
+    padding: 0 32px;
+  }
+  .stat + .stat::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 1px;
+    background: color-mix(in srgb, var(--on-band) 16%, transparent);
   }
   .stat b {
     display: block;
     font-family: var(--font-serif);
     font-size: 30px;
     font-weight: 500;
+    font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
   }
   .stat span {
@@ -1859,6 +2369,11 @@ const jsonLd = {
     font: inherit;
     font-size: 13.5px;
     cursor: pointer;
+    transition: color 140ms ease-out, background 140ms ease-out;
+  }
+  .ic-tab:hover:not(.on) {
+    color: var(--ink-2);
+    background: var(--hover);
   }
   .ic-tab:last-child {
     border-right: 0;
@@ -1882,12 +2397,37 @@ const jsonLd = {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 0;
+    padding: 11px 0;
     border-bottom: 1px solid var(--line);
     font-size: 14px;
   }
   .plat li:first-child {
     padding-top: 0;
+  }
+  .plat-id {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .plat-os {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--sheet);
+    color: var(--ink-2);
+    box-shadow: var(--top-hi);
+  }
+  .plat-os svg {
+    width: 15px;
+    height: 15px;
+  }
+  .plat-os svg.os-fill {
+    fill: currentColor;
+    stroke: none;
   }
   .plat-name {
     font-weight: 550;
@@ -1911,20 +2451,35 @@ const jsonLd = {
     position: relative;
     overflow: hidden;
     border-radius: 12px;
-    background: #16171a;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09), 0 10px 30px rgb(0 0 0 / 0.18);
+    background: #141518;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      0 12px 32px rgb(0 0 0 / 0.22);
   }
   .term-bar {
     display: flex;
-    gap: 7px;
-    padding: 12px 14px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
     border-bottom: 1px solid rgb(255 255 255 / 0.08);
+    background: rgb(255 255 255 / 0.02);
   }
-  .term-bar i {
-    width: 10px;
-    height: 10px;
+  .term-dots {
+    display: flex;
+    gap: 6.5px;
+  }
+  .term-dots i {
+    width: 9.5px;
+    height: 9.5px;
     border-radius: 50%;
     background: rgb(255 255 255 / 0.16);
+  }
+  .term-title {
+    color: rgb(233 232 227 / 0.45);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
   }
   .term pre {
     margin: 0;
@@ -1937,9 +2492,29 @@ const jsonLd = {
     white-space: pre-wrap;
     word-break: break-all;
   }
+  .tk-prompt {
+    color: rgb(233 232 227 / 0.36);
+    user-select: none;
+  }
+  .tk-cmd {
+    color: #f4d38c;
+    font-weight: 500;
+  }
+  .tk-flag {
+    color: #9ad49a;
+  }
+  .tk-url {
+    color: #d7d6cf;
+  }
+  .tk-op {
+    color: #ebb550;
+  }
+  .tk-arg {
+    color: #e9e8e3;
+  }
   .term .term-copy {
     position: absolute;
-    top: 44px;
+    top: 42px;
     right: 10px;
     display: inline-grid;
     place-items: center;
@@ -1952,16 +2527,18 @@ const jsonLd = {
     background: rgb(255 255 255 / 0.06);
     color: #b9b8b2;
     cursor: pointer;
+    transition: background 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
   }
   .term .term-copy:hover {
-    background: rgb(255 255 255 / 0.12);
+    background: rgb(255 255 255 / 0.13);
+    border-color: rgb(255 255 255 / 0.26);
     color: #fff;
   }
   .term-copy svg {
     width: 15px;
     height: 15px;
     grid-area: 1 / 1;
-    transition: opacity 300ms cubic-bezier(0.2, 0, 0, 1), filter 300ms cubic-bezier(0.2, 0, 0, 1);
+    transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1), filter 220ms cubic-bezier(0.2, 0, 0, 1);
   }
   .term-copy .i-check, .term-copy.done .i-copy {
     display: block;
@@ -1972,6 +2549,47 @@ const jsonLd = {
     opacity: 1;
     filter: none;
     color: #8fd48f;
+  }
+
+  /* ---------- dark-mode luminous elevation ---------- */
+  :global(html[data-theme="dark"]) .workbench {
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.12),
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 16px 40px rgb(0 0 0 / 0.48),
+      0 36px 90px rgb(0 0 0 / 0.55);
+  }
+  :global(html[data-theme="dark"]) .flow-card,
+  :global(html[data-theme="dark"]) .cap,
+  :global(html[data-theme="dark"]) .install-card {
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.09),
+      0 8px 26px rgb(0 0 0 / 0.36);
+  }
+  :global(html[data-theme="dark"]) .cap-stage {
+    background:
+      radial-gradient(65% 80% at 50% 42%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%),
+      radial-gradient(circle, rgb(255 255 255 / 0.1) 1px, transparent 1px) 0 0 / 16px 16px,
+      #0e0f0e;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+  :global(html[data-theme="dark"]) .sv-memory .doc,
+  :global(html[data-theme="dark"]) .esc-node,
+  :global(html[data-theme="dark"]) .fleet,
+  :global(html[data-theme="dark"]) .sv-gate .gate {
+    background: #232522;
+    border-color: rgb(255 255 255 / 0.14);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.11),
+      0 12px 28px rgb(0 0 0 / 0.5);
+  }
+  :global(html[data-theme="dark"]) .esc-node.strong {
+    border-color: color-mix(in srgb, var(--accent) 44%, rgb(255 255 255 / 0.14));
+  }
+  :global(html[data-theme="dark"]) .phone-mirror {
+    border-color: rgb(255 255 255 / 0.18);
+    background: #0c0d0c;
   }
 
   /* ---------- reveal ---------- */
@@ -1991,6 +2609,13 @@ const jsonLd = {
       translate: 0 0;
     }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .btn.primary:hover,
+    .ap-no:active,
+    .ap-yes:active {
+      transform: none;
+    }
+  }
 
   /* ---------- responsive ---------- */
   @media (pointer: coarse) {
@@ -2004,7 +2629,8 @@ const jsonLd = {
       min-width: 44px;
       min-height: 44px;
     }
-    .wb-tab {
+    .wb-tab,
+    .ic-tab {
       min-height: 44px;
     }
   }
@@ -2078,12 +2704,12 @@ const jsonLd = {
       padding: 18px;
     }
     .scene-goal {
-      padding-right: 6px;
-      padding-bottom: 46px;
+      padding: 0;
     }
-    .phone-chip {
-      right: 0;
-      bottom: 0;
+    .phone-mirror {
+      position: static;
+      width: 100%;
+      margin-top: 12px;
     }
     .section {
       padding-top: 88px;
@@ -2092,10 +2718,13 @@ const jsonLd = {
       margin-bottom: 32px;
     }
     .cap-stage {
-      height: 170px;
+      height: 176px;
     }
     .stats {
-      gap: 34px;
+      gap: 0;
+    }
+    .stat {
+      padding: 0 18px;
     }
     .stat b {
       font-size: 24px;
