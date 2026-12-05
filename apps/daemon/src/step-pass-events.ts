@@ -27,6 +27,7 @@ import type { TranscriptBuffer } from './journal.js';
 import type { DaemonLogger } from './log.js';
 import type { MachineApi } from './machine-client.js';
 import type { StepPhases } from './step-phases.js';
+import { textOf } from './step-spoken-quota.js';
 import type { StepTranscriptStream } from './step-transcript-stream.js';
 import type { StreamWatchdog } from './stream-watchdog.js';
 
@@ -44,6 +45,7 @@ export interface StepPassState {
   retryStorm: boolean;
   quotaTrip: QuotaTrip | null;
   compactionOpen: boolean;
+  replyText: string;
 }
 
 export interface StepPassEventContext {
@@ -117,6 +119,7 @@ export function newStepPassState(): StepPassState {
     retryStorm: false,
     quotaTrip: null,
     compactionOpen: false,
+    replyText: '',
   };
 }
 
@@ -131,6 +134,7 @@ export function resetStepPassForRetry(s: StepPassState): void {
   s.zeroProgressRetries = 0;
   s.retryStorm = false;
   s.usage = [];
+  s.replyText = '';
 }
 
 async function writeCompactionBoundary(
@@ -183,6 +187,7 @@ export async function consumeStepPassEvent(
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
       activity.setPhase('responding');
+      s.replyText += ev.text;
       stream.pushText(ev.text);
       await segments.append('text', ev.text);
       break;
@@ -219,6 +224,7 @@ export async function consumeStepPassEvent(
       }
       s.sawProgress = true;
       s.zeroProgressRetries = 0;
+      s.replyText = '';
       if (ev.call.name && CHANGE_TOOLS.has(ev.call.name.toLowerCase())) {
         s.sawChangeTool = true;
       }
@@ -309,6 +315,8 @@ export async function consumeStepPassEvent(
       else {
         await segments.endAssistantMessage(ev.message.content);
         if (ev.message.stopReason === 'aborted') break;
+        const replyText = textOf(ev.message.content);
+        if (replyText !== '') s.replyText = replyText;
         const startedAt = typeof ev.message.timestamp === 'number' ? ev.message.timestamp : null;
         const endedAt =
           startedAt !== null && typeof ev.message.durationMs === 'number'

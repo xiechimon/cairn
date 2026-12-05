@@ -49,7 +49,7 @@ export class AskChannel {
       }
       return JSON.stringify(response);
     } catch (err) {
-      if (err instanceof MachineApiError && err.status === 422) throw err;
+      if (err instanceof MachineApiError && err.status < 500) throw err;
       const msg = err instanceof Error ? err.message : String(err);
       return JSON.stringify({
         status: 'cancelled',

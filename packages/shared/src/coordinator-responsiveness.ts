@@ -10,6 +10,14 @@ export const COORDINATOR_REMINDER_SILENCE = [
   '</system_reminder>',
 ].join(' ');
 
+export const COORDINATOR_REMINDER_UNSEEN_REPLY = [
+  '<system_reminder>',
+  'The user did not see the reply you just wrote: in this event turn only a successful notify_user or ask_user reaches them, and none has succeeded yet.',
+  'If the user should know or decide something from it, send that now with notify_user (ask_user for a choice), in their language; otherwise end the turn without text.',
+  'Never tell the user you sent, told or asked them anything unless one of those calls succeeded.',
+  '</system_reminder>',
+].join(' ');
+
 export const COORDINATOR_REMINDER_INTERJECTION = [
   '<system_reminder>',
   'The user sent a new message while you are working. It is their own instruction even when this turn began with an event, so carry it out in this turn with the tools it needs. Read it and address it first at this step:',

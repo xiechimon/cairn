@@ -13,6 +13,7 @@ import {
   isComputerBrowserTool,
   isCoordinatorWorkspaceTool,
   isOwnComputerTool,
+  machineAskBodySchema,
   OWN_COMPUTER_TOOL_NAMES,
   READ_RESULT_TOOL,
   REQUEST_SECRET_TOOL,
@@ -85,8 +86,9 @@ export async function machineAsk(
 ): Promise<MachineAskResponse> {
   const row = ownedStepRow(deps, machineId, stepId);
   refuseRestrictedTurnTool(deps.db, row.prompt, 'ask_user', {}, row.ownerMessageIds ?? []);
+  const validBody = parseWith(machineAskBodySchema, body, 'body');
   if (row.kind === 'session') {
-    const result = await askWorkerQuestion(deps, row, body, opts);
+    const result = await askWorkerQuestion(deps, row, validBody, opts);
     deps.assertClaim?.();
     return result;
   }
@@ -106,18 +108,18 @@ export async function machineAsk(
   const provenance = messageProvenance(row.prompt);
   const { content, created } = createOrGetQuestion(qDeps, {
     threadId: row.buildId,
-    requestId: body.requestId,
-    questions: body.questions,
+    requestId: validBody.requestId,
+    questions: validBody.questions,
     provenance,
     askedFor: row.ownerMessageIds ?? [],
   });
-  if (!created) announceQuestion(qDeps, row.buildId, body.requestId);
+  if (!created) announceQuestion(qDeps, row.buildId, validBody.requestId);
   noteRelayVisibleSpeech(deps.db, row, machineId);
   const final =
     content.status === 'pending'
       ? await holdForQuestion(qDeps, {
           threadId: row.buildId,
-          requestId: body.requestId,
+          requestId: validBody.requestId,
           holdMs: opts.holdMs,
           ...(opts.parkMs !== undefined ? { parkMs: opts.parkMs } : {}),
           ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
@@ -127,7 +129,7 @@ export async function machineAsk(
   deps.assertClaim?.();
   return {
     status: settled.status,
-    requestId: body.requestId,
+    requestId: validBody.requestId,
     answers: settled.status === 'answered' ? (settled.answers ?? null) : null,
     reason: settled.status === 'cancelled' ? (settled.cancelReason ?? null) : null,
   };

@@ -38,6 +38,7 @@ import {
 } from '../db/schema.js';
 import { receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
 import { isBackgroundSummaryPrompt } from './background-turn.js';
+import { eventReplyUnseen } from './chief/steps.js';
 import { chiefHistoryFor } from './chief-claim-history.js';
 import { chiefLastRanOnOtherAccount, chiefLastRanOnOtherMachine } from './claude-account-hold.js';
 import { scanTeamSkills } from './computer-skills.js';
@@ -336,6 +337,7 @@ export function buildChiefClaimPayload(
       threadId: threadRow.id,
       systemPrompt,
       trigger,
+      ...(eventReplyUnseen(deps.db, stepRow) ? { replyUnseen: true as const } : {}),
       ...(scheduled ? { scheduled: true as const } : {}),
       ...(history !== null ? { history } : {}),
     },

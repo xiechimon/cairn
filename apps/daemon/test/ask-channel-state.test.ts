@@ -1,6 +1,7 @@
 import type { MachineAskBody, MachineAskResponse, MachineSteerAckBody } from '@cairn/shared';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ASK_KEEP_ALIVE_INTERVAL_MS, AskChannel } from '../src/ask-channel.js';
+import { MachineApiError } from '../src/machine-client.js';
 
 type AskUser = (
   stepId: string,
@@ -98,6 +99,15 @@ describe('AskChannel', () => {
       reason: 'ask channel aborted: socket closed',
     });
     expect(parsed.requestId).toMatch(/^ask-/);
+  });
+
+  test('a rejected ask creation remains a tool error', async () => {
+    const { channel } = channelWith(async () => {
+      throw new MachineApiError(400, 'ask_user questions invalid: too small');
+    });
+    await expect(channel.ask({ questions: [] })).rejects.toThrow(
+      'ask_user questions invalid: too small',
+    );
   });
 
   test('abort cancels an ask in flight and its answer is not tracked', async () => {

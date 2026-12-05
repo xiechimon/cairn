@@ -9,6 +9,7 @@ import { describe, expect, test } from 'vitest';
 import type { DaemonLogger } from '../src/log.js';
 import { newStepPassState } from '../src/step-pass-events.js';
 import { runStepPasses, type StepPassLoopInput } from '../src/step-pass-loop.js';
+import { resolveStepPassOutcome } from '../src/step-pass-outcome.js';
 import { noopStepPhases } from '../src/step-phases.js';
 import type { StepSessionOpener } from '../src/step-session-opener.js';
 import { StepStops } from '../src/step-stops.js';
@@ -38,19 +39,27 @@ function harness(
 ) {
   const lines: string[] = [];
   const opened: (string | null)[] = [];
+  const continued: { sessionId: string; prompt: string }[] = [];
   const journal: unknown[] = [];
   let flushed = 0;
   const log = (line: string) => lines.push(line);
+  const nextSession = () => {
+    const next = opens.shift();
+    if (next === undefined) throw new Error('no more sessions');
+    if (next instanceof Error) throw next;
+    return next;
+  };
   const opener = {
     continueId: null as string | null,
     imageSupport: true,
     promptImages: undefined,
     open: async () => {
       opened.push(opener.continueId);
-      const next = opens.shift();
-      if (next === undefined) throw new Error('no more sessions');
-      if (next instanceof Error) throw next;
-      return next;
+      return nextSession();
+    },
+    continueWith: async (sessionId: string, prompt: string) => {
+      continued.push({ sessionId, prompt });
+      return nextSession();
     },
     setImageSupport: () => {},
     retryWithoutImages: async () => false,
@@ -107,7 +116,7 @@ function harness(
     networkRetryDelays: [0],
     ...overrides,
   };
-  return { input, lines, opened, journal, flushed: () => flushed };
+  return { input, lines, opened, continued, journal, flushed: () => flushed };
 }
 
 describe('runStepPasses', () => {
@@ -131,6 +140,28 @@ describe('runStepPasses', () => {
     expect(h.journal).toEqual([{ state: 'running', sessionId: 'sess-1' }]);
     expect(h.input.session.current?.sessionId).toBe('sess-1');
     expect(h.input.passState.sawDone).toBe(true);
+  });
+
+  test('an unseen-reply continuation is judged as its own pass', async () => {
+    const h = harness([sessionHandle('sess-1', [done]), sessionHandle('sess-2', [])], {
+      unseenReply: {
+        noteToolSucceeded: () => {},
+        reminderFor: () => 'send the missing notice',
+      },
+    });
+    await runStepPasses(h.input);
+    expect(h.continued).toEqual([{ sessionId: 'sess-1', prompt: 'send the missing notice' }]);
+    expect(h.input.passState.sawDone).toBe(false);
+    expect(h.input.passState.sawProgress).toBe(false);
+    const outcome = resolveStepPassOutcome({
+      pass: h.input.passState,
+      timeoutText: null,
+      watchdogTripped: false,
+      stopRequest: null,
+      provider: PROVIDER,
+      log: () => {},
+    });
+    expect(outcome.failureCode).toBe('silent_no_op');
   });
 
   test('usage events reach the activity tracker', async () => {

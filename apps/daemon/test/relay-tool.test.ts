@@ -1,5 +1,7 @@
+import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { MachineApiError, MachineClient } from '../src/machine-client.js';
+import { stepRemoteToolExecutor } from '../src/step-remote-tools.js';
 
 function stubFetch(responses: { status: number; body: unknown }[]): {
   fetchImpl: typeof fetch;
@@ -132,18 +134,50 @@ describe('MachineClient.relayTool (remoteTools relay client half)', () => {
     );
   });
 
-  test('a replay-safe call that times out on every attempt reports an unknown outcome', async () => {
+  test('a replay-safe call that times out on every attempt says to treat it as not done and that a repeat is safe', async () => {
     let attempts = 0;
     const fetchImpl = (async () => {
       attempts += 1;
       throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     }) as typeof fetch;
     const client = new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl });
-    await expect(
-      client.relayTool('step-1', 'update_memory', {}, { replaySafe: true }),
-    ).rejects.toThrow(/may already have taken effect/);
+    const failure = await client
+      .relayTool('step-1', 'update_memory', {}, { replaySafe: true })
+      .then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+    expect(failure).toMatch(/treat it as not done.*a repeat never takes effect twice/);
+    expect(failure).not.toMatch(/may already have taken effect/);
     expect(attempts).toBe(3);
   }, 10_000);
+
+  test('a Coordinator notify_user whose relay times out is sent again and returns the answer of the repeat', async () => {
+    const bodies: string[] = [];
+    const fetchImpl = (async (_input: unknown, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      if (bodies.length === 1)
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      return new Response(JSON.stringify({ text: '{"notified":true,"duplicate":true}' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    const execute = stepRemoteToolExecutor({
+      client: new MachineClient({ serverUrl: 'http://s', getToken: () => 'tok', fetchImpl }),
+      stepId: 'step-1',
+      cwd: process.cwd(),
+      remoteTools: CHIEF_REMOTE_TOOLS,
+      askChannel: { available: false, ask: async () => '' },
+      attachFiles: false,
+      verifyEvidence: null,
+    });
+    expect(await execute('notify_user', { message: 'The export failed.' })).toBe(
+      '{"notified":true,"duplicate":true}',
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toBe(bodies[0]);
+  }, 5_000);
 
   test('replaySafe 4xx rejection → also not retried (only 5xx/transient retried)', async () => {
     const { fetchImpl, calls } = stubFetch([{ status: 404, body: { error: 'not found' } }]);

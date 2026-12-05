@@ -21,7 +21,7 @@ export interface SpokenMessage {
   content: unknown;
 }
 
-function textOf(content: unknown): string {
+export function textOf(content: unknown): string {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
   return content

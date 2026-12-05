@@ -545,11 +545,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     row: StepRow,
     providers: CoordinatorProviders,
     stagedUploads: string | null = null,
-  ): Promise<{
-    claimed: ClaimedStep;
-    volatileText: string | null;
-    replyUnseen: boolean;
-  } | null> => {
+  ): Promise<{ claimed: ClaimedStep; volatileText: string | null } | null> => {
     const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, row.buildId)).get();
     if (threadRow === undefined) return null;
     const chiefRow = db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
@@ -658,6 +654,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
           systemPrompt: context.systemPrompt,
           trigger: context.trigger,
           ...(isOwnerTurn(row) ? { ownerTurn: true as const } : {}),
+          ...(eventReplyUnseen(db, row) ? { replyUnseen: true as const } : {}),
         },
         remoteTools: resolveCoordinatorRemoteTools(machine, {
           teamId: threadRow.teamId,
@@ -666,7 +663,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
         }).tools,
       },
       volatileText: volatileParts.length === 0 ? null : volatileParts.join('\n\n'),
-      replyUnseen: eventReplyUnseen(db, row),
     };
   };
 
@@ -715,7 +711,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
       await runtime.runTurn({
         claimed: payload.claimed,
         volatileText: payload.volatileText,
-        replyUnseen: payload.replyUnseen,
         ...(row.freshSession ? { freshSession: true } : {}),
         router: binding(teamId, providers.router),
         summary: binding(teamId, providers.summary),

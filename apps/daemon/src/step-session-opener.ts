@@ -70,6 +70,15 @@ export class StepSessionOpener {
     return this.openWithMcpRecovery(this.input.sessionOpts);
   }
 
+  continueWith(sessionId: string, prompt: string): Promise<AgentSessionHandle> {
+    const { backend, sessionOpts } = this.input;
+    sessionOpts.prompt = prompt;
+    delete sessionOpts.promptImages;
+    this.promptImages = undefined;
+    this.continueId = sessionId;
+    return backend.continueSession(sessionId, sessionOpts);
+  }
+
   private openOnce(opts: SessionOpts): Promise<AgentSessionHandle> {
     const { backend } = this.input;
     if (this.continueId === null) return backend.createSession(this.newSessionOpts(opts));

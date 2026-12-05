@@ -99,6 +99,31 @@ describe('an event-turn reply the owner never sees', () => {
     expect(status).toBe('done');
   }, 20_000);
 
+  it('does not count an ask_user call that never creates a card as reaching the owner', async () => {
+    const w = await world();
+    const { requests, notices, status } = await eventTurn(
+      w,
+      [
+        fauxAssistantMessage([fauxToolCall('ask_user', { questions: [] })], {
+          stopReason: 'toolUse',
+        }),
+        fauxAssistantMessage(REPLY),
+        fauxAssistantMessage([fauxToolCall('notify_user', { message: NOTICE })], {
+          stopReason: 'toolUse',
+        }),
+        fauxAssistantMessage(''),
+      ],
+      {
+        trigger: 'gate',
+        provenance: 'watch:todo-layout',
+        prompt: 'Task todo-layout parked at confirm with three layout directions to choose from.',
+      },
+    );
+    expect(lastText(requests[2])).toContain('did not see');
+    expect(notices).toEqual([NOTICE]);
+    expect(status).toBe('done');
+  }, 20_000);
+
   it('is left alone once a notice reached the owner, and in a settle turn that promotes its own result', async () => {
     const notified = await eventTurn(
       await world(),

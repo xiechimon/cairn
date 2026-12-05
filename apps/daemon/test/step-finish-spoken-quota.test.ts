@@ -12,7 +12,7 @@ import type { DaemonLogger } from '../src/log.js';
 import type { MachineApi } from '../src/machine-client.js';
 import { finishStepRun } from '../src/step-finish.js';
 import type { StepGitRunner } from '../src/step-git-tools.js';
-import type { StepPassState } from '../src/step-pass-events.js';
+import { newStepPassState, type StepPassState } from '../src/step-pass-events.js';
 import { RunStop } from '../src/step-stops.js';
 import type { StepTranscriptStream } from '../src/step-transcript-stream.js';
 import type { StreamWatchdog } from '../src/stream-watchdog.js';
@@ -56,22 +56,7 @@ const DOUBAO_NOTICE = `近 7 天免费额度已用完，预计${beijingDateLabel
 const PROVIDER: ProviderConfig = { kind: 'oauth', providerId: 'doubao', label: '豆包' };
 
 function pass(overrides: Partial<StepPassState> = {}): StepPassState {
-  return {
-    usage: [],
-    lastError: null,
-    lastModelError: null,
-    lastErrorWasProcessCrash: false,
-    failureCode: null,
-    failureDetail: null,
-    sawChangeTool: false,
-    sawDone: true,
-    sawProgress: true,
-    zeroProgressRetries: 0,
-    retryStorm: false,
-    quotaTrip: null,
-    compactionOpen: false,
-    ...overrides,
-  };
+  return { ...newStepPassState(), sawDone: true, sawProgress: true, ...overrides };
 }
 
 function spoken(text: string) {

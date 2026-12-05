@@ -356,6 +356,7 @@ export async function runMachine(opts: MachineLoopOpts): Promise<MachineHandle> 
       skillsDir: config.skillsDir,
       sessionHandles,
       settleSteers,
+      deliveredSteerSends,
       stepImageSupport,
       stepSteeringSupport,
       stepTranscripts,

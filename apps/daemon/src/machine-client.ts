@@ -92,6 +92,9 @@ import { type DeviceKey, type DeviceProof, proveDeviceKey } from '@cairn/shared/
 export const RELAY_TIMEOUT_OUTCOME_UNKNOWN =
   'The tool call timed out before its result arrived. It may already have taken effect, so check the current state before retrying.';
 
+const RELAY_REPLAY_TIMED_OUT =
+  'The tool call got no answer on any of its attempts, so treat it as not done. Calling it again with the same arguments is safe: a repeat never takes effect twice.';
+
 function isTimeoutAbort(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError';
 }
@@ -962,7 +965,7 @@ export class MachineClient implements MachineApi {
       if (delay === undefined) break;
       await new Promise((r) => setTimeout(r, delay));
     }
-    if (isTimeoutAbort(lastErr)) throw new Error(RELAY_TIMEOUT_OUTCOME_UNKNOWN);
+    if (isTimeoutAbort(lastErr)) throw new Error(RELAY_REPLAY_TIMED_OUT);
     throw lastErr instanceof Error ? lastErr : new Error(`${name} relay failed`);
   }
 

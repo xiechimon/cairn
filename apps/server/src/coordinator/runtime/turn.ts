@@ -62,7 +62,6 @@ export interface TurnDeps {
   volatile?: VolatileContext;
   responsiveness?: ResponsivenessTracker;
   volatileText?: string | null;
-  replyUnseen?: boolean;
   onModel?: (ref: ModelRef) => void;
   suggestionYield?: () => AbortSignal;
   setupPhase?: (name: string) => void;
@@ -450,7 +449,7 @@ export async function runCoordinatorTurn(
     deps.responsiveness?.beginTurn(activeRootKey, {
       interactive: !mailTurn && claimed.chief.ownerTurn === true && !scheduledRun,
       mailTurn,
-      replyUnseen: deps.replyUnseen === true,
+      replyUnseen: claimed.chief.replyUnseen === true,
     });
     const initialRequestId = initial?.id ?? stepId;
     const submission = await root.submit(

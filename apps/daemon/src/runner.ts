@@ -73,6 +73,7 @@ import { prepareStepTooling } from './step-tooling.js';
 import { seedStepTranscript } from './step-transcript-seed.js';
 import { resetReusedWorkspaceForFreshSession, setUpStepWorkspace } from './step-workspace.js';
 import { STREAM_FIRST_EVENT_ENV, STREAM_IDLE_ENV } from './stream-watchdog.js';
+import { unseenReplyGuard } from './unseen-reply.js';
 import { isWipBundleClient } from './wip-handoff.js';
 import type { WorkspaceFileService } from './workspace-file-read.js';
 import { isWorkspaceSyncClient, pushWorkspaceSnapshot } from './workspace-sync.js';
@@ -90,6 +91,7 @@ export interface RunStepDeps {
   workspace?: WorktreeOps;
   sessionHandles?: Map<string, AgentSessionHandle>;
   settleSteers?: (stepId: string) => Promise<void>;
+  deliveredSteerSends?: ReadonlyMap<string, number>;
   stepImageSupport?: Map<string, boolean | null>;
   stepSteeringSupport?: Map<string, boolean>;
   stepTranscripts?: Map<string, TranscriptBuffer>;
@@ -602,6 +604,10 @@ async function runClaimedStep(
   }
   const subagentAbort = new AbortController();
   stepCleanups.push(() => subagentAbort.abort());
+  const unseenReply = unseenReplyGuard(
+    claimed,
+    () => deps.deliveredSteerSends?.has(stepId) === true,
+  );
   let resolvedSessionOpts: ReturnType<typeof composeStepSessionOpts> | null = null;
   let daemonSubagent: ((params: Record<string, unknown>) => Promise<string>) | null = null;
   const sessionOpts = composeStepSessionOpts({
@@ -623,6 +629,7 @@ async function runClaimedStep(
       verifyEvidence: attachmentVerify
         ? { directory: verifyEvidenceDirectory, uploaded: uploadedVerifyEvidence }
         : null,
+      onToolSucceeded: unseenReply.noteToolSucceeded,
       ...(isChief
         ? {
             executeSubagent: (params) => {
@@ -808,6 +815,7 @@ async function runClaimedStep(
     credentialValues: () => credentials.values(),
     sessionHandles: deps.sessionHandles,
     networkRetryDelays,
+    unseenReply,
   });
   provider = passes.provider;
   deps.sessionHandles?.delete(stepId);

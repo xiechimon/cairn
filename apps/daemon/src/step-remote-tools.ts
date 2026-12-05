@@ -32,6 +32,7 @@ export function stepRemoteToolExecutor(input: {
   attachFiles: boolean;
   verifyEvidence: VerifyEvidenceUploads | null;
   executeSubagent?: (params: Record<string, unknown>) => Promise<string>;
+  onToolSucceeded?: (name: string) => void;
 }): (
   name: string,
   params: Record<string, unknown>,
@@ -47,10 +48,15 @@ export function stepRemoteToolExecutor(input: {
     attachFiles,
     verifyEvidence,
     executeSubagent,
+    onToolSucceeded,
   } = input;
   const textRelay = guardCredentialOutputs(client, redact);
   const memoryTools = new Set(['save_memory', 'update_memory', 'delete_memory', 'memories']);
-  return (name, params, meta) => {
+  const execute = (
+    name: string,
+    params: Record<string, unknown>,
+    meta?: { subagent?: boolean },
+  ): Promise<string> => {
     if (name === SUBAGENT_TOOL_NAME && executeSubagent !== undefined)
       return executeSubagent(params);
     if (name === 'ask_user' && askChannel.available) return askChannel.ask(params);
@@ -77,12 +83,19 @@ export function stepRemoteToolExecutor(input: {
     const computerCall =
       isComputerBrowserTool(name) || isOwnComputerTool(name) || name === 'attach_file' || ownerWait;
     return textRelay.relayTool(stepId, name, params, {
-      ...(def?.replaySafe ? { replaySafe: true } : {}),
+      ...(def?.replaySafe || name === 'notify_user' ? { replaySafe: true } : {}),
       ...(computerCall || memoryTools.has(name) ? { toolCallId: randomUUID() } : {}),
       ...(meta?.subagent ? { subagent: true } : {}),
       ...(computerCall
         ? { timeoutMs: ownerWait ? TAKEOVER_RELAY_TIMEOUT_MS : COMPUTER_TOOL_RELAY_TIMEOUT_MS }
         : {}),
+    });
+  };
+  return (name, params, meta) => {
+    const result = execute(name, params, meta);
+    return result.then((resolved) => {
+      onToolSucceeded?.(name);
+      return resolved;
     });
   };
 }

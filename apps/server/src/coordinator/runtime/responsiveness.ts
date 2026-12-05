@@ -1,5 +1,6 @@
 import {
   COORDINATOR_REMINDER_SILENCE,
+  COORDINATOR_REMINDER_UNSEEN_REPLY,
   COORDINATOR_SILENCE_ELAPSED_MS,
   COORDINATOR_SILENCE_TOOL_THRESHOLD,
 } from '@cairn/shared';
@@ -12,14 +13,6 @@ import {
   resolveCacheRetentionTier,
 } from './cold-slim.js';
 import { COORDINATOR_CUT_OFF_MESSAGE } from './tools.js';
-
-const COORDINATOR_REMINDER_UNSEEN_REPLY = [
-  '<system_reminder>',
-  'The user did not see the reply you just wrote: in this event turn only a successful notify_user or ask_user reaches them, and none has succeeded yet.',
-  'If the user should know or decide something from it, send that now with notify_user (ask_user for a choice), in their language; otherwise end the turn without text.',
-  'Never tell the user you sent, told or asked them anything unless one of those calls succeeded.',
-  '</system_reminder>',
-].join(' ');
 
 const RUNTIME_CONTINUATIONS: ReadonlySet<string> = new Set([
   COORDINATOR_CUT_OFF_MESSAGE,

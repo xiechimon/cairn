@@ -103,7 +103,7 @@ async function askThroughChannel(
     return JSON.stringify(settled);
   } catch (error) {
     if (shuttingDown()) throw new ShutdownInterrupt();
-    if (error instanceof HttpError && error.status === 422) throw error;
+    if (error instanceof HttpError && error.status < 500) throw error;
     return JSON.stringify({
       status: 'cancelled',
       requestId,

@@ -23,6 +23,7 @@ import { planStepPassRetry } from './step-pass-retry.js';
 import type { StepPhases } from './step-phases.js';
 import type { StepSessionOpener } from './step-session-opener.js';
 import type { RunStop } from './step-stops.js';
+import type { UnseenReplyGuard } from './unseen-reply.js';
 
 export interface StepPassLoopInput
   extends Omit<StepPassEventContext, 'handle' | 'promptImages' | 'provider'> {
@@ -42,6 +43,7 @@ export interface StepPassLoopInput
   sessionHandles: Map<string, AgentSessionHandle> | undefined;
   networkRetryDelays: readonly number[];
   phases: StepPhases;
+  unseenReply?: UnseenReplyGuard;
 }
 
 export interface StepPassLoopResult {
@@ -114,9 +116,41 @@ async function drainPass(input: StepPassLoopInput, handle: AgentSessionHandle): 
     passState.lastError = passState.lastModelError;
 }
 
+async function remindUnseenReply(
+  input: StepPassLoopInput,
+  sessionId: string | null,
+): Promise<void> {
+  const { passState, stop, watchdog, logger } = input;
+  if (sessionId === null || stop.request !== null || watchdog.trippedArm !== null) return;
+  if (passState.lastError !== null || passState.quotaTrip !== null || passState.retryStorm) return;
+  const reminder = input.unseenReply?.reminderFor(passState.replyText) ?? null;
+  if (reminder === null) return;
+  logger.step('event-turn reply not shown to the owner: continuing the turn once with a reminder');
+  let handle: AgentSessionHandle;
+  try {
+    handle = await input.opener.continueWith(sessionId, reminder);
+  } catch (err) {
+    logger.step(
+      `unseen-reply reminder skipped: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return;
+  }
+  const earlierUsage = passState.usage;
+  resetStepPassForRetry(passState);
+  input.session.current = handle;
+  input.journal.update(input.stepId, { state: 'running', sessionId: handle.sessionId });
+  input.activity.setPhase('awaiting_model');
+  await drainPass(input, handle);
+  passState.usage = [
+    ...earlierUsage,
+    ...(passState.usage.length > 0 ? passState.usage : handle.usage()),
+  ];
+}
+
 export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassLoopResult> {
   const { passState, opener, watchdog, stream, stop, logger, stepId, backend, sessionOpts } = input;
   let priorPassMadeProgress = false;
+  let lastSessionId: string | null = null;
   let networkRetries = 0;
   const retryWithoutImages = (failureText: string): Promise<boolean> =>
     opener.retryWithoutImages(
@@ -178,6 +212,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
       }
     }
     input.journal.update(stepId, { state: 'running', sessionId: handle.sessionId });
+    lastSessionId = handle.sessionId;
     await drainPass(input, handle);
     if (
       passState.lastModelError !== null &&
@@ -228,6 +263,7 @@ export async function runStepPasses(input: StepPassLoopInput): Promise<StepPassL
     }
     break;
   }
+  await remindUnseenReply(input, lastSessionId);
   input.phases.flush();
   return {
     openError: null,
