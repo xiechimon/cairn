@@ -16,9 +16,6 @@ function withoutMeta(html: string): string {
 
 describe('withPreviewCsp', () => {
   it('puts the CSP meta before document content a fake head tag would otherwise defeat', () => {
-    // A `<head>` inside a comment, attribute value or script string is not a real
-    // head tag, but a regex injecting after the first match drops the meta into
-    // that dead context, so the artifact runs with no CSP at all.
     const attacks = [
       '<!-- <head> --><html><head></head><body><script>1</script></body></html>',
       '<html data-x="<head>"><head></head><body><script>1</script></body></html>',
@@ -29,8 +26,6 @@ describe('withPreviewCsp', () => {
       const meta = out.indexOf(META_OPEN);
       expect(meta, `meta missing in ${out.slice(0, 80)}`).toBeGreaterThanOrEqual(0);
       const before = out.slice(0, meta);
-      // Only a BOM or a doctype may precede the meta: anything else means the
-      // artifact controls the context the meta lands in.
       expect(before.replace(/^\uFEFF/, '').replace(/^\s*<!doctype[^>]*>/i, '')).toBe('');
     }
   });

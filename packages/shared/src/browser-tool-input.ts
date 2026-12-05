@@ -494,6 +494,71 @@ function matchSubmitTextCommand(
   return null;
 }
 
+function matchPlainVerb(
+  line: string,
+  verbs: readonly string[],
+): { verb: string; end: number } | null {
+  for (const verb of verbs) {
+    if (startsWithAsciiIgnoreCase(line, 0, verb)) {
+      return { verb: line.slice(0, verb.length), end: verb.length };
+    }
+  }
+  return null;
+}
+
+function matchOpenVerb(line: string): { verb: string; end: number } | null {
+  const plain = matchPlainVerb(line, ['open', 'goto']);
+  if (plain !== null) return plain;
+  if (!startsWithAsciiIgnoreCase(line, 0, 'tab')) return null;
+  let index = 'tab'.length;
+  if (!isWhitespace(line.charAt(index))) return null;
+  index = skipWhitespace(line, index);
+  if (!startsWithAsciiIgnoreCase(line, index, 'new')) return null;
+  const end = index + 'new'.length;
+  return { verb: line.slice(0, end), end };
+}
+
+function hasLineTerminatorFrom(text: string, start: number): boolean {
+  for (let index = start; index < text.length; index++) {
+    if (isLineTerminator(text.charAt(index))) return true;
+  }
+  return false;
+}
+
+function whitespaceSeparatedCapture(line: string, start: number): string | null {
+  if (!isWhitespace(line.charAt(start))) return null;
+  const captureStart = skipWhitespace(line, start);
+  if (captureStart < line.length) {
+    return hasLineTerminatorFrom(line, captureStart) ? null : line.slice(captureStart);
+  }
+  if (line.length - start < 2) return null;
+  const last = line.charAt(line.length - 1);
+  return isLineTerminator(last) ? null : last;
+}
+
+function openCommandRest(line: string, start: number): { rest: string | undefined } | null {
+  if (start === line.length) return { rest: undefined };
+  const restStart = skipWhitespace(line, start);
+  if (restStart === line.length) return { rest: '' };
+  if (hasLineTerminatorFrom(line, restStart)) return null;
+  return { rest: line.slice(restStart) };
+}
+
+function matchOpenCommand(
+  line: string,
+): { verb: string; url: string; rest: string | undefined } | null {
+  const verb = matchOpenVerb(line);
+  if (verb === null || !isWhitespace(line.charAt(verb.end))) return null;
+  const urlStart = skipWhitespace(line, verb.end);
+  if (urlStart === line.length) return null;
+  let urlEnd = urlStart;
+  while (urlEnd < line.length && !isWhitespace(line.charAt(urlEnd))) urlEnd++;
+  const rest = openCommandRest(line, urlEnd);
+  return rest === null
+    ? null
+    : { verb: verb.verb, url: line.slice(urlStart, urlEnd), rest: rest.rest };
+}
+
 function asciiCaseFold(char: string): string {
   if (char === 'ſ') return 's';
   const lower = char.toLowerCase();
@@ -548,43 +613,37 @@ function removeWaitTargetStateFlags(text: string): string {
 }
 
 function extractWaitTargetRef(text: string): string | null {
-  let markerStart = -1;
-  let markerEnd = -1;
-  let ref = '';
-  for (let position = text.indexOf('[ref='); position !== -1; ) {
-    let index = position + '[ref='.length;
-    if (text.charAt(index) === 'e') {
-      index++;
-      const digitStart = index;
-      while (index < text.length && isAsciiDigit(text.charAt(index))) index++;
-      if (index > digitStart && text.charAt(index) === ']') {
-        markerStart = position;
-        markerEnd = index + 1;
-        ref = text.slice(position + '[ref='.length, index);
-        break;
-      }
-    }
-    position = text.indexOf('[ref=', position + 1);
-  }
-  if (markerStart < 0) return null;
+  let scanStart = text.charAt(0) === '-' ? 1 : 0;
+  scanStart = skipWhitespace(text, scanStart);
+  if (scanStart >= text.length || hasLineTerminatorFrom(text, scanStart)) return null;
 
-  let lastLineTerminator = -1;
-  for (let index = 0; index < markerStart; index++) {
-    if (isLineTerminator(text.charAt(index))) lastLineTerminator = index;
-  }
-  if (lastLineTerminator === -1) {
-    if (markerStart === 0) return null;
-  } else {
-    for (let index = 0; index < lastLineTerminator; index++) {
-      if (index === 0 && text.charAt(index) === '-') continue;
-      if (!isWhitespace(text.charAt(index))) return null;
+  const markers: { start: number; ref: string }[] = [];
+  for (
+    let position = text.indexOf('[ref=', scanStart);
+    position !== -1 && markers.length < 2;
+    position = text.indexOf('[ref=', position + 1)
+  ) {
+    let index = position + '[ref='.length;
+    if (text.charAt(index) !== 'e') continue;
+    index++;
+    const digitStart = index;
+    while (index < text.length && isAsciiDigit(text.charAt(index))) index++;
+    if (index > digitStart && text.charAt(index) === ']') {
+      markers.push({ start: position, ref: text.slice(position + '[ref='.length, index) });
     }
-    if (markerStart === lastLineTerminator + 1) return null;
   }
-  for (let index = markerEnd; index < text.length; index++) {
+  const [first, second] = markers;
+  if (first === undefined) return null;
+  if (first.start !== scanStart) return first.ref;
+  if (second !== undefined) return second.ref;
+
+  const previous = text.charAt(first.start - 1);
+  if (isWhitespace(previous) && !isLineTerminator(previous)) return first.ref;
+  if (text.charAt(0) !== '-') return null;
+  for (let index = 0; index < first.start; index++) {
     if (isLineTerminator(text.charAt(index))) return null;
   }
-  return ref;
+  return first.ref;
 }
 
 function cleanOwnWaitTarget(raw: string): string {
@@ -597,20 +656,20 @@ function cleanOwnWaitTarget(raw: string): string {
 function normalizeOwnBrowserLine(line: string): string {
   const trimmed = line.trim();
   if (trimmed === '') return '';
-  const openOrGoto = /^(open|goto|tab\s+new)\s+(\S+)(?:\s+(.*))?$/iu.exec(trimmed);
+  const openOrGoto = matchOpenCommand(trimmed);
   if (openOrGoto !== null) {
-    const verb = (openOrGoto[1] ?? '').toLowerCase() === 'tab new' ? 'tab new' : 'goto';
-    const url = openOrGoto[2] ?? '';
-    const rest = (openOrGoto[3] ?? '')
+    const verb = openOrGoto.verb.toLowerCase() === 'tab new' ? 'tab new' : 'goto';
+    const rest = (openOrGoto.rest ?? '')
       .replace(/(?:--tab(?:-id)?|-t)\s+\S+/giu, '')
       .replace(/\btab(?:_?id)?=\S+/giu, '')
       .trim();
-    return rest === '' ? `${verb} ${url}` : `${verb} ${url} ${rest}`;
+    return rest === '' ? `${verb} ${openOrGoto.url}` : `${verb} ${openOrGoto.url} ${rest}`;
   }
 
-  const waitMatch = /^(?:wait_for|wait)\s+(.+)$/iu.exec(trimmed);
-  if (waitMatch !== null) {
-    return `wait ${cleanOwnWaitTarget(waitMatch[1] ?? '')}`;
+  const waitVerb = matchPlainVerb(trimmed, ['wait_for', 'wait']);
+  const waitTarget = waitVerb === null ? null : whitespaceSeparatedCapture(trimmed, waitVerb.end);
+  if (waitTarget !== null) {
+    return `wait ${cleanOwnWaitTarget(waitTarget)}`;
   }
 
   const typeReplace = matchFlaggedTextCommand(trimmed, 'type', TYPE_REPLACE_FLAGS);
@@ -625,11 +684,19 @@ function normalizeOwnBrowserLine(line: string): string {
     return `type ${target} ${fillAppend.text}`;
   }
 
-  const targetAction = /^(click|dblclick|hover|focus|check|uncheck|scrollintoview)\s+(.+)$/iu.exec(
-    trimmed,
-  );
-  if (targetAction !== null) {
-    return `${(targetAction[1] ?? '').toLowerCase()} ${normalizeOwnTarget(targetAction[2] ?? '')}`;
+  const targetVerb = matchPlainVerb(trimmed, [
+    'click',
+    'dblclick',
+    'hover',
+    'focus',
+    'check',
+    'uncheck',
+    'scrollintoview',
+  ]);
+  const actionTarget =
+    targetVerb === null ? null : whitespaceSeparatedCapture(trimmed, targetVerb.end);
+  if (targetVerb !== null && actionTarget !== null) {
+    return `${targetVerb.verb.toLowerCase()} ${normalizeOwnTarget(actionTarget)}`;
   }
 
   const fillOrType = matchSubmitTextCommand(trimmed);

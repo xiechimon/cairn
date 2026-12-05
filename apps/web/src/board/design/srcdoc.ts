@@ -9,13 +9,6 @@ const UNVERSIONED_HTML_CSP = `${PAGE_PREVIEW_CSP}; script-src 'unsafe-inline'`;
 const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${UNVERSIONED_HTML_CSP}">`;
 const LEADING_DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
-// The meta only guards the preview when the browser parses it as a real element,
-// so it must sit ahead of every byte the artifact controls: a `<head>` or `<html>`
-// inside a comment, an attribute value or a script string is not a tag, and a
-// regex injecting after "the first match" drops the meta into that dead context
-// where no CSP applies at all. Inserted before all document content the parser
-// hoists the meta into the implied head instead. A leading BOM and doctype keep
-// their positions ahead of it so the document mode never changes.
 export function withPreviewCsp(html: string): string {
   const bom = html.startsWith('\uFEFF') ? '\uFEFF' : '';
   const rest = bom === '' ? html : html.slice(1);

@@ -141,6 +141,14 @@ describe('browser-tool-input shared repair layer', () => {
     ).toBe('wait e12\nwait e9');
   });
 
+  test.each([
+    ['[ref=e1]x[ref=e2]', 'wait e2'],
+    ['- [ref=e1]x[ref=e2]', 'wait e2'],
+    ['-[ref=e12][ref=e1]', 'wait e1'],
+  ])('keeps wait ref backtracking order for %s', (input, expected) => {
+    expect(repairOwnBrowserCommands(`wait ${input}`)).toBe(expected);
+  });
+
   test('keeps own browser type, fill, and select repair behavior', () => {
     expect(
       repairOwnBrowserCommands([

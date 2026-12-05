@@ -1,10 +1,5 @@
 import type { ToolCallRecord } from './agent-backend.js';
 
-const CAIRN_TOOL_NAME_PATTERNS = [
-  /^mcp__cairn__(.+)$/i,
-  /^mcp_cairn_(.+)$/i,
-  /^cairn(?:__|[:/. -]+)(.+)$/i,
-] as const;
 const WHITESPACE_CHAR = /\s/u;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -34,11 +29,15 @@ function isLineTerminator(char: string): boolean {
   return char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029';
 }
 
-function hasLineTerminator(text: string): boolean {
-  for (let index = 0; index < text.length; index++) {
+function hasLineTerminatorFrom(text: string, start: number): boolean {
+  for (let index = start; index < text.length; index++) {
     if (isLineTerminator(text.charAt(index))) return true;
   }
   return false;
+}
+
+function hasLineTerminator(text: string): boolean {
+  return hasLineTerminatorFrom(text, 0);
 }
 
 function skipWhitespace(text: string, start: number): number {
@@ -57,6 +56,52 @@ function startsWithAsciiIgnoreCase(text: string, start: number, literal: string)
     if (asciiCaseFold(text.charAt(start + index)) !== literal.charAt(index)) return false;
   }
   return true;
+}
+
+function isCairnSeparator(char: string): boolean {
+  return char === ':' || char === '/' || char === '.' || char === ' ' || char === '-';
+}
+
+function matchBareCairnToolName(text: string): string | null {
+  if (!startsWithAsciiIgnoreCase(text, 0, 'cairn')) return null;
+  const start = 'cairn'.length;
+  if (text.slice(start, start + 2) === '__') {
+    const capture = text.slice(start + 2);
+    return capture !== '' && !hasLineTerminator(capture) ? capture : null;
+  }
+  let separatorEnd = start;
+  while (separatorEnd < text.length && isCairnSeparator(text.charAt(separatorEnd))) {
+    separatorEnd++;
+  }
+  if (separatorEnd === start) return null;
+  if (separatorEnd === text.length) {
+    return separatorEnd - start >= 2 ? text.slice(text.length - 1) : null;
+  }
+  return hasLineTerminatorFrom(text, separatorEnd) ? null : text.slice(separatorEnd);
+}
+
+function matchCairnToolNamePrefix(text: string): string | null {
+  for (const prefix of ['mcp__cairn__', 'mcp_cairn_']) {
+    if (!startsWithAsciiIgnoreCase(text, 0, prefix)) continue;
+    const capture = text.slice(prefix.length);
+    if (capture !== '' && !hasLineTerminator(capture)) return capture;
+  }
+  return matchBareCairnToolName(text);
+}
+
+function isAsciiWordChar(char: string): boolean {
+  return (
+    (char >= 'a' && char <= 'z') ||
+    (char >= 'A' && char <= 'Z') ||
+    (char >= '0' && char <= '9') ||
+    char === '_'
+  );
+}
+
+function isCallMcpToolName(name: string): boolean {
+  if (!startsWithAsciiIgnoreCase(name, 0, 'call_mcp_tool')) return false;
+  const end = 'call_mcp_tool'.length;
+  return end === name.length || !isAsciiWordChar(name.charAt(end));
 }
 
 function matchesCairnTail(text: string, start: number, closingParen: boolean): boolean {
@@ -132,13 +177,8 @@ export function normalizeCairnToolName(name: string): string {
   let current = name.trim();
   for (let i = 0; i < 3; i++) {
     let next = current;
-    for (const pattern of CAIRN_TOOL_NAME_PATTERNS) {
-      const match = pattern.exec(current);
-      if (match?.[1]) {
-        next = match[1].trim();
-        break;
-      }
-    }
+    const prefixed = matchCairnToolNamePrefix(current);
+    if (prefixed !== null) next = prefixed.trim();
     if (next === current) {
       const parenthesized = matchParenthesizedCairnToolName(current);
       if (parenthesized !== null) {
@@ -163,7 +203,7 @@ export function unwrapCairnToolCall<T extends Pick<ToolCallRecord, 'name' | 'arg
 
   for (let depth = 0; depth < 3; depth++) {
     const record = asRecord(args);
-    if (/^call_mcp_tool(?:\b|$)/i.test(name) && record !== null) {
+    if (isCallMcpToolName(name) && record !== null) {
       const serverName = record.ServerName ?? record.serverName ?? record.server_name;
       const toolName = record.ToolName ?? record.toolName ?? record.tool_name;
       if (

@@ -44,6 +44,22 @@ const hostile: [string, () => unknown][] = [
   ['own browser fill command', () => repairOwnBrowserCommands(`fill ${'\t'.repeat(2_000)}x`)],
   ['own browser wait command', () => repairOwnBrowserCommands(`wait -a${'\t'.repeat(N)}x`)],
   [
+    'own browser open command line terminators',
+    () => repairOwnBrowserCommands(`open x${' '.repeat(N)}\r!\r!`),
+  ],
+  [
+    'own browser wait command line terminators',
+    () => repairOwnBrowserCommands(`wait${' '.repeat(N)}\r!\r!`),
+  ],
+  [
+    'own browser click command line terminators',
+    () => repairOwnBrowserCommands(`click${' '.repeat(N)}\r!\r!`),
+  ],
+  [
+    'cairn separator tool name line terminators',
+    () => normalizeCairnToolName(`cairn${'-'.repeat(N)}\r!\r!`),
+  ],
+  [
     'browser css nth target',
     () => repairBrowserToolInput('click', { target: `a${'\t'.repeat(N)}x` }),
   ],
