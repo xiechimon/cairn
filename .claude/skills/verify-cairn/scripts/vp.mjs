@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { chromium } from '@playwright/test';
 import { isRecordingPath, RECORDING_MAX_BYTES } from '../../../../packages/shared/src/records/recording-trigger.ts';
+import { hcBindingSnapshot, reapHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
 import {
   assertRecordOwner,
   callerRoot,
@@ -247,7 +248,7 @@ function listCommand(argv) {
   return 0;
 }
 
-function driveCommand(argv) {
+async function driveCommand(argv) {
   const dashDash = argv.indexOf('--');
   const extra = dashDash === -1 ? [] : argv.splice(dashDash).slice(1);
   const force = takeFlag(argv, '--force');
@@ -370,6 +371,15 @@ function driveCommand(argv) {
     appendFileSync(DRIVES_FILE, `${feature}/${name}\n`);
   }
 
+  let hcBefore;
+  if (doctorFirst && stack !== undefined) {
+    try {
+      hcBefore = await hcBindingSnapshot({ api: stack.api });
+    } catch (err) {
+      console.error(`vp: hc terminal snapshot unavailable (${firstLine(err)}); drive continues, stack shutdown remains the backstop`);
+    }
+  }
+
   let run = args;
   if (evidence.writes !== undefined) {
     console.log(`vp: ${feature}/${name} writes its evidence itself: ${evidence.writes}`);
@@ -385,14 +395,41 @@ function driveCommand(argv) {
 
   const runner = c.runner === 'tsx' ? `(cd ${c.cwd} && pnpm exec tsx)` : 'node';
   console.log(`vp: ${feature}/${name} -> ${runner} ${c.script} ${run.join(' ')}`.trimEnd());
-  if (c.runner !== 'tsx') return runNode(script, run, cwd);
-  const result = spawnSync('pnpm', ['exec', 'tsx', script, ...run], {
-    cwd,
-    stdio: 'inherit',
-    env: process.env,
-  });
-  if (result.error) fail(`could not run ${c.script}: ${result.error.message}`, 1);
-  return result.status ?? 1;
+  let status;
+  if (c.runner !== 'tsx') {
+    status = runNode(script, run, cwd);
+  } else {
+    const result = spawnSync('pnpm', ['exec', 'tsx', script, ...run], {
+      cwd,
+      stdio: 'inherit',
+      env: process.env,
+    });
+    if (result.error) fail(`could not run ${c.script}: ${result.error.message}`, 1);
+    status = result.status ?? 1;
+  }
+  if (hcBefore !== undefined && stack !== undefined) {
+    try {
+      const hcAfter = await hcBindingSnapshot({ api: stack.api, teamId: hcBefore.teamId });
+      const targets = spawnedHcTargets(hcBefore.bindings, hcAfter.bindings);
+      if (targets.length > 0) {
+        const reaped = await reapHcTerminals({
+          api: stack.api,
+          teamId: hcAfter.teamId,
+          bindings: hcAfter.bindings,
+          targets,
+        });
+        console.log(
+          `vp: hc terminals reaped ${reaped.reaped}/${reaped.owned.length} spawned by this drive (still live ${reaped.stillLive.length}, skipped ${reaped.skipped.length})`,
+        );
+        if (reaped.failures.length > 0) {
+          console.error(`vp: hc terminal close failures: ${reaped.failures.map((f) => `${f.target} ${f.error}`).join('; ')}`);
+        }
+      }
+    } catch (err) {
+      console.error(`vp: hc terminal reap failed (${firstLine(err)}); stack shutdown remains the backstop`);
+    }
+  }
+  return status;
 }
 
 async function captureCommand(argv) {
@@ -589,7 +626,7 @@ switch (command) {
     code = listCommand(argv);
     break;
   case 'drive':
-    code = driveCommand(argv);
+    code = await driveCommand(argv);
     break;
   case 'capture':
     code = await captureCommand(argv);

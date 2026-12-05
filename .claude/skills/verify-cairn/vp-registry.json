@@ -21,6 +21,10 @@
       "kind": "infra",
       "purpose": "Starts an isolated verify stack: free server and vite ports recorded, with a scratch CAIRN_HOME and skills dir. It writes pid files, ports.json, a stack id and the worktree path."
     },
+    "hc-terminal-reaper.mjs": {
+      "kind": "infra",
+      "purpose": "Matches hc terminals to this stack's server-recorded task bindings plus exact team/task labels, then closes only those targets through the product hc terminal DELETE API."
+    },
     "stack-record.mjs": {
       "kind": "infra",
       "purpose": "Reads the worktree's ports.json, refuses a pinned or foreign stack before any request, verifies the live listener's stack id, and allocates free ports at launch."

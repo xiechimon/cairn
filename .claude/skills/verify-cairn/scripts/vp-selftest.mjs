@@ -17,6 +17,12 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import {
+  bindingSnapshot,
+  reapHcTerminals,
+  spawnedHcTargets,
+  terminalTargetsOwnedByRun,
+} from './hc-terminal-reaper.mjs';
 
 const VP = resolve(import.meta.dirname, 'vp.mjs');
 const GATE = resolve(import.meta.dirname, 'vp-registry-gate.mjs');
@@ -159,6 +165,7 @@ function installSkill(root, cases, scripts = {}) {
   mkdirSync(join(skill, 'scripts'), { recursive: true });
   cpSync(VP, join(skill, 'scripts', 'vp.mjs'));
   cpSync(resolve(import.meta.dirname, 'stack-record.mjs'), join(skill, 'scripts', 'stack-record.mjs'));
+  cpSync(resolve(import.meta.dirname, 'hc-terminal-reaper.mjs'), join(skill, 'scripts', 'hc-terminal-reaper.mjs'));
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
   symlinkSync(join(ROOT, 'packages'), join(root, 'packages'));
   writeFileSync(join(skill, 'vp-registry.json'), JSON.stringify({ features: { t: { recipe: null, cases } } }));
@@ -1227,6 +1234,103 @@ const cases = [
     },
   ],
   [
+    'the hc reaper matcher admits only exact binding targets with exact team and task labels',
+    () => {
+      const teamId = 'team-verify';
+      const bindings = [
+        { teamId, taskId: 'task-1', terminalTarget: 't1' },
+        { teamId, taskId: 'task-2', terminalTarget: 't2' },
+        { teamId, taskId: 'task-3', terminalTarget: 't3' },
+        { teamId: 'other-team', taskId: 'task-4', terminalTarget: 't4' },
+        { teamId, taskId: 'task-5', terminalTarget: 't5/../x' },
+        { teamId, taskId: 'task-6', terminalTarget: 'tdup' },
+        { teamId, taskId: 'task-7', terminalTarget: 'tdup' },
+        { teamId, taskId: 'task-8', terminalTarget: 'mac/t9' },
+        { teamId, taskId: 'task-9', terminalTarget: 'tf' },
+      ];
+      const terminals = [
+        { address: 't1', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-1' } },
+        { address: 't2', state: 'live', labels: { cairn_team_id: 'other-team', cairn_task_id: 'task-2' } },
+        { address: 't3', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-other' } },
+        { address: 't3x', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-3' } },
+        { address: 't4', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-4' } },
+        { address: 't5/../x', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-5' } },
+        { address: 'tdup', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-6' } },
+        { address: 'mac/t9', state: 'live', labels: { cairn_team_id: teamId, cairn_task_id: 'task-8' } },
+        { address: 'tf', state: 'finished', labels: { cairn_team_id: teamId, cairn_task_id: 'task-9' } },
+      ];
+      const match = terminalTargetsOwnedByRun({ bindings, terminals, teamId });
+      const reasons = match.skipped.map((entry) => entry.reason).sort();
+      return (
+        match.owned.sort().join(',') === 'mac/t9,t1' &&
+        match.notLive.join(',') === 'tf' &&
+        reasons.includes('ambiguous-target') &&
+        reasons.includes('binding-team-mismatch') &&
+        reasons.includes('invalid-target') &&
+        reasons.filter((reason) => reason === 'labels-mismatch').length === 2
+      );
+    },
+  ],
+  [
+    'hc drive diff keeps an unchanged terminal and names changed or new targets',
+    () => {
+      const before = [
+        { taskId: 'keep', terminalTarget: 't1' },
+        { taskId: 'restart', terminalTarget: 't2' },
+      ];
+      const after = [
+        { taskId: 'keep', terminalTarget: 't1' },
+        { taskId: 'restart', terminalTarget: 't3' },
+        { taskId: 'new', terminalTarget: 'mac/t4' },
+      ];
+      const targets = spawnedHcTargets(before, after);
+      return targets.join(',') === 't3,mac/t4' && bindingSnapshot(after).get('new') === 'mac/t4';
+    },
+  ],
+  [
+    'hc reaper closes only the owned target through the product terminal DELETE API',
+    async () => {
+      const teamId = 'team-verify';
+      const killed = new Set();
+      const deleted = [];
+      const bindings = [
+        { teamId, taskId: 'task-1', terminalTarget: 't1' },
+        { teamId, taskId: 'task-2', terminalTarget: 't2' },
+      ];
+      const terminals = [
+        { address: 't1', labels: { cairn_team_id: teamId, cairn_task_id: 'task-1' } },
+        { address: 't2', labels: { cairn_team_id: teamId, cairn_task_id: 'wrong-task' } },
+      ];
+      const fetchImpl = async (url, init = {}) => {
+        const method = init.method ?? 'GET';
+        const json = (body) => new Response(JSON.stringify(body), { status: 200 });
+        if (method === 'DELETE') {
+          const target = decodeURIComponent(url.split('/hc/terminals/')[1]);
+          deleted.push(target);
+          killed.add(target);
+          return json({ killed: true });
+        }
+        if (url.includes('/hc/terminals?all=1')) {
+          return json({
+            terminals: terminals.map((terminal) => ({
+              ...terminal,
+              state: killed.has(terminal.address) ? 'finished' : 'live',
+            })),
+          });
+        }
+        throw new Error(`unexpected ${method} ${url}`);
+      };
+      const result = await reapHcTerminals({
+        api: 'http://verify.test',
+        teamId,
+        bindings,
+        targets: ['t1', 't2'],
+        fetchImpl,
+      });
+      return deleted.join(',') === 't1' && result.reaped === 1 && result.stillLive.length === 0 && result.skipped.length === 1;
+    },
+  ],
+  [
     'the registry gate passes on this checkout',
     () => {
       const r = spawnSync(process.execPath, [GATE], { encoding: 'utf8' });
@@ -1392,7 +1496,7 @@ let failed = 0;
 for (const [name, fn] of cases) {
   let ok = false;
   try {
-    ok = fn();
+    ok = await fn();
   } catch {
     ok = false;
   }
