@@ -62,6 +62,7 @@ export interface HcHarnessBundleInput {
   mcpServers?: Record<string, HcMcpServerEntry> | undefined;
   skills?: readonly HcSkillBundleItem[] | undefined;
   browserMcp?: HcMcpServerEntry | undefined;
+  desktopMcp?: HcMcpServerEntry | undefined;
 }
 
 export interface HcHarnessBundle {
@@ -84,6 +85,7 @@ export function compileHcHarnessBundle(input: HcHarnessBundleInput): HcHarnessBu
   const mcpServers: Record<string, HcMcpServerEntry> = {
     ...(input.mcpServers ?? {}),
     ...(input.browserMcp !== undefined ? { 'cairn-browser': input.browserMcp } : {}),
+    ...(input.desktopMcp !== undefined ? { 'cua-driver': input.desktopMcp } : {}),
   };
 
   for (const skill of skills) {

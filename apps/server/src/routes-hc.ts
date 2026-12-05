@@ -5,6 +5,7 @@ import { HttpError, parseWith } from './lib/errors.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
 import { startHcBrowserHost, stopHcBrowserHost } from './services/hc-browser-host.js';
 import { HcRemoteReportUrlError, HcUnavailableError } from './services/hc-client.js';
+import { probeCuaDriver, startCuaDriverHost } from './services/hc-desktop-host.js';
 import {
   buildHarnessCommand,
   buildHcTaskEnv,
@@ -88,6 +89,8 @@ const browserStartBodySchema = z
     initialUrl: z.string().min(1).optional(),
   })
   .strict();
+
+const desktopStartBodySchema = z.object({ machine: z.string().min(1).max(32).optional() }).strict();
 
 const machinePolicyBodySchema = z
   .object({
@@ -256,6 +259,31 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     }
     hcServiceOf(ctx).deleteBrowserSession(id);
     return c.json({ stopped: true });
+  });
+
+  app.get('/api/teams/:teamId/hc/desktop/status', async (c) => {
+    checkedTeam(c);
+    const machine = c.req.query('machine') || undefined;
+    try {
+      const status = await probeCuaDriver(hcClientOf(ctx), machine);
+      return c.json({ desktop: status });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/desktop/start', async (c) => {
+    const teamId = checkedTeam(c);
+    const body = parseWith(desktopStartBodySchema, await jsonBody(c), 'hc desktop start');
+    try {
+      const desktop = await startCuaDriverHost(hcClientOf(ctx), {
+        teamId,
+        machine: body.machine,
+      });
+      return c.json({ desktop });
+    } catch (err) {
+      mapHcError(err);
+    }
   });
 
   app.post('/api/teams/:teamId/hc/profiles/login', async (c) => {

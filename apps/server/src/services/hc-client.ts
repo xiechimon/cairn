@@ -1,8 +1,8 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, networkInterfaces } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { HttpError } from '../lib/errors.js';
 import { validateTerminalName, validateTerminalTarget } from './hc-harness.js';
@@ -1041,12 +1041,36 @@ export class HcService {
   private readonly machinePolicies = new Map<string, HcMachinePolicy>();
   private readonly browserSessions = new Map<string, HcBrowserSession>();
   private readonly notifiedPhaseKeys = new Set<string>();
+  private readonly policyFilePath?: string;
   private available = false;
   private reportUrl = 'http://127.0.0.1:8787/api/hc/report';
 
-  constructor(options: { client?: HcClient | undefined; signingSecret?: Buffer | undefined } = {}) {
+  constructor(
+    options: {
+      client?: HcClient | undefined;
+      signingSecret?: Buffer | undefined;
+      policyFilePath?: string | undefined;
+    } = {},
+  ) {
     this.client = options.client ?? new HcClient();
     this.signingSecret = options.signingSecret ?? randomBytes(32);
+    this.policyFilePath = options.policyFilePath;
+    if (this.policyFilePath !== undefined && existsSync(this.policyFilePath)) {
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(this.policyFilePath, 'utf8'));
+        if (parsed !== null && typeof parsed === 'object') {
+          for (const [name, policy] of Object.entries(parsed as Record<string, HcMachinePolicy>)) {
+            if (
+              policy !== null &&
+              typeof policy === 'object' &&
+              typeof policy.weight === 'string'
+            ) {
+              this.machinePolicies.set(name.toLowerCase(), policy);
+            }
+          }
+        }
+      } catch {}
+    }
   }
 
   isAvailable(): boolean {
@@ -1081,6 +1105,14 @@ export class HcService {
 
   setMachinePolicy(name: string, policy: HcMachinePolicy): void {
     this.machinePolicies.set(name.toLowerCase(), policy);
+    if (this.policyFilePath !== undefined) {
+      try {
+        mkdirSync(dirname(this.policyFilePath), { recursive: true });
+        const tmp = `${this.policyFilePath}.tmp`;
+        writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(this.machinePolicies))}\n`);
+        renameSync(tmp, this.policyFilePath);
+      } catch {}
+    }
   }
 
   listMachinePolicies(): Array<{ machine: string; policy: HcMachinePolicy }> {

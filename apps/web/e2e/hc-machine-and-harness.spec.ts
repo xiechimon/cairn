@@ -93,6 +93,12 @@ test.describe('hc machines panel in Machines settings', () => {
           201,
         );
       }
+      if (
+        path === '/api/teams/t1/hc/terminals/ians-mac-mini.local%2Ft9/ticket' &&
+        method === 'POST'
+      ) {
+        return json({ ticket: 'tk-e2e', expiresAt: Date.now() + 60_000 });
+      }
       return undefined;
     });
 
@@ -131,5 +137,8 @@ test.describe('hc machines panel in Machines settings', () => {
       profileId: 'default',
       machine: 'ians-mac-mini.local',
     });
+    const dialog = page.getByTestId('hc-profile-login-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('hc-terminal-pane')).toBeVisible();
   });
 });

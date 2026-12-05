@@ -9,6 +9,7 @@ import { createServerLogger } from '../lib/logger.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { recordEffectKindOutcome } from './external-effects.js';
 import {
+  type HcMachineInfo,
   type HcOsc7501Status,
   HcRpcError,
   type HcService,
@@ -389,6 +390,25 @@ export async function startHcThreadBuild(
         { err, requestedMachineId },
         'hc machine lookup failed; falling back to local hc host',
       );
+    }
+  } else {
+    let hcMachines: HcMachineInfo[] = [];
+    try {
+      hcMachines = await deps.hcService.client.listMachines();
+    } catch {}
+    if (hcMachines.length > 0) {
+      let terminals: HcTerminalInfo[] = [];
+      try {
+        terminals = await deps.hcService.client.listTerminals(false);
+      } catch {}
+      const selected = selectHcMachine({
+        hcMachines,
+        terminals,
+        policies: Object.fromEntries(
+          deps.hcService.listMachinePolicies().map(({ machine: name, policy }) => [name, policy]),
+        ),
+      });
+      if (selected.machine !== undefined) targetMachine = selected.machine;
     }
   }
 

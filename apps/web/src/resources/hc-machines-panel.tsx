@@ -17,10 +17,12 @@ import {
   useHcMachinePolicies,
   useHcMachines,
 } from '../api/hc.js';
+import { HcTerminalPane } from '../board/hc-terminal-pane.js';
 import { KeyedMenuContent, KeyedMenuItem } from '../components/menu-keys.js';
 import { SettingsPanel } from '../components/settings-list.js';
 import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
+import { DialogShell } from '../components/ui/dialog-shell.js';
 import { DropdownMenu, DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
@@ -73,6 +75,11 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
   const versionsQ = useHcHarnessVersions(teamId, machine, true);
   const harnesses = versionsQ.data ?? [];
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [login, setLogin] = useState<{
+    machine: string;
+    harness: string;
+    terminalTarget: string;
+  } | null>(null);
 
   const onUpdate = async (h: HcHarnessVersionInfo) => {
     if (!h.canAutoUpdate || pendingKey !== null) return;
@@ -92,12 +99,18 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
     if (pendingKey !== null) return;
     setPendingKey(`${h.harness}:login`);
     try {
-      await startHcProfileLogin(teamId, {
+      const res = await startHcProfileLogin(teamId, {
         harness: h.harness,
         profileId: 'default',
         machine,
       });
-      toastSuccess(t('已打开登录终端'));
+      const address = res.terminal?.address;
+      if (address === undefined || address === '') {
+        toastError(t('操作失败，请重试。'), new Error('hc login returned no terminal'));
+      } else {
+        const terminalTarget = !address.includes('/') ? `${machine}/${address}` : address;
+        setLogin({ machine, harness: h.harness, terminalTarget });
+      }
     } catch (error) {
       toastError(t('操作失败，请重试。'), error);
     } finally {
@@ -109,46 +122,77 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
     return <div className="px-4 py-2 text-meta text-content-secondary">{t('正在加载…')}</div>;
   }
   return (
-    <div className="flex min-w-0 flex-col border-t border-border">
-      {harnesses.map((h) => (
-        <div
-          key={h.harness}
-          data-testid="hc-harness-row"
-          data-harness={h.harness}
-          className="flex min-h-11 items-center justify-between gap-3 px-4"
+    <>
+      <div className="flex min-w-0 flex-col border-t border-border">
+        {harnesses.map((h) => (
+          <div
+            key={h.harness}
+            data-testid="hc-harness-row"
+            data-harness={h.harness}
+            className="flex min-h-11 items-center justify-between gap-3 px-4"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span translate="no" className="truncate text-body text-foreground">
+                {h.harness}
+              </span>
+              <span className="truncate text-meta text-content-secondary">
+                {h.installed ? (h.version ?? '') : t('未安装')}
+              </span>
+            </div>
+            <div className="flex flex-none items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="hc-harness-update"
+                disabled={!h.canAutoUpdate || pendingKey !== null}
+                title={h.canAutoUpdate ? undefined : h.manualHint}
+                onClick={() => void onUpdate(h)}
+              >
+                {h.installed ? t('更新') : t('安装')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                data-testid="hc-harness-login"
+                disabled={pendingKey !== null}
+                onClick={() => void onLogin(h)}
+              >
+                {t('登录')}
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {login !== null && (
+        <DialogShell
+          title={t('登录 {harness}', { harness: login.harness })}
+          size="l"
+          onClose={() => setLogin(null)}
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <span translate="no" className="truncate text-body text-foreground">
-              {h.harness}
-            </span>
-            <span className="truncate text-meta text-content-secondary">
-              {h.installed ? (h.version ?? '') : t('未安装')}
-            </span>
+          <div
+            data-testid="hc-profile-login-dialog"
+            className="flex min-h-0 flex-1 flex-col"
+            style={{ height: 420 }}
+          >
+            <HcTerminalPane
+              teamId={teamId}
+              binding={{
+                teamId,
+                taskId: '',
+                terminalTarget: login.terminalTarget,
+                machine: login.machine,
+                harness: login.harness,
+                oscStatus: null,
+                humanIntervened: false,
+                lastTailOutput: null,
+                latestReport: null,
+                updatedAt: Date.now(),
+              }}
+            />
           </div>
-          <div className="flex flex-none items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="hc-harness-update"
-              disabled={!h.canAutoUpdate || pendingKey !== null}
-              title={h.canAutoUpdate ? undefined : h.manualHint}
-              onClick={() => void onUpdate(h)}
-            >
-              {h.installed ? t('更新') : t('安装')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              data-testid="hc-harness-login"
-              disabled={pendingKey !== null}
-              onClick={() => void onLogin(h)}
-            >
-              {t('登录')}
-            </Button>
-          </div>
-        </div>
-      ))}
-    </div>
+        </DialogShell>
+      )}
+    </>
   );
 }
 

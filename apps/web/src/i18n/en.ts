@@ -147,6 +147,7 @@ export const EN: Record<string, string> = {
   'ChatGPT 订阅': 'ChatGPT subscription',
   'GitHub Copilot 订阅': 'GitHub Copilot subscription',
   '添加 Antigravity 订阅': 'Add Antigravity subscription',
+  '登录 {harness}': 'Sign in to {harness}',
   重新登录: 'Sign in again',
   '重新登录 Antigravity': 'Sign in to Antigravity again',
   '重新登录 Claude': 'Sign in to Claude again',
@@ -3647,5 +3648,4 @@ export const EN: Record<string, string> = {
   安装: 'Install',
   '正在加载…': 'Loading…',
   已请求更新: 'Update requested',
-  已打开登录终端: 'Login terminal opened',
 };

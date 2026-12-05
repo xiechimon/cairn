@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { AppContext } from '../context.js';
@@ -55,7 +56,12 @@ export function hcServiceOf(ctx: AppContext): HcService {
   if (ctx.hcService) return ctx.hcService;
   let existing = servicesByCtx.get(ctx);
   if (!existing || (ctx.hcClient && existing.client !== ctx.hcClient)) {
-    existing = new HcService({ client: ctx.hcClient ?? new HcClient() });
+    existing = new HcService({
+      client: ctx.hcClient ?? new HcClient(),
+      ...(ctx.dataDir !== undefined
+        ? { policyFilePath: join(ctx.dataDir, 'hc-machine-policies.json') }
+        : {}),
+    });
     servicesByCtx.set(ctx, existing);
   }
   return existing;
