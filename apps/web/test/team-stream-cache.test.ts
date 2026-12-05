@@ -10,6 +10,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api/client.js';
+import { type HcTaskBinding, hcTaskBindingQueryKey } from '../src/api/hc.js';
 import { type ApiMutations, tasksQuery, todoQuery, todosQuery, useApiMutations } from '../src/api/hooks.js';
 import { recoverQueries } from '../src/api/invalidate.js';
 import { startTeamStream } from '../src/api/sse.js';
@@ -610,5 +611,54 @@ describe('a fetch that started before a pushed todo cannot roll it back', () => 
     applyTeamStreamEvent(qc, TEAM, event(row(1, 'queued', { v: 5 })));
     await qc.fetchQuery({ ...todoQuery('todo-1'), queryFn: async () => row(1, 'building', { v: 6 }) });
     expect(qc.getQueryData<WireTodo>(['todo', 'todo-1'])?.phase).toBe('building');
+  });
+
+  it('updates hc-task-binding query cache live from hc_task and hc_report frames', () => {
+    const qc = client();
+    const binding1: HcTaskBinding = {
+      teamId: TEAM,
+      taskId: 'todo-hc-1',
+      terminalTarget: 't1',
+      machine: null,
+      harness: 'claude',
+      oscStatus: { state: 'working' },
+      humanIntervened: false,
+      lastTailOutput: null,
+      latestReport: null,
+      updatedAt: 100,
+    };
+    applyTeamStreamEvent(qc, TEAM, { type: 'hc_task', binding: binding1 });
+    expect(qc.getQueryData<HcTaskBinding>(hcTaskBindingQueryKey(TEAM, 'todo-hc-1'))).toEqual(
+      binding1,
+    );
+
+    const binding2: HcTaskBinding = {
+      ...binding1,
+      oscStatus: { state: 'done' },
+      latestReport: {
+        id: 'rep-1',
+        taskId: 'todo-hc-1',
+        status: 'done',
+        summary: 'All tests passing',
+        createdAt: 200,
+      },
+      updatedAt: 200,
+    };
+    applyTeamStreamEvent(qc, TEAM, {
+      type: 'hc_report',
+      report: binding2.latestReport,
+      binding: binding2,
+    });
+    expect(qc.getQueryData<HcTaskBinding>(hcTaskBindingQueryKey(TEAM, 'todo-hc-1'))).toEqual(
+      binding2,
+    );
+
+    applyTeamStreamEvent(qc, TEAM, {
+      type: 'hc_task',
+      binding: { ...binding1, teamId: 'other-team', taskId: 'todo-other' },
+    });
+    expect(qc.getQueryData(hcTaskBindingQueryKey(TEAM, 'todo-other'))).toBeUndefined();
+    applyTeamStreamEvent(qc, TEAM, { type: 'hc_task', binding: { taskId: 'bad' } });
+    expect(qc.getQueryData(hcTaskBindingQueryKey(TEAM, 'bad'))).toBeUndefined();
   });
 });

@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Phase, RouteOverride, TodoRecord } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { build, project, todo } from '../db/schema.js';
+import { build, machine, project, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { createServerLogger } from '../lib/logger.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import {
   type HcOsc7501Status,
@@ -11,6 +13,7 @@ import {
   type HcService,
   type HcTaskBinding,
   type HcTerminalInfo,
+  type HcWorkerReport,
 } from './hc-client.js';
 import {
   buildHarnessCommand,
@@ -22,7 +25,7 @@ import {
 } from './hc-harness.js';
 import { canTransitionPhase } from './phase.js';
 import type { TodoRow } from './todo-read.js';
-import { setTodoPhase } from './todos.js';
+import { getTodo, setTodoPhase } from './todos.js';
 
 export function isHcDispatchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env.CAIRN_HC_DISPATCH?.trim().toLowerCase();
@@ -129,7 +132,10 @@ export async function dispatchTaskViaHc(
     labels,
     keep: input.keep ?? true,
   });
-  const terminalTarget = input.machine ? `${input.machine}/${spawned.address}` : spawned.address;
+  const terminalTarget =
+    input.machine && !spawned.address.includes('/')
+      ? `${input.machine}/${spawned.address}`
+      : spawned.address;
   const binding = deps.hcService.bindTaskTerminal({
     teamId: input.teamId,
     taskId: input.taskId,
@@ -162,9 +168,13 @@ export async function startHcThreadBuild(
   row: TodoRow,
   origin: HcThreadBuildOrigin,
   prompt?: string,
+  options?: { routeOverride?: RouteOverride | undefined },
 ): Promise<{ buildId: string; terminalTarget: string; harness: HcHarnessKind }> {
   const buildId = newRecordId();
   const createdAt = nowMs();
+  const effectiveRoute: RouteOverride | undefined = options?.routeOverride
+    ? { ...(row.routeOverride ?? {}), ...options.routeOverride }
+    : (row.routeOverride ?? undefined);
   deps.db.transaction((tx) => {
     tx.insert(build)
       .values({
@@ -177,7 +187,11 @@ export async function startHcThreadBuild(
       })
       .run();
     tx.update(todo)
-      .set({ latestBuildId: buildId, lastRunAt: createdAt })
+      .set({
+        latestBuildId: buildId,
+        lastRunAt: createdAt,
+        ...(options?.routeOverride !== undefined ? { routeOverride: effectiveRoute ?? null } : {}),
+      })
       .where(eq(todo.id, row.id))
       .run();
   });
@@ -191,16 +205,40 @@ export async function startHcThreadBuild(
     .get();
   const cwd = proj?.localPath ?? deps.reposDir ?? process.cwd();
   const gitExclude = existsSync(join(cwd, '.git'));
-  const modelSpec = row.routeOverride?.model;
+  const modelSpec = effectiveRoute?.model;
   const harnessKind = hcHarnessFromProvider(modelSpec?.provider);
   const model = modelSpec?.modelId;
   const specText = row.spec.trim() !== '' ? row.spec : row.title;
   const initialPrompt = prompt !== undefined && prompt.trim() !== '' ? prompt : specText;
 
+  let targetMachine: string | undefined;
+  const requestedMachineId = effectiveRoute?.machineId;
+  if (requestedMachineId !== undefined && requestedMachineId !== '') {
+    try {
+      const dbMachine = deps.db
+        .select({ name: machine.name })
+        .from(machine)
+        .where(and(eq(machine.id, requestedMachineId), eq(machine.teamId, row.teamId)))
+        .get();
+      const hcMachines = await deps.hcService.client.listMachines();
+      const matched = hcMachines.find(
+        (m) =>
+          m.name === requestedMachineId || (dbMachine !== undefined && m.name === dbMachine.name),
+      );
+      if (matched !== undefined) targetMachine = matched.name;
+    } catch (err: unknown) {
+      createServerLogger([], { name: 'hc-dispatch' }).warn(
+        { err, requestedMachineId },
+        'hc machine lookup failed; falling back to local hc host',
+      );
+    }
+  }
+
   const { binding } = await dispatchTaskViaHc(deps, {
     teamId: row.teamId,
     taskId: row.id,
     name: hcTerminalNameForTodo(row.seqNum, buildId),
+    ...(targetMachine !== undefined ? { machine: targetMachine } : {}),
     cwd,
     harness: {
       kind: harnessKind,
@@ -212,6 +250,55 @@ export async function startHcThreadBuild(
   });
 
   return { buildId, terminalTarget: binding.terminalTarget, harness: harnessKind };
+}
+
+export function applyHcWorkerReport(deps: BuildDeps, report: HcWorkerReport): TodoRecord | null {
+  const row = deps.db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.id, report.taskId), eq(todo.teamId, report.teamId)))
+    .get();
+  if (!row || row.archivedAt !== null) return null;
+
+  if (row.latestBuildId !== null) {
+    deps.db
+      .update(build)
+      .set({
+        reportLine: report.summary.slice(0, 500),
+        ...(report.prUrl !== undefined ? { prUrl: report.prUrl } : {}),
+        ...(report.status === 'failed' ? { errorMessage: report.summary.slice(0, 2000) } : {}),
+      })
+      .where(eq(build.id, row.latestBuildId))
+      .run();
+    const updatedBuild = deps.db.select().from(build).where(eq(build.id, row.latestBuildId)).get();
+    if (updatedBuild) publishBuild(deps, updatedBuild);
+  }
+
+  let nextPhase: Phase | null = null;
+  if (report.status === 'done' && canTransitionPhase(row.phase, 'done')) {
+    nextPhase = 'done';
+  } else if (report.status === 'ask' && canTransitionPhase(row.phase, 'needs_input')) {
+    nextPhase = 'needs_input';
+  } else if (report.status === 'failed' && canTransitionPhase(row.phase, 'failed')) {
+    nextPhase = 'failed';
+  } else if (
+    report.status === 'progress' &&
+    (row.phase === 'queued' || row.phase === 'needs_input') &&
+    canTransitionPhase(row.phase, 'building')
+  ) {
+    nextPhase = 'building';
+  }
+
+  if (nextPhase === null) return getTodo(deps, report.taskId);
+  try {
+    return setTodoPhase(deps, report.taskId, nextPhase);
+  } catch (err: unknown) {
+    createServerLogger([], { name: 'hc-report' }).warn(
+      { err, taskId: report.taskId, from: row.phase, to: nextPhase },
+      'failed to apply hc report phase transition',
+    );
+    return getTodo(deps, report.taskId);
+  }
 }
 
 function terminalStatusState(

@@ -69,9 +69,13 @@ export function hcTerminalWsUrl(teamId: string, target: string, ticket: string):
   return `${proto}//${window.location.host}/api/teams/${encodeURIComponent(teamId)}/hc/terminals/${encodeURIComponent(target)}/ws?ticket=${encodeURIComponent(ticket)}`;
 }
 
+export function hcTaskBindingQueryKey(teamId: string, taskId: string) {
+  return ['hc-task-binding', teamId, taskId] as const;
+}
+
 export function useHcTaskBinding(teamId: string | undefined, taskId: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['hc-task-binding', teamId ?? '', taskId] as const,
+    queryKey: hcTaskBindingQueryKey(teamId ?? '', taskId),
     queryFn: () =>
       teamId === undefined ? Promise.resolve(null) : fetchHcTaskBinding(teamId, taskId),
     enabled: enabled && teamId !== undefined,

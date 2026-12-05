@@ -897,6 +897,7 @@
       "code": {
         "web": [
           "apps/web/src/api/hc.ts",
+          "apps/web/src/api/team-stream-cache.ts",
           "apps/web/src/board/hc-terminal-pane.tsx",
           "apps/web/src/board/side-chat.tsx"
         ],
@@ -959,7 +960,8 @@
         "docs/design/hc-events-substrate.md",
         "docs/design/hc-pty-terminal-ui.md",
         "docs/design/hc-watcher-and-task-dispatch.md",
-        "docs/design/hc-coordinator-dispatch.md"
+        "docs/design/hc-coordinator-dispatch.md",
+        "docs/design/hc-ui-start-and-report-sync.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
@@ -970,6 +972,7 @@
         "apps/server/test/hc-events.test.ts",
         "apps/server/test/hc-phase2-watcher-dispatch.test.ts",
         "apps/server/test/hc-coordinator-dispatch.test.ts",
+        "apps/server/test/hc-ui-start-and-report.test.ts",
         "apps/web/test/hc-terminal-pane.test.ts",
         "apps/web/e2e/hc-terminal.spec.ts"
       ]

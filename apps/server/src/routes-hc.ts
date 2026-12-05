@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { HttpError, parseWith } from './lib/errors.js';
-import { jsonBody } from './routes-helpers.js';
+import { jsonBody, svcOf } from './routes-helpers.js';
 import { HcUnavailableError } from './services/hc-client.js';
 import {
   buildHarnessCommand,
@@ -12,6 +12,7 @@ import {
   validateTerminalName,
   validateTerminalTarget,
 } from './services/hc-harness.js';
+import { applyHcWorkerReport } from './services/hc-task-dispatch.js';
 import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
 
 const spawnTerminalBodySchema = z
@@ -174,9 +175,10 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         keep: body.keep,
       });
       if (body.taskId !== undefined) {
-        const terminalTarget = body.machine
-          ? `${body.machine}/${spawned.address}`
-          : spawned.address;
+        const terminalTarget =
+          body.machine && !spawned.address.includes('/')
+            ? `${body.machine}/${spawned.address}`
+            : spawned.address;
         const binding = svc.bindTaskTerminal({
           teamId,
           taskId: body.taskId,
@@ -302,6 +304,7 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
       prUrl: body.prUrl,
       question: body.question,
     });
+    applyHcWorkerReport(svcOf(ctx), stored);
     const binding = svc.getTaskBinding(verified.teamId, body.taskId);
     ctx.hub.publish(verified.teamId, () => ({
       type: 'hc_report',

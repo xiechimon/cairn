@@ -15,13 +15,22 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
-import { chiefMessage, message, plan as planTable, step, tokenUsage } from './db/schema.js';
+import {
+  build as buildTable,
+  chiefMessage,
+  message,
+  plan as planTable,
+  step,
+  todo as todoTable,
+  tokenUsage,
+} from './db/schema.js';
 import { AGENTS_REMOVED_MESSAGE } from './lib/agents-removed.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { conflict, HttpError, notFound, parseWith } from './lib/errors.js';
+import { conflict, HttpError, notFound, parseWith, taskArchived } from './lib/errors.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { pairedDeviceIdOf } from './lib/token-auth.js';
 import { jsonBody, requireProject, svcOf } from './routes-helpers.js';
+import { toBuildRecord } from './services/build-core.js';
 import { enqueueLocalFolderAction } from './services/build-merge-request.js';
 import { retryBuildNow } from './services/build-retry-now.js';
 import {
@@ -40,6 +49,8 @@ import { compactionMarkerOf } from './services/compaction-state.js';
 import { createSerialConnection } from './services/events.js';
 import { workspaceFileLinksOf } from './services/file-source.js';
 import { readBuildChangeFile, readBuildChanges } from './services/git.js';
+import { isHcDispatchEnabled, startHcThreadBuild } from './services/hc-task-dispatch.js';
+import { hcServiceOf } from './services/hc-terminal-socket.js';
 import { isChiefConversation } from './services/machines.js';
 import { latestAgentTodo, newestMessagePage } from './services/message-page.js';
 import { buildModelChoices, pickBuildModel } from './services/model-pick.js';
@@ -212,6 +223,41 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     const row = requireProject(ctx, c.req.param('id'));
     const body = parseWith(startBuildsBodySchema, await jsonBody(c), 'body');
     if (body.assignment != null) throw new HttpError(410, AGENTS_REMOVED_MESSAGE);
+    if (isHcDispatchEnabled()) {
+      const hcService = hcServiceOf(ctx);
+      const todoRows = body.todoIds.map((todoId) => {
+        const todoRow = ctx.db
+          .select()
+          .from(todoTable)
+          .where(and(eq(todoTable.id, todoId), eq(todoTable.teamId, ctx.team.id)))
+          .get();
+        if (!todoRow || todoRow.projectId !== row.id) throw notFound(`todo ${todoId}`);
+        if (todoRow.archivedAt !== null) throw taskArchived();
+        return todoRow;
+      });
+      const hcBuilds: BuildRecord[] = [];
+      for (const todoRow of todoRows) {
+        try {
+          const started = await startHcThreadBuild(
+            { ...svc, hcService },
+            todoRow,
+            { origin: 'user' },
+            undefined,
+            { routeOverride: body.routeOverride },
+          );
+          const buildRow = ctx.db
+            .select()
+            .from(buildTable)
+            .where(eq(buildTable.id, started.buildId))
+            .get();
+          if (buildRow) hcBuilds.push(toBuildRecord(buildRow));
+        } catch (err) {
+          if (err instanceof PhaseTransitionError) throw conflict(err.message);
+          throw err;
+        }
+      }
+      return c.json({ builds: hcBuilds }, 201);
+    }
     let builds: BuildRecord[];
     try {
       builds = startBuilds(svc, {
