@@ -5,7 +5,6 @@ const AGENT_BROWSER_REF = /^@?(e\d+)$/u;
 const AGENT_BROWSER_REF_LINE = /^@?(e\d+)\s/u;
 const ROLE_LINE = /^([a-z]+) "(.+)"$/u;
 const CSS_PREFIX = /^css:?\s+(.+)$/su;
-const CSS_NTH = /^(.+?)\s*>>\s*nth=(\d+)$/su;
 const SNAKE_CASE = /_([a-z])/gu;
 
 const WAIT_STATES: Readonly<Record<string, string>> = {
@@ -154,12 +153,44 @@ function targetForm(value: unknown): RecordValue | undefined {
   return target;
 }
 
+function isAsciiDigit(char: string): boolean {
+  return char >= '0' && char <= '9';
+}
+
+function matchCssNth(selector: string): { selector: string; nth: string } | null {
+  let searchFrom = 0;
+  while (searchFrom < selector.length) {
+    const marker = selector.indexOf('>>', searchFrom);
+    if (marker < 0) return null;
+    searchFrom = marker + 1;
+    let index = marker + 2;
+    while (index < selector.length && isWhitespace(selector.charAt(index))) index++;
+    if (selector.slice(index, index + 4) !== 'nth=') continue;
+    index += 4;
+    const digitStart = index;
+    while (index < selector.length && isAsciiDigit(selector.charAt(index))) index++;
+    if (index === digitStart || index !== selector.length) continue;
+
+    let whitespaceStart = marker;
+    while (whitespaceStart > 0 && isWhitespace(selector.charAt(whitespaceStart - 1))) {
+      whitespaceStart--;
+    }
+    const selectorEnd = Math.max(whitespaceStart, 1);
+    if (selectorEnd > marker) continue;
+    return {
+      selector: selector.slice(0, selectorEnd),
+      nth: selector.slice(digitStart, index),
+    };
+  }
+  return null;
+}
+
 function repairTarget(value: unknown): RecordValue | undefined {
   const target = targetForm(value);
   if (target?.kind !== 'css' || typeof target.selector !== 'string' || target.nth !== undefined)
     return target;
-  const nth = CSS_NTH.exec(target.selector.trim());
-  return nth ? { ...target, selector: nth[1], nth: Number(nth[2]) } : target;
+  const nth = matchCssNth(target.selector.trim());
+  return nth ? { ...target, selector: nth.selector, nth: Number(nth.nth) } : target;
 }
 
 function repairFields(tool: string, fields: RecordValue): RecordValue {
@@ -463,6 +494,106 @@ function matchSubmitTextCommand(
   return null;
 }
 
+function asciiCaseFold(char: string): string {
+  if (char === 'ſ') return 's';
+  const lower = char.toLowerCase();
+  return lower.length === 1 ? lower : char;
+}
+
+function startsWithAsciiIgnoreCase(text: string, start: number, literal: string): boolean {
+  if (start + literal.length > text.length) return false;
+  for (let index = 0; index < literal.length; index++) {
+    if (asciiCaseFold(text.charAt(start + index)) !== literal.charAt(index)) return false;
+  }
+  return true;
+}
+
+function isWordChar(char: string): boolean {
+  return (
+    (char >= 'a' && char <= 'z') ||
+    (char >= 'A' && char <= 'Z') ||
+    (char >= '0' && char <= '9') ||
+    char === '_' ||
+    char === 'ſ' ||
+    char === 'K'
+  );
+}
+
+function removeWaitTargetStateFlags(text: string): string {
+  const parts: string[] = [];
+  let index = 0;
+  while (index < text.length) {
+    if (!isWhitespace(text.charAt(index))) {
+      let end = index + 1;
+      while (end < text.length && !isWhitespace(text.charAt(end))) end++;
+      parts.push(text.slice(index, end));
+      index = end;
+      continue;
+    }
+    const whitespaceEnd = skipWhitespace(text, index);
+    const flag = startsWithAsciiIgnoreCase(text, whitespaceEnd, '--visible')
+      ? '--visible'
+      : startsWithAsciiIgnoreCase(text, whitespaceEnd, '--attached')
+        ? '--attached'
+        : null;
+    const flagEnd = flag === null ? whitespaceEnd : whitespaceEnd + flag.length;
+    if (flag !== null && (flagEnd === text.length || !isWordChar(text.charAt(flagEnd)))) {
+      index = flagEnd;
+      continue;
+    }
+    parts.push(text.slice(index, whitespaceEnd));
+    index = whitespaceEnd;
+  }
+  return parts.join('');
+}
+
+function extractWaitTargetRef(text: string): string | null {
+  let markerStart = -1;
+  let markerEnd = -1;
+  let ref = '';
+  for (let position = text.indexOf('[ref='); position !== -1; ) {
+    let index = position + '[ref='.length;
+    if (text.charAt(index) === 'e') {
+      index++;
+      const digitStart = index;
+      while (index < text.length && isAsciiDigit(text.charAt(index))) index++;
+      if (index > digitStart && text.charAt(index) === ']') {
+        markerStart = position;
+        markerEnd = index + 1;
+        ref = text.slice(position + '[ref='.length, index);
+        break;
+      }
+    }
+    position = text.indexOf('[ref=', position + 1);
+  }
+  if (markerStart < 0) return null;
+
+  let lastLineTerminator = -1;
+  for (let index = 0; index < markerStart; index++) {
+    if (isLineTerminator(text.charAt(index))) lastLineTerminator = index;
+  }
+  if (lastLineTerminator === -1) {
+    if (markerStart === 0) return null;
+  } else {
+    for (let index = 0; index < lastLineTerminator; index++) {
+      if (index === 0 && text.charAt(index) === '-') continue;
+      if (!isWhitespace(text.charAt(index))) return null;
+    }
+    if (markerStart === lastLineTerminator + 1) return null;
+  }
+  for (let index = markerEnd; index < text.length; index++) {
+    if (isLineTerminator(text.charAt(index))) return null;
+  }
+  return ref;
+}
+
+function cleanOwnWaitTarget(raw: string): string {
+  const withoutStateFlags = removeWaitTargetStateFlags(raw);
+  const extracted = extractWaitTargetRef(withoutStateFlags);
+  const cleaned = extracted ?? withoutStateFlags.replace(/^@(e\d+)\b/u, '$1');
+  return cleaned.trim();
+}
+
 function normalizeOwnBrowserLine(line: string): string {
   const trimmed = line.trim();
   if (trimmed === '') return '';
@@ -479,12 +610,7 @@ function normalizeOwnBrowserLine(line: string): string {
 
   const waitMatch = /^(?:wait_for|wait)\s+(.+)$/iu.exec(trimmed);
   if (waitMatch !== null) {
-    const cleaned = (waitMatch[1] ?? '')
-      .replace(/\s+--(?:visible|attached)\b/giu, '')
-      .replace(/^(-?\s*.+?\[ref=(e\d+)\].*)$/u, '$2')
-      .replace(/^@(e\d+)\b/u, '$1')
-      .trim();
-    return `wait ${cleaned}`;
+    return `wait ${cleanOwnWaitTarget(waitMatch[1] ?? '')}`;
   }
 
   const typeReplace = matchFlaggedTextCommand(trimmed, 'type', TYPE_REPLACE_FLAGS);

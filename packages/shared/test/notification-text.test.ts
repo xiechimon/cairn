@@ -35,6 +35,13 @@ describe('notificationPlainText', () => {
     );
   });
 
+  test('keeps bracket-link edge behavior while scanning links', () => {
+    expect(notificationPlainText('[a[b](attachment:)')).toBe('a[b');
+    expect(notificationPlainText('[x](todo:abc)')).toBe('x');
+    expect(notificationPlainText('[x](todo:)')).toBe('[x](todo:)');
+    expect(notificationPlainText('[](attachment:x)')).toBe('[](attachment:x)');
+  });
+
   test('drops heading, list and quote markers', () => {
     expect(notificationPlainText('## 结果\n\n- 一\n* 二\n> 三')).toBe('结果\n一\n二\n三');
   });

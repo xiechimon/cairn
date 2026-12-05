@@ -16,8 +16,15 @@ import {
   buildTaskPromptText,
   buildWorkBranchNote,
   composeTaskPromptWithInstruction,
+  fenceMailText,
   RESTART_FEEDBACK_MAX_CHARS,
 } from '../src/records/prompts.js';
+
+describe('mail fence labels', () => {
+  test('keep only the intended punctuation from an untrusted external id', () => {
+    expect(fenceMailText('a,b/c+d:e@f_g.h-i', 'body')).toContain('【邮件原文 · abc+d:e@f_g.h-i】');
+  });
+});
 
 describe('confirmed plan note', () => {
   const TASK_TEXT = buildTaskPromptText('方案位置探针', '降级后的执行步要读到本机已确认的方案。');

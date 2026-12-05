@@ -132,6 +132,15 @@ describe('browser-tool-input shared repair layer', () => {
     ).toBe(['goto https://example.com', 'click e4', 'fill e7 "alice"', 'wait e9'].join('\n'));
   });
 
+  test('keeps whitespace-sensitive css nth and wait ref repair behavior', () => {
+    expect(repairBrowserToolInput('click', { target: { css: 'form input  >> nth=2' } })).toEqual({
+      value: { target: { kind: 'css', selector: 'form input', nth: 2 } },
+    });
+    expect(
+      repairOwnBrowserCommands(['wait - link "Travel" [ref=e12] --visible', 'wait @e9 --attached']),
+    ).toBe('wait e12\nwait e9');
+  });
+
   test('keeps own browser type, fill, and select repair behavior', () => {
     expect(
       repairOwnBrowserCommands([

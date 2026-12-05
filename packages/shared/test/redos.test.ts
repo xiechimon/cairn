@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { parseAgentTodoText, stripAgentTodoText } from '../src/agent-todo.js';
 import { renderAttachmentTokensToLabels } from '../src/attachment-token.js';
-import { repairOwnBrowserCommands } from '../src/browser-tool-input.js';
+import { repairBrowserToolInput, repairOwnBrowserCommands } from '../src/browser-tool-input.js';
 import { shortEvent } from '../src/chief-event.js';
 import { otelErrorMessage } from '../src/genai-conventions.js';
 import { discoverShellEnvironment } from '../src/node/shell-env.js';
+import { notificationPlainText } from '../src/notification-text.js';
 import { parseOtlpTarget } from '../src/otel.js';
 import { ownComputerHardlineRefusal } from '../src/protocol/own-computer.js';
 import { sanitizeSubagentSummary } from '../src/protocol/subagent.js';
@@ -19,6 +20,7 @@ import {
   isUnansweredFetch,
   missingSetupCommand,
 } from '../src/task-failure.js';
+import { normalizeCairnToolName } from '../src/tool-call.js';
 
 const BOUND_MS = 1_500;
 const N = 80_000;
@@ -40,6 +42,13 @@ const hostile: [string, () => unknown][] = [
   ['attachment token', () => renderAttachmentTokensToLabels('!['.repeat(N))],
   ['own browser type command', () => repairOwnBrowserCommands(`type ${'\t'.repeat(2_000)}x`)],
   ['own browser fill command', () => repairOwnBrowserCommands(`fill ${'\t'.repeat(2_000)}x`)],
+  ['own browser wait command', () => repairOwnBrowserCommands(`wait -a${'\t'.repeat(N)}x`)],
+  [
+    'browser css nth target',
+    () => repairBrowserToolInput('click', { target: `a${'\t'.repeat(N)}x` }),
+  ],
+  ['cairn calling tool name', () => normalizeCairnToolName(`Calling ${'\t'.repeat(2_500)}x`)],
+  ['notification bracket link', () => notificationPlainText(`[${'[\\'.repeat(40_000)}`)],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
   ['url query', () => publicUrl(`${'?'.repeat(LONG)}\n`)],
   ['skill time expression', () => suggestSkillsForMessage('1'.repeat(LONG), [])],

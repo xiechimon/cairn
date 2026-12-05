@@ -10,6 +10,7 @@ describe('normalizeCairnToolName & unwrapCairnToolCall', () => {
     ['cairn__create_todo', 'create_todo'],
     ['update_memory (cairn MCP Server)', 'update_memory'],
     ['Calling create_todo from cairn MCP Server', 'create_todo'],
+    ['create_todo (cairn) x (cairn)', 'create_todo (cairn) x'],
     ['create_todo', 'create_todo'],
   ])('normalizes %s to %s', (raw, expected) => {
     expect(normalizeCairnToolName(raw)).toBe(expected);
