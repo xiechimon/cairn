@@ -64,6 +64,10 @@
     "api-card-table.mjs": {
       "kind": "infra",
       "purpose": "Renders the Requests table rows of the PR evidence card with pipes escaped; api-evidence-card.mjs writes the card with it and scripts/pr-evidence-gate.test.py round-trips its output through the gate."
+    },
+    "setup-failed-todo-seed.mjs": {
+      "kind": "seed",
+      "purpose": "Creates a project/todo over the API, then constructs a permanent-class failed round directly in SQLite (failed build, failed session step, user message rows, todo phase=failed) and proves the state stays stable for 12s; prints ids JSON."
     }
   },
   "features": {
@@ -379,13 +383,11 @@
           "args": [],
           "needsArgs": true,
           "needs": [
-            "stack",
-            "daemon"
+            "stack"
           ],
-          "status": "stale",
-          "purpose": "Sending from the composer in failed phase restarts with feedback: new build, feedback in a new conversation, failed->queued; non-failed restart returns 409",
-          "usage": "<todoId> <failedBuildId> (a failed todo from setup-branch-sync-seed.mjs and a daemon run, features/failed-send.md)",
-          "note": "Needs a todo from setup-branch-sync-seed.mjs (the recipe in features/failed-send.md), which creates its agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by pr-gate run 5 on #1411; fix the seed first."
+          "status": "current",
+          "purpose": "Sending from the composer in failed phase restarts the round: POST /api/todos/:id/messages 201 delivered=restart, new build prevPhase=failed, restart receipt in client_message, feedback reaches the new round terminal argv; superseded-build restart returns 409",
+          "usage": "<todoId> <failedBuildId> (a failed todo from setup-failed-todo-seed.mjs, features/failed-send.md)"
         },
         "restart-combo": {
           "script": ".claude/skills/verify-cairn/scripts/drive-1279-restart-combo.mts",
@@ -395,10 +397,11 @@
           "needs": [
             "stack"
           ],
-          "status": "current",
+          "status": "stale",
           "purpose": "A failed-restart round stores the feedback and the daemon combo as two user rows; after the task title drifts, the combo row stays out of the user bubbles and the feedback stays in (#1279).",
           "runner": "tsx",
-          "cwd": "apps/server"
+          "cwd": "apps/server",
+          "note": "Harness broken at import: classifyUserText is no longer exported from packages/shared (the combo classifier moved or was removed). Found during go-better verify-rot repair of restart-with-feedback."
         }
       }
     },
