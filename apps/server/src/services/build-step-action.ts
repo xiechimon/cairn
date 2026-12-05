@@ -1,7 +1,7 @@
 import type { ModelRef, StepActionOrigin } from '@cairn/shared';
-import { SESSION_REWORK_BRIEF } from '@cairn/shared';
+import { CONFIRM_ANNOUNCEMENT, SESSION_REWORK_BRIEF } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { build } from '../db/schema.js';
+import { build, todo } from '../db/schema.js';
 import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
@@ -12,12 +12,17 @@ import { restartFailedBuild } from './build-restart.js';
 import { enqueueStep } from './build-step-enqueue.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { claimClientMessage, findClientMessage } from './client-message.js';
+import {
+  dispatchSplitChildrenViaHc,
+  isHcDispatchEnabled,
+  startHcThreadBuild,
+} from './hc-task-dispatch.js';
 import { externalClientMessageId } from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import { assertPermanentRefusalCleared } from './retry-policy.js';
 import { assertSplitProposalExecutable } from './split-proposal.js';
-import { getTodo, setTodoPhase } from './todos.js';
-import { insertMessageRow } from './transcript.js';
+import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
+import { insertGateAnnouncement, insertMessageRow } from './transcript.js';
 
 export async function applyBuildStepAction(
   deps: BuildDeps,
@@ -65,6 +70,28 @@ export async function applyBuildStepAction(
   }
 
   if (body.action === 'confirm') {
+    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+      if (todoRecord.phase !== 'confirm') {
+        throw new HttpError(409, t('http.build.confirm_phase', { phase: todoRecord.phase }));
+      }
+      const hcService = deps.hcService;
+      deps.db.transaction(() => {
+        insertGateAnnouncement(deps, buildId, CONFIRM_ANNOUNCEMENT, actorName);
+        setTodoPhase(deps, todoRecord.id, 'building');
+      });
+      if (childrenOfTodo(deps.db, todoRecord.id).length > 0) {
+        await dispatchSplitChildrenViaHc({ ...deps, hcService }, todoRecord.id);
+      } else {
+        const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoRecord.id)).get();
+        if (!todoRow) throw new NotFoundError(`todo ${todoRecord.id}`);
+        await startHcThreadBuild(
+          { ...deps, hcService },
+          todoRow,
+          origin === 'person' ? { origin: 'user' } : { origin: 'coordinator', actor: actorName },
+        );
+      }
+      return;
+    }
     applyBuildConfirm(deps, buildId, actorName, origin === 'person');
     return;
   }

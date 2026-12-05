@@ -34,7 +34,12 @@ import {
   replayAfterConflict,
 } from './client-message.js';
 import { effectDedupeKey } from './external-effects.js';
-import { messageHcTask } from './hc-task-dispatch.js';
+import {
+  isHcDispatchEnabled,
+  isHcTerminalGoneError,
+  messageHcTask,
+  startHcThreadBuild,
+} from './hc-task-dispatch.js';
 import { assertProjectWritable } from './project-writable.js';
 import {
   nestedLedgerId,
@@ -366,26 +371,73 @@ export async function messageThreadAsUser(
       TASK_CLOSED,
     );
   assertProjectWritable(deps.db, row.teamId, row.projectId);
-  if (deps.hcService?.getTaskBinding(teamId, todoId)) {
+  if (deps.hcService !== undefined) {
     const hcService = deps.hcService;
-    await messageHcTask({ ...deps, hcService }, { teamId, taskId: todoId, text: body.content });
-    const result: ThreadMessageResult = {
-      todoId: row.id,
-      conversationId: row.latestBuildId ?? row.id,
-      delivered: 'steer',
-    };
-    try {
-      recordInCoordinator(
-        deps,
-        row,
-        body,
-        { conversationId: result.conversationId, delivered: result.delivered },
-        origin,
-      );
-    } catch (error) {
-      return replayAfterConflict<ThreadMessageResult>(deps.db, row.id, body.clientMessageId, error);
+    const existingBinding = hcService.getTaskBinding(teamId, todoId) ?? null;
+    if (existingBinding !== null) {
+      try {
+        await messageHcTask({ ...deps, hcService }, { teamId, taskId: todoId, text: body.content });
+        const result: ThreadMessageResult = {
+          todoId: row.id,
+          conversationId: row.latestBuildId ?? row.id,
+          delivered: 'steer',
+        };
+        try {
+          recordInCoordinator(
+            deps,
+            row,
+            body,
+            { conversationId: result.conversationId, delivered: result.delivered },
+            origin,
+          );
+        } catch (error) {
+          return replayAfterConflict<ThreadMessageResult>(
+            deps.db,
+            row.id,
+            body.clientMessageId,
+            error,
+          );
+        }
+        return result;
+      } catch (err: unknown) {
+        if (!(isHcDispatchEnabled() && isHcTerminalGoneError(err))) {
+          throw err;
+        }
+      }
     }
-    return result;
+    if (isHcDispatchEnabled()) {
+      if (row.latestBuildId === null && existingBinding === null) {
+        throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
+      }
+      const { buildId: newBuildId } = await startHcThreadBuild(
+        { ...deps, hcService },
+        row,
+        origin,
+        body.content,
+      );
+      const result: ThreadMessageResult = {
+        todoId: row.id,
+        conversationId: newBuildId,
+        delivered: 'restart',
+      };
+      try {
+        recordInCoordinator(
+          deps,
+          row,
+          body,
+          { conversationId: newBuildId, delivered: 'restart' },
+          origin,
+        );
+      } catch (error) {
+        return replayAfterConflict<ThreadMessageResult>(
+          deps.db,
+          row.id,
+          body.clientMessageId,
+          error,
+        );
+      }
+      return result;
+    }
   }
   if (row.latestBuildId === null) {
     throw new HttpError(409, `thread #${row.seqNum} has not started yet`);

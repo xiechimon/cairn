@@ -8,7 +8,7 @@ import {
   withRetryLessons,
 } from '@cairn/shared';
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
-import { build, step } from '../db/schema.js';
+import { build, step, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
@@ -22,6 +22,7 @@ import { enqueueStep } from './build-step-enqueue.js';
 import { assertParkedBuildIdle, hasActiveStep } from './build-step-state.js';
 import { rewatchCreatingThread } from './chief.js';
 import { claimClientMessage, completeClientMessage } from './client-message.js';
+import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
 import { externalClientMessageId, moveQueuedMessages } from './queued-send.js';
 import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
@@ -57,12 +58,55 @@ export async function restartFailedBuild(
   if (todoRecord.phase !== 'failed') {
     throw new HttpError(409, t('http.build.restart_phase', { phase: todoRecord.phase }));
   }
+  const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
+  if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+    const hcService = deps.hcService;
+    const currentRow = deps.db.transaction(() => {
+      claimClientMessage(deps.db, buildId, body.clientMessageId, {
+        delegated: true,
+        delivered: 'restart',
+      });
+      const current = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
+      if (
+        !current ||
+        current.archivedAt !== null ||
+        current.phase !== 'failed' ||
+        current.latestBuildId !== row.id
+      ) {
+        throw new HttpError(
+          409,
+          'Task changed while restart was being prepared; retry from its current state.',
+        );
+      }
+      return current;
+    });
+    const { buildId: newBuildId } = await startHcThreadBuild(
+      { ...deps, hcService },
+      currentRow,
+      origin === 'person'
+        ? { origin: 'user' }
+        : origin === 'coordinator'
+          ? { origin: 'coordinator', actor: actorName }
+          : { origin: 'retry' },
+      feedbackText ?? undefined,
+      body.model !== undefined
+        ? { routeOverride: { model: { ...body.model, thinkingLevel: null } } }
+        : undefined,
+    );
+    moveQueuedMessages(deps.db, buildId, newBuildId);
+    completeClientMessage(deps.db, buildId, body.clientMessageId, {
+      delegated: true,
+      delivered: 'restart',
+      conversationId: newBuildId,
+    });
+    beforeCommit?.();
+    return;
+  }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
   const continuesEpisode = origin !== 'person' && !resuming;
   const retryAttempt = nextRetryAttempt(row.retryAttempt, continuesEpisode);
   const retryStreak = carriedRetryStreak(row, continuesEpisode);
-  const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
   const preservedStep = deps.db
     .select({ id: step.id })
     .from(step)

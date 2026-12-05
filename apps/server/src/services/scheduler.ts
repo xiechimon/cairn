@@ -1,8 +1,8 @@
 import { ACTIVE_STEP_STATUSES, type Scheduler, WAITING_PHASES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
-import { build, chief, dueEvent, project, schedule, step, todo } from '../db/schema.js';
+import { chief, dueEvent, project, schedule, step, todo } from '../db/schema.js';
 import type { FetchLike } from '../lib/github.js';
-import { nowMs } from '../lib/ids.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
 import { dispatchActionWakes, sweepExpiredActionProposals } from './action-proposals.js';
 import {
   ATTACHMENT_GC_INTERVAL_MS,
@@ -28,6 +28,13 @@ import { sweepIdleComposerDrafts } from './composer-drafts.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
 import { projectOfTodo } from './git.js';
+import {
+  claimScheduleWake,
+  isHcDispatchEnabled,
+  isHcTerminalGoneError,
+  messageHcTask,
+  startHcThreadBuild,
+} from './hc-task-dispatch.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
@@ -236,6 +243,68 @@ export function createScheduler(
         return;
       }
     }
+    const prompt = workerCreated
+      ? `Scheduled follow-up you set earlier:\n\n${row.prompt}`
+      : row.prompt || 'Continue this task.';
+    let buildId = todoRow.latestBuildId;
+    const freshAtConfirm = !workerCreated && todoRow.phase === 'confirm';
+    const wake = {
+      id: row.id,
+      createdBy: row.createdBy,
+      at: now,
+      expected: row.nextRunAt,
+      next: isRecurring(row.kind) ? nextRunAt : null,
+      triggered: isTriggerKind(row.kind),
+    };
+    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+      const hcService = deps.hcService;
+      const binding = hcService.getTaskBinding(todoRow.teamId, todoRow.id);
+      if (binding && binding.oscStatus?.state === 'working') {
+        updateNextRunAtIfUnmoved(
+          deps,
+          row.id,
+          row.nextRunAt,
+          isRecurring(row.kind) ? nextRunAt : now,
+        );
+        return;
+      }
+      if (binding && !freshAtConfirm) {
+        let terminalGone = false;
+        try {
+          await messageHcTask(
+            { ...deps, hcService },
+            { teamId: todoRow.teamId, taskId: todoRow.id, text: prompt },
+          );
+          deps.db.transaction((tx) => {
+            claimScheduleWake({ db: tx }, wake, buildId ?? newRecordId());
+          });
+          notifyScheduleClock(deps.db);
+          return;
+        } catch (err: unknown) {
+          if (!isHcTerminalGoneError(err)) throw err;
+          terminalGone = true;
+        }
+        if (!terminalGone) return;
+      }
+      await startHcThreadBuild(
+        { ...deps, hcService },
+        todoRow,
+        { origin: 'schedule', scheduledBy: row.createdBy },
+        workerCreated ? prompt : row.prompt || undefined,
+        {
+          schedule: {
+            id: wake.id,
+            expected: wake.expected,
+            at: wake.at,
+            next: wake.next,
+            triggered: wake.triggered,
+            ...(freshAtConfirm && buildId !== null ? { cancelConfirmBuildId: buildId } : {}),
+          },
+        },
+      );
+      notifyScheduleClock(deps.db);
+      return;
+    }
     if (todoRow.latestBuildId !== null) {
       const active = deps.db
         .select({ id: step.id })
@@ -257,19 +326,6 @@ export function createScheduler(
         return;
       }
     }
-    const prompt = workerCreated
-      ? `Scheduled follow-up you set earlier:\n\n${row.prompt}`
-      : row.prompt || 'Continue this task.';
-    let buildId = todoRow.latestBuildId;
-    const freshAtConfirm = !workerCreated && todoRow.phase === 'confirm';
-    const wake = {
-      id: row.id,
-      createdBy: row.createdBy,
-      at: now,
-      expected: row.nextRunAt,
-      next: isRecurring(row.kind) ? nextRunAt : null,
-      triggered: isTriggerKind(row.kind),
-    };
     if (buildId !== null && !freshAtConfirm) {
       await sendBuildSteer(
         deps,
@@ -316,11 +372,18 @@ export function createScheduler(
     }
     if (row.todoId === null) return false;
     const targetTodo = deps.db
-      .select({ latestBuildId: todo.latestBuildId })
+      .select({ teamId: todo.teamId, latestBuildId: todo.latestBuildId })
       .from(todo)
       .where(eq(todo.id, row.todoId))
       .get();
-    if (!targetTodo?.latestBuildId) return false;
+    if (!targetTodo) return false;
+    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+      const binding = deps.hcService.getTaskBinding(targetTodo.teamId, row.todoId);
+      if (binding && binding.oscStatus?.state === 'working') {
+        return true;
+      }
+    }
+    if (!targetTodo.latestBuildId) return false;
     return (
       deps.db
         .select({ id: step.id })

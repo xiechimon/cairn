@@ -1,12 +1,13 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Phase, RouteOverride, TodoRecord } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
-import { build, machine, project, todo } from '../db/schema.js';
+import type { Phase, RouteOverride, TodoRecord, TriggerSource } from '@cairn/shared';
+import { and, eq, isNull } from 'drizzle-orm';
+import { build, machine, project, schedule, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { createServerLogger } from '../lib/logger.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
+import { recordEffectKindOutcome } from './external-effects.js';
 import {
   type HcOsc7501Status,
   HcRpcError,
@@ -25,7 +26,7 @@ import {
 } from './hc-harness.js';
 import { canTransitionPhase } from './phase.js';
 import type { TodoRow } from './todo-read.js';
-import { getTodo, setTodoPhase } from './todos.js';
+import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 
 export function isHcDispatchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = env.CAIRN_HC_DISPATCH?.trim().toLowerCase();
@@ -161,28 +162,105 @@ export async function dispatchTaskViaHc(
   return { terminal: spawned, binding };
 }
 
-export type HcThreadBuildOrigin = { origin: 'user' } | { origin: 'coordinator'; actor: string };
+export type HcThreadBuildOrigin =
+  | { origin: 'user' }
+  | { origin: 'coordinator'; actor: string }
+  | { origin: 'schedule'; scheduledBy?: string | null }
+  | { origin: 'retry' };
+
+export interface HcScheduleWakeInput {
+  id: string;
+  expected: number | null;
+  at: number;
+  next: number | null;
+  triggered: boolean;
+  cancelConfirmBuildId?: string | undefined;
+}
+
+const HC_TRIGGER_SOURCE: Record<HcThreadBuildOrigin['origin'], TriggerSource> = {
+  user: 'user',
+  coordinator: 'chief',
+  schedule: 'schedule',
+  retry: 'retry',
+};
+
+export function claimScheduleWake(
+  deps: { db: Pick<BuildDeps['db'], 'update' | 'select'> },
+  wake: HcScheduleWakeInput,
+  runId: string,
+): typeof build.$inferSelect | null {
+  const marked = deps.db
+    .update(schedule)
+    .set({
+      lastRunAt: wake.at,
+      lastRunStatus: 'started',
+      lastRunError: null,
+      retryNotBefore: null,
+      lastRunStepId: runId,
+      nextRunAt: wake.next,
+    })
+    .where(
+      and(
+        eq(schedule.id, wake.id),
+        eq(schedule.enabled, true),
+        wake.expected === null ? isNull(schedule.nextRunAt) : eq(schedule.nextRunAt, wake.expected),
+      ),
+    )
+    .run().changes;
+  if (marked === 0) {
+    if (!wake.triggered) {
+      throw new HttpError(409, 'Scheduled wake is no longer due');
+    }
+    const queued = deps.db
+      .update(schedule)
+      .set({
+        lastRunAt: wake.at,
+        lastRunStatus: 'started',
+        lastRunError: null,
+        retryNotBefore: null,
+        lastRunStepId: runId,
+      })
+      .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
+      .run().changes;
+    if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
+  }
+  if (wake.cancelConfirmBuildId === undefined) return null;
+  deps.db
+    .update(build)
+    .set({ errorMessage: 'Cancelled' })
+    .where(eq(build.id, wake.cancelConfirmBuildId))
+    .run();
+  return deps.db.select().from(build).where(eq(build.id, wake.cancelConfirmBuildId)).get() ?? null;
+}
 
 export async function startHcThreadBuild(
   deps: BuildDeps & { hcService: HcService },
   row: TodoRow,
   origin: HcThreadBuildOrigin,
   prompt?: string,
-  options?: { routeOverride?: RouteOverride | undefined },
+  options?: {
+    routeOverride?: RouteOverride | undefined;
+    schedule?: HcScheduleWakeInput | undefined;
+  },
 ): Promise<{ buildId: string; terminalTarget: string; harness: HcHarnessKind }> {
   const buildId = newRecordId();
   const createdAt = nowMs();
   const effectiveRoute: RouteOverride | undefined = options?.routeOverride
     ? { ...(row.routeOverride ?? {}), ...options.routeOverride }
     : (row.routeOverride ?? undefined);
+  let cancelledConfirmBuild: typeof build.$inferSelect | null = null;
   deps.db.transaction((tx) => {
+    if (options?.schedule !== undefined) {
+      cancelledConfirmBuild = claimScheduleWake({ db: tx }, options.schedule, buildId);
+    }
     tx.insert(build)
       .values({
         id: buildId,
         todoId: row.id,
         withPlan: false,
         prevPhase: row.phase,
-        triggerSource: origin.origin === 'user' ? 'user' : 'chief',
+        triggerSource: HC_TRIGGER_SOURCE[origin.origin],
+        scheduledBy: origin.origin === 'schedule' ? (origin.scheduledBy ?? null) : null,
         createdAt,
       })
       .run();
@@ -195,6 +273,7 @@ export async function startHcThreadBuild(
       .where(eq(todo.id, row.id))
       .run();
   });
+  if (cancelledConfirmBuild !== null) publishBuild(deps, cancelledConfirmBuild);
   const storedBuild = deps.db.select().from(build).where(eq(build.id, buildId)).get();
   if (storedBuild) publishBuild(deps, storedBuild);
 
@@ -346,6 +425,41 @@ export async function messageHcTask(
   }
 
   return { binding, sent: true };
+}
+
+export function isHcTerminalGoneError(err: unknown): boolean {
+  if (
+    err instanceof HttpError &&
+    err.status === 409 &&
+    err.message === 'hc terminal has already finished'
+  ) {
+    return true;
+  }
+  return err instanceof HcRpcError && err.kind === 'not_found';
+}
+
+export async function dispatchSplitChildrenViaHc(
+  deps: BuildDeps & { hcService: HcService },
+  parentId: string,
+): Promise<number> {
+  let dispatched = 0;
+  for (const child of childrenOfTodo(deps.db, parentId).filter((c) => c.phase === 'todo')) {
+    try {
+      await startHcThreadBuild(deps, child, { origin: 'coordinator', actor: 'Coordinator' });
+      recordEffectKindOutcome(deps.db, 'split-child-dispatch', true);
+      dispatched += 1;
+    } catch (error) {
+      const failures = recordEffectKindOutcome(deps.db, 'split-child-dispatch', false);
+      console.warn('Split child not dispatched', {
+        kind: 'split-child-dispatch',
+        parentId,
+        childId: child.id,
+        failures,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  return dispatched;
 }
 
 export async function stopHcTask(

@@ -529,6 +529,7 @@ const scheduler = createScheduler(
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
+    hcService: hcServiceOf(ctx),
   },
   {
     tickMs: config.schedulerTickMs,
