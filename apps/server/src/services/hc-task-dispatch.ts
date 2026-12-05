@@ -109,7 +109,7 @@ export async function dispatchTaskViaHc(
   if (!row) throw notFound(`todo ${input.taskId}`);
   if (input.name !== undefined) validateTerminalName(input.name);
   if (input.machine !== undefined) validateTerminalName(input.machine);
-  if (input.gitExclude && input.cwd) {
+  if (input.gitExclude && input.cwd && !input.machine) {
     ensureCairnGitExclude(input.cwd);
   }
 
@@ -349,8 +349,6 @@ export async function startHcThreadBuild(
     .from(project)
     .where(eq(project.id, row.projectId))
     .get();
-  const cwd = proj?.localPath ?? deps.reposDir ?? process.cwd();
-  const gitExclude = existsSync(join(cwd, '.git'));
   const modelSpec = effectiveRoute?.model;
   const harnessKind = hcHarnessFromProvider(modelSpec?.provider);
   const model = modelSpec?.modelId;
@@ -385,6 +383,16 @@ export async function startHcThreadBuild(
     }
   }
 
+  let cwd: string | undefined;
+  let gitExclude = false;
+  if (targetMachine !== undefined) {
+    const policy = deps.hcService.getMachinePolicy(targetMachine);
+    cwd = policy?.projectPaths?.[row.projectId] ?? policy?.workspaceRoot;
+  } else {
+    cwd = proj?.localPath ?? deps.reposDir ?? process.cwd();
+    gitExclude = existsSync(join(cwd, '.git'));
+  }
+
   let secrets: Record<string, string> | undefined;
   if (deps.box !== undefined) {
     const entries = listSecretsWithEnvValues({ db: deps.db, box: deps.box }, row.teamId).filter(
@@ -411,7 +419,7 @@ export async function startHcThreadBuild(
     name: hcTerminalNameForTodo(row.seqNum, buildId),
     ...(targetMachine !== undefined ? { machine: targetMachine } : {}),
     ...(secrets !== undefined ? { secrets } : {}),
-    cwd,
+    ...(cwd !== undefined ? { cwd } : {}),
     harness: {
       kind: harnessKind,
       ...(model !== undefined && model !== '' ? { model } : {}),

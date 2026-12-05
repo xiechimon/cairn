@@ -303,6 +303,86 @@ describe('Slice 4A: machine pinning', () => {
   });
 });
 
+describe('Slice 4A: remote dispatch cwd', () => {
+  function pinRemoteTodo(s: TestServer, id: string, seqNum: number, projectId: string) {
+    s.db
+      .insert(machine)
+      .values({ id: 'machine-macmini-1', teamId: s.team.id, name: 'Ians-Mac-mini.local' })
+      .run();
+    s.db
+      .insert(todo)
+      .values({
+        id,
+        teamId: s.team.id,
+        projectId,
+        title: 'Remote cwd task',
+        spec: 'Remote cwd task',
+        phase: 'todo',
+        phaseAt: 1,
+        seqNum,
+        routeOverride: { machineId: 'machine-macmini-1' },
+      })
+      .run();
+    const row = s.db.select().from(todo).where(eq(todo.id, id)).get();
+    if (!row) throw new Error('missing todo');
+    return row;
+  }
+
+  test('remote dispatch without a machine policy omits cwd so hc uses the remote home', async () => {
+    const s = bootServer();
+    servers.push(s);
+    const { client, spawns } = recordingClient();
+    client.listMachines = async () => [
+      { name: 'ians-mac-mini.local', state: 'connected', target: 'macmini' },
+    ];
+    const hcService = new HcService({ client });
+    const projectId = await postProject(s.app, 'hc-remote-cwd');
+    const row = pinRemoteTodo(s, 'todo-hc-remote-cwd-1', 304, projectId);
+    delete process.env.CAIRN_PUBLIC_URL;
+    process.env.CAIRN_TAILSCALE_IP = '100.64.0.9';
+
+    await startHcThreadBuild(
+      { ...s.svc, reposDir: s.reposDir, hcService },
+      row,
+      { origin: 'user' },
+      'run remote work',
+    );
+
+    expect(spawns).toHaveLength(1);
+    expect(spawns[0]?.machine).toBe('ians-mac-mini.local');
+    expect(spawns[0]?.cwd).toBeUndefined();
+  });
+
+  test('remote dispatch uses the machine policy projectPaths cwd when configured', async () => {
+    const s = bootServer();
+    servers.push(s);
+    const { client, spawns } = recordingClient();
+    client.listMachines = async () => [
+      { name: 'ians-mac-mini.local', state: 'connected', target: 'macmini' },
+    ];
+    const hcService = new HcService({ client });
+    const projectId = await postProject(s.app, 'hc-remote-cwd-policy');
+    hcService.setMachinePolicy('ians-mac-mini.local', {
+      weight: 'prefer',
+      projectPaths: { [projectId]: '/Users/ian/Code/cairn' },
+    });
+    const row = pinRemoteTodo(s, 'todo-hc-remote-cwd-2', 305, projectId);
+    delete process.env.CAIRN_PUBLIC_URL;
+    process.env.CAIRN_TAILSCALE_IP = '100.64.0.9';
+
+    await startHcThreadBuild(
+      { ...s.svc, reposDir: s.reposDir, hcService },
+      row,
+      { origin: 'user' },
+      'run remote work',
+    );
+
+    expect(spawns).toHaveLength(1);
+    expect(spawns[0]?.machine).toBe('ians-mac-mini.local');
+    expect(spawns[0]?.cwd).toBe('/Users/ian/Code/cairn');
+  });
+});
+
 describe('Slice 4A: HcClient OpenRPC methods', () => {
   test('sends exact method names and base64 payloads', async () => {
     const { binPath, requests } = fakeHc();
