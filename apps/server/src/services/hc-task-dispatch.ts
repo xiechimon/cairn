@@ -24,6 +24,15 @@ import {
   type HcHarnessSpec,
   validateTerminalName,
 } from './hc-harness.js';
+import {
+  type HcMcpServerEntry,
+  type HcSkillBundleItem,
+  MAINTAINED_HC_HARNESSES,
+  type MaintainedHcHarness,
+  profileEnvForHarness,
+  syncHcHarnessBundle,
+  validateProfileId,
+} from './hc-harness-registry.js';
 import { canTransitionPhase } from './phase.js';
 import { listSecretsWithEnvValues } from './secrets.js';
 import type { TodoRow } from './todo-read.js';
@@ -78,6 +87,10 @@ export interface DispatchHcTaskInput {
   initialPrompt?: string | undefined;
   reportUrl?: string | undefined;
   secrets?: Record<string, string> | undefined;
+  profileId?: string | undefined;
+  mcpServers?: Record<string, HcMcpServerEntry> | undefined;
+  skills?: readonly HcSkillBundleItem[] | undefined;
+  brief?: string | undefined;
   labels?: Record<string, string> | undefined;
   keep?: boolean | undefined;
   gitExclude?: boolean | undefined;
@@ -99,10 +112,55 @@ export async function dispatchTaskViaHc(
     ensureCairnGitExclude(input.cwd);
   }
 
-  const harnessSpec: HcHarnessSpec | undefined =
-    input.harness && input.initialPrompt && input.initialPrompt.trim() !== ''
-      ? { ...input.harness, initialPrompt: input.initialPrompt }
-      : input.harness;
+  const maintainedKind = (MAINTAINED_HC_HARNESSES as readonly string[]).includes(
+    input.harness?.kind ?? '',
+  )
+    ? (input.harness?.kind as MaintainedHcHarness)
+    : undefined;
+  let bundle:
+    | {
+        mcpConfigPath?: string | undefined;
+        briefPath?: string | undefined;
+        extraDirs?: string[] | undefined;
+      }
+    | undefined;
+  if (
+    maintainedKind !== undefined &&
+    (input.mcpServers !== undefined ||
+      (input.skills !== undefined && input.skills.length > 0) ||
+      input.brief !== undefined)
+  ) {
+    bundle = await syncHcHarnessBundle(deps.hcService.client, {
+      kind: maintainedKind,
+      cwd: input.cwd ?? '.',
+      taskTitle: input.name,
+      ...(input.mcpServers !== undefined ? { mcpServers: input.mcpServers } : {}),
+      ...(input.skills !== undefined ? { skills: input.skills } : {}),
+      ...(input.brief !== undefined ? { brief: input.brief } : {}),
+      ...(input.machine !== undefined ? { machine: input.machine } : {}),
+    });
+  }
+
+  const profileId =
+    maintainedKind !== undefined && input.profileId !== undefined
+      ? validateProfileId(input.profileId)
+      : undefined;
+  const profileEnv =
+    maintainedKind !== undefined && profileId !== undefined
+      ? profileEnvForHarness(maintainedKind, profileId)
+      : {};
+
+  const harnessSpec: HcHarnessSpec | undefined = input.harness
+    ? {
+        ...(bundle?.mcpConfigPath !== undefined ? { mcpConfigPath: bundle.mcpConfigPath } : {}),
+        ...(bundle?.briefPath !== undefined ? { briefPath: bundle.briefPath } : {}),
+        ...(bundle?.extraDirs !== undefined ? { extraDirs: bundle.extraDirs } : {}),
+        ...input.harness,
+        ...(input.initialPrompt && input.initialPrompt.trim() !== ''
+          ? { initialPrompt: input.initialPrompt }
+          : {}),
+      }
+    : undefined;
   const harnessCmd = harnessSpec ? buildHarnessCommand(harnessSpec) : null;
   const argv = input.command ?? harnessCmd?.argv ?? [];
   if (argv.length === 0) {
@@ -121,7 +179,7 @@ export async function dispatchTaskViaHc(
     reportUrl: input.reportUrl ?? deps.hcService.resolveReportUrl(input.machine),
     reportToken,
     secrets: input.secrets,
-    harnessEnv: harnessCmd?.env,
+    harnessEnv: { ...(harnessCmd?.env ?? {}), ...profileEnv },
   });
 
   const labels: Record<string, string> = {
@@ -129,6 +187,7 @@ export async function dispatchTaskViaHc(
     cairn_task_id: input.taskId,
     cairn_team_id: input.teamId,
     ...(input.harness ? { cairn_harness: input.harness.kind } : {}),
+    ...(profileId !== undefined ? { cairn_profile: profileId } : {}),
   };
 
   const spawned = await deps.hcService.client.spawnTerminal({

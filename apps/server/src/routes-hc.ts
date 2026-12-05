@@ -12,6 +12,11 @@ import {
   validateTerminalName,
   validateTerminalTarget,
 } from './services/hc-harness.js';
+import {
+  buildProfileLoginCommand,
+  MAINTAINED_HC_HARNESSES,
+  validateProfileId,
+} from './services/hc-harness-registry.js';
 import { applyHcWorkerReport } from './services/hc-task-dispatch.js';
 import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
 
@@ -57,6 +62,14 @@ const addMachineBodySchema = z
   })
   .strict();
 
+const profileLoginBodySchema = z
+  .object({
+    harness: z.enum(MAINTAINED_HC_HARNESSES),
+    profileId: z.string().min(1).max(64),
+    machine: z.string().min(1).max(32).optional(),
+  })
+  .strict();
+
 const sendInputBodySchema = z
   .object({
     text: z.string().min(1),
@@ -95,7 +108,11 @@ function mapHcError(err: unknown): never {
     throw new HttpError(400, err.message);
   }
   const msg = err instanceof Error ? err.message : String(err);
-  if (/invalid terminal/i.test(msg) || /unsupported harness/i.test(msg)) {
+  if (
+    /invalid terminal/i.test(msg) ||
+    /invalid cairn profile id/i.test(msg) ||
+    /unsupported harness/i.test(msg)
+  ) {
     throw new HttpError(400, msg);
   }
   throw err;
@@ -152,6 +169,30 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     try {
       await hcClientOf(ctx).removeMachine(name);
       return c.json({ removed: true });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/profiles/login', async (c) => {
+    const teamId = checkedTeam(c);
+    const body = parseWith(profileLoginBodySchema, await jsonBody(c), 'hc profile login');
+    try {
+      validateProfileId(body.profileId);
+      if (body.machine !== undefined) validateTerminalName(body.machine);
+      const login = buildProfileLoginCommand(body.harness, body.profileId);
+      const terminal = await hcClientOf(ctx).spawnTerminal({
+        machine: body.machine,
+        argv: login.argv,
+        env: login.env,
+        labels: {
+          cairn_team_id: teamId,
+          cairn_profile_login: body.profileId,
+          cairn_harness: body.harness,
+        },
+        keep: true,
+      });
+      return c.json({ terminal }, 201);
     } catch (err) {
       mapHcError(err);
     }

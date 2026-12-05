@@ -45,8 +45,8 @@ export function validateTerminalTarget(target: string): string {
 export function buildHarnessCommand(spec: HcHarnessSpec): HcHarnessCommand {
   switch (spec.kind) {
     case 'claude': {
-      const argv = ['claude', '--setting-sources', 'project', '--strict-mcp-config'];
-      if (spec.mcpConfigPath) argv.push('--mcp-config', spec.mcpConfigPath);
+      const argv = ['claude', '--setting-sources', 'project'];
+      if (spec.mcpConfigPath) argv.push('--strict-mcp-config', '--mcp-config', spec.mcpConfigPath);
       if (spec.briefPath) argv.push('--append-system-prompt-file', spec.briefPath);
       if (spec.permissionMode) argv.push('--permission-mode', spec.permissionMode);
       if (spec.model) argv.push('--model', spec.model);

@@ -927,6 +927,7 @@
           "/api/teams/:teamId/hc/machines",
           "/api/teams/:teamId/hc/machines/:name",
           "/api/teams/:teamId/hc/machines/:name/connect",
+          "/api/teams/:teamId/hc/profiles/login",
           "/api/teams/:teamId/hc/terminals",
           "/api/teams/:teamId/hc/terminals/:id",
           "/api/teams/:teamId/hc/terminals/:id/send",
