@@ -268,7 +268,7 @@ const jsonLd = {
                           </div>
                           <div class="approval-done" hidden>
                             <svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></svg>
-                            <span class="ap-done-text">{wb.scenes.decide.done}</span>
+                            <span class="ap-done-text" data-done={wb.scenes.decide.done} data-kept={wb.scenes.decide.kept}>{wb.scenes.decide.done}</span>
                             <button type="button" class="ap-reset" data-reset>{wb.scenes.decide.reset}</button>
                           </div>
                         </div>
@@ -342,9 +342,9 @@ const jsonLd = {
         </ol>
       </section>
 
-      <section class="section wrap" aria-labelledby="why" id="why">
+      <section class="section wrap" aria-labelledby="why-heading" id="why">
         <div class="section-head" data-reveal>
-          <h2>{t.points.title}</h2>
+          <h2 id="why-heading">{t.points.title}</h2>
         </div>
         <ul class="caps">
           {
@@ -680,6 +680,8 @@ const jsonLd = {
         const applyState = (mode) => {
           if (actions) actions.hidden = true;
           if (done) done.hidden = false;
+          const text = card.querySelector('.ap-done-text');
+          if (text) text.textContent = mode === 'keep' ? text.dataset.kept : text.dataset.done;
           card.classList.toggle('approved', mode === 'approve');
           card.classList.toggle('kept', mode === 'keep');
         };
@@ -1563,6 +1565,11 @@ const jsonLd = {
     width: 14px;
     height: 14px;
     flex: none;
+  }
+  .approval.kept .approval-done {
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
   }
   .ap-reset {
     margin-left: auto;
@@ -2593,10 +2600,12 @@ const jsonLd = {
   }
 
   /* ---------- reveal ---------- */
+  :global(html.home) {
+    scroll-padding-top: 72px;
+  }
   @media (prefers-reduced-motion: no-preference) {
     :global(html.home) {
       scroll-behavior: smooth;
-      scroll-padding-top: 72px;
     }
     :global(html.motion) [data-reveal] {
       opacity: 0;
