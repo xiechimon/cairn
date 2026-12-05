@@ -67,7 +67,7 @@ import { drainEffects, effectRegistry, reconcileEffects } from './services/exter
 import { killInFlightPick } from './services/fs-pick.js';
 import { refreshingGithubFetch } from './services/github-connection.js';
 import { startHcEventWatcher } from './services/hc-event-watcher.js';
-import { attachHcTerminalSockets } from './services/hc-terminal-socket.js';
+import { attachHcTerminalSockets, hcServiceOf } from './services/hc-terminal-socket.js';
 import { createImService } from './services/im/core.js';
 import { liveImEnv } from './services/im/env.js';
 import { setImRuntime } from './services/im/runtime.js';
@@ -427,7 +427,7 @@ const peerProbe = createPeerReachabilityCache(probeTcpPort);
 const runnerBootstrap = createRunnerBootstrap({
   db,
   box: secretBox,
-  machineDeps: { ...ctx, box: secretBox },
+  machineDeps: { ...ctx, box: secretBox, hcService: hcServiceOf(ctx) },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
   serverUrl: async () => {

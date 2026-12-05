@@ -7,7 +7,6 @@ import {
   threadMessageBodySchema,
 } from '@cairn/shared';
 import { and, desc, eq, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
 import { build, chiefThread, project, todo } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
@@ -16,6 +15,7 @@ import { cancelBuild } from './builds.js';
 import { taskLink } from './chief.js';
 import type { ChiefToolCtx, ChiefToolDeps } from './chief-tools.js';
 import { effectDedupeKey } from './external-effects.js';
+import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
 import { OWNED_CANDIDATE, ownershipOf } from './owner.js';
 import { isPersonalSpace } from './personal-space.js';
 import { PhaseTransitionError } from './phase.js';
@@ -53,7 +53,7 @@ function tidy(text: string, max: number): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): string {
+async function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): Promise<string> {
   const row = requireTeamTodo(deps.db, str(params, 'todoId'), ctx.teamId);
   if (row.latestBuildId !== null && row.phase !== 'stopped') {
     throw new HttpError(
@@ -66,6 +66,26 @@ function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): str
     throw new HttpError(404, `project ${row.projectId}`);
   }
   try {
+    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+      const startedHc = await startHcThreadBuild({ ...deps, hcService: deps.hcService }, row, {
+        origin: 'coordinator',
+        actor: 'Coordinator',
+      });
+      const opened = deps.db
+        .select({ phase: todo.phase })
+        .from(todo)
+        .where(eq(todo.id, row.id))
+        .get();
+      return json({
+        todoId: row.id,
+        seqNum: row.seqNum,
+        buildId: startedHc.buildId,
+        phase: opened?.phase ?? 'building',
+        terminalTarget: startedHc.terminalTarget,
+        harness: startedHc.harness,
+        note: 'Started directly in an hc terminal (phase: building). Check threads or needs_you for live OSC 7501 status, or use message_thread to steer.',
+      });
+    }
     const buildId = startThreadBuild(deps, row, { origin: 'coordinator', actor: 'Coordinator' });
     const opened = deps.db
       .select({ phase: todo.phase })
@@ -151,7 +171,8 @@ function stopThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): str
   });
 }
 
-function threads(db: Db, ctx: ChiefToolCtx, params: Params): string {
+function threads(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): string {
+  const { db } = deps;
   const offset = params.offset === undefined || params.offset === null ? 0 : params.offset;
   if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
     throw new HttpError(400, 'invalid params.offset: expected non-negative safe integer');
@@ -177,17 +198,39 @@ function threads(db: Db, ctx: ChiefToolCtx, params: Params): string {
     .all();
   const page = rows.slice(offset, offset + CHIEF_ROUTER_THREADS_PAGE);
   return json({
-    threads: page.map(({ row, line, stop }) => ({
-      id: row.id,
-      seqNum: row.seqNum,
-      title: tidy(row.title, TITLE_MAX),
-      link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
-      projectId: row.projectId,
-      phase: row.phase,
-      line: line === null || line === undefined ? null : tidy(line, LINE_MAX),
-      stopped:
-        stop === null || stop === undefined ? null : { actor: stop.actor, reason: stop.reason },
-    })),
+    threads: page.map(({ row, line, stop }) => {
+      const hcBinding = deps.hcService?.getTaskBinding(ctx.teamId, row.id) ?? null;
+      const effectiveLine =
+        line !== null && line !== undefined
+          ? line
+          : hcBinding
+            ? (hcBinding.latestReport?.summary ?? hcBinding.oscStatus?.msg ?? null)
+            : null;
+      return {
+        id: row.id,
+        seqNum: row.seqNum,
+        title: tidy(row.title, TITLE_MAX),
+        link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
+        projectId: row.projectId,
+        phase: row.phase,
+        line:
+          effectiveLine === null || effectiveLine === undefined
+            ? null
+            : tidy(effectiveLine, LINE_MAX),
+        stopped:
+          stop === null || stop === undefined ? null : { actor: stop.actor, reason: stop.reason },
+        ...(hcBinding !== null
+          ? {
+              hc: {
+                terminalTarget: hcBinding.terminalTarget,
+                harness: hcBinding.harness,
+                oscStatus: hcBinding.oscStatus,
+                humanIntervened: hcBinding.humanIntervened,
+              },
+            }
+          : {}),
+      };
+    }),
     total: rows.length,
     nextOffset: offset + page.length < rows.length ? offset + page.length : null,
   });
@@ -253,7 +296,39 @@ function needsYou(deps: ChiefToolDeps, ctx: ChiefToolCtx): string {
         },
       ];
     });
-  return json({ items });
+  const hcBlockedItems: Array<Record<string, unknown>> = [];
+  if (deps.hcService !== undefined) {
+    const existingTodoIds = new Set(items.map((item) => item.todoId));
+    for (const binding of deps.hcService.listTaskBindings(ctx.teamId)) {
+      if (binding.oscStatus?.state !== 'blocked') continue;
+      if (existingTodoIds.has(binding.taskId)) continue;
+      const row = db
+        .select()
+        .from(todo)
+        .where(
+          and(
+            eq(todo.id, binding.taskId),
+            eq(todo.teamId, ctx.teamId),
+            isNull(todo.archivedAt),
+            outsideArchivedProject(db, todo.projectId),
+            threadProjectId !== null ? eq(todo.projectId, threadProjectId) : undefined,
+          ),
+        )
+        .get();
+      if (!row) continue;
+      hcBlockedItems.push({
+        todoId: row.id,
+        seqNum: row.seqNum,
+        title: tidy(row.title, TITLE_MAX),
+        link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
+        owner: 'owner',
+        kind: binding.oscStatus.kind === 'permission' ? 'permission' : 'question',
+        line: binding.oscStatus.msg ? tidy(binding.oscStatus.msg, LINE_MAX) : null,
+        terminalTarget: binding.terminalTarget,
+      });
+    }
+  }
+  return json({ items: [...items, ...hcBlockedItems] });
 }
 
 export async function executeRouterTool(
@@ -272,7 +347,7 @@ export async function executeRouterTool(
     case 'answer_question':
       return answerQuestion(deps, ctx, params);
     case 'threads':
-      return threads(deps.db, ctx, params);
+      return threads(deps, ctx, params);
     case 'needs_you':
       return needsYou(deps, ctx);
     default:

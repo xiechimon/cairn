@@ -25,6 +25,7 @@ import { includingArchived } from './active-records.js';
 import { upsertChiefMessage } from './chief-store.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { publicFileSourceRow, resolveFileSource } from './file-source.js';
+import type { HcService } from './hc-client.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { MailReader } from './mail-imap.js';
 import type { SendMail } from './mail-smtp.js';
@@ -55,6 +56,7 @@ export interface MachineDeps extends CommitEffects {
   dataDir?: string | undefined;
   mcpConfigPath?: string;
   convHub?: ConversationStreamHub;
+  hcService?: HcService | undefined;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
   oauthFetch?: FetchLike;

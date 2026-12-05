@@ -16,6 +16,7 @@ export interface HcHarnessSpec {
   permissionMode?: string | undefined;
   mode?: string | undefined;
   extraDirs?: readonly string[] | undefined;
+  initialPrompt?: string | undefined;
 }
 
 export interface HcHarnessCommand {
@@ -23,7 +24,7 @@ export interface HcHarnessCommand {
   env: Record<string, string>;
 }
 
-const TERMINAL_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,31}$/;
+const TERMINAL_NAME_RE = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
 const TERMINAL_TARGET_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?$/;
 
 export function validateTerminalName(name: string): string {
@@ -48,11 +49,13 @@ export function buildHarnessCommand(spec: HcHarnessSpec): HcHarnessCommand {
       if (spec.briefPath) argv.push('--append-system-prompt-file', spec.briefPath);
       if (spec.permissionMode) argv.push('--permission-mode', spec.permissionMode);
       if (spec.model) argv.push('--model', spec.model);
+      if (spec.initialPrompt && spec.initialPrompt.trim() !== '') argv.push(spec.initialPrompt);
       return { argv, env: {} };
     }
     case 'codex': {
       const argv = ['codex', '--no-daemon'];
       if (spec.model) argv.push('--model', spec.model);
+      if (spec.initialPrompt && spec.initialPrompt.trim() !== '') argv.push(spec.initialPrompt);
       return { argv, env: {} };
     }
     case 'devin': {
@@ -76,6 +79,7 @@ export function buildHarnessCommand(spec: HcHarnessSpec): HcHarnessCommand {
     case 'pi': {
       const argv = ['pi'];
       if (spec.model) argv.push('--model', spec.model);
+      if (spec.initialPrompt && spec.initialPrompt.trim() !== '') argv.push(spec.initialPrompt);
       const env: Record<string, string> = {};
       if (spec.agentDir) env.PI_CODING_AGENT_DIR = spec.agentDir;
       return { argv, env };

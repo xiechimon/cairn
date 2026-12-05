@@ -79,6 +79,7 @@ import { recordClaudeRateLimit } from './services/claude-rate-limit.js';
 import { receiveComputerSkillUpload, reportComputerSkills } from './services/computer-skills.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
+import { hcServiceOf } from './services/hc-terminal-socket.js';
 import { receiveAntigravityLoginEvent } from './services/machine-antigravity-login.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import { scopeMachineClaim } from './services/machine-claim-scope.js';
@@ -351,6 +352,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     skillsDir: ctx.skillsDir,
     dataDir: ctx.dataDir,
     convHub: ctx.convHub,
+    hcService: hcServiceOf(ctx),
     oauthClient: ctx.oauthClient,
     ...(ctx.mcpGithubApp !== undefined ? { githubApp: ctx.mcpGithubApp } : {}),
     ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),

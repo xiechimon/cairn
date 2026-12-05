@@ -958,7 +958,8 @@
         "docs/design/hc-execution-substrate.md",
         "docs/design/hc-events-substrate.md",
         "docs/design/hc-pty-terminal-ui.md",
-        "docs/design/hc-watcher-and-task-dispatch.md"
+        "docs/design/hc-watcher-and-task-dispatch.md",
+        "docs/design/hc-coordinator-dispatch.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
@@ -968,6 +969,7 @@
         "apps/server/test/hc-substrate.test.ts",
         "apps/server/test/hc-events.test.ts",
         "apps/server/test/hc-phase2-watcher-dispatch.test.ts",
+        "apps/server/test/hc-coordinator-dispatch.test.ts",
         "apps/web/test/hc-terminal-pane.test.ts",
         "apps/web/e2e/hc-terminal.spec.ts"
       ]

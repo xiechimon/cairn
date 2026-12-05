@@ -86,6 +86,8 @@ import { addFavoriteModel, resolveCatalogModel } from './favorite-models.js';
 import { isGithubRepoRef, PROJECT_FILES_MAX_LIMIT, readFile, readFiles } from './git.js';
 import { assertGithubConnectionCurrent } from './github-connection.js';
 import { executeGithubReadTool } from './github-reads.js';
+import type { HcService } from './hc-client.js';
+import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
 import { imNotice } from './im/runtime.js';
 import { inspectRun } from './inspect-run.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -156,6 +158,7 @@ export interface ChiefToolDeps extends CommitEffects {
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
   convHub?: ConversationStreamHub;
+  hcService?: HcService | undefined;
   reposDir: string;
   workspacesDir?: string | undefined;
   attachmentsDir: string;
@@ -456,6 +459,9 @@ export async function executeChiefTool(
     machineHub: deps.machineHub,
     user: deps.user,
     vapidKeys: deps.vapidKeys,
+    convHub: deps.convHub,
+    reposDir: deps.reposDir,
+    hcService: deps.hcService,
     box: deps.box,
     githubAppTokenSocket: deps.githubAppTokenSocket,
     githubAppIdentity: deps.githubAppIdentity,
@@ -1045,6 +1051,28 @@ export async function executeChiefTool(
             ? 'Created but not started: this turn carries outside content, so only the owner starts the task. Tell the owner it is waiting for them.'
             : 'Created and parked, not started: it sits in 待开始 until open_thread or the owner starts it. Say so instead of starting it now.',
         });
+      if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+        const startedHc = await startHcThreadBuild(
+          { ...svc, hcService: deps.hcService },
+          requireTeamTodo(db, record.id, ctx.teamId),
+          {
+            origin: 'coordinator',
+            actor: 'Coordinator',
+          },
+        );
+        const started = getTodo(svc, record.id);
+        return json({
+          ...record,
+          ...started,
+          link: taskLink(record.id, started?.title ?? record.title),
+          sourceBuildId: ctx.chiefId,
+          buildId: startedHc.buildId,
+          terminalTarget: startedHc.terminalTarget,
+          harness: startedHc.harness,
+          withPlan: false,
+          note: 'Started directly in an hc terminal (phase: building). Check threads or needs_you for live OSC 7501 status, or use message_thread to steer.',
+        });
+      }
       const buildId = startThreadBuild(
         svc,
         requireTeamTodo(db, record.id, ctx.teamId),
@@ -1687,6 +1715,7 @@ function buildDeps(deps: ChiefToolDeps) {
     user: deps.user,
     vapidKeys: deps.vapidKeys,
     convHub: deps.convHub,
+    hcService: deps.hcService,
     reposDir: deps.reposDir,
     box: deps.box,
     githubAppTokenSocket: deps.githubAppTokenSocket,

@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { todo } from '../db/schema.js';
+import { build, project, todo } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import type { BuildDeps } from './build-core.js';
+import { newRecordId, nowMs } from '../lib/ids.js';
+import { type BuildDeps, publishBuild } from './build-core.js';
 import {
   type HcOsc7501Status,
   HcRpcError,
@@ -13,11 +16,45 @@ import {
   buildHarnessCommand,
   buildHcTaskEnv,
   ensureCairnGitExclude,
+  type HcHarnessKind,
   type HcHarnessSpec,
   validateTerminalName,
 } from './hc-harness.js';
 import { canTransitionPhase } from './phase.js';
+import type { TodoRow } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
+
+export function isHcDispatchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = env.CAIRN_HC_DISPATCH?.trim().toLowerCase();
+  return raw === '1' || raw === 'true';
+}
+
+export function hcHarnessFromProvider(provider: string | null | undefined): HcHarnessKind {
+  const normalized = provider?.trim().toLowerCase();
+  switch (normalized) {
+    case 'codex':
+    case 'openai':
+    case 'openai-codex':
+      return 'codex';
+    case 'devin':
+      return 'devin';
+    case 'antigravity':
+    case 'agy':
+      return 'agy';
+    case 'pi':
+      return 'pi';
+    default:
+      return 'claude';
+  }
+}
+
+export function hcTerminalNameForTodo(seqNum: number, buildId: string): string {
+  const prefix = `cairn-t${seqNum}-`;
+  const cleanId = buildId.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const room = Math.max(1, 32 - prefix.length);
+  const name = `${prefix}${cleanId.slice(0, room)}`;
+  return validateTerminalName(name.slice(0, 32));
+}
 
 export interface DispatchHcTaskInput {
   teamId: string;
@@ -51,7 +88,11 @@ export async function dispatchTaskViaHc(
     ensureCairnGitExclude(input.cwd);
   }
 
-  const harnessCmd = input.harness ? buildHarnessCommand(input.harness) : null;
+  const harnessSpec: HcHarnessSpec | undefined =
+    input.harness && input.initialPrompt && input.initialPrompt.trim() !== ''
+      ? { ...input.harness, initialPrompt: input.initialPrompt }
+      : input.harness;
+  const harnessCmd = harnessSpec ? buildHarnessCommand(harnessSpec) : null;
   const argv = input.command ?? harnessCmd?.argv ?? [];
   if (argv.length === 0) {
     throw new HttpError(400, 'either command or harness must be provided');
@@ -107,11 +148,70 @@ export async function dispatchTaskViaHc(
     setTodoPhase(deps, input.taskId, 'building');
   }
 
-  if (input.initialPrompt !== undefined && input.initialPrompt.trim() !== '') {
+  if (!input.harness && input.initialPrompt !== undefined && input.initialPrompt.trim() !== '') {
     await deps.hcService.client.sendInput(terminalTarget, input.initialPrompt, false);
   }
 
   return { terminal: spawned, binding };
+}
+
+export type HcThreadBuildOrigin = { origin: 'user' } | { origin: 'coordinator'; actor: string };
+
+export async function startHcThreadBuild(
+  deps: BuildDeps & { hcService: HcService },
+  row: TodoRow,
+  origin: HcThreadBuildOrigin,
+  prompt?: string,
+): Promise<{ buildId: string; terminalTarget: string; harness: HcHarnessKind }> {
+  const buildId = newRecordId();
+  const createdAt = nowMs();
+  deps.db.transaction((tx) => {
+    tx.insert(build)
+      .values({
+        id: buildId,
+        todoId: row.id,
+        withPlan: false,
+        prevPhase: row.phase,
+        triggerSource: origin.origin === 'user' ? 'user' : 'chief',
+        createdAt,
+      })
+      .run();
+    tx.update(todo)
+      .set({ latestBuildId: buildId, lastRunAt: createdAt })
+      .where(eq(todo.id, row.id))
+      .run();
+  });
+  const storedBuild = deps.db.select().from(build).where(eq(build.id, buildId)).get();
+  if (storedBuild) publishBuild(deps, storedBuild);
+
+  const proj = deps.db
+    .select({ localPath: project.localPath })
+    .from(project)
+    .where(eq(project.id, row.projectId))
+    .get();
+  const cwd = proj?.localPath ?? deps.reposDir ?? process.cwd();
+  const gitExclude = existsSync(join(cwd, '.git'));
+  const modelSpec = row.routeOverride?.model;
+  const harnessKind = hcHarnessFromProvider(modelSpec?.provider);
+  const model = modelSpec?.modelId;
+  const specText = row.spec.trim() !== '' ? row.spec : row.title;
+  const initialPrompt = prompt !== undefined && prompt.trim() !== '' ? prompt : specText;
+
+  const { binding } = await dispatchTaskViaHc(deps, {
+    teamId: row.teamId,
+    taskId: row.id,
+    name: hcTerminalNameForTodo(row.seqNum, buildId),
+    cwd,
+    harness: {
+      kind: harnessKind,
+      ...(model !== undefined && model !== '' ? { model } : {}),
+    },
+    initialPrompt,
+    keep: true,
+    gitExclude,
+  });
+
+  return { buildId, terminalTarget: binding.terminalTarget, harness: harnessKind };
 }
 
 function terminalStatusState(

@@ -397,6 +397,12 @@
       "key": "CAIRN_REPORT_TOKEN",
       "scope": "product",
       "userScenario": "Nothing to set: Cairn sets a short-lived signed token inside herdr-core worker terminals so only that task can post updates to its report endpoint."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_HC_DISPATCH",
+      "scope": "product",
+      "userScenario": "Set CAIRN_HC_DISPATCH=1 on cairn-server to dispatch tasks started via Coordinator open_thread or create_todo straight into persistent herdr-core (hc) terminals instead of legacy daemon steps."
     }
   ]
 }
