@@ -87,6 +87,35 @@ html:not([data-theme="dark"]) .for-dark {
   margin: 0 auto;
   padding: 0 24px;
 }
+.rails {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.rails::before,
+.rails::after,
+.rails i {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed var(--line-strong);
+  opacity: 0.45;
+}
+.rails::before {
+  left: max(24px, calc(50% - 552px));
+}
+.rails::after {
+  right: max(24px, calc(50% - 552px));
+}
+.rails i:nth-child(1) {
+  left: calc(max(24px, 50% - 552px) + min(100% - 48px, 1104px) / 3);
+}
+.rails i:nth-child(2) {
+  left: calc(max(24px, 50% - 552px) + min(100% - 48px, 1104px) * 2 / 3);
+}
 @media (max-width: 640px) {
   .wrap {
     padding: 0 16px;
