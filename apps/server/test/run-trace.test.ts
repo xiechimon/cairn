@@ -21,7 +21,8 @@ import {
   todo,
   tokenUsage,
 } from '../src/db/schema.js';
-import { H, registerChiefHarness } from './chief-harness.js';
+import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -1158,5 +1159,163 @@ describe('run trace', () => {
         threadId: H.threadId,
       }),
     ]);
+  });
+  test('rewind backfills legacy transcript failures into durable step metadata', async () => {
+    seedTurns();
+    const quotaMessage =
+      '402: {"message":"insufficient quota: usage limit reached","type":"quota"}';
+    H.s.db
+      .update(chiefMessage)
+      .set({
+        content: JSON.stringify({ kind: 'chief_turn_error', message: 'Runner error: legacy' }),
+      })
+      .where(eq(chiefMessage.id, 'chief-err-turn-b'))
+      .run();
+    H.s.db
+      .insert(step)
+      .values([
+        chiefStep('turn-legacy-quota', T0 + 12_000, {
+          status: 'failed',
+          finishedAt: T0 + 13_900,
+          ownerMessageIds: null,
+        }),
+        chiefStep('turn-preserved-failure', T0 + 12_500, {
+          status: 'failed',
+          finishedAt: T0 + 13_950,
+          ownerMessageIds: null,
+          stallState: { recoveryCount: 7, failureMessage: 'durable newer failure' },
+        }),
+      ])
+      .run();
+    H.s.db
+      .insert(chiefMessage)
+      .values([
+        chiefRow(
+          'chief-err-turn-legacy-quota',
+          T0 + 13_920,
+          'system',
+          JSON.stringify({ kind: 'chief_turn_error', message: quotaMessage }),
+        ),
+        chiefRow(
+          'chief-err-turn-preserved-failure',
+          T0 + 13_960,
+          'system',
+          JSON.stringify({ kind: 'chief_turn_error', message: 'transcript older failure' }),
+        ),
+      ])
+      .run();
+
+    const rewound = await H.s.app.request(
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messageId: 'owner-turn-b' }),
+      },
+    );
+    expect(rewound.status).toBe(200);
+    for (const id of [
+      'chief-err-turn-b',
+      'chief-err-turn-legacy-quota',
+      'chief-err-turn-preserved-failure',
+    ]) {
+      expect(
+        H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, id)).get(),
+      ).toBeUndefined();
+    }
+
+    const legacyTrace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/turn-b`);
+    expect(legacyTrace.failure).toEqual({ text: 'Runner error: legacy', itemId: null });
+    const quotaTrace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/turn-legacy-quota`);
+    expect(quotaTrace.status).toBe('quota');
+    expect(quotaTrace.failure).toEqual({ text: quotaMessage, itemId: null });
+    const preserved = H.s.db.select().from(step).where(eq(step.id, 'turn-preserved-failure')).get();
+    expect(preserved?.stallState).toMatchObject({
+      recoveryCount: 7,
+      failureMessage: 'durable newer failure',
+    });
+  });
+
+  test('a rewound quota-caused failure is still classified as quota', async () => {
+    seedTurns();
+    const failedStep = H.s.db.select().from(step).where(eq(step.id, 'turn-b')).get();
+    expect(failedStep).toBeDefined();
+    finishCoordinatorTurn(toolDeps(), failedStep!, {
+      status: 'failed',
+      errorMessage: '402: {"message":"insufficient quota: usage limit reached","type":"quota"}',
+    });
+    const rewound = await H.s.app.request(
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messageId: 'owner-turn-b' }),
+      },
+    );
+    expect(rewound.status).toBe(200);
+
+    const trace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/turn-b`);
+    expect(trace.status).toBe('quota');
+    const list = await getJson<RunListPage>(`/api/teams/${H.teamId}/runs?thread=${H.threadId}`);
+    expect(list.runs.find((run) => run.id === 'turn-b')?.status).toBe('quota');
+  });
+
+  test('finishing a failed coordinator turn preserves newer stall metadata', () => {
+    seedTurns();
+    const staleStep = H.s.db.select().from(step).where(eq(step.id, 'turn-b')).get();
+    expect(staleStep).toBeDefined();
+    H.s.db
+      .update(step)
+      .set({
+        stallState: {
+          recoveryCount: 2,
+          lastCause: 'dead_turn',
+          lastRecoveredAt: T0 + 13_000,
+          lastRecoveredFromMachineId: 'machine-newer',
+        },
+      })
+      .where(eq(step.id, 'turn-b'))
+      .run();
+
+    finishCoordinatorTurn(toolDeps(), staleStep!, {
+      status: 'failed',
+      errorMessage: 'Runner error: ENOSPC',
+    });
+
+    const finished = H.s.db.select().from(step).where(eq(step.id, 'turn-b')).get();
+    expect(finished?.stallState).toMatchObject({
+      recoveryCount: 2,
+      lastCause: 'dead_turn',
+      lastRecoveredAt: T0 + 13_000,
+      lastRecoveredFromMachineId: 'machine-newer',
+      failureMessage: 'Runner error: ENOSPC',
+    });
+  });
+
+  test('a rewound failed coordinator turn still reports its recorded failure', async () => {
+    seedTurns();
+    const failedStep = H.s.db.select().from(step).where(eq(step.id, 'turn-b')).get();
+    expect(failedStep).toBeDefined();
+    finishCoordinatorTurn(toolDeps(), failedStep!, {
+      status: 'failed',
+      errorMessage: 'Runner error: ENOSPC',
+    });
+    const rewound = await H.s.app.request(
+      `/api/teams/${H.teamId}/chief/threads/${H.threadId}/rewind`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ messageId: 'owner-turn-b' }),
+      },
+    );
+    expect(rewound.status).toBe(200);
+    expect(
+      H.s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'chief-err-turn-b')).get(),
+    ).toBeUndefined();
+
+    const trace = await getJson<RunTrace>(`/api/teams/${H.teamId}/runs/turn-b`);
+    expect(trace.status).toBe('failed');
+    expect(trace.failure).toEqual({ text: 'Runner error: ENOSPC', itemId: null });
+    expect(trace.items.some((item) => item.kind === 'error')).toBe(true);
   });
 });

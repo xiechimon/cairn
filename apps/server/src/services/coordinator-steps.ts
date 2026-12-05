@@ -776,13 +776,19 @@ export function finishCoordinatorTurn(
     provenance?.startsWith('mail:') === true || provenance?.startsWith('im:') === true
       ? undefined
       : outcome.sessionId;
+  const failureMessage = outcome.errorMessage?.trim()
+    ? outcome.errorMessage
+    : 'Coordinator turn failed without a reported reason';
   db.update(step)
     .set({
       ...(reportedSessionId !== undefined ? { sessionId: reportedSessionId } : {}),
       status:
         outcome.status === 'success' ? 'done' : outcome.status === 'stopped' ? 'stopped' : 'failed',
-      ...(outcome.status === 'failed' && outcome.failureCode !== undefined
-        ? { failureCode: outcome.failureCode }
+      ...(outcome.status === 'failed'
+        ? {
+            stallState: sql`json_set(coalesce(${step.stallState}, '{}'), '$.failureMessage', ${failureMessage})`,
+            ...(outcome.failureCode !== undefined ? { failureCode: outcome.failureCode } : {}),
+          }
         : {}),
       finishedAt: nowMs(),
     })

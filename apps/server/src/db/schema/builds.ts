@@ -117,6 +117,7 @@ export interface StepStallMeta {
   reportedFingerprint?: string;
   activity?: StepStallActivity;
   liveActivity?: StepActivity;
+  failureMessage?: string;
 }
 
 export const step = sqliteTable(

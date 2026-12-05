@@ -1,5 +1,9 @@
 import type { ChiefThread, ModelRef } from '@cairn/shared';
-import { isChiefSideThreadId, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
+import {
+  chiefTurnErrorContentSchema,
+  isChiefSideThreadId,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
+} from '@cairn/shared';
 import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import { rewindWatermark } from '../../coordinator/watermark.js';
 import type { Db } from '../../db/client.js';
@@ -10,6 +14,7 @@ import {
   coordinatorEntry,
   memoryCorrection,
   project,
+  step,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
@@ -217,6 +222,19 @@ function markStoreRewind(db: Db, threadId: string, anchorId: string, doomedIds: 
     .run();
 }
 
+function turnErrorMessageOf(content: unknown): string | null {
+  let value = content;
+  if (typeof value === 'string') {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  const parsed = chiefTurnErrorContentSchema.safeParse(value);
+  return parsed.success ? parsed.data.message : null;
+}
+
 export function rewindChiefThread(
   deps: ChiefDeps,
   teamId: string,
@@ -249,7 +267,11 @@ export function rewindChiefThread(
       throw new HttpError(409, 'chief thread turn in flight (回合中不 rewind)');
     }
     const ordered = tx
-      .select({ id: chiefMessage.id, createdAt: chiefMessage.createdAt })
+      .select({
+        id: chiefMessage.id,
+        content: chiefMessage.content,
+        createdAt: chiefMessage.createdAt,
+      })
       .from(chiefMessage)
       .where(eq(chiefMessage.threadId, threadId))
       .orderBy(asc(chiefMessage.createdAt), sql`rowid`)
@@ -262,12 +284,32 @@ export function rewindChiefThread(
       throw new HttpError(400, 'rewind anchor must be a user message');
     }
     markStoreRewind(tx, threadId, anchor.id, doomedIds);
-    if (doomedIds.length > 0) {
+    const firstDoomedAt = doomed.at(0)?.createdAt;
+    if (firstDoomedAt !== undefined) {
+      for (const row of doomed) {
+        if (!row.id.startsWith('chief-err-')) continue;
+        const stepId = row.id.slice('chief-err-'.length);
+        const failureMessage = turnErrorMessageOf(row.content);
+        if (failureMessage === null) continue;
+        tx.update(step)
+          .set({
+            stallState: sql`json_set(coalesce(${step.stallState}, '{}'), '$.failureMessage', ${failureMessage})`,
+          })
+          .where(
+            and(
+              eq(step.id, stepId),
+              eq(step.buildId, threadId),
+              eq(step.status, 'failed'),
+              sql`json_extract(${step.stallState}, '$.failureMessage') is null`,
+            ),
+          )
+          .run();
+      }
       tx.delete(memoryCorrection)
         .where(
           and(
             eq(memoryCorrection.buildId, threadId),
-            gte(memoryCorrection.createdAt, doomed[0]!.createdAt),
+            gte(memoryCorrection.createdAt, firstDoomedAt),
           ),
         )
         .run();

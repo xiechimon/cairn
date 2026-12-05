@@ -549,6 +549,18 @@ function turnTrace(
     }
     if (bound) items.push(...assistantItems(m, capResults));
   }
+  if (
+    row.status === 'failed' &&
+    !items.some((item) => item.kind === 'error') &&
+    typeof row.stallState?.failureMessage === 'string'
+  ) {
+    items.push({
+      kind: 'error',
+      id: `${CHIEF_ERROR_PREFIX}${stepId}`,
+      at: row.finishedAt ?? row.createdAt,
+      text: row.stallState.failureMessage,
+    });
+  }
   const usageRows = db.select().from(chiefTurnUsage).where(eq(chiefTurnUsage.stepId, stepId)).all();
   const owner = items.find((i) => i.kind === 'user');
   const status = turnStatus(db, row);
@@ -771,7 +783,10 @@ function turnStatus(db: Db, row: StepWithQuotaBlock): RunStatus {
   if (row.status === 'stopped') return 'stopped';
   if (row.status === 'failed') {
     const cause = classifyBuildCause({
-      errorMessage: turnError(db, row.id) ?? 'turn failed without a recorded error',
+      errorMessage:
+        turnError(db, row.id) ??
+        row.stallState?.failureMessage ??
+        'turn failed without a recorded error',
       prNumber: null,
       ageMs: nowMs() - row.createdAt,
     });
