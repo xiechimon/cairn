@@ -11,6 +11,7 @@ import {
   LIVE_STACK_POOL,
 } from '../../../../scripts/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/owned-process.mjs';
+import { reapHcTerminals } from './hc-terminal-reaper.mjs';
 import {
   allocateStackPorts,
   callerRoot,
@@ -210,6 +211,14 @@ async function main() {
   const shutdown = async (exitCode = 0) => {
     if (stopping) return;
     stopping = true;
+    try {
+      const hcReap = await reapHcTerminals({ api: `http://127.0.0.1:${SERVER_PORT}` });
+      console.log(
+        `hc terminals: reaped ${hcReap.reaped}/${hcReap.owned.length}, still live ${hcReap.stillLive.length}, skipped ${hcReap.skipped.length}`,
+      );
+    } catch (err) {
+      console.error(`hc terminals: reaper unavailable (${String(err?.message ?? err).split('\\n')[0]})`);
+    }
     await stopStack();
     rmSync(portsFile, { force: true });
     releaseRunLock();

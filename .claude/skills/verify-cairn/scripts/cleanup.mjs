@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
+import { reapHcTerminals } from './hc-terminal-reaper.mjs';
 import { assertRecordOwner, callerRoot, physicalPath, refusePortPin, runDirOf } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
@@ -199,10 +200,22 @@ async function main() {
     process.exit(0);
   }
 
+  let supervisorStopped = false;
   if (Number.isInteger(pids.supervisor) && commandOf(pids.supervisor).includes('launch.mjs')) {
     process.kill(pids.supervisor, 'SIGTERM');
     for (let i = 0; i < 100 && commandOf(pids.supervisor) !== ''; i += 1) await sleep(200);
-    console.log(`supervisor: ${commandOf(pids.supervisor) === '' ? 'stopped' : 'still running'} (pid ${pids.supervisor})`);
+    supervisorStopped = commandOf(pids.supervisor) === '';
+    console.log(`supervisor: ${supervisorStopped ? 'stopped' : 'still running'} (pid ${pids.supervisor})`);
+  }
+  if (!supervisorStopped && serverPort != null) {
+    try {
+      const hcReap = await reapHcTerminals({ api: `http://127.0.0.1:${serverPort}` });
+      console.log(
+        `hc terminals: reaped ${hcReap.reaped}/${hcReap.owned.length}, still live ${hcReap.stillLive.length}, skipped ${hcReap.skipped.length}`,
+      );
+    } catch (err) {
+      console.warn(`hc terminals: reaper unavailable (${String(err?.message ?? err).split('\\n')[0]})`);
+    }
   }
   await killStackPid(pids.daemon, 'daemon');
   await killStackPid(pids.web, 'vite dev');
