@@ -17,6 +17,7 @@ import {
   MAINTAINED_HC_HARNESSES,
   validateProfileId,
 } from './services/hc-harness-registry.js';
+import { probeHarnessVersions, updateOrInstallHarness } from './services/hc-harness-versions.js';
 import { applyHcWorkerReport } from './services/hc-task-dispatch.js';
 import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
 
@@ -66,6 +67,13 @@ const profileLoginBodySchema = z
   .object({
     harness: z.enum(MAINTAINED_HC_HARNESSES),
     profileId: z.string().min(1).max(64),
+    machine: z.string().min(1).max(32).optional(),
+  })
+  .strict();
+
+const harnessUpdateBodySchema = z
+  .object({
+    harness: z.enum(MAINTAINED_HC_HARNESSES),
     machine: z.string().min(1).max(32).optional(),
   })
   .strict();
@@ -193,6 +201,31 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         keep: true,
       });
       return c.json({ terminal }, 201);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/harnesses/versions', async (c) => {
+    checkedTeam(c);
+    const machine = c.req.query('machine') || undefined;
+    try {
+      const harnesses = await probeHarnessVersions(hcClientOf(ctx), machine);
+      return c.json({ harnesses });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/harnesses/update', async (c) => {
+    checkedTeam(c);
+    const body = parseWith(harnessUpdateBodySchema, await jsonBody(c), 'hc harness update');
+    try {
+      const result = await updateOrInstallHarness(hcClientOf(ctx), {
+        harness: body.harness,
+        machine: body.machine,
+      });
+      return c.json(result, result.refused === true ? 409 : 200);
     } catch (err) {
       mapHcError(err);
     }

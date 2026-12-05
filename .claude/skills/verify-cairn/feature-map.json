@@ -928,6 +928,8 @@
           "/api/teams/:teamId/hc/machines/:name",
           "/api/teams/:teamId/hc/machines/:name/connect",
           "/api/teams/:teamId/hc/profiles/login",
+          "/api/teams/:teamId/hc/harnesses/versions",
+          "/api/teams/:teamId/hc/harnesses/update",
           "/api/teams/:teamId/hc/terminals",
           "/api/teams/:teamId/hc/terminals/:id",
           "/api/teams/:teamId/hc/terminals/:id/send",
