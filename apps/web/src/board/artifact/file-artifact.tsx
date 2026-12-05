@@ -1,9 +1,4 @@
-import {
-  type ArtifactOfAttachment,
-  artifactKindOf,
-  type DesignCommentRecord,
-  PAGE_PREVIEW_CSP,
-} from '@cairn/shared';
+import { type ArtifactOfAttachment, artifactKindOf, type DesignCommentRecord } from '@cairn/shared';
 import { Check, Copy, Download, FileText, Globe, Pencil } from 'lucide-react';
 import {
   type ReactNode,
@@ -34,7 +29,7 @@ import { SvgViewer } from '../../vendor-open-design/viewers/svg-viewer.js';
 import { TextViewer } from '../../vendor-open-design/viewers/text-viewer.js';
 import { VideoViewer } from '../../vendor-open-design/viewers/video-viewer.js';
 import { DesignFrame } from '../design/design-frame.js';
-import { designSrcdoc } from '../design/srcdoc.js';
+import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { DocumentPreviewUnavailable, useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
@@ -280,21 +275,6 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
       />
     </header>
   );
-}
-
-const UNVERSIONED_HTML_CSP = `${PAGE_PREVIEW_CSP}; script-src 'unsafe-inline'`;
-const PREVIEW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="${UNVERSIONED_HTML_CSP}">`;
-const HEAD_OPEN = /<head(?=[\s>])[^>]*>/i;
-const HTML_OPEN = /<html(?=[\s>])[^>]*>/i;
-const DOCTYPE_DECL = /^\s*<!doctype[^>]*>/i;
-
-function withPreviewCsp(html: string): string {
-  if (HEAD_OPEN.test(html)) return html.replace(HEAD_OPEN, (tag) => `${tag}${PREVIEW_CSP_META}`);
-  if (HTML_OPEN.test(html))
-    return html.replace(HTML_OPEN, (tag) => `${tag}<head>${PREVIEW_CSP_META}</head>`);
-  if (DOCTYPE_DECL.test(html))
-    return html.replace(DOCTYPE_DECL, (tag) => `${tag}<head>${PREVIEW_CSP_META}</head>`);
-  return `<head>${PREVIEW_CSP_META}</head>${html}`;
 }
 
 function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
