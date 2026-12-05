@@ -45,7 +45,6 @@ import {
   ownerPasswordStartupRefusal,
   writeLaunchdServerOwner,
 } from './server-owner.js';
-
 import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
 import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
 import {
@@ -60,6 +59,7 @@ import {
   setCoordinatorInServer,
   setCoordinatorWake,
 } from './services/coordinator-context.js';
+import { coordinatorMachineDeps } from './services/coordinator-machine-deps.js';
 import { setCoordinatorSignal } from './services/coordinator-signal.js';
 import { runDataMigrationOnce } from './services/data-migrations.js';
 import { ConversationStreamHub, TeamStreamHub } from './services/events.js';
@@ -541,7 +541,7 @@ const scheduler = createScheduler(
 );
 warnTeamsWithoutCoordinatorRule(db, logger);
 const coordinator = startCoordinator({
-  machine: {
+  machine: coordinatorMachineDeps({
     db,
     hub,
     machineHub,
@@ -549,21 +549,20 @@ const coordinator = startCoordinator({
     user: seeded.user,
     vapidKeys,
     reposDir,
-    get workspacesDir() {
-      return workspacesDirOf();
-    },
+    workspacesDirOf,
     attachmentsDir,
     skillsDir: config.skillsDir,
     dataDir: config.dataDir,
     mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,
+    hcService: hcServiceOf(ctx),
     githubFetch,
     githubBaseFetch: globalThis.fetch,
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
-  },
+  }),
   storageDir: coordinatorStoreDir(config.dataDir),
   logger,
 });
