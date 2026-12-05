@@ -25,6 +25,7 @@ import {
   validateTerminalName,
 } from './hc-harness.js';
 import { canTransitionPhase } from './phase.js';
+import { listSecretsWithEnvValues } from './secrets.js';
 import type { TodoRow } from './todo-read.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 
@@ -117,7 +118,7 @@ export async function dispatchTaskViaHc(
   });
   const env = buildHcTaskEnv({
     taskId: input.taskId,
-    reportUrl: input.reportUrl ?? deps.hcService.getReportUrl(),
+    reportUrl: input.reportUrl ?? deps.hcService.resolveReportUrl(input.machine),
     reportToken,
     secrets: input.secrets,
     harnessEnv: harnessCmd?.env,
@@ -306,9 +307,12 @@ export async function startHcThreadBuild(
         .where(and(eq(machine.id, requestedMachineId), eq(machine.teamId, row.teamId)))
         .get();
       const hcMachines = await deps.hcService.client.listMachines();
+      const requestedLower = requestedMachineId.toLowerCase();
+      const dbNameLower = dbMachine?.name.toLowerCase();
       const matched = hcMachines.find(
         (m) =>
-          m.name === requestedMachineId || (dbMachine !== undefined && m.name === dbMachine.name),
+          m.name.toLowerCase() === requestedLower ||
+          (dbNameLower !== undefined && m.name.toLowerCase() === dbNameLower),
       );
       if (matched !== undefined) targetMachine = matched.name;
     } catch (err: unknown) {
@@ -319,11 +323,32 @@ export async function startHcThreadBuild(
     }
   }
 
+  let secrets: Record<string, string> | undefined;
+  if (deps.box !== undefined) {
+    const entries = listSecretsWithEnvValues({ db: deps.db, box: deps.box }, row.teamId).filter(
+      (entry) =>
+        entry.kind === 'env' &&
+        entry.value !== undefined &&
+        (entry.projectId === null || entry.projectId === row.projectId),
+    );
+    const collected: Record<string, string> = {};
+    for (const entry of entries) {
+      if (entry.projectId === null && entry.value !== undefined)
+        collected[entry.name] = entry.value;
+    }
+    for (const entry of entries) {
+      if (entry.projectId !== null && entry.value !== undefined)
+        collected[entry.name] = entry.value;
+    }
+    if (Object.keys(collected).length > 0) secrets = collected;
+  }
+
   const { binding } = await dispatchTaskViaHc(deps, {
     teamId: row.teamId,
     taskId: row.id,
     name: hcTerminalNameForTodo(row.seqNum, buildId),
     ...(targetMachine !== undefined ? { machine: targetMachine } : {}),
+    ...(secrets !== undefined ? { secrets } : {}),
     cwd,
     harness: {
       kind: harnessKind,

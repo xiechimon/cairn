@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
-import { HcUnavailableError } from './services/hc-client.js';
+import { HcRemoteReportUrlError, HcUnavailableError } from './services/hc-client.js';
 import {
   buildHarnessCommand,
   buildHcTaskEnv,
@@ -47,6 +47,16 @@ const spawnTerminalBodySchema = z
     message: 'either command or harness must be provided',
   });
 
+const addMachineBodySchema = z
+  .object({
+    target: z.string().min(1).optional(),
+    name: z.string().min(1).max(32).optional(),
+    via: z.string().min(1).optional(),
+    session: z.string().min(1).optional(),
+    temporary: z.boolean().optional(),
+  })
+  .strict();
+
 const sendInputBodySchema = z
   .object({
     text: z.string().min(1),
@@ -81,6 +91,9 @@ function mapHcError(err: unknown): never {
   if (err instanceof HcUnavailableError) {
     throw new HttpError(503, err.message, err.reason);
   }
+  if (err instanceof HcRemoteReportUrlError) {
+    throw new HttpError(400, err.message);
+  }
   const msg = err instanceof Error ? err.message : String(err);
   if (/invalid terminal/i.test(msg) || /unsupported harness/i.test(msg)) {
     throw new HttpError(400, msg);
@@ -106,6 +119,39 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     try {
       const machines = await hcClientOf(ctx).listMachines();
       return c.json({ machines });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/machines', async (c) => {
+    checkedTeam(c);
+    const body = parseWith(addMachineBodySchema, await jsonBody(c), 'hc machine add');
+    try {
+      const machine = await hcClientOf(ctx).addMachine(body);
+      return c.json({ machine }, 201);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/machines/:name/connect', async (c) => {
+    checkedTeam(c);
+    const name = decodeURIComponent(c.req.param('name'));
+    try {
+      const result = await hcClientOf(ctx).connectMachine(name);
+      return c.json(result);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.delete('/api/teams/:teamId/hc/machines/:name', async (c) => {
+    checkedTeam(c);
+    const name = decodeURIComponent(c.req.param('name'));
+    try {
+      await hcClientOf(ctx).removeMachine(name);
+      return c.json({ removed: true });
     } catch (err) {
       mapHcError(err);
     }
@@ -146,7 +192,7 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         });
         env = buildHcTaskEnv({
           taskId: body.taskId,
-          reportUrl: body.reportUrl ?? svc.getReportUrl(),
+          reportUrl: body.reportUrl ?? svc.resolveReportUrl(body.machine),
           reportToken,
           secrets: body.secrets,
           harnessEnv: env,

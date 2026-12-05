@@ -25,7 +25,8 @@ export interface HcHarnessCommand {
 }
 
 const TERMINAL_NAME_RE = /^[a-z0-9][a-z0-9_.-]{0,31}$/;
-const TERMINAL_TARGET_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(?:\/[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?$/;
+const TERMINAL_TARGET_RE =
+  /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}(?:\/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63})?$/;
 
 export function validateTerminalName(name: string): string {
   if (!TERMINAL_NAME_RE.test(name)) {
@@ -35,7 +36,7 @@ export function validateTerminalName(name: string): string {
 }
 
 export function validateTerminalTarget(target: string): string {
-  if (!TERMINAL_TARGET_RE.test(target)) {
+  if (!TERMINAL_TARGET_RE.test(target) || target.includes('..')) {
     throw new Error(`invalid terminal target: ${target}`);
   }
   return target;

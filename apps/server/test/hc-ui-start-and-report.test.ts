@@ -72,6 +72,7 @@ describe('Slice 3A: UI build start via hc & POST /api/hc/report sync', () => {
     activeClosers.push(() => s.dispose());
     const { client, spawns } = createRecordingClient([{ name: 'tw-dev', state: 'connected' }]);
     s.ctx.hcClient = client;
+    hcServiceOf(s.ctx).setReportUrl('https://cairn.example.test/api/hc/report');
 
     const projectId = await postProject(s.app, 'hc-ui-start');
     s.db.update(project).set({ localPath: s.reposDir }).where(eq(project.id, projectId)).run();

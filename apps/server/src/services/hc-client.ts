@@ -1,9 +1,10 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { HttpError } from '../lib/errors.js';
 import { validateTerminalName, validateTerminalTarget } from './hc-harness.js';
 
 const execFileAsync = promisify(execFile);
@@ -24,6 +25,13 @@ export class HcUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'HcUnavailableError';
+  }
+}
+
+export class HcRemoteReportUrlError extends HttpError {
+  constructor(message: string) {
+    super(400, message, 'hc_remote_report_url_required');
+    this.name = 'HcRemoteReportUrlError';
   }
 }
 
@@ -217,6 +225,56 @@ function encodeFrame(channel: number, kind: number, payload: Buffer): Buffer {
   header.writeUInt8(kind & 0xff, 4);
   header.writeUInt32LE(payload.length >>> 0, 5);
   return payload.length === 0 ? header : Buffer.concat([header, payload]);
+}
+
+function parseNonLoopbackHttpUrl(raw: string | undefined | null): URL | null {
+  if (raw === undefined || raw === null) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = url.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host === '::1' ||
+    host === '[::1]' ||
+    host === '0.0.0.0' ||
+    host.startsWith('127.')
+  ) {
+    return null;
+  }
+  return url;
+}
+
+function isTailscaleIpv4(address: string): boolean {
+  const parts = address.split('.');
+  if (parts.length !== 4) return false;
+  const a = Number(parts[0]);
+  const b = Number(parts[1]);
+  return a === 100 && b >= 64 && b <= 127;
+}
+
+function detectTailscaleIp(
+  env: NodeJS.ProcessEnv,
+  explicit: string | null | undefined,
+): string | null {
+  if (explicit !== undefined && explicit !== null && explicit.trim() !== '') {
+    return explicit.trim();
+  }
+  const fromEnv = env.CAIRN_TAILSCALE_IP?.trim();
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
+  for (const infos of Object.values(networkInterfaces())) {
+    for (const info of infos ?? []) {
+      if (info.family === 'IPv4' && isTailscaleIpv4(info.address)) {
+        return info.address;
+      }
+    }
+  }
+  return null;
 }
 
 function isSpawnMissing(err: unknown): boolean {
@@ -452,6 +510,74 @@ export class HcClient {
       ...(options.offset !== undefined ? { offset: options.offset } : {}),
       ...(options.limit !== undefined ? { limit: options.limit } : {}),
     });
+  }
+
+  async writeFile(options: {
+    path: string;
+    content: string | Buffer;
+    cwd?: string | undefined;
+    on?: string | undefined;
+  }): Promise<void> {
+    if (options.on !== undefined) validateTerminalName(options.on);
+    await this.callRpc('file.write', {
+      path: options.path,
+      data: Buffer.from(options.content).toString('base64'),
+      ...(options.cwd ? { cwd: options.cwd } : {}),
+      ...(options.on ? { on: options.on } : {}),
+    });
+  }
+
+  async labelTerminal(target: string, labels: Record<string, string>): Promise<void> {
+    validateTerminalTarget(target);
+    await this.callRpc('terminal.label', { terminal: target, labels });
+  }
+
+  async putFile(
+    target: string,
+    name: string,
+    data: Buffer | string,
+  ): Promise<{ path?: string | undefined }> {
+    validateTerminalTarget(target);
+    return this.callRpc<{ path?: string | undefined }>('terminal.put', {
+      terminal: target,
+      name,
+      data: Buffer.from(data).toString('base64'),
+    });
+  }
+
+  async addMachine(input: {
+    target?: string | undefined;
+    name?: string | undefined;
+    via?: string | undefined;
+    session?: string | undefined;
+    temporary?: boolean | undefined;
+  }): Promise<HcMachineInfo> {
+    const res = await this.callRpc<HcMachineInfo | { machine?: HcMachineInfo }>('machine.add', {
+      ...(input.target !== undefined ? { target: input.target } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.via !== undefined ? { via: input.via } : {}),
+      ...(input.session !== undefined ? { session: input.session } : {}),
+      ...(input.temporary !== undefined ? { temporary: input.temporary } : {}),
+    });
+    if ('machine' in res && res.machine && typeof res.machine.name === 'string') {
+      return res.machine;
+    }
+    return res as HcMachineInfo;
+  }
+
+  async connectMachine(machine: string): Promise<Record<string, unknown>> {
+    return this.callRpc<Record<string, unknown>>('machine.connect', { machine });
+  }
+
+  async renameMachine(machine: string, newName: string): Promise<Record<string, unknown>> {
+    return this.callRpc<Record<string, unknown>>('machine.rename', {
+      machine,
+      new_name: newName,
+    });
+  }
+
+  async removeMachine(machine: string): Promise<void> {
+    await this.callRpc('machine.rm', { machine });
   }
 
   async subscribeEvents(
@@ -899,6 +1025,34 @@ export class HcService {
 
   setReportUrl(url: string): void {
     this.reportUrl = url;
+  }
+
+  resolveReportUrl(
+    machine?: string | null,
+    env: NodeJS.ProcessEnv = process.env,
+    tailscaleIp?: string | null,
+  ): string {
+    if (machine === undefined || machine === null || machine.trim() === '') {
+      return this.getReportUrl();
+    }
+    const publicUrl = parseNonLoopbackHttpUrl(env.CAIRN_PUBLIC_URL);
+    if (publicUrl !== null) {
+      return `${publicUrl.origin}/api/hc/report`;
+    }
+    if (parseNonLoopbackHttpUrl(this.getReportUrl()) !== null) {
+      return this.getReportUrl();
+    }
+    const ip = detectTailscaleIp(env, tailscaleIp);
+    if (ip !== null) {
+      let port = '';
+      try {
+        port = new URL(this.getReportUrl()).port;
+      } catch {}
+      return `http://${ip}${port !== '' ? `:${port}` : ''}/api/hc/report`;
+    }
+    throw new HcRemoteReportUrlError(
+      'Remote hc dispatch requires CAIRN_PUBLIC_URL or a reachable Tailscale IP; refusing to send loopback callback URL to remote machine',
+    );
   }
 
   private bindingKey(teamId: string, taskId: string): string {

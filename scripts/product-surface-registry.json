@@ -403,6 +403,18 @@
       "key": "CAIRN_HC_DISPATCH",
       "scope": "product",
       "userScenario": "Default-on whenever herdr-core (hc) is available on cairn-server, dispatching tasks straight into persistent hc terminals instead of legacy daemon steps; set CAIRN_HC_DISPATCH=0 to force the legacy daemon step pipeline or CAIRN_HC_DISPATCH=1 to force hc."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_PUBLIC_URL",
+      "scope": "product",
+      "userScenario": "Set this when Cairn runs tasks on a remote hc machine and workers must call back to this server over a public URL instead of Tailscale or loopback; the task's CAIRN_REPORT_URL is derived from its origin."
+    },
+    {
+      "type": "env",
+      "key": "CAIRN_TAILSCALE_IP",
+      "scope": "product",
+      "userScenario": "Set this to override Tailscale interface auto-detection when Cairn runs tasks on a remote hc machine and workers call back to this server over the tailnet; the task's CAIRN_REPORT_URL uses this IP with the server's listen port."
     }
   ]
 }
