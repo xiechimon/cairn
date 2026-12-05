@@ -534,6 +534,26 @@ test('deploys a green target into an immutable release and records it', async ()
   }
 });
 
+test('insufficient free disk space blocks deployment before snapshot or restart', async () => {
+  const f = await fixture();
+  try {
+    const target = pushTarget(f, 'low disk target');
+    fakeTool(
+      f.bin,
+      'df',
+      `printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/fixture 1048576 1048576 0 100%%\n'`,
+    );
+    const result = await f.run(DEPLOY, [target]);
+    assert.equal(result.status, 75, result.stderr + result.stdout);
+    assert.match(result.stderr, /insufficient free disk space for the database snapshot/);
+    assert.equal(serviceLog(f), '');
+    assert.equal(readdirSync(f.backups).length, 0);
+    assert.equal(readlinkSync(f.root), f.previousRelease);
+  } finally {
+    f.close();
+  }
+});
+
 test('the watcher deploys the newest green main commit and skips failed commits', async () => {
   const f = await fixture();
   try {

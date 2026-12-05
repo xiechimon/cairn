@@ -435,6 +435,35 @@ snapshot_db() {
   [ "$(sqlite3 "file:${SNAPSHOT}?immutable=1" 'pragma integrity_check')" = ok ] || return 1
 }
 
+prune_snapshots() {
+  local keep="$1"
+  ls -1 "$BACKUPS"/predeploy-*.db 2>/dev/null | sort -r | tail -n +"$((keep + 1))" | while read -r file; do rm -f "$file"; done || true
+}
+
+snapshot_bytes_required() {
+  local total=$((128 * 1024 * 1024)) file size
+  for file in "$DB" "$DB-wal"; do
+    if [ -e "$file" ]; then
+      size="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+      [[ "$size" =~ ^[0-9]+$ ]] || size=0
+      total=$((total + size))
+    fi
+  done
+  printf '%s\n' "$total"
+}
+
+snapshot_space_available() {
+  df -P -B1 "$BACKUPS" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+ensure_snapshot_space() {
+  local free required
+  required="$(snapshot_bytes_required)"
+  free="$(snapshot_space_available)"
+  [[ "$free" =~ ^[0-9]+$ ]] || busy "cannot measure free disk space for the database snapshot"
+  [ "$free" -ge "$required" ] || busy "insufficient free disk space for the database snapshot (${free} bytes free, ${required} required)"
+}
+
 UNTRACKED_TABLES=" __drizzle_migrations deploy_lease "
 HEARTBEAT_COLUMNS=" machine.lastSeenAt machine.capabilities "
 
@@ -582,7 +611,7 @@ roll_back() {
 }
 
 prune_old() {
-  ls -1 "$BACKUPS"/predeploy-*.db 2>/dev/null | sort -r | tail -n +"$((KEEP_SNAPSHOTS + 1))" | while read -r file; do rm -f "$file"; done
+  prune_snapshots "$KEEP_SNAPSHOTS"
   ls -1d "$RELEASES"/* 2>/dev/null | sort -r | tail -n +"$((KEEP_RELEASES + 1))" | while read -r dir; do
     [ "$dir" = "$PREVIOUS_RELEASE" ] || [ "$dir" = "${RELEASE_DIR:-}" ] || rm -rf "$dir"
   done
@@ -822,6 +851,9 @@ fi
 log "pausing claims and waiting for in-server work"
 acquire_lease
 wait_for_active_work
+
+prune_snapshots "$((KEEP_SNAPSHOTS - 1))"
+ensure_snapshot_space
 
 log "snapshotting the live database"
 if ! snapshot_db; then
