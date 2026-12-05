@@ -172,7 +172,7 @@
           "status": "stale",
           "purpose": "Pasting an image into the detail composer or the new-task spec runs the grant, upload and token chain, renders an attachment chip, and stores a SQLite row with disk bytes matching the sample",
           "usage": "<todoId> in confirm phase (from setup-review-seed.mjs); env VERIFY_REPO_ROOT",
-          "note": "Needs a todo from setup-review-seed.mjs, which creates its agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by /code-review on #1411; fix the seed first."
+          "note": "Needs a confirm-phase todo from setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         },
         "new-task-and-composer-upload": {
           "script": ".claude/skills/verify-cairn/scripts/drive-attachments.mjs",
@@ -182,7 +182,7 @@
           ],
           "status": "current",
           "purpose": "Attachment upload via the new-task dialog (and optionally the composer) puts a token in the spec, writes the SQLite row and file on disk, and reads back through GET /api/attachments/:id",
-          "usage": "[todoId] (optional; adds the composer path, seed via setup-review-seed.mjs); that seed answers 400 without machineId since ADR 0019, so only the new-task path runs today"
+          "usage": "[todoId] (optional; adds the composer path, seed via setup-review-seed.mjs); that seed cannot reach confirm phase under hc dispatch (machine claim answers step:null), so only the new-task path runs today"
         }
       }
     },
@@ -681,7 +681,7 @@
           ],
           "status": "stale",
           "purpose": "Typing @ in the detail composer opens the inline completion and a picked row lands as @label in the draft.",
-          "usage": "<todoId> (required; needs a todo from setup-review-seed.mjs, which answers 400 without machineId since ADR 0019); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
+          "usage": "<todoId> (required; needs a todo from setup-review-seed.mjs, which cannot reach confirm phase under hc dispatch since machine claim answers step:null); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
           "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which creates its agent without machineId and answers 400 since ADR 0019."
         }
       }
