@@ -242,10 +242,8 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await tiles.nth(2).getByRole('button', { name: 'plan.docx', exact: true }).click();
   await expect(selected).toHaveAttribute('data-name', 'plan.docx');
   await expect(panel.getByTestId('file-preview-document')).toContainText('先做桌面端');
-  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 3');
 
   await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
-  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 3');
   await expect(selected).toHaveAttribute('data-name', 'shot.png');
   await selected.click();
   const rows = page.getByTestId('artifact-switch-file');
@@ -253,7 +251,6 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await expect(rows.filter({ hasText: 'shot.png' })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByTestId('artifact-switch-close')).toHaveCount(2);
   await page.getByRole('menuitem', { name: '关闭 clip.mp4' }).click();
-  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 2');
   await expect(selected).toHaveAttribute('data-name', 'shot.png');
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'image');
 
@@ -265,7 +262,6 @@ test('images, video and documents open as tabs in one artifact panel beside the 
 
   await selected.click();
   await page.getByTestId('artifact-close-file').click();
-  await expect(panel.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 1');
   await expect(selected).toHaveAttribute('data-name', 'shot.png');
   await selected.click();
   await expect(page.getByTestId('artifact-close-file')).toContainText('关闭这个文件');

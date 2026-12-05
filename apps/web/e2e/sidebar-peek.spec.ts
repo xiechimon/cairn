@@ -211,8 +211,8 @@ test.describe('wide screens', () => {
     await rows.nth(1).click();
     await expect(page).toHaveURL(/pane=tasks/);
     await expect(
-      page.locator('.side-panel [data-testid="side-panel-tab"][data-pane="tasks"]'),
-    ).toHaveAttribute('data-active', 'true');
+      page.locator('.side-panel [data-testid="side-panel-title"]'),
+    ).toHaveText('任务');
     await page.waitForTimeout(300);
     expect(
       await page.evaluate(() => (window as unknown as { sidebarFolded: boolean }).sidebarFolded),

@@ -445,9 +445,12 @@ export function HomeC({
   }, [convKey, location.search, urlArtifact, urlPane, lifecycleCtx, navigateToPanelState]);
   const collapsePanel = useCallback(() => {
     const keepThread = activePane === 'artifact' && artifactFromOf(searchParams) !== null;
+    if (activePane === 'browser') {
+      sidePanelStore.closePane(convKey, 'browser', { lifecycle: lifecycleCtx });
+    }
     sidePanelStore.collapse();
     navigateToPanelState({ pane: null, file: null }, { replace: true, keepThread });
-  }, [activePane, searchParams, navigateToPanelState]);
+  }, [activePane, convKey, lifecycleCtx, searchParams, navigateToPanelState]);
   const openSidePane = useCallback(
     (next: WorkPane, state: unknown = location.state) => {
       const updated = sidePanelStore.openPane(convKey, next, lifecycleCtx);
@@ -471,23 +474,6 @@ export function HomeC({
   const togglePane = (next: WorkPane) => {
     showPane(activePane === next && sidePanelVisible && paneShown ? null : next);
   };
-  const closeSidePane = useCallback(
-    (targetPane: SidePanelPane) => {
-      const updated = sidePanelStore.closePane(convKey, targetPane, { lifecycle: lifecycleCtx });
-      if (updated.selected === null) {
-        navigateToPanelState({ pane: null, file: null }, { replace: true });
-        return;
-      }
-      if (updated.selected === 'artifact') {
-        const nextFile =
-          updated.files.find((item) => item.key === updated.file) ?? updated.files.at(-1) ?? null;
-        navigateToPanelState({ pane: 'artifact', file: nextFile }, { replace: true });
-        return;
-      }
-      navigateToPanelState({ pane: updated.selected, file: null }, { replace: true });
-    },
-    [convKey, lifecycleCtx, navigateToPanelState],
-  );
   const selectSideFile = useCallback(
     (target: FileTarget) => {
       sidePanelStore.selectFile(convKey, target);
@@ -986,20 +972,15 @@ export function HomeC({
         }
       >
         <SidePanelTabBar
-          panes={convPanel.panes}
           files={convPanel.files}
           activePane={activePane}
           activeFileKey={activeFile?.key ?? null}
-          lastFileKey={convPanel.file}
-          availablePanes={launchablePanes}
           maximized={convPanel.maximized}
           narrow={narrow}
           focusSwitcher={layout.panelHidden ? null : focusSwitcher}
-          onSelectPane={(next) => openSidePane(next)}
-          onClosePane={closeSidePane}
           onSelectFile={selectSideFile}
           onCloseFile={closeSideFile}
-          onCloseOtherTabs={closeOtherTabs}
+          onCloseOtherFiles={(key) => closeOtherTabs({ kind: 'file', key })}
           onToggleMaximized={toggleMaximized}
           onCollapse={collapsePanel}
         >

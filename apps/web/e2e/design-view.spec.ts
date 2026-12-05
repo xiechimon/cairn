@@ -758,7 +758,6 @@ test('the toolbar beside the chat keeps its file name and every control inside t
   expect(measured.name).not.toBeNull();
   expect(measured.name!.content).toBeLessThanOrEqual(measured.name!.box + 1);
   await expect(pane.getByTestId('artifact-name')).toContainText('pricing');
-  await expect(pane.getByTestId('design-viewport-mobile')).toBeHidden();
   await expect(pane.getByTestId('artifact-zoom-in')).toBeHidden();
   await pickViewport(page, 'mobile');
   await expect(pane.getByTestId('design-canvas')).toHaveAttribute('data-viewport', 'mobile');
@@ -794,7 +793,6 @@ test('at 390px the toolbar fits without horizontal overflow and viewport switchi
   expect(toolbarBox?.y ?? 0).toBeGreaterThanOrEqual((headBox?.y ?? 0) + (headBox?.height ?? 0) - 1);
   await expect(head.getByTestId('artifact-name')).toHaveCount(0);
   await expect(pane.getByTestId('artifact-name')).toHaveCount(1);
-  await expect(head.getByTestId('side-panel-files')).toHaveAccessibleName('打开的文件 1');
   await expect(head.getByTestId('artifact-focus-chat')).toHaveText('对话');
   const headFit = await head.evaluate((node) => node.scrollWidth - node.clientWidth);
   expect(headFit).toBeLessThanOrEqual(1);

@@ -109,7 +109,7 @@ function setupMock(page: Page) {
 test.describe('unified side panel lifecycle and persistence', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('persists tabs per conversation, shares geometry, supports context menu and releases browser resources synchronously', async ({
+  test('persists pane per conversation, shares geometry, renders single title without tabs and releases browser resources on close', async ({
     page,
   }) => {
     const env = setupMock(page);
@@ -123,26 +123,13 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await page.getByTestId('tasks-toggle').click();
     const sidePanel = page.locator('aside.side-panel');
     await expect(sidePanel).toBeVisible();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"][data-pane="tasks"]')).toHaveAttribute(
-      'data-active',
-      'true',
-    );
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
 
-    await page.getByTestId('side-panel-add').click();
-    await page.getByTestId('side-panel-add-trace').click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(2);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"][data-pane="trace"]')).toHaveAttribute(
-      'data-active',
-      'true',
-    );
-
-    await page.getByTestId('side-panel-add').click();
-    await page.getByTestId('side-panel-add-memory').click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"][data-pane="memory"]')).toHaveAttribute(
-      'data-active',
-      'true',
-    );
+    await page.getByTestId('machines-button').click();
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
 
     const resizeHandle = sidePanel.getByRole('separator', { name: '调整面板宽度' });
     const handleBox = await resizeHandle.boundingBox();
@@ -156,7 +143,8 @@ test.describe('unified side panel lifecycle and persistence', () => {
     const resizedBox = await sidePanel.boundingBox();
     expect(resizedBox!.width).toBeGreaterThan(initialPanelBox!.width + 40);
 
-    await sidePanel.locator('[data-testid="side-panel-tab"][data-pane="tasks"]').click();
+    await page.getByTestId('tasks-toggle').click();
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
     const afterSwitchBox = await sidePanel.boundingBox();
     expect(Math.abs(afterSwitchBox!.width - resizedBox!.width)).toBeLessThanOrEqual(2);
 
@@ -171,9 +159,7 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(sidePanel).toHaveCount(0);
     await page.getByTestId('tasks-toggle').click();
     await expect(sidePanel).toBeVisible();
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="tasks"]'),
-    ).toHaveAttribute('data-active', 'true');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
 
     await expect(page).toHaveURL(/pane=tasks/);
     const sidebar = page.locator('.board-shell > .board-sidebar');
@@ -185,43 +171,31 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
 
     await page.getByTestId('side-panel-launch-machines').click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(1);
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="machines"]'),
-    ).toHaveAttribute('data-active', 'true');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
 
     await expect(page).toHaveURL(/pane=machines/);
     await expect(sidebar).toBeVisible();
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="tasks"]'),
-    ).toHaveAttribute('data-active', 'true');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
 
     await page.reload();
     await expect(sidePanel).toBeVisible();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
 
     await expect(page).toHaveURL(/pane=tasks/);
     await expect(sidebar).toBeVisible();
     await sidebar.locator('[data-slot="sidebar-project-row"]').filter({ hasText: 'cairn' }).click();
     await expect(page).toHaveURL(/project=proj-1/);
     await expect(page).toHaveURL(/pane=machines/);
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(1);
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="machines"]'),
-    ).toHaveAttribute('data-active', 'true');
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
 
     await expect(sidebar).toBeVisible();
     await expect(page.getByTestId('sidebar-reopen')).toHaveCount(0);
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(3);
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
 
-    await page.getByTestId('side-panel-add').click();
-    await page.getByTestId('side-panel-add-browser').click();
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="browser"]'),
-    ).toHaveAttribute('data-active', 'true');
+    await page.getByTestId('browser-toggle').click();
+    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('Coordinator 的浏览器');
 
     const takeOver = page.getByRole('button', { name: '接管' });
     if (await takeOver.isVisible()) {
@@ -229,30 +203,15 @@ test.describe('unified side panel lifecycle and persistence', () => {
       await expect.poll(() => env.controlCalls).toContain('POST');
     }
 
-    await sidePanel
-      .locator('[data-testid="side-panel-tab"][data-pane="browser"]')
-      .click({ button: 'right' });
-    await page.getByTestId('side-panel-context-close').click();
+    await page.getByTestId('side-panel-close').click();
+    await expect(sidePanel).toHaveCount(0);
     await expect.poll(() => env.isStreamClosed()).toBe(true);
     if (env.controlCalls.includes('POST')) {
       await expect.poll(() => env.controlCalls).toContain('DELETE');
     }
-
-    await sidePanel
-      .locator('[data-testid="side-panel-tab"][data-pane="memory"]')
-      .click({ button: 'right' });
-    await page.getByTestId('side-panel-context-close-others').click();
-    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(1);
-    await expect(
-      sidePanel.locator('[data-testid="side-panel-tab"][data-pane="memory"]'),
-    ).toHaveAttribute('data-active', 'true');
-
-    await sidePanel.getByTestId('side-panel-title').click();
-    await page.getByTestId('side-panel-context-close').click();
-    await expect(sidePanel).toHaveCount(0);
   });
 
-  test('a file opened beside two panels keeps one head row by folding the panel icons into the add menu', async ({
+  test('a file opened after panels keeps one clean head row without tab icons or files counter', async ({
     page,
   }) => {
     const env = setupMock(page);
@@ -262,18 +221,19 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await page.goto('/app?pane=tasks');
     const sidePanel = page.locator('aside.side-panel');
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
-    await sidePanel.getByTestId('side-panel-add').click();
-    await page.getByTestId('side-panel-add-machines').click();
-    const paneIcons = sidePanel.locator('[data-testid="side-panel-tab"]');
-    await expect(paneIcons).toHaveCount(2);
+    await page.getByTestId('machines-button').click();
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
+    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
     await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
 
     await page.goto('/app?artifact=team-files/att-notes.log&artifactName=notes.log');
     const title = sidePanel.getByTestId('artifact-name');
     await expect(title).toHaveAttribute('data-name', 'notes.log');
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveCount(0);
-    await expect(paneIcons).toHaveCount(0);
+    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
+    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
     const head = sidePanel.locator('[data-panel-head]');
     const rows = () =>
       head.evaluate(
@@ -291,24 +251,20 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(head.getByTestId('artifact-name')).toHaveCount(1);
     expect(await head.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 
-    await sidePanel.getByTestId('side-panel-add').click();
-    await page.getByTestId('side-panel-add-machines').click();
+    await page.getByTestId('machines-button').click();
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-    await expect(paneIcons).toHaveCount(2);
     await expect(title).toHaveCount(0);
-    const files = sidePanel.getByTestId('side-panel-files');
-    await expect(files).toHaveAccessibleName('打开的文件 1');
-    await expect(files).not.toHaveAttribute('aria-current', 'true');
+    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
     expect(await rows()).toBe(1);
 
-    await files.click();
+    await page.goto('/app?artifact=team-files/att-notes.log&artifactName=notes.log');
     await expect(title).toHaveAttribute('data-name', 'notes.log');
-    await expect(files).toHaveAttribute('aria-current', 'true');
     await title.click();
     await page.getByTestId('artifact-close-file').click();
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
-    await expect(files).toHaveCount(0);
-    await expect(paneIcons).toHaveCount(2);
+    await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
+    await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
   });
 
   test('works cleanly in dark mode and narrow 390px phone tabs without horizontal overflow', async ({

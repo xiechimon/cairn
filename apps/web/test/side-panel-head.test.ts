@@ -17,10 +17,8 @@ const FILES: FileTarget[] = [
 
 function head(over: {
   files: readonly FileTarget[];
-  panes?: readonly SidePanelPane[];
   activePane: SidePanelPane | null;
   activeFileKey?: string | null;
-  lastFileKey?: string | null;
 }): string {
   const noop = () => {};
   return renderToStaticMarkup(
@@ -30,19 +28,14 @@ function head(over: {
         TooltipProvider,
         null,
         h(SidePanelTabBar, {
-          panes: over.panes ?? [],
           files: over.files,
           activePane: over.activePane,
           activeFileKey: over.activeFileKey ?? null,
-          lastFileKey: over.lastFileKey ?? null,
-          availablePanes: ['tasks', 'made', 'machines'],
           maximized: false,
           narrow: false,
-          onSelectPane: noop,
-          onClosePane: noop,
           onSelectFile: noop,
           onCloseFile: noop,
-          onCloseOtherTabs: noop,
+          onCloseOtherFiles: noop,
           onToggleMaximized: noop,
           onCollapse: noop,
           children: null,
@@ -61,7 +54,7 @@ function tag(html: string, testId: string): string {
 }
 
 describe('side panel head', () => {
-  it('names one open file once, in the title, and counts it on the files button', () => {
+  it('names one open file once, in the title, with zero tab or files-counter chrome', () => {
     const html = head({
       files: FILES.slice(0, 1),
       activePane: 'artifact',
@@ -70,11 +63,13 @@ describe('side panel head', () => {
     expect(count(html, 'artifact-name')).toBe(1);
     expect(tag(html, 'artifact-name')).toContain('data-name="调研报告.md"');
     expect(shownText(html).split('调研报告').length - 1).toBe(1);
-    expect(tag(html, 'side-panel-files')).toContain('aria-label="打开的文件 1"');
+    expect(count(html, 'side-panel-files')).toBe(0);
+    expect(count(html, 'side-panel-tab')).toBe(0);
+    expect(count(html, 'side-panel-add')).toBe(0);
     expect(count(html, 'artifact-tab')).toBe(0);
   });
 
-  it('keeps five open files in one title and one count instead of five tabs', () => {
+  it('keeps five open files in one title dropdown instead of tabs or a files badge', () => {
     const html = head({
       files: FILES,
       activePane: 'artifact',
@@ -82,36 +77,29 @@ describe('side panel head', () => {
     });
     expect(count(html, 'artifact-name')).toBe(1);
     expect(tag(html, 'artifact-name')).toContain('data-name="求职看板.html"');
-    expect(tag(html, 'side-panel-files')).toContain('aria-label="打开的文件 5"');
-    expect(tag(html, 'side-panel-files')).toContain('aria-current="true"');
+    expect(count(html, 'side-panel-files')).toBe(0);
+    expect(count(html, 'side-panel-tab')).toBe(0);
+    expect(count(html, 'side-panel-add')).toBe(0);
     for (const file of FILES.filter((item) => item.key !== 'att-page.html')) {
       expect(shownText(html)).not.toContain(file.name.replace(/\.[^.]+$/, ''));
     }
   });
 
-  it('shows open panels as labelled icons apart from files and titles the active panel', () => {
+  it('titles the active pane as plain text with maximize and close buttons and no tab bar', () => {
     const html = head({
       files: FILES,
-      panes: ['tasks', 'machines'],
       activePane: 'machines',
-      lastFileKey: 'att-offer.pdf',
+      activeFileKey: null,
     });
-    expect(count(html, 'side-panel-tab')).toBe(2);
-    const machines = new RegExp('<[^>]*data-pane="machines"[^>]*>').exec(html)?.[0] ?? '';
-    expect(machines).toContain('aria-label="执行机"');
-    expect(machines).toContain('aria-current="true"');
-    expect(new RegExp('<[^>]*data-pane="tasks"[^>]*>').exec(html)?.[0]).not.toContain(
-      'aria-current',
-    );
-    expect(/data-testid="side-panel-title"[^>]*>(?:<[^>]*>)*执行机/.test(html)).toBe(true);
-    expect(count(html, 'artifact-name')).toBe(0);
-    expect(tag(html, 'side-panel-files')).toContain('aria-label="打开的文件 5"');
-    expect(tag(html, 'side-panel-files')).not.toContain('aria-current');
-  });
-
-  it('has no files button when no file is open', () => {
-    const html = head({ files: [], panes: ['tasks'], activePane: 'tasks' });
+    expect(count(html, 'side-panel-tab')).toBe(0);
+    expect(count(html, 'side-panel-add')).toBe(0);
     expect(count(html, 'side-panel-files')).toBe(0);
-    expect(count(html, 'side-panel-tab')).toBe(1);
+    expect(count(html, 'artifact-name')).toBe(0);
+    const title = tag(html, 'side-panel-title');
+    expect(title.startsWith('<span ')).toBe(true);
+    expect(title).not.toContain('aria-haspopup');
+    expect(/data-testid="side-panel-title"[^>]*>执行机<\/span>/.test(html)).toBe(true);
+    expect(count(html, 'side-panel-maximize')).toBe(1);
+    expect(count(html, 'side-panel-close')).toBe(1);
   });
 });

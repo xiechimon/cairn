@@ -99,7 +99,7 @@ test.describe('mac-desktop titlebar inset', () => {
       await pane.getByTestId('artifact-full').click();
       await expectClearsTrafficLights(
         page,
-        pane.getByTestId('side-panel-files'),
+        pane.getByTestId('artifact-name'),
         'Full-width artifact head',
       );
     });
@@ -118,7 +118,7 @@ test.describe('mac-desktop titlebar inset', () => {
         pane.getByTestId('artifact-focus-artifact'),
         '900px artifact switch',
       );
-      await expectClearsTrafficLights(page, pane.getByTestId('side-panel-files'), '900px artifact head');
+      await expectClearsTrafficLights(page, pane.getByTestId('artifact-name'), '900px artifact head');
       const covered = await page.evaluate((zone) => {
         const hits: string[] = [];
         for (let x = zone.x + 4; x < zone.x + zone.width; x += 4)
