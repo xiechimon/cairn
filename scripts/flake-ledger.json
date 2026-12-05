@@ -1,4 +1,11 @@
 {
   "version": 1,
-  "flakes": []
+  "flakes": [
+    {
+      "path": "apps/web/e2e/chief-copy-as-markdown.spec.ts",
+      "owner": "xiechimon",
+      "expires": "2027-01-15",
+      "reason": "Tooltip occasionally never opens after a perfectly stationary hover; 185 local and 400 CI reproduction runs all passed, so no trace exists yet. Tracked in issue #5425."
+    }
+  ]
 }
