@@ -780,6 +780,11 @@ export class HcClient {
     });
   }
 
+  async sendKeys(target: string, keys: readonly string[]): Promise<unknown> {
+    validateTerminalTarget(target);
+    return this.callRpc('terminal.keys', { terminal: target, keys: [...keys] });
+  }
+
   async readOutput(target: string, lines = 60): Promise<HcReadResult> {
     validateTerminalTarget(target);
     return this.callRpc<HcReadResult>('terminal.read', {
@@ -1035,6 +1040,7 @@ export class HcService {
   private readonly bindings = new Map<string, HcTaskBinding>();
   private readonly machinePolicies = new Map<string, HcMachinePolicy>();
   private readonly browserSessions = new Map<string, HcBrowserSession>();
+  private readonly notifiedPhaseKeys = new Set<string>();
   private available = false;
   private reportUrl = 'http://127.0.0.1:8787/api/hc/report';
 
@@ -1045,6 +1051,16 @@ export class HcService {
 
   isAvailable(): boolean {
     return this.available;
+  }
+
+  markPhaseNotified(key: string): boolean {
+    if (this.notifiedPhaseKeys.has(key)) return false;
+    this.notifiedPhaseKeys.add(key);
+    return true;
+  }
+
+  clearNotifiedPhaseKeys(): void {
+    this.notifiedPhaseKeys.clear();
   }
 
   setAvailable(available: boolean): void {

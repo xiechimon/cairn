@@ -27,6 +27,7 @@ import {
 import {
   type HcMcpServerEntry,
   type HcSkillBundleItem,
+  loadTeamHcBundleInputs,
   MAINTAINED_HC_HARNESSES,
   type MaintainedHcHarness,
   profileEnvForHarness,
@@ -127,19 +128,27 @@ export async function dispatchTaskViaHc(
     | undefined;
   if (
     maintainedKind !== undefined &&
+    typeof deps.hcService.client.writeFile === 'function' &&
     (input.mcpServers !== undefined ||
       (input.skills !== undefined && input.skills.length > 0) ||
       input.brief !== undefined)
   ) {
-    bundle = await syncHcHarnessBundle(deps.hcService.client, {
-      kind: maintainedKind,
-      cwd: input.cwd ?? '.',
-      taskTitle: input.name,
-      ...(input.mcpServers !== undefined ? { mcpServers: input.mcpServers } : {}),
-      ...(input.skills !== undefined ? { skills: input.skills } : {}),
-      ...(input.brief !== undefined ? { brief: input.brief } : {}),
-      ...(input.machine !== undefined ? { machine: input.machine } : {}),
-    });
+    try {
+      bundle = await syncHcHarnessBundle(deps.hcService.client, {
+        kind: maintainedKind,
+        cwd: input.cwd ?? '.',
+        taskTitle: input.name,
+        ...(input.mcpServers !== undefined ? { mcpServers: input.mcpServers } : {}),
+        ...(input.skills !== undefined ? { skills: input.skills } : {}),
+        ...(input.brief !== undefined ? { brief: input.brief } : {}),
+        ...(input.machine !== undefined ? { machine: input.machine } : {}),
+      });
+    } catch (err: unknown) {
+      createServerLogger([], { name: 'hc-dispatch' }).warn(
+        { err, machine: input.machine },
+        'hc harness bundle sync failed; continuing without synced skills/mcp files',
+      );
+    }
   }
 
   const profileId =
@@ -413,6 +422,7 @@ export async function startHcThreadBuild(
     if (Object.keys(collected).length > 0) secrets = collected;
   }
 
+  const bundleInputs = loadTeamHcBundleInputs(deps, row.teamId);
   const { binding } = await dispatchTaskViaHc(deps, {
     teamId: row.teamId,
     taskId: row.id,
@@ -420,6 +430,11 @@ export async function startHcThreadBuild(
     ...(targetMachine !== undefined ? { machine: targetMachine } : {}),
     ...(secrets !== undefined ? { secrets } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
+    ...(bundleInputs.skills.length > 0 ? { skills: bundleInputs.skills } : {}),
+    ...(Object.keys(bundleInputs.mcpServers).length > 0
+      ? { mcpServers: bundleInputs.mcpServers }
+      : {}),
+    brief: specText,
     harness: {
       kind: harnessKind,
       ...(model !== undefined && model !== '' ? { model } : {}),

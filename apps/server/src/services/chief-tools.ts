@@ -1729,6 +1729,8 @@ function buildDeps(deps: ChiefToolDeps) {
     hcService: deps.hcService,
     reposDir: deps.reposDir,
     box: deps.box,
+    skillsDir: deps.skillsDir,
+    mcpConfigPath: deps.mcpConfigPath,
     githubAppTokenSocket: deps.githubAppTokenSocket,
     githubAppIdentity: deps.githubAppIdentity,
     githubFetch: deps.githubFetch,

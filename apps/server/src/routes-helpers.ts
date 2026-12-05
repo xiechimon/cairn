@@ -117,6 +117,8 @@ export function svcOf(ctx: AppContext) {
     hcService: hcServiceOf(ctx),
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
+    skillsDir: ctx.skillsDir,
+    mcpConfigPath: ctx.mcpConfigPath,
     box: ctx.secretBox,
     oauthClient: ctx.oauthClient,
     ...(ctx.githubFetch !== undefined ? { githubFetch: ctx.githubFetch } : {}),

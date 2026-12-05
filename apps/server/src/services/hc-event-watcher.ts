@@ -12,6 +12,7 @@ import type {
   HcTaskBinding,
 } from './hc-client.js';
 import { hcClientOf, hcServiceOf } from './hc-terminal-socket.js';
+import { notifyTaskOwnerOfPhase } from './owner.js';
 import { canTransitionPhase } from './phase.js';
 import type { TodoDeps } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
@@ -70,6 +71,31 @@ export function applyHcEventToTodo(
   }
 }
 
+export async function notifyCoordinatorOnHcPhase(
+  deps: TodoDeps,
+  hcService: HcService,
+  binding: HcTaskBinding,
+  nextPhase: Phase,
+  oscStatus: HcOsc7501Status | null,
+): Promise<void> {
+  if (nextPhase !== 'needs_input' && nextPhase !== 'done' && nextPhase !== 'failed') return;
+  const dedupeKey = `${binding.taskId}:${nextPhase}:${oscStatus?.msg ?? ''}`;
+  if (!hcService.markPhaseNotified(dedupeKey)) return;
+  const log = createServerLogger([], { name: 'hc-watcher' });
+  try {
+    const tail = await hcService.client.readOutput(binding.terminalTarget, 25);
+    binding.lastTailOutput = tail.text;
+  } catch (err: unknown) {
+    log.warn({ err, terminalTarget: binding.terminalTarget }, 'hc tail output capture failed');
+  }
+  if (nextPhase === 'done') return;
+  try {
+    notifyTaskOwnerOfPhase(deps, binding.taskId, nextPhase === 'failed' ? 'failed' : 'blocked');
+  } catch (err: unknown) {
+    log.warn({ err, taskId: binding.taskId, nextPhase }, 'failed to wake Coordinator on hc phase');
+  }
+}
+
 export function handleHcTerminalEvent(
   deps: TodoDeps,
   hcService: HcService,
@@ -82,7 +108,10 @@ export function handleHcTerminalEvent(
   const updated = hcService.applyTerminalEvent({ teamId: matched.teamId, event });
   if (!updated) return null;
   deps.hub.publish(updated.teamId, () => ({ type: 'hc_task', binding: updated }));
-  applyHcEventToTodo(deps, updated, event);
+  const record = applyHcEventToTodo(deps, updated, event);
+  if (record !== null) {
+    void notifyCoordinatorOnHcPhase(deps, hcService, updated, record.phase, updated.oscStatus);
+  }
   return updated;
 }
 

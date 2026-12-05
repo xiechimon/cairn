@@ -163,6 +163,14 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
   notifyOwner(deps, row, ownership.reason);
 }
 
+export function notifyTaskOwnerOfPhase(
+  deps: ChiefDeps,
+  taskId: string,
+  reason: 'failed' | 'blocked',
+): string | null {
+  return enqueueOwnershipWake(deps, { id: taskId }, reason);
+}
+
 export function handoffUnclaimedOwnershipWake(
   deps: OwnerDeps,
   stepId: string,

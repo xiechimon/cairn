@@ -1,5 +1,11 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseClaudeMcpEntries } from '@cairn/shared';
+import { and, eq, isNotNull, ne } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { mcpConnector } from '../db/schema.js';
 import type { HcClient, HcMcpServerEntry } from './hc-client.js';
+import { scanLocalSkills } from './skills.js';
 
 export type { HcMcpServerEntry };
 
@@ -141,6 +147,74 @@ export async function syncHcHarnessBundle(
     });
   }
   return bundle;
+}
+
+export function loadTeamHcBundleInputs(
+  deps: { db: Db; skillsDir?: string | undefined; mcpConfigPath?: string | undefined },
+  teamId: string,
+): { skills: HcSkillBundleItem[]; mcpServers: Record<string, HcMcpServerEntry> } {
+  const skills: HcSkillBundleItem[] = [];
+  if (deps.skillsDir !== undefined) {
+    for (const skill of scanLocalSkills(deps.skillsDir)) {
+      let content: string;
+      try {
+        content = readFileSync(join(skill.dir, 'SKILL.md'), 'utf8');
+      } catch {
+        continue;
+      }
+      skills.push({
+        id: skill.id,
+        name: skill.name,
+        ...(skill.description !== null ? { description: skill.description } : {}),
+        content,
+      });
+    }
+  }
+
+  const mcpServers: Record<string, HcMcpServerEntry> = {};
+  if (deps.mcpConfigPath !== undefined && existsSync(deps.mcpConfigPath)) {
+    let json: unknown;
+    try {
+      json = JSON.parse(readFileSync(deps.mcpConfigPath, 'utf8'));
+    } catch {
+      json = undefined;
+    }
+    for (const { slug, entry } of parseClaudeMcpEntries(json)) {
+      if ('command' in entry) {
+        mcpServers[slug] = {
+          type: 'stdio',
+          command: entry.command,
+          ...(entry.args !== undefined ? { args: entry.args } : {}),
+          ...(entry.env !== undefined ? { env: entry.env } : {}),
+        };
+      } else {
+        mcpServers[slug] = {
+          type: 'http',
+          url: entry.url,
+          ...(entry.headers !== undefined ? { headers: entry.headers } : {}),
+        };
+      }
+    }
+  }
+  const connectors = deps.db
+    .select({ slug: mcpConnector.slug, url: mcpConnector.url })
+    .from(mcpConnector)
+    .where(
+      and(
+        eq(mcpConnector.teamId, teamId),
+        eq(mcpConnector.transport, 'http'),
+        isNotNull(mcpConnector.url),
+        ne(mcpConnector.status, 'needs_auth'),
+        ne(mcpConnector.status, 'revoked'),
+      ),
+    )
+    .all();
+  for (const row of connectors) {
+    if (row.url === null) continue;
+    mcpServers[row.slug] = { type: 'http', url: row.url };
+  }
+
+  return { skills, mcpServers };
 }
 
 export function buildProfileLoginCommand(

@@ -41,6 +41,8 @@ export interface BuildDeps extends CommitEffects {
   githubFetch?: FetchLike;
   oauthClient?: OAuthClientConfig | null;
   attachmentsDir?: string;
+  skillsDir?: string | undefined;
+  mcpConfigPath?: string | undefined;
   gitOps?: typeof systemGitOps;
 }
 
