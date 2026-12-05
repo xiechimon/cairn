@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -91,7 +92,7 @@ check(
   `前置:todo 处于 failed 相位(实测 ${todoBefore.body?.phase ?? '未知'}；不满足时先跑 setup-failed-todo-seed.mjs)`,
 );
 
-const feedback = `反馈探针 ${Date.now() % 100000}：请把失败原因纳入本轮`;
+const feedback = `反馈探针 ${randomBytes(12).toString('hex')}：请把失败原因纳入本轮`;
 const browser = await chromium.launch();
 const page = await browser.newPage({
   viewport: { width: 1440, height: 732 },
@@ -228,14 +229,20 @@ try {
   const terms = Array.isArray(terminals.body?.terminals) ? terminals.body.terminals : [];
   writeFileSync(join(EVIDENCE, 'hc-terminals.json'), `${JSON.stringify(terminals.body, null, 2)}\n`);
   artifacts.push('hc-terminals.json');
-  const carrier = terms.find(
+  const carriers = terms.filter(
     (t) => Array.isArray(t.argv) && t.argv.some((a) => typeof a === 'string' && a.includes(feedback)),
   );
+  const carrier = carriers.length === 1 ? carriers[0] : undefined;
+  const carrierLabels = carrier?.labels ?? {};
+  const labelsOk =
+    carrier !== undefined &&
+    carrierLabels.cairn_task_id === todoId &&
+    carrierLabels.cairn_team_id === teamId;
   extra.terminalCount = terms.length;
   check(
     'feedback-reaches-round',
-    carrier !== undefined,
-    `反馈文本进入新一轮的执行终端 argv(命中终端=${carrier?.name ?? carrier?.address ?? '无'}；hc 派发下反馈即终端初始 prompt)`,
+    labelsOk,
+    `反馈文本唯一进入本轮新终端 argv 且归属本 todo/team(命中 ${carriers.length} 个；归属=${carrier ? `task=${carrierLabels.cairn_task_id ?? '?'} team=${carrierLabels.cairn_team_id ?? '?'}` : '无'}；endpoint 不按 path team 过滤，旧终端可能残留同 nonce)`,
   );
 
   const negative = await postJson(`${SERVER}/api/builds/${failedBuildId}/steps`, {

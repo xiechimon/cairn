@@ -682,7 +682,7 @@
           "status": "stale",
           "purpose": "Typing @ in the detail composer opens the inline completion and a picked row lands as @label in the draft.",
           "usage": "<todoId> (required; needs a todo from setup-review-seed.mjs, which cannot reach confirm phase under hc dispatch since machine claim answers step:null); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which creates its agent without machineId and answers 400 since ADR 0019."
+          "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -868,7 +868,7 @@
           "status": "stale",
           "purpose": "A failed verdict extraction shows as a danger tag; a verdict followed by set_task_meta in the same turn is still extracted and sends the task back to replanning.",
           "usage": "<todoA> <todoB>; env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-700-seed.mjs, which creates its agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by /code-review on #1411; fix the seed first."
+          "note": "Needs a todo from setup-review-700-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -908,7 +908,7 @@
           "status": "stale",
           "purpose": "AI review modal launch from confirm phase enqueues review step, shows announcement, and simulated done closes loop.",
           "usage": "<todoId> in confirm phase (from setup-review-seed.mjs); env REVIEW_MACHINE_TOKEN, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-seed.mjs (written for this probe, #312) or the same seed steps in features/review-modal.md, which create the agent with POST /api/teams/:id/agents and no machineId (400 since ADR 0019, createAgentBodySchema). Found by pr-gate run 5 on #1411; fix the seed first."
+          "note": "Needs a todo from setup-review-seed.mjs (written for this probe, #312) or the same seed steps in features/review-modal.md, which are dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
