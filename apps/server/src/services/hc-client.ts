@@ -153,6 +153,27 @@ export interface HcSpawnInput {
   noParent?: boolean | undefined;
 }
 
+export interface HcMcpServerEntry {
+  type?: 'http' | 'stdio' | undefined;
+  url?: string | undefined;
+  headers?: Record<string, string> | undefined;
+  command?: string | undefined;
+  args?: string[] | undefined;
+  env?: Record<string, string> | undefined;
+}
+
+export interface HcBrowserSession {
+  id: string;
+  teamId: string;
+  taskId?: string | undefined;
+  machine: string | null;
+  terminalTarget: string;
+  cdpPort: number;
+  cdpUrl: string;
+  mcpEntry: HcMcpServerEntry;
+  startedAt: number;
+}
+
 export const HC_MACHINE_WEIGHTS = ['prefer', 'normal', 'less_often', 'manual_only'] as const;
 export type HcMachineWeight = (typeof HC_MACHINE_WEIGHTS)[number];
 
@@ -1013,6 +1034,7 @@ export class HcService {
   private readonly reports: HcWorkerReport[] = [];
   private readonly bindings = new Map<string, HcTaskBinding>();
   private readonly machinePolicies = new Map<string, HcMachinePolicy>();
+  private readonly browserSessions = new Map<string, HcBrowserSession>();
   private available = false;
   private reportUrl = 'http://127.0.0.1:8787/api/hc/report';
 
@@ -1047,6 +1069,23 @@ export class HcService {
 
   listMachinePolicies(): Array<{ machine: string; policy: HcMachinePolicy }> {
     return [...this.machinePolicies.entries()].map(([machine, policy]) => ({ machine, policy }));
+  }
+
+  setBrowserSession(session: HcBrowserSession): void {
+    this.browserSessions.set(session.id, session);
+  }
+
+  getBrowserSession(id: string): HcBrowserSession | undefined {
+    return this.browserSessions.get(id);
+  }
+
+  listBrowserSessions(teamId?: string): HcBrowserSession[] {
+    const all = [...this.browserSessions.values()];
+    return teamId === undefined ? all : all.filter((s) => s.teamId === teamId);
+  }
+
+  deleteBrowserSession(id: string): boolean {
+    return this.browserSessions.delete(id);
   }
 
   resolveReportUrl(

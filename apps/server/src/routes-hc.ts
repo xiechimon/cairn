@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
+import { startHcBrowserHost, stopHcBrowserHost } from './services/hc-browser-host.js';
 import { HcRemoteReportUrlError, HcUnavailableError } from './services/hc-client.js';
 import {
   buildHarnessCommand,
@@ -76,6 +77,15 @@ const harnessUpdateBodySchema = z
   .object({
     harness: z.enum(MAINTAINED_HC_HARNESSES),
     machine: z.string().min(1).max(32).optional(),
+  })
+  .strict();
+
+const browserStartBodySchema = z
+  .object({
+    machine: z.string().min(1).max(32).optional(),
+    taskId: z.string().min(1).optional(),
+    cdpPort: z.number().int().optional(),
+    initialUrl: z.string().min(1).optional(),
   })
   .strict();
 
@@ -207,6 +217,45 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     } catch (err) {
       mapHcError(err);
     }
+  });
+
+  app.get('/api/teams/:teamId/hc/browsers', async (c) => {
+    const teamId = checkedTeam(c);
+    return c.json({ browsers: hcServiceOf(ctx).listBrowserSessions(teamId) });
+  });
+
+  app.post('/api/teams/:teamId/hc/browsers', async (c) => {
+    const teamId = checkedTeam(c);
+    const body = parseWith(browserStartBodySchema, await jsonBody(c), 'hc browser start');
+    try {
+      const browser = await startHcBrowserHost(hcClientOf(ctx), {
+        teamId,
+        taskId: body.taskId,
+        machine: body.machine,
+        cdpPort: body.cdpPort,
+        initialUrl: body.initialUrl,
+      });
+      hcServiceOf(ctx).setBrowserSession(browser);
+      return c.json({ browser }, 201);
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.delete('/api/teams/:teamId/hc/browsers/:id', async (c) => {
+    const teamId = checkedTeam(c);
+    const id = decodeURIComponent(c.req.param('id'));
+    const session = hcServiceOf(ctx).getBrowserSession(id);
+    if (session === undefined || session.teamId !== teamId) {
+      throw new HttpError(404, `hc browser session not found: ${id}`);
+    }
+    try {
+      await stopHcBrowserHost(hcClientOf(ctx), session);
+    } catch (err) {
+      mapHcError(err);
+    }
+    hcServiceOf(ctx).deleteBrowserSession(id);
+    return c.json({ stopped: true });
   });
 
   app.post('/api/teams/:teamId/hc/profiles/login', async (c) => {

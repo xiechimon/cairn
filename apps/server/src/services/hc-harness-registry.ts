@@ -1,5 +1,7 @@
 import { join } from 'node:path';
-import type { HcClient } from './hc-client.js';
+import type { HcClient, HcMcpServerEntry } from './hc-client.js';
+
+export type { HcMcpServerEntry };
 
 export const MAINTAINED_HC_HARNESSES = ['claude', 'devin', 'pi', 'agy'] as const;
 export type MaintainedHcHarness = (typeof MAINTAINED_HC_HARNESSES)[number];
@@ -39,15 +41,6 @@ export function profileEnvForHarness(
   }
 }
 
-export interface HcMcpServerEntry {
-  type?: 'http' | 'stdio' | undefined;
-  url?: string | undefined;
-  headers?: Record<string, string> | undefined;
-  command?: string | undefined;
-  args?: string[] | undefined;
-  env?: Record<string, string> | undefined;
-}
-
 export interface HcSkillBundleItem {
   id: string;
   name: string;
@@ -62,6 +55,7 @@ export interface HcHarnessBundleInput {
   brief?: string | undefined;
   mcpServers?: Record<string, HcMcpServerEntry> | undefined;
   skills?: readonly HcSkillBundleItem[] | undefined;
+  browserMcp?: HcMcpServerEntry | undefined;
 }
 
 export interface HcHarnessBundle {
@@ -81,7 +75,10 @@ function validateSkillId(id: string): string {
 export function compileHcHarnessBundle(input: HcHarnessBundleInput): HcHarnessBundle {
   const files: Array<{ path: string; content: string }> = [];
   const skills = input.skills ?? [];
-  const mcpServers = input.mcpServers ?? {};
+  const mcpServers: Record<string, HcMcpServerEntry> = {
+    ...(input.mcpServers ?? {}),
+    ...(input.browserMcp !== undefined ? { 'cairn-browser': input.browserMcp } : {}),
+  };
 
   for (const skill of skills) {
     const id = validateSkillId(skill.id);
