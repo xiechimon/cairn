@@ -233,6 +233,16 @@ async function bridgeTerminal(
         const read = await client.readOutput(ticket.target, 60);
         tailOutput = read.text;
       } catch {}
+      if (humanIntervened) {
+        const updated = hcServiceOf(ctx).recordTakeoverClose(
+          ticket.teamId,
+          ticket.target,
+          tailOutput,
+        );
+        if (updated) {
+          ctx.hub.publish(ticket.teamId, () => ({ type: 'hc_task', binding: updated }));
+        }
+      }
       await options.onSessionClosed?.({
         teamId: ticket.teamId,
         target: ticket.target,

@@ -154,15 +154,32 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         env = { ...env, ...body.secrets };
       }
 
+      const labels =
+        body.taskId !== undefined
+          ? { ...(body.labels ?? {}), cairn_task_id: body.taskId }
+          : body.labels;
+
       const spawned = await hcClientOf(ctx).spawnTerminal({
         name: body.name,
         machine: body.machine,
         cwd: body.cwd,
         argv,
         env: Object.keys(env).length > 0 ? env : undefined,
-        labels: body.labels,
+        labels,
         keep: body.keep,
       });
+      if (body.taskId !== undefined) {
+        const terminalTarget = body.machine
+          ? `${body.machine}/${spawned.address}`
+          : spawned.address;
+        svc.bindTaskTerminal({
+          teamId,
+          taskId: body.taskId,
+          terminalTarget,
+          machine: body.machine ?? null,
+          harness: body.harness?.kind ?? null,
+        });
+      }
       return c.json(spawned, 201);
     } catch (err) {
       mapHcError(err);
@@ -244,6 +261,19 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     return c.json({ reports });
   });
 
+  app.get('/api/teams/:teamId/hc/tasks', (c) => {
+    const teamId = checkedTeam(c);
+    const bindings = hcServiceOf(ctx).listTaskBindings(teamId);
+    return c.json({ bindings });
+  });
+
+  app.get('/api/teams/:teamId/hc/tasks/:taskId', (c) => {
+    const teamId = checkedTeam(c);
+    const taskId = decodeURIComponent(c.req.param('taskId'));
+    const binding = hcServiceOf(ctx).getTaskBinding(teamId, taskId);
+    return c.json({ binding });
+  });
+
   app.post('/api/hc/report', async (c) => {
     const auth = c.req.header('authorization') ?? '';
     const match = /^Bearer\s+(.+)$/i.exec(auth);
@@ -266,6 +296,12 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
       prUrl: body.prUrl,
       question: body.question,
     });
+    const binding = svc.getTaskBinding(verified.teamId, body.taskId);
+    ctx.hub.publish(verified.teamId, () => ({
+      type: 'hc_report',
+      report: stored,
+      ...(binding ? { binding } : {}),
+    }));
     return c.json({ ok: true, report: stored });
   });
 }

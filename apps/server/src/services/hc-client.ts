@@ -16,6 +16,7 @@ const FRAME_FOCUS = 4;
 const MAX_FRAME_PAYLOAD = 16 * 1024 * 1024;
 const DEFAULT_REPORT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_REPORTS = 500;
+const MAX_TASK_BINDINGS = 500;
 
 export class HcUnavailableError extends Error {
   readonly reason = 'hc_unavailable';
@@ -40,15 +41,87 @@ export interface HcMachineInfo {
   keeps_running_after_logout?: boolean | null | undefined;
 }
 
+export interface HcOsc7501Status {
+  state: string;
+  kind?: string | null | undefined;
+  msg?: string | undefined;
+  title?: string | undefined;
+  app?: string | undefined;
+  progress?: number | null | undefined;
+}
+
 export interface HcTerminalInfo {
   address: string;
   name?: string | undefined;
   agent?: string | undefined;
   cwd?: string | undefined;
   state?: string | undefined;
-  status?: string | undefined;
+  status?: HcOsc7501Status | string | null | undefined;
+  keep?: boolean | undefined;
+  reported?: boolean | undefined;
   turn?: number | undefined;
   labels?: Record<string, string> | undefined;
+}
+
+export interface HcSubscribeOptions {
+  terminal?: string | undefined;
+  labels?: Record<string, string> | undefined;
+  childrenOf?: string | undefined;
+  docs?: string[] | undefined;
+}
+
+export interface HcEventNotification {
+  seq?: number | undefined;
+  type: string;
+  terminal?: string | undefined;
+  status?: HcOsc7501Status | null | undefined;
+  raw: Record<string, unknown>;
+}
+
+export interface HcEventHandlers {
+  onEvent?: ((event: HcEventNotification) => void) | undefined;
+  onMissed?: ((raw: Record<string, unknown>) => void) | undefined;
+  onError?: ((err: Error) => void) | undefined;
+}
+
+export interface HcEventSubscription {
+  readonly seq: number;
+  readonly terminals: HcTerminalInfo[];
+  close: () => Promise<void>;
+}
+
+export interface HcExecOptions {
+  argv?: string[] | undefined;
+  line?: string | undefined;
+  cwd?: string | undefined;
+  on?: string | undefined;
+  env?: Record<string, string> | undefined;
+  timeout?: number | undefined;
+}
+
+export interface HcExecResult {
+  stdout: string;
+  stderr: string;
+  code: number | null;
+  signal: number | null;
+  timedOut: boolean;
+  truncated: boolean;
+  ms: number;
+}
+
+export interface HcFileReadOptions {
+  path: string;
+  cwd?: string | undefined;
+  on?: string | undefined;
+  offset?: number | undefined;
+  limit?: number | undefined;
+}
+
+export interface HcFileReadResult {
+  text: string;
+  first: number;
+  last: number;
+  lines: number;
 }
 
 export interface HcSpawnInput {
@@ -60,10 +133,6 @@ export interface HcSpawnInput {
   labels?: Record<string, string> | undefined;
   keep?: boolean | undefined;
   noParent?: boolean | undefined;
-}
-
-export interface HcSpawnResult {
-  terminal: HcTerminalInfo;
 }
 
 export interface HcReadResult {
@@ -104,6 +173,19 @@ export interface HcWorkerReport {
   createdAt: number;
 }
 
+export interface HcTaskBinding {
+  teamId: string;
+  taskId: string;
+  terminalTarget: string;
+  machine: string | null;
+  harness: string | null;
+  oscStatus: HcOsc7501Status | null;
+  humanIntervened: boolean;
+  lastTailOutput: string | null;
+  latestReport: HcWorkerReport | null;
+  updatedAt: number;
+}
+
 interface ReportTokenPayload {
   teamId: string;
   taskId: string;
@@ -130,6 +212,20 @@ function encodeFrame(channel: number, kind: number, payload: Buffer): Buffer {
 function isSpawnMissing(err: unknown): boolean {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   return code === 'ENOENT' || code === 'EACCES';
+}
+
+function parseOscStatus(raw: unknown): HcOsc7501Status | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.state !== 'string') return null;
+  return {
+    state: obj.state,
+    ...(obj.kind !== undefined ? { kind: obj.kind as string | null } : {}),
+    ...(typeof obj.msg === 'string' ? { msg: obj.msg } : {}),
+    ...(typeof obj.title === 'string' ? { title: obj.title } : {}),
+    ...(typeof obj.app === 'string' ? { app: obj.app } : {}),
+    ...(obj.progress !== undefined ? { progress: obj.progress as number | null } : {}),
+  };
 }
 
 export class HcClient {
@@ -266,22 +362,235 @@ export class HcClient {
     return res.terminals ?? [];
   }
 
-  async spawnTerminal(input: HcSpawnInput): Promise<HcSpawnResult> {
+  async spawnTerminal(input: HcSpawnInput): Promise<HcTerminalInfo> {
     if (input.name !== undefined) validateTerminalName(input.name);
     if (input.machine !== undefined) validateTerminalName(input.machine);
     if (input.argv.length === 0) throw new Error('argv must not be empty');
-    const res = await this.callRpc<HcSpawnResult>('terminal.run', {
+    const res = await this.callRpc<HcTerminalInfo | { terminal?: HcTerminalInfo }>('terminal.run', {
       argv: input.argv,
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.machine !== undefined ? { on: input.machine } : {}),
       ...(input.cwd !== undefined ? { cwd: input.cwd } : {}),
       ...(input.env !== undefined ? { env: input.env } : {}),
       ...(input.labels !== undefined ? { labels: input.labels } : {}),
-      ...(input.keep !== undefined ? { keep: input.keep } : {}),
+      keep: input.keep ?? true,
       no_parent: input.noParent ?? true,
       wait: false,
     });
-    return res;
+    if ('terminal' in res && res.terminal && typeof res.terminal.address === 'string') {
+      return res.terminal;
+    }
+    return res as HcTerminalInfo;
+  }
+
+  async execCommand(options: HcExecOptions): Promise<HcExecResult> {
+    if (options.on !== undefined) validateTerminalName(options.on);
+    if (!options.argv?.length && !options.line) {
+      throw new Error('either argv or line must be provided');
+    }
+    const timeoutSeconds =
+      options.timeout !== undefined ? Math.max(1, Math.floor(options.timeout)) : undefined;
+    const rpcTimeoutMs = timeoutSeconds !== undefined ? timeoutSeconds * 1000 + 5000 : 65_000;
+    const raw = await this.callRpc<{
+      stdout: string;
+      stderr: string;
+      code: number | null;
+      signal: number | null;
+      timed_out: boolean;
+      truncated: boolean;
+      ms: number;
+    }>(
+      'machine.exec',
+      {
+        ...(options.argv ? { argv: options.argv } : {}),
+        ...(options.line !== undefined ? { line: options.line } : {}),
+        ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+        ...(options.on !== undefined ? { on: options.on } : {}),
+        ...(options.env !== undefined ? { env: options.env } : {}),
+        ...(timeoutSeconds !== undefined ? { timeout: timeoutSeconds } : {}),
+      },
+      rpcTimeoutMs,
+    );
+    return {
+      stdout: Buffer.from(raw.stdout ?? '', 'base64').toString('utf8'),
+      stderr: Buffer.from(raw.stderr ?? '', 'base64').toString('utf8'),
+      code: raw.code ?? null,
+      signal: raw.signal ?? null,
+      timedOut: Boolean(raw.timed_out),
+      truncated: Boolean(raw.truncated),
+      ms: Number(raw.ms ?? 0),
+    };
+  }
+
+  async readFile(options: HcFileReadOptions): Promise<HcFileReadResult> {
+    if (options.on !== undefined) validateTerminalName(options.on);
+    return this.callRpc<HcFileReadResult>('file.read', {
+      path: options.path,
+      ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+      ...(options.on !== undefined ? { on: options.on } : {}),
+      ...(options.offset !== undefined ? { offset: options.offset } : {}),
+      ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    });
+  }
+
+  async subscribeEvents(
+    options: HcSubscribeOptions = {},
+    handlers: HcEventHandlers = {},
+  ): Promise<HcEventSubscription> {
+    if (options.terminal !== undefined) validateTerminalTarget(options.terminal);
+    if (options.childrenOf !== undefined) validateTerminalTarget(options.childrenOf);
+
+    return new Promise<HcEventSubscription>((resolve, reject) => {
+      let child: ChildProcessWithoutNullStreams;
+      try {
+        child = spawn(this.binPath, ['connect'], {
+          stdio: ['pipe', 'pipe', 'pipe'],
+          detached: false,
+        });
+      } catch (err) {
+        reject(new HcUnavailableError(err instanceof Error ? err.message : String(err)));
+        return;
+      }
+
+      let handshaken = false;
+      let subscribed = false;
+      let closed = false;
+      let lineBuf = '';
+
+      const close = (): Promise<void> =>
+        new Promise<void>((done) => {
+          if (closed) {
+            done();
+            return;
+          }
+          closed = true;
+          try {
+            child.stdin.end();
+          } catch {}
+          const forceKill = setTimeout(() => {
+            try {
+              child.kill('SIGKILL');
+            } catch {}
+            done();
+          }, 250);
+          child.once('exit', () => {
+            clearTimeout(forceKill);
+            done();
+          });
+          try {
+            child.kill('SIGTERM');
+          } catch {
+            clearTimeout(forceKill);
+            done();
+          }
+        });
+
+      const failStart = (err: Error) => {
+        void close();
+        if (!subscribed) reject(err);
+        else handlers.onError?.(err);
+      };
+
+      child.on('error', (err) => {
+        failStart(
+          isSpawnMissing(err)
+            ? new HcUnavailableError(`herdr-core not available: ${err.message}`)
+            : err,
+        );
+      });
+
+      child.on('exit', (code) => {
+        if (!subscribed) {
+          failStart(new HcUnavailableError(`hc connect exited early (${code ?? 'signal'})`));
+        } else {
+          closed = true;
+        }
+      });
+
+      const handleLine = (line: string) => {
+        let msg: {
+          id?: number;
+          method?: string;
+          params?: Record<string, unknown>;
+          result?: { seq?: number; terminals?: HcTerminalInfo[] };
+          error?: { message?: string; data?: { kind?: string } };
+        };
+        try {
+          msg = JSON.parse(line) as typeof msg;
+        } catch (err) {
+          handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+          return;
+        }
+        if (msg.id === 1 && !handshaken) {
+          if (msg.error) {
+            failStart(new Error(msg.error.message ?? 'hello failed'));
+            return;
+          }
+          handshaken = true;
+          const req = JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'events.subscribe',
+            params: {
+              ...(options.terminal !== undefined ? { terminal: options.terminal } : {}),
+              ...(options.labels !== undefined ? { labels: options.labels } : {}),
+              ...(options.childrenOf !== undefined ? { children_of: options.childrenOf } : {}),
+              ...(options.docs !== undefined ? { docs: options.docs } : {}),
+            },
+          });
+          child.stdin.write(`${req}\n`);
+          return;
+        }
+        if (msg.id === 2 && !subscribed) {
+          if (msg.error) {
+            const kind = msg.error.data?.kind;
+            const errMsg = msg.error.message ?? 'events.subscribe failed';
+            failStart(kind === 'unavailable' ? new HcUnavailableError(errMsg) : new Error(errMsg));
+            return;
+          }
+          subscribed = true;
+          resolve({
+            seq: Number(msg.result?.seq ?? 0),
+            terminals: msg.result?.terminals ?? [],
+            close,
+          });
+          return;
+        }
+        if (msg.method === 'event' && msg.params) {
+          const data = (msg.params.data ?? {}) as Record<string, unknown>;
+          const type = typeof msg.params.type === 'string' ? msg.params.type : 'unknown';
+          const status = type === 'status' ? parseOscStatus(data.status) : undefined;
+          handlers.onEvent?.({
+            ...(typeof msg.params.seq === 'number' ? { seq: msg.params.seq } : {}),
+            type,
+            ...(typeof msg.params.terminal === 'string' ? { terminal: msg.params.terminal } : {}),
+            ...(status !== undefined ? { status } : {}),
+            raw: msg.params,
+          });
+        } else if (msg.method === 'missed' && msg.params) {
+          handlers.onMissed?.(msg.params);
+        }
+      };
+
+      child.stdout.on('data', (chunk: Buffer) => {
+        lineBuf += chunk.toString('utf8');
+        while (true) {
+          const nl = lineBuf.indexOf('\n');
+          if (nl < 0) break;
+          const line = lineBuf.slice(0, nl).trim();
+          lineBuf = lineBuf.slice(nl + 1);
+          if (line.length > 0) handleLine(line);
+        }
+      });
+
+      const hello = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'hello',
+        params: { generation: 1 },
+      });
+      child.stdin.write(`${hello}\n`);
+    });
   }
 
   async sendInput(target: string, text: string, force = false): Promise<unknown> {
@@ -539,10 +848,99 @@ export class HcService {
   readonly client: HcClient;
   private readonly signingSecret: Buffer;
   private readonly reports: HcWorkerReport[] = [];
+  private readonly bindings = new Map<string, HcTaskBinding>();
 
   constructor(options: { client?: HcClient | undefined; signingSecret?: Buffer | undefined } = {}) {
     this.client = options.client ?? new HcClient();
     this.signingSecret = options.signingSecret ?? randomBytes(32);
+  }
+
+  private bindingKey(teamId: string, taskId: string): string {
+    return `${teamId}:${taskId}`;
+  }
+
+  bindTaskTerminal(input: {
+    teamId: string;
+    taskId: string;
+    terminalTarget: string;
+    machine: string | null;
+    harness: string | null;
+  }): HcTaskBinding {
+    const key = this.bindingKey(input.teamId, input.taskId);
+    const existing = this.bindings.get(key);
+    const next: HcTaskBinding = {
+      teamId: input.teamId,
+      taskId: input.taskId,
+      terminalTarget: input.terminalTarget,
+      machine: input.machine,
+      harness: input.harness,
+      oscStatus: existing?.oscStatus ?? null,
+      humanIntervened: existing?.humanIntervened ?? false,
+      lastTailOutput: existing?.lastTailOutput ?? null,
+      latestReport: existing?.latestReport ?? null,
+      updatedAt: Date.now(),
+    };
+    this.bindings.set(key, next);
+    while (this.bindings.size > MAX_TASK_BINDINGS) {
+      const oldest = this.bindings.keys().next().value;
+      if (oldest === undefined) break;
+      this.bindings.delete(oldest);
+    }
+    return next;
+  }
+
+  getTaskBinding(teamId: string, taskId: string): HcTaskBinding | null {
+    return this.bindings.get(this.bindingKey(teamId, taskId)) ?? null;
+  }
+
+  listTaskBindings(teamId: string): HcTaskBinding[] {
+    const out: HcTaskBinding[] = [];
+    for (const binding of this.bindings.values()) {
+      if (binding.teamId === teamId) out.push(binding);
+    }
+    return out;
+  }
+
+  findBindingsByTerminal(teamId: string, terminal: string): HcTaskBinding[] {
+    const shortTarget = terminal.includes('/')
+      ? (terminal.split('/').at(-1) ?? terminal)
+      : terminal;
+    const out: HcTaskBinding[] = [];
+    for (const binding of this.bindings.values()) {
+      if (binding.teamId !== teamId) continue;
+      const boundShort = binding.terminalTarget.includes('/')
+        ? (binding.terminalTarget.split('/').at(-1) ?? binding.terminalTarget)
+        : binding.terminalTarget;
+      if (binding.terminalTarget === terminal || boundShort === shortTarget) {
+        out.push(binding);
+      }
+    }
+    return out;
+  }
+
+  applyTerminalEvent(input: { teamId: string; event: HcEventNotification }): HcTaskBinding | null {
+    const terminal = input.event.terminal;
+    if (!terminal) return null;
+    const matched = this.findBindingsByTerminal(input.teamId, terminal);
+    const target = matched[0];
+    if (!target) return null;
+    if (input.event.type === 'status') {
+      target.oscStatus = input.event.status ?? null;
+    } else if (input.event.type === 'finished') {
+      target.oscStatus = { state: 'done' };
+    }
+    target.updatedAt = Date.now();
+    return target;
+  }
+
+  recordTakeoverClose(teamId: string, target: string, tailOutput: string): HcTaskBinding | null {
+    const matched = this.findBindingsByTerminal(teamId, target);
+    const binding = matched[0];
+    if (!binding) return null;
+    binding.humanIntervened = true;
+    binding.lastTailOutput = tailOutput;
+    binding.updatedAt = Date.now();
+    return binding;
   }
 
   mintReportToken(input: {
@@ -599,6 +997,11 @@ export class HcService {
     this.reports.push(stored);
     if (this.reports.length > MAX_REPORTS) {
       this.reports.splice(0, this.reports.length - MAX_REPORTS);
+    }
+    const existing = this.getTaskBinding(stored.teamId, stored.taskId);
+    if (existing) {
+      existing.latestReport = stored;
+      existing.updatedAt = stored.createdAt;
     }
     return stored;
   }

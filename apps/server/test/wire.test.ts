@@ -240,6 +240,8 @@ const INFERRED_ROUTES = [
   'DELETE /api/teams/{teamId}/hc/terminals/{id}',
   'POST /api/teams/{teamId}/hc/terminals/{id}/ticket',
   'GET /api/teams/{teamId}/hc/reports',
+  'GET /api/teams/{teamId}/hc/tasks',
+  'GET /api/teams/{teamId}/hc/tasks/{taskId}',
   'POST /api/hc/report',
 ];
 
