@@ -131,4 +131,24 @@ describe('browser-tool-input shared repair layer', () => {
       ]),
     ).toBe(['goto https://example.com', 'click e4', 'fill e7 "alice"', 'wait e9'].join('\n'));
   });
+
+  test('keeps own browser type, fill, and select repair behavior', () => {
+    expect(
+      repairOwnBrowserCommands([
+        'type css:.form input[name="email"] "alice@example.com" --clear=true',
+        'fill css:.form input[name="email"] alice --append',
+        "fill @e7 'bob' --replace=false",
+        'type @e8 "hello world" --submit',
+        'select @e9 "Option"  --SUBMIT',
+      ]),
+    ).toBe(
+      [
+        'fill css:.form input[name="email"] "alice@example.com"',
+        'type css:.form input[name="email"] alice',
+        "type e7 'bob'",
+        'type e8 "hello world" --submit',
+        'select e9 "Option"  --SUBMIT',
+      ].join('\n'),
+    );
+  });
 });

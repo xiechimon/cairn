@@ -301,6 +301,168 @@ export function repairBrowserToolInput(tool: string, value: unknown): { value: u
   return { value: repairFields(tool, args) };
 }
 
+const WHITESPACE_CHAR = /\s/u;
+const TYPE_REPLACE_FLAGS = ['--replace=true', '--clear=true', '--replace', '--clear'] as const;
+const FILL_APPEND_FLAGS = ['--replace=false', '--clear=false', '--append'] as const;
+
+function isWhitespace(char: string): boolean {
+  return char !== '' && WHITESPACE_CHAR.test(char);
+}
+
+function isLineTerminator(char: string): boolean {
+  return char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029';
+}
+
+function skipWhitespace(line: string, start: number): number {
+  let index = start;
+  while (index < line.length && isWhitespace(line.charAt(index))) index++;
+  return index;
+}
+
+function commandContentStart(line: string, verb: string): number | null {
+  if (line.slice(0, verb.length).toLowerCase() !== verb) return null;
+  if (!isWhitespace(line.charAt(verb.length))) return null;
+  return skipWhitespace(line, verb.length);
+}
+
+function trailingFlagTextEnd(line: string, flags: readonly string[]): number | null {
+  for (const flag of flags) {
+    if (line.length < flag.length || line.slice(-flag.length).toLowerCase() !== flag) continue;
+    const flagStart = line.length - flag.length;
+    if (!isWhitespace(line.charAt(flagStart - 1))) continue;
+    let textEnd = flagStart;
+    while (textEnd > 0 && isWhitespace(line.charAt(textEnd - 1))) textEnd--;
+    return textEnd;
+  }
+  return null;
+}
+
+function hasOddSlashRunBefore(line: string, index: number): boolean {
+  let slashes = 0;
+  for (let i = index - 1; i >= 0 && line.charAt(i) === '\\'; i--) slashes++;
+  return slashes % 2 === 1;
+}
+
+function quoteStartBarrier(
+  line: string,
+  from: number,
+  close: number,
+  quote: string,
+): number | null {
+  if (close < from || line.charAt(close) !== quote || hasOddSlashRunBefore(line, close)) {
+    return null;
+  }
+  let barrier = -1;
+  let slashes = 0;
+  for (let i = from; i < close; i++) {
+    const char = line.charAt(i);
+    if (char === '\\') {
+      slashes++;
+      continue;
+    }
+    const unescapedQuote = char === quote && slashes % 2 === 0;
+    const invalidEscape = isLineTerminator(char) && slashes % 2 === 1;
+    if (unescapedQuote || invalidEscape) barrier = i;
+    slashes = 0;
+  }
+  return barrier;
+}
+
+function hasLineTerminator(text: string): boolean {
+  for (let i = 0; i < text.length; i++) if (isLineTerminator(text.charAt(i))) return true;
+  return false;
+}
+
+function canUseWhitespaceOnlyTarget(line: string, searchStart: number): boolean {
+  let start = searchStart;
+  while (start > 0 && isWhitespace(line.charAt(start - 1))) start--;
+  for (let i = start + 1; i < searchStart - 1; i++) {
+    if (!isLineTerminator(line.charAt(i))) return true;
+  }
+  return false;
+}
+
+function findTargetAndText(
+  line: string,
+  searchStart: number,
+  textEnd: number,
+  allowUnquoted: boolean,
+): { target: string; text: string } | null {
+  const close = textEnd - 1;
+  if (close < searchStart) return null;
+  const doubleQuoteBarrier = quoteStartBarrier(line, searchStart, close, '"');
+  const singleQuoteBarrier = quoteStartBarrier(line, searchStart, close, "'");
+  let unquotedStart = Number.POSITIVE_INFINITY;
+  if (allowUnquoted) {
+    let start = textEnd;
+    while (start > 0 && !isWhitespace(line.charAt(start - 1))) start--;
+    if (start < textEnd) unquotedStart = start;
+  }
+
+  const tokenStarts = (index: number): boolean => {
+    const char = line.charAt(index);
+    const startsQuoted =
+      index < close &&
+      ((char === '"' && doubleQuoteBarrier !== null && index >= doubleQuoteBarrier) ||
+        (char === "'" && singleQuoteBarrier !== null && index >= singleQuoteBarrier));
+    return startsQuoted || index === unquotedStart;
+  };
+  for (let i = searchStart + 1; i < textEnd; i++) {
+    if (isWhitespace(line.charAt(i)) || !isWhitespace(line.charAt(i - 1))) continue;
+    if (!tokenStarts(i)) continue;
+    let targetEnd = i - 1;
+    while (targetEnd > searchStart && isWhitespace(line.charAt(targetEnd - 1))) targetEnd--;
+    const target = line.slice(searchStart, targetEnd);
+    if (target === '') continue;
+    if (hasLineTerminator(target)) break;
+    return { target, text: line.slice(i, textEnd) };
+  }
+  if (
+    canUseWhitespaceOnlyTarget(line, searchStart) &&
+    !isWhitespace(line.charAt(searchStart)) &&
+    tokenStarts(searchStart)
+  ) {
+    return { target: ' ', text: line.slice(searchStart, textEnd) };
+  }
+  return null;
+}
+
+function matchFlaggedTextCommand(
+  line: string,
+  verb: string,
+  flags: readonly string[],
+): { target: string; text: string } | null {
+  const searchStart = commandContentStart(line, verb);
+  if (searchStart === null) return null;
+  const textEnd = trailingFlagTextEnd(line, flags);
+  if (textEnd === null) return null;
+  return findTargetAndText(line, searchStart, textEnd, true);
+}
+
+function matchSubmitTextCommand(
+  line: string,
+): { verb: string; target: string; text: string; submit: string } | null {
+  for (const verb of ['fill', 'type', 'select']) {
+    const searchStart = commandContentStart(line, verb);
+    if (searchStart === null) continue;
+    let textEnd = line.length;
+    let submit = '';
+    const flag = '--submit';
+    if (line.length >= flag.length && line.slice(-flag.length).toLowerCase() === flag) {
+      const flagStart = line.length - flag.length;
+      if (isWhitespace(line.charAt(flagStart - 1))) {
+        let suffixStart = flagStart;
+        while (suffixStart > 0 && isWhitespace(line.charAt(suffixStart - 1))) suffixStart--;
+        textEnd = suffixStart;
+        submit = line.slice(suffixStart);
+      }
+    }
+    const match = findTargetAndText(line, searchStart, textEnd, false);
+    if (match !== null) return { verb, target: match.target, text: match.text, submit };
+  }
+  return null;
+}
+
 function normalizeOwnBrowserLine(line: string): string {
   const trimmed = line.trim();
   if (trimmed === '') return '';
@@ -325,22 +487,16 @@ function normalizeOwnBrowserLine(line: string): string {
     return `wait ${cleaned}`;
   }
 
-  const typeReplace =
-    /^type\s+(.+?)\s+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)\s+--(?:replace|clear)(?:=true)?$/iu.exec(
-      trimmed,
-    );
+  const typeReplace = matchFlaggedTextCommand(trimmed, 'type', TYPE_REPLACE_FLAGS);
   if (typeReplace !== null) {
-    const target = normalizeOwnTarget(typeReplace[1] ?? '');
-    return `fill ${target} ${typeReplace[2] ?? ''}`;
+    const target = normalizeOwnTarget(typeReplace.target);
+    return `fill ${target} ${typeReplace.text}`;
   }
 
-  const fillAppend =
-    /^fill\s+(.+?)\s+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)\s+(?:--append|--replace=false|--clear=false)$/iu.exec(
-      trimmed,
-    );
+  const fillAppend = matchFlaggedTextCommand(trimmed, 'fill', FILL_APPEND_FLAGS);
   if (fillAppend !== null) {
-    const target = normalizeOwnTarget(fillAppend[1] ?? '');
-    return `type ${target} ${fillAppend[2] ?? ''}`;
+    const target = normalizeOwnTarget(fillAppend.target);
+    return `type ${target} ${fillAppend.text}`;
   }
 
   const targetAction = /^(click|dblclick|hover|focus|check|uncheck|scrollintoview)\s+(.+)$/iu.exec(
@@ -350,12 +506,9 @@ function normalizeOwnBrowserLine(line: string): string {
     return `${(targetAction[1] ?? '').toLowerCase()} ${normalizeOwnTarget(targetAction[2] ?? '')}`;
   }
 
-  const fillOrType =
-    /^(fill|type|select)\s+(.+?)\s+("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')(\s+--submit)?$/iu.exec(
-      trimmed,
-    );
+  const fillOrType = matchSubmitTextCommand(trimmed);
   if (fillOrType !== null) {
-    return `${(fillOrType[1] ?? '').toLowerCase()} ${normalizeOwnTarget(fillOrType[2] ?? '')} ${fillOrType[3] ?? ''}${fillOrType[4] ?? ''}`;
+    return `${fillOrType.verb} ${normalizeOwnTarget(fillOrType.target)} ${fillOrType.text}${fillOrType.submit}`;
   }
 
   return trimmed;

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseAgentTodoText, stripAgentTodoText } from '../src/agent-todo.js';
 import { renderAttachmentTokensToLabels } from '../src/attachment-token.js';
+import { repairOwnBrowserCommands } from '../src/browser-tool-input.js';
 import { shortEvent } from '../src/chief-event.js';
 import { otelErrorMessage } from '../src/genai-conventions.js';
 import { discoverShellEnvironment } from '../src/node/shell-env.js';
@@ -37,6 +38,8 @@ const hostile: [string, () => unknown][] = [
   ],
   ['event history marker', () => shortEvent(`[wake:build]${'\n'.repeat(N)}x`)],
   ['attachment token', () => renderAttachmentTokensToLabels('!['.repeat(N))],
+  ['own browser type command', () => repairOwnBrowserCommands(`type ${'\t'.repeat(2_000)}x`)],
+  ['own browser fill command', () => repairOwnBrowserCommands(`fill ${'\t'.repeat(2_000)}x`)],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
   ['url query', () => publicUrl(`${'?'.repeat(LONG)}\n`)],
   ['skill time expression', () => suggestSkillsForMessage('1'.repeat(LONG), [])],
