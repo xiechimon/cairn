@@ -153,6 +153,15 @@ export interface HcSpawnInput {
   noParent?: boolean | undefined;
 }
 
+export const HC_MACHINE_WEIGHTS = ['prefer', 'normal', 'less_often', 'manual_only'] as const;
+export type HcMachineWeight = (typeof HC_MACHINE_WEIGHTS)[number];
+
+export interface HcMachinePolicy {
+  weight: HcMachineWeight;
+  workspaceRoot?: string | undefined;
+  projectPaths?: Record<string, string> | undefined;
+}
+
 export interface HcReadResult {
   text: string;
   complete: boolean;
@@ -1003,6 +1012,7 @@ export class HcService {
   private readonly signingSecret: Buffer;
   private readonly reports: HcWorkerReport[] = [];
   private readonly bindings = new Map<string, HcTaskBinding>();
+  private readonly machinePolicies = new Map<string, HcMachinePolicy>();
   private available = false;
   private reportUrl = 'http://127.0.0.1:8787/api/hc/report';
 
@@ -1025,6 +1035,18 @@ export class HcService {
 
   setReportUrl(url: string): void {
     this.reportUrl = url;
+  }
+
+  getMachinePolicy(name: string): HcMachinePolicy | undefined {
+    return this.machinePolicies.get(name.toLowerCase());
+  }
+
+  setMachinePolicy(name: string, policy: HcMachinePolicy): void {
+    this.machinePolicies.set(name.toLowerCase(), policy);
+  }
+
+  listMachinePolicies(): Array<{ machine: string; policy: HcMachinePolicy }> {
+    return [...this.machinePolicies.entries()].map(([machine, policy]) => ({ machine, policy }));
   }
 
   resolveReportUrl(

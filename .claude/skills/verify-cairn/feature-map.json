@@ -927,6 +927,8 @@
           "/api/teams/:teamId/hc/machines",
           "/api/teams/:teamId/hc/machines/:name",
           "/api/teams/:teamId/hc/machines/:name/connect",
+          "/api/teams/:teamId/hc/machines/policies",
+          "/api/teams/:teamId/hc/machines/:name/policy",
           "/api/teams/:teamId/hc/profiles/login",
           "/api/teams/:teamId/hc/harnesses/versions",
           "/api/teams/:teamId/hc/harnesses/update",

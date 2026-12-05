@@ -18,6 +18,7 @@ import {
   validateProfileId,
 } from './services/hc-harness-registry.js';
 import { probeHarnessVersions, updateOrInstallHarness } from './services/hc-harness-versions.js';
+import { HC_MACHINE_WEIGHTS } from './services/hc-machine-scheduler.js';
 import { applyHcWorkerReport } from './services/hc-task-dispatch.js';
 import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
 
@@ -75,6 +76,14 @@ const harnessUpdateBodySchema = z
   .object({
     harness: z.enum(MAINTAINED_HC_HARNESSES),
     machine: z.string().min(1).max(32).optional(),
+  })
+  .strict();
+
+const machinePolicyBodySchema = z
+  .object({
+    weight: z.enum(HC_MACHINE_WEIGHTS),
+    workspaceRoot: z.string().min(1).optional(),
+    projectPaths: z.record(z.string(), z.string().min(1)).optional(),
   })
   .strict();
 
@@ -177,6 +186,24 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     try {
       await hcClientOf(ctx).removeMachine(name);
       return c.json({ removed: true });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/machines/policies', async (c) => {
+    checkedTeam(c);
+    return c.json({ policies: hcServiceOf(ctx).listMachinePolicies() });
+  });
+
+  app.put('/api/teams/:teamId/hc/machines/:name/policy', async (c) => {
+    checkedTeam(c);
+    const name = decodeURIComponent(c.req.param('name'));
+    const body = parseWith(machinePolicyBodySchema, await jsonBody(c), 'hc machine policy');
+    try {
+      validateTerminalName(name);
+      hcServiceOf(ctx).setMachinePolicy(name, body);
+      return c.json({ machine: name, policy: body });
     } catch (err) {
       mapHcError(err);
     }

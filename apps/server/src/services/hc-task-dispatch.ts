@@ -33,6 +33,7 @@ import {
   syncHcHarnessBundle,
   validateProfileId,
 } from './hc-harness-registry.js';
+import { HcMachineUnavailableError, selectHcMachine } from './hc-machine-scheduler.js';
 import { canTransitionPhase } from './phase.js';
 import { listSecretsWithEnvValues } from './secrets.js';
 import type { TodoRow } from './todo-read.js';
@@ -366,15 +367,17 @@ export async function startHcThreadBuild(
         .where(and(eq(machine.id, requestedMachineId), eq(machine.teamId, row.teamId)))
         .get();
       const hcMachines = await deps.hcService.client.listMachines();
-      const requestedLower = requestedMachineId.toLowerCase();
-      const dbNameLower = dbMachine?.name.toLowerCase();
-      const matched = hcMachines.find(
-        (m) =>
-          m.name.toLowerCase() === requestedLower ||
-          (dbNameLower !== undefined && m.name.toLowerCase() === dbNameLower),
-      );
-      if (matched !== undefined) targetMachine = matched.name;
+      const selected = selectHcMachine({
+        requestedMachine: dbMachine?.name ?? requestedMachineId,
+        hcMachines,
+        terminals: [],
+        policies: Object.fromEntries(
+          deps.hcService.listMachinePolicies().map(({ machine: name, policy }) => [name, policy]),
+        ),
+      });
+      if (selected.machine !== undefined) targetMachine = selected.machine;
     } catch (err: unknown) {
+      if (err instanceof HcMachineUnavailableError) throw err;
       createServerLogger([], { name: 'hc-dispatch' }).warn(
         { err, requestedMachineId },
         'hc machine lookup failed; falling back to local hc host',
