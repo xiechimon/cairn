@@ -877,10 +877,28 @@ export class HcService {
   private readonly signingSecret: Buffer;
   private readonly reports: HcWorkerReport[] = [];
   private readonly bindings = new Map<string, HcTaskBinding>();
+  private available = false;
+  private reportUrl = 'http://127.0.0.1:8787/api/hc/report';
 
   constructor(options: { client?: HcClient | undefined; signingSecret?: Buffer | undefined } = {}) {
     this.client = options.client ?? new HcClient();
     this.signingSecret = options.signingSecret ?? randomBytes(32);
+  }
+
+  isAvailable(): boolean {
+    return this.available;
+  }
+
+  setAvailable(available: boolean): void {
+    this.available = available;
+  }
+
+  getReportUrl(): string {
+    return this.reportUrl;
+  }
+
+  setReportUrl(url: string): void {
+    this.reportUrl = url;
   }
 
   private bindingKey(teamId: string, taskId: string): string {

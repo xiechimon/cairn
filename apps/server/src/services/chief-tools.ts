@@ -1051,7 +1051,7 @@ export async function executeChiefTool(
             ? 'Created but not started: this turn carries outside content, so only the owner starts the task. Tell the owner it is waiting for them.'
             : 'Created and parked, not started: it sits in 待开始 until open_thread or the owner starts it. Say so instead of starting it now.',
         });
-      if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+      if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
         const startedHc = await startHcThreadBuild(
           { ...svc, hcService: deps.hcService },
           requireTeamTodo(db, record.id, ctx.teamId),
@@ -1177,10 +1177,21 @@ export async function executeChiefTool(
         unarchived.push(id);
         if (owned.phase !== 'closed') continue;
         try {
-          startThreadBuild(svc, requireTeamTodo(db, id, ctx.teamId), {
-            origin: 'coordinator',
-            actor: 'Coordinator',
-          });
+          if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
+            await startHcThreadBuild(
+              { ...svc, hcService: deps.hcService },
+              requireTeamTodo(db, id, ctx.teamId),
+              {
+                origin: 'coordinator',
+                actor: 'Coordinator',
+              },
+            );
+          } else {
+            startThreadBuild(svc, requireTeamTodo(db, id, ctx.teamId), {
+              origin: 'coordinator',
+              actor: 'Coordinator',
+            });
+          }
           started.push(id);
         } catch (error) {
           notStarted[id] = error instanceof Error ? error.message : String(error);

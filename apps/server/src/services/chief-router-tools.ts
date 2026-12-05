@@ -66,7 +66,7 @@ async function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params
     throw new HttpError(404, `project ${row.projectId}`);
   }
   try {
-    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
       const startedHc = await startHcThreadBuild({ ...deps, hcService: deps.hcService }, row, {
         origin: 'coordinator',
         actor: 'Coordinator',

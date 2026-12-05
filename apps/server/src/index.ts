@@ -605,6 +605,7 @@ const server = serve(
   },
   (info) => {
     if (ctx.remote !== undefined) ctx.remote.listenPort = info.port;
+    hcServiceOf(ctx).setReportUrl(`http://127.0.0.1:${info.port}/api/hc/report`);
     writeLaunchdServerOwner(config.homeDir, info.port);
     logger.info(
       { host: info.address, port: info.port, dataDir: config.dataDir, teamId: seeded.team.id },

@@ -962,7 +962,8 @@
         "docs/design/hc-watcher-and-task-dispatch.md",
         "docs/design/hc-coordinator-dispatch.md",
         "docs/design/hc-ui-start-and-report-sync.md",
-        "docs/design/hc-scheduler-restart-and-followup.md"
+        "docs/design/hc-scheduler-restart-and-followup.md",
+        "docs/design/hc-default-on-dispatch.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
@@ -975,6 +976,7 @@
         "apps/server/test/hc-coordinator-dispatch.test.ts",
         "apps/server/test/hc-ui-start-and-report.test.ts",
         "apps/server/test/hc-scheduler-restart-and-followup.test.ts",
+        "apps/server/test/hc-default-on-dispatch.test.ts",
         "apps/web/test/hc-terminal-pane.test.ts",
         "apps/web/e2e/hc-terminal.spec.ts"
       ]

@@ -59,7 +59,7 @@ export async function restartFailedBuild(
     throw new HttpError(409, t('http.build.restart_phase', { phase: todoRecord.phase }));
   }
   const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
-  if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+  if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
     const hcService = deps.hcService;
     const currentRow = deps.db.transaction(() => {
       claimClientMessage(deps.db, buildId, body.clientMessageId, {

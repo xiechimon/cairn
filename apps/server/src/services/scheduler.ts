@@ -256,7 +256,7 @@ export function createScheduler(
       next: isRecurring(row.kind) ? nextRunAt : null,
       triggered: isTriggerKind(row.kind),
     };
-    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
       const hcService = deps.hcService;
       const binding = hcService.getTaskBinding(todoRow.teamId, todoRow.id);
       if (binding && binding.oscStatus?.state === 'working') {
@@ -377,7 +377,7 @@ export function createScheduler(
       .where(eq(todo.id, row.todoId))
       .get();
     if (!targetTodo) return false;
-    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
       const binding = deps.hcService.getTaskBinding(targetTodo.teamId, row.todoId);
       if (binding && binding.oscStatus?.state === 'working') {
         return true;

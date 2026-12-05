@@ -146,7 +146,7 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         });
         env = buildHcTaskEnv({
           taskId: body.taskId,
-          reportUrl: body.reportUrl ?? 'http://127.0.0.1:8787/api/hc/report',
+          reportUrl: body.reportUrl ?? svc.getReportUrl(),
           reportToken,
           secrets: body.secrets,
           harnessEnv: env,

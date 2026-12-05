@@ -163,7 +163,9 @@ export function startHcEventWatcher(
   void hcClientOf(ctx)
     .probe()
     .then((probe) => {
-      if (stopped || !probe.available) return;
+      if (stopped) return;
+      hcServiceOf(ctx).setAvailable(probe.available);
+      if (!probe.available) return;
       return connectAttempt(0);
     })
     .catch((err: unknown) => {

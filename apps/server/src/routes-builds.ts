@@ -223,8 +223,8 @@ export function registerBuildRoutes(app: Hono, ctx: AppContext): void {
     const row = requireProject(ctx, c.req.param('id'));
     const body = parseWith(startBuildsBodySchema, await jsonBody(c), 'body');
     if (body.assignment != null) throw new HttpError(410, AGENTS_REMOVED_MESSAGE);
-    if (isHcDispatchEnabled()) {
-      const hcService = hcServiceOf(ctx);
+    const hcService = hcServiceOf(ctx);
+    if (isHcDispatchEnabled(process.env, hcService)) {
       const todoRows = body.todoIds.map((todoId) => {
         const todoRow = ctx.db
           .select()

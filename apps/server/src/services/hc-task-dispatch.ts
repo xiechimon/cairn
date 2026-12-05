@@ -28,9 +28,15 @@ import { canTransitionPhase } from './phase.js';
 import type { TodoRow } from './todo-read.js';
 import { childrenOfTodo, getTodo, setTodoPhase } from './todos.js';
 
-export function isHcDispatchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+export function isHcDispatchEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+  hcService?: Pick<HcService, 'isAvailable'> | undefined,
+): boolean {
   const raw = env.CAIRN_HC_DISPATCH?.trim().toLowerCase();
-  return raw === '1' || raw === 'true';
+  if (raw === '1' || raw === 'true') return true;
+  if (raw === '0' || raw === 'false') return false;
+  if (env.VITEST !== undefined || env.NODE_ENV === 'test') return false;
+  return hcService?.isAvailable() === true;
 }
 
 export function hcHarnessFromProvider(provider: string | null | undefined): HcHarnessKind {
@@ -111,7 +117,7 @@ export async function dispatchTaskViaHc(
   });
   const env = buildHcTaskEnv({
     taskId: input.taskId,
-    reportUrl: input.reportUrl ?? 'http://127.0.0.1:8787/api/hc/report',
+    reportUrl: input.reportUrl ?? deps.hcService.getReportUrl(),
     reportToken,
     secrets: input.secrets,
     harnessEnv: harnessCmd?.env,

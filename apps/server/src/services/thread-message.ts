@@ -400,12 +400,12 @@ export async function messageThreadAsUser(
         }
         return result;
       } catch (err: unknown) {
-        if (!(isHcDispatchEnabled() && isHcTerminalGoneError(err))) {
+        if (!(isHcDispatchEnabled(process.env, hcService) && isHcTerminalGoneError(err))) {
           throw err;
         }
       }
     }
-    if (isHcDispatchEnabled()) {
+    if (isHcDispatchEnabled(process.env, hcService)) {
       if (row.latestBuildId === null && existingBinding === null) {
         throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
       }

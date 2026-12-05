@@ -70,7 +70,7 @@ export async function applyBuildStepAction(
   }
 
   if (body.action === 'confirm') {
-    if (isHcDispatchEnabled() && deps.hcService !== undefined) {
+    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
       if (todoRecord.phase !== 'confirm') {
         throw new HttpError(409, t('http.build.confirm_phase', { phase: todoRecord.phase }));
       }
