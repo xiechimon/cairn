@@ -8,6 +8,7 @@ import type { systemGitOps } from '../lib/git.js';
 import type { FetchLike } from '../lib/github.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import type { HcService } from './hc-client.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { VapidKeys } from './push.js';
 import type { Replacement } from './queued-send.js';
@@ -34,6 +35,7 @@ export interface BuildDeps extends CommitEffects {
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
   convHub?: ConversationStreamHub;
+  hcService?: HcService | undefined;
   reposDir?: string;
   box?: SecretBox;
   githubFetch?: FetchLike;

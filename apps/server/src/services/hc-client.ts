@@ -27,6 +27,16 @@ export class HcUnavailableError extends Error {
   }
 }
 
+export class HcRpcError extends Error {
+  readonly kind: string | undefined;
+
+  constructor(message: string, kind?: string) {
+    super(message);
+    this.name = 'HcRpcError';
+    this.kind = kind;
+  }
+}
+
 export interface HcProbeResult {
   available: boolean;
   version?: string | undefined;
@@ -323,7 +333,7 @@ export class HcClient {
             const errMsg = msg.error.message ?? 'hc rpc error';
             finish(() => {
               if (kind === 'unavailable') reject(new HcUnavailableError(errMsg));
-              else reject(new Error(errMsg));
+              else reject(new HcRpcError(errMsg, kind));
             });
             return;
           }
@@ -360,6 +370,17 @@ export class HcClient {
       all: includeFinished,
     });
     return res.terminals ?? [];
+  }
+
+  async getTerminal(target: string): Promise<HcTerminalInfo> {
+    validateTerminalTarget(target);
+    const res = await this.callRpc<HcTerminalInfo | { terminal?: HcTerminalInfo }>('terminal.get', {
+      terminal: target,
+    });
+    if ('terminal' in res && res.terminal && typeof res.terminal.address === 'string') {
+      return res.terminal;
+    }
+    return res as HcTerminalInfo;
   }
 
   async spawnTerminal(input: HcSpawnInput): Promise<HcTerminalInfo> {
@@ -614,6 +635,13 @@ export class HcClient {
   async killTerminal(target: string): Promise<void> {
     validateTerminalTarget(target);
     await this.callRpc('terminal.kill', { terminal: target });
+  }
+
+  async interruptTerminal(target: string): Promise<Record<string, unknown>> {
+    validateTerminalTarget(target);
+    return this.callRpc<Record<string, unknown>>('terminal.interrupt', {
+      terminal: target,
+    });
   }
 
   async openTerminalStream(
@@ -918,6 +946,21 @@ export class HcService {
     return out;
   }
 
+  findBindingByTerminalAcrossTeams(terminal: string): HcTaskBinding | null {
+    const shortTarget = terminal.includes('/')
+      ? (terminal.split('/').at(-1) ?? terminal)
+      : terminal;
+    for (const binding of this.bindings.values()) {
+      const boundShort = binding.terminalTarget.includes('/')
+        ? (binding.terminalTarget.split('/').at(-1) ?? binding.terminalTarget)
+        : binding.terminalTarget;
+      if (binding.terminalTarget === terminal || boundShort === shortTarget) {
+        return binding;
+      }
+    }
+    return null;
+  }
+
   applyTerminalEvent(input: { teamId: string; event: HcEventNotification }): HcTaskBinding | null {
     const terminal = input.event.terminal;
     if (!terminal) return null;
@@ -928,9 +971,38 @@ export class HcService {
       target.oscStatus = input.event.status ?? null;
     } else if (input.event.type === 'finished') {
       target.oscStatus = { state: 'done' };
+    } else if (input.event.type === 'restarted') {
+      target.oscStatus = { state: 'idle' };
     }
     target.updatedAt = Date.now();
     return target;
+  }
+
+  reconcileTerminals(terminals: readonly HcTerminalInfo[]): HcTaskBinding[] {
+    const reconciled: HcTaskBinding[] = [];
+    for (const term of terminals) {
+      const taskId = term.labels?.cairn_task_id?.trim() ?? '';
+      const teamId = term.labels?.cairn_team_id?.trim() ?? '';
+      if (taskId === '' || teamId === '') continue;
+      const slash = term.address.indexOf('/');
+      const machine = slash > 0 ? term.address.slice(0, slash) : null;
+      const harnessRaw = term.labels?.cairn_harness?.trim() ?? '';
+      const binding = this.bindTaskTerminal({
+        teamId,
+        taskId,
+        terminalTarget: term.address,
+        machine,
+        harness: harnessRaw !== '' ? harnessRaw : null,
+      });
+      const parsedStatus = parseOscStatus(term.status);
+      if (parsedStatus !== null) {
+        binding.oscStatus = parsedStatus;
+      } else if (term.state === 'finished') {
+        binding.oscStatus = { state: 'done' };
+      }
+      reconciled.push(binding);
+    }
+    return reconciled;
   }
 
   recordTakeoverClose(teamId: string, target: string, tailOutput: string): HcTaskBinding | null {

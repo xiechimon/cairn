@@ -22,6 +22,7 @@ import {
 } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { createServerLogger } from '../lib/logger.js';
 import { emitRuntimeBuildSpan } from '../runtime-otel.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
 import { settleParkedStep } from './build-step-park.js';
@@ -33,6 +34,7 @@ import {
 } from './build-stop-phase.js';
 import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { isClaimedStepDead } from './dispatch-timeouts.js';
+import { stopHcTask } from './hc-task-dispatch.js';
 import { announceMergeStepOutcome } from './merge-announcement.js';
 import { stopReturnPhase } from './phase.js';
 import { publishStepRow } from './quota-wait.js';
@@ -228,6 +230,23 @@ export function cancelBuild(
   const { db } = deps;
   const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
   if (!buildRow) return 'not-found';
+  const boundTodo = db
+    .select({ teamId: todo.teamId })
+    .from(todo)
+    .where(eq(todo.id, buildRow.todoId))
+    .get();
+  if (boundTodo && deps.hcService?.getTaskBinding(boundTodo.teamId, buildRow.todoId)) {
+    const hcService = deps.hcService;
+    void stopHcTask(
+      { ...deps, hcService },
+      { teamId: boundTodo.teamId, taskId: buildRow.todoId },
+    ).catch((err: unknown) => {
+      createServerLogger([], { name: 'build-stop' }).warn(
+        { err, todoId: buildRow.todoId },
+        'failed to stop bound hc terminal',
+      );
+    });
+  }
   const active = db
     .select()
     .from(step)

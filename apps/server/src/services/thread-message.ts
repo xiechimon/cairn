@@ -34,6 +34,7 @@ import {
   replayAfterConflict,
 } from './client-message.js';
 import { effectDedupeKey } from './external-effects.js';
+import { messageHcTask } from './hc-task-dispatch.js';
 import { assertProjectWritable } from './project-writable.js';
 import {
   nestedLedgerId,
@@ -365,6 +366,27 @@ export async function messageThreadAsUser(
       TASK_CLOSED,
     );
   assertProjectWritable(deps.db, row.teamId, row.projectId);
+  if (deps.hcService?.getTaskBinding(teamId, todoId)) {
+    const hcService = deps.hcService;
+    await messageHcTask({ ...deps, hcService }, { teamId, taskId: todoId, text: body.content });
+    const result: ThreadMessageResult = {
+      todoId: row.id,
+      conversationId: row.latestBuildId ?? row.id,
+      delivered: 'steer',
+    };
+    try {
+      recordInCoordinator(
+        deps,
+        row,
+        body,
+        { conversationId: result.conversationId, delivered: result.delivered },
+        origin,
+      );
+    } catch (error) {
+      return replayAfterConflict<ThreadMessageResult>(deps.db, row.id, body.clientMessageId, error);
+    }
+    return result;
+  }
   if (row.latestBuildId === null) {
     throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
   }

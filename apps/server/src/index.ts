@@ -66,6 +66,7 @@ import { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './services/external-effects.js';
 import { killInFlightPick } from './services/fs-pick.js';
 import { refreshingGithubFetch } from './services/github-connection.js';
+import { startHcEventWatcher } from './services/hc-event-watcher.js';
 import { attachHcTerminalSockets } from './services/hc-terminal-socket.js';
 import { createImService } from './services/im/core.js';
 import { liveImEnv } from './services/im/env.js';
@@ -631,6 +632,7 @@ void reconcileEffects(db, effectRegistry)
 computerScreens.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopHcTerminals = attachHcTerminalSockets(server, ctx);
+const stopHcWatcher = startHcEventWatcher(ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 const webrtcHost = startWebRtcHostBridge({
   ctx,
@@ -685,6 +687,7 @@ async function shutdown(): Promise<void> {
       computerScreens.close();
       stopTeamStreams();
       stopHcTerminals();
+      void stopHcWatcher();
       stopUnclaimedUpgrades();
     },
   });

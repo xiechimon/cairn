@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-export const SUPPORTED_HC_HARNESSES = ['claude', 'devin', 'agy', 'pi'] as const;
+export const SUPPORTED_HC_HARNESSES = ['claude', 'codex', 'devin', 'agy', 'pi'] as const;
 export type HcHarnessKind = (typeof SUPPORTED_HC_HARNESSES)[number];
 
 export interface HcHarnessSpec {
@@ -47,6 +47,11 @@ export function buildHarnessCommand(spec: HcHarnessSpec): HcHarnessCommand {
       if (spec.mcpConfigPath) argv.push('--mcp-config', spec.mcpConfigPath);
       if (spec.briefPath) argv.push('--append-system-prompt-file', spec.briefPath);
       if (spec.permissionMode) argv.push('--permission-mode', spec.permissionMode);
+      if (spec.model) argv.push('--model', spec.model);
+      return { argv, env: {} };
+    }
+    case 'codex': {
+      const argv = ['codex', '--no-daemon'];
       if (spec.model) argv.push('--model', spec.model);
       return { argv, env: {} };
     }

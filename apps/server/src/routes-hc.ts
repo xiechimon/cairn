@@ -156,7 +156,12 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
 
       const labels =
         body.taskId !== undefined
-          ? { ...(body.labels ?? {}), cairn_task_id: body.taskId }
+          ? {
+              ...(body.labels ?? {}),
+              cairn_task_id: body.taskId,
+              cairn_team_id: teamId,
+              ...(body.harness ? { cairn_harness: body.harness.kind } : {}),
+            }
           : body.labels;
 
       const spawned = await hcClientOf(ctx).spawnTerminal({
@@ -172,13 +177,14 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
         const terminalTarget = body.machine
           ? `${body.machine}/${spawned.address}`
           : spawned.address;
-        svc.bindTaskTerminal({
+        const binding = svc.bindTaskTerminal({
           teamId,
           taskId: body.taskId,
           terminalTarget,
           machine: body.machine ?? null,
           harness: body.harness?.kind ?? null,
         });
+        ctx.hub.publish(teamId, () => ({ type: 'hc_task', binding }));
       }
       return c.json(spawned, 201);
     } catch (err) {

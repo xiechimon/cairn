@@ -910,7 +910,9 @@
           "apps/server/src/services/dispatch-eligibility.ts",
           "apps/server/src/routes-hc.ts",
           "apps/server/src/services/hc-client.ts",
+          "apps/server/src/services/hc-event-watcher.ts",
           "apps/server/src/services/hc-harness.ts",
+          "apps/server/src/services/hc-task-dispatch.ts",
           "apps/server/src/services/hc-terminal-socket.ts"
         ],
         "other": [
@@ -955,7 +957,8 @@
         "docs/spec/26-pi-session-runtime-and-trust-surface.md",
         "docs/design/hc-execution-substrate.md",
         "docs/design/hc-events-substrate.md",
-        "docs/design/hc-pty-terminal-ui.md"
+        "docs/design/hc-pty-terminal-ui.md",
+        "docs/design/hc-watcher-and-task-dispatch.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
@@ -964,6 +967,7 @@
         "apps/server/test/hc-harness.test.ts",
         "apps/server/test/hc-substrate.test.ts",
         "apps/server/test/hc-events.test.ts",
+        "apps/server/test/hc-phase2-watcher-dispatch.test.ts",
         "apps/web/test/hc-terminal-pane.test.ts",
         "apps/web/e2e/hc-terminal.spec.ts"
       ]
