@@ -2,7 +2,5 @@
   "pattern": "\\bpr-evidence\\b",
   "canary": "pr-evidence-gate.py",
   "reason": "there is no pull request evidence gate; AGENTS.md (Ship) is how work lands",
-  "baseline": {
-    "docs/spec/28-bootstrap-closed-loop-self-authored-self-merged.md": 3
-  }
+  "baseline": {}
 }

@@ -1,5 +1,6 @@
 {
   "pattern": "cairn-orb-computer-|\\b(?:ORB_TOOLS|orbComputer|secretGateway|httpSecrets|withheldSecrets|SecretSurface|P8_OrbOnlyOnOrb)\\b|machinectl clone cairn-orb-base",
   "canary": "cairn-orb-computer-",
-  "reason": "standalone VM/Orb computer dispatch, secret-gateway wire fields, and P8_OrbOnlyOnOrb TLA specs were removed; only host computer control and RealScreen desktop control remain"
+  "reason": "standalone VM/Orb computer dispatch, secret-gateway wire fields, and P8_OrbOnlyOnOrb TLA specs were removed; only host computer control and RealScreen desktop control remain",
+  "baseline": {}
 }

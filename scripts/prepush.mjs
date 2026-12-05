@@ -47,6 +47,7 @@ export const prepushModules = [
   'scripts/agent-instruction-budget-gate.mjs',
   'scripts/agent-instruction-budget.json',
   'scripts/skill-contract-gate.mjs',
+  'scripts/i18n-key-usage-gate.mjs',
 ];
 
 export const ciOnlyScripts = {
@@ -117,6 +118,7 @@ export const selfTests = [
   'scripts/agent-instruction-budget-gate.test.mjs',
   'scripts/skill-contract-gate.test.mjs',
   'scripts/tla-coverage.test.mjs',
+  'scripts/i18n-key-usage-gate.test.mjs',
 ];
 
 const selfTest = ['node', '--test', ...selfTests];
@@ -225,6 +227,7 @@ export function prepushPlan(paths, mode = 'local', forceFull = false) {
     language,
     publicContent,
     ['node', 'scripts/cjk-literal-gate.mjs'],
+    ['node', 'scripts/i18n-key-usage-gate.mjs'],
     ['node', 'scripts/doc-refs-gate.mjs'],
     ['node', 'scripts/doc-retired-terms-gate.mjs'],
     ['node', 'scripts/claim-proof-gate.mjs'],
