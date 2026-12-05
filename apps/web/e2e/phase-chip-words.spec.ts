@@ -10,9 +10,9 @@ async function openPanel(page: Page) {
   await pressAndExpect(page, 'Meta+k', panel(page));
 }
 
-test('side chat: the fresh task status reads `空闲`', async ({ page }) => {
+test('side chat: the fresh task status reads `尚未开始`', async ({ page }) => {
   await page.goto('/app/todo/fresh-probe?scenario=23');
-  await expect(page.getByTestId('side-chat-status')).toContainText('空闲');
+  await expect(page.getByTestId('side-chat-status')).toContainText('尚未开始');
 });
 
 test('search rows: fresh reads `待开始`, a migrated review task and a done task read `已完成`', async ({ page }) => {

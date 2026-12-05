@@ -94,6 +94,6 @@ export function threadCopy(todo: TodoRecord): ThreadCopy {
     case 'todo':
       return todo.section === 'working'
         ? { state: STATUS_WORDS.running, reason: '正在启动' }
-        : { state: STATUS_WORDS.idle, reason: '尚未开始' };
+        : { state: STATUS_WORDS.notStarted, reason: '尚未开始' };
   }
 }

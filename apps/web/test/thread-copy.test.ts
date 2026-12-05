@@ -145,6 +145,22 @@ describe('threadCopy', () => {
     expect(lookup.where).toBeNull();
   });
 
+  it('a task that was never started reads as not started in one word, never as idle', () => {
+    for (const section of [undefined, 'up_next'] as const) {
+      expect(threadCopy(todo({ phase: 'todo', section }))).toEqual({
+        state: '尚未开始',
+        reason: '尚未开始',
+      });
+    }
+  });
+
+  it('a todo task already in the working section still reads as starting up', () => {
+    expect(threadCopy(todo({ phase: 'todo', section: 'working' }))).toEqual({
+      state: '运行中',
+      reason: '正在启动',
+    });
+  });
+
   it('an ordinary building task still says it is working', () => {
     expect(threadCopy(todo({})).reason).toBe('正在动手');
   });

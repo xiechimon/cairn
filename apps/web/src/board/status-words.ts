@@ -11,7 +11,7 @@ export const STATUS_WORDS = {
   done: '已完成',
   stopped: '已停止',
   archived: '已归档',
-  idle: '空闲',
+  notStarted: '尚未开始',
   waiting: '待开始',
 } as const;
 
