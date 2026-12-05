@@ -266,6 +266,7 @@ const RESOURCES = [
   'no-layout-shift',
   'loading-ux-and-zero-reload',
   'web-vitals-perf',
+  'hc-machine-and-harness',
 ];
 export const SHARED_SURFACE_ONLY = [
   'cds-motion',

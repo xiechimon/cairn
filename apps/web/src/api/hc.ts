@@ -83,3 +83,148 @@ export function useHcTaskBinding(teamId: string | undefined, taskId: string, ena
     retry: false,
   });
 }
+
+export type HcMachineWeight = 'prefer' | 'normal' | 'less_often' | 'manual_only';
+
+export interface HcMachineInfo {
+  name: string;
+  state?: string | undefined;
+  target?: string | undefined;
+  keeps_running_after_logout?: boolean | null;
+}
+
+export interface HcMachinePolicyEntry {
+  machine: string;
+  policy: {
+    weight: HcMachineWeight;
+    workspaceRoot?: string | undefined;
+    projectPaths?: Record<string, string> | undefined;
+  };
+}
+
+export interface HcHarnessVersionInfo {
+  harness: 'claude' | 'devin' | 'pi' | 'agy';
+  installed: boolean;
+  binPath: string | null;
+  version: string | null;
+  ownership: string;
+  canAutoUpdate: boolean;
+  manualHint?: string | undefined;
+}
+
+export async function fetchHcMachines(teamId: string): Promise<HcMachineInfo[]> {
+  const res = await api.get<{ machines?: HcMachineInfo[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/machines`,
+  );
+  return res.machines ?? [];
+}
+
+export function hcMachinesQueryKey(teamId: string) {
+  return ['hc-machines', teamId] as const;
+}
+
+export function useHcMachines(teamId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: hcMachinesQueryKey(teamId ?? ''),
+    queryFn: () =>
+      teamId === undefined ? Promise.resolve([] as HcMachineInfo[]) : fetchHcMachines(teamId),
+    enabled: enabled && teamId !== undefined,
+    staleTime: 10_000,
+  });
+}
+
+export async function fetchHcMachinePolicies(teamId: string): Promise<HcMachinePolicyEntry[]> {
+  const res = await api.get<{ policies?: HcMachinePolicyEntry[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/machines/policies`,
+  );
+  return res.policies ?? [];
+}
+
+export function hcMachinePoliciesQueryKey(teamId: string) {
+  return ['hc-machine-policies', teamId] as const;
+}
+
+export function useHcMachinePolicies(teamId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: hcMachinePoliciesQueryKey(teamId ?? ''),
+    queryFn: () =>
+      teamId === undefined
+        ? Promise.resolve([] as HcMachinePolicyEntry[])
+        : fetchHcMachinePolicies(teamId),
+    enabled: enabled && teamId !== undefined,
+    staleTime: 10_000,
+  });
+}
+
+export function setHcMachinePolicy(
+  teamId: string,
+  machine: string,
+  policy: HcMachinePolicyEntry['policy'],
+) {
+  return api.put<{ machine: string; policy: HcMachinePolicyEntry['policy'] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/machines/${encodeURIComponent(machine)}/policy`,
+    policy,
+  );
+}
+
+export function connectHcMachine(teamId: string, machine: string) {
+  return api.post<Record<string, unknown>>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/machines/${encodeURIComponent(machine)}/connect`,
+    {},
+  );
+}
+
+export async function fetchHcHarnessVersions(
+  teamId: string,
+  machine?: string,
+): Promise<HcHarnessVersionInfo[]> {
+  const suffix = machine === undefined ? '' : `?machine=${encodeURIComponent(machine)}`;
+  const res = await api.get<{ harnesses?: HcHarnessVersionInfo[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/harnesses/versions${suffix}`,
+  );
+  return res.harnesses ?? [];
+}
+
+export function hcHarnessVersionsQueryKey(teamId: string, machine: string | undefined) {
+  return ['hc-harness-versions', teamId, machine ?? ''] as const;
+}
+
+export function useHcHarnessVersions(
+  teamId: string | undefined,
+  machine: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: hcHarnessVersionsQueryKey(teamId ?? '', machine),
+    queryFn: () =>
+      teamId === undefined
+        ? Promise.resolve([] as HcHarnessVersionInfo[])
+        : fetchHcHarnessVersions(teamId, machine),
+    enabled: enabled && teamId !== undefined,
+    staleTime: 15_000,
+  });
+}
+
+export function updateHcHarness(
+  teamId: string,
+  input: { harness: HcHarnessVersionInfo['harness']; machine?: string | undefined },
+) {
+  return api.post<Record<string, unknown>>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/harnesses/update`,
+    input,
+  );
+}
+
+export function startHcProfileLogin(
+  teamId: string,
+  input: {
+    harness: HcHarnessVersionInfo['harness'];
+    profileId: string;
+    machine?: string | undefined;
+  },
+) {
+  return api.post<{ terminal?: { address?: string | undefined } }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/profiles/login`,
+    input,
+  );
+}

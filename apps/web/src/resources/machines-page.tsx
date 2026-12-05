@@ -13,6 +13,7 @@ import { useI18n } from '../i18n/provider.js';
 import { PageShell } from '../pages/shell.js';
 import { CreateMachineDialog } from './create-machine-dialog.js';
 import { DesktopHostPanel } from './desktop-host-panel.js';
+import { HcMachinesPanel } from './hc-machines-panel.js';
 import { MACHINES_HREF } from './hrefs.js';
 import { orderMachines } from './machine-order.js';
 import { MachineRowView } from './machine-row.js';
@@ -102,6 +103,7 @@ export function MachinesPage() {
           </SettingsPanel>
         </QueryBoundary>
         <DesktopHostPanel />
+        <HcMachinesPanel teamId={teamId} live={live} />
       </div>
       <CreateMachineDialog open={addOpen} onClose={() => setAddOpen(false)} teamId={teamId} />
     </PageShell>
