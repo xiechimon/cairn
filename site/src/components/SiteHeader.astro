@@ -61,6 +61,13 @@ const t = copy[lang];
 <script is:inline>
   (() => {
     const root = document.documentElement;
+    const header = document.querySelector('header.site-nav');
+    const syncScroll = () => {
+      header?.classList.toggle('is-scrolled', window.scrollY > 12);
+    };
+    syncScroll();
+    window.addEventListener('scroll', syncScroll, { passive: true });
+
     const themeToggle = document.getElementById('theme-toggle');
     const syncThemeLabel = () => {
       if (!themeToggle) return;
@@ -95,21 +102,40 @@ const t = copy[lang];
     position: sticky;
     top: 0;
     z-index: 40;
-    background: color-mix(in srgb, var(--sheet) 82%, transparent);
+    background-color: color-mix(in srgb, var(--sheet) 82%, transparent);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 0 transparent;
+    transition:
+      box-shadow 150ms ease-out,
+      border-color 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+  .site-nav.is-scrolled {
+    background-color: color-mix(in srgb, var(--sheet) 92%, transparent);
+    border-bottom-color: var(--line-strong);
+    box-shadow:
+      0 4px 16px rgb(24 24 24 / 0.06),
+      0 1px 2px rgb(24 24 24 / 0.04);
+  }
+  :global(html[data-theme="dark"]) .site-nav.is-scrolled {
+    box-shadow:
+      0 6px 20px rgb(0 0 0 / 0.36),
+      0 1px 2px rgb(0 0 0 / 0.24);
   }
   .nav-inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     height: 56px;
   }
   .brand {
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
     min-height: 36px;
     padding: 4px 0;
     text-decoration: none;
@@ -118,11 +144,13 @@ const t = copy[lang];
     font-size: 18px;
     font-weight: 500;
     line-height: 1;
+    white-space: nowrap;
   }
   .nav-links {
     display: flex;
     align-items: center;
     gap: 2px;
+    min-width: 0;
   }
   .nav-links a {
     display: inline-flex;
@@ -133,6 +161,10 @@ const t = copy[lang];
     color: var(--ink-2);
     font-size: 14px;
     text-decoration: none;
+    white-space: nowrap;
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out;
   }
   .nav-links a:hover,
   .icon-btn:hover {
@@ -141,26 +173,45 @@ const t = copy[lang];
   }
   .nav-links .cta {
     gap: 6px;
+    flex-shrink: 0;
     margin-left: 8px;
     padding: 6px 14px;
     border-radius: 999px;
     background: var(--primary);
     color: var(--on-primary);
     font-weight: 500;
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.14);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      0 1px 2px rgb(0 0 0 / 0.14);
+    transition:
+      opacity 150ms ease-out,
+      box-shadow 150ms ease-out,
+      transform 120ms ease-out;
   }
   .nav-links .cta:hover {
     background: var(--primary);
     color: var(--on-primary);
-    opacity: 0.9;
+    opacity: 0.92;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.28),
+      0 2px 6px rgb(0 0 0 / 0.18);
+  }
+  .nav-links .cta:active {
+    transform: scale(0.98);
   }
   .nav-links .cta svg {
     width: 14px;
     height: 14px;
+    flex: none;
+    transition: transform 150ms ease-out;
+  }
+  .nav-links .cta:hover svg {
+    transform: translateX(2px);
   }
   .icon-btn {
     display: inline-grid;
     place-items: center;
+    flex-shrink: 0;
     width: 36px;
     height: 36px;
     padding: 0;
@@ -170,6 +221,9 @@ const t = copy[lang];
     color: var(--ink-2);
     cursor: pointer;
     position: relative;
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out;
   }
   .icon-btn svg {
     position: absolute;
@@ -177,7 +231,42 @@ const t = copy[lang];
     margin: auto;
     width: 20px;
     height: 20px;
-    transition: opacity 300ms cubic-bezier(0.2, 0, 0, 1), filter 300ms cubic-bezier(0.2, 0, 0, 1), scale 300ms cubic-bezier(0.2, 0, 0, 1);
+    transition:
+      opacity 150ms ease-out,
+      filter 150ms ease-out,
+      scale 150ms ease-out;
+  }
+  @media (max-width: 640px) {
+    .nav-inner {
+      gap: 8px;
+    }
+    .brand {
+      gap: 6px;
+      font-size: 17px;
+    }
+    .nav-links .gh,
+    .nav-links .anchor {
+      display: none;
+    }
+    .nav-links a {
+      min-width: 38px;
+      min-height: 38px;
+      padding: 6px 8px;
+      font-size: 13.5px;
+      justify-content: center;
+    }
+    .nav-links .cta {
+      min-width: 0;
+      min-height: 36px;
+      margin-left: 4px;
+      padding: 6px 12px;
+      gap: 5px;
+      font-size: 13.5px;
+    }
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+    }
   }
   @media (pointer: coarse) {
     .brand {
@@ -189,29 +278,29 @@ const t = copy[lang];
       min-height: 44px;
       justify-content: center;
     }
+    .nav-links .cta {
+      min-height: 44px;
+      padding: 6px 12px;
+    }
     .icon-btn {
       width: 44px;
       height: 44px;
     }
   }
-  @media (max-width: 640px) {
-    .nav-links .gh, .nav-links .anchor {
-      display: none;
-    }
-    .nav-links a {
-      min-width: 44px;
-      min-height: 44px;
-      padding: 6px 10px;
-      justify-content: center;
-    }
-    .nav-links .cta {
-      min-width: 0;
-      min-height: 34px;
-      margin-left: 4px;
-    }
+  @media (prefers-reduced-motion: reduce) {
+    .site-nav,
+    .nav-links a,
+    .nav-links .cta,
+    .nav-links .cta svg,
     .icon-btn {
-      width: 44px;
-      height: 44px;
+      transition: none;
+    }
+    .nav-links .cta:active,
+    .nav-links .cta:hover svg {
+      transform: none;
+    }
+    .icon-btn svg {
+      transition: opacity 150ms ease-out;
     }
   }
 </style>
