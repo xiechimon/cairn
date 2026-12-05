@@ -899,10 +899,28 @@ async function checkAttachment(page, ctx) {
     .filter({ hasText: TXT_BODY.split('\n')[0] })
     .waitFor({ timeout: UI_WAIT_MS });
   await shown('notes.txt').waitFor({ timeout: UI_WAIT_MS });
-  const files = panel.getByTestId('side-panel-files');
-  await files.waitFor({ timeout: UI_WAIT_MS });
-  const open = Number(((await files.getAttribute('aria-label')) ?? '').match(/\d+$/)?.[0]);
-  assert.equal(open, 3, `expected three open files, saw ${open}`);
+  await shown('notes.txt').click();
+  const files = page.getByTestId('artifact-switch-file');
+  await files.first().waitFor({ timeout: UI_WAIT_MS });
+  const openCount = await files.count();
+  assert.equal(
+    openCount,
+    IMAGE_NAMES.length + 1,
+    `expected three open files in the title menu, saw ${openCount}`,
+  );
+  for (const name of [...IMAGE_NAMES, 'notes.txt']) {
+    assert.equal(
+      await files.filter({ hasText: name }).count(),
+      1,
+      `title menu missing open file ${name}`,
+    );
+  }
+  assert.equal(
+    await files.filter({ hasText: 'notes.txt' }).first().getAttribute('aria-current'),
+    'true',
+    'title menu does not mark notes.txt current',
+  );
+  await page.keyboard.press('Escape');
   await panel.getByTestId('artifact-close').click();
   await panel.waitFor({ state: 'detached', timeout: UI_WAIT_MS });
   return `${IMAGE_NAMES[0]}, ${IMAGE_NAMES[1]} and notes.txt opened in the artifact panel`;
