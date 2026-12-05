@@ -895,6 +895,11 @@
       "centrality": 1,
       "status": "shipped",
       "code": {
+        "web": [
+          "apps/web/src/api/hc.ts",
+          "apps/web/src/board/hc-terminal-pane.tsx",
+          "apps/web/src/board/side-chat.tsx"
+        ],
         "daemon": [
           "apps/daemon/src/backend",
           "apps/daemon/src/runner.ts",
@@ -949,7 +954,8 @@
         "docs/design/runtime-memory-out-of-tree.md",
         "docs/spec/26-pi-session-runtime-and-trust-surface.md",
         "docs/design/hc-execution-substrate.md",
-        "docs/design/hc-events-substrate.md"
+        "docs/design/hc-events-substrate.md",
+        "docs/design/hc-pty-terminal-ui.md"
       ],
       "evidence": [
         "apps/daemon/test/acp.test.ts",
@@ -957,7 +963,9 @@
         "integration/test/pi-session-policy.test.ts",
         "apps/server/test/hc-harness.test.ts",
         "apps/server/test/hc-substrate.test.ts",
-        "apps/server/test/hc-events.test.ts"
+        "apps/server/test/hc-events.test.ts",
+        "apps/web/test/hc-terminal-pane.test.ts",
+        "apps/web/e2e/hc-terminal.spec.ts"
       ]
     },
     {

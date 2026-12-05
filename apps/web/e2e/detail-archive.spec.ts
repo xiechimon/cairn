@@ -187,6 +187,7 @@ async function setup(page: Page, phase = 'building', archivedAt: number | null =
       '/api/teams/team-archive/claude-subscriptions': [],
       '/api/teams/team-archive/devin-subscriptions': [],
       '/api/teams/team-archive/antigravity-subscriptions': [],
+      '/api/teams/team-archive/hc/tasks/todo-archive': { binding: null },
       '/api/capabilities': { thinkingLevels: [] },
       '/api/computers': { computers: [] },
     };

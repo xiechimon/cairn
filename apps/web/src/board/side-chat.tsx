@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useTaskModelControl } from '../api/conversation-model.js';
+import { useHcTaskBinding } from '../api/hc.js';
 import { usePrs } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { dismissNotificationForEntity } from '../api/sse.js';
@@ -53,6 +54,7 @@ import { inlineArtifactKey, registerInlineArtifact } from './artifact/inline-art
 import { type EngineRunView, engineTranscript } from './engine-run.js';
 import { EngineQuestion, EngineRawView } from './engine-run-view.js';
 import { type FileTarget, OpenFileContext } from './file-pane.js';
+import { HcTerminalPane } from './hc-terminal-pane.js';
 import { useOpenCoordinatorThread } from './open-composer.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import {
@@ -953,6 +955,7 @@ function ReadyThread({
     );
   };
   const effectiveView: ThreadView = view === 'raw' && engine !== undefined ? 'raw' : 'chat';
+  const hcBinding = useHcTaskBinding(teamId, todo.id, live && todo.archivedAt == null);
   const trace = useTraceNav('task');
   const tracing = trace.tracing && effectiveView === 'chat';
   return (
@@ -977,29 +980,33 @@ function ReadyThread({
         />
       </Head>
       {tracing && <RunTraceDialog scope={{ kind: 'task', todoId: todo.id }} nav={trace} />}
-      <ThreadBody
-        chat={chat}
-        todo={todo}
-        actions={actions}
-        view={effectiveView}
-        changesOpen={changesOpen}
-        onChangesOpen={onChangesOpen}
-        origin={origin}
-        onJumpToOrigin={jumpToOrigin}
-        updates={updates}
-        onClose={onClose}
-        engine={engine}
-        pr={
-          prs.status === 'error' || (prs.status === 'success' && prRows.length > 0) ? (
-            <ThreadPrPanel
-              status={prs.status}
-              rows={prRows}
-              onViewChanges={openChanges}
-              onRetry={() => void prs.refetch()}
-            />
-          ) : null
-        }
-      />
+      {hcBinding.data != null && teamId !== undefined && effectiveView !== 'raw' ? (
+        <HcTerminalPane teamId={teamId} binding={hcBinding.data} />
+      ) : (
+        <ThreadBody
+          chat={chat}
+          todo={todo}
+          actions={actions}
+          view={effectiveView}
+          changesOpen={changesOpen}
+          onChangesOpen={onChangesOpen}
+          origin={origin}
+          onJumpToOrigin={jumpToOrigin}
+          updates={updates}
+          onClose={onClose}
+          engine={engine}
+          pr={
+            prs.status === 'error' || (prs.status === 'success' && prRows.length > 0) ? (
+              <ThreadPrPanel
+                status={prs.status}
+                rows={prRows}
+                onViewChanges={openChanges}
+                onRetry={() => void prs.refetch()}
+              />
+            ) : null
+          }
+        />
+      )}
     </>
   );
 }

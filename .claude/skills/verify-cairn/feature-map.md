@@ -137,12 +137,12 @@ Reach:
 
 - Web routes: none
 - Keyboard shortcuts in its code: none
-- Test ids in its code: none
+- Test ids in its code: `engine-run`, `hc-terminal-connection`, `hc-terminal-osc-state`, `hc-terminal-pane`, `hc-terminal-reconnect`, `home-c`, `plain-folder-conflict`, `queued-capsules-standalone`, `side-chat`, `side-chat-back`, `side-chat-changes`, `side-chat-changes-body`, `side-chat-changes-toggle`, `side-chat-collapse`, `side-chat-file`, `side-chat-full-file`, `side-chat-panel`, `side-chat-send-error`, `side-chat-status`, `side-chat-unavailable`, `side-chat-unsent-text`, `undo-task-changes`, `undo-task-changes-done`
 - Verify recipes: [.claude/skills/verify-cairn/features/local-daemon-executor.md](features/local-daemon-executor.md)
 - Research: [docs/research/1607-acp-execution-surface.md](../../../docs/research/1607-acp-execution-surface.md), [docs/research/r4-foundation.md](../../../docs/research/r4-foundation.md), [docs/research/r10-multica-runtime.md](../../../docs/research/r10-multica-runtime.md), [docs/research/r11-runtime-gap.md](../../../docs/research/r11-runtime-gap.md), [docs/research/herdr-multica-parity.md](../../../docs/research/herdr-multica-parity.md)
 - Frontend design: n/a: harness choice surfaces through routing settings and the thread's model line
-- Backend design: [docs/spec/17-dual-runtime-execution-surface.md](../../../docs/spec/17-dual-runtime-execution-surface.md), [docs/design/runtime-memory-out-of-tree.md](../../../docs/design/runtime-memory-out-of-tree.md), [docs/spec/26-pi-session-runtime-and-trust-surface.md](../../../docs/spec/26-pi-session-runtime-and-trust-surface.md), [docs/design/hc-execution-substrate.md](../../../docs/design/hc-execution-substrate.md), [docs/design/hc-events-substrate.md](../../../docs/design/hc-events-substrate.md)
-- Evidence: `apps/daemon/test/acp.test.ts`, `apps/daemon/test/runner-runtime.test.ts`, `integration/test/pi-session-policy.test.ts`, `apps/server/test/hc-harness.test.ts`, `apps/server/test/hc-substrate.test.ts`, `apps/server/test/hc-events.test.ts`
+- Backend design: [docs/spec/17-dual-runtime-execution-surface.md](../../../docs/spec/17-dual-runtime-execution-surface.md), [docs/design/runtime-memory-out-of-tree.md](../../../docs/design/runtime-memory-out-of-tree.md), [docs/spec/26-pi-session-runtime-and-trust-surface.md](../../../docs/spec/26-pi-session-runtime-and-trust-surface.md), [docs/design/hc-execution-substrate.md](../../../docs/design/hc-execution-substrate.md), [docs/design/hc-events-substrate.md](../../../docs/design/hc-events-substrate.md), [docs/design/hc-pty-terminal-ui.md](../../../docs/design/hc-pty-terminal-ui.md)
+- Evidence: `apps/daemon/test/acp.test.ts`, `apps/daemon/test/runner-runtime.test.ts`, `integration/test/pi-session-policy.test.ts`, `apps/server/test/hc-harness.test.ts`, `apps/server/test/hc-substrate.test.ts`, `apps/server/test/hc-events.test.ts`, `apps/web/test/hc-terminal-pane.test.ts`, `apps/web/e2e/hc-terminal.spec.ts`
 
 ### memory
 

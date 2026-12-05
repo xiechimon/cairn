@@ -3637,4 +3637,7 @@ export const EN: Record<string, string> = {
   '已有同名技能，先改名或删除它再恢复。':
     'A skill with this name already exists. Rename or delete it, then restore.',
   '恢复技能失败，请重试。': 'Could not restore the skill. Try again.',
+  '连接终端…': 'Connecting terminal…',
+  终端已退出: 'Terminal exited',
+  连接出错: 'Connection error',
 };

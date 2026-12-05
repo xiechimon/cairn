@@ -46,6 +46,7 @@ const BOARD = [
   'loading-ux-and-zero-reload',
   'web-vitals-perf',
   'unified-side-panel',
+  'hc-terminal',
 ];
 const SIDEBAR = [
   'usage-page',
@@ -167,6 +168,7 @@ const CHIEF = [
   'loading-ux-and-zero-reload',
   'web-vitals-perf',
   'unified-side-panel',
+  'hc-terminal',
 ];
 const AGENT = [
   'menu-keys',
