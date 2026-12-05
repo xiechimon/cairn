@@ -25,6 +25,35 @@ export function rasterRatio(viewport: { width: number; height: number }, ratio: 
   return Math.min(ratio, cap);
 }
 
+const BASE_RASTER_PIXELS = 2 ** 21;
+const DETAIL_RASTER_PIXELS = 2 ** 23;
+
+export function detailNeeded(viewport: { width: number; height: number }, ratio: number): boolean {
+  return rasterRatio(viewport, ratio) < ratio;
+}
+
+export function baseRatio(viewport: { width: number; height: number }, ratio: number): number {
+  const cap = Math.sqrt(BASE_RASTER_PIXELS / Math.max(1, viewport.width * viewport.height));
+  return Math.min(ratio, cap);
+}
+
+export function detailRect(
+  viewport: { width: number; height: number },
+  visible: { x: number; y: number; width: number; height: number },
+  ratio: number,
+): { x: number; y: number; width: number; height: number } {
+  const visiblePixels = Math.max(1, visible.width * visible.height * ratio * ratio);
+  const maxLinear = Math.sqrt(DETAIL_RASTER_PIXELS / visiblePixels);
+  const overflow = Math.min(1, Math.max(0, (maxLinear - 1) / 2));
+  const growX = visible.width * overflow;
+  const growY = visible.height * overflow;
+  const x = Math.max(0, visible.x - growX);
+  const y = Math.max(0, visible.y - growY);
+  const maxX = Math.min(viewport.width, visible.x + visible.width + growX);
+  const maxY = Math.min(viewport.height, visible.y + visible.height + growY);
+  return { x, y, width: Math.max(1, maxX - x), height: Math.max(1, maxY - y) };
+}
+
 function useSettled(value: number, delayMs: number): number {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
@@ -469,6 +498,7 @@ function PdfPages({
           scale={scale}
           settledScale={settledScale}
           near={index >= shown.first && index <= shown.last}
+          stage={stage}
         />
       ))}
       {opened.doc.numPages > MAX_PAGES && (
@@ -488,6 +518,7 @@ function PdfPage({
   scale,
   settledScale,
   near,
+  stage = null,
   textLayer = true,
 }: {
   pdfjs: PdfJs;
@@ -497,44 +528,100 @@ function PdfPage({
   scale: number;
   settledScale: number;
   near: boolean;
+  stage?: HTMLElement | null;
   textLayer?: boolean;
 }) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const rasterRef = useRef<HTMLDivElement | null>(null);
+  const detailRef = useRef<HTMLDivElement | null>(null);
   const textRef = useRef<HTMLDivElement | null>(null);
   const doneScale = useRef<number | null>(null);
+  const doneDetail = useRef<{
+    scale: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [drawn, setDrawn] = useState(false);
   const cssScale = scale * CSS_UNITS;
   const rasterScale = settledScale * CSS_UNITS;
   const moving = scale !== settledScale;
+  const [viewTick, setViewTick] = useState(0);
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+  const detailCapable =
+    stage != null &&
+    detailNeeded({ width: size.width * rasterScale, height: size.height * rasterScale }, dpr);
+  useEffect(() => {
+    if (stage == null || !detailCapable || !near) return;
+    let timer = 0;
+    const bump = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setViewTick((tick) => tick + 1), RASTER_SETTLE_MS);
+    };
+    stage.addEventListener('scroll', bump, { passive: true });
+    const observer = new ResizeObserver(bump);
+    observer.observe(stage);
+    return () => {
+      window.clearTimeout(timer);
+      stage.removeEventListener('scroll', bump);
+      observer.disconnect();
+    };
+  }, [stage, detailCapable, near]);
   useEffect(() => {
     const raster = rasterRef.current;
     const text = textRef.current;
-    if (!near || moving || doneScale.current === rasterScale || raster === null || text === null)
-      return;
+    if (!near || moving || raster === null || text === null) return;
     let live = true;
     let task: ReturnType<PDFPageProxy['render']> | null = null;
     let words: InstanceType<PdfJs['TextLayer']> | null = null;
     void doc.getPage(number).then(async (page) => {
       if (!live) return;
       const viewport = page.getViewport({ scale: rasterScale });
-      const ratio = rasterRatio(viewport, window.devicePixelRatio || 1);
-      const buffer = document.createElement('canvas');
-      buffer.className = 'block size-full';
-      buffer.width = Math.floor(viewport.width * ratio);
-      buffer.height = Math.floor(viewport.height * ratio);
-      task = page.render({
-        canvas: buffer,
-        viewport,
-        ...(ratio === 1 ? {} : { transform: [ratio, 0, 0, ratio, 0, 0] }),
-      });
-      try {
-        await task.promise;
-      } catch {
-        return;
+      const dpr = window.devicePixelRatio || 1;
+      if (detailNeeded(viewport, dpr)) {
+        const base = baseRatio(viewport, dpr);
+        const baseWidth = Math.floor(viewport.width * base);
+        if ((raster.querySelector('canvas')?.width ?? 0) !== baseWidth) {
+          const buffer = document.createElement('canvas');
+          buffer.className = 'block size-full';
+          buffer.width = baseWidth;
+          buffer.height = Math.floor(viewport.height * base);
+          task = page.render({ canvas: buffer, viewport, transform: [base, 0, 0, base, 0, 0] });
+          try {
+            await task.promise;
+          } catch {
+            return;
+          }
+          if (!live) return;
+          raster.replaceChildren(buffer);
+          doneScale.current = null;
+          setDrawn(true);
+        }
+      } else {
+        if (doneScale.current === rasterScale) return;
+        const ratio = rasterRatio(viewport, dpr);
+        const buffer = document.createElement('canvas');
+        buffer.className = 'block size-full';
+        buffer.width = Math.floor(viewport.width * ratio);
+        buffer.height = Math.floor(viewport.height * ratio);
+        task = page.render({
+          canvas: buffer,
+          viewport,
+          ...(ratio === 1 ? {} : { transform: [ratio, 0, 0, ratio, 0, 0] }),
+        });
+        try {
+          await task.promise;
+        } catch {
+          return;
+        }
+        if (!live) return;
+        raster.replaceChildren(buffer);
+        detailRef.current?.replaceChildren();
+        doneDetail.current = null;
+        setDrawn(true);
+        doneScale.current = rasterScale;
       }
-      if (!live) return;
-      raster.replaceChildren(buffer);
-      setDrawn(true);
       if (textLayer && text.firstChild === null) {
         const layer = document.createElement('div');
         layer.className = 'textLayer';
@@ -551,7 +638,6 @@ function PdfPage({
         if (!live) return;
         text.replaceChildren(layer);
       }
-      doneScale.current = rasterScale;
     });
     return () => {
       live = false;
@@ -559,6 +645,78 @@ function PdfPage({
       words?.cancel();
     };
   }, [pdfjs, doc, number, rasterScale, textLayer, near, moving]);
+  useEffect(() => {
+    const detail = detailRef.current;
+    const root = rootRef.current;
+    if (detail === null || root === null) return;
+    if (!near || moving || stage === null) {
+      return;
+    }
+    let live = true;
+    let task: ReturnType<PDFPageProxy['render']> | null = null;
+    void doc.getPage(number).then(async (page) => {
+      if (!live) return;
+      const viewport = page.getViewport({ scale: rasterScale });
+      const dpr = window.devicePixelRatio || 1;
+      if (!detailNeeded(viewport, dpr)) {
+        detail.replaceChildren();
+        doneDetail.current = null;
+        return;
+      }
+      const pageBox = root.getBoundingClientRect();
+      const stageBox = stage.getBoundingClientRect();
+      const left = Math.max(pageBox.left, stageBox.left);
+      const top = Math.max(pageBox.top, stageBox.top);
+      const right = Math.min(pageBox.right, stageBox.right);
+      const bottom = Math.min(pageBox.bottom, stageBox.bottom);
+      if (right <= left || bottom <= top || pageBox.width === 0 || pageBox.height === 0) return;
+      const visible = {
+        x: ((left - pageBox.left) / pageBox.width) * viewport.width,
+        y: ((top - pageBox.top) / pageBox.height) * viewport.height,
+        width: ((right - left) / pageBox.width) * viewport.width,
+        height: ((bottom - top) / pageBox.height) * viewport.height,
+      };
+      const rect = detailRect(viewport, visible, dpr);
+      const prev = doneDetail.current;
+      if (
+        prev !== null &&
+        prev.scale === rasterScale &&
+        Math.abs(prev.x - rect.x) < 1 &&
+        Math.abs(prev.y - rect.y) < 1 &&
+        Math.abs(prev.width - rect.width) < 1 &&
+        Math.abs(prev.height - rect.height) < 1
+      )
+        return;
+      const ratioCap = Math.sqrt(DETAIL_RASTER_PIXELS / Math.max(1, rect.width * rect.height));
+      const ratio = Math.min(dpr, ratioCap);
+      const canvas = document.createElement('canvas');
+      canvas.className = 'absolute';
+      canvas.width = Math.floor(rect.width * ratio);
+      canvas.height = Math.floor(rect.height * ratio);
+      canvas.style.left = `${(rect.x / viewport.width) * 100}%`;
+      canvas.style.top = `${(rect.y / viewport.height) * 100}%`;
+      canvas.style.width = `${(rect.width / viewport.width) * 100}%`;
+      canvas.style.height = `${(rect.height / viewport.height) * 100}%`;
+      task = page.render({
+        canvas,
+        viewport,
+        transform: [ratio, 0, 0, ratio, -rect.x * ratio, -rect.y * ratio],
+      });
+      try {
+        await task.promise;
+      } catch {
+        return;
+      }
+      if (!live) return;
+      detail.replaceChildren(canvas);
+      doneDetail.current = { scale: rasterScale, ...rect };
+      setDrawn(true);
+    });
+    return () => {
+      live = false;
+      task?.cancel();
+    };
+  }, [doc, number, rasterScale, near, moving, stage, viewTick]);
   const style = {
     width: size.width * cssScale,
     height: size.height * cssScale,
@@ -569,12 +727,14 @@ function PdfPage({
   } as CSSProperties;
   return (
     <div
+      ref={rootRef}
       data-testid="artifact-pdf-page"
       data-page={number}
       style={style}
       className="relative flex-none bg-(--page-preview) shadow-(--e1)"
     >
       <div ref={rasterRef} className="absolute inset-0" />
+      <div ref={detailRef} className="absolute inset-0" />
       <div ref={textRef} hidden={moving} className="absolute inset-0" />
       {!drawn && <Skeleton className="absolute inset-0 rounded-none" />}
       {textLayer && drawn && <RegionSurface page={number} />}
@@ -695,6 +855,7 @@ function PdfDeck({
               scale={scale}
               settledScale={settledScale}
               near
+              stage={stage.element}
             />
           </div>
         </div>

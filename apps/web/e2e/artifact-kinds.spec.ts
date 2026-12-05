@@ -347,6 +347,49 @@ test('zooming a long PDF redraws only the pages near the view and draws the rest
     .toBe(await firstWidth());
 });
 
+test.describe('at retina density', () => {
+  test.use({ deviceScaleFactor: 2 });
+
+  test('a settle at maximum zoom paints only the visible region, never the whole page', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const { panel } = await openArtifact(page, 'att-resume.pdf', 'resume.pdf');
+    const pdfPage = panel.getByTestId('artifact-pdf-page').first();
+    await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
+    const box = await panel.getByTestId('artifact-pdf').boundingBox();
+    if (box === null) throw new Error('no stage');
+    await panel.getByTestId('artifact-pdf').evaluate(async (stage, center) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      for (let step = 0; step < 12; step++) {
+        stage.dispatchEvent(
+          new WheelEvent('wheel', {
+            ctrlKey: true,
+            deltaY: -30,
+            clientX: center.x,
+            clientY: center.y,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await frame();
+        await frame();
+      }
+    }, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await expect
+      .poll(async () => (await pdfPage.boundingBox())?.width ?? 0, { timeout: 15_000 })
+      .toBeGreaterThan(box.width * 2);
+    await expect
+      .poll(() => pdfPage.locator('canvas').count(), { timeout: 15_000 })
+      .toBe(2);
+    const areas = await pdfPage.locator('canvas').evaluateAll((canvases) =>
+      canvases.map((canvas) => (canvas as HTMLCanvasElement).width * (canvas as HTMLCanvasElement).height),
+    );
+    for (const area of areas) {
+      expect(area).toBeLessThanOrEqual(2 ** 23);
+    }
+    await expect(pdfPage.locator('.textLayer')).toContainText('Ada Lovelace, analyst');
+  });
+});
+
 test('a Mermaid file draws its diagram and keeps the source one toggle away', async ({ page }) => {
   const { panel } = await openArtifact(page, 'att-flow.mmd', 'flow.mmd');
   const diagram = panel.getByTestId('artifact-diagram');

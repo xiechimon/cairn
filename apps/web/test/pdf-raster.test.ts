@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { pageWindow, rasterRatio } from '../src/board/artifact/viewers/pdf-viewer.js';
+import { baseRatio, detailNeeded, detailRect, pageWindow, rasterRatio } from '../src/board/artifact/viewers/pdf-viewer.js';
 
 const CSS_UNITS = 96 / 72;
 const A4 = { width: 595 * CSS_UNITS, height: 842 * CSS_UNITS };
@@ -46,5 +46,43 @@ describe('PDF pages drawn around the view', () => {
       last: 63,
       current: 63,
     });
+  });
+});
+
+describe('PDF detail rendering at extreme zoom', () => {
+  const zoomed = { width: A4.width * 4, height: A4.height * 4 };
+
+  test('a page whose full backing fits the cap renders whole at the device ratio', () => {
+    expect(detailNeeded({ width: A4.width, height: A4.height }, 2)).toBe(false);
+  });
+
+  test('a page whose full backing would exceed the cap switches to detail rendering', () => {
+    expect(detailNeeded(zoomed, 2)).toBe(true);
+  });
+
+  test('the detail backing stays bounded no matter how small the visible slice is', () => {
+    const rect = detailRect(zoomed, { x: 1000, y: 2000, width: 700, height: 400 }, 2);
+    expect(rect.width * 2 * rect.height * 2).toBeLessThanOrEqual(2 ** 23);
+  });
+
+  test('the detail area covers the visible slice with an overflow margin, clamped to the page', () => {
+    const rect = detailRect(zoomed, { x: 1000, y: 2000, width: 700, height: 400 }, 2);
+    expect(rect.x).toBeLessThanOrEqual(1000);
+    expect(rect.y).toBeLessThanOrEqual(2000);
+    expect(rect.x + rect.width).toBeGreaterThanOrEqual(1700);
+    expect(rect.y + rect.height).toBeGreaterThanOrEqual(2400);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(zoomed.width);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(zoomed.height);
+  });
+
+  test('a large visible slice shrinks the margin so the backing never exceeds the detail budget', () => {
+    const rect = detailRect(zoomed, { x: 200, y: 200, width: 1400, height: 900 }, 2);
+    expect(rect.width * 2 * rect.height * 2).toBeLessThanOrEqual(2 ** 23);
+  });
+
+  test('the base backdrop in detail mode stays within the base budget at any zoom', () => {
+    const ratio = baseRatio(zoomed, 2);
+    expect(Math.floor(zoomed.width * ratio) * Math.floor(zoomed.height * ratio)).toBeLessThanOrEqual(2 ** 21);
   });
 });
