@@ -197,6 +197,7 @@ function dispatchAndWatch(repoRoot, inputs, { keepRef = false } = {}) {
   }).trim();
   const repo = process.env.CAIRN_REPO ?? 'xiechimon/cairn';
   const ref = baselineRef(localLane(repoRoot));
+  const branch = ref.slice('refs/heads/'.length);
   const pollSeconds = Number(process.env.VISUAL_BASELINES_POLL_SECONDS ?? 3);
   execFileSync('git', ['push', 'origin', `${headSha}:${ref}`], { cwd: repoRoot, stdio: 'inherit' });
   try {
@@ -207,11 +208,7 @@ function dispatchAndWatch(repoRoot, inputs, { keepRef = false } = {}) {
         'run',
         WORKFLOW_FILE,
         '--ref',
-        'main',
-        '-f',
-        `ref=${ref}`,
-        '-f',
-        `sha=${headSha}`,
+        branch,
         ...Object.entries(inputs).flatMap(([key, value]) => ['-f', `${key}=${value}`]),
       ],
       { cwd: repoRoot },
@@ -221,6 +218,7 @@ function dispatchAndWatch(repoRoot, inputs, { keepRef = false } = {}) {
       `[visual-baselines] watching ${WORKFLOW_FILE} run ${run.id} (${run.html_url ?? ''})`,
     );
     const finished = pollRunToCompletion({
+      pollSeconds,
       readStatus: () => {
         try {
           const latest = JSON.parse(

@@ -166,12 +166,15 @@ test('visual-baselines workflow uses read-only dispatch, pinned actions, env inp
   const doc = parse(raw);
   assert.equal(doc.name, 'visual-baselines');
   const ghExpr = (expr) => `$${`{{ ${expr} }}`}`;
-  assert.equal(doc['run-name'], `visual-baselines ${ghExpr('inputs.sha')} ${ghExpr('inputs.ref')}`);
+  assert.equal(doc['run-name'], `visual-baselines ${ghExpr('github.sha')} ${ghExpr('github.ref')}`);
+  assert.equal(doc['cache-mode'], 'read');
   assert.deepEqual(doc.permissions, { contents: 'read' });
   assert.deepEqual(doc.concurrency, {
-    group: `visual-baselines-${ghExpr('inputs.ref')}`,
+    group: `visual-baselines-${ghExpr('github.ref')}`,
     'cancel-in-progress': true,
   });
+  assert.equal(doc.on?.workflow_dispatch?.inputs?.ref, undefined);
+  assert.equal(doc.on?.workflow_dispatch?.inputs?.sha, undefined);
   const job = doc.jobs?.render;
   assert.ok(job, 'render job missing');
   assert.equal(job['runs-on'], 'ubuntu-latest');
@@ -186,6 +189,11 @@ test('visual-baselines workflow uses read-only dispatch, pinned actions, env inp
       );
     }
   }
+  const checkout = (job.steps ?? []).find(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'),
+  );
+  assert.ok(checkout, 'must check out the dispatched ref');
+  assert.equal(checkout.with?.ref, undefined, 'must not check out a different untrusted ref');
   const hasPlaywrightInstall = (job.steps ?? []).some(
     (step) => step.uses === './.github/actions/playwright-chromium',
   );
@@ -311,28 +319,44 @@ test('CLI protects uncommitted snapshots, requires complete theme pairs, and cle
       `#!/usr/bin/env node
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(ghCalls)}, JSON.stringify(args) + '\\n');
 if (args[0] === 'workflow' && args[1] === 'run') {
   const fields = {};
+  let ref = '';
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '-f' && args[i + 1]) {
+    if (args[i] === '--ref' && args[i + 1]) {
+      ref = args[i + 1];
+      i += 1;
+    } else if (args[i] === '-f' && args[i + 1]) {
       const [k, ...rest] = args[i + 1].split('=');
       fields[k] = rest.join('=');
       i += 1;
     }
   }
-  fs.writeFileSync(${JSON.stringify(dispatchState)}, JSON.stringify(fields));
+  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(${JSON.stringify(dispatchState)}, JSON.stringify({ fields, ref, sha }));
   process.exit(0);
 }
 if (args[0] === 'api' && args[1].includes('/workflows/visual-baselines.yml/runs')) {
-  const fields = JSON.parse(fs.readFileSync(${JSON.stringify(dispatchState)}, 'utf8'));
-  const sha = fields.sha || '';
-  const ref = fields.ref || '';
+  const state = JSON.parse(fs.readFileSync(${JSON.stringify(dispatchState)}, 'utf8'));
+  const sha = state.sha || '';
+  const ref = state.ref ? 'refs/heads/' + state.ref : '';
   console.log(JSON.stringify({ workflow_runs: [
     { id: 404, event: 'workflow_dispatch', display_title: 'visual-baselines ' + sha + ' ' + ref + '-other' },
     { id: 505, event: 'workflow_dispatch', display_title: 'visual-baselines ' + sha + ' ' + ref },
   ] }));
+  process.exit(0);
+}
+if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+  if (process.env.STUB_DIRTY_DURING_WATCH === '1') {
+    fs.writeFileSync(${JSON.stringify(wbDark)}, 'concurrent-local-edit');
+  }
+  console.log(JSON.stringify({
+    status: 'completed',
+    conclusion: process.env.STUB_WATCH_FAIL === '1' ? 'failure' : 'success',
+  }));
   process.exit(0);
 }
 if (args[0] === 'run' && args[1] === 'watch') {
@@ -436,13 +460,16 @@ process.exit(1);
       .map((line) => JSON.parse(line));
     const dispatch = calls.filter((entry) => entry[0] === 'workflow' && entry[1] === 'run').at(-1);
     assert.ok(dispatch, 'expected gh workflow run invocation');
-    assert.ok(dispatch.includes('--ref') && dispatch.includes('main'));
-    assert.ok(
-      dispatch.some((item) =>
-        new RegExp(`^ref=refs/heads/baselines/${id}/work/[0-9a-f]{12}$`).test(item),
-      ),
+    const refFlag = dispatch.indexOf('--ref');
+    assert.ok(refFlag >= 0, 'dispatch must target the temporary baseline branch');
+    assert.match(dispatch[refFlag + 1], new RegExp(`^baselines/${id}/work/[0-9a-f]{12}$`));
+    assert.equal(
+      dispatch.includes('main'),
+      false,
+      'the render must not execute in main cache scope',
     );
-    assert.ok(dispatch.includes(`sha=${headSha}`));
+    assert.ok(!dispatch.some((item) => item.startsWith('ref=')));
+    assert.ok(!dispatch.some((item) => item.startsWith('sha=')));
     assert.ok(dispatch.includes('surfaces=workbench'));
   } finally {
     releaseTestTempDir(root);
