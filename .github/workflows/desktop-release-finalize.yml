@@ -20,6 +20,8 @@ on:
         default: 'true'
         type: string
 
+cache-mode: none
+
 jobs:
   admit:
     runs-on: ubuntu-latest

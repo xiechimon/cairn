@@ -13,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parse } from 'yaml';
 import { docReaderTests } from './doc-reader-tests.mjs';
 import {
   ciOnlyScripts,
@@ -233,18 +234,55 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   assert.doesNotMatch(core, /0{40}/);
 });
 
-test('the chromium action installs cached system packages and falls back to apt', () => {
+test('the chromium action restores system packages through apt verification, never bare dpkg', () => {
   const action = readFileSync('.github/actions/playwright-chromium/action.yml', 'utf8');
   assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/);
   assert.ok(action.includes(`key: \${{ steps.key.outputs.key }}`));
   for (const part of [`\${ImageOS:-unknown}`, `\${ImageVersion:-unknown}`, 'playwright --version'])
     assert.ok(action.includes(part), part);
   const install = action.split('- name: Install chromium and its system packages')[1];
-  const cached = install.indexOf('sudo dpkg -i "$debs"/*.deb');
-  const fallback = install.indexOf('pnpm exec playwright install chromium --with-deps');
-  assert.ok(cached > 0 && cached < fallback);
-  assert.ok(install.indexOf('sudo apt-get clean') < fallback);
-  assert.ok(fallback < install.indexOf('cp /var/cache/apt/archives/*.deb "$debs"/'));
+  assert.doesNotMatch(install, /dpkg\s+-i/);
+  const clean = install.indexOf('sudo apt-get clean');
+  const seed = install.indexOf('sudo cp "$debs"/*.deb /var/cache/apt/archives/');
+  const installWithDeps = install.indexOf('pnpm exec playwright install chromium --with-deps');
+  const save = install.indexOf('cp /var/cache/apt/archives/*.deb "$debs"/');
+  assert.ok(clean > 0 && clean < seed, 'seed the apt archive only after cleaning it');
+  assert.ok(seed < installWithDeps, 'apt must see restored archives before installation');
+  assert.ok(installWithDeps < save, 'save only the archives apt accepted or downloaded');
+});
+
+test('workflow cache access matches the trust of the code each workflow executes', () => {
+  const workflow = (name) => parse(readFileSync(join('.github/workflows', name), 'utf8'));
+
+  for (const name of ['visual-baselines.yml', 'verify-journey.yml']) {
+    const doc = workflow(name);
+    assert.equal(doc['cache-mode'], 'read', `${name} may restore but never save caches`);
+  }
+
+  for (const name of [
+    'desktop-release.yml',
+    'desktop-release-finalize.yml',
+    'desktop-release-migration.yml',
+    'runner-release.yml',
+  ]) {
+    const doc = workflow(name);
+    assert.equal(doc['cache-mode'], 'none', `${name} must not consume or write caches`);
+    for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/setup-node@')) continue;
+        assert.equal(
+          step.with?.cache,
+          undefined,
+          `${name}/${jobName} must not opt in to dependency caching`,
+        );
+        assert.equal(
+          step.with?.['package-manager-cache'],
+          false,
+          `${name}/${jobName} must disable setup-node automatic caching`,
+        );
+      }
+    }
+  }
 });
 
 test('required aggregates only accept skipped work its classification excused', () => {
