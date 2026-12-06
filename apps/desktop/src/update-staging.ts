@@ -68,6 +68,7 @@ export async function removeStagingFolders(
 export function removeFolderAfterExit(path: string, pid: number): void {
   spawn(SHELL, ['-c', WAIT_FOR_EXIT, 'sh', String(pid), path], {
     detached: true,
+    env: {},
     stdio: 'ignore',
   }).unref();
 }
