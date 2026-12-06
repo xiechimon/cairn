@@ -285,6 +285,8 @@ test('two stacks from two worktrees get different ports and a foreign drive fail
     assert.notEqual(firstRecord.serverPort, secondRecord.serverPort);
     assert.notEqual(firstRecord.webPort, secondRecord.webPort);
     assert.notEqual(firstRecord.stackId, secondRecord.stackId);
+    assert.equal(firstRecord.teamId, 'team-1');
+    assert.equal(secondRecord.teamId, 'team-1');
     assert.equal(firstRecord.worktree, physical(first.root));
     assert.equal(secondRecord.worktree, physical(second.root));
 
@@ -311,4 +313,6 @@ test('two stacks from two worktrees get different ports and a foreign drive fail
       new Promise((done) => secondStack.once('exit', done)),
     ]);
   }
+  assert.match(firstStack.output, /hc terminals: reaped 0\/0/);
+  assert.doesNotMatch(firstStack.output, /hc terminals: reap skipped/);
 });

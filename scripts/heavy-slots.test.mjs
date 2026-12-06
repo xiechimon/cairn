@@ -1389,8 +1389,11 @@ function fakeStackRepo(dir, name) {
     `#!/usr/bin/env node
 const http = require('node:http');
 const server = http.createServer((req, res) => {
+  const body = req.url === '/api/teams'
+    ? [{ id: 'team-heavy' }]
+    : { displayName: 'Owner', id: 'owner' };
   res.writeHead(200, { 'content-type': 'application/json' });
-  res.end(JSON.stringify({ displayName: 'Owner', id: 'owner' }));
+  res.end(JSON.stringify(body));
 });
 server.listen(Number(process.env.PORT), '127.0.0.1', () => {
   if (process.env.FAKE_CRASH_AFTER_MS) {
@@ -1553,6 +1556,8 @@ test('two verify stacks from two worktrees get different free ports, prevent RUN
     assert.notEqual(firstRecord.serverPort, secondRecord.serverPort);
     assert.notEqual(firstRecord.webPort, secondRecord.webPort);
     assert.notEqual(firstRecord.stackId, secondRecord.stackId);
+    assert.equal(firstRecord.teamId, 'team-heavy');
+    assert.equal(secondRecord.teamId, 'team-heavy');
     assert.equal(firstRecord.worktree, realpathSync(first.root));
     assert.equal(secondRecord.worktree, realpathSync(second.root));
     assert.equal(existsSync(join(env.CAIRN_HEAVY_SLOTS_DIR, 'live-stack', 'slot-1.lock')), true);
@@ -1594,10 +1599,7 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   const source = readFileSync(launchScript, 'utf8');
   assert.match(source, /VERIFY_IDLE_TIMEOUT_MS \?\? '300000'/);
   assert.match(source, /VERIFY_MAX_AGE_MS \?\? '900000'/);
-  assert.match(
-    source,
-    /waitReady\(`http:\/\/127\.0\.0\.1:\$\{SERVER_PORT\}\/api\/user\/me`, 'server', 90_000\)/,
-  );
+  assert.match(source, /waitReady\(`\$\{apiBase\}\/api\/user\/me`, 'server', 90_000\)/);
   assert.match(source, /allocateStackPorts/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);
   const sweepSource = readFileSync(

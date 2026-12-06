@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   bindingSnapshot,
+  hcBindingSnapshot,
   reapHcTerminals,
   spawnedHcTargets,
   terminalTargetsOwnedByRun,
@@ -166,6 +167,7 @@ function installSkill(root, cases, scripts = {}) {
   cpSync(VP, join(skill, 'scripts', 'vp.mjs'));
   cpSync(resolve(import.meta.dirname, 'stack-record.mjs'), join(skill, 'scripts', 'stack-record.mjs'));
   cpSync(resolve(import.meta.dirname, 'hc-terminal-reaper.mjs'), join(skill, 'scripts', 'hc-terminal-reaper.mjs'));
+  cpSync(resolve(import.meta.dirname, 'cleanup.mjs'), join(skill, 'scripts', 'cleanup.mjs'));
   symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
   symlinkSync(join(ROOT, 'packages'), join(root, 'packages'));
   writeFileSync(join(skill, 'vp-registry.json'), JSON.stringify({ features: { t: { recipe: null, cases } } }));
@@ -189,12 +191,87 @@ function stackRecord(root, run, extra = {}) {
   const record = {
     stackId: `selftest-${realpathSync(root)}`,
     worktree: realpathSync(root),
+    teamId: 'team-selftest',
     serverPort: 8792,
     webPort: 5274,
     ...extra,
   };
   writeFileSync(join(run, 'ports.json'), JSON.stringify(record));
   return record;
+}
+
+async function startHcApiShape({ stackId, teamId, target, deleteLog }) {
+  const source = `
+const http = require('node:http');
+const fs = require('node:fs');
+const teamId = ${JSON.stringify(teamId)};
+const target = ${JSON.stringify(target)};
+let killed = false;
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const json = (body, status = 200) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname === '/api/teams') return json([{ id: teamId }]);
+  if (url.pathname === '/api/teams/' + teamId + '/hc/tasks') {
+    return json({ bindings: [{ teamId, taskId: 'task-' + target, terminalTarget: target }] });
+  }
+  if (url.pathname === '/api/teams/' + teamId + '/hc/terminals' && req.method !== 'DELETE') {
+    return json({
+      terminals: [
+        {
+          address: target,
+          state: killed ? 'finished' : 'live',
+          labels: { cairn_team_id: teamId, cairn_task_id: 'task-' + target },
+        },
+      ],
+    });
+  }
+  if (req.method === 'DELETE' && url.pathname === '/api/teams/' + teamId + '/hc/terminals/' + target) {
+    killed = true;
+    fs.appendFileSync(process.env.DELETE_LOG, target + '\\n');
+    return json({ killed: true });
+  }
+  return json({ error: 'not found' }, 404);
+});
+server.listen(0, '127.0.0.1', () => console.log(server.address().port));
+`;
+  const child = spawn(process.execPath, ['-e', source], {
+    env: { ...process.env, CAIRN_VERIFY_STACK_ID: stackId, DELETE_LOG: deleteLog },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let errors = '';
+  let exited = false;
+  child.stdout.on('data', (chunk) => {
+    output += chunk.toString();
+  });
+  child.stderr.on('data', (chunk) => {
+    errors += chunk.toString();
+  });
+  child.once('exit', () => {
+    exited = true;
+  });
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const first = output.split('\n')[0];
+    if (/^\d+$/.test(first)) return { child, port: Number(first) };
+    if (exited) throw new Error(`hc api shape exited before listening: ${errors}`);
+    if (Date.now() > deadline) {
+      child.kill('SIGKILL');
+      throw new Error(`hc api shape did not listen: ${errors}`);
+    }
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
+async function stopChild(child) {
+  if (child.exitCode === null) child.kill('SIGKILL');
+  await Promise.race([
+    new Promise((done) => child.once('exit', done)),
+    new Promise((done) => setTimeout(done, 1000)),
+  ]);
 }
 
 function fakeSkill(cases, scripts = {}) {
@@ -1231,6 +1308,103 @@ const cases = [
       }
       if (missing.length > 0) console.log(`      missing: ${missing.join(', ')}`);
       return missing.length === 0;
+    },
+  ],
+  [
+    'hc snapshots and reaping refuse to infer a team from whichever server answers',
+    async () => {
+      let fetches = 0;
+      const fetchImpl = async () => {
+        fetches += 1;
+        return new Response(JSON.stringify([{ id: 'foreign-team' }]), { status: 200 });
+      };
+      const errors = [];
+      for (const run of [
+        () => hcBindingSnapshot({ api: 'http://verify.test', fetchImpl }),
+        () => reapHcTerminals({ api: 'http://verify.test', bindings: [], fetchImpl }),
+      ]) {
+        try {
+          await run();
+          errors.push('resolved');
+        } catch (err) {
+          errors.push(String(err?.message ?? err));
+        }
+      }
+      return fetches === 0 && errors.every((message) => message.includes('team id'));
+    },
+  ],
+  [
+    'cleanup reaps hc terminals only when the live listener carries the recorded stack id',
+    async () => {
+      const fake = fakeSkill({});
+      try {
+        const teamId = 'team-recorded';
+        const runCase = async ({ name, recordedStackId, listenerStackId, target, recordTeamId = teamId }) => {
+          const dir = join(fake.root, name);
+          mkdirSync(dir, { recursive: true });
+          const deleteLog = join(dir, 'deletes.log');
+          const server = await startHcApiShape({
+            stackId: listenerStackId,
+            teamId,
+            target,
+            deleteLog,
+          });
+          try {
+            const run = join(dir, 'run');
+            stackRecord(fake.root, run, {
+              stackId: recordedStackId,
+              teamId: recordTeamId,
+              serverPort: server.port,
+              webPort: 9,
+            });
+            const result = fake.run(['cleanup'], { VERIFY_RUN_DIR: run });
+            const deletes = existsSync(deleteLog)
+              ? readFileSync(deleteLog, 'utf8').split('\n').filter(Boolean)
+              : [];
+            return { result, deletes };
+          } finally {
+            await stopChild(server.child);
+          }
+        };
+        const foreign = await runCase({
+          name: 'foreign',
+          recordedStackId: 'recorded-stack',
+          listenerStackId: 'foreign-stack',
+          target: 'foreign-t1',
+        });
+        const correct = await runCase({
+          name: 'correct',
+          recordedStackId: 'recorded-stack',
+          listenerStackId: 'recorded-stack',
+          target: 'owned-t1',
+        });
+        const stale = await runCase({
+          name: 'stale',
+          recordedStackId: 'recorded-stack',
+          listenerStackId: 'recorded-stack',
+          target: 'stale-t1',
+          recordTeamId: null,
+        });
+        const bad = [
+          [foreign.result.code === 0, `foreign cleanup exit ${foreign.result.code}`],
+          [foreign.deletes.length === 0, `foreign deletes ${foreign.deletes.join(',') || '(none)'}`],
+          [foreign.result.out.includes('hc terminals: reap skipped'), 'foreign cleanup did not report a fail-closed skip'],
+          [correct.result.code === 0, `correct cleanup exit ${correct.result.code}`],
+          [correct.deletes.join(',') === 'owned-t1', `correct deletes ${correct.deletes.join(',') || '(none)'}`],
+          [correct.result.out.includes('hc terminals: reaped 1/1'), 'correct cleanup did not report the reap'],
+          [stale.result.code === 0, `stale cleanup exit ${stale.result.code}`],
+          [stale.deletes.length === 0, `stale deletes ${stale.deletes.join(',') || '(none)'}`],
+          [stale.result.out.includes('hc terminals: reap skipped'), 'stale cleanup did not report a fail-closed skip'],
+        ].filter(([ok]) => !ok);
+        for (const [, why] of bad) console.log(`      ${why}`);
+        if (bad.length > 0) {
+          console.log(`      foreign output: ${foreign.result.out.trim().split('\n')[0] ?? '(empty)'}`);
+          console.log(`      correct output: ${correct.result.out.trim().split('\n')[0] ?? '(empty)'}`);
+        }
+        return bad.length === 0;
+      } finally {
+        fake.done();
+      }
     },
   ],
   [

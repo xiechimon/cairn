@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { assertLiveStack } from './stack-record.mjs';
+
 const TERMINAL_TARGET_RE =
   /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}(?:\/[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63})?$/;
 
@@ -103,15 +105,17 @@ export function terminalTargetsOwnedByRun({ bindings, terminals, teamId, targets
   return { owned: [...new Set(owned)], skipped, missing, notLive };
 }
 
+function requireRecordedTeamId(teamId) {
+  if (typeof teamId !== 'string' || teamId === '') {
+    throw new Error(
+      'hc terminal ownership needs the team id recorded at verify stack launch; refusing to infer it from whichever server answers',
+    );
+  }
+  return teamId;
+}
+
 export async function hcBindingSnapshot({ api, teamId, fetchImpl = fetch } = {}) {
-  let effectiveTeam = teamId;
-  if (effectiveTeam === undefined) {
-    const teams = await fetchJson(`${baseOf(api)}/api/teams`, { fetchImpl });
-    effectiveTeam = Array.isArray(teams) ? teams[0]?.id : undefined;
-  }
-  if (typeof effectiveTeam !== 'string' || effectiveTeam === '') {
-    throw new Error('verify stack returned no team id');
-  }
+  const effectiveTeam = requireRecordedTeamId(teamId);
   const body = await fetchJson(
     `${baseOf(api)}/api/teams/${encodeURIComponent(effectiveTeam)}/hc/tasks`,
     { fetchImpl },
@@ -127,16 +131,12 @@ export async function reapHcTerminals({
   fetchImpl = fetch,
   timeoutMs = 8000,
 }) {
+  const effectiveTeam = requireRecordedTeamId(teamId);
   if (targets !== undefined && targets.length === 0) {
-    return { teamId, considered: 0, owned: [], reaped: 0, stillLive: [], unconfirmed: [], skipped: [], missing: [], notLive: [], failures: [] };
+    return { teamId: effectiveTeam, considered: 0, owned: [], reaped: 0, stillLive: [], unconfirmed: [], skipped: [], missing: [], notLive: [], failures: [] };
   }
-  let effectiveTeam = teamId;
-  let effectiveBindings = bindings;
-  if (effectiveTeam === undefined || effectiveBindings === undefined) {
-    const snapshot = await hcBindingSnapshot({ api, teamId, fetchImpl });
-    effectiveTeam = snapshot.teamId;
-    effectiveBindings = snapshot.bindings;
-  }
+  const effectiveBindings =
+    bindings ?? (await hcBindingSnapshot({ api, teamId: effectiveTeam, fetchImpl })).bindings;
   const terminalsBody = await fetchJson(
     `${baseOf(api)}/api/teams/${encodeURIComponent(effectiveTeam)}/hc/terminals?all=1`,
     { fetchImpl, timeoutMs },
@@ -194,4 +194,30 @@ export async function reapHcTerminals({
     notLive: match.notLive,
     failures,
   };
+}
+
+export async function reapRecordedStackHcTerminals({
+  record,
+  runDir,
+  bindings,
+  targets,
+  fetchImpl = fetch,
+  timeoutMs = 8000,
+}) {
+  if (!Number.isInteger(record?.serverPort) || record.serverPort <= 0) {
+    throw new Error('verify stack record has no usable serverPort; refusing hc terminal reap');
+  }
+  if (typeof record?.stackId !== 'string' || record.stackId === '') {
+    throw new Error('verify stack record has no stackId; refusing hc terminal reap');
+  }
+  const effectiveTeam = requireRecordedTeamId(record?.teamId);
+  assertLiveStack(record, runDir);
+  return reapHcTerminals({
+    api: `http://127.0.0.1:${record.serverPort}`,
+    teamId: effectiveTeam,
+    bindings,
+    targets,
+    fetchImpl,
+    timeoutMs,
+  });
 }

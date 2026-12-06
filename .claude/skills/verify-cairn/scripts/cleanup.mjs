@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
-import { reapHcTerminals } from './hc-terminal-reaper.mjs';
-import { assertRecordOwner, callerRoot, physicalPath, refusePortPin, runDirOf } from './stack-record.mjs';
+import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
+import { callerRoot, physicalPath, refusePortPin, runDirOf } from './stack-record.mjs';
 
 const SCRIPT_ROOT = fileURLToPath(new URL('../../../..', import.meta.url));
 let CALLER;
@@ -163,6 +163,7 @@ async function main() {
   const pids = { supervisor: undefined, server: undefined, web: undefined, daemon: undefined };
   let homeDir = null;
   let serverPort = null;
+  let stackRecord = null;
   if (existsSync(portsFile)) {
     try {
       const stack = JSON.parse(readFileSync(portsFile, 'utf8'));
@@ -172,6 +173,7 @@ async function main() {
         );
         process.exit(1);
       }
+      stackRecord = stack;
       pids.supervisor = stack.supervisorPid;
       pids.server = stack.serverPid;
       pids.web = stack.webPid;
@@ -209,12 +211,12 @@ async function main() {
   }
   if (!supervisorStopped && serverPort != null) {
     try {
-      const hcReap = await reapHcTerminals({ api: `http://127.0.0.1:${serverPort}` });
+      const hcReap = await reapRecordedStackHcTerminals({ record: stackRecord, runDir: RUN_DIR });
       console.log(
         `hc terminals: reaped ${hcReap.reaped}/${hcReap.owned.length}, still live ${hcReap.stillLive.length}, skipped ${hcReap.skipped.length}`,
       );
     } catch (err) {
-      console.warn(`hc terminals: reaper unavailable (${String(err?.message ?? err).split('\\n')[0]})`);
+      console.warn(`hc terminals: reap skipped (${String(err?.message ?? err).split('\\n')[0]})`);
     }
   }
   await killStackPid(pids.daemon, 'daemon');
