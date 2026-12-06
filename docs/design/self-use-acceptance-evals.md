@@ -1,5 +1,7 @@
 # Self-use acceptance evals — plan, 2026-12-04
 
+> **Superseded**: 2026-12-06 by [docs/design/oar-vnext-architecture-and-plan.md](oar-vnext-architecture-and-plan.md); the freeze-era eval scope is history.
+
 Owner decision, 2026-12-04 (translated, recorded in `self-use-convergence.md`): he asked "Why accept over 3 consecutive days — can't an eval set replace it?", then set the models: "For the eval, the Coordinator uses Haiku 5.5, and tasks use Sonnet 5.5." The Phase 4 exit bar of `self-use-convergence.md` is therefore five real-model evals, one per acceptance scenario, passing every day. This file is the plan; no eval code is written until it is reviewed. Later the same day he changed the Coordinator model: asked whether the eval Coordinator should move from Haiku 5.5 to Sonnet 5.5, the model his own Coordinator uses (Haiku passed the digest about 6 to 7 times in 8, Sonnet 10 of 10 for 0.51 USD), he answered "Yes". The default is now Sonnet 5.5 for both sides; the sections below that say "Haiku 5.5" for the Coordinator record the plan as first written and the runs made before that decision.
 
 This is test tooling for the scope freeze, not a product feature: it adds no product setting, tool or page.

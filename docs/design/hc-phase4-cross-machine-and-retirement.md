@@ -1,5 +1,7 @@
 # Phase 4: Cross-Machine `hc` Parity, Harness Management, and Daemon Retirement — plan, 2026-12-05
 
+> **Superseded**: 2026-12-06 by [docs/design/oar-vnext-architecture-and-plan.md](oar-vnext-architecture-and-plan.md), which retires the `hc` PTY path in Phase 3.
+
 Research basis: [docs/research/hc-cross-machine-and-harness-2026-12-05.md](../research/hc-cross-machine-and-harness-2026-12-05.md).
 
 Owner-approved scope (2026-12-05):

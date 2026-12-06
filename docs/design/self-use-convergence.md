@@ -1,5 +1,7 @@
 # Self-use convergence — record, 2026-12-04
 
+> **Superseded**: 2026-12-06 by [docs/design/oar-vnext-architecture-and-plan.md](oar-vnext-architecture-and-plan.md); the freeze decisions below are history and are not current instructions.
+
 The owner's goal on 2026-12-04: Cairn reliable enough for his own daily use, with no more features until then. His words (translated): "it only has to get to where I can use it myself"; on what blocks him: "it gets stuck at every step" and "I added many features and many tools, but none of them was finished or closed the loop".
 
 ## Evidence (production, 2026-11-30 to 2026-12-04, read through `agent-passage` GETs)

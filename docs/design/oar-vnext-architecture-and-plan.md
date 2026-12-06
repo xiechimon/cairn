@@ -1,7 +1,7 @@
 # Cairn OAR vNext Architecture and Phased Task DAG Plan — record, 2026-12-06
 
-> **Status**: Comprehensive architecture & execution plan aligned with owner decisions (2026-12-06).
-> **Supersedes**: `docs/design/hc-phase4-cross-machine-and-retirement.md` (`hc` PTY path retired) and the temporary scope freeze in `docs/design/self-use-convergence.md`.
+> **Status**: Comprehensive architecture & execution plan aligned with owner decisions (2026-12-06). Repository facts below are current as of this date; everything under Phases 0–5 is a target and is not in the tree yet.
+> **Supersedes**: `docs/design/hc-phase4-cross-machine-and-retirement.md` (this plan retires the `hc` PTY path in Phase 3) and the temporary scope freeze in `docs/design/self-use-convergence.md`.
 > **Reference anchors**: Verified against `@botiverse/oar@0.145.0` contracts/runtimes, `@cpajs/cpa@0.1.0`, and `0xfe-project/eta` (`eta-runtime-oar`, `eta-runtime-acp`, `eta-runtime-kit`, `eta-server`, `eta-harness`, `apps/eta`).
 > **Core Goal**: Build a 24/7 personal general-purpose Agent Desktop Environment (ADE) built on a single control plane (`tw-dev`), star-topology headless Runners, lossless monotonic record streams, unified Coordinator/Worker UI, dependency-stacked Task DAGs, and a thin Tauri 2 shell—retaining Cairn's personal assistant moat (long-term memory, proactivity/restraint, schedules, IM/mail, `cua-driver`, `agent-browser`).
 
@@ -12,16 +12,16 @@
 | Layer | Deployment | Optionality | Responsibilities |
 |---|---|---|---|
 | **L1 Presentation (`Clients`)** | Browser / PWA / Tauri 2 thin desktop shell / IM / Mail | Web required; Tauri 2 shell optional | Pure rendering and interaction sharing one `apps/web` SPA and one WS + HTTP wire client. Thin remote mode embeds no server; local mode manages sidecar processes cleanly. |
-| **L2 Control Plane (`apps/server`)** | `tw-dev` (24/7 central host) | Required (single center) | Coordinator brain (`@earendil-works/pi-durable` upgraded cleanly to `1.8.0`), optional embedded `@cpajs/cpa` (`CLIProxyAPI` on `127.0.0.1`), memory & proactivity, schedules, `notification-router.ts` (`evaluatePresenceRouting`), `worker-question-forward.ts`, Task DAG scheduler, centralized Skills/HTTP MCP/Secrets vault, `/git/` hosted git relay, SQLite metadata (`cairn.sqlite`), and host-monotonic JSONL streams. |
+| **L2 Control Plane (`apps/server`)** | `tw-dev` (24/7 central host) | Required (single center) | Coordinator brain (`@earendil-works/pi-durable`; the clean `1.5.0` -> `1.8.0` upgrade lands in Phase 0), optional embedded `@cpajs/cpa` (`CLIProxyAPI` on `127.0.0.1`), memory & proactivity, schedules, `notification-router.ts` over `thread-presence.ts` (`evaluatePresenceRouting`), `worker-question-forward.ts`, Task DAG scheduler, centralized Skills/HTTP MCP/Secrets vault, `/git/` hosted git relay, SQLite metadata (`~/.cairn/server/server.db`), and host-monotonic JSONL streams. |
 | **L3 Execution Plane (`apps/daemon` refactored as `cairn-runner`)** | `tw-dev` local + `Mac mini` + `MacBook` | Per host (headless daemon) | Thin headless daemon connecting outbound via WS/HTTP (zero inbound ports). Dual runtime adapters (`@botiverse/oar` + Eta-style standalone ACP fallback), `HostTools` / `mcp-bridge`, `computer/` (`cua-driver` + `agent-browser` with `allowForeground` guard), git worktrees, `self-update.ts`, `runner-launch-agent.ts`, `process-tree.ts`, `memory-hold.ts`, and `task-sleep-prevention.ts`. |
 
 ### 1.1 Single-Directory Portability (`~/.cairn/`) and Host Migration
 
-All control-plane persistent state lives strictly inside `~/.cairn/`:
-- `~/.cairn/cairn.sqlite`: Structured low-frequency state (teams, projects, tasks, `task_dag`, `task_dag_node`, schedules, memory, approvals, Runner registry, stream checkpoints/indexes, token & quota rollups).
-- `~/.cairn/streams/<sessionId>.jsonl`: Append-only host-monotonic record stream keyed by `globalSeq` (zero SQLite write-lock contention for token streaming; supports `afterSeq` / `beforeSeq` paging and lossless offline replay).
-- `~/.cairn/deliverables/`: Versioned deliverables (HTML/React artifacts, PPTX, PDF, images).
-- `~/.cairn/secrets/`: Encrypted credentials (`0600` permissions: vault secrets, MCP OAuth tokens, and `@cpajs/cpa` state/auth directory wrapped under `0600` permissions).
+All control-plane persistent state lives strictly inside `~/.cairn/`. Today that is `~/.cairn/server/` (`server.db`, `secretbox.key`, `vapid.json`), `~/.cairn/skills/`, `~/.cairn/server/repos/`, and `~/.cairn/server/attachments/` (`apps/server/src/config.ts`). vNext adds:
+- `~/.cairn/server/server.db`: Structured low-frequency state (teams, projects, tasks, `task_dag`, `task_dag_node`, schedules, memory, approvals, Runner registry, stream checkpoints/indexes, token & quota rollups) — the same SQLite file, growing the new tables; no second database.
+- `~/.cairn/streams/<sessionId>.jsonl` (new): Append-only host-monotonic record stream keyed by `globalSeq` (zero SQLite write-lock contention for token streaming; supports `afterSeq` / `beforeSeq` paging and lossless offline replay).
+- `~/.cairn/deliverables/` (new): Versioned deliverables (HTML/React artifacts, PPTX, PDF, images).
+- `~/.cairn/secrets/` (new): Encrypted credentials (`0600` permissions: vault secrets, MCP OAuth tokens, and `@cpajs/cpa` state/auth directory under `~/.cairn/secrets/cpa/auths`).
 
 **Host Migration**: No active-active clustering or split-brain replication. Moving the central server uses offline cutover: stop old `cairn-server` -> `rsync` `~/.cairn/` (or restore via `scripts/ops/backup-server-db.sh`) -> start on new host -> update `serverUrl` and re-authenticate Runners via `machine-enroll` / `machine-credential` (avoiding Runner identity conflict if the old central host also ran a local Runner).
 
@@ -51,7 +51,7 @@ All control-plane persistent state lives strictly inside `~/.cairn/`:
 - Every `delegate_work` binds an immutable `parentThreadId`.
 - **Strict Message / Question / Approval Separation**:
   1. **Worker -> Coordinator -> User**: Workers never send direct chat/IM prose to the user. Task completion, failure, and rate-limit stops wake `parentThreadId`, and the Coordinator reports to the user via `notify_user` / IM.
-  2. **Worker `ask_user` -> Direct to User**: Per `docs/design/worker-question-forward.md` Decision 3, Worker questions forward immediately into the owner's active conversation and Needs You inbox; one-click answer resumes the blocked tool call, and the Coordinator never answers on the user's behalf.
+  2. **Worker `ask_user` -> Direct to User**: Per owner decision 3 of `docs/design/self-use-convergence.md` (implemented by `docs/design/worker-question-forward.md`), Worker questions forward immediately into the owner's active conversation and Needs You inbox; one-click answer resumes the blocked tool call, and the Coordinator never answers on the user's behalf.
   3. **Sensitive Host Actions -> Approval Gate**: Native CLI coding tools (`Bash`, `Edit`, `Write`) run unattended inside isolated worktrees; **Cairn Host MCP tools with external side effects** (outbound email, external IM send, destructive external MCP calls) pause at server approval middleware (`approvalMiddleware` / `actionProposal`) until the user clicks Allow/Deny.
 
 ---
@@ -62,7 +62,7 @@ Verified against `@botiverse/oar@0.145.0` and `0xfe-project/eta`:
 
 ### 3.1 Host-Monotonic `globalSeq` Stream (Fixes `resume` `seq=0` Reset & Partial Tail Folding)
 
-1. **Epoch + Global Sequence**: OAR resets `seq` to `0` on every `SessionOptions.resume`. The Runner tags every emitted record with `(runEpoch, oarSeq)`. `cairn-server` deduplicates idempotently on `(sessionId, runEpoch, oarSeq)` and assigns a strictly monotonic **`globalSeq`** before appending to `~/.cairn/streams/<sessionId>.jsonl` and updating `cairn.sqlite`.
+1. **Epoch + Global Sequence**: OAR resets `seq` to `0` on every `SessionOptions.resume`. The Runner tags every emitted record with `(runEpoch, oarSeq)`. `cairn-server` deduplicates idempotently on `(sessionId, runEpoch, oarSeq)` and assigns a strictly monotonic **`globalSeq`** before appending to `~/.cairn/streams/<sessionId>.jsonl` and updating `~/.cairn/server/server.db`.
 2. **View Checkpoints + Tail Paging**: Because partial raw tails (e.g., last 100 lines) break deterministic state folding (`reduceSessionView` / cumulative token totals / open `tool_call` matching), `cairn-server` persists periodic `ViewCheckpoint` snapshots in SQLite (or stream checkpoint frames) alongside `globalSeq`. Initial UI opens hydrate from the latest checkpoint + tail `globalSeq` delta (`afterSeq`), and scrolling upward fetches older raw chunks via `beforeSeq`.
 3. **Secret Redaction**: All OAR `rawEvents()` and ACP outputs pass through Cairn's unified `redact` pipeline before writing to JSONL or broadcasting over WS.
 
@@ -88,13 +88,13 @@ All UI controls and Runner options are driven by `installedSessionCapabilities(r
 | **Session Controls** | `prompt`, `steer`, `queue`, `withdraw`, `abort`, `deliver`, `compact`, `stopTask` | Mid-turn composer uses `steer` where `Session.steer` exists (falling back to `queue` + `withdraw` edit/cancel); `compact` disabled when `manualCompaction.kind === 'unsupported'` (`devin`, `antigravity`); `stopTask` shown only when declared (`claude`). |
 | **Subagent Attribution** | `agentPath`, `AttributionTier` | Nested subagent tree & token attribution rendered when `attribution` is `attributed` or `nested` (`claude`, `codex`, etc.; note `claude` child spend is unattributed in totals); `devin` / `antigravity` (`opaque`) and `pi` (`none`) render clean root tool calls without fabricating child trees. |
 
-**OAR Version Discipline**: Exact pinned version (`@botiverse/oar: "0.145.0"`) isolated behind `apps/daemon/src/runtime/oar/` adapter; upgrades follow SOP: bump version -> run 4-runtime real CLI smoke matrix -> merge -> Runner `self-update.ts` rollout.
+**OAR Version Discipline**: Exact pinned version (`@botiverse/oar: "0.145.0"`) will be isolated behind a new `apps/daemon/src/runtime/oar/` adapter (Phase 2); upgrades follow SOP: bump version -> run 4-runtime real CLI smoke matrix -> merge -> Runner `self-update.ts` rollout.
 
 ---
 
 ## 4. Detailed Task DAG & Dependency-Stacked Worktree Architecture
 
-### 4.1 DAG Schema (`task_dag` & `task_dag_node` in `cairn.sqlite`)
+### 4.1 DAG Schema (`task_dag` & `task_dag_node` in `~/.cairn/server/server.db`)
 
 Large multi-step tasks are decomposed by the Coordinator (or a Planner Worker) into a structured **Task DAG** previewed in the UI for user approval before execution starts:
 - **DAG Header**: `{ dagId, parentThreadId, rootTodoId, status: 'draft' | 'approved' | 'running' | 'paused' | 'completed' | 'failed' | 'aborted', createdAt }`.
@@ -142,7 +142,7 @@ Before touching React UI components, design and validate 1–3 structurally dist
 
 ### 5.2 Unified Three-Column ADE & Single Isomorphic `StreamView`
 
-Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web/src/resources/hc-machines-panel.tsx`, and `apps/web/src/resources/hc-trajectory-panel.tsx`. Maintain **one isomorphic `StreamView`** driven by unified `StreamItem[]` with `displayMode`:
+Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web/src/resources/hc-machines-panel.tsx`, `apps/web/src/resources/hc-trajectory-panel.tsx`, the `hc` API client `apps/web/src/api/hc.ts`, and their callers (`apps/web/src/board/side-chat.tsx`, `apps/web/src/resources/machines-page.tsx`). Maintain **one isomorphic `StreamView`** driven by unified `StreamItem[]` with `displayMode`:
 
 | Dimension | `displayMode="coordinator"` | `displayMode="worker"` |
 |---|---|---|
@@ -158,7 +158,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
 3. **Deliverables Preview**: Extends existing `apps/web/src/board/design/design-frame.tsx` & `srcdoc.ts` (`sandbox="allow-scripts allow-forms allow-downloads"` + strict `withPreviewCsp` blocking parent DOM/Cookie/Storage access) for HTML artifacts, plus an **in-browser isolated JSX/TSX compilation worker** (using local bundled compiler/runtime assets served under strict same-bundle CSP rather than unpinned external CDN scripts) for interactive React component deliverables, with version diffing and element comments (`made-files.tsx` / `artifact-panel.tsx`).
 4. **Manual Shell (`ghostty-web`)**: Pure human-operated auxiliary terminal per Runner (`tw-dev`, `Mac mini`, `MacBook`), **zero coupling to agent state machines**; gated on Phase 0 CJK IME, `Ctrl+C`, and `Cmd+K` verification (retaining `@xterm/xterm` as immediate fallback only if `ghostty-web` `0.4.0` fails IME).
 5. **Live Viewport**: `cua-driver` (`bounded` / `standard` permission switch) + `agent-browser` on-demand streaming per Runner (`computer-screen.tsx`, `browser-pane.tsx`).
-6. **Memory**: Existing `memory-panel.tsx` wired to Coordinator/Project memory entries.
+6. **Memory**: Existing `apps/web/src/chief/memory-panel.tsx` (rendered by `board/home-c.tsx`, `chief/memory-dialog.tsx`, `pages/project-settings-page.tsx`) wired to Coordinator/Project memory entries.
 
 ### 5.4 Web Performance Architecture (Real Delta Over `main`)
 
@@ -202,10 +202,10 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
    - Migrate `todo` / `build` / `message` projection onto `session`, `task_dag`, `task_dag_node`, `stream_checkpoint`, and JSONL streams.
    - Re-wire the 3 real `hc` dispatch entry points (`claimScheduleWake`, split-task dispatch, `listSecretsWithEnvValues`) plus `apps/daemon/src/step-*` and `apps/daemon/src/shadow-repo.ts` removal.
 2. **Existing Mature Modules to Reuse Directly**:
-   - **Notification Presence Routing**: `apps/server/src/services/notification-router.ts` (`evaluatePresenceRouting`) — wire OAR `waiting_approval` / `needs_attention` / `rate_limited` / `done` / `failed` directly into existing desktop-active -> away-IM/WebPush routing.
+   - **Notification Presence Routing**: `apps/server/src/services/thread-presence.ts` (`evaluatePresenceRouting`, called from `notification-router.ts`) — wire OAR `waiting_approval` / `needs_attention` / `rate_limited` / `done` / `failed` directly into existing desktop-active -> away-IM/WebPush routing.
    - **Worker Question Forwarding**: `apps/server/src/services/worker-question-forward.ts` — keep Decision 3 direct owner forwarding triggered by `HostTools` `ask_user`.
    - **Project Instructions Parity**: `apps/server/src/services/project-instructions.ts` (`projectTurnContextTraced`) — feed `project.instructions` and project-scoped team context to both Coordinator and Worker (`appendSystemPrompt` / `<agent>` fallback / `.cairn/BRIEF.md`).
-   - **Right Panel & Artifact Foundation**: `apps/web/src/board/side-panel-panes.ts`, `browser-pane.tsx`, `computer-screen.tsx`, `made-files.tsx`, `tasks-panel.tsx`, `memory-panel.tsx`, `design/design-frame.tsx`, `design/srcdoc.ts`.
+   - **Right Panel & Artifact Foundation**: `apps/web/src/board/side-panel-panes.ts`, `browser-pane.tsx`, `computer-screen.tsx`, `made-files.tsx`, `tasks-panel.tsx`, `apps/web/src/chief/memory-panel.tsx`, `design/design-frame.tsx`, `design/srcdoc.ts`.
 
 ---
 
@@ -221,7 +221,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
   - `T0.5`: Build `.claude/prototypes/oar-vnext/index.html` via `options-prototype`, review 1–3 layout directions on MacBook (`8977`), and lock structural choices before modifying `apps/web/src`.
 - **Phase 1 — Shared Contracts, Stream Store & `@cpajs/cpa` Control Plane**:
   - `T1.1`: Define `RecordStream`, `(runEpoch, oarSeq, globalSeq)`, `StreamViewCheckpoint`, capability matrices, `TaskDag` schemas, and WS/HTTP wire RPCs in `packages/shared`.
-  - `T1.2`: Implement `~/.cairn/streams/<sessionId>.jsonl` append/redaction/dedupe/`globalSeq` mapper, `afterSeq` + `beforeSeq` windowing, and SQLite `cairn.sqlite` schema (`session`, `task_dag`, `task_dag_node`, `stream_checkpoint`) in `apps/server`.
+  - `T1.2`: Implement `~/.cairn/streams/<sessionId>.jsonl` append/redaction/dedupe/`globalSeq` mapper, `afterSeq` + `beforeSeq` windowing, and the `session`, `task_dag`, `task_dag_node`, `stream_checkpoint` tables in the existing `~/.cairn/server/server.db` in `apps/server`.
   - `T1.3`: Upgrade Coordinator to `@earendil-works/pi-durable` `~1.8.0` and integrate on-demand `@cpajs/cpa` (`127.0.0.1`) subscription gateway with `0600` credential persistence, remote OAuth UI relay, and one-click API-key fallback.
 - **Phase 2 — Headless OAR + Thin ACP Runner (`apps/daemon`)**:
   - `T2.1`: Refactor `apps/daemon` retaining `machine-client.ts`, `machine-credential.ts`, `machine-enroll.ts`, `self-update.ts`, `runner-launch-agent.ts`, `process-tree.ts`, `task-sleep-prevention.ts`, `memory-hold.ts`, `git.ts` / `local-merge.ts` / `github-*`, and `computer/`.
@@ -230,7 +230,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
 - **Phase 3 — Control-Plane Cutover, Task DAG & `hc-*` / `step-*` Retirement**:
   - `T3.1`: Wire `ask_user` (`worker-question-forward.ts`), sensitive MCP approval middleware, `notification-router.ts`, `claimScheduleWake`, and `project-instructions.ts` onto OAR sessions.
   - `T3.2`: Implement full Task DAG orchestrator (topological cycle validation, approval card, same-repo dependency branch stacking, cross-machine `/git/` ref handoff, `stale_upstream` invalidation, multi-upstream fan-in brief injection, GC pinning).
-  - `T3.3`: Delete all `apps/server/src/services/hc-*`, `apps/server/src/routes-hc.ts`, `apps/daemon/src/step-*`, `apps/daemon/src/shadow-repo.ts`, `build-stalled-sweep.ts`, and retire `step` / `steer_pending` / `queued_message` / `stop_pending` tables + update zero-use regression guards.
+  - `T3.3`: Delete `hc-*` orchestration (`apps/server/src/services/hc-*` except the terminal/desktop/browser transport, `apps/daemon/src/step-*`, `apps/daemon/src/shadow-repo.ts`, `build-stalled-sweep.ts`) and retire the `step` / `steer_pending` / `queued_message` / `stop_pending` tables plus zero-use regression guards. Keep `apps/server/src/routes-hc.ts` and its `hc-terminal-socket` / `hc-desktop-host` / `hc-browser-host` transport until `T4.2` ships the replacement endpoint for the manual shell and live viewport.
 - **Phase 4 — Unified `StreamView`, 6-Tab Inspector & Web Performance**:
   - `T4.1`: Delete `<HcTerminalPane>` and `hc-*` web panels; build unified `StreamView` (`coordinator` / `worker` modes, capability-gated controls, `agentPath` trees, DAG approval cards, `rate_limited` relay).
   - `T4.2`: Upgrade 6-tab Inspector (`Tasks & DAG`, `@pierre/diffs` + `@pierre/trees`, HTML/TSX isolated sandbox preview, `ghostty-web` manual shell, `cua-driver`/`agent-browser` live viewport, memory).
