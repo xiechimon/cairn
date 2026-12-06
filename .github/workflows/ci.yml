@@ -325,20 +325,26 @@ jobs:
           key: ${{ steps.shells.outputs.key }}
 
       # Both Ubuntu apt mirrors intermittently throttle runners to a few kB/s, so the packages come from the cache for this runner image.
+      # apt does not hash-check size-matching files already in its archive directory, so restored archives are authenticated against signed apt metadata before apt can see them.
       - name: Install fish and zsh from the package cache
         if: steps.shells.outputs.needed == 'true'
         timeout-minutes: 10
         run: |
           debs="$HOME/.cache/fish-zsh-debs"
-          if compgen -G "$debs/*.deb" > /dev/null && sudo dpkg -i "$debs"/*.deb; then
-            exit 0
-          fi
           if [ -f /etc/apt/apt-mirrors.txt ]; then
             sudo sed -i 's#azure.archive.ubuntu.com#archive.ubuntu.com#g' /etc/apt/apt-mirrors.txt
           fi
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-bounded > /dev/null
           sudo apt-get clean
           sudo apt-get update -q
+          if compgen -G "$debs/*.deb" > /dev/null; then
+            validated="$RUNNER_TEMP/fish-zsh-debs.valid"
+            : > "$validated"
+            node scripts/ops/verify-debs.mjs "$debs" > "$validated" || true
+            while IFS= read -r deb; do
+              if [ -n "$deb" ]; then sudo cp "$deb" /var/cache/apt/archives/; fi
+            done < "$validated"
+          fi
           sudo apt-get install -y -q --no-install-recommends fish zsh
           mkdir -p "$debs"
           cp /var/cache/apt/archives/*.deb "$debs"/

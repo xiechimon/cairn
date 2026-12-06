@@ -240,7 +240,8 @@ test('vitest-light selects affected tests with --preflight-direct before decidin
   assert.match(lightSection, /--preflight-direct/);
   assert.match(lightSection, /skipping fish\/zsh install/);
   assert.match(lightSection, /key=fish-zsh-debs-\$\{ImageOS/);
-  assert.match(lightSection, /sudo dpkg -i "\$debs"\/\*\.deb/);
+  assert.match(lightSection, /node scripts\/ops\/verify-debs\.mjs "\$debs"/);
+  assert.doesNotMatch(lightSection, /sudo dpkg -i/);
   assert.doesNotMatch(lightSection, /ci-retry\.sh sudo apt-get install[^\n]*fish/);
 });
 

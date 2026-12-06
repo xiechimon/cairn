@@ -246,7 +246,7 @@ test('the chromium action verifies every restored deb before apt can consume it'
   assert.doesNotMatch(install, /dpkg\s+-i/);
   assert.doesNotMatch(install, /sudo cp "\$debs"\/\*\.deb/);
   const update = install.indexOf('sudo apt-get update');
-  const verify = install.indexOf('node "$GITHUB_ACTION_PATH/verify-debs.mjs" "$debs"');
+  const verify = install.indexOf('node "$GITHUB_WORKSPACE/scripts/ops/verify-debs.mjs" "$debs"');
   const copyLoop = install.indexOf('sudo cp "$deb" /var/cache/apt/archives/');
   const installWithDeps = install.indexOf('pnpm exec playwright install chromium --with-deps');
   const save = install.indexOf('cp /var/cache/apt/archives/*.deb "$debs"/');
@@ -254,6 +254,83 @@ test('the chromium action verifies every restored deb before apt can consume it'
   assert.ok(verify > 0 && verify < copyLoop, 'only verifier-approved archives may be copied');
   assert.ok(copyLoop < installWithDeps, 'apt must see verified archives before installation');
   assert.ok(installWithDeps < save, 'save only the archives apt accepted or downloaded');
+  assert.equal(
+    existsSync('scripts/ops/verify-debs.mjs'),
+    true,
+    'one canonical verifier lives in scripts/ops',
+  );
+  assert.equal(
+    existsSync('.github/actions/playwright-chromium/verify-debs.mjs'),
+    false,
+    'no second verifier copy inside the composite action',
+  );
+});
+
+test('the fish and zsh install verifies every restored deb before apt can consume it', () => {
+  const ci = readFileSync('.github/workflows/ci.yml', 'utf8');
+  const after = ci.split('- name: Install fish and zsh from the package cache')[1];
+  assert.ok(after, 'the fish/zsh install step exists');
+  const install = after.split(/\n {6}- name:/)[0];
+  assert.doesNotMatch(install, /dpkg\s+-i/);
+  assert.doesNotMatch(install, /sudo cp "\$debs"\/\*\.deb/);
+  const update = install.indexOf('sudo apt-get update');
+  const verify = install.indexOf('node scripts/ops/verify-debs.mjs "$debs"');
+  const copyLoop = install.indexOf('sudo cp "$deb" /var/cache/apt/archives/');
+  const installPkgs = install.indexOf(
+    'sudo apt-get install -y -q --no-install-recommends fish zsh',
+  );
+  const save = install.indexOf('cp /var/cache/apt/archives/*.deb "$debs"/');
+  assert.ok(update > 0 && update < verify, 'refresh signed apt metadata before verification');
+  assert.ok(verify > 0 && verify < copyLoop, 'only verifier-approved archives may be copied');
+  assert.ok(
+    copyLoop > 0 && copyLoop < installPkgs,
+    'apt must see verified archives before installation',
+  );
+  assert.ok(
+    installPkgs > 0 && installPkgs < save,
+    'save only the archives apt accepted or downloaded',
+  );
+});
+
+test('no workflow or action installs restored debs without signed-metadata verification', () => {
+  const files = [
+    ...readdirSync('.github/workflows')
+      .filter((name) => name.endsWith('.yml'))
+      .map((name) => join('.github/workflows', name)),
+    ...readdirSync('.github/actions', { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join('.github/actions', entry.name, 'action.yml'))
+      .filter((path) => existsSync(path)),
+  ];
+  assert.ok(files.length > 5);
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    assert.doesNotMatch(
+      text,
+      /\bdpkg\s+-i\b/,
+      `${file}: bare dpkg -i runs unauthenticated maintainer scripts as root`,
+    );
+    assert.doesNotMatch(
+      text,
+      /apt(?:-get)?\s+install\s[^\n#]*\.deb\b/,
+      `${file}: apt does not authenticate local .deb arguments`,
+    );
+    const doc = parse(text);
+    const steps = [
+      ...Object.values(doc.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+      ...(doc.runs?.steps ?? []),
+    ];
+    for (const step of steps) {
+      const script = typeof step?.run === 'string' ? step.run : '';
+      const seed = script.indexOf('/var/cache/apt/archives');
+      if (seed === -1) continue;
+      const verify = script.indexOf('verify-debs.mjs');
+      assert.ok(
+        verify !== -1 && verify < seed,
+        `${file} step "${step.name}": debs may only enter the apt archive directory after verify-debs.mjs approval`,
+      );
+    }
+  }
 });
 
 test('the deb cache verifier accepts only the exact signed apt metadata hash', (t) => {
@@ -288,7 +365,7 @@ test('the deb cache verifier accepts only the exact signed apt metadata hash', (
     ].join('\n'),
     { mode: 0o755 },
   );
-  const verifier = '.github/actions/playwright-chromium/verify-debs.mjs';
+  const verifier = 'scripts/ops/verify-debs.mjs';
   const run = (extraEnv = {}) =>
     spawnSync(process.execPath, [verifier, cache], {
       encoding: 'utf8',
