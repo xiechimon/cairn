@@ -6,7 +6,9 @@ import {
   fetchHcHarnessVersions,
   fetchHcMachinePolicies,
   fetchHcMachines,
+  fetchHcTrajectory,
   hcBrowsersQueryKey,
+  hcTrajectoryQueryKey,
   hcDesktopStatusQueryKey,
   hcHarnessVersionsQueryKey,
   hcMachinePoliciesQueryKey,
@@ -219,5 +221,37 @@ describe('Slice 4F: hc api helpers', () => {
     const [call] = calls(fetch);
     expect(call?.path).toBe('/api/teams/t1/hc/browsers/b1');
     expect(call?.init?.method).toBe('DELETE');
+  });
+});
+
+describe('hc trajectory api', () => {
+  test('hcTrajectoryQueryKey scopes per team', () => {
+    expect(hcTrajectoryQueryKey('t1')).toEqual(['hc-trajectory', 't1']);
+  });
+
+  test('fetchHcTrajectory GETs the entries list', async () => {
+    const fetch = stubFetch({
+      entries: [
+        {
+          terminalTarget: 'ians-mac-mini.local/t6',
+          machine: 'ians-mac-mini.local',
+          taskId: 'todo-1',
+          taskTitle: 'Fix redirect',
+          harness: 'claude',
+          profileId: 'work',
+          state: 'live',
+          oscState: 'blocked',
+          oscMessage: 'need input',
+          turn: 2,
+          startedAt: 10,
+          finishedAt: null,
+          durationMs: 5000,
+        },
+      ],
+    });
+    const entries = await fetchHcTrajectory('t1');
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.terminalTarget).toBe('ians-mac-mini.local/t6');
+    expect(calls(fetch)[0]?.path).toBe('/api/teams/t1/hc/trajectory');
   });
 });

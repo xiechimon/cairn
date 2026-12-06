@@ -342,3 +342,41 @@ export function stopHcBrowser(teamId: string, id: string) {
     `/api/teams/${encodeURIComponent(teamId)}/hc/browsers/${encodeURIComponent(id)}`,
   );
 }
+
+export interface HcTrajectoryEntry {
+  terminalTarget: string;
+  machine: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  harness: string | null;
+  profileId: string | null;
+  state: 'live' | 'finished';
+  oscState: string | null;
+  oscMessage: string | null;
+  turn: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  durationMs: number | null;
+}
+
+export async function fetchHcTrajectory(teamId: string): Promise<HcTrajectoryEntry[]> {
+  const res = await api.get<{ entries?: HcTrajectoryEntry[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/trajectory`,
+  );
+  return res.entries ?? [];
+}
+
+export function hcTrajectoryQueryKey(teamId: string) {
+  return ['hc-trajectory', teamId] as const;
+}
+
+export function useHcTrajectory(teamId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: hcTrajectoryQueryKey(teamId ?? ''),
+    queryFn: () =>
+      teamId === undefined ? Promise.resolve([] as HcTrajectoryEntry[]) : fetchHcTrajectory(teamId),
+    enabled: enabled && teamId !== undefined,
+    refetchInterval: enabled ? 5_000 : false,
+    staleTime: 4_000,
+  });
+}

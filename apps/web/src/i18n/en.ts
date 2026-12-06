@@ -3657,4 +3657,7 @@ export const EN: Record<string, string> = {
   工作: 'Work',
   个人: 'Personal',
   '可更新到 {version}': 'Update available: {version}',
+  '多 Agent 实时轨迹': 'Live agent trajectory',
+  阻塞: 'Blocked',
+  '{m} 分 {s} 秒': '{m}m {s}s',
 };

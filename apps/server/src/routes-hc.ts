@@ -28,6 +28,7 @@ import { probeHarnessVersions, updateOrInstallHarness } from './services/hc-harn
 import { HC_MACHINE_WEIGHTS } from './services/hc-machine-scheduler.js';
 import { applyHcWorkerReport } from './services/hc-task-dispatch.js';
 import { hcClientOf, hcServiceOf, mintHcTerminalTicket } from './services/hc-terminal-socket.js';
+import { buildHcTrajectory } from './services/hc-trajectory.js';
 
 const spawnTerminalBodySchema = z
   .object({
@@ -341,6 +342,24 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
     try {
       const harnesses = await probeHarnessVersions(hcClientOf(ctx), machine, { checkLatest });
       return c.json({ harnesses });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.get('/api/teams/:teamId/hc/trajectory', async (c) => {
+    const teamId = checkedTeam(c);
+    const includeFinished = c.req.query('includeFinished') !== '0';
+    try {
+      const terminals = await hcClientOf(ctx).listTerminals(includeFinished);
+      const bindings = hcServiceOf(ctx).listTaskBindings(teamId);
+      const entries = buildHcTrajectory({
+        db: ctx.db,
+        teamId,
+        terminals,
+        bindings,
+      });
+      return c.json({ entries });
     } catch (err) {
       mapHcError(err);
     }
