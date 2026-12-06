@@ -129,11 +129,6 @@ export function loadDevinModels(paths: StatePaths): ModelSourceModel[] {
   return parsed.success ? parsed.data.models : [];
 }
 
-export function saveDevinModels(paths: StatePaths, models: ModelSourceModel[]): void {
-  const value = devinModelsFileSchema.parse({ models });
-  writePrivateFile(paths.devinModelsJson, `${JSON.stringify(value, null, 2)}\n`);
-}
-
 export type SessionIndex = Record<string, string>;
 
 export function loadSessionIndex(paths: StatePaths): SessionIndex {

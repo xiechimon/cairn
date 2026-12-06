@@ -3,20 +3,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import type { SessionOpts, StepEvent } from '@cairn/shared';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAcpBackend } from '../src/backend/acp.js';
 import { createAgentBrowserManaged } from '../src/backend/agent-browser-managed.js';
-import { createDevinUpdateNormalizer } from '../src/backend/devin-acp.js';
 import { createClaudeManaged, createDevinManaged } from '../src/backend/runtime-channels.js';
-import {
-  boot,
-  CLAIMED,
-  FakeMachineApi,
-  stubManagedRuntime,
-  waitFor,
-} from './machine-loop-harness.js';
+import { boot, FakeMachineApi, stubManagedRuntime, waitFor } from './machine-loop-harness.js';
 
 const tempDirs: string[] = [];
 
@@ -213,112 +204,6 @@ describe('managed provider & tool CLI auto-updates', () => {
     expect(managed.current()?.version).toBe('2.1.403');
   });
 
-  test('in-flight session finishes on old version during autoUpdate while next session uses new version', async () => {
-    const dir = tempDir('rt-auto-lease-');
-    const root = join(dir, 'tools', 'devin');
-    const gateFile = join(dir, 'release-session-1');
-    const v1Tar = makeDevinTarball(dir, 'v1', makeAcpRuntimeBody('3000.0.1', gateFile));
-    const v2Tar = makeDevinTarball(dir, 'v2', makeAcpRuntimeBody('3000.0.2'));
-    let activeVersion = '3000.0.1';
-    const tarballs: Record<string, Buffer> = { '3000.0.1': v1Tar, '3000.0.2': v2Tar };
-
-    const fetchImpl: typeof fetch = async (input) => {
-      const url = String(input);
-      const bytes = tarballs[activeVersion]!;
-      if (url.includes('manifest.json')) {
-        return new Response(
-          JSON.stringify({
-            version: activeVersion,
-            platforms: {
-              'aarch64-apple-darwin': {
-                url: `https://x/devin-${activeVersion}.tar.gz`,
-                sha256: sha256(bytes),
-              },
-              'x86_64-apple-darwin': {
-                url: `https://x/devin-${activeVersion}.tar.gz`,
-                sha256: sha256(bytes),
-              },
-              'aarch64-unknown-linux': {
-                url: `https://x/devin-${activeVersion}.tar.gz`,
-                sha256: sha256(bytes),
-              },
-              'x86_64-unknown-linux': {
-                url: `https://x/devin-${activeVersion}.tar.gz`,
-                sha256: sha256(bytes),
-              },
-            },
-          }),
-        );
-      }
-      return new Response(new Uint8Array(bytes));
-    };
-
-    const managed = createDevinManaged({
-      root,
-      home: join(dir, 'devin-home'),
-      archiveHost: 'x',
-      fetchImpl,
-      updateChecksEnabled: () => true,
-    });
-    expect((await managed.ensure())?.version).toBe('3000.0.1');
-
-    const backend = createAcpBackend({
-      harness: 'devin',
-      command: 'unused',
-      args: [],
-      resolveLaunch: () => {
-        const lease = managed.acquire();
-        return lease === null
-          ? null
-          : { command: lease.command, args: lease.args, release: lease.release };
-      },
-      permissions: 'allow-once',
-      allowHostMcp: true,
-      createUpdateNormalizer: createDevinUpdateNormalizer,
-    });
-    const sessionOpts: SessionOpts = {
-      cwd: dir,
-      provider: { kind: 'api_key', providerId: 'devin' },
-      modelId: 'stub-model',
-      prompt: 'Hello',
-    };
-
-    const session1 = await backend.createSession(sessionOpts);
-    const s1Events: StepEvent[] = [];
-    let s1Started = false;
-    const s1Done = (async () => {
-      for await (const ev of session1.events) {
-        s1Events.push(ev);
-        if (ev.type === 'text_delta' && ev.text.includes('started:3000.0.1')) {
-          s1Started = true;
-        }
-      }
-    })();
-    await waitFor(() => s1Started);
-
-    activeVersion = '3000.0.2';
-    const updated = await managed.autoUpdate({ force: true });
-    expect(updated.installedVersion).toBe('3000.0.2');
-    expect(existsSync(join(root, 'versions', '3000.0.1', 'bin', 'devin'))).toBe(true);
-    expect(existsSync(join(root, 'versions', '3000.0.2', 'bin', 'devin'))).toBe(true);
-
-    const session2 = await backend.createSession(sessionOpts);
-    let s2Text = '';
-    for await (const ev of session2.events) {
-      if (ev.type === 'text_delta') s2Text += ev.text;
-    }
-    expect(s2Text).toBe('started:3000.0.2:finished:3000.0.2');
-
-    writeFileSync(gateFile, 'go');
-    await s1Done;
-    const s1Text = s1Events
-      .filter((ev): ev is Extract<StepEvent, { type: 'text_delta' }> => ev.type === 'text_delta')
-      .map((ev) => ev.text)
-      .join('');
-    expect(s1Text).toBe('started:3000.0.1:finished:3000.0.1');
-    await waitFor(() => !existsSync(join(root, 'versions', '3000.0.1')));
-  });
-
   test('machine-loop auto-updates on startup and responds immediately to SSE runtime.check-updates', async () => {
     const dir = tempDir('rt-loop-auto-');
     const tarDir = tempDir('rt-loop-tar-');
@@ -409,17 +294,6 @@ describe('managed provider & tool CLI auto-updates', () => {
         ),
       10_000,
     );
-
-    await waitFor(() => api.parked !== null);
-    api.parked?.({
-      ...CLAIMED,
-      step: { ...CLAIMED.step, id: 's-auto-updated', kind: 'build' },
-      instruction: 'Hello',
-      agent: { ...CLAIMED.agent!, provider: 'devin' },
-    });
-    await waitFor(() => api.doneBodies.length === 1);
-    expect(api.doneBodies[0]?.body.status).toBe('success');
-    expect(JSON.stringify(api.uploads)).toContain('started:3000.0.3:finished:3000.0.3');
 
     await handle.stop();
     await handle.done;

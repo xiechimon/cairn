@@ -978,7 +978,6 @@
         "docs/design/hc-default-on-dispatch.md"
       ],
       "evidence": [
-        "apps/daemon/test/acp.test.ts",
         "apps/daemon/test/runner-runtime.test.ts",
         "integration/test/pi-session-policy.test.ts",
         "apps/server/test/hc-harness.test.ts",
@@ -1312,9 +1311,7 @@
         "packages/shared/test/devin-local.test.ts",
         "packages/shared/test/antigravity-local.test.ts",
         "apps/web/test/antigravity-login-warning.test.ts",
-        "apps/daemon/test/devin-acp.test.ts",
         "apps/daemon/test/devin-managed.test.ts",
-        "apps/daemon/test/antigravity-acp.test.ts",
         "apps/daemon/test/antigravity-managed.test.ts"
       ]
     },

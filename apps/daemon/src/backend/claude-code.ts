@@ -42,6 +42,7 @@ import {
   failureEndsStepNow,
   subscriptionKeyOf,
   todoFromTodoWrite,
+  PROVIDER_SCHEDULE_DENY_TOOLS as UNMANAGED_PROVIDER_ACTIONS,
 } from '@cairn/shared';
 import { z } from 'zod';
 import { claudeCodeTeamSubscriptionAuthFailureMessage } from '../claude-code-auth.js';
@@ -49,7 +50,6 @@ import { stepCredentialRedactor } from '../credential-output.js';
 import { ProcessTree, SESSION_TREE_ENV } from '../process-tree.js';
 import { prepareRuntimeOverlay, type RuntimeOverlay } from '../runtime-overlay.js';
 import { ensureTeamSkillsPlugin } from '../team-skills.js';
-import { UNMANAGED_PROVIDER_ACTIONS } from './acp-permission-gate.js';
 import { BackgroundSubagents, type FinishedSubagent } from './claude-background-subagents.js';
 import { BackgroundTaskRows } from './claude-background-tasks.js';
 import { type ClaudeTelemetryCapture, captureClaudeTelemetry } from './claude-telemetry.js';

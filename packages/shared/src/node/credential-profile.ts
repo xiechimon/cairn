@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   closeSync,
   constants,
@@ -150,78 +149,6 @@ export function createCredentialProfile(appData: string) {
     throw error;
   }
   return profileHandle(home, () => removeProfile(dir));
-}
-
-function releaseDeterministicProfile(dir: string): void {
-  const next = (activeDeterministicProfiles.get(dir) ?? 1) - 1;
-  if (next > 0) {
-    activeDeterministicProfiles.set(dir, next);
-    return;
-  }
-  activeDeterministicProfiles.delete(dir);
-  removeProfile(dir);
-}
-
-export function isDeterministicCredentialProfileHome(home: string): boolean {
-  return basename(home) === 'home' && DETERMINISTIC_PROFILE.test(basename(dirname(home)));
-}
-
-export function retainDeterministicCredentialProfile(home: string): (() => void) | null {
-  if (!isDeterministicCredentialProfileHome(home)) return null;
-  const dir = dirname(home);
-  const activeCount = activeDeterministicProfiles.get(dir) ?? 0;
-  if (activeCount <= 0) return null;
-  activeDeterministicProfiles.set(dir, activeCount + 1);
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    releaseDeterministicProfile(dir);
-  };
-}
-
-export function acquireDeterministicCredentialProfile(appData: string, key: string) {
-  const owner = currentOwner();
-  const hash = createHash('sha256').update(key).digest('hex').slice(0, 12);
-  const dir = join(profileRoot(appData), `antigravity-oauth-${hash}`);
-  const home = join(dir, 'home');
-  const activeCount = activeDeterministicProfiles.get(dir) ?? 0;
-  if (activeCount === 0) {
-    const existingStat = (() => {
-      try {
-        return lstatSync(dir);
-      } catch {
-        return null;
-      }
-    })();
-    if (existingStat !== null) {
-      if (!existingStat.isDirectory() || existingStat.uid !== process.getuid?.()) {
-        removeProfile(dir);
-      } else {
-        const previous = readOwner(dir);
-        if (previous === null || ownerIsGone(previous, previous.pid)) removeProfile(dir);
-      }
-    }
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      assertPrivateDirectory(dir);
-      const ownerStaging = join(dir, `${OWNER}.tmp`);
-      writeFileSync(ownerStaging, JSON.stringify(owner), { mode: 0o600 });
-      renameSync(ownerStaging, join(dir, OWNER));
-      mkdirSync(home, { recursive: true, mode: 0o700 });
-      assertPrivateDirectory(home);
-    } catch (error) {
-      removeProfile(dir);
-      throw error;
-    }
-  }
-  activeDeterministicProfiles.set(dir, activeCount + 1);
-  let released = false;
-  return profileHandle(home, () => {
-    if (released) return;
-    released = true;
-    releaseDeterministicProfile(dir);
-  });
 }
 
 export function adoptCredentialProfile(home: string, parentPid: number): () => void {

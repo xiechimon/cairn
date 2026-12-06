@@ -1,10 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { COORDINATOR_COMPACT_AT, type SessionOpts, type StepEvent } from '@cairn/shared';
+import { COORDINATOR_COMPACT_AT, type StepEvent } from '@cairn/shared';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAcpBackend } from '../src/backend/acp.js';
 import { createClaudeCodeBackend } from '../src/backend/claude-code.js';
 import {
   MemoryHold,
@@ -52,77 +51,6 @@ async function collect(events: AsyncIterable<StepEvent>): Promise<StepEvent[]> {
   return out;
 }
 
-function writeAcpMock(dir: string, logFile: string): string {
-  const agent = join(dir, 'acp-mock.mjs');
-  writeFileSync(
-    agent,
-    [
-      '#!/usr/bin/env node',
-      "import { appendFileSync } from 'node:fs';",
-      "import { createInterface } from 'node:readline';",
-      `const logFile = ${JSON.stringify(logFile)};`,
-      'const record = (ev) => appendFileSync(logFile, JSON.stringify({ pid: process.pid, ...ev }) + "\\n");',
-      'const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");',
-      'record({ kind: "spawn" });',
-      'let activeSid = "acp-" + String(process.pid);',
-      'const sessionResult = (sid) => ({ sessionId: sid, modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }, { id: "bypass", name: "Bypass" }] }, configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: "person-deepseek-v4-1-flash-261017", options: [{ value: "person-deepseek-v4-1-flash-261017", name: "DeepSeek V4.1 Flash" }] }] });',
-      'for await (const line of createInterface({ input: process.stdin })) {',
-      '  const msg = JSON.parse(line);',
-      '  if (msg.method === "initialize") {',
-      '    send({ id: msg.id, result: { protocolVersion: msg.params.protocolVersion, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} }, promptCapabilities: { image: false } } } });',
-      '  } else if (msg.method === "session/new" || msg.method === "session/resume" || msg.method === "session/load") {',
-      '    activeSid = msg.params.sessionId ?? ("acp-" + String(process.pid));',
-      '    record({ kind: msg.method, sid: activeSid });',
-      '    send({ id: msg.id, result: sessionResult(activeSid) });',
-      '  } else if (msg.method === "session/set_config_option" || msg.method === "session/set_mode") {',
-      '    send({ id: msg.id, result: { configOptions: [] } });',
-      '  } else if (msg.method === "session/cancel") {',
-      '    if (msg.id !== undefined) send({ id: msg.id, result: null });',
-      '  } else if (msg.method === "session/prompt") {',
-      '    const text = msg.params.prompt?.[0]?.text ?? "";',
-      '    record({ kind: "prompt", text, sid: activeSid });',
-      '    if (text.includes("HOLD_TURN")) {',
-      '      setTimeout(() => {',
-      '        send({ method: "session/update", params: { sessionId: activeSid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "held-ok" } } } });',
-      '        send({ id: msg.id, result: { stopReason: "end_turn" } });',
-      '      }, 150);',
-      '      continue;',
-      '    }',
-      '    send({ method: "session/update", params: { sessionId: activeSid, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok:" + process.pid } } } });',
-      '    send({ id: msg.id, result: { stopReason: "end_turn" } });',
-      '  }',
-      '}',
-    ].join('\n'),
-  );
-  chmodSync(agent, 0o755);
-  return agent;
-}
-
-function readLog(logFile: string): Array<Record<string, unknown>> {
-  if (!existsSync(logFile)) return [];
-  return readFileSync(logFile, 'utf8')
-    .trim()
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as Record<string, unknown>);
-}
-
-function acpOpts(dir: string, overrides: Partial<SessionOpts> = {}): SessionOpts {
-  return {
-    cwd: dir,
-    provider: { kind: 'api_key', providerId: 'devin' },
-    modelId: 'person-deepseek-v4-1-flash-261017',
-    compactAt: COORDINATOR_COMPACT_AT,
-    lockedDown: true,
-    remoteToolsOnly: true,
-    systemPrompt: 'COORDINATOR_SYS',
-    prompt: 'hi',
-    remoteTools: [{ name: 'todos', description: 'List todos' }],
-    executeRemoteTool: async () => '[]',
-    ...overrides,
-  };
-}
-
 describe('MemoryHold host memory monitoring and idle provider release', () => {
   test('parses macOS vm_stat reclaimable pages and falls back to os.freemem when malformed', () => {
     const sample = [
@@ -148,75 +76,6 @@ describe('MemoryHold host memory monitoring and idle provider release', () => {
     );
     expect(thresholds.lowBytes).toBe(2048 * 1024 * 1024);
     expect(thresholds.criticalBytes).toBeLessThan(thresholds.lowBytes);
-  });
-
-  test('releases parked idle ACP sessions under memory pressure while leaving active turns intact and resumes on next turn', async () => {
-    const idleDir = tempDir('acp-mh-idle-');
-    const activeDir = tempDir('acp-mh-active-');
-    const idleLog = join(idleDir, 'events.jsonl');
-    const activeLog = join(activeDir, 'events.jsonl');
-    const backend = createAcpBackend({
-      harness: 'devin',
-      command: writeAcpMock(idleDir, idleLog),
-      permissions: 'allow-once',
-      sessionResume: true,
-      warmSessionIdleMs: 60_000,
-      allowHostMcp: true,
-    });
-
-    const firstIdle = await backend.createSession(acpOpts(idleDir, { prompt: 'turn 1' }));
-    await collect(firstIdle.events);
-    expect(backend.idleSessionCount?.()).toBe(1);
-
-    const activeBackend = createAcpBackend({
-      harness: 'devin',
-      command: writeAcpMock(activeDir, activeLog),
-      permissions: 'allow-once',
-      sessionResume: true,
-      warmSessionIdleMs: 60_000,
-      allowHostMcp: true,
-    });
-    const activeTurn = await activeBackend.createSession(
-      acpOpts(activeDir, { prompt: 'HOLD_TURN' }),
-    );
-    const activeEventsPromise = collect(activeTurn.events);
-
-    let freeBytes = 256 * 1024 * 1024;
-    const hold = new MemoryHold({
-      availableMemoryBytes: () => freeBytes,
-      totalMemoryBytes: () => 16 * 1024 * 1024 * 1024,
-      env: { CAIRN_MEMORY_HOLD_MIN_FREE_MB: '1024' },
-      releaseIdleSessions: async () =>
-        ((await backend.releaseIdle?.()) ?? 0) + ((await activeBackend.releaseIdle?.()) ?? 0),
-    });
-
-    const outcome = await hold.checkOnce();
-    expect(outcome.level).toBe('critical');
-    expect(outcome.released).toBe(1);
-    expect(backend.idleSessionCount?.()).toBe(0);
-
-    const activeEvents = await activeEventsPromise;
-    expect(activeEvents.some((e) => e.type === 'done')).toBe(true);
-
-    freeBytes = 8 * 1024 * 1024 * 1024;
-    const resumed = await backend.continueSession(
-      firstIdle.sessionId,
-      acpOpts(idleDir, { prompt: 'turn 2 after release' }),
-    );
-    await collect(resumed.events);
-
-    const idleEntries = readLog(idleLog);
-    expect(idleEntries.filter((e) => e.kind === 'spawn')).toHaveLength(2);
-    expect(
-      idleEntries.some(
-        (e) =>
-          (e.kind === 'session/load' || e.kind === 'session/resume') &&
-          e.sid === firstIdle.sessionId,
-      ),
-    ).toBe(true);
-
-    backend.close?.();
-    activeBackend.close?.();
   });
 
   test('ClaudeCodeBackend parks idle Coordinator sessions, releases only idle ones under MemoryHold, and never releases mid-flight background runs', async () => {

@@ -250,14 +250,6 @@
       "reason": "Chinese failure-pattern regexes, not rendered text."
     },
     {
-      "path": "apps/daemon/src/backend/acp.ts",
-      "reason": "Internal auth and error detection regexes; user-visible messages go through daemonText."
-    },
-    {
-      "path": "apps/daemon/src/backend/acp-tools.ts",
-      "reason": "Sentence-boundary punctuation regex used to shorten tool text."
-    },
-    {
       "path": "apps/daemon/src/step-spoken-quota.ts",
       "reason": "Quota and rate-limit phrase detection regexes."
     },

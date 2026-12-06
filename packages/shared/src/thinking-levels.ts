@@ -85,11 +85,6 @@ export function acpThoughtLevels(values: Iterable<string>): ThinkingLevel[] {
   return THINKING_LEVELS.filter((level) => offered.has(level === 'off' ? ACP_OFF : level));
 }
 
-export function acpThoughtValue(level: string, values: Iterable<string>): string | undefined {
-  const value = level === 'off' ? ACP_OFF : level;
-  return new Set(values).has(value) ? value : undefined;
-}
-
 export function distinctThinkingLevels(
   supported: readonly ThinkingLevel[],
   sentAs: Partial<Record<ThinkingLevel, string | null>>,

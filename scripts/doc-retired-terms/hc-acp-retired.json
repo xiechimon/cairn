@@ -1,0 +1,6 @@
+{
+  "pattern": "\\bcreateAcpBackend\\b|\\bcreateDevinUpdateNormalizer\\b|backend/acp\\b|acp-permission-gate|devin-acp|antigravity-hooks|\\bCAIRN_ACP_AGENTS\\b",
+  "canary": "createAcpBackend",
+  "reason": "the cairn-daemon ACP execution layer was retired in slice-4g: devin and agy now run through hc PTYs, so daemon ACP backends, permission gates and turn hooks are deleted",
+  "baseline": {}
+}

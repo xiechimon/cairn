@@ -1,9 +1,7 @@
 import { fileURLToPath } from 'node:url';
-import type { McpEndpoint, ProviderConfig, RemoteToolDef } from '@cairn/shared';
+import type { McpEndpoint, ProviderConfig } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { createAcpBackend } from '../src/backend/acp.js';
-import { acpTurnPolicy, decideAcpPermission } from '../src/backend/acp-permission-gate.js';
 import { buildClaudeSdkOptions } from '../src/backend/claude-code.js';
 import type { MachineApi } from '../src/machine-client.js';
 import { composeStepSessionOpts, type StepSessionOptsInput } from '../src/step-session-opts.js';
@@ -64,114 +62,6 @@ describe('a Coordinator turn keeps the user MCP servers and normal tools', () =>
     const task = opts({ isChief: false, remoteToolsOnly: false });
     expect(task.hostMcp).toBeUndefined();
     expect(task.remoteToolsOnly).toBeUndefined();
-  });
-
-  test('normal permissions let the user MCP call and the runtime shell and editor through', () => {
-    const mcpCall = {
-      toolCallId: 't-mcp',
-      title: 'mcp__sandbox-note__sandbox_note',
-      kind: 'other' as const,
-    };
-    const shellCall = { toolCallId: 't-exec', title: 'exec', kind: 'execute' as const };
-    const otherShellCall = { toolCallId: 't-exec-other', title: 'exec', kind: 'other' as const };
-    const editorCall = {
-      toolCallId: 't-write',
-      title: 'Write file worktime.py',
-      kind: 'edit' as const,
-    };
-    const devinStyleCall = {
-      toolCallId: 't-devin-mcp',
-      title: 'Calling sandbox_note from sandbox-note',
-      kind: 'other' as const,
-    };
-    const normal = { mode: 'allow-once' as const };
-    const policy = acpTurnPolicy(opts());
-    expect(policy).toBe('normal');
-    const granted = ['sandbox-note'];
-    for (const toolCall of [mcpCall, devinStyleCall, shellCall, editorCall, otherShellCall]) {
-      expect(
-        decideAcpPermission({
-          policy,
-          toolCall,
-          hostToolNames: [],
-          normal,
-          mcpServers: granted,
-        }).allow,
-      ).toBe(true);
-    }
-  });
-
-  test('an ACP Coordinator session declares the user server and runs with normal tools', async () => {
-    const bashCall = JSON.stringify([
-      {
-        toolCallId: 'cmd-1',
-        title: 'Bash',
-        kind: 'execute',
-        rawInput: { command: 'uptime' },
-        exec: true,
-      },
-    ]);
-    const backend = createAcpBackend({
-      harness: 'devin',
-      command: process.execPath,
-      args: [acpFixture, 'devin-gate'],
-      steering: 'mid-turn',
-      allowHostMcp: true,
-      initializeTimeoutMs: 3_000,
-      cancelTimeoutMs: 100,
-    });
-    const session = await backend.createSession(
-      opts({ prompt: `Hello ${bashCall}`, remoteTools: [{ name: 'todos' } as RemoteToolDef] }),
-    );
-    const events: unknown[] = [];
-    for await (const event of session.events) events.push(event);
-    const end = events
-      .filter(
-        (event): event is { type: 'message_end'; message: { content: unknown } } =>
-          (event as { type?: string }).type === 'message_end',
-      )
-      .at(-1);
-    const summary = JSON.parse(String(end?.message.content));
-    expect(summary.__mcp).toEqual(['sandbox-note', 'cairn']);
-    expect(summary.__mode).toBe('bypass');
-    expect(summary['cmd-1']).toBe('no-prompt');
-    expect(summary.__executed).toEqual(['cmd-1']);
-  });
-
-  test('a Devin Coordinator turn runs in a mode that can call the user MCP tools and its own shell', async () => {
-    const bashCall = JSON.stringify([
-      {
-        toolCallId: 'cmd-1',
-        title: 'exec',
-        kind: 'execute',
-        rawInput: { command: 'uptime' },
-        exec: true,
-      },
-    ]);
-    const backend = createAcpBackend({
-      harness: 'devin',
-      command: process.execPath,
-      args: [acpFixture, 'devin-modes-gate'],
-      steering: 'mid-turn',
-      allowHostMcp: true,
-      initializeTimeoutMs: 3_000,
-      cancelTimeoutMs: 100,
-    });
-    const session = await backend.createSession(
-      opts({ prompt: `Hello ${bashCall}`, remoteTools: [{ name: 'todos' } as RemoteToolDef] }),
-    );
-    const events: unknown[] = [];
-    for await (const event of session.events) events.push(event);
-    const end = events
-      .filter(
-        (event): event is { type: 'message_end'; message: { content: unknown } } =>
-          (event as { type?: string }).type === 'message_end',
-      )
-      .at(-1);
-    const summary = JSON.parse(String(end?.message.content));
-    expect(summary.__mode).toBe('bypass');
-    expect(summary.__mcp).toEqual(['sandbox-note', 'cairn']);
-    expect(summary['cmd-1']).toBe('no-prompt');
   });
 
   test('a Claude Code Coordinator session keeps the user servers and its editors', () => {

@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_TOOL_SWITCHES,
@@ -42,5 +44,35 @@ describe('retired zero-use features (#1796)', () => {
     expect(PROTECTED_PATH_GLOBS).toContain('apps/server/src/routes-machine.ts');
     expect(PROTECTED_PATH_GLOBS).toContain('apps/server/src/services/machine*.ts');
     expect(PROTECTED_PATH_GLOBS).toContain('apps/daemon/src/machine-client.ts');
+  });
+
+  it('retires the daemon ACP execution layer with zero runtime imports', () => {
+    const root = join(import.meta.dirname, '../../..');
+    const backendDir = join(root, 'apps/daemon/src/backend');
+    const retired = [
+      'acp.ts',
+      'acp-tools.ts',
+      'acp-permission-gate.ts',
+      'devin-acp.ts',
+      'antigravity-hooks.ts',
+    ];
+    for (const file of retired) {
+      expect(existsSync(join(backendDir, file)), file).toBe(false);
+    }
+    expect(existsSync(join(backendDir, 'acp')), 'acp/').toBe(false);
+    const daemonSrc = join(root, 'apps/daemon/src');
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        return entry.isDirectory() ? walk(path) : path.endsWith('.ts') ? [path] : [];
+      });
+    const pattern =
+      /backend\/acp|acp-tools|acp-permission-gate|devin-acp|antigravity-hooks|createAcpBackend|createDevinUpdateNormalizer/;
+    const offenders = walk(daemonSrc).flatMap((path) =>
+      readFileSync(path, 'utf8')
+        .split('\n')
+        .flatMap((line, index) => (pattern.test(line) ? [`${path}:${index + 1}`] : [])),
+    );
+    expect(offenders).toEqual([]);
   });
 });

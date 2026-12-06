@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { antigravityAcpErrorMessage } from '../src/backend/acp.js';
 import { FAILED_SPAWN, MISSING_CLAUDE, MISSING_HOST_TOOL } from '../src/backend/errors.js';
 import { protocolCompatFlip } from '../src/backend/pi.js';
 import { parseClaudeVersion } from '../src/claude-code-bin.js';
@@ -11,15 +10,6 @@ const BOUND_MS = 1_500;
 const N = 160_000;
 
 const hostile: [string, () => unknown][] = [
-  [
-    'missing executable',
-    () =>
-      antigravityAcpErrorMessage(new Error('spawn agy '.repeat(N / 4)), 'spawn agy '.repeat(N / 4)),
-  ],
-  [
-    'missing agy',
-    () => antigravityAcpErrorMessage(new Error(' agy'.repeat(N / 2)), ' agy'.repeat(N / 2)),
-  ],
   ['failed spawn', () => FAILED_SPAWN.test('spawn '.repeat(10_000))],
   ['missing claude', () => MISSING_CLAUDE.test(' claude'.repeat(12_000))],
   ['missing host tool', () => MISSING_HOST_TOOL.test('tool '.repeat(12_000))],

@@ -4,7 +4,6 @@ import { delimiter, join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { StdioTransport } from '@earendil-works/pi-mcp';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { createAcpBackend } from '../src/backend/acp.js';
 import { buildClaudeSdkOptions } from '../src/backend/claude-code.js';
 import { redactingMcpTransports } from '../src/backend/mcp-log-redaction.js';
 import { runtimeChildEnv } from '../src/backend/otel.js';
@@ -274,34 +273,6 @@ describe('spawn sites', () => {
     expect(seen.GIT_CONFIG_COUNT).toBe('2');
     expect(seen.PATH).toBe(process.env.PATH);
     expect(seen.HOME).toBe(process.env.HOME);
-  });
-
-  test('an ACP child inherits host git/gh env while dropping Cairn internal tokens', async () => {
-    vi.stubEnv('GH_TOKEN', 'host-gh-token');
-    vi.stubEnv('CAIRN_TOKEN', 'daemon-secret');
-    let captured: NodeJS.ProcessEnv | undefined;
-    const agent = createAcpBackend({
-      harness: 'antigravity',
-      command: 'agy',
-      spawnProcess: (_command, _args, options) => {
-        captured = options.env;
-        throw new Error('captured environment');
-      },
-    });
-    await expect(
-      agent.createSession({
-        cwd: '/tmp/ws',
-        provider: { kind: 'oauth', providerId: 'antigravity' },
-        modelId: 'gemini-4-carbon',
-        prompt: 'turn',
-        env: { GEMINI_API_KEY: 'step-key' },
-      }),
-    ).rejects.toThrow('captured environment');
-    expect(captured?.GH_TOKEN).toBe('host-gh-token');
-    expect(captured?.CAIRN_TOKEN).toBeUndefined();
-    expect(captured?.GEMINI_API_KEY).toBe('step-key');
-    expect(captured?.OTEL_SDK_DISABLED).toBe('true');
-    expect(captured?.PATH).toBe(process.env.PATH);
   });
 
   test('the Claude SDK env inherits host git/gh env while dropping Cairn internal tokens', () => {

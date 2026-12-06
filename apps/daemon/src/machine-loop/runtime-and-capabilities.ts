@@ -5,7 +5,6 @@ import type {
   MachineCapabilities,
   MachineWorkspaceDisk,
   ManagedUpdateRuntime,
-  ModelSourceModel,
 } from '@cairn/shared';
 import {
   archOf,
@@ -15,7 +14,6 @@ import {
   RUNNER_PROTOCOL_VERSION,
 } from '@cairn/shared';
 import { AgentReachProbe } from '../agent-reach.js';
-import { createAcpBackend } from '../backend/acp.js';
 import {
   agentBrowserSupported,
   createAgentBrowserManaged,
@@ -29,7 +27,6 @@ import {
 import { browserMcpOpener, resolveBrowserMcp, userChromeInstalled } from '../backend/browsermcp.js';
 import { createClaudeCodeBackend } from '../backend/claude-code.js';
 import { readCodexLogin } from '../backend/codex-login.js';
-import { createDevinUpdateNormalizer } from '../backend/devin-acp.js';
 import type { ManagedRuntime } from '../backend/managed-runtime.js';
 import { createPiBackend, piSessionPolicyLine } from '../backend/pi.js';
 import {
@@ -62,20 +59,13 @@ import type { DaemonLogger } from '../log.js';
 import { createMachineCapabilitiesProbe } from '../machine-capabilities.js';
 import type { MachineApi } from '../machine-client.js';
 import { claudeConfigHome, runtimeHome, toolInstallRoot } from '../runtime-homes.js';
-import {
-  loadDevinModels,
-  recordSession,
-  resolveSessionFile,
-  type StatePaths,
-  saveDevinModels,
-} from '../state.js';
+import { loadDevinModels, recordSession, resolveSessionFile, type StatePaths } from '../state.js';
 import { agentReachEnabled, readScrapling, ScraplingProbe } from '../web-tools.js';
 import { createWorkspaceFileService, type WorkspaceFileService } from '../workspace-file-read.js';
 import {
   ANTIGRAVITY_ENSURE_RETRY_CAP_MS,
   ANTIGRAVITY_REPROBE_MS,
   ANTIGRAVITY_UPDATE_CHECK_MS,
-  ANTIGRAVITY_WARM_IDLE_MS,
   COORDINATOR_WARM_IDLE_MS,
   MANAGED_ENSURE_RETRY_MS,
   type MachineLoopOpts,
@@ -379,8 +369,7 @@ export async function setupMachineRuntimes(opts: {
   let devinInstalling = false;
   let devinEnsured = false;
   let devinEnsureRetryAt = 0;
-  let devinModels = loadDevinModels(paths);
-  const learnedAntigravityModels = new Map<string, ModelSourceModel>();
+  const devinModels = loadDevinModels(paths);
   const antigravityManaged =
     loopOpts.antigravityManaged ??
     createAntigravityManaged({
@@ -468,21 +457,6 @@ export async function setupMachineRuntimes(opts: {
       antigravity: (() => {
         const install = antigravityManaged.current();
         if (install === null) return { installed: false };
-        const merged = install.models.map((model) => {
-          const learned = learnedAntigravityModels.get(model.id);
-          if (learned?.thinkingLevels === undefined) return model;
-          return {
-            id: model.id,
-            name: model.name,
-            thinkingLevels: learned.thinkingLevels,
-            ...(learned.thinkingDefault !== undefined
-              ? { thinkingDefault: learned.thinkingDefault }
-              : {}),
-          };
-        });
-        for (const [id, learned] of learnedAntigravityModels) {
-          if (!merged.some((model) => model.id === id)) merged.push(learned);
-        }
         return {
           installed: true,
           version: install.version,
@@ -491,7 +465,7 @@ export async function setupMachineRuntimes(opts: {
           ...(install.accountName !== undefined && install.accountName !== null
             ? { accountName: install.accountName }
             : {}),
-          models: merged,
+          models: install.models,
         };
       })(),
       executor: 'host' as const,
@@ -526,117 +500,18 @@ export async function setupMachineRuntimes(opts: {
   };
 
   let claudeBackend: AgentBackend | null = loopOpts.claudeCodeBackend ?? null;
-  let devinBackend: AgentBackend | null = null;
-  let antigravityBackend: { key: string; backend: AgentBackend } | null = null;
   let claudeAnnounced = false;
-  const acpModelFallback =
-    (harness: string) =>
-    ({ ran, requested }: { ran: string; requested: string }): void =>
-      logger.machine(
-        `${harness} ACP advertised no model configuration; running its model ${ran} instead of ${requested}`,
-      );
 
   const backendFor = (agentProviderId: string | null | undefined): AgentBackend => {
     if (agentProviderId === 'antigravity') {
-      const install = antigravityManaged.current();
-      if (install === null) {
-        throw new Error(
-          'Antigravity runtime is not installed yet: install agy or wait for managed setup, then retry the step',
-        );
-      }
-      const runtimeKey = JSON.stringify([install.binPath, install.args]);
-      if (antigravityBackend === null || antigravityBackend.key !== runtimeKey) {
-        antigravityBackend?.backend.close?.();
-        antigravityBackend = {
-          key: runtimeKey,
-          backend: createAcpBackend({
-            harness: 'antigravity',
-            command: install.binPath,
-            args: install.args,
-            resolveLaunch: () => {
-              const lease = antigravityManaged.acquire?.();
-              if (lease === undefined) {
-                return { command: install.binPath, args: install.args, release: () => {} };
-              }
-              return lease === null
-                ? null
-                : { command: lease.command, args: lease.args, release: lease.release };
-            },
-            permissions: 'allow-once',
-            sessionResume: true,
-            warmSessionIdleMs: ANTIGRAVITY_WARM_IDLE_MS,
-            allowHostMcp: true,
-            usageEvents: true,
-            skills: { skillsDir: config.skillsDir, cwd: config.home },
-            onSkillsLog: (msg) => logger.skills(msg),
-            onMcpLog: (msg) => logger.mcp(msg),
-            gate: { log: (msg) => logger.gate(msg) },
-            onModelFallback: acpModelFallback('antigravity'),
-            onAntigravityModels: (models) => {
-              for (const model of models) {
-                if (model.thinkingLevels !== undefined) {
-                  learnedAntigravityModels.set(model.id, model);
-                } else if (!learnedAntigravityModels.has(model.id)) {
-                  learnedAntigravityModels.set(model.id, model);
-                }
-              }
-            },
-          }),
-        };
-      }
-      return antigravityBackend.backend;
+      throw new Error(
+        'Antigravity ACP execution is retired: run agy through hc instead of this daemon',
+      );
     }
     if (agentProviderId === 'devin') {
-      const install = devinManaged.current();
-      if (install === null) {
-        throw new Error(
-          'Devin managed binary is not installed yet: the ACP registry download is still in progress or failed; retry the step shortly',
-        );
-      }
-      devinBackend ??= createAcpBackend({
-        harness: 'devin',
-        command: install.command,
-        args: install.args,
-        resolveLaunch: () => {
-          const lease = devinManaged.acquire();
-          return lease === null
-            ? null
-            : { command: lease.command, args: lease.args, release: lease.release };
-        },
-        permissions: 'allow-once',
-        steering: 'mid-turn',
-        sessionResume: true,
-        warmSessionIdleMs: COORDINATOR_WARM_IDLE_MS,
-        allowHostMcp: true,
-        usageEvents: true,
-        onModelFallback: acpModelFallback('devin'),
-        onDevinModels: (models) => {
-          devinModels = models.map((model) => {
-            const learned = devinModels.find((known) => known.id === model.id);
-            if (model.thinkingLevels !== undefined || learned?.thinkingLevels === undefined)
-              return model;
-            const { thinkingLevels, thinkingDefault } = learned;
-            return thinkingDefault === undefined
-              ? { ...model, thinkingLevels }
-              : { ...model, thinkingLevels, thinkingDefault };
-          });
-          try {
-            saveDevinModels(paths, devinModels);
-          } catch (error) {
-            logger.machine(
-              `devin model catalog persist failed: ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-            );
-          }
-        },
-        skills: { skillsDir: config.skillsDir, cwd: config.home },
-        onSkillsLog: (msg) => logger.skills(msg),
-        onMcpLog: (msg) => logger.mcp(msg),
-        createUpdateNormalizer: createDevinUpdateNormalizer,
-        gate: { log: (msg) => logger.gate(msg) },
-      });
-      return devinBackend;
+      throw new Error(
+        'Devin ACP execution is retired: run devin through hc instead of this daemon',
+      );
     }
     if (!isBackendRuntimeId(agentProviderId)) {
       if (backend === undefined) {
@@ -848,17 +723,10 @@ export async function setupMachineRuntimes(opts: {
       await Promise.allSettled([...pendingInstalls]);
     },
     releaseIdleSessions: async () => {
-      const backends = [antigravityBackend?.backend, devinBackend, claudeBackend];
-      let total = 0;
-      for (const candidate of backends) {
-        if (candidate?.releaseIdle) total += await candidate.releaseIdle();
-      }
-      return total;
+      return (await claudeBackend?.releaseIdle?.()) ?? 0;
     },
     close: () => {
       realScreen?.close();
-      antigravityBackend?.backend.close?.();
-      devinBackend?.close?.();
       claudeBackend?.close?.();
     },
   };

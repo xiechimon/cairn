@@ -10,10 +10,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/skill-source-store.ts:OS_METADATA_FILES': 'constant lookup table',
   'apps/server/src/services/skill-import.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
-  'apps/daemon/src/backend/acp-permission-gate.ts:PERMISSIVE_MODES': 'constant lookup table',
-  'apps/daemon/src/backend/acp-permission-gate.ts:READ_KINDS': 'constant lookup table',
-  'apps/daemon/src/backend/antigravity-hooks.ts:activeHooks':
-    'refcounted process-wide lease registry keyed on resolved cwd/.agents/hooks.json filesystem path',
   'apps/daemon/src/backend/image-support.ts:learnedNoVision':
     'learned capability memo keyed on model id; an environment fact, not instance state',
   'apps/daemon/src/backend/pi.ts:learnedCompat':
@@ -25,8 +21,6 @@ const ALLOWED: Record<string, string> = {
     'write serialization keyed on spend-file path; coordinates a filesystem resource',
   'apps/daemon/src/brief-file.ts:CONTEXT_FILENAMES': 'constant lookup table',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
-  'apps/daemon/src/backend/acp.ts:spawnedProcessGroups':
-    'process-wide registry of live ACP child process groups for cleanup on exit',
   'apps/daemon/src/computer-skills.ts:IGNORED_ENTRIES': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:ACT_KINDS': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
