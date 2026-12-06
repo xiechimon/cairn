@@ -65,23 +65,28 @@ const hostile: [string, () => unknown][] = [
   ],
   [
     'browser css prefix tab run',
-    () => repairBrowserToolInput('click', { target: `css\t${'\t'.repeat(N)}` }),
+    () => repairBrowserToolInput('click', { target: `css\t${'\t'.repeat(N)}x` }),
   ],
   [
     'browser css prefix tab run line terminators',
-    () => repairBrowserToolInput('click', { target: `css\t${'\t\r\u2028\u2029'.repeat(N / 2)}` }),
+    () => repairBrowserToolInput('click', { target: `css\t${'\t\r\u2028\u2029'.repeat(N / 2)}x` }),
   ],
   [
     'browser role target quotes line terminators',
-    () => repairBrowserToolInput('click', { target: `z "${'"'.repeat(N)}\r` }),
+    () =>
+      repairBrowserToolInput('click', { target: `z "${'"'.repeat(N / 2)}\r${'"'.repeat(N / 2)}` }),
   ],
   [
     'browser openbot ref digit run',
-    () => repairBrowserToolInput('click', { target: `1:${'9'.repeat(N)}` }),
+    () =>
+      repairBrowserToolInput('click', { target: `1:${'9'.repeat(N / 2)}\r${'9'.repeat(N / 2)}` }),
   ],
   [
     'browser agent ref tag digit run',
-    () => repairBrowserToolInput('click', { target: `[ref=e${'9'.repeat(N)}` }),
+    () =>
+      repairBrowserToolInput('click', {
+        target: `[ref=e${'9'.repeat(N / 2)}\r${'9'.repeat(N / 2)}`,
+      }),
   ],
   ['cairn calling tool name', () => normalizeCairnToolName(`Calling ${'\t'.repeat(2_500)}x`)],
   ['notification bracket link', () => notificationPlainText(`[${'[\\'.repeat(40_000)}`)],
