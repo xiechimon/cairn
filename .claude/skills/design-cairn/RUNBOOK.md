@@ -5,7 +5,7 @@ description: Use when a task or brief touches apps/web/src (new screen, UI fix, 
 
 # design-cairn
 
-Entry: `apps/web/DESIGN.md` (tokens, surface-to-reference map, component table, `P1`–`P7`, budgets). Before coding: run `node scripts/design-rules-for.mjs <paths>`, open `docs/design/references/<surface>/`, and check `/design.html` or `apps/web/src/components/ui/INVENTORY.md`.
+Entry: `apps/web/DESIGN.md` (tokens, surface-to-reference map, component table, `P1`–`P7`, budgets). Before coding: run `node scripts/design-rules-for.mjs <paths>`, inspect the named reference product/surface in the signed-in browser, and check `/design.html` or `apps/web/src/components/ui/INVENTORY.md`.
 
 ## Related procedures
 

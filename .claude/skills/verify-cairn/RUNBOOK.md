@@ -7,7 +7,7 @@ description: Spin up an isolated scratch live stack (ephemeral ports in ports.js
 
 Spins up an isolated Hono + Vite dev stack (ephemeral loopback ports in `<worktree>/.claude/verify-run/ports.json`, fresh scratch SQLite DB, auto-logged-in owner), runs Playwright probes without `?scenario=`, and writes evidence under the main checkout `.claude/verify-evidence/`.
 
-- Feature entry points & states: [feature-map.md](feature-map.md) (generated from `feature-map.json`) and `features/` recipes.
+- Feature entry points and states live in `features/` recipes and `vp-registry.json`.
 - Control Glass journeys: `.cursor/skills/verify-cairn/RUNBOOK.md` and `node .cursor/skills/verify-cairn/scripts/glass.mjs`.
 - Released desktop regressions: [post-install-regressions.md](post-install-regressions.md) (checked by `scripts/smoke/post-install.mjs`).
 
@@ -39,10 +39,10 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 ## Evidence limits & mechanism artifacts
 
 - Never commit evidence (`main` has no `docs/verify/`). Keep artifacts in `.claude/verify-evidence/`.
-- State command, tested commit, surface (`live` vs `fixture`), provider mode (`stub` vs `real`), artifact paths, and limits. Fixture (`?scenario=`) or stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification (`scripts/plan-gate.mjs` rejects mock/stub `Real-Model-Verify` trailers).
+- State command, tested commit, surface (`live` vs `fixture`), provider mode (`stub` vs `real`), artifact paths, and limits. Fixture (`?scenario=`) or stub/mock-SSE runs never prove live/real-provider behavior and must never be reported as live LLM verification .
 - **Mechanism claims** require compiled or runtime artifacts, never source reads alone:
   - CSS/animation: `pnpm --filter @cairn/web build` -> grep `apps/web/dist/assets/*.css` + runtime `getAnimations()`.
-  - Shim/forwarding service: service log file (`/tmp/pi-shim*.log`, `docs/research/machine-execution-plane.md`).
+  - Shim/forwarding service: service log file (`/tmp/pi-shim*.log`).
   - Zero consumers: grep current tree including dynamic concatenations.
   - Wire/disk format: run both unit (`apps/daemon/test/`) and integration (`VITEST_PROJECT_SET=integration pnpm test`).
   - Shared schema: `packages/shared/test/snapshot.test.ts`.
@@ -50,7 +50,7 @@ Agent passages (`features/agent-passages.md`) and GitHub emulator (`features/git
 
 ## UI reference comparison
 
-Rules: `node scripts/design-rules-for.mjs <paths>`; references: `docs/design/references/README.md`; brief/table: `.claude/skills/design-cairn/RUNBOOK.md`.
+Rules: `node scripts/design-rules-for.mjs <paths>`; brief/table: `.claude/skills/design-cairn/RUNBOOK.md`.
 Capture live/seeded states at 1440 and 390 (light and dark), include ~400ms slow-network and 50ms rapid-repeat checks, montage side-by-side (`magick montage <ref> <ours> -tile 2x1 -geometry 1000x+8+8 <state>-compare.png`), and judge each pair in one sentence.
 
 ## Production checks

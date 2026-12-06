@@ -1,6 +1,6 @@
 # Host-side GitHub App token mint
 
-Implements segment 1 of the [identity split research](../../docs/research/bot-identity-and-coauthorship-2026-11-07.md).
+Implements the first segment of Cairn's bot identity split.
 The server receives short-lived installation tokens; the RSA private key stays in a host file and is never read by the server or stored in its database. This directory is outside the pnpm workspace and has no dependencies. Use Node 22.19 or later.
 
 ## Configuration

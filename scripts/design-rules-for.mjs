@@ -6,9 +6,9 @@
 //        node scripts/design-rules-for.mjs padding gap    (look up vocabulary terms)
 //        node scripts/design-rules-for.mjs --terms        (term → status and rules)
 // A rule row lives in the `## Rules` section of `apps/web/DESIGN.md` or one
-// `docs/design/surfaces/*.md`; the section's `Scope:` line lists the
+// `apps/web/design/surfaces/*.md`; the section's `Scope:` line lists the
 // repo-relative path prefixes that load it. Terms live in
-// `docs/design/vocabulary.json`. Paste the output into UI briefs.
+// `apps/web/design/vocabulary.json`. Paste the output into UI briefs.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -16,9 +16,9 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const ENTRY = 'apps/web/DESIGN.md';
-const SURFACES_DIR = 'docs/design/surfaces';
+const SURFACES_DIR = 'apps/web/design/surfaces';
 const RULE_HEADING = '## Rules';
-const VOCABULARY = 'docs/design/vocabulary.json';
+const VOCABULARY = 'apps/web/design/vocabulary.json';
 const ROW = /^\| ([A-Z]+\d+) \|/;
 const RULE_ID = /^[A-Z]+\d+$/;
 

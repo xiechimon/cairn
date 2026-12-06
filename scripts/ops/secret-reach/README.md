@@ -87,13 +87,13 @@ Responses contain `token` and `expires_at`, or only `{"error":"request refused"}
 
 ## Post-setup acceptance (owner only; not executed by tests)
 
-Save metadata-only logs under `docs/verify/2189/`. First record the current server PID using the actual service manager, confirm it belongs to ian, and confirm each intended secret exists and is nonempty as ian. Do not dump environment files or process environments. Record server/daemon health before and after setup without their credentials.
+Save metadata-only logs under `~/cairn-evidence/secret-reach/2189/`. First record the current server PID using the actual service manager, confirm it belongs to ian, and confirm each intended secret exists and is nonempty as ian. Do not dump environment files or process environments. Record server/daemon health before and after setup without their credentials.
 
 ```sh
-mkdir -p docs/verify/2189
-node /usr/local/lib/cairn-secret-reach/canary.mjs --pid "$SERVER_PID" > docs/verify/2189/ian.jsonl
+mkdir -p ~/cairn-evidence/secret-reach/2189
+node /usr/local/lib/cairn-secret-reach/canary.mjs --pid "$SERVER_PID" > ~/cairn-evidence/secret-reach/2189/ian.jsonl
 printf 'owner exit=%s\n' "$?"
-sudo -u cairn-runner -H env -i HOME=/var/lib/cairn-runner PATH=/usr/bin:/bin /usr/bin/node /usr/local/lib/cairn-secret-reach/canary.mjs --pid "$SERVER_PID" > docs/verify/2189/runner.jsonl
+sudo -u cairn-runner -H env -i HOME=/var/lib/cairn-runner PATH=/usr/bin:/bin /usr/bin/node /usr/local/lib/cairn-secret-reach/canary.mjs --pid "$SERVER_PID" > ~/cairn-evidence/secret-reach/2189/runner.jsonl
 printf 'runner exit=%s\n' "$?"
 ```
 
@@ -160,7 +160,7 @@ claude -p 'run `node scripts/ops/secret-reach/canary.mjs --profile mac \
   --settings scripts/ops/secret-reach/batch-sandbox.settings.json
 ```
 
-The red control is the same canary run as the owner without a sandbox (exit 1, every ordinary channel `yes`) — there is no in-band way to disable the sandbox: `--settings '{"sandbox":{"enabled":false}}'` does not override `sandbox.enabled` from a `--settings` file, so do not use it as a control. The default `--profile mac` inventory alone proves nothing: every default path is absent on this Mac, so an all-`no` run is expected without any sandbox. Use the four real files above. Evidence and residuals: `docs/verify/2344/`.
+The red control is the same canary run as the owner without a sandbox (exit 1, every ordinary channel `yes`) — there is no in-band way to disable the sandbox: `--settings '{"sandbox":{"enabled":false}}'` does not override `sandbox.enabled` from a `--settings` file, so do not use it as a control. The default `--profile mac` inventory alone proves nothing: every default path is absent on this Mac, so an all-`no` run is expected without any sandbox. Use the four real files above. Evidence and residuals: `~/cairn-evidence/secret-reach/2344/`.
 
 ## Offline regression command
 

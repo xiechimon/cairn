@@ -1,0 +1,25 @@
+# Tested-SHA landing
+
+`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the `check`, `pack-smoke` and `e2e-gate` contexts, blocks deletion and non-fast-forward pushes, and names no bypass actor.
+
+## Normal path
+
+1. Work in a lane worktree and rebase onto current `origin/main`.
+2. Run `node scripts/ops/preflight.mjs --wait`. Preflight proves the lane head through the preflight branch/checks and must pass before landing.
+3. Run `node scripts/ops/push-queue.mjs --wait`. The script stamps missing lane trailers, fetches `origin/main`, refuses or rebases stale heads, verifies exact-SHA or patch-equivalent green evidence, and pushes `HEAD` to `main`.
+4. Watch the resulting `ci` run on `main`.
+5. Verify production read-only: `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy`.
+
+A rebase conflict aborts the landing attempt. Resolve it in the lane, rerun preflight, then run push-queue again. Never use force-push or bypass the ruleset.
+
+## Reuse after a clean rebase
+
+When a lane is rebased but every commit keeps the same patch-id, subject and author, `scripts/ops/rebase-equivalence.mjs` treats the new head as patch-equivalent to the tested head. `push-queue` may then post reuse statuses that name the tested SHA instead of waiting for a redundant full run. It runs the secret scan before reusing evidence and pushes a temporary `land/<sha>` ref only so GitHub accepts the commit statuses; the ref is deleted after landing.
+
+## Main guard
+
+`main-guard.yml` reacts to a failed completed `ci` run on `main`. It reruns failed jobs once. If the failure is inherited from the previous run, already fixed by a later green SHA, or consists only of prior guard reverts, it stops. Otherwise it attempts one revert commit for the newly failing range, preflights it and lands it through `push-queue`. Conflicting reverts are reported on the implicated commits rather than forced.
+
+## Releases
+
+Desktop and runner release automation selects only green `main` SHAs. Release workflows are downstream consumers of landing evidence; they are not a substitute for preflight. See the workflow files and `docs/ops/desktop-signing.md` for release-specific operations.

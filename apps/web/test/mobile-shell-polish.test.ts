@@ -68,7 +68,7 @@ describe('UI-12 mobile shell polish, empty-home CTA, and 44px settings tabs', ()
     expect(settingsNavSrc).toContain('min-h-11 flex-none items-center gap-1.5');
 
     const conversationDoc = readFileSync(
-      resolve(import.meta.dirname, '../../../docs/design/surfaces/conversation.md'),
+      resolve(import.meta.dirname, '../../../apps/web/design/surfaces/conversation.md'),
       'utf8',
     );
     expect(conversationDoc).not.toContain('floats three controls at the top');

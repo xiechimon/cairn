@@ -1,0 +1,26 @@
+# Computers and the tray
+
+The computers panel (`board/machines-panel.tsx`) and the menu-bar tray page (`/tray`, `src/tray/`). Reference shots: Amp and t3code settings.
+
+## Rules
+
+Scope: `apps/web/src/tray/` `apps/web/src/board/machines-` `apps/web/src/board/computer-` `apps/web/src/board/fleet-` `apps/web/src/board/machine-capabilities` `apps/web/e2e/machines-` `apps/web/e2e/machine-` `apps/web/e2e/desktop-update` `apps/web/test/tray-` `apps/web/test/machine-` `apps/web/test/computer-` `apps/web/test/fleet-` `apps/desktop/src/`
+
+| Id | Rule | Check |
+|---|---|---|
+| V26 | The `/tray` popover is operating system chrome: system font, system accent, OS light and dark — the one exception to V2, V3 and V5. | H real Mac capture in a dispatched `desktop-mac` run |
+| C45 | Desktop native chrome (menu labels and built-in offline HTML) uses full-width Chinese punctuation, `viewport-fit=cover`, per-theme `color-scheme`, `100dvh`, `focus-visible` outlines and live-status regions (`role="status"` or `aria-live="polite"`). | M `test/ui-guidelines-static.test.ts` checks `apps/desktop/src/app-menu.ts` and `apps/desktop/src/offline-page.ts` |
+
+## Entry
+
+The one entry to the computers panel is the laptop button at the top right of the Coordinator home (the round button on the phone); the sidebar footer carries no computers link. The button carries the fleet state as an 8px badge on its icon's corner (`board/fleet-status.ts`): `running` green when all listed machines are online, `destructive` when some are offline, a hollow ring when none are online — never a colour alone (L2): the tooltip and accessible name name any offline computer. The Coordinator machine's state is in the button's tooltip and accessible name; it dims only while the connection is down. An empty fleet shows no dot and `暂无执行机` points at the button itself.
+
+## Panel
+
+The computers panel is a `SidePanel` on the shared shell (`apps/web/design/surfaces/chrome.md`): rows and menus follow the tasks/sidebar family, the tracked `SegmentedTabs` and the `text-ui` `ink-1` section labels. Machine and Runner rows carry the same state triple as the fleet badge (glyph or dot, the state word, and the name in the tooltip and accessible description), and a computer's screen share opens the computer screen view (`board/computer-screen.tsx`). Adding a computer or a Runner gives the one-line command to copy, as in the reference.
+
+An idle machine is one row with no screen stream; a machine that can share its screen leads with a 16:10 screen tile. While an agent's browser or desktop call on that machine is running or finished in the last 30 seconds, the row grows a step panel (`board/machine-step-panel.tsx`, fed by `GET /api/computers/steps`) that holds only the latest step screenshot in a 16:10 frame with a dot where a click landed, with no status text. A step with no screenshot leaves the row quiet; a screen call that captured nothing names the fix (Screen Recording, or unlock the computer). The screen opens from the tile, the step screenshot or the row menu, docked under its row, and only watches, so the Coordinator conversation stays usable beside it; `接管` takes control, pauses the agent and turns the same viewer full screen, `交还` or `缩小` gives control back and docks it again, and closing the screen gives it back too. A pointer on the screen never takes control. A machine waiting on a handoff (a login, say) carries its own `接管` on the row until its screen is open; from then on the viewer's `接管` is the only one. While you hold control, every press, drag and key (Esc included) goes to the computer and never closes the screen; `缩小` or `交还` is the way out, and the screen docks on that press without waiting for the computer to confirm. The Coordinator's takeover card opens the same viewer full screen; there, from the press of `交还`, Esc and outside presses close it again.
+
+## Tray page (V26)
+
+The menu bar popover (`/tray`) is operating system chrome, not a Cairn page (it must look and behave like a native tray popover). It is the one exception to V2, V3 and V5: system font at 13px, the system accent for menu highlight and switches that are on, light and dark from the system rather than the Cairn theme, and no fill of its own on macOS, where the window carries Liquid Glass or vibrancy; on Linux it sits on an opaque sheet. Its rows are menu items: 24px, the accent fill on hover and keyboard focus, arrow keys move between them, Esc closes. Research cards that serve another task (`research-before-plan`, `research-stuck`) never show; waiting rows come first, 6 rows at most; then one group per online computer that is running, queueing or strained, its heading carrying one pressure percent and level (the worse of memory pressure and CPU utilization, amber when strained; the load average never decides it) and its rows its stalled, running and queued tasks, 5 at most plus a row counting the rest; tasks on no computer follow under the in-progress heading; a usage row with today's tokens and the tightest Claude window shows once anything ran today, and reopens instantly from what it already drew, refreshing a figure older than a minute in place once the popover is on screen. Each group sits under its own heading. (Check: real Mac capture in a dispatched `desktop-mac` run.)

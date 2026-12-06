@@ -12,7 +12,7 @@ Vendors `jakubkrehel/skills@672ae44ace6aaed65b86cbb1e2fd6fbea0e79578` (`upstream
 
 ## Cairn overrides
 
-- Read `apps/web/DESIGN.md`, `docs/design/surfaces/foundation.md`, touched surface docs, and `docs/design/surfaces/motion.md`; run `node scripts/design-rules-for.mjs <paths>` and key findings to `--ids` (or `no rule`).
-- **Motion audit**: check `docs/design/surfaces/motion.md` (`V24`, `A2`, `C23`, `C24`, `A4`, `R1`), `src/styles/motion.css`, `src/styles/shadcn.css`, and `tw-animate-css`. Replay recordings at ~0.1x or mark `Not verified`.
+- Read `apps/web/DESIGN.md`, `apps/web/design/surfaces/foundation.md`, touched surface docs, and `apps/web/design/surfaces/motion.md`; run `node scripts/design-rules-for.mjs <paths>` and key findings to `--ids` (or `no rule`).
+- **Motion audit**: check `apps/web/design/surfaces/motion.md` (`V24`, `A2`, `C23`, `C24`, `A4`, `R1`), `src/styles/motion.css`, `src/styles/shadcn.css`, and `tw-animate-css`. Replay recordings at ~0.1x or mark `Not verified`.
 - Escalation triggers (HIGH, uncapped): `C4`, `A2`, `R1`, `A3`, `V28`, `V5`, `C25`, `L4`, `C5`, `V24`.
 - Scope: `git merge-base origin/main HEAD..HEAD` + uncommitted (read-only tree). Cite `verify-cairn` live 1440/390 light/dark shots (`P7`, label fixtures `fixture`). Cap 15 findings (<= 3 `Pre-existing`).

@@ -21,10 +21,10 @@ const sourceFiles = walk(SRC)
 
 const appCss = readFileSync(join(SRC, 'styles/app.css'), 'utf8');
 const design = readFileSync(join(ROOT, 'DESIGN.md'), 'utf8');
-const surfacesDir = join(ROOT, '../../docs/design/surfaces');
+const surfacesDir = join(ROOT, 'design/surfaces');
 const surfaceDocs = readdirSync(surfacesDir)
   .filter((name) => name.endsWith('.md'))
-  .map((name) => [`docs/design/surfaces/${name}`, readFileSync(join(surfacesDir, name), 'utf8')] as const);
+  .map((name) => [`apps/web/design/surfaces/${name}`, readFileSync(join(surfacesDir, name), 'utf8')] as const);
 const ruleSources = [['DESIGN.md', design], ...surfaceDocs] as [string, string][];
 
 function rulesSection(text: string): string {

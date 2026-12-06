@@ -27,31 +27,31 @@ spacing:
 
 # Cairn web design
 
-The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide rendering this frontmatter on the real tokens (`src/styles/shadcn.css`); `scripts/ui-page-style-gate.mjs` rejects palette colours, arbitrary colour values and inline type outside design files, and `scripts/ui-debt-gate.mjs` only lets arbitrary sizes shrink. Run `node scripts/design-rules-for.mjs <paths>` to print all applicable rules (`DESIGN.md` + `foundation.md` + `motion.md` + the touched surface file). Name a design idea by its term in `docs/design/vocabulary.json` (`node scripts/design-rules-for.mjs padding` prints the term, its say line and its rules; `/design.html#vocabulary` shows before and after). Procedures live in three runbooks: `.claude/skills/design-cairn/RUNBOOK.md` (UI brief & build workflow), `.claude/skills/options-prototype-cairn/RUNBOOK.md` (grayscale options for owner pick), and `.claude/skills/cairn-design-review/RUNBOOK.md` (read-only surface, diff & motion review). The machine-checked primitive manifest lives at `src/components/ui/INVENTORY.md`.
+The single entry for UI work. `/design.html` (`pnpm --filter @cairn/web dev`) is the living style guide rendering this frontmatter on the real tokens (`src/styles/shadcn.css`); run `node scripts/design-rules-for.mjs <paths>` to print all applicable rules (`DESIGN.md` plus the touched surface files). Name a design idea by its term in `apps/web/design/vocabulary.json` (`node scripts/design-rules-for.mjs padding` prints the term, its say line and its rules; `/design.html#vocabulary` shows before and after). Procedures live in three runbooks: `.claude/skills/design-cairn/RUNBOOK.md` (UI brief & build workflow), `.claude/skills/options-prototype-cairn/RUNBOOK.md` (grayscale options for owner pick), and `.claude/skills/cairn-design-review/RUNBOOK.md` (read-only surface, diff & motion review). The machine-checked primitive manifest lives at `src/components/ui/INVENTORY.md`.
 
 ## Surfaces
 
-| Surface | Rules & spec | Reference shots | Owns |
+| Surface | Rules & spec | Reference products | Owns |
 |---|---|---|---|
-| Foundation | `docs/design/surfaces/foundation.md` | — | direction, colors, type, spacing, icons, brand, copy, a11y, dark |
-| Coordinator chat | `docs/design/surfaces/conversation.md` | `docs/design/references/coordinator-chat/` (Claude.ai, Claude Duet) | home shell, status mark, channels, bubbles, composer, trace, questions, approvals, narrow |
-| Tasks & thread | `docs/design/surfaces/tasks.md` | `docs/design/references/thread-review/` (t3code, Amp) | Tasks panel, task thread panel, task detail, engine run |
-| Sidebar & shell | `docs/design/surfaces/sidebar.md` | `docs/design/references/thread-list-sidebar/` (t3code, Amp) & `docs/design/references/archived-projects/` (Claude.ai, Linear) | sidebar tree, rows, menus, archived page, peek, shell |
-| Settings & models | `docs/design/surfaces/settings.md` | `docs/design/references/settings/` (Amp, t3code) | settings list, forms, segmented controls, routing, pickers, diagnostics |
-| Computers & tray | `docs/design/surfaces/computers.md` | `docs/design/references/settings/` | computers panel, fleet badge, `/tray` |
-| First run | `docs/design/surfaces/first-run.md` | `docs/design/references/first-run/` (Amp) | two-step setup before first project (C9) |
-| Chrome & menus | `docs/design/surfaces/chrome.md` | — | buttons, SidePanel, empty state, dialogs, menus, submenus, ⌘K, slash/@ |
-| Motion & texture | `docs/design/surfaces/motion.md` | — | motion table, reduced motion, growth, texture |
+| Foundation | `apps/web/design/surfaces/foundation.md` | — | direction, colors, type, spacing, icons, brand, copy, a11y, dark |
+| Coordinator chat | `apps/web/design/surfaces/conversation.md` | Claude.ai, Claude Duet | home shell, status mark, channels, bubbles, composer, trace, questions, approvals, narrow |
+| Tasks & thread | `apps/web/design/surfaces/tasks.md` | t3code, Amp | Tasks panel, task thread panel, task detail, engine run |
+| Sidebar & shell | `apps/web/design/surfaces/sidebar.md` | t3code, Amp, Claude.ai, Linear | sidebar tree, rows, menus, archived page, peek, shell |
+| Settings & models | `apps/web/design/surfaces/settings.md` | Amp, t3code | settings list, forms, segmented controls, routing, pickers, diagnostics |
+| Computers & tray | `apps/web/design/surfaces/computers.md` | Amp settings, macOS tray | computers panel, fleet badge, `/tray` |
+| First run | `apps/web/design/surfaces/first-run.md` | Amp | two-step setup before first project (C9) |
+| Chrome & menus | `apps/web/design/surfaces/chrome.md` | — | buttons, SidePanel, empty state, dialogs, menus, submenus, ⌘K, slash/@ |
+| Motion & texture | `apps/web/design/surfaces/motion.md` | — | motion table, reduced motion, growth, texture |
 
 ## Rules
 
 Scope: `apps/web/`
 
-Short, checkable rules for any change under `apps/web/`; name the ids you checked. Check: `M` an assertion or measurement, `G` an existing gate or test, `H` a human check against reference shots. A rule enters from a real audit finding or measured value and stays only while it changes output. Process rows live below; surface and shared rows live in `## Rules` under `docs/design/surfaces/` and print via `node scripts/design-rules-for.mjs <paths>`.
+Short, checkable rules for any change under `apps/web/`; name the ids you checked. Check: `M` an assertion or measurement, `G` an existing gate or test, `H` a human check against reference shots. A rule enters from a real audit finding or measured value and stays only while it changes output. Process rows live below; surface and shared rows live in `## Rules` under `apps/web/design/surfaces/` and print via `node scripts/design-rules-for.mjs <paths>`.
 
 | Id | Rule | Check |
 |---|---|---|
-| P1 | Start from a reference: name the surface, open its shots in `docs/design/references/<surface>/` before code; the wrap-up shows a reference-versus-ours row per state. | H |
+| P1 | Start from a reference: name the product/surface being matched and inspect it in the signed-in browser before code; the wrap-up shows a reference-versus-ours row per state. | H |
 | P2 | A feature touching a main surface (first run, Coordinator chat, thread list and sidebar, thread and review, settings) needs a page draft before code; backend-only and single-setting changes exempt. | H |
 | P3 | List component x state before coding: empty, loading, error, offline, slow network, rapid repeated input, long content, pending question, 390px, dark, transition; seed what the stack cannot produce. | H |
 | P4 | Drafts and fixtures use real copy and real-looking data, never lorem ipsum or `Item 1`. | H |
@@ -65,7 +65,7 @@ Short, checkable rules for any change under `apps/web/`; name the ids you checke
 |---|---|---|
 | Button / icon button | `components/ui/button.tsx` | Do not write a new `<button>` + homemade classes |
 | Input (with button/icon: `components/ui/input-group.tsx`) / multi-line input | `components/ui/input.tsx` / `components/ui/textarea.tsx` | Do not place a bare `<input>` / `<textarea>` (except deliberate-native markings); do not stuff a bare `Input` into a homemade composition box |
-| Task-status chip (five states) | `components/ui/status-chip.tsx` | Do not write a new `.chip--*` class family (pinned by ui-drift-gate G3) |
+| Task-status chip (five states) | `components/ui/status-chip.tsx` | Do not write a new `.chip--*` class family |
 | Switch / tabs | `components/ui/switch.tsx` / `components/ui/tabs.tsx` | — |
 | Count / label pill | `components/ui/badge.tsx` (the status color family) | The five task states go through `status-chip.tsx`; do not mix the two vehicles |
 | Empty state | `components/ui/empty.tsx` | Do not hand-write an empty-state copy block per site |
@@ -93,7 +93,7 @@ Cairn adopts [Core Web Vitals](https://web.dev/articles/vitals) per surface on t
 
 ## Adopted standards
 
-Audited in [ui-guidelines-adoption-2026-11-27.md](../../docs/research/ui-guidelines-adoption-2026-11-27.md), preferring newcomer calm on conflicts:
+Prefer newcomer calm when standards conflict:
 
 | Standard | Surface scope | Enforcement |
 |---|---|---|

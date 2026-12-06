@@ -10,7 +10,7 @@ Canonical name `retro-cairn` (avoids personal `retro` shadowing). Trigger before
 1. List each mistake fixed (1 sentence each; include user corrections).
 2. Find root cause (missing check, unclear rule, missing context, tool misuse).
 3. Land safeguard at highest rung: codebase -> static analysis/CI -> rules -> skills -> style guide (justify if below static analysis), with a red negative-control test.
-4. The safeguard and commit are the record (`docs/lessons/` is frozen).
+4. The safeguard and commit are the record.
 5. Intercepts count as caught; recurrences climb from codebase again.
 6. Summarize caught errors and safeguards in wrap-up.
 

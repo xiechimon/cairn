@@ -1,6 +1,6 @@
 import { cn } from 'cn';
 import { type ReactNode, useState } from 'react';
-import vocabularyJson from '../../../../docs/design/vocabulary.json?raw';
+import vocabularyJson from '../../design/vocabulary.json?raw';
 import { NeedsYouCount } from '../board/phone-tabs.js';
 import { MessageBubble } from '../components/chat/message-bubble.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';

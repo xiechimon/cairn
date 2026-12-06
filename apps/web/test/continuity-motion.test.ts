@@ -14,7 +14,7 @@ const SIDEBAR_TSX = resolve(import.meta.dirname, '../src/board/sidebar.tsx');
 const DISCLOSURE_TSX = resolve(import.meta.dirname, '../src/components/disclosure.tsx');
 const SEARCH_PANEL_TSX = resolve(import.meta.dirname, '../src/overlay/search-panel.tsx');
 const ARTIFACT_PANEL_TSX = resolve(import.meta.dirname, '../src/board/artifact/artifact-panel.tsx');
-const MOTION_DOC = resolve(import.meta.dirname, '../../../docs/design/surfaces/motion.md');
+const MOTION_DOC = resolve(import.meta.dirname, '../../../apps/web/design/surfaces/motion.md');
 
 describe('continuity motion primitives and 3-8 point wiring', () => {
   test('computes FLIP deltas only for shifted keys within motion threshold', () => {

@@ -10,7 +10,7 @@ node scripts/ops/agent-passage.mjs api --target prod GET /api/user/me
 node scripts/ops/agent-passage.mjs api --target prod GET /api/teams/<teamId>/skill-learning?limit=20
 ```
 
-The second `GET` lists the team's recent idle skill reviews, newest first, including empty and rejected ones (`docs/design/skill-learning-evidence-gate.md`).
+The second `GET` lists the team's recent idle skill reviews, newest first,.
 
 Journeys run on an isolated verify-cairn stack at the landed SHA on a GitHub runner:
 
@@ -32,7 +32,7 @@ Both run through `ssh -o BatchMode=yes tw-dev` (or locally when `AGENT_PASSAGE_P
 
 ## Never read the token file
 
-Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `grep`, `head`, `tail`, `cut`, `scp`, `cp`, `rsync` or `readFileSync` against it, and do not paste a `Bearer` value or a `cairn_auth` cookie into a script, a log or a report. `scripts/prod-token-usage-gate.mjs` runs in `check` and fails on those command shapes in `scripts/`, `docs/`, `.claude/skills/`, `AGENTS.md` and `README.md`; the only supported reader is `scripts/ops/agent-passage.mjs` itself.
+Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `grep`, `head`, `tail`, `cut`, `scp`, `cp`, `rsync` or `readFileSync` against it, and do not paste a `Bearer` value or a `cairn_auth` cookie into a script, a log or a report. The only supported reader is `scripts/ops/agent-passage.mjs` itself.
 
 ## Failures the agent sees
 
@@ -44,10 +44,10 @@ Never read or print `~/.cairn-server/token`: do not run `cat`, `sed`, `awk`, `gr
 | A `GET` returns 4xx/5xx | `{status, data}` with exit 1 | Report the API problem, not the credential |
 | The deployed SHA lacks the landed commit | `health` fails `prod-deploy-sha` | Wait for `desktop-release` / the deploy, then check again |
 
-Evidence directories are ordinary directories: `--out` refuses only `docs/verify/`. Keep screenshots in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
+Keep screenshots and verification output in the gitignored evidence directory or under `~/Pictures/cairn-review/`, never in the repository.
 
 ## Related
 
 - Agent-passage commands: `.claude/skills/verify-cairn/features/agent-passages.md`.
-- Verification as part of landing: `AGENTS.md` Ship step 9.
+- Verification as part of landing: `docs/ops/landing.md`.
 - Local isolated stacks and Playwright probes: `.claude/skills/verify-cairn/RUNBOOK.md`.

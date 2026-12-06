@@ -1,6 +1,6 @@
 # Isolate a Cairn execution machine
 
-Use this guide before connecting a machine that processes issues, repositories, or MCP responses from people you do not trust. Read the [pre-launch findings](2000-prelaunch-review.md) before exposing a server. The registration, upload, file-permission and bind findings of that review are fixed (#2053 to #2057). Team secrets still reach the model in plaintext; the steps below reduce that exposure and do not repair it.
+Use this guide before connecting a machine that processes issues, repositories, or MCP responses from people you do not trust. Team secrets still reach the model in plaintext; the steps below reduce that exposure and do not repair it.
 
 ## Choose the execution boundary
 

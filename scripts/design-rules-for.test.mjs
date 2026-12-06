@@ -77,7 +77,7 @@ test('every Scope prefix is live and the CLI prints rows for a chief path', () =
 });
 
 test('the CLI prints the id index and resolves an id to its owning file', () => {
-  assert.match(run('--ids'), /C14\tdocs\/design\/surfaces\/conversation\.md/);
+  assert.match(run('--ids'), /C14\tapps\/web\/design\/surfaces\/conversation\.md/);
   const out = run('C14');
   assert.match(out, /conversation\.md/);
   assert.match(out, /\| C14 \|/);

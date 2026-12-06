@@ -434,7 +434,7 @@ export const DIR_RULES = [
   { prefix: 'apps/web/src/pwa/', specs: ['notify-', 'push-device-switch'] },
   { prefix: 'apps/web/src/components/texture/', specs: ['texture-'] },
   {
-    prefix: 'docs/design/surfaces/',
+    prefix: 'apps/web/design/surfaces/',
     specs: ['design-rules-', 'no-layout-shift', 'web-vitals-perf'],
   },
   { prefix: 'apps/web/src/design/', specs: ['texture-'] },

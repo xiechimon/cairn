@@ -7,7 +7,7 @@ description: Cairn specifics for options-prototype (template, Playwright shoot s
 
 Extends `options-prototype` (3 structural directions, `1/2/3` keys, grayscale why-notes):
 
-- Capture live/seeded states with `node .claude/skills/verify-cairn/scripts/vp.mjs capture <route>`; inspect `docs/design/references/<surface>/` and `apps/web/src/i18n/`; build one grayscale `.html` in scratch from [`template.html`](template.html).
+- Capture live/seeded states with `node .claude/skills/verify-cairn/scripts/vp.mjs capture <route>` and inspect `apps/web/src/i18n/` plus the reference product/surface; build one grayscale `.html` in scratch from [`template.html`](template.html).
 - Verify with `node .claude/skills/options-prototype-cairn/scripts/shoot.mjs <file> <outdir>`. Write why-notes in the owner's language.
 - In a Cairn task, `attach_file` the `.html` (`data-od-id`, `Q1-A`/`Q1-B`, `★` recommended); outside Cairn, return the `.html` path. Never port prototype code; record owner choice in `Draft:` and build via `design-cairn`.
 

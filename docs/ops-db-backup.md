@@ -128,7 +128,7 @@ The push key on the sender is write-only, so a restore never uses it. Take the n
 
 ## Drill discipline
 
-Drills always run on a copy, never on the running server: fetch a backup, `gunzip`, run `integrity_check` and `PRAGMA foreign_key_check`, and compare row counts of key tables (`todo`, `build`, `chief_thread`) with the live DB. For attachments, compare sha256 lists of both sides; sort with `LC_ALL=C`, because a locale-aware sort orders the same names differently. Archive drill output under `docs/verify/<ticket>/` with the PR that asks for it.
+Drills always run on a copy, never on the running server: fetch a backup, `gunzip`, run `integrity_check` and `PRAGMA foreign_key_check`, and compare row counts of key tables (`todo`, `build`, `chief_thread`) with the live DB. For attachments, compare sha256 lists of both sides; sort with `LC_ALL=C`, because a locale-aware sort orders the same names differently. Keep drill output outside the repository in the evidence directory for that change.
 
 ## Troubleshooting
 

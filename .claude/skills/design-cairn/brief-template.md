@@ -10,7 +10,7 @@ Goal: <one sentence, in the user's words>
 Rules: <verbatim output of `node scripts/design-rules-for.mjs <touched paths>`>
 
 References (open before coding; paths in the repo):
-- docs/design/references/<surface>/<shot> — what to take from it: <one line>
+- reference product/surface — what to take from it: <one line>
 
 Draft: <link to picked prototype, or "exempt: backend-only / single setting">
 

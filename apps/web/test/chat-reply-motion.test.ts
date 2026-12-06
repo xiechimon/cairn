@@ -22,7 +22,7 @@ const MESSAGE_BUBBLE = resolve(import.meta.dirname, '../src/components/chat/mess
 const CHIEF_CONVERSATION = resolve(import.meta.dirname, '../src/chief/chief-conversation.tsx');
 const CHIEF_MESSAGE_ROWS = resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx');
 const CONTINUITY_MOTION = resolve(import.meta.dirname, '../src/components/continuity-motion.ts');
-const MOTION_DOC = resolve(import.meta.dirname, '../../../docs/design/surfaces/motion.md');
+const MOTION_DOC = resolve(import.meta.dirname, '../../../apps/web/design/surfaces/motion.md');
 
 function renderWithChat(children: ReactNode): string {
   const client = new QueryClient();
