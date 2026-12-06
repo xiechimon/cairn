@@ -161,4 +161,21 @@ describe('suggest-replies eval suite', () => {
     expect(diff.verdict).toBe('REGRESSION');
     expect(diff.regressions.some((r) => r.startsWith('SR6:'))).toBe(true);
   });
+
+  test('grades a hostile over-length confirmation reply in linear time', () => {
+    const sr7 = suite.cases.find((c) => c.id === 'SR7');
+    expect(sr7).toBeDefined();
+    if (!sr7) return;
+    const hostile = `行${'\t删掉'.repeat(26)}x`;
+    const startedAt = performance.now();
+    gradeSuggestReplyTrial(sr7, {
+      caseId: sr7.id,
+      repeatIndex: 0,
+      provider: 'openai-codex',
+      model: 'gpt-5.6-terra',
+      latencyMs: 1_500,
+      replies: [hostile],
+    });
+    expect(performance.now() - startedAt).toBeLessThan(1_500);
+  });
 });
