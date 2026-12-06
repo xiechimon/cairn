@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bspec[/ ]22 §\\s?5",
-  "canary": "spec/22 §5",
-  "reason": "section 5 of spec 22 was deleted; the component under apps/web/src/components/ui is the canon",
-  "baseline": {}
-}

@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bnode\\s+(?:\\./)?scripts/ops/promote-queue\\.mjs(?:\\s|`|$)",
-  "canary": "node scripts/ops/promote-queue.mjs",
-  "reason": "the old promotion CLI is gone; the file is an imported helper module, and push-queue is the landing CLI",
-  "baseline": {}
-}

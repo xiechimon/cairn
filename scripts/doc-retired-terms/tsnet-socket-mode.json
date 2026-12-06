@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bCAIRN_TSNET=socket\\b",
-  "canary": "CAIRN_TSNET=socket",
-  "reason": "the system-tailscaled socket mode is retired; remote access uses the embedded tsnet sidecar or tailscale serve",
-  "baseline": {}
-}

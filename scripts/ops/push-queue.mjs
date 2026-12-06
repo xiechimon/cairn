@@ -396,17 +396,6 @@ if (process.argv[1] && import.meta.filename === process.argv[1]) {
         `[push-queue] rebased onto origin/main (${git(['rev-parse', '--short=9', 'origin/main'])})`,
       );
     }
-    const english = spawnSync(
-      process.execPath,
-      [join(import.meta.dirname, '..', 'english-only-gate.mjs')],
-      { stdio: 'inherit' },
-    );
-    if (english.status !== 0) {
-      console.error(
-        '[push-queue] a commit message or added line has Chinese text, which fails ci; reword it and run again. Nothing was pushed.',
-      );
-      process.exit(1);
-    }
     const head = git(['rev-parse', 'HEAD']);
     let runs;
     try {

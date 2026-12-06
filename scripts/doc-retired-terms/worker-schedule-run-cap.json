@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bWORKER_SCHEDULE_RUN_LIMIT\\b",
-  "canary": "WORKER_SCHEDULE_RUN_LIMIT",
-  "reason": "the 10-run worker schedule auto-pause was removed on 2026-11-30; a schedule runs until its task is archived or the user pauses it",
-  "baseline": {}
-}

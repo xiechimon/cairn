@@ -1,6 +1,0 @@
-{
-  "pattern": "\\beval:im-delivery\\b",
-  "canary": "pnpm eval:im-delivery",
-  "reason": "the opencode-shim WeChat delivery suite was replaced on 2026-12-04 by scenario 4 of the self-use acceptance evals (eval/self-use/wechat.ts), which runs on the product provider route",
-  "baseline": {}
-}

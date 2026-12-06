@@ -1,6 +1,0 @@
-{
-  "pattern": "\\beval-public-results\\b|\\beval-results\\b|cairn\\.xmon\\.me/(?:zh-cn/)?eval\\b",
-  "canary": "public results at cairn.xmon.me/eval",
-  "reason": "the public eval results page, its publisher script and the eval-results branch were retired on 2026-12-04 with the old exam; /eval and /zh-cn/eval redirect to the home page",
-  "baseline": {}
-}

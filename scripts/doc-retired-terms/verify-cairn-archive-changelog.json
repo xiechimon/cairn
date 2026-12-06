@@ -1,6 +1,0 @@
-{
-  "pattern": "\\.claude/skills/verify-cairn/(?:archive|changelog)\\b",
-  "canary": ".claude/skills/verify-cairn/archive/903/drive-903-dispatch-judgment.mjs",
-  "reason": "verify-cairn archive/ and changelog/ were removed; register active probes by feature in vp-registry.json",
-  "baseline": {}
-}

@@ -9,7 +9,7 @@ Scope: `apps/web/src/tray/` `apps/web/src/board/machines-` `apps/web/src/board/c
 | Id | Rule | Check |
 |---|---|---|
 | V26 | The `/tray` popover is operating system chrome: system font, system accent, OS light and dark — the one exception to V2, V3 and V5. | H real Mac capture in a dispatched `desktop-mac` run |
-| C45 | Desktop native chrome (menu labels and built-in offline HTML) uses full-width Chinese punctuation, `viewport-fit=cover`, per-theme `color-scheme`, `100dvh`, `focus-visible` outlines and live-status regions (`role="status"` or `aria-live="polite"`). | M `test/ui-guidelines-static.test.ts` checks `apps/desktop/src/app-menu.ts` and `apps/desktop/src/offline-page.ts` |
+| C45 | Desktop native chrome (menu labels and built-in offline HTML) uses full-width Chinese punctuation, `viewport-fit=cover`, per-theme `color-scheme`, `100dvh`, `focus-visible` outlines and live-status regions (`role="status"` or `aria-live="polite"`). | M `test/design-vocabulary-rules.test.ts` checks `apps/desktop/src/app-menu.ts` and `apps/desktop/src/offline-page.ts` |
 
 ## Entry
 

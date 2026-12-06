@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bready_for_review\\b|\\bphase\\s*[:=]\\s*['\"`]review['\"`]",
-  "canary": "section ready_for_review",
-  "reason": "the review task phase was retired on 2026-11-30; a stopped task is stopped, a merged PR is done and a closed PR is closed",
-  "baseline": {}
-}

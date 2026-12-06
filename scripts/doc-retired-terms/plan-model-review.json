@@ -1,6 +1,0 @@
-{
-  "pattern": "\\b(?:Reviewer-Model|Plan-SHA256)\\b|\\bVerdict:\\s*(?:PASS|CONCERNS|BLOCK|FAIL)\\b",
-  "canary": "- Verdict: PASS\n- Plan-SHA256: <hash>",
-  "reason": "the independent plan review was retired on 2026-11-29; a plan opens with its boundaries and each row names its red test",
-  "baseline": {}
-}

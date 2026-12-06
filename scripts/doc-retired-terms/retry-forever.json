@@ -1,6 +1,0 @@
-{
-  "pattern": "for as long as (?:it keeps|they keep) failing",
-  "canary": "retries on its own for as long as it keeps failing",
-  "reason": "automatic retries no longer continue without end (2026-12-04): the same cause three times in a row with no step finished parks the task with retries_exhausted",
-  "baseline": {}
-}

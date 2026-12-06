@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bSUBAGENT_MAX_TURNS_(?:DEFAULT|MIN|MAX)\\b|\\bclampSubagentMaxTurns\\b",
-  "canary": "SUBAGENT_MAX_TURNS_DEFAULT",
-  "reason": "the subagent 15-round cap was removed on 2026-11-30; a subagent runs until it finishes or the user stops it",
-  "baseline": {}
-}

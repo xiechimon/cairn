@@ -1,6 +1,0 @@
-{
-  "pattern": "eval/tasks/canary|eval/run\\.ts|eval/compare\\.ts|eval/scorers/runtime-checks|runtime-checks\\.ts",
-  "canary": "node --import tsx eval/run.ts --arm base",
-  "reason": "the scripted Coordinator replays, canaries and their arm runner and paired comparer were removed on 2026-12-04; the self-use acceptance evals (docs/design/self-use-acceptance-evals.md) replace them",
-  "baseline": {}
-}

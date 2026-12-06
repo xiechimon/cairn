@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { selfTests } from '../prepush.mjs';
 
 function worker({ focused = false, showFails = false, token = 'secret' } = {}) {
   const handlers = new Map();
@@ -84,10 +83,10 @@ test('receipt works without a stored token and refuses external receipt URLs', a
   assert.equal(w.requests.length, 1);
 });
 
-test('ops tests run in prepush and the backup CI job', async () => {
+test('ops tests run in the CI operations job', async () => {
   const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const ops = ci.slice(ci.indexOf('  ops-tests:'), ci.indexOf('  vitest-light:'));
   for (const path of ['scripts/ops/push-test.test.mjs', 'scripts/ops/push-worker.test.mjs']) {
-    assert.ok(selfTests.includes(path));
-    assert.ok(ci.slice(ci.indexOf('  gates:')).includes(path));
+    assert.ok(ops.includes(path), path);
   }
 });

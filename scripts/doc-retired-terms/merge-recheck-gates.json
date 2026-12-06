@@ -1,6 +1,0 @@
-{
-  "pattern": "\\b(?:judgedPatchDigest|localChecks|patch-stale|default-head-moved|checks-changed|local-merge-recheck)\\b",
-  "canary": "judgedPatchDigest and localChecks re-check the merge",
-  "reason": "the extra merge gates were retired on 2026-11-30; only an uncommitted checkout holds a merge",
-  "baseline": {}
-}

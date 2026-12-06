@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bspeculative[- ]queue\\b|\\bqueue/try/",
-  "canary": "node scripts/ops/speculative-queue.mjs --enforce builds queue/try/<id>",
-  "reason": "the speculative queue is retired; push-queue.mjs fast-forwards main itself and main-guard reverts new reds after landing",
-  "baseline": {}
-}

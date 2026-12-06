@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bRemoteUpdateBar\\b|[Rr]emote update bar",
-  "canary": "RemoteUpdateBar",
-  "reason": "the bottom remote update bar was retired on 2026-12-03; remote host update states show as RemoteUpdateToasts toasts and a pending web deploy shows as the sidebar refresh button",
-  "baseline": {}
-}

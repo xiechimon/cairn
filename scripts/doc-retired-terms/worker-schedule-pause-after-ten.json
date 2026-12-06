@@ -1,6 +1,0 @@
-{
-  "pattern": "Paused after 10 consecutive scheduled runs without a human message",
-  "canary": "Paused after 10 consecutive scheduled runs without a human message",
-  "reason": "the 10-run worker schedule auto-pause was removed on 2026-11-30",
-  "baseline": {}
-}

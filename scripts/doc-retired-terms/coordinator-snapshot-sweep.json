@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bsweepCoordinatorTurnSnapshots\\b",
-  "canary": "sweepCoordinatorTurnSnapshots(db, now)",
-  "reason": "turn snapshots are kept until team deletion; no expiry sweep exists",
-  "baseline": {}
-}

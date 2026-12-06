@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bNot delivered\\b|\\bno-deliverable-",
-  "canary": "Not delivered",
-  "reason": "the task never waits on a deliverable or an unpushed commit; the agent report, branch, commits and attachments are shown as facts",
-  "baseline": {}
-}

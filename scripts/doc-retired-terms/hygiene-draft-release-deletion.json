@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bdeletes draft releases?\\b",
-  "canary": "deletes draft releases older than 24h",
-  "reason": "repo hygiene no longer deletes a release or a tag; the release workflow owns desktop-v* versions and an abandoned draft only holds its version",
-  "baseline": {}
-}

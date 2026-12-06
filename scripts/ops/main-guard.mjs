@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs';
-import { parse as parseYaml } from 'yaml';
-import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
@@ -19,31 +17,6 @@ export function failedJobNames(jobs) {
   return [
     ...new Set(jobs.filter((job) => RED_JOB.has(job.conclusion)).map((job) => job.name)),
   ].sort();
-}
-
-export function retryGreenJobs(jobs, annotationsOf, workflowJobs = {}) {
-  const ledgerOnly = [
-    ...new Set(
-      jobs
-        .filter((job) => RED_JOB.has(job.conclusion))
-        .filter(
-          (job) => (job.steps ?? []).filter((step) => RED_JOB.has(step.conclusion)).length === 1,
-        )
-        .filter((job) => annotationsOf(job).some((note) => note.title === RETRY_GREEN_TITLE))
-        .map((job) => job.name),
-    ),
-  ];
-  const keyOf = (name) => name.replace(/ \(.*\)$/, '');
-  const red = failedJobNames(jobs);
-  const aggregates = red.filter((name) => {
-    const definition = workflowJobs[keyOf(name)];
-    if (ledgerOnly.includes(name) || !String(definition?.if ?? '').includes('always()'))
-      return false;
-    const needs = [definition.needs ?? []].flat();
-    const redNeeds = red.filter((other) => other !== name && needs.includes(keyOf(other)));
-    return redNeeds.length > 0 && redNeeds.every((other) => ledgerOnly.includes(other));
-  });
-  return [...ledgerOnly, ...aggregates].sort();
 }
 
 export function pickBaseline(runs, { redSha, isAncestor }) {
@@ -66,20 +39,11 @@ export function fixedSince(runs, { redSha, isAncestor }) {
   );
 }
 
-export function guardDecision({
-  attempt,
-  failed,
-  baselineFailed,
-  suspects,
-  fixed = false,
-  retryGreen = [],
-}) {
+export function guardDecision({ attempt, failed, baselineFailed, suspects, fixed = false }) {
   if (failed.length === 0) return { action: 'none' };
   if (attempt < 2) return { action: 'rerun' };
   if (fixed) return { action: 'fixed' };
-  const flaky = new Set(retryGreen);
-  const failing = failed.filter((name) => !flaky.has(name));
-  if (failing.length === 0) return { action: 'retry-green', jobs: failed };
+  const failing = failed;
   const known = new Set(baselineFailed);
   const jobs = failing.filter((name) => !known.has(name));
   if (jobs.length === 0) return { action: 'inherited' };
@@ -174,20 +138,6 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
 
   const attemptJobs = jobsOf(repo, runId, attempt);
   const failed = failedJobNames(attemptJobs);
-  const annotations = new Map();
-  const annotationsOf = (job) => {
-    if (!annotations.has(job.id)) {
-      try {
-        annotations.set(
-          job.id,
-          ghJson([`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`]),
-        );
-      } catch {
-        annotations.set(job.id, []);
-      }
-    }
-    return annotations.get(job.id);
-  };
   const mainRuns =
     ghJson([
       `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100`,
@@ -216,14 +166,6 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     baselineFailed,
     suspects,
     fixed: fixedSince(mainRuns, { redSha, isAncestor }),
-    retryGreen:
-      attempt < 2
-        ? []
-        : retryGreenJobs(
-            attemptJobs,
-            annotationsOf,
-            parseYaml(readFileSync('.github/workflows/ci.yml', 'utf8')).jobs,
-          ),
   });
   console.log(`[main-guard] ${redSha.slice(0, 9)} attempt ${attempt}: ${decision.action}`);
 
@@ -234,17 +176,6 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
       { stdio: 'inherit' },
     );
     process.exit(rerun.status ?? 1);
-  }
-  if (decision.action === 'retry-green') {
-    const notes = attemptJobs
-      .filter((job) => decision.jobs.includes(job.name))
-      .flatMap((job) => annotationsOf(job))
-      .filter((note) => note.title === RETRY_GREEN_TITLE)
-      .map((note) => note.message);
-    console.log(
-      `::warning::main-guard: ${decision.jobs.join(', ')} failed only the flake-ledger retry-green rule (${runUrl}); not reverting ${redSha.slice(0, 9)}. ${notes.join(' ')}`,
-    );
-    process.exit(0);
   }
   if (decision.action === 'guard-only') {
     comment(

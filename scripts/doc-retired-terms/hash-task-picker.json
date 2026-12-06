@@ -1,6 +1,0 @@
-{
-  "pattern": "`#`\\s+(?:mention\\s+|task\\s+)?picker|\\bhash[- ]task[- ]picker\\b",
-  "canary": "the `#` picker and the `#n` it inserts",
-  "reason": "owner decision 2026-11-22: the product never shows a # picker for choosing a task; the user names a task in words",
-  "baseline": {}
-}

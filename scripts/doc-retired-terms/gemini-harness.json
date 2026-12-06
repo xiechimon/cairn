@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bcreateGemini(?:Backend|Managed)\\b|\\bprepareGeminiHome\\b|\\bGEMINI_CAPABILITIES\\b",
-  "canary": "createGeminiBackend / createGeminiManaged / prepareGeminiHome",
-  "reason": "the standalone Gemini CLI ACP harness was removed; Gemini models reach Cairn through pi (Google AI API) or Antigravity",
-  "baseline": {}
-}

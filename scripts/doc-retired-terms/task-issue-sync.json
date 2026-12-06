@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bcreateTaskIssueSync\\b|task-issue-sync",
-  "canary": "createTaskIssueSync",
-  "reason": "issue state sync was retired; a task's state changes locally only and Cairn never comments on, renames or closes a GitHub issue",
-  "baseline": {}
-}

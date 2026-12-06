@@ -1,9 +1,0 @@
-{
-  "pattern": "/app/api-keys\\b|/api/teams/[^\\s/]+/api-keys\\b|\\bapi-keys-page\\.tsx\\b|\\bapi-key-create-dialog\\.tsx\\b",
-  "canary": "/app/api-keys",
-  "reason": "user-facing API keys UI (/app/api-keys) and team api-keys HTTP routes were removed; Runners enroll exclusively with `cairn start --server <url>` and an 8-character approval code or authorization link",
-  "baseline": {
-    "docs/spec/08-m7-feature-closed-loop.md": 1,
-    "docs/spec/27-consumer-surface-shapes-and-brand-ink-ledger.md": 1
-  }
-}

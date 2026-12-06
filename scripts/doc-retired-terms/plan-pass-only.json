@@ -1,6 +1,0 @@
-{
-  "pattern": "(?:with `Verdict: PASS` and matching `Plan-SHA256`|`Verdict: PASS`, matching `Plan-SHA256`)",
-  "canary": "with `Verdict: PASS` and matching `Plan-SHA256`",
-  "reason": "plans may retain a non-PASS review with a current passing fix-check",
-  "baseline": {}
-}

@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bSUBAGENT_TIMEOUT_(?:DEFAULT|MIN|MAX)_SEC\\b|\\bclampSubagentTimeoutSec\\b",
-  "canary": "SUBAGENT_TIMEOUT_DEFAULT_SEC",
-  "reason": "the 10-300 s subagent timeout was removed on 2026-11-30; a subagent runs until it finishes or the user stops it",
-  "baseline": {}
-}

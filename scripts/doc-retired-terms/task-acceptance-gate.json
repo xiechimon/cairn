@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bevaluateStepAcceptance\\b|\\baskAcceptanceBlockedOnce\\b|\\bacceptance-blocked-\\b|\\[cairn acceptance check\\]|\\bmissingEvidence\\b|\\bmissing-evidence\\b|\\bundeliveredEnd\\b",
-  "canary": "evaluateStepAcceptance",
-  "reason": "the product no longer judges whether a task is done (owner decision 2026-11-30); a task finishes when its own model ends the final turn",
-  "baseline": {}
-}

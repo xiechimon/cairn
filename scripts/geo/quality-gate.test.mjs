@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { prepushPlan } from '../prepush.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import { validateGeoSite } from './quality-gate.mjs';
 
@@ -718,10 +717,6 @@ test('site build script, prepush plan, single analytics beacon, robots, and EN/Z
   const repoRoot = resolve(import.meta.dirname, '../..');
   const sitePkg = JSON.parse(readFileSync(join(repoRoot, 'site/package.json'), 'utf8'));
   assert.ok(sitePkg.scripts.build.includes('quality-gate.mjs'));
-  const plan = prepushPlan(['site/src/content/docs/guides/index.mdx'], 'ci').map((s) =>
-    s.join(' '),
-  );
-  assert.ok(plan.includes('node scripts/geo/quality-gate.mjs'));
 
   const astroConfig = readFileSync(join(repoRoot, 'site/astro.config.mjs'), 'utf8');
   assert.equal((astroConfig.match(/cloudflareinsights\.com/g) ?? []).length, 1);

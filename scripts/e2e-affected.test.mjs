@@ -488,7 +488,7 @@ test('the committed e2e weights name existing specs with positive times', () => 
   }
 });
 
-test('ci shards e2e-affected dynamically by affected spec count and runs the CSS gate once', () => {
+test('ci shards e2e-affected through the affected-spec matrix', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = workflow.split('\n  e2e-affected:\n')[1].split(/\n {2}[a-z][\w-]*:\n/)[0];
   assert.match(job, /^ {6}fail-fast: false$/m);
@@ -498,13 +498,10 @@ test('ci shards e2e-affected dynamically by affected spec count and runs the CSS
   );
   assert.ok(
     job.includes(
-      `run: pnpm --filter @cairn/web e2e:affected --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}\n`,
+      `run: node scripts/e2e-affected.mjs --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}\n`,
     ),
   );
-  for (const step of ['Fixture build for the CSS mechanism gate', 'CSS mechanism gate (#747)']) {
-    const block = job.split(`- name: ${step}\n`)[1].split('\n      - ')[0];
-    assert.match(block, /if: \$\{\{ !cancelled\(\) && matrix\.shard == 1 \}\}/, step);
-  }
+  assert.doesNotMatch(job, /css-mechanism-gate/);
 });
 
 for (const path of ['apps/web/src/routes/account-page.tsx', 'apps/web/e2e/live-server.ts']) {

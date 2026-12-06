@@ -1,6 +1,0 @@
-{
-  "pattern": "/api/mcp\\b|\\bmcp-face\\.ts\\b|\\bmcp-threads\\.ts\\b",
-  "canary": "/api/mcp",
-  "reason": "the external /api/mcp coordinator entrypoint (mcp-face.ts / mcp-threads.ts) was retired; Coordinator actions run only through the internal server tool channel",
-  "baseline": {}
-}

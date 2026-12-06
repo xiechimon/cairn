@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bCOMPUTER_COMMAND_TIMEOUT_MS\\b",
-  "canary": "COMPUTER_COMMAND_TIMEOUT_MS",
-  "reason": "the Mac shell 5-minute kill was removed on 2026-11-30; a command runs until it ends and detaches to the background when the turn wait ends",
-  "baseline": {}
-}

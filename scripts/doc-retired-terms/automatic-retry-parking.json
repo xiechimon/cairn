@@ -1,6 +1,0 @@
-{
-  "pattern": "automatic retries exhausted|retry window exhausted|rate limit wait exhausted|failed builds in one hour",
-  "canary": "automatic retries exhausted",
-  "reason": "transient failures retry for as long as they keep failing; only permanent failures stop (2026-11-30)",
-  "baseline": {}
-}

@@ -1,6 +1,0 @@
-{
-  "pattern": "use app Google Chrome|own Chrome is reachable as Google Chrome",
-  "canary": "for the user's own browser, use app Google Chrome with the desktop tools",
-  "reason": "the user's own signed-in Chrome goes through user_computer_browser and Browser MCP, never the desktop tools or the shell (docs/design/own-chrome-browsermcp.md)",
-  "baseline": {}
-}

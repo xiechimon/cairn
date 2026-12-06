@@ -1,6 +1,0 @@
-{
-  "pattern": "sidebar collapses while the panel is open|opening a side panel[^.]{0,80}collapses the sidebar",
-  "canary": "On a docked desktop layout, opening a side panel (tasks, results, computers, a file, a task thread) collapses the sidebar the same way",
-  "reason": "the sidebar no longer folds when a side panel opens (removed 2026-12-04); only the owner's toggle collapses it",
-  "baseline": {}
-}

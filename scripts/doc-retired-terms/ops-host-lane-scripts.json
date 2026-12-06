@@ -1,6 +1,0 @@
-{
-  "pattern": "scripts/ops/host",
-  "canary": "scripts/ops/host/lanes/build-prompt.sh",
-  "reason": "the omarchy host lane scripts are deleted; lanes and heavy slots live in docs/ops/worktrees-and-ports.md and mini-test",
-  "baseline": {}
-}

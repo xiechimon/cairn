@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bCAIRN_AGENT_BROWSER\\b",
-  "canary": "the desktop app sets CAIRN_AGENT_BROWSER to the agent-browser binary for its own Runner",
-  "reason": "nothing reads the variable any more; the agent browser is a pinned, checksum-verified install the Runner makes itself, with no variable or setting",
-  "baseline": {}
-}

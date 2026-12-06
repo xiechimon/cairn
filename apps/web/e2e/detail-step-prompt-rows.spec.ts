@@ -66,8 +66,8 @@ const BRANCH = 'cairn/conv-01a1b6f2-4b83-7c60-848b-c981f4cfcc51';
 const BRANCH_NOTE = `[cairn 系统规则，不是用户的消息]工作分支注记：本步的工作分支是 ${BRANCH}。`;
 
 const PREPUSH_LOG = [
-  '[prepush] node scripts/english-only-gate.mjs',
-  'english-only-gate: 0 line(s) with Chinese text',
+  '[prepush] node scripts/ops/secret-scan.mjs',
+  'secret-scan: no findings',
   '[prepush] node scripts/public-content-gate.mjs',
   'public-content-gate: 0 offending added line(s)',
   ...Array.from({ length: 120 }, (_, i) => `[prepush] vitest shard ${i + 1}/120 PASS`),

@@ -152,7 +152,7 @@ const MESSAGES = [
     call(
       'rg-1',
       'Bash',
-      { command: "rg -n 'public-content|english-only' scripts/prepush.mjs .husky/pre-commit" },
+      { command: "rg -n 'public-content|secret-scan' scripts/prepush.mjs .husky/pre-commit" },
       'rg: .husky/pre-commit: No such file or directory (os error 2)',
       true,
     ),

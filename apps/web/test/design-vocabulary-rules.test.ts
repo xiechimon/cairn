@@ -21,13 +21,10 @@ function walk(dir: string): string[] {
 }
 
 const BEFORE_AND_AFTER_GALLERY = 'src/design/vocabulary.tsx';
-const UI_REGISTRY: { files: Record<string, { status?: string }> } = JSON.parse(
-  readFileSync(join(WEB, '..', '..', 'scripts', 'ui-registry.json'), 'utf8'),
-);
 const VENDORED_UPSTREAM = new Set(
-  Object.entries(UI_REGISTRY.files)
-    .filter(([, entry]) => entry.status === 'pristine')
-    .map(([file]) => `src/components/ui/${file}`),
+  readdirSync(join(SRC, 'components', 'ui'))
+    .filter((file) => file.endsWith('.tsx'))
+    .map((file) => `src/components/ui/${file}`),
 );
 
 const sources = walk(SRC)

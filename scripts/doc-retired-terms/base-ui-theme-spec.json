@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bbase-ui-theme\\.md\\b",
-  "canary": "docs/spec/base-ui-theme.md",
-  "reason": "docs/spec/base-ui-theme.md was a superseded 2026-10-04 Herdr-purple draft and was retired; current tokens live in apps/web/DESIGN.md and docs/design/surfaces/foundation.md",
-  "baseline": {}
-}

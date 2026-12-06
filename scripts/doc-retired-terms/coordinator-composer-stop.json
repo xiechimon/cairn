@@ -1,6 +1,0 @@
-{
-  "pattern": "chief-composer-stop|Coordinator (?:composer )?stop (?:button|control)",
-  "canary": "Coordinator composer stop button",
-  "reason": "the Coordinator composer has shown no stop control since 2026-12-01; Esc in the field stops a running turn, and the task composer keeps its stop square",
-  "baseline": {}
-}

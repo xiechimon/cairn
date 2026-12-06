@@ -1,6 +1,0 @@
-{
-  "pattern": "\\btransfer-to-cairn\\b",
-  "canary": "node scripts/ops/transfer-to-cairn.mjs",
-  "reason": "issue intake was dropped; no CLI moves tickets or issues into Cairn",
-  "baseline": {}
-}

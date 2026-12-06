@@ -1,6 +1,0 @@
-{
-  "pattern": "skills-summary|技能：\\{n\\}|挡下：\\{n\\}",
-  "canary": "data-testid=\"skills-summary\"",
-  "reason": "the skill-hit summary row in a task's conversation was retired on 2026-12-01; a skill read or denial shows as its ordinary read work step",
-  "baseline": {}
-}

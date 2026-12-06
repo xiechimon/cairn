@@ -1,6 +1,0 @@
-{
-  "pattern": "cloakbrowser-computer\\.md|mac-vm-computer(-acceptance)?\\.md|vm-download-consent\\.md|mac-host-browser\\.md|mac-browser/profiles",
-  "canary": "see docs/design/mac-vm-computer.md for the guest image",
-  "reason": "the Mac Linux VM and CloakBrowser designs are retired; the Mac computer is the real screen served by the runner (docs/design/real-screen-own-browser.md)",
-  "baseline": {}
-}

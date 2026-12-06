@@ -1,6 +1,0 @@
-{
-  "pattern": "\\beval-weekly(?:\\.yml)?\\b",
-  "canary": ".github/workflows/eval-weekly.yml",
-  "reason": "the GitHub Actions weekly eval workflow was retired; the daily host run that followed it was removed on 2026-12-04 too",
-  "baseline": {}
-}

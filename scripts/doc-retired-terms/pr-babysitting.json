@@ -1,6 +1,0 @@
-{
-  "pattern": "\\b(?:pr-wakes|ci-grind|ci-fix-prompts|Mergify Merge Queue|cairn-review-hold|@codex review)\\b",
-  "canary": "pr-wakes.ts sends a @codex review wake and adds cairn-review-hold",
-  "reason": "automatic PR babysitting was retired on 2026-11-30; the PR panel shows facts and nothing wakes the worker",
-  "baseline": {}
-}

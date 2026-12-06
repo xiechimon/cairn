@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bEVAL_ENABLED\\b",
-  "canary": "set EVAL_ENABLED=true",
-  "reason": "the CI eval merge-gate job and its EVAL_ENABLED switch were removed on 2026-12-04; scores gate nothing",
-  "baseline": {}
-}

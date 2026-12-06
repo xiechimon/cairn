@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bretryWindowStartedAt\\b",
-  "canary": "retryWindowStartedAt",
-  "reason": "automatic retries have no window; the column was dropped on 2026-11-30",
-  "baseline": {}
-}

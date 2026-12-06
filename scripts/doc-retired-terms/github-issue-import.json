@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bimportGithubIssue\\b|/github/issues/import|github-issues\\.ts",
-  "canary": "importGithubIssue",
-  "reason": "GitHub issue import was retired; a task enters from the Coordinator or a person, and an agent that works an issue uses gh or a GitHub MCP connector",
-  "baseline": {}
-}

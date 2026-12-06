@@ -1,6 +1,0 @@
-{
-  "pattern": "\\brequireTurnProvenance\\b|notify_user omitting provenance",
-  "canary": "requireTurnProvenance refuses notify_user",
-  "reason": "ask_user and notify_user record the turn's own provenance; event turns no longer have to cite it",
-  "baseline": {}
-}

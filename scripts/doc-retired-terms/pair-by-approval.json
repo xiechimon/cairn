@@ -1,6 +1,0 @@
-{
-  "pattern": "/api/remote/pair/(?:request|claim)\\b|/api/remote/pairing-requests\\b|\\bpairing_request\\b|\\bhasActiveApprover\\b",
-  "canary": "POST /api/remote/pair/request",
-  "reason": "sign-in never waits on another device approving a code; removed on 2026-11-30, browsers sign in with the server password or the account sign-in",
-  "baseline": {}
-}

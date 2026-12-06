@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bCARD_TOO_LONG_NOTICE\\b|\\bcardTooLongNotice\\b|\\bim_slack_too_long\\b",
-  "canary": "CARD_TOO_LONG_NOTICE",
-  "reason": "the Slack too-long 422 and notice-only fallback were removed on 2026-11-30; the text is sent and a shortened card carries the buttons",
-  "baseline": {}
-}

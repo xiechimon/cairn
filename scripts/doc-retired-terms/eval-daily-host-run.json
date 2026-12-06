@@ -1,6 +1,0 @@
-{
-  "pattern": "\\beval-daily(?:\\.mjs|\\.md|\\.test\\.mjs)?\\b|\\bEVAL_DAILY_[A-Z_]+\\b",
-  "canary": "scripts/ops/eval-daily.mjs",
-  "reason": "the daily host eval run (eval-daily.mjs, its installer and timer) was removed on 2026-12-04; the self-use acceptance evals (docs/design/self-use-acceptance-evals.md) bring their own weekly job",
-  "baseline": {}
-}

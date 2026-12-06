@@ -1,6 +1,0 @@
-{
-  "pattern": "imsg-bridge|services/im/(?:telegram|imessage)\\.ts|/api/teams/[^\\s)]+/im/(?:telegram|imessage)|/api/machine/im/|im-connect-(?:telegram|imessage)|CAIRN_IMSG_BIN|CAIRN_TELEGRAM_API|connect Telegram, Slack, WeChat, or iMessage|Telegram, Slack \\(DM-only\\) and WeChat iLink",
-  "canary": "services/im/telegram.ts and imsg-bridge",
-  "reason": "Telegram and iMessage IM adapters (services/im/telegram.ts, services/im/imessage.ts, imsg-bridge.ts, /api/teams/:id/im/telegram, /api/teams/:id/im/imessage, /api/machine/im/:connId/event) were removed; Slack (Socket Mode) and WeChat (iLink QR) remain",
-  "baseline": {}
-}

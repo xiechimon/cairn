@@ -3,8 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { RETRY_GREEN_TITLE } from '../flake-ledger.mjs';
-import { evaluateTestIntegrityCommit } from '../test-integrity-gate.mjs';
 import { makeTestTempDir, releaseTestTempDir } from '../test-tmpdir.mjs';
 import {
   buildRevert,
@@ -13,10 +11,8 @@ import {
   guardDecision,
   pickBaseline,
   repoIdentity,
-  retryGreenJobs,
   revertMessage,
 } from './main-guard.mjs';
-import { checkReverts } from './revert-guard.mjs';
 
 const commit = (sha, lane) => ({
   sha: sha.repeat(40).slice(0, 40),
@@ -56,90 +52,11 @@ test('a new failure that survives the rerun reverts the commits since the last f
   );
 });
 
-const job = (name, steps) => ({
-  id: name.length,
-  name,
-  conclusion: 'failure',
-  steps: steps.map((conclusion) => ({ conclusion })),
-});
-const ledgerNote = { title: RETRY_GREEN_TITLE, message: 'flake ledger: unlisted spec' };
-
-test('a rerun whose tests passed and only the flake-ledger rule failed is reported, not reverted', () => {
-  const jobs = [job('e2e-affected (3)', ['success', 'failure', 'skipped'])];
-  const retryGreen = retryGreenJobs(jobs, () => [ledgerNote]);
-  assert.deepEqual(retryGreen, ['e2e-affected (3)']);
-  assert.deepEqual(
-    guardDecision({
-      attempt: 2,
-      failed: ['e2e-affected (3)'],
-      baselineFailed: [],
-      suspects: [commit('a', 'm-1/lane')],
-      retryGreen,
-    }),
-    { action: 'retry-green', jobs: ['e2e-affected (3)'] },
-  );
-});
-
-test('the e2e-gate aggregate that fails only because a ledger-only shard failed is covered with it', () => {
-  const workflow = {
-    'e2e-affected': { needs: 'changes' },
-    'e2e-gate': { needs: ['changes', 'e2e', 'e2e-affected'], if: 'always()' },
-  };
-  const jobs = [
-    job('e2e-affected (3)', ['success', 'failure']),
-    job('e2e-gate', ['success', 'failure']),
-  ];
-  const notes = (j) => (j.name === 'e2e-gate' ? [] : [ledgerNote]);
-  const retryGreen = retryGreenJobs(jobs, notes, workflow);
-  assert.deepEqual(retryGreen, ['e2e-affected (3)', 'e2e-gate']);
-  assert.equal(
-    guardDecision({
-      attempt: 2,
-      failed: ['e2e-affected (3)', 'e2e-gate'],
-      baselineFailed: [],
-      suspects: [commit('a', 'm-1/lane')],
-      retryGreen,
-    }).action,
-    'retry-green',
-  );
-  const realRed = [...jobs, job('journeys', ['failure'])];
-  const shardOnly = (j) => (j.name === 'e2e-affected (3)' ? [ledgerNote] : []);
-  assert.deepEqual(
-    retryGreenJobs(realRed, shardOnly, {
-      ...workflow,
-      'e2e-gate': { needs: ['e2e-affected', 'journeys'], if: 'always()' },
-    }),
-    ['e2e-affected (3)'],
-  );
-});
-
-test('a repeat failure that fails its tests on rerun still reverts, even beside a ledger-only job', () => {
-  const jobs = [
-    job('e2e-affected (3)', ['success', 'failure']),
-    job('check', ['failure']),
-    job('e2e-affected (1)', ['failure', 'failure']),
-  ];
-  const notes = (j) => (j.name === 'check' ? [] : [ledgerNote]);
-  const retryGreen = retryGreenJobs(jobs, notes);
-  assert.deepEqual(retryGreen, ['e2e-affected (3)']);
-  const suspects = [commit('a', 'm-1/lane')];
-  assert.deepEqual(
-    guardDecision({
-      attempt: 2,
-      failed: ['check', 'e2e-affected (1)', 'e2e-affected (3)'],
-      baselineFailed: [],
-      suspects,
-      retryGreen,
-    }),
-    { action: 'revert', jobs: ['check', 'e2e-affected (1)'], suspects },
-  );
-});
-
 test('main-guard never reverts its own revert, and a later green main run means it was fixed', () => {
   assert.equal(
     guardDecision({
       attempt: 2,
-      failed: ['check-core'],
+      failed: ['check'],
       baselineFailed: [],
       suspects: [commit('c', 'main-guard')],
     }).action,
@@ -148,7 +65,7 @@ test('main-guard never reverts its own revert, and a later green main run means 
   assert.equal(
     guardDecision({
       attempt: 2,
-      failed: ['check-core'],
+      failed: ['check'],
       baselineFailed: [],
       suspects: [commit('a', 'm-1/lane')],
       fixed: true,
@@ -270,73 +187,6 @@ test('a revert is refused on a runner with no git identity instead of failing la
   } finally {
     process.env.GIT_CONFIG_GLOBAL = globalConfig;
     process.env.GIT_CONFIG_SYSTEM = systemConfig;
-    releaseTestTempDir(root);
-  }
-});
-
-function landedIncident() {
-  const { root, git, change } = repo();
-  change('lib.mjs', 'export const v = 1;\n', 'chore: base');
-  change('scripts/lib.test.mjs', 'assert.equal(v, 1);\nassert.equal(v, 1);\n', 'test: base');
-  const lane = change(
-    'scripts/lib.test.mjs',
-    'assert.equal(v, 1);\nassert.equal(v, 1);\nassert.equal(w, 2);\nassert.equal(w, 3);\n',
-    'feat: routing\n\nLane: m-1/default-runner-routing',
-  );
-  const added = change(
-    'routing.mjs',
-    'export const w = 2;\n',
-    'feat: routing file\n\nLane: m-1/default-runner-routing',
-  );
-  git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
-  const suspects = [added, lane];
-  const message = revertMessage({
-    redSha: added.sha,
-    runUrl: 'https://github.com/xiechimon/cairn/actions/runs/1',
-    jobs: ['check'],
-    baselineSha: git(['rev-parse', 'HEAD~2']),
-    suspects,
-  });
-  return { root, git, change, suspects, message };
-}
-
-test('a main-guard revert of commits that added a file and assertions passes the revert and test-integrity gates', () => {
-  const { root, git, suspects, message } = landedIncident();
-  try {
-    const built = buildRevert({ cwd: root, suspects, message });
-    assert.equal(built.ok, true);
-    assert.deepEqual(checkReverts(root).findings, []);
-    assert.equal(checkReverts(root).code, 0);
-    const integrity = evaluateTestIntegrityCommit(root, built.sha);
-    assert.deepEqual(integrity.violations, []);
-    assert.match(
-      git(['log', '-1', '--format=%B']),
-      new RegExp(`^This reverts commit ${suspects[0].sha}\\.$`, 'm'),
-    );
-  } finally {
-    releaseTestTempDir(root);
-  }
-});
-
-test('a normal commit that silently undoes landed content or drops assertions is still red', () => {
-  const { root, git, change, suspects } = landedIncident();
-  try {
-    git(['rm', '-q', 'routing.mjs']);
-    git(['commit', '-qm', 'chore: tidy']);
-    assert.equal(checkReverts(root).code, 1);
-    git(['reset', '-q', '--hard', 'origin/main']);
-
-    change('scripts/lib.test.mjs', 'assert.equal(v, 1);\n', 'test: trim');
-    assert.equal(evaluateTestIntegrityCommit(root, git(['rev-parse', 'HEAD'])).ok, false);
-    git(['reset', '-q', '--hard', 'origin/main']);
-
-    const forged = change(
-      'scripts/lib.test.mjs',
-      'assert.equal(v, 1);\n',
-      `test: sneaky\n\nThis reverts commit ${suspects[1].sha}.`,
-    );
-    assert.equal(evaluateTestIntegrityCommit(root, forged.sha).ok, false);
-  } finally {
     releaseTestTempDir(root);
   }
 });

@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bapps/ios\\b|\\bdev\\.cairn\\.ios\\b|\\bCAIRN_APNS_|/push/apns-devices|\\bapns_device\\b|\\bapnsDevice\\b|\\bsendApns\\b|\\bPhase 3: iOS app\\b",
-  "canary": "apps/ios with dev.cairn.ios and CAIRN_APNS_KEY_PATH",
-  "reason": "the native iOS app (apps/ios) and APNs device push path were removed on 2026-12-01; mobile access uses the browser, PWA, Web Push and IM connectors",
-  "baseline": {}
-}

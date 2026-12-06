@@ -1,6 +1,6 @@
 # cairn verification feature map
 
-Start from [../feature-map.md](../feature-map.md) (generated from `../feature-map.json`) to map a screen or route to its feature, reach steps, and recipe here. After adding or editing a feature, update `features/` and `../vp-registry.json`, then run `node scripts/generate-feature-map.mjs`.
+Use the feature notes in this directory to map a screen or route to its reach steps and recipe. After adding or editing a feature, update `features/` and `../vp-registry.json` together.
 
 ## Driving conventions
 

@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bci-reuse-verified\\b",
-  "canary": "scripts/ops/ci-reuse-verified.mjs reuses a green run",
-  "reason": "ci no longer reuses another run's verdict; push-queue posts a reuse status only for a clean, patch-identical rebase",
-  "baseline": {}
-}

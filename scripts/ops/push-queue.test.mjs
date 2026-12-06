@@ -230,16 +230,15 @@ test('preflight and push-queue stamp unowned commits with the same machine lane'
       'ops/preflight-fast-gate.mjs',
       'ops/revert-guard.mjs',
       'ops/secret-scan.mjs',
+      'public-content-gate.mjs',
+      'public-content-allowlist.json',
       'test-admission.mjs',
       'heavy-slots.mjs',
       'owned-process.mjs',
       'diff-base.mjs',
       'e2e-affected-rules.mjs',
       'e2e-affected-shards.mjs',
-      'plan-spec.mjs',
-      'regression-inversion-gate.mjs',
       'prepush.mjs',
-      'ci-failed-only-state.mjs',
       'scrub-git-env.mjs',
     ]) {
       copyFileSync(

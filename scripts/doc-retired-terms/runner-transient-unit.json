@@ -1,6 +1,0 @@
-{
-  "pattern": "cairn-daemon-<id>\\.service|transient systemd user unit|随会话存在的 systemd 用户单元|then stop the transient process",
-  "canary": "launch the daemon as a transient systemd user unit (`cairn-daemon-<id>.service`)",
-  "reason": "since 2026-12-03 cairn start installs the Runner as a persistent systemd user service (docs/design/runner-persistent-service.md); the transient systemd-run unit and the hand-written cairn-daemon.service recipe are gone",
-  "baseline": {}
-}

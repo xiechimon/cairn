@@ -1,6 +1,0 @@
-{
-  "pattern": "\\b(?:create_tag|tag-tool\\.ts|LOCAL_TOOL_CREATE_TAG|AGENT_TOOL_TAG|buildCreateTagTool|prepareCreateTagTool)\\b",
-  "canary": "create_tag",
-  "reason": "the dedicated daemon create_tag tool and its permission toggle were retired; agents run git tag directly in the terminal",
-  "baseline": {}
-}

@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bwatchdog_stuck\\b|\\bwatchdog_gate_block\\b|\\bwatchdog_repeated_failure\\b",
-  "canary": "watchdog_stuck",
-  "reason": "the 30-minute stuck watchdog and its gate/repeated-failure notices were deleted on 2026-11-30",
-  "baseline": {}
-}

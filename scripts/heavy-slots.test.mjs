@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,7 +38,6 @@ import {
   slotWorkerBudget,
   unreachableProbeError,
 } from './heavy-slots.mjs';
-import { prepushModules } from './prepush.mjs';
 import { scrubGateEnv } from './scrub-git-env.mjs';
 import { lightTestRun, selectedTestFiles } from './test-admission.mjs';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
@@ -888,65 +886,6 @@ test('runs never exceed the machine capacity, and every run finishes', async () 
   }
 });
 
-test('three prepush runs in three checkouts at capacity 1 serialize', async () => {
-  const { dir, env, cleanup } = sandbox(1);
-  try {
-    const events = join(dir, 'prepush-events.log');
-    const stub = `
-import { appendFileSync } from 'node:fs';
-appendFileSync(${JSON.stringify(events)}, 'start ' + process.pid + ' ' + Date.now() + '\\n');
-await new Promise((done) => setTimeout(done, 700));
-appendFileSync(${JSON.stringify(events)}, 'end ' + process.pid + ' ' + Date.now() + '\\n');
-`;
-    const repos = [0, 1, 2].map((index) => {
-      const repo = join(dir, `repo-${index}`);
-      mkdirSync(join(repo, 'scripts'), { recursive: true });
-      const git = (...args) =>
-        execFileSync(
-          'git',
-          ['-c', 'user.name=heavy-slots-test', '-c', 'user.email=heavy@example.invalid', ...args],
-          { cwd: repo, stdio: 'pipe' },
-        );
-      for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
-      pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
-      writeFileSync(join(repo, 'scripts/english-only-gate.mjs'), stub);
-      writeFileSync(join(repo, 'scripts/public-content-gate.mjs'), 'process.exit(1);\n');
-      git('init');
-      writeFileSync(join(repo, 'README.md'), 'first\n');
-      git('add', '.');
-      git('commit', '-m', 'initial');
-      git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-      writeFileSync(join(repo, 'notes.md'), 'a note\n');
-      return repo;
-    });
-    const runs = repos.map((repo) =>
-      watch(process.execPath, ['scripts/prepush.mjs'], {
-        cwd: repo,
-        env: { ...env, PREPUSH_BASE_SHA: 'origin/main' },
-      }),
-    );
-    await Promise.all(runs.map((run) => run.exited));
-    const output = runs.map((run) => run.out + run.err).join('\n');
-    assert.equal(runs.filter((run) => /acquired slot 1\/1/.test(run.err)).length, 3, output);
-    assert.ok(runs.filter((run) => /queued, position/.test(run.err)).length >= 2, output);
-    const spans = new Map();
-    for (const line of readFileSync(events, 'utf8').trim().split('\n')) {
-      const [kind, pid, at] = line.split(' ');
-      if (kind === 'start') spans.set(pid, { start: Number(at) });
-      else spans.get(pid).end = Number(at);
-    }
-    assert.equal(spans.size, 3, output);
-    const ordered = [...spans.values()].sort((a, b) => a.start - b.start);
-    for (let index = 1; index < ordered.length; index++)
-      assert.ok(
-        ordered[index - 1].end <= ordered[index].start,
-        `prepush ${index} ran its first check at ${ordered[index].start}, while another ran until ${ordered[index - 1].end}`,
-      );
-  } finally {
-    cleanup();
-  }
-});
-
 test('test:changed waits for a slot before it starts Vitest', async () => {
   const { dir, env, cleanup } = sandbox(1);
   const repo = join(dir, 'repo-test-changed');
@@ -1208,89 +1147,6 @@ test('e2e:affected queues for a slot, but a dry run never waits', async () => {
     const queued = watch(process.execPath, ['scripts/e2e-affected.mjs', spec], { env });
     await until(queued, 'err', /queued, position 1/);
     assert.doesNotMatch(queued.out + queued.err, /Running \d+ test/);
-  } finally {
-    cleanup();
-  }
-});
-
-test('local prepush waits for the heavy slot before it runs a single check', async () => {
-  const { dir, env, cleanup } = sandbox(1);
-  const repo = join(dir, 'repo');
-  mkdirSync(join(repo, 'scripts'), { recursive: true });
-  const git = (...args) =>
-    execFileSync(
-      'git',
-      ['-c', 'user.name=heavy-slots-test', '-c', 'user.email=heavy@example.invalid', ...args],
-      { cwd: repo, stdio: 'pipe' },
-    );
-  try {
-    for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
-    pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
-    git('init');
-    writeFileSync(join(repo, 'README.md'), 'first\n');
-    git('add', 'README.md');
-    git('commit', '-m', 'initial');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    writeFileSync(join(repo, 'new.ts'), 'export const probe = 1;\n');
-    const holder = startHolder(env);
-    await until(holder, 'out', /SLOT 1/);
-    const prepushEnv = { ...env, PREPUSH_BASE_SHA: 'origin/main' };
-    const prepush = watch(process.execPath, ['scripts/prepush.mjs'], {
-      cwd: repo,
-      env: prepushEnv,
-    });
-    await until(prepush, 'err', /queued, position 1/);
-    assert.doesNotMatch(prepush.out, /\[prepush\] /);
-    holder.child.kill('SIGKILL');
-    await until(prepush, 'out', /\[prepush\] node scripts\/english-only-gate\.mjs/, 40_000);
-    assert.match(prepush.err, /acquired slot 1\/1/);
-    prepush.child.kill('SIGKILL');
-    const bypassed = spawnSync(process.execPath, ['scripts/prepush.mjs', '--advisory'], {
-      cwd: repo,
-      env: { ...prepushEnv, CI: 'true', CAIRN_HEAVY_GATE_BYPASS: '1' },
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
-    assert.match(bypassed.stderr, /BYPASS: CAIRN_HEAVY_GATE_BYPASS=1/);
-    assert.equal(existsSync(join(repo, 'scripts/heavy-slots.mjs')), true);
-  } finally {
-    cleanup();
-  }
-});
-
-test('local prepush ignores a squatted slot port because fast checks do not bind it', async () => {
-  const { dir, env, cleanup } = sandbox(1);
-  const repo = join(dir, 'repo');
-  mkdirSync(join(repo, 'scripts'), { recursive: true });
-  const git = (...args) =>
-    execFileSync(
-      'git',
-      ['-c', 'user.name=heavy-slots-test', '-c', 'user.email=heavy@example.invalid', ...args],
-      { cwd: repo, stdio: 'pipe' },
-    );
-  try {
-    for (const file of prepushModules) cpSync(file, join(repo, file), { recursive: true });
-    pinSingleSlot(join(repo, 'scripts/heavy-slots.mjs'));
-    git('init');
-    writeFileSync(join(repo, 'README.md'), 'first\n');
-    git('add', 'README.md');
-    git('commit', '-m', 'initial');
-    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-    writeFileSync(join(repo, 'new.ts'), 'export const probe = 1;\n');
-    mkdirSync(join(dir, 'squatter'));
-    const squatterCwd = realpathSync(join(dir, 'squatter'));
-    const squatter = startSquatter(env, squatterCwd);
-    await until(squatter, 'out', /SQUATTER-READY/);
-    env.E2E_AFFECTED_PORT = squatter.out.match(/SQUATTER-READY (\d+)/)[1];
-    const prepush = watch(process.execPath, ['scripts/prepush.mjs'], {
-      cwd: repo,
-      env: { ...env, PREPUSH_BASE_SHA: 'origin/main' },
-    });
-    assert.equal(await prepush.exited, 1, prepush.out + prepush.err);
-    assert.doesNotMatch(prepush.err, /is held by pid/);
-    assert.match(prepush.err, /acquired slot 1\/1/);
-    assert.match(prepush.out, /\[prepush\] node scripts\/ui-debt-gate\.mjs/);
-    assert.equal(existsSync(join(env.CAIRN_HEAVY_SLOTS_DIR, 'slot-1.lock')), false);
   } finally {
     cleanup();
   }

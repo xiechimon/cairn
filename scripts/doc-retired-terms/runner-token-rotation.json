@@ -1,6 +1,0 @@
-{
-  "pattern": "rotate-token|token\\.rotate|token-rotate|pendingTokenHash|tokenReauthRequired|machine-token-rotate|pending-token-rotation|runner-token-rotation",
-  "canary": "POST /api/machines/:id/rotate-token",
-  "reason": "manual and scheduled Runner token rotation was removed on 2026-12-01; Runners renew a short-lived credential from a device key (docs/design/runner-short-lived-credentials.md)",
-  "baseline": {}
-}

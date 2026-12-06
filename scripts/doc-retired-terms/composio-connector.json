@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bcomposio\\b|composio\\.api-key|/mcp-connectors/composio",
-  "canary": "POST /api/teams/:id/mcp-connectors/composio/toolkits",
-  "reason": "the built-in Composio adapter and UI were removed on 2026-12-01; connect external apps through generic MCP URLs",
-  "baseline": {}
-}

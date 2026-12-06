@@ -69,10 +69,7 @@ function fixture(t) {
     'heavy-slots.mjs',
     'owned-process.mjs',
     'scrub-git-env.mjs',
-    'vitest-timed-shard.mjs',
-    'vitest-select.mjs',
     'timed-partition.mjs',
-    'vitest-shard-weights.json',
     'test-admission.mjs',
   ]) {
     if (existsSync(join(repo, 'scripts', name)))

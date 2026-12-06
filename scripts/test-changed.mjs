@@ -61,7 +61,6 @@ const AUDIT_TESTS = [
     ],
   ],
   [/^scripts\/brand\//, ['apps/web/test/brand-assets.test.ts']],
-  [/\.test\.[cm]?[jt]sx?$|^scripts\//, ['packages/shared/test/test-tmp-ratchet.test.ts']],
 ];
 const TREE_CHECK_TESTS = new Set([
   ...CONTRACT_TESTS,

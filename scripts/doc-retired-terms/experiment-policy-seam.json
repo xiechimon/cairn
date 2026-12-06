@@ -1,6 +1,0 @@
-{
-  "pattern": "experiment-policy\\.ts|@cairn/shared/experiment-policy|\\bExperimentPolicy\\b|\\bwithCoordinatorPolicy\\b|\\bwithRunnerPolicy\\b|\\bCAIRN_EXPERIMENT_POLICY\\b|\\bCAIRN_EXPERIMENT_ATTEST_DIR\\b|\\bCAIRN_ACTIVE_POLICY_FILE\\b",
-  "canary": "packages/shared/src/node/experiment-policy.ts",
-  "reason": "the experiment-policy prompt seam (a validated prompt bundle appended to the Coordinator and runner system prompts, named by CAIRN_EXPERIMENT_POLICY or CAIRN_ACTIVE_POLICY_FILE) was removed on 2026-12-04 with the self-improvement loop it served: the shipped prompts are the only prompts, and any such variable no longer has an effect; Phase 5 of docs/design/self-use-convergence.md rebuilds self-improvement on the self-use acceptance evals",
-  "baseline": {}
-}

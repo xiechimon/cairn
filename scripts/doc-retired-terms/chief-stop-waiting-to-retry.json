@@ -1,6 +1,0 @@
-{
-  "pattern": "chief-turn-waiting-to-retry|CHIEF_TURN_WAITING_TO_RETRY",
-  "canary": "chief-turn-waiting-to-retry",
-  "reason": "Stop ends a turn that waits to run again; docs/design/chief-stop-visibility.md describes it",
-  "baseline": {}
-}

@@ -1,6 +1,0 @@
-{
-  "pattern": "`wake:question`|\\[wake:question\\]|\\bquestion wake\\b",
-  "canary": "the `wake:question` text",
-  "reason": "a worker question no longer wakes the Coordinator: it is forwarded as a card into the owner's main conversation and the task is the owner's at once (docs/design/worker-question-forward.md)",
-  "baseline": {}
-}

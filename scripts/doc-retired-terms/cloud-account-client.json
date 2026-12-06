@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bCAIRN_CLOUD_URL\\b|routes-cloud\\.ts|services/cloud-account\\.ts|/api/cloud/(?:status|connect/start|callback|checkout|billing-portal|disconnect)",
-  "canary": "CAIRN_CLOUD_URL and /api/cloud/status in routes-cloud.ts",
-  "reason": "the unlaunched $12/mo Cairn Cloud client integration (CAIRN_CLOUD_URL, routes-cloud.ts, services/cloud-account.ts, and sidebar cloud billing controls) was removed; self-hosted Clerk auth (CAIRN_CLERK_*) and local backup export/import remain",
-  "baseline": {}
-}

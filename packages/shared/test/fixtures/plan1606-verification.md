@@ -47,10 +47,10 @@ squash merge.
 3. Run the English-only gate over the branch's added lines:
 
    ```sh
-   node scripts/english-only-gate.mjs
+   node scripts/public-content-gate.mjs
    ```
 
-   Assert: exit code 0 and stdout `english-only-gate: 0 line(s) with Chinese text`. A
+   Assert: exit code 0 and stdout `public-content-gate: 0 offending added line(s)`. A
    violation instead prints each offending `path:line` to stderr and exits 1; the gate
    diffs added lines against `origin/main`, and a docs-only lane that adds only English
    lines gets the zero-count result.
@@ -67,7 +67,7 @@ squash merge.
    ```sh
    python3 scripts/pr-evidence-gate.py /tmp/pr.md
    python3 scripts/pr-tasks-gate.py /tmp/pr.md
-   node scripts/english-only-gate.mjs --text /tmp/pr.md
+   node scripts/public-content-gate.mjs
    ```
 
    Assert: exit code 0 for each of the three commands. `pr-evidence-gate.py` exits 1 and

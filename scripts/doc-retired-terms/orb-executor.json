@@ -1,8 +1,0 @@
-{
-  "pattern": "\\borb executor\\b|CAIRN_EXECUTOR=orb|apps/daemon/src/orb",
-  "canary": "CAIRN_EXECUTOR=orb",
-  "reason": "the orb executor and its nspawn provider were removed; agents run as the operator's OS user in a per-task worktree, with no container boundary",
-  "baseline": {
-    "docs/spec/18-positioning-and-differentiation.md": 1
-  }
-}

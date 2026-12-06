@@ -1,6 +1,0 @@
-{
-  "pattern": "\\bhost-shell-confinement\\.ts\\b|\\bconfine-seatbelt\\.ts\\b|\\bsandbox-denial\\.ts\\b|\\bhost-shell-escalation\\.ts\\b|\\bhostShellEscalation\\b|\\bsandboxDenied\\b|\\bCAIRN_CONFINE_DENIED_ROOTS\\b|blocked by sandbox:|\\bhost\\.shell\\.escalate\\b|不经沙箱运行",
-  "canary": "the Coordinator sets escalate after blocked by sandbox: and host-shell-escalation.ts raises a host.shell.escalate card",
-  "reason": "the own-computer host shell sandbox (sandbox-exec / bwrap confinement, the protected-path deny list, sandbox-denial detection, the escalate flag and the run-without-sandbox approval card) was removed on 2026-12-04; Coordinator commands on the user's own computer run as the user, guarded only by the hardline destructive-command list",
-  "baseline": {}
-}

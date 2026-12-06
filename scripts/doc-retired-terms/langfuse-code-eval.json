@@ -1,6 +1,0 @@
-{
-  "pattern": "code-eval-gateway|code-eval-runner|langfuse-code-eval|openExperimentClient|egress-relay\\.mjs|EGRESS_UPSTREAM|shared/langfuse\\b",
-  "canary": "openExperimentClient({ baseUrl })",
-  "reason": "the Langfuse experiment client and the sandboxed code-evaluator stack (gateway, runner, egress relay) were removed on 2026-12-04 with the old eval; Langfuse stays as the OTel trace viewer",
-  "baseline": {}
-}

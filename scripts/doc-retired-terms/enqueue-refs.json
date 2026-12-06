@@ -1,6 +1,0 @@
-{
-  "pattern": "\\benqueue/(?:\\*|<)|refs/heads/enqueue/",
-  "canary": "pushes HEAD to refs/heads/enqueue/<ts>-<sha9>",
-  "reason": "nothing is enqueued any more; push-queue.mjs lands on main directly",
-  "baseline": {}
-}

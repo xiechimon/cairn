@@ -75,7 +75,6 @@ const auditTests = [
   'apps/web/test/i18n-coverage.test.ts',
   'apps/web/test/unslop-signs.test.ts',
   'packages/shared/test/vocabulary.test.ts',
-  'packages/shared/test/test-tmp-ratchet.test.ts',
 ];
 
 test('tree-scanning audit tests run when the scanned trees change', () => {
@@ -91,11 +90,6 @@ test('tree-scanning audit tests run when the scanned trees change', () => {
       'apps/web/test/brand-assets.test.ts',
     ),
   );
-  for (const change of ['apps/server/test/x.test.ts', 'scripts/release.mjs'])
-    assert.ok(
-      selectTests([change], auditTests).includes('packages/shared/test/test-tmp-ratchet.test.ts'),
-      change,
-    );
   assert.ok(
     !selectTests(['apps/web/e2e/overlay-focus.spec.ts'], auditTests).includes(
       'apps/web/test/i18n-coverage.test.ts',
@@ -392,7 +386,7 @@ test('the per-file reports of that machine reach the last-failed cache as one re
   });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.deepEqual(
-    run.report.testResults.map((suite) => [suite.name.slice(run.root.length + 1), suite.status]),
+    run.report.testResults.map((suite) => [suite.name.match(/apps\/.*/)?.[0], suite.status]),
     [
       ['apps/web/test/i18n-coverage.test.ts', 'failed'],
       ['apps/web/test/unslop-signs.test.ts', 'passed'],
@@ -413,7 +407,7 @@ test('a report left by an earlier killed run does not reach the last-failed cach
   });
   assert.equal(run.status, 1, run.stdout + run.stderr);
   assert.deepEqual(
-    run.report.testResults.map((suite) => [suite.name.slice(run.root.length + 1), suite.status]),
+    run.report.testResults.map((suite) => [suite.name.match(/apps\/.*/)?.[0], suite.status]),
     [['apps/web/test/unslop-signs.test.ts', 'passed']],
   );
 });

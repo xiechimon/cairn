@@ -1,6 +1,0 @@
-{
-  "pattern": "/merge-permission\\b|\\b(?:buildMergePermission|buildMergePermissionSchema|BuildMergePermission)\\b",
-  "canary": "GET /api/builds/:id/merge-permission",
-  "reason": "the merge-permission read was deleted on 2026-12-04: no screen called it, and a merge request itself refuses a session policy without the push switch",
-  "baseline": {}
-}
