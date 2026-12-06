@@ -27,6 +27,7 @@ const SCRIPTS = join(REPO, '.claude', 'skills', 'verify-cairn', 'scripts');
 const LAUNCH = join(SCRIPTS, 'launch.mjs');
 const DOCTOR = join(SCRIPTS, 'doctor.mjs');
 const STACK_RECORD = join(SCRIPTS, 'stack-record.mjs');
+const HC_REAPER = join(SCRIPTS, 'hc-terminal-reaper.mjs');
 
 const roots = [];
 const children = [];
@@ -75,6 +76,7 @@ function fakeWorktree(name) {
   cpSync(LAUNCH, join(skillScripts, 'launch.mjs'));
   cpSync(DOCTOR, join(skillScripts, 'doctor.mjs'));
   cpSync(STACK_RECORD, join(skillScripts, 'stack-record.mjs'));
+  cpSync(HC_REAPER, join(skillScripts, 'hc-terminal-reaper.mjs'));
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
   writeFileSync(join(root, 'apps', 'web', 'package.json'), '{}\n');
 
