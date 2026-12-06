@@ -1378,6 +1378,10 @@ function fakeStackRepo(dir, name) {
     resolve('.claude/skills/verify-cairn/scripts/stack-record.mjs'),
     join(skill, 'stack-record.mjs'),
   );
+  copyFileSync(
+    resolve('.claude/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
+    join(skill, 'hc-terminal-reaper.mjs'),
+  );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
   writeFileSync(join(root, 'apps', 'web', 'package.json'), '{}\n');
   writeFileSync(
