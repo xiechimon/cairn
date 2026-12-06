@@ -1,7 +1,7 @@
 # Cairn Development Rules
 
 - **UI (`apps/web/src`)**: read `apps/web/DESIGN.md` and run `node scripts/design-rules-for.mjs <paths>` before editing (`/design.html` is the living style guide); check `CONTEXT.md` for copy register.
-- **Features**: benchmark [OpenBot](https://github.com/nightly-labs/openbot) (`docs/research/openbot-feature-audit-2026-12-02.md`) before Tier-1 design changes; currently under **scope freeze** (land only bug fixes and deletions until Phase 3 of `docs/design/self-use-convergence.md` passes).
+- **Features**: benchmark [OpenBot](https://github.com/nightly-labs/openbot) (`docs/research/openbot-feature-audit-2026-12-02.md`) before Tier-1 design changes; follow the OAR vNext roadmap (`docs/design/oar-vnext-architecture-and-plan.md`, superseding `hc` and scope freeze on 2026-12-06).
 
 ## Safety & Landing
 
