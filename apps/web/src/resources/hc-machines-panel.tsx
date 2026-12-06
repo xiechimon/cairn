@@ -2,17 +2,26 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import {
+  type CuaPermissionMode,
   connectHcMachine,
   type HcHarnessVersionInfo,
   type HcMachineInfo,
   type HcMachinePolicyEntry,
   type HcMachineWeight,
+  hcBrowsersQueryKey,
+  hcDesktopStatusQueryKey,
   hcHarnessVersionsQueryKey,
   hcMachinePoliciesQueryKey,
   hcMachinesQueryKey,
   setHcMachinePolicy,
+  startHcBrowser,
+  startHcDesktop,
   startHcProfileLogin,
+  stopHcBrowser,
+  stopHcDesktop,
   updateHcHarness,
+  useHcBrowsers,
+  useHcDesktopStatus,
   useHcHarnessVersions,
   useHcMachinePolicies,
   useHcMachines,
@@ -163,6 +172,7 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
           </div>
         ))}
       </div>
+      <HcDesktopBrowserRows teamId={teamId} machine={machine} />
       {login !== null && (
         <DialogShell
           title={t('登录 {harness}', { harness: login.harness })}
@@ -193,6 +203,131 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
         </DialogShell>
       )}
     </>
+  );
+}
+
+function HcDesktopBrowserRows({ teamId, machine }: { teamId: string; machine: string }) {
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const desktopQ = useHcDesktopStatus(teamId, machine, true);
+  const browsersQ = useHcBrowsers(teamId, true);
+  const [mode, setMode] = useState<CuaPermissionMode>('standard');
+  const [busy, setBusy] = useState(false);
+  const desktop = desktopQ.data ?? null;
+  const installed = desktop?.installed === true;
+  const running = desktop?.running === true;
+  const activeSession = (browsersQ.data ?? []).find((b) => b.machine === machine);
+  const desktopStatus = !installed ? t('未安装') : running ? t('运行中') : t('未启动');
+
+  const onToggleDesktop = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (running) {
+        await stopHcDesktop(teamId, { machine });
+      } else {
+        await startHcDesktop(teamId, { machine, permissionMode: mode });
+      }
+      await qc.invalidateQueries({ queryKey: hcDesktopStatusQueryKey(teamId, machine) });
+    } catch (error) {
+      toastError(t('操作失败，请重试。'), error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onToggleBrowser = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (activeSession !== undefined) {
+        await stopHcBrowser(teamId, activeSession.id);
+      } else {
+        await startHcBrowser(teamId, { machine });
+      }
+      await qc.invalidateQueries({ queryKey: hcBrowsersQueryKey(teamId) });
+    } catch (error) {
+      toastError(t('操作失败，请重试。'), error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col border-t border-border">
+      <div
+        data-testid="hc-desktop-row"
+        className="flex min-h-11 items-center justify-between gap-3 px-4"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-body text-foreground">{t('桌面控制')}</span>
+          <span className="truncate text-meta text-content-secondary">{desktopStatus}</span>
+        </div>
+        <div className="flex flex-none items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="hc-desktop-mode-trigger"
+                  disabled={busy || !installed}
+                />
+              }
+            >
+              {mode === 'standard' ? t('标准') : t('受限')}
+            </DropdownMenuTrigger>
+            <KeyedMenuContent side="bottom" align="end" sideOffset={4} className="w-auto min-w-40">
+              <KeyedMenuItem
+                shortcut="S"
+                data-testid="hc-desktop-mode-standard"
+                disabled={mode === 'standard'}
+                onClick={() => setMode('standard')}
+              >
+                {t('标准')}
+              </KeyedMenuItem>
+              <KeyedMenuItem
+                shortcut="B"
+                data-testid="hc-desktop-mode-bounded"
+                disabled={mode === 'bounded'}
+                onClick={() => setMode('bounded')}
+              >
+                {t('受限')}
+              </KeyedMenuItem>
+            </KeyedMenuContent>
+          </DropdownMenu>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="hc-desktop-toggle"
+            disabled={busy || !installed}
+            onClick={() => void onToggleDesktop()}
+          >
+            {running ? t('停止') : t('启动')}
+          </Button>
+        </div>
+      </div>
+      <div
+        data-testid="hc-browser-row"
+        className="flex min-h-11 items-center justify-between gap-3 px-4"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-body text-foreground">{t('预览浏览器')}</span>
+          <span className="truncate text-meta text-content-secondary">
+            {activeSession !== undefined ? t('运行中') : t('未启动')}
+          </span>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid="hc-browser-toggle"
+          disabled={busy}
+          onClick={() => void onToggleBrowser()}
+        >
+          {activeSession !== undefined ? t('停止') : t('启动')}
+        </Button>
+      </div>
+    </div>
   );
 }
 

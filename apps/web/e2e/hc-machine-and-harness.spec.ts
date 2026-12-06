@@ -141,4 +141,112 @@ test.describe('hc machines panel in Machines settings', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('hc-terminal-pane')).toBeVisible();
   });
+
+  test('controls cua-driver desktop mode and on-demand preview browser per machine', async ({
+    page,
+  }) => {
+    const desktopStarts: unknown[] = [];
+    const desktopStops: unknown[] = [];
+    const browserStarts: unknown[] = [];
+    const browserStops: string[] = [];
+    let desktopRunning = false;
+    let browsers: unknown[] = [];
+
+    await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
+      const method = route.request().method();
+      if (path === '/api/teams/t1/hc/machines' && method === 'GET') {
+        return json({ machines: [HC_MACHINE] });
+      }
+      if (path === '/api/teams/t1/hc/machines/policies' && method === 'GET') {
+        return json({ policies: [] });
+      }
+      if (path === '/api/teams/t1/hc/harnesses/versions' && method === 'GET') {
+        return json({ harnesses: HARNESSES });
+      }
+      if (path === '/api/teams/t1/hc/desktop/status' && method === 'GET') {
+        return json({
+          desktop: {
+            installed: true,
+            running: desktopRunning,
+            binPath: '/Users/ian/.local/bin/cua-driver',
+            statusText: desktopRunning ? 'running on :7777' : 'stopped',
+          },
+        });
+      }
+      if (path === '/api/teams/t1/hc/desktop/start' && method === 'POST') {
+        const body = route.request().postDataJSON();
+        desktopStarts.push(body);
+        desktopRunning = true;
+        return json({
+          desktop: {
+            terminalTarget: 'ians-mac-mini.local/t4',
+            mcpEntry: { type: 'stdio', command: 'cua-driver', args: ['mcp'] },
+            permissionMode: body.permissionMode ?? 'standard',
+          },
+        });
+      }
+      if (path === '/api/teams/t1/hc/desktop/stop' && method === 'POST') {
+        desktopStops.push(route.request().postDataJSON());
+        desktopRunning = false;
+        return json({ stopped: 1 });
+      }
+      if (path === '/api/teams/t1/hc/browsers' && method === 'GET') {
+        return json({ browsers });
+      }
+      if (path === '/api/teams/t1/hc/browsers' && method === 'POST') {
+        const body = route.request().postDataJSON();
+        browserStarts.push(body);
+        browsers = [
+          {
+            id: 'b1',
+            teamId: 't1',
+            machine: body.machine,
+            terminalTarget: 'ians-mac-mini.local/t5',
+            cdpPort: 9222,
+            cdpUrl: 'http://127.0.0.1:9222',
+            startedAt: Date.now(),
+          },
+        ];
+        return json({ browser: browsers[0] }, 201);
+      }
+      if (path === '/api/teams/t1/hc/browsers/b1' && method === 'DELETE') {
+        browserStops.push('b1');
+        browsers = [];
+        return json({ stopped: true });
+      }
+      return undefined;
+    });
+
+    await page.addInitScript(() => localStorage.setItem('cairn.locale', 'zh'));
+    await page.goto('/app/settings/machines');
+
+    const row = page.getByTestId('hc-machine-row').filter({ hasText: 'ians-mac-mini.local' });
+    await row.getByTestId('hc-machine-harnesses-toggle').click();
+
+    const desktopRow = page.getByTestId('hc-desktop-row');
+    await expect(desktopRow).toBeVisible();
+    await expect(desktopRow).toContainText('未启动');
+    await desktopRow.getByTestId('hc-desktop-mode-trigger').click();
+    await page.getByTestId('hc-desktop-mode-bounded').click();
+    await expect(desktopRow.getByTestId('hc-desktop-mode-trigger')).toContainText('受限');
+    await desktopRow.getByTestId('hc-desktop-toggle').click();
+    await expect.poll(() => desktopStarts.length).toBe(1);
+    expect(desktopStarts[0]).toEqual({
+      machine: 'ians-mac-mini.local',
+      permissionMode: 'bounded',
+    });
+    await expect(desktopRow).toContainText('运行中');
+
+    const browserRow = page.getByTestId('hc-browser-row');
+    await expect(browserRow).toBeVisible();
+    await expect(browserRow).toContainText('未启动');
+    await browserRow.getByTestId('hc-browser-toggle').click();
+    await expect.poll(() => browserStarts.length).toBe(1);
+    expect(browserStarts[0]).toEqual({ machine: 'ians-mac-mini.local' });
+    await expect(browserRow).toContainText('运行中');
+    await browserRow.getByTestId('hc-browser-toggle').click();
+    await expect.poll(() => browserStops.length).toBe(1);
+    await expect(browserRow).toContainText('未启动');
+    expect(desktopStops).toHaveLength(0);
+  });
 });

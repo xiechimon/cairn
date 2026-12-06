@@ -5,7 +5,12 @@ import { HttpError, parseWith } from './lib/errors.js';
 import { jsonBody, svcOf } from './routes-helpers.js';
 import { startHcBrowserHost, stopHcBrowserHost } from './services/hc-browser-host.js';
 import { HcRemoteReportUrlError, HcUnavailableError } from './services/hc-client.js';
-import { probeCuaDriver, startCuaDriverHost } from './services/hc-desktop-host.js';
+import {
+  CUA_PERMISSION_MODES,
+  probeCuaDriver,
+  startCuaDriverHost,
+  stopCuaDriverHost,
+} from './services/hc-desktop-host.js';
 import {
   buildHarnessCommand,
   buildHcTaskEnv,
@@ -90,7 +95,14 @@ const browserStartBodySchema = z
   })
   .strict();
 
-const desktopStartBodySchema = z.object({ machine: z.string().min(1).max(32).optional() }).strict();
+const desktopStartBodySchema = z
+  .object({
+    machine: z.string().min(1).max(32).optional(),
+    permissionMode: z.enum(CUA_PERMISSION_MODES).optional(),
+  })
+  .strict();
+
+const desktopStopBodySchema = z.object({ machine: z.string().min(1).max(32).optional() }).strict();
 
 const machinePolicyBodySchema = z
   .object({
@@ -279,8 +291,20 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
       const desktop = await startCuaDriverHost(hcClientOf(ctx), {
         teamId,
         machine: body.machine,
+        permissionMode: body.permissionMode,
       });
       return c.json({ desktop });
+    } catch (err) {
+      mapHcError(err);
+    }
+  });
+
+  app.post('/api/teams/:teamId/hc/desktop/stop', async (c) => {
+    checkedTeam(c);
+    const body = parseWith(desktopStopBodySchema, await jsonBody(c), 'hc desktop stop');
+    try {
+      const result = await stopCuaDriverHost(hcClientOf(ctx), { machine: body.machine });
+      return c.json(result);
     } catch (err) {
       mapHcError(err);
     }

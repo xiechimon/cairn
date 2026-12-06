@@ -934,6 +934,7 @@
           "/api/teams/:teamId/hc/browsers/:id",
           "/api/teams/:teamId/hc/desktop/status",
           "/api/teams/:teamId/hc/desktop/start",
+          "/api/teams/:teamId/hc/desktop/stop",
           "/api/teams/:teamId/hc/profiles/login",
           "/api/teams/:teamId/hc/harnesses/versions",
           "/api/teams/:teamId/hc/harnesses/update",

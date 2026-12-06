@@ -16,6 +16,7 @@ import {
   buildCuaDriverMcpEntry,
   probeCuaDriver,
   startCuaDriverHost,
+  stopCuaDriverHost,
 } from '../src/services/hc-desktop-host.js';
 import { compileHcHarnessBundle } from '../src/services/hc-harness-registry.js';
 import { startHcThreadBuild } from '../src/services/hc-task-dispatch.js';
@@ -182,13 +183,69 @@ describe('slice 4I: cua-driver desktop host', () => {
     const out = await startCuaDriverHost(client, {
       teamId: 'team-1',
       machine: 'ians-mac-mini.local',
+      permissionMode: 'bounded',
     });
     expect(spawns).toHaveLength(1);
     expect(spawns[0]?.argv).toEqual(['cua-driver', 'serve']);
+    expect(spawns[0]?.env?.CUA_DRIVER_PERMISSION_MODE).toBe('bounded');
     expect(spawns[0]?.labels?.cairn_desktop_host).toBe('cua-driver');
+    expect(spawns[0]?.labels?.cairn_desktop_mode).toBe('bounded');
     expect(spawns[0]?.labels?.cairn_team_id).toBe('team-1');
     expect(out.terminalTarget).toBe('ians-mac-mini.local/t9');
+    expect(out.permissionMode).toBe('bounded');
     expect(out.mcpEntry).toEqual({ type: 'stdio', command: 'cua-driver', args: ['mcp'] });
+  });
+
+  test('stopCuaDriverHost kills matching cairn_desktop_host terminals for the machine', async () => {
+    const killed: string[] = [];
+    const client = {
+      listTerminals: async (): Promise<HcTerminalInfo[]> => [
+        {
+          address: 'ians-mac-mini.local/t1',
+          state: 'live',
+          labels: { cairn_desktop_host: 'cua-driver' },
+        },
+        {
+          address: 'ians-mac-mini.local/t2',
+          state: 'live',
+          labels: { cairn_desktop_host: 'cua-driver' },
+        },
+        { address: 't3', state: 'live', labels: { cairn_desktop_host: 'cua-driver' } },
+        { address: 'ians-mac-mini.local/t4', state: 'live', labels: { cairn_team_id: 'x' } },
+        {
+          address: 'xmons-macbook-air.local/t5',
+          state: 'live',
+          labels: { cairn_desktop_host: 'cua-driver' },
+        },
+      ],
+      killTerminal: async (target: string) => {
+        killed.push(target);
+      },
+    };
+    const out = await stopCuaDriverHost(client, { machine: 'ians-mac-mini.local' });
+    expect(out).toEqual({ stopped: 2 });
+    expect(killed).toEqual(['ians-mac-mini.local/t1', 'ians-mac-mini.local/t2']);
+  });
+
+  test('stopCuaDriverHost without machine kills every cua-driver host terminal', async () => {
+    const killed: string[] = [];
+    const client = {
+      listTerminals: async (): Promise<HcTerminalInfo[]> => [
+        { address: 't3', state: 'live', labels: { cairn_desktop_host: 'cua-driver' } },
+        {
+          address: 'xmons-macbook-air.local/t5',
+          state: 'live',
+          labels: { cairn_desktop_host: 'cua-driver' },
+        },
+        { address: 't6', state: 'live' },
+      ],
+      killTerminal: async (target: string) => {
+        killed.push(target);
+      },
+    };
+    const out = await stopCuaDriverHost(client, {});
+    expect(out).toEqual({ stopped: 2 });
+    expect(killed).toEqual(['t3', 'xmons-macbook-air.local/t5']);
   });
 
   test('startCuaDriverHost throws 400 when cua-driver is not installed', async () => {
@@ -228,12 +285,24 @@ describe('slice 4I: /hc/desktop routes', () => {
     const s = bootServer();
     servers.push(s);
     const spawns: HcSpawnInput[] = [];
+    const killed: string[] = [];
     const client = new HcClient({ binPath: '/nonexistent/hc' });
     client.execCommand = async (): Promise<HcExecResult> =>
       fakeExec('BIN:/Users/ian/.local/bin/cua-driver\nstopped\n');
     client.spawnTerminal = async (input: HcSpawnInput): Promise<HcTerminalInfo> => {
       spawns.push(input);
       return { address: 't4', state: 'live', keep: true };
+    };
+    client.listTerminals = async (): Promise<HcTerminalInfo[]> => [
+      {
+        address: 'ians-mac-mini.local/t4',
+        state: 'live',
+        labels: { cairn_desktop_host: 'cua-driver' },
+      },
+      { address: 't9', state: 'live' },
+    ];
+    client.killTerminal = async (target: string) => {
+      killed.push(target);
     };
     s.ctx.hcClient = client;
 
@@ -251,14 +320,28 @@ describe('slice 4I: /hc/desktop routes', () => {
 
     const started = await req(s.app, 'POST', `/api/teams/${s.team.id}/hc/desktop/start`, {
       machine: 'ians-mac-mini.local',
+      permissionMode: 'bounded',
     });
     expect(started.status).toBe(200);
     const startedBody = (await started.json()) as {
-      desktop: { terminalTarget?: string; mcpEntry: { command: string } };
+      desktop: {
+        terminalTarget?: string;
+        mcpEntry: { command: string };
+        permissionMode: string;
+      };
     };
     expect(startedBody.desktop.terminalTarget).toBe('ians-mac-mini.local/t4');
     expect(startedBody.desktop.mcpEntry.command).toBe('cua-driver');
+    expect(startedBody.desktop.permissionMode).toBe('bounded');
     expect(spawns[0]?.argv).toEqual(['cua-driver', 'serve']);
+    expect(spawns[0]?.env?.CUA_DRIVER_PERMISSION_MODE).toBe('bounded');
+
+    const stopped = await req(s.app, 'POST', `/api/teams/${s.team.id}/hc/desktop/stop`, {
+      machine: 'ians-mac-mini.local',
+    });
+    expect(stopped.status).toBe(200);
+    expect(((await stopped.json()) as { stopped: number }).stopped).toBe(1);
+    expect(killed).toEqual(['ians-mac-mini.local/t4']);
 
     const bad = await req(s.app, 'POST', `/api/teams/${s.team.id}/hc/desktop/start`, {
       machine: 'ians-mac-mini.local',

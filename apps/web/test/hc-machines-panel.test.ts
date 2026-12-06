@@ -1,14 +1,22 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   connectHcMachine,
+  fetchHcBrowsers,
+  fetchHcDesktopStatus,
   fetchHcHarnessVersions,
   fetchHcMachinePolicies,
   fetchHcMachines,
+  hcBrowsersQueryKey,
+  hcDesktopStatusQueryKey,
   hcHarnessVersionsQueryKey,
   hcMachinePoliciesQueryKey,
   hcMachinesQueryKey,
   setHcMachinePolicy,
+  startHcBrowser,
+  startHcDesktop,
   startHcProfileLogin,
+  stopHcBrowser,
+  stopHcDesktop,
   updateHcHarness,
 } from '../src/api/hc.js';
 
@@ -37,6 +45,9 @@ describe('Slice 4F: hc query keys', () => {
     expect(hcMachinePoliciesQueryKey('t1')).toEqual(['hc-machine-policies', 't1']);
     expect(hcHarnessVersionsQueryKey('t1', 'mini')).toEqual(['hc-harness-versions', 't1', 'mini']);
     expect(hcHarnessVersionsQueryKey('t1', undefined)).toEqual(['hc-harness-versions', 't1', '']);
+    expect(hcDesktopStatusQueryKey('t1', 'mini')).toEqual(['hc-desktop-status', 't1', 'mini']);
+    expect(hcDesktopStatusQueryKey('t1', undefined)).toEqual(['hc-desktop-status', 't1', '']);
+    expect(hcBrowsersQueryKey('t1')).toEqual(['hc-browsers', 't1']);
   });
 });
 
@@ -129,5 +140,84 @@ describe('Slice 4F: hc api helpers', () => {
       profileId: 'default',
       machine: 'ians-mac-mini.local',
     });
+  });
+
+  test('fetchHcDesktopStatus GETs the desktop status with the machine query', async () => {
+    const fetch = stubFetch({
+      desktop: {
+        installed: true,
+        running: false,
+        binPath: '/Users/ian/.local/bin/cua-driver',
+        statusText: 'stopped',
+      },
+    });
+    const status = await fetchHcDesktopStatus('t1', 'ians-mac-mini.local');
+    expect(status?.installed).toBe(true);
+    expect(calls(fetch)[0]?.path).toBe(
+      '/api/teams/t1/hc/desktop/status?machine=ians-mac-mini.local',
+    );
+  });
+
+  test('startHcDesktop POSTs machine and permissionMode', async () => {
+    const fetch = stubFetch({ desktop: { permissionMode: 'bounded' } });
+    await startHcDesktop('t1', { machine: 'ians-mac-mini.local', permissionMode: 'bounded' });
+    const [call] = calls(fetch);
+    expect(call?.path).toBe('/api/teams/t1/hc/desktop/start');
+    expect(call?.init?.method).toBe('POST');
+    expect(JSON.parse(String(call?.init?.body))).toEqual({
+      machine: 'ians-mac-mini.local',
+      permissionMode: 'bounded',
+    });
+  });
+
+  test('stopHcDesktop POSTs the machine to the stop endpoint', async () => {
+    const fetch = stubFetch({ stopped: 2 });
+    const res = await stopHcDesktop('t1', { machine: 'ians-mac-mini.local' });
+    expect(res.stopped).toBe(2);
+    const [call] = calls(fetch);
+    expect(call?.path).toBe('/api/teams/t1/hc/desktop/stop');
+    expect(call?.init?.method).toBe('POST');
+    expect(JSON.parse(String(call?.init?.body))).toEqual({
+      machine: 'ians-mac-mini.local',
+    });
+  });
+
+  test('fetchHcBrowsers GETs the browser session list', async () => {
+    const fetch = stubFetch({
+      browsers: [
+        {
+          id: 'b1',
+          teamId: 't1',
+          machine: 'ians-mac-mini.local',
+          terminalTarget: 'ians-mac-mini.local/t4',
+          cdpPort: 9222,
+          cdpUrl: 'http://127.0.0.1:9222',
+          startedAt: 1,
+        },
+      ],
+    });
+    const browsers = await fetchHcBrowsers('t1');
+    expect(browsers).toHaveLength(1);
+    expect(browsers[0]?.machine).toBe('ians-mac-mini.local');
+    expect(calls(fetch)[0]?.path).toBe('/api/teams/t1/hc/browsers');
+  });
+
+  test('startHcBrowser POSTs the machine', async () => {
+    const fetch = stubFetch({ browser: { id: 'b1' } }, 201);
+    await startHcBrowser('t1', { machine: 'ians-mac-mini.local' });
+    const [call] = calls(fetch);
+    expect(call?.path).toBe('/api/teams/t1/hc/browsers');
+    expect(call?.init?.method).toBe('POST');
+    expect(JSON.parse(String(call?.init?.body))).toEqual({
+      machine: 'ians-mac-mini.local',
+    });
+  });
+
+  test('stopHcBrowser DELETEs the encoded session path', async () => {
+    const fetch = stubFetch({ stopped: true });
+    await stopHcBrowser('t1', 'b1');
+    const [call] = calls(fetch);
+    expect(call?.path).toBe('/api/teams/t1/hc/browsers/b1');
+    expect(call?.init?.method).toBe('DELETE');
   });
 });

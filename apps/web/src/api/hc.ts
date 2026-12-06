@@ -228,3 +228,108 @@ export function startHcProfileLogin(
     input,
   );
 }
+
+export type CuaPermissionMode = 'standard' | 'bounded';
+
+export interface HcDesktopDriverStatus {
+  installed: boolean;
+  running: boolean;
+  binPath: string | null;
+  statusText: string;
+}
+
+export interface HcBrowserSession {
+  id: string;
+  teamId: string;
+  machine: string | null;
+  terminalTarget: string;
+  cdpPort: number;
+  cdpUrl: string;
+  startedAt: number;
+}
+
+export async function fetchHcDesktopStatus(
+  teamId: string,
+  machine?: string,
+): Promise<HcDesktopDriverStatus | null> {
+  try {
+    const suffix = machine === undefined ? '' : `?machine=${encodeURIComponent(machine)}`;
+    const res = await api.get<{ desktop?: HcDesktopDriverStatus }>(
+      `/api/teams/${encodeURIComponent(teamId)}/hc/desktop/status${suffix}`,
+    );
+    return res.desktop ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function hcDesktopStatusQueryKey(teamId: string, machine: string | undefined) {
+  return ['hc-desktop-status', teamId, machine ?? ''] as const;
+}
+
+export function useHcDesktopStatus(
+  teamId: string | undefined,
+  machine: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: hcDesktopStatusQueryKey(teamId ?? '', machine),
+    queryFn: () =>
+      teamId === undefined
+        ? Promise.resolve(null as HcDesktopDriverStatus | null)
+        : fetchHcDesktopStatus(teamId, machine),
+    enabled: enabled && teamId !== undefined,
+    staleTime: 10_000,
+  });
+}
+
+export function startHcDesktop(
+  teamId: string,
+  input: { machine?: string | undefined; permissionMode?: CuaPermissionMode | undefined },
+) {
+  return api.post<{ desktop?: unknown }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/desktop/start`,
+    input,
+  );
+}
+
+export function stopHcDesktop(teamId: string, input: { machine?: string | undefined }) {
+  return api.post<{ stopped: number }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/desktop/stop`,
+    input,
+  );
+}
+
+export async function fetchHcBrowsers(teamId: string): Promise<HcBrowserSession[]> {
+  const res = await api.get<{ browsers?: HcBrowserSession[] }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/browsers`,
+  );
+  return res.browsers ?? [];
+}
+
+export function hcBrowsersQueryKey(teamId: string) {
+  return ['hc-browsers', teamId] as const;
+}
+
+export function useHcBrowsers(teamId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: hcBrowsersQueryKey(teamId ?? ''),
+    queryFn: () =>
+      teamId === undefined ? Promise.resolve([] as HcBrowserSession[]) : fetchHcBrowsers(teamId),
+    enabled: enabled && teamId !== undefined,
+    staleTime: 10_000,
+  });
+}
+
+export function startHcBrowser(teamId: string, input: { machine?: string | undefined }) {
+  return api.post<{ browser?: HcBrowserSession }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/browsers`,
+    input,
+  );
+}
+
+export function stopHcBrowser(teamId: string, id: string) {
+  return api.del<{ stopped: boolean }>(
+    `/api/teams/${encodeURIComponent(teamId)}/hc/browsers/${encodeURIComponent(id)}`,
+  );
+}

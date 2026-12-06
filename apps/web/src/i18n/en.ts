@@ -3648,4 +3648,10 @@ export const EN: Record<string, string> = {
   安装: 'Install',
   '正在加载…': 'Loading…',
   已请求更新: 'Update requested',
+  桌面控制: 'Desktop control',
+  预览浏览器: 'Preview browser',
+  未启动: 'Not running',
+  标准: 'Standard',
+  受限: 'Bounded',
+  启动: 'Start',
 };

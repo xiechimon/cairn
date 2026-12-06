@@ -1,6 +1,9 @@
 import { HttpError } from '../lib/errors.js';
-import type { HcClient, HcMcpServerEntry } from './hc-client.js';
+import { type HcClient, type HcMcpServerEntry, HcRpcError } from './hc-client.js';
 import { validateTerminalName } from './hc-harness.js';
+
+export const CUA_PERMISSION_MODES = ['standard', 'bounded'] as const;
+export type CuaPermissionMode = (typeof CUA_PERMISSION_MODES)[number];
 
 export interface HcDesktopDriverStatus {
   installed: boolean;
@@ -48,9 +51,19 @@ export async function probeCuaDriver(
 
 export async function startCuaDriverHost(
   client: Pick<HcClient, 'execCommand' | 'spawnTerminal'>,
-  input: { teamId: string; machine?: string | undefined },
-): Promise<{ status: HcDesktopDriverStatus; terminalTarget?: string; mcpEntry: HcMcpServerEntry }> {
+  input: {
+    teamId: string;
+    machine?: string | undefined;
+    permissionMode?: CuaPermissionMode | undefined;
+  },
+): Promise<{
+  status: HcDesktopDriverStatus;
+  terminalTarget?: string;
+  mcpEntry: HcMcpServerEntry;
+  permissionMode: CuaPermissionMode;
+}> {
   if (input.machine !== undefined) validateTerminalName(input.machine);
+  const mode = input.permissionMode ?? 'standard';
   const status = await probeCuaDriver(client, input.machine);
   if (!status.installed) {
     throw new HttpError(
@@ -63,7 +76,12 @@ export async function startCuaDriverHost(
     const spawned = await client.spawnTerminal({
       machine: input.machine,
       argv: ['cua-driver', 'serve'],
-      labels: { cairn_team_id: input.teamId, cairn_desktop_host: 'cua-driver' },
+      env: { CUA_DRIVER_PERMISSION_MODE: mode },
+      labels: {
+        cairn_team_id: input.teamId,
+        cairn_desktop_host: 'cua-driver',
+        cairn_desktop_mode: mode,
+      },
       keep: true,
     });
     terminalTarget =
@@ -75,5 +93,31 @@ export async function startCuaDriverHost(
     status,
     ...(terminalTarget !== undefined ? { terminalTarget } : {}),
     mcpEntry: buildCuaDriverMcpEntry(),
+    permissionMode: mode,
   };
+}
+
+export async function stopCuaDriverHost(
+  client: Pick<HcClient, 'listTerminals' | 'killTerminal'>,
+  input: { machine?: string | undefined },
+): Promise<{ stopped: number }> {
+  if (input.machine !== undefined) validateTerminalName(input.machine);
+  const terminals = await client.listTerminals(false);
+  const prefix = input.machine === undefined ? null : `${input.machine.toLowerCase()}/`;
+  const matches = terminals.filter((terminal) => {
+    if (terminal.labels?.cairn_desktop_host !== 'cua-driver') return false;
+    if (prefix === null) return true;
+    return terminal.address.toLowerCase().startsWith(prefix);
+  });
+  let stopped = 0;
+  for (const terminal of matches) {
+    try {
+      await client.killTerminal(terminal.address);
+      stopped += 1;
+    } catch (err) {
+      if (err instanceof HcRpcError && err.kind === 'not_found') continue;
+      throw err;
+    }
+  }
+  return { stopped };
 }
