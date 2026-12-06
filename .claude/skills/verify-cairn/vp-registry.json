@@ -72,6 +72,10 @@
     "setup-failed-todo-seed.mjs": {
       "kind": "seed",
       "purpose": "Creates a project/todo over the API, then constructs a permanent-class failed round directly in SQLite (failed build, failed session step, user message rows, todo phase=failed) and proves the state stays stable for 12s; prints ids JSON."
+    },
+    "setup-confirm-todo-seed.mjs": {
+      "kind": "seed",
+      "purpose": "Creates a project/todo over the API, then constructs a confirm-phase round directly in SQLite (done plan step, plan row, transcript rows, todo phase=confirm/latestBuildId) and proves the state stays stable for 12s; prints ids JSON."
     }
   },
   "features": {
@@ -173,10 +177,10 @@
           "needs": [
             "stack"
           ],
-          "status": "stale",
-          "purpose": "Pasting an image into the detail composer or the new-task spec runs the grant, upload and token chain, renders an attachment chip, and stores a SQLite row with disk bytes matching the sample",
-          "usage": "<todoId> in confirm phase (from setup-review-seed.mjs); env VERIFY_REPO_ROOT",
-          "note": "Needs a confirm-phase todo from setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
+          "status": "current",
+          "purpose": "Pasting an image into the confirm-phase detail composer runs the grant/upload chain, renders the ready attachment chip without putting the token in the editable text, and stores a SQLite row plus disk/readback bytes matching the sample",
+          "usage": "<todoId> in confirm phase (from setup-confirm-todo-seed.mjs); env VERIFY_REPO_ROOT",
+          "note": "Repaired 2026-12-06 for the hc-dispatch plane: the case now seeds confirm phase directly in SQLite and asserts wire/composer/SQLite/disk truth only. It does not press send: under hc dispatch posting to /api/todos/:id/messages starts a new hc build instead of executing the legacy confirm revision, and the old new-task spec dialog named in the pre-repair recipe no longer exists."
         },
         "new-task-and-composer-upload": {
           "script": ".claude/skills/verify-cairn/scripts/drive-attachments.mjs",
@@ -276,7 +280,7 @@
           "status": "stale",
           "purpose": "Chief drawer model selection persists via PATCH, runtime mark icon, and no dead buttons (gear, copy).",
           "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; fresh DB",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "note": "Note corrected in the 2026-12-06 sweep: the script no longer uses POST /api/teams/:id/agents. Its current rot is the pre-Paper/pre-surface chief UI contract (FAB/gear/drawer selectors and model-picker surface), not the ADR-0019 machineId 400."
         }
       }
     },
@@ -298,23 +302,23 @@
           "script": ".claude/skills/verify-cairn/scripts/drive-chief-segments.mjs",
           "args": [],
           "needs": [
-            "stack"
+            "stack",
+            "fresh-stack"
           ],
-          "status": "stale",
-          "purpose": "Chief turn text segments are sealed when a tool arrives (DB order, single-type content, SSE order, in-flight buffer kept, idempotent upload), and the drawer shows segments and live tool rows flat",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "status": "current",
+          "purpose": "Chief turn text segments are sealed when a tool arrives (DB order, single-type content, SSE order, in-flight buffer kept, idempotent upload); the current Coordinator surface shows sealed body text while thinking/tool internals stay out of standalone rows",
+          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack"
         },
         "stream-catchup": {
           "script": ".claude/skills/verify-cairn/scripts/drive-chief-catchup.mjs",
           "args": [],
           "needs": [
-            "stack"
+            "stack",
+            "fresh-stack"
           ],
-          "status": "stale",
-          "purpose": "A chief conversation SSE subscriber that joins mid-turn gets a replayed text_delta snapshot with no duplicate or missing text, on both the API and the drawer.",
-          "usage": "optional --expect=old; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "status": "current",
+          "purpose": "A chief conversation SSE subscriber that joins mid-turn gets a replayed text_delta snapshot with no duplicate or missing text, reconnects to the same prefix, clears after finish, and the current Coordinator surface converges without leaking unsealed text",
+          "usage": "optional --expect=old; env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack"
         }
       }
     },
@@ -405,7 +409,7 @@
           "purpose": "A failed-restart round stores the feedback and the daemon combo as two user rows; after the task title drifts, the combo row stays out of the user bubbles and the feedback stays in (#1279).",
           "runner": "tsx",
           "cwd": "apps/server",
-          "note": "Harness broken at import: classifyUserText is no longer exported from packages/shared (the combo classifier moved or was removed). Found during go-better verify-rot repair of restart-with-feedback."
+          "note": "Not low-cost repaired in the 2026-12-06 rot lane: the harness still breaks at import because classifyUserText is no longer exported from packages/shared, and even after that its live seed depends on POST /api/projects/:id/builds producing a machine-claimable step, which hc dispatch no longer does. A real repair needs a direct SQLite end-state seed plus a rewrite of the classifier expectations."
         }
       }
     },
@@ -546,7 +550,7 @@
           "status": "stale",
           "purpose": "The N key in the chief drawer returns to the new-thread view only while the drawer is open and the composer is not focused; also checks the KbdHint and aria-keyshortcuts.",
           "usage": "env VERIFY_REPO_ROOT",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds through routing-rules/coordinator, not POST /api/teams/:id/agents. Its current rot is the old chief-drawer/textarea contract (drawer selectors and inputValue); the Coordinator is now the chief surface with a contenteditable composer."
         },
         "hotkeys-chain": {
           "script": ".claude/skills/verify-cairn/scripts/drive-hotkeys.mjs",
@@ -900,7 +904,7 @@
           "status": "stale",
           "purpose": "A todo that failed at AI review recovers two ways: 'complete' from the UI menu merges the branch into bare-repo main and reaches done, or rerunning only the review returns it to the review gate.",
           "usage": "env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds routing through routing-rules/session plus enrollVerifyMachine. The current blocker is the execution plane: POST /api/projects/:id/builds under hc dispatch does not produce the machine-claimable plan/build/review steps driveToDeadlock expects, so repair needs direct SQLite end-state construction or a new hc fake terminal harness."
         },
         "review-launch": {
           "script": ".claude/skills/verify-cairn/scripts/drive-review.mjs",
@@ -998,7 +1002,7 @@
           "status": "stale",
           "purpose": "A persistent 400 from a mock gateway fails the step in bounded time with the root cause shown and at most 8 requests. Patching provider compat then takes effect without a daemon restart, and removing it reverts the request fields.",
           "usage": "env VERIFY_REPO_ROOT, MOCK_PORT (default 8799), VERIFY_EVIDENCE_DIR",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId, which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by a scan after chief-floating-window/a0-live failed that way live (#1411 pr-gate run 3)."
+          "note": "Note corrected in the 2026-12-06 sweep: the script already seeds routing through routing-rules/session, not POST /api/teams/:id/agents. The current blocker is that its mock-gateway execution still expects worker steps to become machine/daemon-claimable after build creation, which hc dispatch no longer does."
         }
       }
     },

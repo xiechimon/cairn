@@ -12,7 +12,6 @@ const SCRIPT_REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../.
 const stack = requireStack({ scriptRoot: SCRIPT_REPO });
 const REPO = stack.root;
 const RUN_DIR = stack.runDir;
-const ports = stack.record;
 const SERVER = stack.api;
 const WEB = stack.web;
 const DB_PATH = join(RUN_DIR, 'home/server/server.db');
@@ -46,8 +45,13 @@ const shot = async (page, name) => {
 
 const getJson = async (url) => {
   const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`GET ${url} → ${res.status}`);
-  return res.json();
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = await res.text();
+  }
+  return { status: res.status, body };
 };
 
 const dbQuery = (fn) => {
@@ -64,65 +68,22 @@ const dbQuery = (fn) => {
   }
 };
 
-const wire = [];
-function captureWire(page) {
-  page.on('response', async (res) => {
-    const url = res.url();
-    if (
-      !url.includes('/api/uploads/') &&
-      !url.includes('/steps') &&
-      !url.includes('/api/projects/')
-    ) {
-      return;
-    }
-    const req = res.request();
-    if (req.method() === 'GET') return;
-    let postData = req.postData() ?? null;
-    if (postData && postData.length > 4096) postData = `${postData.slice(0, 512)}…(truncated)`;
-    let body = null;
-    try {
-      body = await res.text();
-      if (body.length > 4096) body = `${body.slice(0, 512)}…(truncated)`;
-    } catch {
-      body = null;
-    }
-    wire.push({
-      method: req.method(),
-      url,
-      status: res.status(),
-      postData,
-      response: body,
-    });
-  });
-}
-
-async function pasteFile(page, selector, { name, type, bytesB64, caret }) {
+async function pasteFile(page, selector, { name, type, bytesB64 }) {
   await page.evaluate(
-    ({ selector, name, type, bytesB64, caret }) => {
-      const ta = document.querySelector(selector);
-      if (!(ta instanceof HTMLTextAreaElement)) throw new Error(`no textarea: ${selector}`);
-      ta.focus();
-      if (caret != null) ta.setSelectionRange(caret, caret);
+    ({ selector, name, type, bytesB64 }) => {
+      const el = document.querySelector(selector);
+      if (!(el instanceof HTMLElement)) throw new Error(`no editable element: ${selector}`);
+      el.focus();
       const bytes = Uint8Array.from(atob(bytesB64), (c) => c.charCodeAt(0));
       const dt = new DataTransfer();
       dt.items.add(new File([bytes], name, { type }));
-      ta.dispatchEvent(
+      el.dispatchEvent(
         new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }),
       );
     },
-    { selector, name, type, bytesB64, caret },
+    { selector, name, type, bytesB64 },
   );
 }
-
-const waitToken = (page, selector, timeout = 20_000) =>
-  page
-    .waitForFunction(
-      (sel) => (document.querySelector(sel)?.value ?? '').includes('attachment:'),
-      selector,
-      { timeout },
-    )
-    .then(() => true)
-    .catch(() => false);
 
 const browser = await chromium.launch();
 const extra = {};
@@ -133,7 +94,13 @@ try {
     colorScheme: 'dark',
   });
   const page = await context.newPage();
-  captureWire(page);
+
+  const todoBefore = await getJson(`${SERVER}/api/todos/${todoId}`);
+  check(
+    'precondition-confirm',
+    todoBefore.status === 200 && todoBefore.body?.phase === 'confirm',
+    `前置:todo 处于 confirm 相位(实测 ${todoBefore.body?.phase ?? '未知'}；不满足时先跑 setup-confirm-todo-seed.mjs)`,
+  );
 
   await page.goto(`${WEB}/app`, { waitUntil: 'domcontentloaded' });
   const pngB64 = await page.evaluate(() => {
@@ -150,267 +117,163 @@ try {
   const pngBytes = Buffer.from(pngB64, 'base64');
   const samplePath = join(EVIDENCE, 'paste-sample.png');
   writeFileSync(samplePath, pngBytes);
+  artifacts.push('paste-sample.png');
   extra.sample = { fileName: 'paste-sample.png', bytes: pngBytes.length };
 
   await page.goto(`${WEB}/app/todo/${todoId}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.composer-input', { timeout: 15_000 });
   check('composer-ready', true, 'confirm 相位 composer 可编辑面就绪');
 
-  await page.fill('.composer-input', '看看这个截图');
-  const beforeShot = '01-detail-before-paste.png';
-  await shot(page, beforeShot);
+  const typed = '看看这个截图';
+  await page.fill('.composer-input', typed);
+  const filled = (await page.locator('.composer-input').innerText()).trim();
+  check('draft-filled', filled === typed, `正文进入 contenteditable draft(${filled})`);
+  await shot(page, '01-detail-before-paste.png');
 
+  const grantResponse = page
+    .waitForResponse(
+      (r) => r.url().includes('/api/uploads/grant') && r.request().method() === 'POST',
+      { timeout: 12_000 },
+    )
+    .catch(() => null);
+  const uploadResponse = page
+    .waitForResponse(
+      (r) => r.url().includes('/api/uploads/upload') && r.request().method() === 'POST',
+      { timeout: 12_000 },
+    )
+    .catch(() => null);
   await pasteFile(page, '.composer-input', {
     name: 'image.png',
     type: 'image/png',
     bytesB64: pngB64,
-    caret: 2,
   });
-  const landed = await waitToken(page, '.composer-input');
-  const draft = await page.locator('.composer-input').inputValue();
-  const tokenMatch = draft.match(/!\[([^\]]+)\]\(attachment:([^)]+)\)/);
-  const detailKey = tokenMatch?.[2] ?? '';
-  check(
-    'detail-token-line-atomic',
-    landed &&
-      tokenMatch != null &&
-      tokenMatch[1] === 'pasted-image-1.png' &&
-      draft
-        .split('\n')
-        .some((line) => line.trim() === tokenMatch[0]),
-    `token 独占一行落 caret 位,通名 blob 重命名 pasted-image-1.png(${draft.replace(/\n/g, '\\n')})`,
-  );
-  const expectedCaret = '看看\n'.length + (tokenMatch?.[0].length ?? 0) + 1;
-  const caretNow = await page.locator('.composer-input').evaluate((el) => el.selectionStart);
-  check(
-    'detail-caret-after-block',
-    caretNow === expectedCaret,
-    `caret 落 token 块后行首(${caretNow},期望 ${expectedCaret})`,
-  );
-  await shot(page, '02-detail-draft-token.png');
+  const [grantRes, uploadRes] = await Promise.all([grantResponse, uploadResponse]);
 
-  await page.waitForTimeout(300);
-  const grantCall = wire.find((w) => w.url.includes('/api/uploads/grant'));
+  let grantRequest = null;
   let grantBody = null;
+  let uploadBody = null;
   try {
-    grantBody = JSON.parse(grantCall?.postData ?? 'null');
+    grantRequest = JSON.parse(grantRes?.request().postData() ?? 'null');
+  } catch {
+    grantRequest = null;
+  }
+  try {
+    grantBody = await grantRes?.json();
   } catch {
     grantBody = null;
   }
-  const uploadCall = wire.find((w) => w.url.includes('/api/uploads/upload'));
+  try {
+    uploadBody = await uploadRes?.json();
+  } catch {
+    uploadBody = null;
+  }
+  const storageKey = typeof grantBody?.key === 'string' ? grantBody.key : '';
+  const attachmentId = typeof grantBody?.attachmentId === 'string' ? grantBody.attachmentId : '';
+  extra.attachment = { id: attachmentId || null, key: storageKey || null };
   check(
     'wire-grant-upload',
-    grantBody?.fileName === 'pasted-image-1.png' &&
-      grantBody?.mimeType === 'image/png' &&
-      grantBody?.scope === 'message' &&
-      grantCall?.status === 200 &&
-      uploadCall?.status === 201,
-    `grant(fileName=${grantBody?.fileName},scope=${grantBody?.scope},status=${grantCall?.status}) → upload(status=${uploadCall?.status},201=created)`,
+    grantRes?.status() === 200 &&
+      uploadRes?.status() === 201 &&
+      grantRequest?.fileName === 'pasted-image-1.png' &&
+      grantRequest?.mimeType === 'image/png' &&
+      grantRequest?.scope === 'message' &&
+      grantRequest?.size === pngBytes.length &&
+      uploadBody?.id === attachmentId &&
+      uploadBody?.key === storageKey &&
+      uploadBody?.sizeBytes === pngBytes.length,
+    `grant(fileName=${grantRequest?.fileName},scope=${grantRequest?.scope},status=${grantRes?.status() ?? '未见'}) → upload(status=${uploadRes?.status() ?? '未见'},key=${uploadBody?.key ?? '无'})`,
   );
 
-  let revisionStatus = null;
-  {
-    const resp = page.waitForResponse(
-      (r) => r.url().includes(`/api/builds/`) && r.url().includes('/steps') && r.request().method() === 'POST',
-      { timeout: 10_000 },
-    );
-    await page.locator('.composer-input').press('Enter');
-    const r = await resp.catch(() => null);
-    revisionStatus = r?.status() ?? null;
-  }
+  const strip = page.locator('[data-testid="composer-attachments"]');
+  const tile = strip.locator('[data-slot="attachment-tile"][data-state="ready"]').first();
+  await tile.waitFor({ state: 'visible', timeout: 12_000 }).catch(() => {});
+  const tileCount = await strip.locator('[data-slot="attachment-tile"][data-state="ready"]').count();
+  const chipLabel = await tile.locator('[aria-label]').first().getAttribute('aria-label').catch(() => null);
   check(
-    'send-revision',
-    revisionStatus === 200 || revisionStatus === 202,
-    `POST /api/builds/:id/steps revision(status=${revisionStatus},202=重规划步入队)`,
+    'composer-attachment-chip',
+    tileCount === 1 && chipLabel === 'pasted-image-1.png',
+    `composer 附件条出现一个 ready 图片 chip(label=${chipLabel ?? '无'},ready=${tileCount})`,
   );
 
-  const chipImg = page.locator('.chat-md-attachment a.spec-chip--image img').first();
-  await chipImg.waitFor({ state: 'visible', timeout: 15_000 });
-  await page.waitForFunction(
-    () => {
-      const img = document.querySelector('.chat-md-attachment a.spec-chip--image img');
-      return img != null && img.naturalWidth > 0;
-    },
-    undefined,
-    { timeout: 15_000 },
-  );
-  const chipHref = await page.locator('.chat-md-attachment a.spec-chip--image').first().getAttribute('href');
-  const detailAttId = detailKey.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
+  const chipImg = tile.locator('img').first();
+  await chipImg.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  const naturalWidth = await chipImg.evaluate((img) => img.naturalWidth).catch(() => 0);
+  check('chip-pixels', naturalWidth > 0, `chip 图片像素加载(naturalWidth=${naturalWidth})`);
+  const editorAfter = (await page.locator('.composer-input').innerText()).trim();
   check(
-    'transcript-chip-pixels',
-    chipHref === `/api/attachments/${detailAttId}`,
-    `transcript 缩略 chip 渲染且像素加载(href=${chipHref},naturalWidth>0)`,
+    'token-lives-in-chip-strip',
+    editorAfter === typed,
+    `token 不占正文编辑行,正文仍是「${typed}」(实测 ${JSON.stringify(editorAfter)})`,
   );
-  await shot(page, '03-detail-transcript-chip.png');
-
-  const todoNow = await getJson(`${SERVER}/api/todos/${todoId}`);
-  const convBuildId = todoNow.latestBuildId;
-  if (!convBuildId) throw new Error(`todo ${todoId} 无 latestBuildId,会话面无从取真值`);
-  const conv = await getJson(`${SERVER}/api/conversations/${convBuildId}/messages`);
-  const msgHit = (conv.messages ?? []).some((m) => String(m.content ?? '').includes(detailKey));
-  check('api-message-token', msgHit, `会话消息行携 attachment token(build=${convBuildId})`);
-
-  await page.goto(`${WEB}/app`, { waitUntil: 'networkidle' });
-  await page.click('.sidebar-new-task');
-  await page.waitForSelector('.new-task-dialog', { timeout: 5000 });
-  await page.fill('.new-task-spec', '粘贴验证任务\n第二行正文');
-  await pasteFile(page, '.new-task-spec', {
-    name: 'image.png',
-    type: 'image/png',
-    bytesB64: pngB64,
-    caret: 6,
-  });
-  const specLanded = await waitToken(page, '.new-task-spec');
-  const specValue = await page.locator('.new-task-spec').inputValue();
-  const specMatch = specValue.match(/!\[([^\]]+)\]\(attachment:([^)]+)\)/);
-  const specKey = specMatch?.[2] ?? '';
-  check(
-    'newtask-token-line-atomic',
-    specLanded &&
-      specMatch != null &&
-      specMatch[1] === 'pasted-image-1.png' &&
-      specValue === `粘贴验证任务\n${specMatch[0]}\n第二行正文`,
-    `spec 面 token 独占一行落 caret 位(${specValue.replace(/\n/g, '\\n')})`,
-  );
-  await shot(page, '04-newtask-spec-token.png');
-
-  await page.click('.new-task-save');
-  await page.waitForSelector('.new-task-dialog', { state: 'hidden', timeout: 5000 });
-  const todos = await getJson(`${SERVER}/api/todos`);
-  const newTodo = (Array.isArray(todos) ? todos : []).find((t) => t.title === '粘贴验证任务');
-  check(
-    'newtask-save-carries-token',
-    typeof newTodo?.spec === 'string' && newTodo.spec.includes(specKey),
-    `保存后 todo.spec 携 token(${newTodo ? '命中任务' : '任务缺失'})`,
-  );
-  extra.newTodoId = newTodo?.id ?? null;
-
-  if (newTodo?.id) {
-    await page.goto(`${WEB}/app/todo/${newTodo.id}`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('.spec-block a.spec-chip--image', { timeout: 15_000 });
-    await page.waitForFunction(
-      () => {
-        const img = document.querySelector('.spec-block a.spec-chip--image img');
-        return img != null && img.naturalWidth > 0;
-      },
-      undefined,
-      { timeout: 15_000 },
-    );
-    const specChipHref = await page.locator('.spec-block a.spec-chip--image').getAttribute('href');
-    const specAttId = specKey.split('/').pop()?.replace(/\.[^.]+$/, '') ?? '';
-    check(
-      'spec-card-chip-pixels',
-      specChipHref === `/api/attachments/${specAttId}`,
-      `spec 卡片缩略 chip 渲染且像素加载(href=${specChipHref})`,
-    );
-    await shot(page, '05-newtask-spec-card-chip.png');
-  } else {
-    check('spec-card-chip-pixels', false, '新建任务未落库,详情面无从验证');
-  }
-
-  let realKeyboard = { fired: false, note: 'not attempted' };
-  try {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: WEB });
-    await page.goto(`${WEB}/app`, { waitUntil: 'networkidle' });
-    await page.click('.sidebar-new-task');
-    await page.waitForSelector('.new-task-dialog', { timeout: 5000 });
-    await page.locator('.new-task-spec').click();
-    const wrote = await page.evaluate(async (b64) => {
-      try {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        await navigator.clipboard.write([
-          new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) }),
-        ]);
-        return true;
-      } catch (err) {
-        return String(err?.message ?? err);
-      }
-    }, pngB64);
-    if (wrote !== true) {
-      realKeyboard = { fired: false, note: `clipboard.write refused: ${wrote}` };
-    } else {
-      const chord = process.platform === 'darwin' ? 'Meta+v' : 'Control+v';
-      await page.keyboard.press(chord);
-      const fired = await waitToken(page, '.new-task-spec', 5000);
-      realKeyboard = {
-        fired,
-        chord,
-        note: fired
-          ? `${chord} 真键盘粘贴触发同一链,token 落 spec`
-          : `${chord} 未被引擎送达页面(macOS headless 已知形态);合成事件路已覆盖`,
-      };
-    }
-  } catch (err) {
-    realKeyboard = { fired: false, note: String(err?.message ?? err) };
-  }
-  check(
-    'real-keyboard-probe',
-    true,
-    `真键盘路探针:fired=${realKeyboard.fired}(${realKeyboard.note})`,
-  );
-  extra.realKeyboard = realKeyboard;
-  if (realKeyboard.fired) await shot(page, '06-real-keyboard-token.png');
+  await shot(page, '02-detail-composer-chip.png');
 
   const dbTruth = dbQuery((db) => ({
-    rows: db
+    row: db
       .prepare(
-        'SELECT id, fileName, mimeType, sizeBytes, storageKey, scope, status FROM attachment WHERE storageKey IN (?, ?)',
+        'SELECT id, fileName, mimeType, sizeBytes, storageKey, scope, status FROM attachment WHERE id = ? AND storageKey = ?',
       )
-      .all(detailKey, specKey),
+      .get(attachmentId, storageKey),
   }));
-  const rows = dbTruth.ok ? dbTruth.rows : [];
-  const detailRow = rows.find((r) => r.storageKey === detailKey);
-  const specRow = rows.find((r) => r.storageKey === specKey);
+  const row = dbTruth.row;
   check(
-    'db-attachment-rows',
+    'db-attachment-row',
     dbTruth.ok &&
-      rows.length === 2 &&
-      detailRow?.status === 'ready' &&
-      detailRow?.scope === 'message' &&
-      specRow?.status === 'ready' &&
-      specRow?.scope === 'spec' &&
-      rows.every(
-        (r) => r.fileName === 'pasted-image-1.png' && r.mimeType === 'image/png' && r.sizeBytes === pngBytes.length,
-      ),
-    `SQLite 两行 status=ready,detail scope=message / newtask scope=spec,fileName=pasted-image-1.png,sizeBytes=${pngBytes.length}${dbTruth.skipped ? `(跳过:${dbTruth.reason})` : ''}`,
+      row?.status === 'ready' &&
+      row?.scope === 'message' &&
+      row?.fileName === 'pasted-image-1.png' &&
+      row?.mimeType === 'image/png' &&
+      row?.sizeBytes === pngBytes.length,
+    `SQLite attachment 行 status=ready scope=message fileName=pasted-image-1.png sizeBytes=${pngBytes.length}(实测 status=${row?.status ?? '无行'},scope=${row?.scope ?? '?'}${dbTruth.skipped ? `,跳过:${dbTruth.reason}` : ''})`,
   );
-  extra.attachmentRows = rows;
+  extra.attachmentRow = row ?? null;
 
-  const diskOk = [detailRow, specRow].every(
-    (r) => r?.storageKey && existsSync(join(ATTACH_DIR, r.storageKey)),
-  );
+  const absPath = row?.storageKey ? join(ATTACH_DIR, row.storageKey) : '';
   const diskSame =
-    diskOk &&
-    [detailRow, specRow].every((r) => readFileSync(join(ATTACH_DIR, r.storageKey)).equals(pngBytes));
+    row?.storageKey !== undefined && existsSync(absPath) && readFileSync(absPath).equals(pngBytes);
   check(
     'disk-bytes-equal-sample',
     diskSame,
-    `磁盘文件字节 === 样本 PNG(${detailRow?.storageKey ?? '缺'} / ${specRow?.storageKey ?? '缺'})`,
+    `磁盘文件字节 === 样本 PNG(${row?.storageKey ?? '缺 storageKey'})`,
   );
 
-  let readbackOk = true;
-  const readbackDetail = [];
-  for (const r of [detailRow, specRow]) {
-    if (!r?.id) {
-      readbackOk = false;
-      continue;
-    }
-    const res = await fetch(`${SERVER}/api/attachments/${r.id}`, { signal: AbortSignal.timeout(8000) });
+  let readback = { status: 0, bytesEqual: false };
+  if (row?.id) {
+    const res = await fetch(`${SERVER}/api/attachments/${row.id}`, { signal: AbortSignal.timeout(8000) });
     const buf = Buffer.from(await res.arrayBuffer());
-    const okOne = res.status === 200 && buf.equals(pngBytes);
-    readbackOk = readbackOk && okOne;
-    readbackDetail.push({ id: r.id, status: res.status, bytesEqual: buf.equals(pngBytes) });
+    readback = { status: res.status, bytesEqual: buf.equals(pngBytes) };
   }
-  check('readback-endpoint', readbackOk, `GET /api/attachments/:id 读回字节一致(${JSON.stringify(readbackDetail)})`);
+  check(
+    'readback-endpoint',
+    readback.status === 200 && readback.bytesEqual,
+    `GET /api/attachments/:id 读回字节一致(status=${readback.status},bytesEqual=${readback.bytesEqual})`,
+  );
 
+  writeFileSync(
+    join(EVIDENCE, 'upload-wire.json'),
+    `${JSON.stringify(
+      {
+        grant: {
+          status: grantRes?.status() ?? null,
+          request: grantRequest,
+          response: grantBody
+            ? {
+                uploadUrl: grantBody.uploadUrl,
+                key: grantBody.key,
+                attachmentId: grantBody.attachmentId,
+              }
+            : null,
+        },
+        upload: { status: uploadRes?.status() ?? null, response: uploadBody },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  artifacts.push('upload-wire.json');
   await context.close();
 } finally {
   await browser.close();
 }
-
-writeFileSync(join(EVIDENCE, 'wire-captures.json'), `${JSON.stringify(wire, null, 2)}\n`);
-artifacts.push('wire-captures.json');
-artifacts.push('paste-sample.png');
 
 const ok = checks.every((c) => c.ok);
 const result = {
