@@ -307,8 +307,8 @@ test('no workflow or action installs restored debs without signed-metadata verif
     const text = readFileSync(file, 'utf8');
     assert.doesNotMatch(
       text,
-      /\bdpkg\s+-i\b/,
-      `${file}: bare dpkg -i runs unauthenticated maintainer scripts as root`,
+      /\bdpkg\s+(?:-i|--install)\b/,
+      `${file}: bare dpkg install runs unauthenticated maintainer scripts as root`,
     );
     assert.doesNotMatch(
       text,
@@ -329,6 +329,20 @@ test('no workflow or action installs restored debs without signed-metadata verif
         verify !== -1 && verify < seed,
         `${file} step "${step.name}": debs may only enter the apt archive directory after verify-debs.mjs approval`,
       );
+      const copies = script
+        .split('\n')
+        .filter(
+          (line) =>
+            /\bcp\b/.test(line) &&
+            line.includes('/var/cache/apt/archives') &&
+            !line.includes('/var/cache/apt/archives/*.deb "$debs"'),
+        );
+      for (const line of copies) {
+        assert.ok(
+          /cp "\$deb"\s/.test(line),
+          `${file} step "${step.name}": copies into the apt archive directory must copy only the canonical validated loop variable "$deb": ${line.trim()}`,
+        );
+      }
     }
   }
 });
