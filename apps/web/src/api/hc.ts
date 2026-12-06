@@ -110,6 +110,8 @@ export interface HcHarnessVersionInfo {
   ownership: string;
   canAutoUpdate: boolean;
   manualHint?: string | undefined;
+  latestVersion?: string | null | undefined;
+  updateAvailable?: boolean | undefined;
 }
 
 export async function fetchHcMachines(teamId: string): Promise<HcMachineInfo[]> {
@@ -177,8 +179,14 @@ export function connectHcMachine(teamId: string, machine: string) {
 export async function fetchHcHarnessVersions(
   teamId: string,
   machine?: string,
+  checkLatest?: boolean,
 ): Promise<HcHarnessVersionInfo[]> {
-  const suffix = machine === undefined ? '' : `?machine=${encodeURIComponent(machine)}`;
+  const suffix =
+    machine === undefined
+      ? checkLatest === true
+        ? '?checkLatest=1'
+        : ''
+      : `?machine=${encodeURIComponent(machine)}${checkLatest === true ? '&checkLatest=1' : ''}`;
   const res = await api.get<{ harnesses?: HcHarnessVersionInfo[] }>(
     `/api/teams/${encodeURIComponent(teamId)}/hc/harnesses/versions${suffix}`,
   );
@@ -193,13 +201,14 @@ export function useHcHarnessVersions(
   teamId: string | undefined,
   machine: string | undefined,
   enabled: boolean,
+  checkLatest?: boolean,
 ) {
   return useQuery({
-    queryKey: hcHarnessVersionsQueryKey(teamId ?? '', machine),
+    queryKey: [...hcHarnessVersionsQueryKey(teamId ?? '', machine), checkLatest === true] as const,
     queryFn: () =>
       teamId === undefined
         ? Promise.resolve([] as HcHarnessVersionInfo[])
-        : fetchHcHarnessVersions(teamId, machine),
+        : fetchHcHarnessVersions(teamId, machine, checkLatest),
     enabled: enabled && teamId !== undefined,
     staleTime: 15_000,
   });

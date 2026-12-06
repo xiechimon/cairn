@@ -78,12 +78,27 @@ function policyWeightOf(
   return hit?.policy.weight ?? 'normal';
 }
 
+const PROFILE_IDS = ['default', 'work', 'personal'] as const;
+type HcProfileId = (typeof PROFILE_IDS)[number];
+
+function profileLabel(t: TFunc, profile: HcProfileId): string {
+  switch (profile) {
+    case 'default':
+      return t('默认');
+    case 'work':
+      return t('工作');
+    case 'personal':
+      return t('个人');
+  }
+}
+
 function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string }) {
   const { t } = useI18n();
   const qc = useQueryClient();
-  const versionsQ = useHcHarnessVersions(teamId, machine, true);
+  const versionsQ = useHcHarnessVersions(teamId, machine, true, true);
   const harnesses = versionsQ.data ?? [];
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [profileId, setProfileId] = useState<HcProfileId>('default');
   const [login, setLogin] = useState<{
     machine: string;
     harness: string;
@@ -110,7 +125,7 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
     try {
       const res = await startHcProfileLogin(teamId, {
         harness: h.harness,
-        profileId: 'default',
+        profileId,
         machine,
       });
       const address = res.terminal?.address;
@@ -147,6 +162,11 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
               <span className="truncate text-meta text-content-secondary">
                 {h.installed ? (h.version ?? '') : t('未安装')}
               </span>
+              {h.updateAvailable === true && h.latestVersion !== null && (
+                <Badge variant="outline" data-testid="hc-harness-update-available">
+                  {t('可更新到 {version}', { version: h.latestVersion ?? '' })}
+                </Badge>
+              )}
             </div>
             <div className="flex flex-none items-center gap-2">
               <Button
@@ -159,6 +179,38 @@ function HcHarnessRows({ teamId, machine }: { teamId: string; machine: string })
               >
                 {h.installed ? t('更新') : t('安装')}
               </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-testid="hc-profile-selector"
+                      disabled={pendingKey !== null}
+                    />
+                  }
+                >
+                  {profileLabel(t, profileId)}
+                </DropdownMenuTrigger>
+                <KeyedMenuContent
+                  side="bottom"
+                  align="end"
+                  sideOffset={4}
+                  className="w-auto min-w-40"
+                >
+                  {PROFILE_IDS.map((option) => (
+                    <KeyedMenuItem
+                      key={option}
+                      shortcut={option === 'personal' ? 'P' : option[0]?.toUpperCase()}
+                      data-testid={`hc-profile-${option}`}
+                      disabled={option === profileId}
+                      onClick={() => setProfileId(option)}
+                    >
+                      {profileLabel(t, option)}
+                    </KeyedMenuItem>
+                  ))}
+                </KeyedMenuContent>
+              </DropdownMenu>
               <Button
                 variant="ghost"
                 size="sm"

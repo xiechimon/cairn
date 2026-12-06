@@ -18,6 +18,53 @@ export interface HcHarnessVersionInfo {
   ownership: HcHarnessInstallOwnership;
   canAutoUpdate: boolean;
   manualHint?: string | undefined;
+  latestVersion?: string | null | undefined;
+  updateAvailable?: boolean | undefined;
+}
+
+export function parseSemver(raw: string | null | undefined): [number, number, number] | null {
+  if (raw === null || raw === undefined) return null;
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(raw);
+  if (match === null) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function isNewerVersion(installed: string | null, latest: string | null): boolean {
+  const a = parseSemver(installed);
+  const b = parseSemver(latest);
+  if (a === null || b === null) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if ((b[i] ?? 0) !== (a[i] ?? 0)) return (b[i] ?? 0) > (a[i] ?? 0);
+  }
+  return false;
+}
+
+const LATEST_REGISTRY_URLS: Readonly<Partial<Record<MaintainedHcHarness, string>>> = {
+  pi: 'https://registry.npmjs.org/@earendil-works/pi-coding-agent/latest',
+  claude: 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest',
+};
+
+export async function fetchLatestHarnessVersions(
+  fetchImpl: typeof fetch = fetch,
+): Promise<Partial<Record<MaintainedHcHarness, string>>> {
+  const out: Partial<Record<MaintainedHcHarness, string>> = {};
+  await Promise.all(
+    (Object.keys(LATEST_REGISTRY_URLS) as MaintainedHcHarness[]).map(async (harness) => {
+      const url = LATEST_REGISTRY_URLS[harness];
+      if (url === undefined) return;
+      try {
+        const res = await fetchImpl(url, { signal: AbortSignal.timeout(3_000) });
+        if (!res.ok) return;
+        const body = (await res.json()) as { version?: unknown };
+        if (typeof body.version === 'string' && body.version !== '') {
+          out[harness] = body.version;
+        }
+      } catch {
+        return;
+      }
+    }),
+  );
+  return out;
 }
 
 export function detectInstallerOwnership(binPath: string | null): {
@@ -95,6 +142,7 @@ done`;
 export async function probeHarnessVersions(
   client: Pick<HcClient, 'execCommand'>,
   machine?: string,
+  options?: { checkLatest?: boolean | undefined; fetchImpl?: typeof fetch | undefined },
 ): Promise<HcHarnessVersionInfo[]> {
   if (machine !== undefined) validateTerminalName(machine);
   const res = await client.execCommand({ line: PROBE_LINE, on: machine, timeout: 15 });
@@ -116,18 +164,25 @@ export async function probeHarnessVersions(
       version: line.slice(second + 1),
     });
   }
+  const latest =
+    options?.checkLatest === true ? await fetchLatestHarnessVersions(options.fetchImpl) : {};
   return MAINTAINED_HC_HARNESSES.map((harness) => {
     const row = rows.get(harness);
     const binPath = row !== undefined && row.binPath !== '' ? row.binPath : null;
     const ownership = detectInstallerOwnership(binPath);
+    const version = row !== undefined && row.version !== '' ? row.version : null;
+    const latestVersion = latest[harness] ?? null;
     return {
       harness,
       installed: binPath !== null,
       binPath,
-      version: row !== undefined && row.version !== '' ? row.version : null,
+      version,
       ownership: ownership.ownership,
       canAutoUpdate: ownership.canAutoUpdate,
       ...(ownership.manualHint !== undefined ? { manualHint: ownership.manualHint } : {}),
+      ...(options?.checkLatest === true
+        ? { latestVersion, updateAvailable: isNewerVersion(version, latestVersion) }
+        : {}),
     };
   });
 }

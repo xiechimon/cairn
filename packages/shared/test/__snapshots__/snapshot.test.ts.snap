@@ -8003,6 +8003,11 @@ exports[`body/envelope schema snapshots > startBuildsBody > startBuildsBody.json
         "machineId": {
           "type": "string",
         },
+        "profileId": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+        },
         "requiredCapabilities": {
           "additionalProperties": false,
           "properties": {
@@ -9677,6 +9682,11 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                         "thinkingLevel",
                       ],
                       "type": "object",
+                    },
+                    "profileId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string",
                     },
                     "requiredCapabilities": {
                       "additionalProperties": false,
@@ -16710,6 +16720,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
                 "thinkingLevel",
               ],
               "type": "object",
+            },
+            "profileId": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string",
             },
             "requiredCapabilities": {
               "additionalProperties": false,

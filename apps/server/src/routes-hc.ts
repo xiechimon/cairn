@@ -337,8 +337,9 @@ export function registerHcRoutes(app: Hono, ctx: AppContext): void {
   app.get('/api/teams/:teamId/hc/harnesses/versions', async (c) => {
     checkedTeam(c);
     const machine = c.req.query('machine') || undefined;
+    const checkLatest = c.req.query('checkLatest') === '1';
     try {
-      const harnesses = await probeHarnessVersions(hcClientOf(ctx), machine);
+      const harnesses = await probeHarnessVersions(hcClientOf(ctx), machine, { checkLatest });
       return c.json({ harnesses });
     } catch (err) {
       mapHcError(err);

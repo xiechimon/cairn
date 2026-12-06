@@ -3654,4 +3654,7 @@ export const EN: Record<string, string> = {
   标准: 'Standard',
   受限: 'Bounded',
   启动: 'Start',
+  工作: 'Work',
+  个人: 'Personal',
+  '可更新到 {version}': 'Update available: {version}',
 };

@@ -16,6 +16,7 @@ export const routeOverrideSchema = z.object({
   machineId: recordId.optional(),
   requiredCapabilities: requiredCapabilitiesSchema.optional(),
   model: topModelSchema.optional(),
+  profileId: z.string().min(1).max(64).optional(),
 });
 export type RouteOverride = z.infer<typeof routeOverrideSchema>;
 

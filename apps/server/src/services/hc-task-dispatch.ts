@@ -35,7 +35,11 @@ import {
   syncHcHarnessBundle,
   validateProfileId,
 } from './hc-harness-registry.js';
-import { HcMachineUnavailableError, selectHcMachine } from './hc-machine-scheduler.js';
+import {
+  HcMachineUnavailableError,
+  prepareHcTaskWorkspace,
+  selectHcMachine,
+} from './hc-machine-scheduler.js';
 import { canTransitionPhase } from './phase.js';
 import { listSecretsWithEnvValues } from './secrets.js';
 import type { TodoRow } from './todo-read.js';
@@ -421,6 +425,25 @@ export async function startHcThreadBuild(
     cwd = proj?.localPath ?? deps.reposDir ?? process.cwd();
     gitExclude = existsSync(join(cwd, '.git'));
   }
+  if (
+    targetMachine !== undefined &&
+    cwd !== undefined &&
+    typeof deps.hcService.client.execCommand === 'function'
+  ) {
+    try {
+      const prepared = await prepareHcTaskWorkspace(deps.hcService.client, {
+        machine: targetMachine,
+        repoPath: cwd,
+        taskSlug: `t${row.seqNum}-${buildId.slice(0, 8)}`,
+      });
+      cwd = prepared.cwd;
+    } catch (err: unknown) {
+      createServerLogger([], { name: 'hc-dispatch' }).warn(
+        { err, machine: targetMachine },
+        'hc workspace preparation failed; dispatching into the repo path directly',
+      );
+    }
+  }
 
   let secrets: Record<string, string> | undefined;
   if (deps.box !== undefined) {
@@ -450,6 +473,7 @@ export async function startHcThreadBuild(
     ...(targetMachine !== undefined ? { machine: targetMachine } : {}),
     ...(secrets !== undefined ? { secrets } : {}),
     ...(cwd !== undefined ? { cwd } : {}),
+    ...(effectiveRoute?.profileId !== undefined ? { profileId: effectiveRoute.profileId } : {}),
     ...(bundleInputs.skills.length > 0 ? { skills: bundleInputs.skills } : {}),
     ...(Object.keys(bundleInputs.mcpServers).length > 0
       ? { mcpServers: bundleInputs.mcpServers }
