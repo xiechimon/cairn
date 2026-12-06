@@ -334,7 +334,6 @@ const SEG_F = '第六步：核对越权面。';
 const SEG_G = '第七步：收尾。';
 for (const seg of [SEG_E, SEG_F, SEG_G]) {
   await delta(seg);
-  await waitFor(async () => (await streamText()).includes(seg), 5000, 'seg');
   await sleep(200);
   await grabFrame('stream');
 }

@@ -97,10 +97,14 @@ async function apiRows(threadId) {
   }));
 }
 
-function dbDump(threadId) {
+function openSqlite() {
   const requireServer = createRequire(join(REPO, 'apps', 'server', 'package.json'));
   const Database = requireServer('better-sqlite3');
-  const db = new Database(DB_PATH);
+  return new Database(DB_PATH);
+}
+
+function dbDump(threadId) {
+  const db = openSqlite();
   const rows = db
     .prepare(
       'SELECT id, role, content, createdAt FROM chief_message WHERE threadId = ? ORDER BY createdAt, rowid',
@@ -108,6 +112,15 @@ function dbDump(threadId) {
     .all(threadId);
   db.close();
   return rows;
+}
+
+function dbHasRow(threadId, id) {
+  const db = openSqlite();
+  const row = db
+    .prepare('SELECT 1 AS present FROM chief_message WHERE threadId = ? AND id = ?')
+    .get(threadId, id);
+  db.close();
+  return row !== undefined;
 }
 
 function seedEnabledClaudeSubscription(teamId) {
@@ -138,7 +151,7 @@ function seedEnabledClaudeSubscription(teamId) {
   db.close();
 }
 
-async function openSse(url) {
+async function openSse(url, onFrame) {
   const ctrl = new AbortController();
   const res = await fetch(url, { signal: ctrl.signal, headers: { accept: 'text/event-stream' } });
   if (!res.ok) throw new Error('SSE ' + url + ' → ' + res.status);
@@ -158,7 +171,9 @@ async function openSse(url) {
         for (const line of frame.split('\n')) {
           if (line.startsWith('data:')) {
             try {
-              frames.push(JSON.parse(line.slice(5).trim()));
+              const parsed = JSON.parse(line.slice(5).trim());
+              frames.push(parsed);
+              onFrame?.(parsed);
             } catch {
 
             }
@@ -245,6 +260,7 @@ const at = (n) => T0 + n;
 const RUN = String(Date.now() % 1000000);
 const CALL_ID = 'call-1-' + RUN;
 const FINAL_ID = 'probe-assistant-final-' + RUN;
+const WRITE_PROBE_ID = 'probe-write-order-' + RUN;
 
 async function finishTurn(finalText) {
   const transcript = {
@@ -281,9 +297,84 @@ async function finishTurn(finalText) {
   if (done.status !== 200) throw new Error('done → ' + done.status);
 }
 
+async function writeOrderProbe(row) {
+  const lockDb = openSqlite();
+  let inTransaction = false;
+  const out = {
+    lockAcquired: false,
+    serverBlockedWhileLocked: false,
+    frameWhileLocked: false,
+    rowWhileLocked: null,
+    requestOk: false,
+    requestError: null,
+    frameAfterRelease: false,
+    rowWhenFrameObserved: false,
+  };
+  try {
+    for (let n = 0; n < 40 && !inTransaction; n++) {
+      try {
+        lockDb.exec('BEGIN IMMEDIATE');
+        inTransaction = true;
+      } catch (err) {
+        if (!/locked/i.test(String(err?.message ?? err))) throw err;
+        await sleep(50);
+      }
+    }
+    out.lockAcquired = inTransaction;
+    if (!inTransaction) return out;
+    const request = segmentRow(row).then(
+      () => ({ ok: true }),
+      (err) => ({ ok: false, error: String(err?.message ?? err) }),
+    );
+    const holdUntil = Date.now() + 1600;
+    while (Date.now() < holdUntil) {
+      if (sse.frames.some((f) => f.type === 'message' && f.message?.id === row.id)) {
+        out.frameWhileLocked = true;
+      }
+      try {
+        await fetch(SERVER + '/api/user/me', { signal: AbortSignal.timeout(180) });
+      } catch {
+        out.serverBlockedWhileLocked = true;
+      }
+      await sleep(80);
+    }
+    out.rowWhileLocked = dbHasRow(threadId, row.id);
+    lockDb.exec('ROLLBACK');
+    inTransaction = false;
+    const settled = await request;
+    out.requestOk = settled.ok;
+    out.requestError = settled.error ?? null;
+    const frame = await waitFor(
+      () => sse.frames.find((f) => f.type === 'message' && f.message?.id === row.id) ?? null,
+      5000,
+    );
+    out.frameAfterRelease = frame !== null;
+    out.rowWhenFrameObserved = frame !== null && dbHasRow(threadId, row.id);
+    return out;
+  } finally {
+    if (inTransaction) {
+      try {
+        lockDb.exec('ROLLBACK');
+      } catch {}
+    }
+    lockDb.close();
+  }
+}
+
 const STREAM_URL = SERVER + '/api/conversations/' + threadId + '/stream';
 
-const sse = await openSse(STREAM_URL);
+const frameDbPresence = {};
+const noteFrameDbPresence = (frame) => {
+  if (frame?.type !== 'message' || typeof frame.message?.id !== 'string') return;
+  const id = frame.message.id;
+  if (frameDbPresence[id] !== undefined) return;
+  try {
+    frameDbPresence[id] = dbHasRow(threadId, id);
+  } catch {
+    frameDbPresence[id] = false;
+  }
+};
+const sse = await openSse(STREAM_URL, noteFrameDbPresence);
 await sleep(300);
 
 await segmentRow({
@@ -303,6 +394,27 @@ await segmentRow({
   createdAt: at(20),
 });
 await sleep(120);
+
+const writeProbe = await writeOrderProbe({
+  id: WRITE_PROBE_ID,
+  role: 'system',
+  content: 'write-order probe',
+  createdAt: at(30),
+});
+writeFileSync(join(EVIDENCE, 'write-order-probe.json'), JSON.stringify(writeProbe, null, 2) + '\n');
+artifacts.push('write-order-probe.json');
+check(
+  'A3a 先落库再广播：写锁压住 chief_message 期间不得先出现 message 帧',
+  writeProbe.lockAcquired &&
+    writeProbe.serverBlockedWhileLocked &&
+    !writeProbe.frameWhileLocked &&
+    writeProbe.rowWhileLocked === false &&
+    writeProbe.requestOk &&
+    writeProbe.frameAfterRelease &&
+    writeProbe.rowWhenFrameObserved,
+  'probe=' + JSON.stringify(writeProbe),
+);
+
 await toolRow({ id: CALL_ID, name: 'todo_write', arguments: {}, startedAt: at(300) });
 const toolLanded = await waitFor(
   async () => (await apiRows(threadId)).some((r) => r.id === CALL_ID),
@@ -327,7 +439,7 @@ try {
     'B1 会话流呈现已封正文段（thinking 与工具内部行不单独外露）',
     drawerText.includes('第一步：读取仓库结构。') &&
       !drawerText.includes('先把三段的落点捋一遍') &&
-      !drawerText.includes('正在调用 todo_write'),
+      !drawerText.includes('todo_write'),
     'streamText=' + JSON.stringify(drawerText.slice(0, 240)),
   );
   await shot(page, '01-chief-stream-inflight.png', { clip: '[data-testid="chief-stream"]' });
@@ -390,6 +502,11 @@ writeFileSync(
   JSON.stringify({ viaApi: rows, viaSqlite: dump }, null, 2) + '\n',
 );
 artifacts.push('db-rows.json');
+writeFileSync(
+  join(EVIDENCE, 'frame-db-presence.json'),
+  JSON.stringify(frameDbPresence, null, 2) + '\n',
+);
+artifacts.push('frame-db-presence.json');
 
 function contentText(content) {
   if (typeof content === 'string') return content;
@@ -456,8 +573,14 @@ const firstSeen = frameIds.filter((id, i) => frameIds.indexOf(id) === i);
 const dbIds = rows.map((r) => r.id);
 
 const dbOnlyFramed = dbIds.filter((id) => firstSeen.includes(id));
+const missingAtFrame = firstSeen.filter((id) => frameDbPresence[id] !== true);
 check(
-  'A3 先落库再广播：每个 message 帧的行都已在 DB 里，且帧序 = DB 中的相对序',
+  'A3b message 帧到达客户端时对应行已可从 SQLite 读出（帧到达时刻观测）',
+  missingAtFrame.length === 0,
+  'missingAtFrame=' + JSON.stringify(missingAtFrame) + ' presence=' + JSON.stringify(frameDbPresence),
+);
+check(
+  'A3c 广播帧序 = DB 中的相对序（顺序一致性，不单独证明写库时刻）',
   frameIds.every((id) => dbIds.includes(id)) &&
     JSON.stringify(firstSeen) === JSON.stringify(dbOnlyFramed),
   'frames=' + JSON.stringify(firstSeen) + ' db=' + JSON.stringify(dbOnlyFramed),

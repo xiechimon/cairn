@@ -178,9 +178,9 @@
             "stack"
           ],
           "status": "current",
-          "purpose": "Pasting an image into the confirm-phase detail composer runs the grant/upload chain, renders the ready attachment chip without putting the token in the editable text, and stores a SQLite row plus disk/readback bytes matching the sample",
+          "purpose": "Pasting an image into the confirm-phase detail composer runs the grant/upload chain, renders the ready attachment chip without putting the token in the editable text, stores a SQLite row plus disk/readback bytes matching the sample, and pressing send serializes the attachment token into the outgoing POST /api/todos/:id/messages body",
           "usage": "<todoId> in confirm phase (from setup-confirm-todo-seed.mjs); env VERIFY_REPO_ROOT",
-          "note": "Repaired 2026-12-06 for the hc-dispatch plane: the case now seeds confirm phase directly in SQLite and asserts wire/composer/SQLite/disk truth only. It does not press send: under hc dispatch posting to /api/todos/:id/messages starts a new hc build instead of executing the legacy confirm revision, and the old new-task spec dialog named in the pre-repair recipe no longer exists."
+          "note": "Repaired 2026-12-06 for the hc-dispatch plane: the case seeds confirm phase directly in SQLite using product-shaped rows (UUIDv7 build, enrolled-machine claimed/done plan step, build.planDocId, user-<stepId> task-prompt transcript). It now presses send and asserts token carriage in the outgoing message request only; it does not assert legacy revision semantics or hc execution."
         },
         "new-task-and-composer-upload": {
           "script": ".claude/skills/verify-cairn/scripts/drive-attachments.mjs",
@@ -306,8 +306,9 @@
             "fresh-stack"
           ],
           "status": "current",
-          "purpose": "Chief turn text segments are sealed when a tool arrives (DB order, single-type content, SSE order, in-flight buffer kept, idempotent upload); the current Coordinator surface shows sealed body text while thinking/tool internals stay out of standalone rows",
-          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack"
+          "purpose": "Chief turn text segments are sealed when a tool arrives (DB order, single-type content, SSE order, frame-arrival DB readability plus a SQLite write-lock persist-before-broadcast probe, in-flight buffer kept, idempotent upload); the current Coordinator surface shows sealed body text while thinking/tool internals stay out of standalone rows",
+          "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; uses the global Coordinator thread, so run on a fresh stack",
+          "note": "The 2026-12-06 fix round makes persist-before-broadcast falsifiable as a documented client-side approximation: every live SSE message frame is checked against SQLite when parsed, and a BEGIN IMMEDIATE write lock is held while a unique transcript row is posted. Any frame for that row before the locked write lands fails the case; frame order versus the final DB snapshot remains a separate order-consistency check."
         },
         "stream-catchup": {
           "script": ".claude/skills/verify-cairn/scripts/drive-chief-catchup.mjs",
