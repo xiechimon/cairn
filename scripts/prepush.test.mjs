@@ -238,6 +238,7 @@ test('the chromium action restores system packages through apt verification, nev
   const action = readFileSync('.github/actions/playwright-chromium/action.yml', 'utf8');
   assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/);
   assert.ok(action.includes(`key: \${{ steps.key.outputs.key }}`));
+  assert.ok(action.includes(`if: \${{ inputs.use-cache == 'true' }}`));
   for (const part of [`\${ImageOS:-unknown}`, `\${ImageVersion:-unknown}`, 'playwright --version'])
     assert.ok(action.includes(part), part);
   const install = action.split('- name: Install chromium and its system packages')[1];
@@ -258,6 +259,12 @@ test('workflow cache access matches the trust of the code each workflow executes
     const doc = workflow(name);
     assert.equal(doc['cache-mode'], 'read', `${name} may restore but never save caches`);
   }
+
+  const desktop = workflow('desktop-release.yml');
+  const chromiumStep = desktop.jobs['live-verify'].steps.find(
+    (step) => step.uses === './.github/actions/playwright-chromium',
+  );
+  assert.equal(chromiumStep?.with?.['use-cache'], 'false');
 
   for (const name of [
     'desktop-release.yml',

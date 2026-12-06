@@ -108,6 +108,8 @@ jobs:
 
       - name: Install Playwright chromium
         uses: ./.github/actions/playwright-chromium
+        with:
+          use-cache: 'false'
 
       - name: Drive the new-task journey on an isolated stack
         env:
