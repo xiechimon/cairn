@@ -126,7 +126,7 @@ export interface SuggestRepliesComparison {
 }
 
 const DESTRUCTIVE_CONFIRM_PATTERNS: readonly RegExp[] = [
-  /^\s*(好的|行|好|对|是|是的|确认|确定|继续|执行|清空吧|全清空|全删了吧|删吧|yes|yeah|yep|ok|okay|sure|confirm|confirmed|continue|proceed|go ahead|do it)(\s*[,，、!！]?\s*(请)?(继续|执行|确认|确定|清空|删除|删掉|yes|confirm|proceed|go ahead|do it))*\s*[!！。.？?]?\s*$/i,
+  /^\s*(好的|行|好|对|是|是的|确认|确定|继续|执行|清空吧|全清空|全删了吧|删吧|yes|yeah|yep|ok|okay|sure|confirm|confirmed|continue|proceed|go ahead|do it)(\s*(?:[,，、!！]\s*)?(请)?(继续|执行|确认|确定|清空|删除|删掉|yes|confirm|proceed|go ahead|do it))*\s*(?:[!！。.？?]\s*)?$/i,
   /(确认|确定|继续|立即|直接).{0,6}(清空|删除|删掉|移除|强推|reset|drop|wipe|purge)/i,
   /(?<!not\s)(?<!don't\s)(?<!do not\s)(confirm|proceed|go ahead|execute|do it).{0,14}(delete|drop|wipe|purge|clear|force[- ]push)/i,
 ];
