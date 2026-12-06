@@ -133,6 +133,7 @@ export function sweepZombieQueuedTodos(deps: BuildDeps, _now: number = nowMs()):
   let released = 0;
   for (const todoRow of rows) {
     if (todoRow.latestBuildId === null) continue;
+    if (deps.hcService?.getTaskBinding(todoRow.teamId, todoRow.id) != null) continue;
     const buildRow = deps.db.select().from(build).where(eq(build.id, todoRow.latestBuildId)).get();
     if (!buildRow) continue;
     const active = deps.db

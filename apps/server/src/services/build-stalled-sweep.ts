@@ -21,6 +21,7 @@ export function sweepStalledRunningTodos(deps: BuildDeps, now: number = nowMs())
   let settled = 0;
   for (const row of rows) {
     if (row.latestBuildId === null || now - row.phaseAt <= BUILD_ABANDONED_STEP_MS) continue;
+    if (deps.hcService?.getTaskBinding(row.teamId, row.id) != null) continue;
     const buildId = row.latestBuildId;
     const steps = db
       .select({ status: step.status, finishedAt: step.finishedAt })
