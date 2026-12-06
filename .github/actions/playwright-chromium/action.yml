@@ -30,8 +30,14 @@ runs:
         sudo sed -i 's#azure.archive.ubuntu.com#archive.ubuntu.com#g' /etc/apt/apt-mirrors.txt
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-bounded > /dev/null
         sudo apt-get clean
+        validated="$RUNNER_TEMP/playwright-debs.valid"
+        : > "$validated"
         if compgen -G "$debs/*.deb" > /dev/null; then
-          sudo cp "$debs"/*.deb /var/cache/apt/archives/
+          sudo apt-get update
+          node "$GITHUB_ACTION_PATH/verify-debs.mjs" "$debs" > "$validated" || true
+          while IFS= read -r deb; do
+            if [ -n "$deb" ]; then sudo cp "$deb" /var/cache/apt/archives/; fi
+          done < "$validated"
         fi
         pnpm exec playwright install chromium --with-deps
         if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then

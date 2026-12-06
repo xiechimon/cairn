@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   cpSync,
   existsSync,
@@ -234,7 +235,7 @@ test('CI classifies before heavy work and skips it only for a classified reason'
   assert.doesNotMatch(core, /0{40}/);
 });
 
-test('the chromium action restores system packages through apt verification, never bare dpkg', () => {
+test('the chromium action verifies every restored deb before apt can consume it', () => {
   const action = readFileSync('.github/actions/playwright-chromium/action.yml', 'utf8');
   assert.match(action, /uses: actions\/cache@[0-9a-f]{40} # v\d+\.\d+\.\d+\n/);
   assert.ok(action.includes(`key: \${{ steps.key.outputs.key }}`));
@@ -243,13 +244,89 @@ test('the chromium action restores system packages through apt verification, nev
     assert.ok(action.includes(part), part);
   const install = action.split('- name: Install chromium and its system packages')[1];
   assert.doesNotMatch(install, /dpkg\s+-i/);
-  const clean = install.indexOf('sudo apt-get clean');
-  const seed = install.indexOf('sudo cp "$debs"/*.deb /var/cache/apt/archives/');
+  assert.doesNotMatch(install, /sudo cp "\$debs"\/\*\.deb/);
+  const update = install.indexOf('sudo apt-get update');
+  const verify = install.indexOf('node "$GITHUB_ACTION_PATH/verify-debs.mjs" "$debs"');
+  const copyLoop = install.indexOf('sudo cp "$deb" /var/cache/apt/archives/');
   const installWithDeps = install.indexOf('pnpm exec playwright install chromium --with-deps');
   const save = install.indexOf('cp /var/cache/apt/archives/*.deb "$debs"/');
-  assert.ok(clean > 0 && clean < seed, 'seed the apt archive only after cleaning it');
-  assert.ok(seed < installWithDeps, 'apt must see restored archives before installation');
+  assert.ok(update > 0 && update < verify, 'refresh signed apt metadata before verification');
+  assert.ok(verify > 0 && verify < copyLoop, 'only verifier-approved archives may be copied');
+  assert.ok(copyLoop < installWithDeps, 'apt must see verified archives before installation');
   assert.ok(installWithDeps < save, 'save only the archives apt accepted or downloaded');
+});
+
+test('the deb cache verifier accepts only the exact signed apt metadata hash', (t) => {
+  const root = makeTestTempDir('playwright-debs-');
+  t.after(() => releaseTestTempDir(root));
+  const bin = join(root, 'bin');
+  const cache = join(root, 'cache');
+  mkdirSync(bin);
+  mkdirSync(cache);
+  const content = 'abc';
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  writeFileSync(
+    join(bin, 'apt-get'),
+    [
+      '#!/bin/bash',
+      'set -euo pipefail',
+      'if [[ "$*" != *"Debug::pkgAcquire::Auth=true"* || "$*" != *"Acquire::ForceHash=SHA256"* ]]; then exit 100; fi',
+      'last=',
+      'for arg in "$@"; do last="$arg"; done',
+      'trusted="$(printenv TRUSTED || printf 1)"',
+      'printf \'Checking index: https://example.invalid noble/main amd64 Packages (Trusted=%s)\\n\' "$trusted" >&2',
+      'case "$last" in',
+      '  hello=2.10-5)',
+      `    printf "'https://example.invalid/pool/hello.deb' hello_2.10-5_amd64.deb 3 SHA256:${sha256}\\n"`,
+      '    ;;',
+      '  libavcodec61=7:7.1.6-0+deb13u1)',
+      `    printf "'https://example.invalid/pool/libavcodec.deb' libavcodec61_7%%3a7.1.6-0+deb13u1_amd64.deb 3 SHA256:${sha256}\\n"`,
+      '    ;;',
+      '  *) exit 100 ;;',
+      'esac',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  const verifier = '.github/actions/playwright-chromium/verify-debs.mjs';
+  const run = (extraEnv = {}) =>
+    spawnSync(process.execPath, [verifier, cache], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...extraEnv },
+    });
+  const hello = join(cache, 'hello_2.10-5_amd64.deb');
+  const epoch = join(cache, 'libavcodec61_7%3a7.1.6-0+deb13u1_amd64.deb');
+  writeFileSync(hello, content);
+  writeFileSync(epoch, content);
+  let result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(new Set(result.stdout.trim().split('\n')), new Set([hello, epoch]));
+
+  writeFileSync(hello, 'abd');
+  result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `${epoch}\n`);
+  assert.equal(existsSync(hello), false, 'a same-size hash mismatch must be discarded');
+
+  result = run({ TRUSTED: '0' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(existsSync(epoch), false, 'unsigned apt metadata must fail closed');
+
+  for (const [name, bytes] of [
+    ['not-a-deb.deb', content],
+    ['hello_9.9-9_amd64.deb', content],
+    ['hello_2.10-5_amd64.deb', 'abcd'],
+  ])
+    writeFileSync(join(cache, name), bytes);
+  result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.deepEqual(
+    readdirSync(cache),
+    [],
+    'unparseable, unknown and size-mismatched files fail closed',
+  );
 });
 
 test('workflow cache access matches the trust of the code each workflow executes', () => {
@@ -271,6 +348,7 @@ test('workflow cache access matches the trust of the code each workflow executes
     'desktop-release-finalize.yml',
     'desktop-release-migration.yml',
     'runner-release.yml',
+    'server-artifact.yml',
   ]) {
     const doc = workflow(name);
     assert.equal(doc['cache-mode'], 'none', `${name} must not consume or write caches`);
@@ -290,6 +368,50 @@ test('workflow cache access matches the trust of the code each workflow executes
       }
     }
   }
+});
+
+test('server-artifact proves main ancestry in trusted shell before using the checkout', () => {
+  const text = readFileSync('.github/workflows/server-artifact.yml', 'utf8');
+  const doc = parse(text);
+  assert.equal(doc['cache-mode'], 'none');
+  assert.doesNotMatch(text, /release-tip\.mjs/);
+  const steps = doc.jobs['publish-server-artifact'].steps;
+  const index = (predicate, label) => {
+    const found = steps.findIndex(predicate);
+    assert.notEqual(found, -1, label);
+    return found;
+  };
+  const format = index(
+    (step) => step.run?.includes('^[0-9a-f]{40}$'),
+    'format validation before checkout',
+  );
+  const checkout = index(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'),
+    'target checkout',
+  );
+  const ancestry = index(
+    (step) => step.run?.includes('git merge-base --is-ancestor'),
+    'main ancestry validation',
+  );
+  const setupNode = index(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('actions/setup-node@'),
+    'setup-node',
+  );
+  assert.ok(format < checkout, 'reject malformed input before checkout');
+  assert.ok(checkout < ancestry, 'prove ancestry immediately after checkout');
+  assert.ok(ancestry < setupNode, 'do not prepare execution before ancestry is proven');
+  assert.equal(steps[checkout].with?.ref, `\${{ steps.target.outputs.sha }}`);
+  assert.equal(steps[checkout].with?.['fetch-depth'], 0);
+  assert.equal(steps[checkout].with?.['persist-credentials'], false);
+  assert.equal(steps[ancestry].env?.TARGET_SHA, `\${{ steps.target.outputs.sha }}`);
+  const beforeProven = steps.slice(0, ancestry);
+  const executableBeforeProven = beforeProven
+    .flatMap((step) => [step.run ?? '', step.uses ?? ''])
+    .join('\n');
+  assert.doesNotMatch(executableBeforeProven, /scripts\/|pnpm|node\s+[^-]/);
+  const setup = steps[setupNode];
+  assert.equal(setup.with?.cache, undefined);
+  assert.equal(setup.with?.['package-manager-cache'], false);
 });
 
 test('required aggregates only accept skipped work its classification excused', () => {
