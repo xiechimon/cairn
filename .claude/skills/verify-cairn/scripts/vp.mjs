@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { chromium } from '@playwright/test';
 import { isRecordingPath, RECORDING_MAX_BYTES } from '../../../../packages/shared/src/records/recording-trigger.ts';
-import { hcBindingSnapshot, reapHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
+import { hcBindingSnapshot, reapRecordedStackHcTerminals, spawnedHcTargets } from './hc-terminal-reaper.mjs';
 import {
   assertRecordOwner,
   callerRoot,
@@ -374,7 +374,7 @@ async function driveCommand(argv) {
   let hcBefore;
   if (doctorFirst && stack !== undefined) {
     try {
-      hcBefore = await hcBindingSnapshot({ api: stack.api });
+      hcBefore = await hcBindingSnapshot({ api: stack.api, teamId: stack.record.teamId });
     } catch (err) {
       console.error(`vp: hc terminal snapshot unavailable (${firstLine(err)}); drive continues, stack shutdown remains the backstop`);
     }
@@ -412,9 +412,9 @@ async function driveCommand(argv) {
       const hcAfter = await hcBindingSnapshot({ api: stack.api, teamId: hcBefore.teamId });
       const targets = spawnedHcTargets(hcBefore.bindings, hcAfter.bindings);
       if (targets.length > 0) {
-        const reaped = await reapHcTerminals({
-          api: stack.api,
-          teamId: hcAfter.teamId,
+        const reaped = await reapRecordedStackHcTerminals({
+          record: stack.record,
+          runDir: stack.runDir,
           bindings: hcAfter.bindings,
           targets,
         });

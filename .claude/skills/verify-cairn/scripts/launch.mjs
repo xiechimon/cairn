@@ -11,7 +11,7 @@ import {
   LIVE_STACK_POOL,
 } from '../../../../scripts/heavy-slots.mjs';
 import { spawnOwned } from '../../../../scripts/owned-process.mjs';
-import { reapHcTerminals } from './hc-terminal-reaper.mjs';
+import { reapRecordedStackHcTerminals } from './hc-terminal-reaper.mjs';
 import {
   allocateStackPorts,
   callerRoot,
@@ -130,6 +130,7 @@ async function main() {
   const lease = await acquireSlot({ pool: LIVE_STACK_POOL });
   if (lease !== null) Object.assign(process.env, leaseEnv(lease));
   const stackId = randomUUID();
+  let teamId;
   let SERVER_PORT;
   let WEB_PORT;
   try {
@@ -212,12 +213,15 @@ async function main() {
     if (stopping) return;
     stopping = true;
     try {
-      const hcReap = await reapHcTerminals({ api: `http://127.0.0.1:${SERVER_PORT}` });
+      const hcReap = await reapRecordedStackHcTerminals({
+        record: { stackId, teamId, serverPort: SERVER_PORT },
+        runDir: RUN_DIR,
+      });
       console.log(
         `hc terminals: reaped ${hcReap.reaped}/${hcReap.owned.length}, still live ${hcReap.stillLive.length}, skipped ${hcReap.skipped.length}`,
       );
     } catch (err) {
-      console.error(`hc terminals: reaper unavailable (${String(err?.message ?? err).split('\\n')[0]})`);
+      console.error(`hc terminals: reap skipped (${String(err?.message ?? err).split('\\n')[0]})`);
     }
     await stopStack();
     rmSync(portsFile, { force: true });
@@ -262,17 +266,33 @@ async function main() {
     }
   };
 
-  await waitReady(`http://127.0.0.1:${SERVER_PORT}/api/user/me`, 'server', 90_000);
+  const waitForTeamId = async (apiBase, timeoutMs) => {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (earlyExit !== null) await bail(`${earlyExit} exited before ready`);
+      try {
+        const res = await fetch(`${apiBase}/api/teams`, { signal: AbortSignal.timeout(2000) });
+        if (res.ok) {
+          const teams = await res.json();
+          const id = Array.isArray(teams) ? teams[0]?.id : undefined;
+          if (typeof id === 'string' && id !== '') return id;
+        }
+      } catch {
+
+      }
+      if (earlyExit !== null) await bail(`${earlyExit} exited before ready`);
+      if (Date.now() > deadline) await bail(`server 未返回 team id:${apiBase}/api/teams`);
+      await sleep(300);
+    }
+  };
+
+  const apiBase = `http://127.0.0.1:${SERVER_PORT}`;
+  await waitReady(`${apiBase}/api/user/me`, 'server', 90_000);
+  teamId = await waitForTeamId(apiBase, 30_000);
   await waitReady(`http://127.0.0.1:${WEB_PORT}/app`, 'vite dev', 60_000);
 
   if (REAL_MAC_RUNNER) {
     const { enrollVerifyMachine, writeDaemonMachineJson } = await import('./enroll-machine.mjs');
-    const apiBase = `http://127.0.0.1:${SERVER_PORT}`;
-    const teamsRes = await fetch(`${apiBase}/api/teams`, { signal: AbortSignal.timeout(5000) });
-    if (!teamsRes.ok) await bail(`real-mac-runner: GET /api/teams failed (${teamsRes.status})`);
-    const teams = await teamsRes.json();
-    const teamId = teams?.[0]?.id;
-    if (!teamId) await bail('real-mac-runner: no team returned by /api/teams');
     const machineName = `verify-mac-${stackId.slice(0, 8)}`;
     const enrolled = await enrollVerifyMachine(apiBase, {
       teamId,
@@ -370,6 +390,7 @@ async function main() {
     JSON.stringify(
       {
         stackId,
+        teamId,
         worktree: WORKTREE,
         root: ROOT,
         runDir: RUN_DIR,
