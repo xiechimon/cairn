@@ -248,6 +248,53 @@ try {
     `GET /api/attachments/:id 读回字节一致(status=${readback.status},bytesEqual=${readback.bytesEqual})`,
   );
 
+  const expectedToken = `![pasted-image-1.png](attachment:${storageKey})`;
+  const messageRequestProbe = page
+    .waitForRequest(
+      (r) => r.url().includes(`/api/todos/${todoId}/messages`) && r.method() === 'POST',
+      { timeout: 20_000 },
+    )
+    .catch(() => null);
+  const messageResponseProbe = page
+    .waitForResponse(
+      (r) => r.url().includes(`/api/todos/${todoId}/messages`) && r.request().method() === 'POST',
+      { timeout: 20_000 },
+    )
+    .catch(() => null);
+  await page.locator('.composer-input').press('Enter');
+  const messageRequest = await messageRequestProbe;
+  let messageRequestBody = null;
+  try {
+    messageRequestBody = JSON.parse(messageRequest?.postData() ?? 'null');
+  } catch {
+    messageRequestBody = null;
+  }
+  const messageResponse = await messageResponseProbe;
+  let messageResponseBody = null;
+  try {
+    messageResponseBody = await messageResponse?.json();
+  } catch {
+    messageResponseBody = null;
+  }
+  const content = typeof messageRequestBody?.content === 'string' ? messageRequestBody.content : '';
+  check(
+    'send-carries-attachment-token',
+    messageRequest !== null && content.includes(expectedToken) && content.includes(typed),
+    `按下 Enter 后 POST /api/todos/:id/messages 的请求体携带附件 token 与正文(token=${expectedToken},responseStatus=${messageResponse?.status() ?? '未等到'}；不断言 legacy revision 或 hc 执行语义)`,
+  );
+  extra.send = {
+    status: messageResponse?.status() ?? null,
+    request: messageRequestBody,
+    response: messageResponseBody,
+    token: expectedToken,
+  };
+  writeFileSync(
+    join(EVIDENCE, 'send-wire.json'),
+    `${JSON.stringify(extra.send, null, 2)}\n`,
+  );
+  artifacts.push('send-wire.json');
+  await shot(page, '03-detail-after-send.png');
+
   writeFileSync(
     join(EVIDENCE, 'upload-wire.json'),
     `${JSON.stringify(
