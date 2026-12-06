@@ -7,7 +7,8 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const REMOVE = '/bin/rm';
 const SHELL = '/bin/sh';
-const WAIT_FOR_EXIT = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; exec /bin/rm -rf "$2"';
+const WAIT_FOR_EXIT =
+  'while kill -0 "$1" 2>/dev/null; do /bin/sleep 1; done; exec /bin/rm -rf "$2"';
 
 export const STAGING_PREFIX = '.cairn-update-';
 
