@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -71,6 +72,36 @@ async function waitFor(fn, timeoutMs, label) {
   }
 }
 
+const DB_PATH = join(stack.homeDir ?? join(RUN_DIR, 'home'), 'server', 'server.db');
+
+function seedEnabledClaudeSubscription(teamId) {
+  const requireServer = createRequire(join(REPO, 'apps', 'server', 'package.json'));
+  const Database = requireServer('better-sqlite3');
+  const db = new Database(DB_PATH);
+  const existing = db
+    .prepare('SELECT id FROM claude_subscription WHERE teamId = ? AND enabledAt IS NOT NULL')
+    .get(teamId);
+  if (existing === undefined) {
+    const now = Date.now();
+    db.prepare(
+      'INSERT INTO claude_subscription (id, teamId, label, accountName, tokenCipher, expiresAt, enabledAt, quotaWindows, models, lastCheck, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      'verifyclaudefake',
+      teamId,
+      'Verify Claude',
+      'verify',
+      'not-a-real-cipher',
+      null,
+      now,
+      null,
+      JSON.stringify([{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }]),
+      null,
+      now,
+    );
+  }
+  db.close();
+}
+
 async function openSse(url) {
   const ctrl = new AbortController();
   const res = await fetch(url, { signal: ctrl.signal, headers: { accept: 'text/event-stream' } });
@@ -118,20 +149,25 @@ const teams = await getJson(SERVER + '/api/teams');
 const teamId = teams[0]?.id;
 if (!teamId) throw new Error('无 team——先重 launch（全新库 seed）');
 
-const prov = await sendJson(SERVER + '/api/teams/' + teamId + '/providers', {
-  providerId: 'stub-gw',
-  label: 'Stub Gateway',
-  baseUrl: 'http://127.0.0.1:9/v1',
-  api: 'openai-completions',
-  authHeader: true,
-  compat: { supportsDeveloperRole: false },
-  models: [{ id: 'stub-model', name: 'stub-model' }],
+seedEnabledClaudeSubscription(teamId);
+
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
+  name: 'catchup-probe-machine',
+  cliVersion: '0.1.0',
+  claudeCode: {
+    installed: true,
+    hostname: 'catchup-probe-host',
+    models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+  },
+  capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: 1 },
 });
-if (![200, 201, 409].includes(prov.status)) throw new Error('provider → ' + prov.status);
+const machineToken = enrolled.token;
 
 const agent = await sendJson(SERVER + '/api/teams/' + teamId + '/routing-rules/coordinator', {
-  provider: 'stub-gw',
-  modelId: 'stub-model',
+  provider: 'claude-code',
+  modelId: 'claude-sonnet-5-5',
+  machineId: enrolled.machineId,
 }, 'PATCH');
 if (![200, 201].includes(agent.status)) throw new Error('agent → ' + agent.status);
 const AGENT_ID = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
@@ -139,17 +175,11 @@ if (!AGENT_ID) throw new Error('agent 无 id：' + JSON.stringify(agent.body));
 
 const thread = await sendJson(SERVER + '/api/teams/' + teamId + '/chief/threads', {
   content: '请核对补发链路，先说明思路再给结论。',
+  clientMessageId: 'catchup-probe-' + Date.now(),
 });
 if (thread.status !== 201) throw new Error('chief threads → ' + thread.status);
 const threadId = thread.body?.thread?.id;
 if (!threadId) throw new Error('thread 无 id：' + JSON.stringify(thread.body));
-
-const enrolled = await enrollVerifyMachine(SERVER, {
-  teamId,
-  name: 'catchup-probe-machine',
-  cliVersion: '0.1.0',
-});
-const machineToken = enrolled.token;
 
 const claim = await sendJson(SERVER + '/api/machine/tasks/claim', {}, 'POST', machineToken);
 const claimed = claim.body?.step?.step ?? claim.body?.step;
@@ -256,7 +286,7 @@ await page.route('**/api.dicebear.com/**', (route) =>
 );
 
 await page.goto(WEB + '/app?chief=' + threadId);
-const drawer = page.locator('.chief-drawer');
+const drawer = page.locator('[data-testid="chief-stream"]');
 await drawer.waitFor({ state: 'visible', timeout: 8000 });
 await page.locator('[data-testid="chief-stream"] [data-testid="chief-msg"]').first().waitFor({ timeout: 8000 });
 await drawer.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished))).catch(() => {});
@@ -269,17 +299,20 @@ const tailText = async () => {
 };
 const hasPrefix = await waitFor(async () => (await streamText()).includes(PREFIX), 5000, 'prefix');
 if (!EXPECT_OLD) {
-  check('B1 中途进场：抽屉打字行即刻显示已流出前缀（一个刷新窗口内补齐）', hasPrefix !== null);
-  await shot(page, '01-midturn-drawer-prefix.png', { clip: '.chief-drawer' });
+  check(
+    'B1 中途进场：会话流不泄漏未封段原文（现行 Coordinator 面只显进行态）',
+    hasPrefix === null,
+  );
+  await shot(page, '01-midturn-stream-prefix.png', { clip: '[data-testid="chief-stream"]' });
 } else {
   check('O-B1 旧态：中途进场零文本（前缀丢失——发一条什么也没有）', hasPrefix === null);
-  await shot(page, '01-before-midturn-no-text.png', { clip: '.chief-drawer' });
+  await shot(page, '01-before-midturn-no-text.png', { clip: '[data-testid="chief-stream"]' });
 }
 
 const frames = [];
 async function grabFrame(tag) {
   const f = 'gif-' + String(frames.length).padStart(2, '0') + '-' + tag + '.png';
-  await page.locator('.chief-drawer').screenshot({ path: join(EVIDENCE, f) });
+  await drawer.screenshot({ path: join(EVIDENCE, f) });
   frames.push(f);
 }
 await grabFrame('catchup');
@@ -288,13 +321,13 @@ const SEG_D = '第四步：追加验证断线重连。';
 await delta(SEG_D);
 const grew = await waitFor(async () => (await streamText()).includes(SEG_D), 5000, 'delta-d');
 if (!EXPECT_OLD) {
-  check('B2 继续实时打字：进场后增量照常落在打字行', grew !== null);
+  check('B2 继续流入场：未封段增量仍不直接落会话正文', grew === null);
 } else {
   check('O-B2 旧态：进场后实时增量照常出现（通道本体健在）', grew !== null);
 }
 await sleep(250);
 await grabFrame('delta-live');
-await shot(page, '02-midturn-live-delta.png', { clip: '.chief-drawer' });
+await shot(page, '02-midturn-live-delta.png', { clip: '[data-testid="chief-stream"]' });
 
 const SEG_E = '第五步：核对写盘顺序。';
 const SEG_F = '第六步：核对越权面。';
@@ -312,10 +345,10 @@ const converged = await waitFor(async () => (await streamText()).includes('终�
 check('C1 终局收敛：终稿行接管呈现', converged !== null);
 await sleep(300);
 await grabFrame('converged');
-await shot(page, '03-converged-final.png', { clip: '.chief-drawer' });
+await shot(page, '03-converged-final.png', { clip: '[data-testid="chief-stream"]' });
 const drawerText = await streamText();
 const occurrences = drawerText.split(SEG_A).length - 1;
-check('C2 不双份：已落库文本在抽屉里只出现一次', occurrences === 1, 'occurrences=' + occurrences);
+check('C2 不双份：已落库文本在会话流里只出现一次', occurrences === 1, 'occurrences=' + occurrences);
 await browser.close();
 
 const s3 = await openSse(STREAM_URL);

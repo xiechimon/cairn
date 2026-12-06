@@ -7,18 +7,17 @@ The client does **no splitting at all**: after each segment persists in real tim
 ## Sub-features
 
 - `segment-order` — the body segment sorts **before** the tool row that follows it (seal first at the moment the tool arrives). The persisted row's createdAt is forced monotonic, the segment order does not jitter from same-millisecond ties.
-- `thinking-row` — the thinking segment gets its own row (collapsed = one italic preview line, expand for the full text), the drawer and the detail page share `components/chat/agent-rows.tsx`'s `ThinkingRow`.
-- `inflight-tool-row` — while the round is in flight (`activeRun` non-empty) the tool rows **flatten** into the main presentation, the in-progress one carries "calling X + seconds" (the seconds anchor = that call's true start, no anchor no number); after the round closes it folds back into the robot row's "expand process" disclosure (the r5 canon persisted shape).
+- `thinking-row` — thinking still seals as its own persisted row in the journal; the current Coordinator surface intentionally does not render thinking as a standalone row (`chiefRowShows` returns false), so the drive now asserts persistence/order rather than visibility.
+- `inflight-tool-row` — tool calls are independent persisted records; the current Coordinator surface does not flatten them as standalone rows while in flight, so the drive asserts the start half lands in DB/SSE order and does not require a visible "calling X" row.
 - `hub-clear-law` — the in-flight text buffer is only terminated by persisted rows other than "tool rows / thinking-only rows". A tool row's report carries a 500ms/2000ms retry chain and can arrive late; the old law (any row clears) would wipe the next segment while it is still streaming.
 
 ## How to get to it (user POV)
 
-- Open the chief drawer (Cmd+J) and send a line, watch it appear segment by segment: a thinking row, a body row, a tool row (in-progress with the seconds).
-- The detail page (worker step) is the same shape.
+- Open the Coordinator surface (Cmd+J) and send a line; sealed body segments appear as they persist. Thinking and tool internals remain available in the transcript/run surfaces rather than as standalone Coordinator rows.
 - Driving: this feature has no current case; all registered are judged stale, refused without `--force` (prints the reason on refusal), `vp.mjs list chief-segments` lists usage:
   - `vp.mjs drive chief-segments compress-model-select`: the compression-model selector already deleted with #1259/#1260.
-  - `vp.mjs drive chief-segments segment-sealing`: creating an agent without machineId 400s since ADR 0019.
-  - `vp.mjs drive chief-segments stream-catchup`: creating an agent without machineId 400s since ADR 0019.
+  - `vp.mjs drive chief-segments segment-sealing`: live wire/DB/SSE sealing probe; use a fresh stack because it writes the global Coordinator thread.
+  - `vp.mjs drive chief-segments stream-catchup`: live SSE catch-up probe; use a fresh stack because it writes the global Coordinator thread.
 
 ## Driving it with drive-chief-segments.mjs
 
@@ -29,7 +28,7 @@ env -u http_proxy -u https_proxy -u all_proxy VERIFY_REPO_ROOT=<worktree> \
   node .claude/skills/verify-cairn/scripts/drive-chief-segments.mjs
 ```
 
-Seeding all goes through public REST + fake machine (provider / agent / PATCH chief / POST chief/threads / api-key / machine enroll / claim), then pushes frames per the **sealed true wire order**: `transcript_delta` (in-flight text), the fifth shape `transcript_row` (segment row), the existing shape toolCallRecord (the tool row's two halves). Zero daemon, zero LLM. 9 assertions: segment order / segment-row shape / persist-then-broadcast / late-entry invariant / idempotence / the tool-row start-half persisted / the drawer's three DOM rows. Evidence `docs/verify/955/`.
+Seeding goes through public REST + a fake machine, with two 2026-12-06 hc-dispatch adaptations: the probe inserts a fake enabled `claude_subscription` row directly in SQLite (token cipher is never opened), enrolls the fake machine with `claudeCode.installed=true` and runner protocol capabilities, then pins `routing-rules/coordinator` to `provider=claude-code, machineId=<fake machine>` before posting `chief/threads` with a `clientMessageId`. That keeps the server-side Coordinator from taking the turn and makes the step machine-claimable without spending any real model quota. The probe then pushes frames per the **sealed true wire order**: `transcript_delta` (in-flight text), the fifth shape `transcript_row` (segment row), the existing shape toolCallRecord (the tool row's two halves). Zero daemon, zero LLM. 7 assertions: tool-row start-half persisted, visible sealed body text with thinking/tool internals not standalone in the current Coordinator surface, late-entry invariant, segment order, segment-row shape, persist-then-broadcast, and idempotence. Evidence `docs/verify/955/`.
 
 The daemon-side sealing itself is pinned by `apps/daemon/test/segment.test.ts` (the segment buffer, 10 cases) and `apps/daemon/test/machine-boot.test.ts` (full-chain row order, out of `machine-loop.test.ts`, split by scenario in #1162).
 

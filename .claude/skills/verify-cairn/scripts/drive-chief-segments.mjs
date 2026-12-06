@@ -37,19 +37,29 @@ async function shot(page, name, opts) {
 }
 
 async function getJson(url) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  let res;
+  try {
+    res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  } catch (err) {
+    throw new Error('GET ' + url + ' fetch failed: ' + (err?.name ?? err));
+  }
   if (!res.ok) throw new Error('GET ' + url + ' → ' + res.status);
   return res.json();
 }
 async function sendJson(url, body, method, token) {
   const headers = { 'content-type': 'application/json' };
   if (token) headers.authorization = 'Bearer ' + token;
-  const res = await fetch(url, {
-    method: method ?? 'POST',
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(8000),
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      method: method ?? 'POST',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    throw new Error((method ?? 'POST') + ' ' + url + ' fetch failed: ' + (err?.name ?? err));
+  }
   const text = await res.text();
   let parsed = null;
   try {
@@ -100,6 +110,34 @@ function dbDump(threadId) {
   return rows;
 }
 
+function seedEnabledClaudeSubscription(teamId) {
+  const requireServer = createRequire(join(REPO, 'apps', 'server', 'package.json'));
+  const Database = requireServer('better-sqlite3');
+  const db = new Database(DB_PATH);
+  const existing = db
+    .prepare('SELECT id FROM claude_subscription WHERE teamId = ? AND enabledAt IS NOT NULL')
+    .get(teamId);
+  if (existing === undefined) {
+    const now = Date.now();
+    db.prepare(
+      'INSERT INTO claude_subscription (id, teamId, label, accountName, tokenCipher, expiresAt, enabledAt, quotaWindows, models, lastCheck, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      'verifyclaudefake',
+      teamId,
+      'Verify Claude',
+      'verify',
+      'not-a-real-cipher',
+      null,
+      now,
+      null,
+      JSON.stringify([{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }]),
+      null,
+      now,
+    );
+  }
+  db.close();
+}
+
 async function openSse(url) {
   const ctrl = new AbortController();
   const res = await fetch(url, { signal: ctrl.signal, headers: { accept: 'text/event-stream' } });
@@ -137,36 +175,35 @@ const teams = await getJson(SERVER + '/api/teams');
 const teamId = teams[0]?.id;
 if (!teamId) throw new Error('无 team——先重 launch（全新库 seed）');
 
-const prov = await sendJson(SERVER + '/api/teams/' + teamId + '/providers', {
-  providerId: 'stub-gw',
-  label: 'Stub Gateway',
-  baseUrl: 'http://127.0.0.1:9/v1',
-  api: 'openai-completions',
-  authHeader: true,
-  compat: { supportsDeveloperRole: false },
-  models: [{ id: 'stub-model', name: 'stub-model' }],
+seedEnabledClaudeSubscription(teamId);
+
+const enrolled = await enrollVerifyMachine(SERVER, {
+  teamId,
+  name: 'segments-probe-machine',
+  cliVersion: '0.1.0',
+  claudeCode: {
+    installed: true,
+    hostname: 'segments-probe-host',
+    models: [{ id: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5' }],
+  },
+  capabilities: { mcpServers: [], skills: [], runnerProtocolVersion: 1 },
 });
-if (![200, 201, 409].includes(prov.status)) throw new Error('provider → ' + prov.status);
+const machineToken = enrolled.token;
 
 const agent = await sendJson(SERVER + '/api/teams/' + teamId + '/routing-rules/coordinator', {
-  provider: 'stub-gw',
-  modelId: 'stub-model',
+  provider: 'claude-code',
+  modelId: 'claude-sonnet-5-5',
+  machineId: enrolled.machineId,
 }, 'PATCH');
 const AGENT_ID = agent.body?.id ?? agent.body?.agentId ?? agent.body?.record?.id;
 if (!AGENT_ID) throw new Error('agent 无 id：' + JSON.stringify(agent.body));
 
 const thread = await sendJson(SERVER + '/api/teams/' + teamId + '/chief/threads', {
   content: '请依次核对三段，先说结论。',
+  clientMessageId: 'segments-probe-' + Date.now(),
 });
 const threadId = thread.body?.thread?.id;
 if (thread.status !== 201 || !threadId) throw new Error('chief threads → ' + thread.status);
-
-const enrolled = await enrollVerifyMachine(SERVER, {
-  teamId,
-  name: 'segments-probe-machine',
-  cliVersion: '0.1.0',
-});
-const machineToken = enrolled.token;
 
 const claim = await sendJson(SERVER + '/api/machine/tasks/claim', {}, 'POST', machineToken);
 const claimed = claim.body?.step?.step ?? claim.body?.step;
@@ -277,27 +314,23 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 732 } });
 try {
   await page.goto(WEB + '/app?chief=' + threadId, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.chief-drawer', { timeout: 20000 });
+  await page.waitForSelector('[data-testid="chief-stream"]', { timeout: 20000 });
   await waitFor(
     async () =>
-      (await page.locator('.chief-drawer').innerText()).includes('正在调用 todo_write'),
+      (await page.locator('[data-testid="chief-stream"]').innerText()).includes('第一步：读取仓库结构。'),
     8000,
   );
-  const drawerText = await page.locator('.chief-drawer').innerText();
+  const drawerText = await page.locator('[data-testid="chief-stream"]').innerText();
   writeFileSync(join(EVIDENCE, 'drawer-text.txt'), drawerText + '\n');
   artifacts.push('drawer-text.txt');
   check(
-    'B1 抽屉里思考段单列一行（预览可见，非展开态）',
-    drawerText.includes('先把三段的落点捋一遍'),
-    'drawerText=' + JSON.stringify(drawerText.slice(0, 240)),
+    'B1 会话流呈现已封正文段（thinking 与工具内部行不单独外露）',
+    drawerText.includes('第一步：读取仓库结构。') &&
+      !drawerText.includes('先把三段的落点捋一遍') &&
+      !drawerText.includes('正在调用 todo_write'),
+    'streamText=' + JSON.stringify(drawerText.slice(0, 240)),
   );
-  check('B2 抽屉里正文按段分行呈现', drawerText.includes('第一步：读取仓库结构。'), null);
-  check(
-    'B3 在飞工具行平铺且挂进行态标签（不是折叠面里的裸名）',
-    drawerText.includes('正在调用 todo_write'),
-    'drawerText=' + JSON.stringify(drawerText.slice(0, 240)),
-  );
-  await shot(page, '01-drawer-inflight.png', { clip: '.chief-drawer' });
+  await shot(page, '01-chief-stream-inflight.png', { clip: '[data-testid="chief-stream"]' });
 } finally {
   await browser.close();
 }
