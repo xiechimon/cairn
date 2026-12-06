@@ -20,13 +20,12 @@ runs:
       shell: bash
       run: |
         debs="$HOME/.cache/playwright-debs"
-        if compgen -G "$debs/*.deb" > /dev/null && sudo dpkg -i "$debs"/*.deb; then
-          pnpm exec playwright install chromium
-          exit 0
-        fi
         sudo sed -i 's#azure.archive.ubuntu.com#archive.ubuntu.com#g' /etc/apt/apt-mirrors.txt
         printf 'Acquire::Retries "3";\nAcquire::http::Timeout "20";\nAcquire::https::Timeout "20";\nAPT::Keep-Downloaded-Packages "true";\n' | sudo tee /etc/apt/apt.conf.d/99-ci-bounded > /dev/null
         sudo apt-get clean
+        if compgen -G "$debs/*.deb" > /dev/null; then
+          sudo cp "$debs"/*.deb /var/cache/apt/archives/
+        fi
         pnpm exec playwright install chromium --with-deps
         if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then
           mkdir -p "$debs"

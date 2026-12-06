@@ -23,6 +23,8 @@ concurrency:
   group: verify-journey-${{ inputs.sha }}-${{ inputs.script }}-${{ inputs.page }}
   cancel-in-progress: false
 
+cache-mode: read
+
 permissions:
   contents: read
 
