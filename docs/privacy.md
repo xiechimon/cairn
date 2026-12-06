@@ -12,7 +12,7 @@ Cairn is self-hosted and has no built-in product analytics, advertising trackers
 - **Runner data directory** (`~/.cairn` for CLI Runners, or the desktop app's bundled runner folder):
   - `machine.json` (Runner enrollment credentials), `daemon.log`, and `workspaces/` (isolated git worktrees where tasks execute directly on the Runner host).
   - `browser-profiles/` on a Runner: cookies and logins made in the browser Cairn runs for the Coordinator, one profile per thread. It is separate from your own Chrome profile.
-  - Isolated per-agent configuration and history directories (for example `<home>/claude`), separate from your personal `~/.claude` or `~/.gemini`, carrying in only your sign-in ([design](design/agent-config-isolation.md)).
+  - Isolated per-agent configuration and history directories (for example `<home>/claude`), separate from your personal `~/.claude` or `~/.gemini`, carrying in only your sign-in.
 
 ## Task session records
 

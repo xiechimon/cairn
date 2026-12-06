@@ -4,7 +4,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { acquireSlot } from '../heavy-slots.mjs';
-import { MAX_CONCURRENT_PREFLIGHT_RUNS } from './ci-capacity-gate.mjs';
 import { formatOverlap, laneOverlaps } from './lane-overlap.mjs';
 import { repairMigrations } from './migration-repair.mjs';
 import { applyMechanicalFixes, HOST_UNREACHABLE, refreshMain } from './preflight-fast-gate.mjs';
@@ -15,6 +14,8 @@ export { parsePreflightArgs };
 
 const REASON_TRAILER = 'Preflight-Reason';
 const CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
+
+export const MAX_CONCURRENT_PREFLIGHT_RUNS = 3;
 
 export function extractCommitReason(message) {
   const match = /^Preflight-Reason:\s*(.+)$/im.exec(message ?? '');
@@ -251,8 +252,6 @@ export function runFastGateBeforePush({
 }) {
   return spawn(invocation.command, invocation.args, { cwd: root, stdio: 'inherit', env });
 }
-
-export { MAX_CONCURRENT_PREFLIGHT_RUNS };
 
 const ACTIVE_PREFLIGHT_STATUSES = new Set(['queued', 'in_progress', 'waiting', 'requested']);
 

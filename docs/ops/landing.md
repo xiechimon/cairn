@@ -1,6 +1,6 @@
 # Tested-SHA landing
 
-`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the `check`, `pack-smoke` and `e2e-gate` contexts, blocks deletion and non-fast-forward pushes, and names no bypass actor.
+`xiechimon/cairn` lands without pull requests, so GitHub's native merge queue does not apply. Each lane proves an exact head green, then `scripts/ops/push-queue.mjs` fast-forwards `main` to that head. The `green-main` ruleset requires the single `check` context, blocks deletion and non-fast-forward pushes, and names no bypass actor.
 
 ## Normal path
 

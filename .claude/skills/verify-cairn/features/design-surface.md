@@ -1,6 +1,6 @@
 # Design surface
 
-Pages a task makes become versions that Cairn serves itself; the design view shows them beside the Coordinator chat. Design: `docs/design/design-surface.md` (phases, states and every read/write path).
+Pages a task makes become versions that Cairn serves itself; the design view shows them beside the Coordinator chat. This recipe is now the authoritative behavior description.
 
 ## Getting a page
 

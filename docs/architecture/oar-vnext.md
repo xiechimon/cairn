@@ -1,7 +1,7 @@
 # Cairn OAR vNext Architecture and Phased Task DAG Plan — record, 2026-12-06
 
 > **Status**: Comprehensive architecture & execution plan aligned with owner decisions (2026-12-06). Repository facts below are current as of this date; everything under Phases 0–5 is a target and is not in the tree yet.
-> **Supersedes**: `docs/design/hc-phase4-cross-machine-and-retirement.md` (this plan retires the `hc` PTY path in Phase 3) and the temporary scope freeze in `docs/design/self-use-convergence.md`.
+> **Supersedes**: the earlier `hc` Phase 4 cross-machine retirement plan (this plan retires the `hc` PTY path in Phase 3) and the temporary self-use convergence scope freeze.
 > **Reference anchors**: Verified against `@botiverse/oar@0.145.0` contracts/runtimes, `@cpajs/cpa@0.1.0`, and `0xfe-project/eta` (`eta-runtime-oar`, `eta-runtime-acp`, `eta-runtime-kit`, `eta-server`, `eta-harness`, `apps/eta`).
 > **Core Goal**: Build a 24/7 personal general-purpose Agent Desktop Environment (ADE) built on a single control plane (`tw-dev`), star-topology headless Runners, lossless monotonic record streams, unified Coordinator/Worker UI, dependency-stacked Task DAGs, and a thin Tauri 2 shell—retaining Cairn's personal assistant moat (long-term memory, proactivity/restraint, schedules, IM/mail, `cua-driver`, `agent-browser`).
 
@@ -51,7 +51,7 @@ All control-plane persistent state lives strictly inside `~/.cairn/`. Today that
 - Every `delegate_work` binds an immutable `parentThreadId`.
 - **Strict Message / Question / Approval Separation**:
   1. **Worker -> Coordinator -> User**: Workers never send direct chat/IM prose to the user. Task completion, failure, and rate-limit stops wake `parentThreadId`, and the Coordinator reports to the user via `notify_user` / IM.
-  2. **Worker `ask_user` -> Direct to User**: Per owner decision 3 of `docs/design/self-use-convergence.md` (implemented by `docs/design/worker-question-forward.md`), Worker questions forward immediately into the owner's active conversation and Needs You inbox; one-click answer resumes the blocked tool call, and the Coordinator never answers on the user's behalf.
+  2. **Worker `ask_user` -> Direct to User**: Per the owner decision implemented by `apps/server/src/coordinator/worker-question-forward.ts`, Worker questions forward immediately into the owner's active conversation and Needs You inbox; one-click answer resumes the blocked tool call, and the Coordinator never answers on the user's behalf.
   3. **Sensitive Host Actions -> Approval Gate**: Native CLI coding tools (`Bash`, `Edit`, `Write`) run unattended inside isolated worktrees; **Cairn Host MCP tools with external side effects** (outbound email, external IM send, destructive external MCP calls) pause at server approval middleware (`approvalMiddleware` / `actionProposal`) until the user clicks Allow/Deny.
 
 ---
@@ -188,7 +188,7 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
 - **Dual Mode**:
   1. **Remote Thin Client (Default)**: Connects to `tw-dev` `cairn-server` over HTTPS/WS/Tailscale; embeds zero server/Node/SQLite processes; macOS idle RAM target **< 120 MB** (active WebView + tray + native notifications + global shortcuts + `tauri-plugin-updater`).
   2. **Local Embedded Mode**: Spawns bundled Node 24 server/runner sidecars + `@cpajs/cpa` Go binary when running standalone without `tw-dev`.
-- **Mandatory Risk Gates Before Retiring Electron** (addressing `docs/research/desktop-app-stack-2026-11-08.md` findings):
+- **Mandatory Risk Gates Before Retiring Electron**:
   - Verify Linux Wayland WebKitGTK stability (explicitly handling `WEBKIT_DISABLE_DMABUF_RENDERER` if needed and measuring real PSS);
   - Verify `apps/web` Chromium CSS features (`field-sizing`, `@container`, `color-mix`, `popover`, Tailwind v4 `oklch`) render cleanly on WKWebView and WebKitGTK;
   - Verify `better-sqlite3` (or `node:sqlite` migration) inside standalone local-mode sidecar before deleting `apps/desktop`.

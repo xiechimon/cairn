@@ -357,8 +357,6 @@ if (args[0] === 'issue' && args[1] === 'close') rmSync(open, { force: true });
     if (url.pathname.includes('/check-runs')) {
       const checks = evidenceState.get(`checks:${sha}`) ?? [
         { name: 'check', conclusion: 'success' },
-        { name: 'pack-smoke', conclusion: 'success' },
-        { name: 'e2e-gate', conclusion: 'success' },
       ];
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify({ check_runs: checks, total_count: checks.length }));
@@ -492,13 +490,12 @@ test('admits only exact main push CI success with every required check green', a
   try {
     const target = pushTarget(f);
     f.evidenceState.set(`checks:${target}`, [
-      { name: 'check', conclusion: 'success' },
-      { name: 'pack-smoke', conclusion: 'failure' },
-      { name: 'e2e-gate', conclusion: 'success' },
+      { name: 'check', conclusion: 'failure' },
+      { name: 'pack-smoke', conclusion: 'success' },
     ]);
     const result = await f.run(DEPLOY, [target]);
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stderr, /required check pack-smoke is not green/);
+    assert.match(result.stderr, /required check check is not green/);
     assert.equal(serviceLog(f), '');
   } finally {
     f.close();

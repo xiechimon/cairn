@@ -8,11 +8,7 @@ const CI_WORKFLOW = 'ci.yml';
 const MAIN_REF = 'main';
 const PAGE = 100;
 const FALLBACK_MAX_PAGES = 3;
-const GREEN_JOB_CONCLUSIONS = new Map([
-  ['check', new Set(['success'])],
-  ['pack-smoke', new Set(['success', 'skipped'])],
-  ['e2e-gate', new Set(['success'])],
-]);
+const GREEN_JOB_CONCLUSIONS = new Map([['check', new Set(['success'])]]);
 
 const listPages = (gh, endpoint, key, maxPages = Infinity) => {
   const separator = endpoint.includes('?') ? '&' : '?';

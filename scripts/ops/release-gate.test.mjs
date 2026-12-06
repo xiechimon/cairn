@@ -11,11 +11,7 @@ import { evaluate, fetchGateEvidence, pickAuthoritativeRun } from './release-gat
 const SHA = 'a'.repeat(40);
 const OTHER_SHA = 'b'.repeat(40);
 const job = (name, conclusion) => ({ name, conclusion });
-const greenJobs = [
-  job('check', 'success'),
-  job('pack-smoke', 'success'),
-  job('e2e-gate', 'success'),
-];
+const greenJobs = [job('check', 'success')];
 const run = (over = {}) => ({
   id: 7,
   attempt: 1,
@@ -46,23 +42,25 @@ test('evaluate releases a SHA whose latest ci attempt is green', () => {
   });
 });
 
-test('evaluate counts a skipped required job as green, matching the ruleset', () => {
+test('evaluate ignores jobs outside the single required check', () => {
   const verdict = evaluate({
     run: run(),
-    jobs: [job('check', 'success'), job('pack-smoke', 'skipped'), job('e2e-gate', 'success')],
+    jobs: [job('check', 'success'), job('pack-smoke', 'skipped'), job('browser-tests', 'failure')],
     sha: SHA,
     repo: 'o/r',
   });
   assert.equal(verdict.action, 'release');
 });
 
-test('evaluate counts skipped as green only for pack-smoke, not the always() aggregates', () => {
-  for (const name of ['check', 'e2e-gate']) {
-    const jobs = greenJobs.map((entry) => (entry.name === name ? job(name, 'skipped') : entry));
-    const verdict = evaluate({ run: run(), jobs, sha: SHA, repo: 'o/r' });
-    assert.equal(verdict.action, 'block', name);
-    assert.deepEqual(verdict.missing, [name]);
-  }
+test('evaluate does not count a skipped aggregate check as green', () => {
+  const verdict = evaluate({
+    run: run(),
+    jobs: [job('check', 'skipped')],
+    sha: SHA,
+    repo: 'o/r',
+  });
+  assert.equal(verdict.action, 'block');
+  assert.deepEqual(verdict.missing, ['check']);
 });
 
 test('evaluate blocks a completed run whose conclusion is not success', () => {
@@ -78,34 +76,22 @@ test('evaluate blocks a completed run whose conclusion is not success', () => {
   }
 });
 
-test('evaluate tells the operator to re-run all jobs when a success run omits a required job', () => {
+test('evaluate tells the operator to re-run all jobs when a success run omits the required check', () => {
   const verdict = evaluate({
     run: run(),
-    jobs: [job('check', 'success'), job('e2e-gate', 'success')],
+    jobs: [],
     sha: SHA,
     repo: 'o/r',
   });
   assert.equal(verdict.action, 'block');
-  assert.deepEqual(verdict.missing, ['pack-smoke']);
+  assert.deepEqual(verdict.missing, ['check']);
   assert.match(verdict.reason, /re-run all jobs/);
-});
-
-test('evaluate blocks when a required job never ran in the latest attempt', () => {
-  const verdict = evaluate({
-    run: run(),
-    jobs: [job('check', 'success')],
-    sha: SHA,
-    repo: 'o/r',
-  });
-  assert.equal(verdict.action, 'block');
-  assert.deepEqual(verdict.missing, ['pack-smoke', 'e2e-gate']);
-  assert.match(verdict.reason, /pack-smoke/);
 });
 
 test('evaluate waits, not releases, when no push-to-main ci run exists yet', () => {
   const verdict = evaluate({ run: null, jobs: [], sha: SHA, repo: 'o/r' });
   assert.equal(verdict.action, 'wait');
-  assert.deepEqual(verdict.missing, ['check', 'pack-smoke', 'e2e-gate']);
+  assert.deepEqual(verdict.missing, ['check']);
 });
 
 test('evaluate waits while the latest attempt is still running', () => {
@@ -136,7 +122,7 @@ test('evaluate blocks a red latest attempt and names the failed jobs', () => {
   for (const conclusion of ['failure', 'timed_out', 'cancelled']) {
     const verdict = evaluate({
       run: run({ conclusion: 'success' }),
-      jobs: [job('check', conclusion), job('pack-smoke', 'success'), job('e2e-gate', 'success')],
+      jobs: [job('check', conclusion)],
       sha: SHA,
       repo: 'o/r',
     });
@@ -149,12 +135,12 @@ test('evaluate blocks a red latest attempt and names the failed jobs', () => {
 test('evaluate blocks while a required job in the attempt is still running', () => {
   const verdict = evaluate({
     run: run(),
-    jobs: [job('check', 'success'), job('pack-smoke', 'success'), job('e2e-gate', null)],
+    jobs: [job('check', null)],
     sha: SHA,
     repo: 'o/r',
   });
   assert.equal(verdict.action, 'block');
-  assert.deepEqual(verdict.missing, ['e2e-gate']);
+  assert.deepEqual(verdict.missing, ['check']);
 });
 
 test('evaluate refuses a run that tested another commit', () => {
@@ -333,11 +319,7 @@ test('a rerun that failed or was cancelled blocks the release', () => {
         if (url.includes('/jobs')) {
           if (pageOf(url) === 1) {
             return JSON.stringify({
-              jobs: [
-                job('check', conclusion),
-                job('pack-smoke', 'success'),
-                job('e2e-gate', 'success'),
-              ],
+              jobs: [job('check', conclusion)],
             });
           }
           return JSON.stringify({ jobs: [] });
@@ -498,10 +480,9 @@ test('fetchGateEvidence follows pagination until an empty page; a required job o
       calls.push(url);
       if (url.includes('/jobs')) {
         if (pageOf(url) >= 3) return JSON.stringify({ jobs: [] });
-        if (pageOf(url) === 2) return JSON.stringify({ jobs: [job('e2e-gate', 'success')] });
+        if (pageOf(url) === 2) return JSON.stringify({ jobs: [job('check', 'success')] });
         return JSON.stringify({
           jobs: [
-            job('check', 'success'),
             job('pack-smoke', 'success'),
             ...Array.from({ length: 98 }, (_, i) => job(`other-${i}`, 'success')),
           ],

@@ -88,13 +88,11 @@ export function localLane(worktreeRoot, home) {
   return laneName(machineLaneId(home), basename(worktreeRoot));
 }
 
-export const GREEN_CONTEXTS = ['check', 'pack-smoke', 'e2e-gate'];
+export const GREEN_CONTEXTS = ['check'];
 
 export function missingGreenContexts(checkRuns) {
   const green = new Set(
-    checkRuns
-      .filter((run) => ['success', 'skipped'].includes(run.conclusion))
-      .map((run) => run.name),
+    checkRuns.filter((run) => run.conclusion === 'success').map((run) => run.name),
   );
   return GREEN_CONTEXTS.filter((name) => !green.has(name));
 }

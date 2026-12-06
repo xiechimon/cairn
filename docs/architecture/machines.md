@@ -36,4 +36,4 @@ Runner self-update must drain or preserve active sessions deliberately. A machin
 
 ## Cross-platform truth
 
-Linux headless runners, macOS desktops and laptops do not have identical behavior. Keep capability checks runtime-driven rather than inferring from hostnames. `docs/ops/cross-os-mini.md` records the operational cross-OS verification loop.
+Linux headless runners, macOS desktops and laptops do not have identical behavior. Keep capability checks runtime-driven rather than inferring from hostnames.

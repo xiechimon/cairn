@@ -249,11 +249,7 @@ test('pre-push: merging main into an agent branch does not re-judge commits main
 });
 
 test('no merge rule keeps a rebase or single-commit route for bot-opened PRs', () => {
-  for (const file of [
-    'AGENTS.md',
-    '.claude/skills/pr-cairn/RUNBOOK.md',
-    'docs/ops/agent-bot-identity.md',
-  ]) {
+  for (const file of ['AGENTS.md', '.claude/skills/pr-cairn/RUNBOOK.md']) {
     const text = readFileSync(file, 'utf8');
     assert.doesNotMatch(text, /--rebase/, file);
     assert.doesNotMatch(text, /348051526/, file);

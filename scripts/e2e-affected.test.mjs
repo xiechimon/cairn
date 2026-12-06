@@ -488,17 +488,22 @@ test('the committed e2e weights name existing specs with positive times', () => 
   }
 });
 
-test('ci shards e2e-affected through the affected-spec matrix', () => {
+test('ci runs browser verification through one matrix job', () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const job = workflow.split('\n  e2e-affected:\n')[1].split(/\n {2}[a-z][\w-]*:\n/)[0];
+  const job = workflow.split('\n  browser-tests:\n')[1].split(/\n {2}[a-z][\w-]*:\n/)[0];
   assert.match(job, /^ {6}fail-fast: false$/m);
   assert.match(
     job,
-    /^ {8}shard: \$\{\{ fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\) \}\}$/m,
+    /^ {8}entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}$/m,
   );
   assert.ok(
     job.includes(
-      `run: node scripts/e2e-affected.mjs --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}\n`,
+      `run: node scripts/e2e-affected.mjs --shard=\${{ matrix.entry.shard }}/\${{ matrix.entry.total }}\n`,
+    ),
+  );
+  assert.ok(
+    job.includes(
+      `run: node scripts/e2e-full-shard.mjs --shard=\${{ matrix.entry.shard }}/\${{ matrix.entry.total }}\n`,
     ),
   );
   assert.doesNotMatch(job, /css-mechanism-gate/);

@@ -21,6 +21,17 @@ gh workflow run verify-journey.yml -f sha=<landed-sha> -f script=<journey module
 
 The journey module exports `default async ({ page, shot, log, origin })` and does its own `goto`. The run's artifact holds `health.json` (the stack's health report), `journey.json` (checks, URL, title) and the screenshots.
 
+
+## Nightly real-model smoke
+
+The Linux daemon host can run one real Claude Code smoke check each night through `cairn-real-smoke.timer`. Configure `CAIRN_REPO` in `~/.config/cairn/real-smoke.env`, install the units from `scripts/ops/systemd/`, then inspect the result with:
+
+```sh
+node "$CAIRN_REPO/scripts/ops/check-real-smoke.mjs"
+```
+
+A fresh successful smoke writes `$CAIRN_HOME/smoke.json`; missing, stale, malformed or failed records make the checker exit nonzero.
+
 ## What each production command does
 
 | Command | What the agent gets | What stays on the server host |

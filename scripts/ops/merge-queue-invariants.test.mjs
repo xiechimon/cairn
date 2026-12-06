@@ -23,7 +23,6 @@ test('safety invariant: ci runs on main and preflight pushes only, never reuses 
   assert.doesNotMatch(ci, /reused-sha|ci-reuse-verified|queue\/try|enqueue\//);
   assert.match(ci, /scripts\/ops\/merge-queue-invariants\.test\.mjs/);
   assert.match(ci, /scripts\/ops\/main-guard\.test\.mjs/);
-  assert.match(ci, /node scripts\/ops\/ci-capacity-gate\.mjs/);
 });
 
 test('safety invariant: push-queue lands only a green or patch-equivalent head, by fast-forward, never by force', () => {
@@ -54,7 +53,7 @@ test('safety invariant: main-guard reruns once, then reverts through the same pr
   assert.doesNotMatch(script, /refs\/heads\/main/);
 });
 
-test('safety invariant: no ci job can fail while all three required contexts stay green', () => {
+test('safety invariant: no ci job can fail while the required aggregate check stays green', () => {
   const jobs = new Map(
     read('.github/workflows/ci.yml')
       .split('\njobs:\n')[1]
@@ -74,7 +73,7 @@ test('safety invariant: no ci job can fail while all three required contexts sta
       if (aggregated) cover(trimmed);
     }
   };
-  for (const required of ['check', 'pack-smoke', 'e2e-gate']) cover(required);
+  for (const required of ['check']) cover(required);
   assert.deepEqual(
     [...jobs.keys()].filter((name) => !covered.has(name)),
     [],
@@ -95,27 +94,25 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   for (const [jobName, maxShards] of [
     ['vitest-integration', 2],
     ['vitest-light', 3],
-    ['e2e', 4],
   ]) {
     const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
     assert.ok(shardMatch, `${jobName} defines a shard matrix`);
     const shards = shardMatch[1]
       .split(',')
-      .map((s) => s.trim())
+      .map((item) => item.trim())
       .filter(Boolean);
     assert.ok(
       shards.length >= 1 && shards.length <= maxShards,
       `${jobName} shards=${shards.length} > ${maxShards}`,
     );
   }
-  const e2eAffectedBlock = ci.split('\n  e2e-affected:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
-  assert.match(
-    e2eAffectedBlock,
-    /shard:\s*\$\{\{\s*fromJSON\(needs\.changes\.outputs\.e2e-affected-shards\)\s*\}\}/,
-  );
+  assert.match(ci, /^ {2}browser-tests:$/m);
+  assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
+  assert.match(ci, /range\(1, 5\)/, 'full browser verification stays capped at four e2e shards');
+  assert.doesNotMatch(ci, /^ {2}e2e(?:-affected)?:$/m);
   assert.match(ci, /pack-smoke:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
-  assert.match(ci, /journeys:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
+  assert.match(ci, /browser-tests:\n[\s\S]*if: needs\.changes\.outputs\.has-code != 'false'/);
 });
 
 test('governance invariant: AGENTS.md points landing edits at the invariant test', () => {

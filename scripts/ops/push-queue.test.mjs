@@ -85,27 +85,14 @@ test('a machine keeps one lane id, two machines differ, and a damaged id is refu
   }
 });
 
-test('the landing gate needs the three green-main contexts', () => {
+test('the landing gate needs the single green-main aggregate check', () => {
   const run = (name, conclusion) => ({ name, conclusion });
-  assert.deepEqual(missingGreenContexts([]), ['check', 'pack-smoke', 'e2e-gate']);
-  assert.deepEqual(missingGreenContexts([run('check', 'success'), run('pack-smoke', 'success')]), [
-    'e2e-gate',
-  ]);
+  assert.deepEqual(missingGreenContexts([]), ['check']);
+  assert.deepEqual(missingGreenContexts([run('pack-smoke', 'success')]), ['check']);
+  assert.equal(missingGreenContexts([run('check', 'success')]).length, 0);
+  assert.deepEqual(missingGreenContexts([run('check', 'skipped')]), ['check']);
   assert.equal(
-    missingGreenContexts([
-      run('check', 'success'),
-      run('check', 'failure'),
-      run('pack-smoke', 'success'),
-      run('e2e-gate', 'success'),
-    ]).length,
-    0,
-  );
-  assert.equal(
-    missingGreenContexts([
-      run('check', 'success'),
-      run('pack-smoke', 'skipped'),
-      run('e2e-gate', 'skipped'),
-    ]).length,
+    missingGreenContexts([run('check', 'success'), run('pack-smoke', 'failure')]).length,
     0,
   );
 });
@@ -167,7 +154,7 @@ test('failedGreenContexts flags only required contexts that went red', () => {
       run('check', 'failure'),
       run('pack-smoke', 'success'),
       run('e2e (3)', 'failure'),
-      run('e2e-gate', 'in_progress'),
+      run('browser-tests', 'in_progress'),
     ]),
     ['check'],
   );
@@ -184,12 +171,9 @@ test('fetchCheckRuns paginates so a green check on a later page still counts', (
       seen.push(args);
       return [
         {
-          check_runs: [
-            { name: 'check', conclusion: 'success' },
-            { name: 'pack-smoke', conclusion: 'success' },
-          ],
+          check_runs: [{ name: 'pack-smoke', conclusion: 'success' }],
         },
-        { check_runs: [{ name: 'e2e-gate', conclusion: 'success' }] },
+        { check_runs: [{ name: 'check', conclusion: 'success' }] },
       ];
     },
   });
@@ -290,7 +274,7 @@ if (during === 'gate' && args.some((a) => a.includes('workflows/ci.yml/runs?per_
 }
 let checkRuns = [];
 if (process.env.STUB_QUEUE && checkRunsSha && checkRunsSha === git('rev-parse', 'HEAD') && git('ls-remote', 'origin', 'refs/heads/preflight/*').startsWith(checkRunsSha)) {
-  checkRuns = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }));
+  checkRuns = ['check'].map((name) => ({ name, conclusion: 'success' }));
 }
 console.log(JSON.stringify(checkRunsSha ? [{ check_runs: checkRuns }] : { workflow_runs: [{ id: 1, name: 'ci', path: '.github/workflows/ci.yml', head_sha: sha, head_branch: branch, html_url: 'https://example/run/1', status: 'completed', conclusion: 'success' }] }));
 `,
@@ -627,7 +611,7 @@ test('runs this push is about to replace do not count against the preflight cap'
 });
 
 test('resolveRebaseOnlyEvidence reuses a green tested SHA only for a clean rebase with identical patches', () => {
-  const greenChecks = ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({
+  const greenChecks = ['check'].map((name) => ({
     name,
     conclusion: 'success',
   }));
@@ -1212,7 +1196,7 @@ if (apiUrl.includes('status=')) {
   const pushed = gitOut('ls-remote', 'origin', 'refs/heads/' + branch).split(/\\s+/)[0];
   const ready = sha && pushed === sha && n >= 3;
   const check_runs = ready
-    ? ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }))
+    ? ['check'].map((name) => ({ name, conclusion: 'success' }))
     : pushed === sha
       ? [{ name: 'check', conclusion: null }]
       : [];
@@ -1307,7 +1291,7 @@ test('push-queue runs secret-scan before landing a rebase-only head whose commit
 const args = process.argv.slice(2).join(' ');
 if (args.includes('/check-runs')) {
   const runs = args.includes('${testedSha}')
-    ? ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }))
+    ? ['check'].map((name) => ({ name, conclusion: 'success' }))
     : [];
   console.log(JSON.stringify([{ check_runs: runs }]));
 } else {
@@ -1377,7 +1361,7 @@ if (joined.includes('/statuses/')) {
 } else if (joined.includes('/check-runs')) {
   const sha = joined.match(/commits\\/([0-9a-f]+)\\/check-runs/)[1];
   const runs = green.includes(sha)
-    ? ['check', 'pack-smoke', 'e2e-gate'].map((name) => ({ name, conclusion: 'success' }))
+    ? ['check'].map((name) => ({ name, conclusion: 'success' }))
     : [];
   console.log(JSON.stringify([{ check_runs: runs }]));
 } else {
@@ -1459,7 +1443,7 @@ test('a green head behind main is rebased, marked green by reuse on its new sha,
     const posted = readFileSync(repo.statuses, 'utf8').trim().split('\n');
     assert.deepEqual(
       posted.map((line) => /context=([\w-]+)/.exec(line)[1]),
-      ['check', 'pack-smoke', 'e2e-gate'],
+      ['check'],
     );
     for (const line of posted) {
       assert.match(line, new RegExp(`statuses/${head}`));
@@ -1797,7 +1781,7 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'apps/web/e2e/web-vitals-perf.spec.ts',
       'apps/web/e2e/providers-order.spec.ts',
       'scripts/ops/push-queue.test.mjs',
-      'scripts/ops/ci-capacity-gate.test.mjs',
+      'scripts/ops/preflight-fast-gate.test.mjs',
       'scripts/ops/main-guard.test.mjs',
       'apps/web/test/ok.test.ts',
     ]) {
@@ -1815,7 +1799,7 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'e2e-affected (1)\tE2E\t2026-11-27T13:30:03Z flake ledger: unlisted Playwright spec file(s) went green on retry: apps/web/e2e/web-vitals-perf.spec.ts. Fix the flake',
       'check\tnode\t✖ failing tests:',
       'check\tnode\t',
-      'check\tnode\ttest at scripts/ops/ci-capacity-gate.test.mjs:1:76',
+      'check\tnode\ttest at scripts/ops/preflight-fast-gate.test.mjs:1:76',
       'check\tnode\t✖ broken assertion (1ms)',
       'check\tnode\t  AssertionError [ERR_ASSERTION]: 1 !== 2',
       'check\tnode\t  ',
@@ -1832,8 +1816,8 @@ test('extractCiFailedTestFiles extracts existing vitest, playwright, and node:te
       'apps/web/e2e/chief-home-questions.spec.ts',
       'apps/web/e2e/providers-order.spec.ts',
       'apps/web/e2e/web-vitals-perf.spec.ts',
-      'scripts/ops/ci-capacity-gate.test.mjs',
       'scripts/ops/main-guard.test.mjs',
+      'scripts/ops/preflight-fast-gate.test.mjs',
       'scripts/ops/push-queue.test.mjs',
     ]);
   } finally {
@@ -2000,9 +1984,9 @@ error: failed to push some refs to 'https://github.com/xiechimon/cairn'
 
 const REAL_REFUSAL_DETAILS = [
   'Required status check "check" is expected.',
-  'Required status check "e2e-gate" is expected.',
-  '2 of 3 required status checks are expected.',
-  '3 of 3 required status checks have not succeeded: 2 expected.',
+  'Required status check "check" is expected.',
+  'Required status check "check" is expected.',
+  'Required status check "check" has not succeeded.',
 ];
 
 test('the GH013 ruleset check-lag refusal is the only retryable push failure', () => {
@@ -2112,7 +2096,7 @@ test('a ruleset refusal that never clears gives up after the bounded attempts', 
       attempts: 3,
       push: () => {
         pushes += 1;
-        return { status: 1, stderr: rulesetRefusal('2 of 3 required status checks are expected.') };
+        return { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') };
       },
     }),
   );
@@ -2128,7 +2112,7 @@ test('a retry stops when main moved during the backoff and asks the caller to re
       pushes += 1;
       return {
         status: 1,
-        stderr: rulesetRefusal('Required status check "e2e-gate" is expected.'),
+        stderr: rulesetRefusal('Required status check "check" is expected.'),
       };
     },
     recheck: () => ({ mainTip: 'd'.repeat(40), landed: false }),
@@ -2142,7 +2126,7 @@ test('main already containing the candidate during the backoff counts as landed'
   landing({
     push: () => {
       pushes += 1;
-      return { status: 1, stderr: rulesetRefusal('2 of 3 required status checks are expected.') };
+      return { status: 1, stderr: rulesetRefusal('Required status check "check" is expected.') };
     },
     recheck: () => ({ mainTip: 'd'.repeat(40), landed: true }),
   });
