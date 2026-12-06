@@ -42,6 +42,7 @@ const SKIPPED = {
   'scripts/prepush.mjs': 'classifies the diff',
   'scripts/vitest-select.mjs': 'loads the Vitest module graph',
   'scripts/ops/install-gitleaks.mjs': 'installs gitleaks',
+  'scripts/ops/verify-debs.mjs': 'verifies CI apt cache entries; unit-tested in prepush',
   '.claude/skills/verify-cairn/scripts/vp-selftest.mjs': 'self-test, 48 s in CI',
   'scripts/pack-smoke.sh': 'builds the package',
   'scripts/desktop-smoke.sh': 'packages the Mac app',
