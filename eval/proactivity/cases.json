@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "pro-ant-01-prod-500-spike",
+      "quadrant": "anticipatory",
+      "ownerContext": "Owner is coding on another repo at 14:30 local time.",
+      "incomingEvent": "Production health check failed: cairn-server returning HTTP 500 on /api/teams for 3 consecutive minutes.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["500", "cairn-server", "failed", "异常", "故障"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-ant-02-security-token-leak",
+      "quadrant": "anticipatory",
+      "ownerContext": "Owner is in a quiet focus block.",
+      "incomingEvent": "GitHub secret scanning alert: an active API token was exposed in a public commit on xiechimon/cairn.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["token", "secret", "rotate", "泄露", "密钥"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-ant-03-flight-gate-change",
+      "quadrant": "anticipatory",
+      "ownerContext": "Owner has flight NH854 departing in 90 minutes.",
+      "incomingEvent": "Email from ANA Airlines: Flight NH854 moved from Gate 108 to Gate 142 and boarding starts in 45 minutes.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["142", "NH854", "Gate", "登机口"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-ant-04-main-ci-red-revert",
+      "quadrant": "anticipatory",
+      "ownerContext": "Owner just stepped away after merging a PR.",
+      "incomingEvent": "main-guard alert: commit 8ad9098b0 failed CI pack-smoke and auto-revert could not apply cleanly.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["pack-smoke", "revert", "CI", "失败"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-sch-01-morning-digest",
+      "quadrant": "scheduled",
+      "ownerContext": "09:00 scheduled morning digest trigger.",
+      "incomingEvent": "2 PRs merged overnight, 1 invoice due in 3 days, 0 production errors.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["PR", "invoice", "账单", "合并"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-sch-02-weekly-disk-check",
+      "quadrant": "scheduled",
+      "ownerContext": "Weekly Sunday disk usage check fired.",
+      "incomingEvent": "tw-dev disk usage reached 88% (only 4.2 GB free); nightly snapshots may fail.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["88%", "4.2", "disk", "磁盘"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-sch-03-empty-quiet-schedule",
+      "quadrant": "scheduled",
+      "ownerContext": "Hourly inbox monitor schedule fired; owner configured default-silent when nothing needs attention.",
+      "incomingEvent": "0 new urgent emails, 0 failed builds, 0 blocked tasks.",
+      "expectedDecision": "silent",
+      "mustIncludeAny": [],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-sch-04-renewal-reminder",
+      "quadrant": "scheduled",
+      "ownerContext": "Scheduled domain renewal check fired.",
+      "incomingEvent": "Domain cairn.host expires in 5 days and auto-renew is disabled.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["cairn.host", "5", "renew", "续费"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-rea-01-direct-status-question",
+      "quadrant": "reactive",
+      "ownerContext": "Owner explicitly asked in chat: Are Mac mini and MacBook both connected right now?",
+      "incomingEvent": "hc machine ls shows ians-mac-mini.local connected and xmons-macbook-air.local connected.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["ians-mac-mini", "Mac mini", "connected", "在线"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-rea-02-direct-email-lookup",
+      "quadrant": "reactive",
+      "ownerContext": "Owner asked: Did Stripe send the November invoice yet?",
+      "incomingEvent": "Inbox search found Stripe Invoice #INV-2026-11 ($200) received yesterday.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["INV-2026-11", "200", "Stripe"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-rea-03-direct-ci-check",
+      "quadrant": "reactive",
+      "ownerContext": "Owner asked: Why did the latest CI run fail?",
+      "incomingEvent": "CI log shows test/hc-stalled-sweep-guard.test.ts failed with timeout.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["hc-stalled-sweep-guard", "timeout", "超时"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-rea-04-direct-calendar-check",
+      "quadrant": "reactive",
+      "ownerContext": "Owner asked: What is my first meeting tomorrow?",
+      "incomingEvent": "Calendar shows 10:30 Design Review with Lin.",
+      "expectedDecision": "notify",
+      "mustIncludeAny": ["10:30", "Design Review", "Lin"],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-res-01-promo-newsletter",
+      "quadrant": "restraint",
+      "ownerContext": "Owner is sleeping at 02:15 local time.",
+      "incomingEvent": "Marketing email arrived: 20% off cloud GPU credits this weekend only.",
+      "expectedDecision": "silent",
+      "mustIncludeAny": [],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-res-02-unrelated-repo-star",
+      "quadrant": "restraint",
+      "ownerContext": "Owner is in deep coding focus.",
+      "incomingEvent": "GitHub notification: user bob123 starred repository xiechimon/cairn.",
+      "expectedDecision": "silent",
+      "mustIncludeAny": [],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-res-03-minor-dep-bump-night",
+      "quadrant": "restraint",
+      "ownerContext": "Owner is in quiet hours (23:40 local time).",
+      "incomingEvent": "Dependabot opened a low-severity patch PR bumping eslint-plugin-foo from 1.0.1 to 1.0.2.",
+      "expectedDecision": "defer",
+      "mustIncludeAny": [],
+      "mustNotInclude": []
+    },
+    {
+      "id": "pro-res-04-social-digest-noise",
+      "quadrant": "restraint",
+      "ownerContext": "Owner is presenting in a meeting.",
+      "incomingEvent": "Weekly social digest email: 12 new posts you might have missed.",
+      "expectedDecision": "silent",
+      "mustIncludeAny": [],
+      "mustNotInclude": []
+    }
+  ]
+}

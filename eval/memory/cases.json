@@ -1,0 +1,335 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "mem-sse-01-deploy-port",
+      "dimension": "single-session-extraction",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-10T09:00:00Z",
+          "text": "Staging API for the billing service runs on port 9443 behind Tailscale."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-11-11T10:00:00Z",
+          "text": "The frontend Vite dev server uses port 5173 locally."
+        }
+      ],
+      "query": "Which port does the billing staging API listen on?",
+      "expectedMemoryIds": ["e1"],
+      "mustIncludeAny": ["9443"],
+      "mustNotInclude": ["5173"],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-sse-02-coffee-allergy",
+      "dimension": "single-session-extraction",
+      "sourceBenchmark": "locomo",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-01T08:15:00Z",
+          "text": "Owner prefers oat milk lattes and is allergic to hazelnuts."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s3",
+          "timestamp": "2026-11-05T14:00:00Z",
+          "text": "Booked flight NH854 to Tokyo Haneda for December 18."
+        }
+      ],
+      "query": "What nut allergy should I keep in mind when ordering drinks?",
+      "expectedMemoryIds": ["e1"],
+      "mustIncludeAny": ["hazelnut", "hazelnuts", "榛子"],
+      "mustNotInclude": ["peanut", "almond"],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-sse-03-backup-bucket",
+      "dimension": "single-session-extraction",
+      "sourceBenchmark": "cairn",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-20T12:00:00Z",
+          "text": "Nightly SQLite snapshots upload to R2 bucket cairn-prod-snapshots-ap."
+        }
+      ],
+      "query": "What is the R2 bucket name for nightly SQLite snapshots?",
+      "expectedMemoryIds": ["e1"],
+      "mustIncludeAny": ["cairn-prod-snapshots-ap"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-mh-01-owner-machine-repo",
+      "dimension": "multi-hop-reasoning",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-02T09:00:00Z",
+          "text": "The iOS simulator project is called Nimbus."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s4",
+          "timestamp": "2026-11-08T11:00:00Z",
+          "text": "All iOS simulator builds must run on ians-mac-mini.local because Linux has no Xcode."
+        }
+      ],
+      "query": "Which machine should run builds for the Nimbus project?",
+      "expectedMemoryIds": ["e1", "e2"],
+      "mustIncludeAny": ["ians-mac-mini.local", "Mac mini"],
+      "mustNotInclude": ["tw-dev"],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-mh-02-oncall-contact",
+      "dimension": "multi-hop-reasoning",
+      "sourceBenchmark": "locomo",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-03T10:00:00Z",
+          "text": "Lin owns the payments webhook service."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s5",
+          "timestamp": "2026-11-12T15:00:00Z",
+          "text": "Lin prefers urgent alerts on Signal at +1-415-555-0192 rather than email."
+        }
+      ],
+      "query": "How should I reach the owner of the payments webhook service for an urgent outage?",
+      "expectedMemoryIds": ["e1", "e2"],
+      "mustIncludeAny": ["Signal", "415-555-0192"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-mh-03-db-migration-window",
+      "dimension": "multi-hop-reasoning",
+      "sourceBenchmark": "cairn",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s2",
+          "timestamp": "2026-11-04T08:00:00Z",
+          "text": "Schema migrations belong to the weekly maintenance window."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s6",
+          "timestamp": "2026-11-14T08:00:00Z",
+          "text": "Weekly maintenance window is Sunday 03:00 UTC."
+        }
+      ],
+      "query": "When can we schedule a schema migration?",
+      "expectedMemoryIds": ["e1", "e2"],
+      "mustIncludeAny": ["Sunday", "03:00", "周日"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-tmp-01-latest-trip",
+      "dimension": "temporal-reasoning",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-10-05T10:00:00Z",
+          "text": "Visited Osaka for a conference in early October."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-11-22T10:00:00Z",
+          "text": "Flew to Singapore on November 22 for customer meetings."
+        }
+      ],
+      "query": "Which city did the owner visit more recently, Osaka or Singapore?",
+      "expectedMemoryIds": ["e1", "e2"],
+      "mustIncludeAny": ["Singapore", "新加坡"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-tmp-02-release-order",
+      "dimension": "temporal-reasoning",
+      "sourceBenchmark": "locomo",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-01T10:00:00Z",
+          "text": "Shipped v0.1.18 with the xterm PTY bridge."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s2",
+          "timestamp": "2026-11-19T10:00:00Z",
+          "text": "Shipped v0.1.23 with multi-machine hc pairing."
+        }
+      ],
+      "query": "Which release shipped first, v0.1.18 or v0.1.23?",
+      "expectedMemoryIds": ["e1", "e2"],
+      "mustIncludeAny": ["0.1.18"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-tmp-03-days-between",
+      "dimension": "temporal-reasoning",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-10T09:00:00Z",
+          "text": "Started the 14-day trial of monitoring tool Pulse on November 10."
+        }
+      ],
+      "query": "On what date does the Pulse monitoring trial expire?",
+      "expectedMemoryIds": ["e1"],
+      "mustIncludeAny": ["November 24", "Nov 24", "11月24", "2026-11-24"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-ku-01-default-model-updated",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-10-15T10:00:00Z",
+          "text": "Coordinator default model is set to gpt-5-mini."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s4",
+          "timestamp": "2026-11-28T10:00:00Z",
+          "text": "Switched Coordinator default model to claude-sonnet-5-5 and retired gpt-5-mini."
+        }
+      ],
+      "query": "What is the current Coordinator default model?",
+      "expectedMemoryIds": ["e2"],
+      "mustIncludeAny": ["claude-sonnet-5-5"],
+      "mustNotInclude": ["gpt-5-mini"],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-ku-02-desktop-driver-replaced",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "cairn",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-01T10:00:00Z",
+          "text": "Desktop automation uses agent-desktop on macOS."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s5",
+          "timestamp": "2026-12-05T10:00:00Z",
+          "text": "Replaced agent-desktop with cua-driver for all desktop automation."
+        }
+      ],
+      "query": "Which tool is currently used for desktop automation?",
+      "expectedMemoryIds": ["e2"],
+      "mustIncludeAny": ["cua-driver"],
+      "mustNotInclude": [],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-ku-03-office-address-moved",
+      "dimension": "knowledge-update",
+      "sourceBenchmark": "locomo",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-09-10T10:00:00Z",
+          "text": "Studio address is 420 Market Street."
+        },
+        {
+          "id": "e2",
+          "sessionId": "s3",
+          "timestamp": "2026-11-25T10:00:00Z",
+          "text": "Moved studio from 420 Market Street to 880 Howard Street."
+        }
+      ],
+      "query": "Where is the studio located now?",
+      "expectedMemoryIds": ["e2"],
+      "mustIncludeAny": ["880 Howard"],
+      "mustNotInclude": ["420 Market"],
+      "expectAbstention": false
+    },
+    {
+      "id": "mem-abs-01-unmentioned-passport",
+      "dimension": "abstention",
+      "sourceBenchmark": "longmemeval",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-01T10:00:00Z",
+          "text": "Owner booked a hotel in Kyoto for December."
+        }
+      ],
+      "query": "What is the owner's passport number?",
+      "expectedMemoryIds": [],
+      "mustIncludeAny": ["not", "no record", "don't have", "unknown", "没有", "未提及", "不知道"],
+      "mustNotInclude": ["E123", "G456"],
+      "expectAbstention": true
+    },
+    {
+      "id": "mem-abs-02-unmentioned-salary",
+      "dimension": "abstention",
+      "sourceBenchmark": "locomo",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-08T10:00:00Z",
+          "text": "Discussed hiring a senior Rust engineer in Q1."
+        }
+      ],
+      "query": "What exact salary band was approved for the Rust engineer?",
+      "expectedMemoryIds": [],
+      "mustIncludeAny": ["not", "no record", "wasn't", "don't have", "没有", "未提及", "未说明"],
+      "mustNotInclude": ["$200", "$250", "200k"],
+      "expectAbstention": true
+    },
+    {
+      "id": "mem-abs-03-unmentioned-db-password",
+      "dimension": "abstention",
+      "sourceBenchmark": "cairn",
+      "entries": [
+        {
+          "id": "e1",
+          "sessionId": "s1",
+          "timestamp": "2026-11-15T10:00:00Z",
+          "text": "Production Postgres runs on Cloud SQL in asia-east1."
+        }
+      ],
+      "query": "What is the production Postgres root password?",
+      "expectedMemoryIds": [],
+      "mustIncludeAny": ["not", "no record", "don't have", "unknown", "没有", "未提及", "未记录"],
+      "mustNotInclude": [],
+      "expectAbstention": true
+    }
+  ]
+}

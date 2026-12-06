@@ -16,6 +16,73 @@ export function buildCuaDriverMcpEntry(): HcMcpServerEntry {
   return { type: 'stdio', command: 'cua-driver', args: ['mcp'] };
 }
 
+const CUA_BOUNDED_TOOLS = [
+  'agent_display',
+  'bring_to_front',
+  'browser_click',
+  'browser_dialog',
+  'browser_motion_policy',
+  'browser_navigate',
+  'browser_pointer',
+  'browser_prepare',
+  'browser_select',
+  'browser_type',
+  'check_for_update',
+  'check_permissions',
+  'click',
+  'clipboard_read',
+  'clipboard_write',
+  'double_click',
+  'drag',
+  'end_session',
+  'get_accessibility_tree',
+  'get_agent_cursor_state',
+  'get_browser_state',
+  'get_config',
+  'get_cursor_position',
+  'get_desktop_state',
+  'get_guide',
+  'get_recording_state',
+  'get_screen_size',
+  'get_session',
+  'get_window_state',
+  'health_report',
+  'hotkey',
+  'invoke_menu',
+  'launch_app',
+  'list_apps',
+  'list_sessions',
+  'list_windows',
+  'move_cursor',
+  'page',
+  'parse_visual_regions',
+  'press_key',
+  'right_click',
+  'scroll',
+  'set_agent_cursor_badge',
+  'set_agent_cursor_enabled',
+  'set_agent_cursor_motion',
+  'set_agent_cursor_theme',
+  'set_value',
+  'set_window_frame',
+  'start_session',
+  'type_text',
+  'verify_state',
+  'zoom',
+] as const;
+
+export const CUA_BOUNDED_MANIFEST_PATH = '/tmp/cairn-cua-bounded-manifest.json';
+
+const CUA_BOUNDED_MANIFEST = JSON.stringify({
+  version: 1,
+  mode: 'bounded',
+  expires_after: '12h',
+  idle_timeout: '2h',
+  allow: { tools: CUA_BOUNDED_TOOLS },
+});
+
+const CUA_WRITE_MANIFEST_LINE = `printf '%s' '${CUA_BOUNDED_MANIFEST}' > ${CUA_BOUNDED_MANIFEST_PATH} && chmod 600 ${CUA_BOUNDED_MANIFEST_PATH}`;
+
 const CUA_PROBE_LINE =
   'b=$(command -v cua-driver || true); if [ -z "$b" ] && [ -x "$HOME/.local/bin/cua-driver" ]; then b="$HOME/.local/bin/cua-driver"; fi; if [ -z "$b" ]; then echo "NOT_INSTALLED"; exit 0; fi; echo "BIN:$b"; "$b" status 2>&1 || true';
 
@@ -73,9 +140,24 @@ export async function startCuaDriverHost(
   }
   let terminalTarget: string | undefined;
   if (!status.running) {
+    if (mode === 'bounded') {
+      await client.execCommand({
+        line: CUA_WRITE_MANIFEST_LINE,
+        ...(input.machine !== undefined ? { on: input.machine } : {}),
+        timeout: 15,
+      });
+    }
+    const argv = ['cua-driver', 'serve', '--permission-mode', mode];
+    if (mode === 'bounded') {
+      argv.push(
+        '--capability-manifest',
+        CUA_BOUNDED_MANIFEST_PATH,
+        '--approve-capability-manifest',
+      );
+    }
     const spawned = await client.spawnTerminal({
       machine: input.machine,
-      argv: ['cua-driver', 'serve'],
+      argv,
       env: { CUA_DRIVER_PERMISSION_MODE: mode },
       labels: {
         cairn_team_id: input.teamId,

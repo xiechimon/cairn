@@ -186,7 +186,15 @@ describe('slice 4I: cua-driver desktop host', () => {
       permissionMode: 'bounded',
     });
     expect(spawns).toHaveLength(1);
-    expect(spawns[0]?.argv).toEqual(['cua-driver', 'serve']);
+    expect(spawns[0]?.argv).toEqual([
+      'cua-driver',
+      'serve',
+      '--permission-mode',
+      'bounded',
+      '--capability-manifest',
+      '/tmp/cairn-cua-bounded-manifest.json',
+      '--approve-capability-manifest',
+    ]);
     expect(spawns[0]?.env?.CUA_DRIVER_PERMISSION_MODE).toBe('bounded');
     expect(spawns[0]?.labels?.cairn_desktop_host).toBe('cua-driver');
     expect(spawns[0]?.labels?.cairn_desktop_mode).toBe('bounded');
@@ -333,7 +341,15 @@ describe('slice 4I: /hc/desktop routes', () => {
     expect(startedBody.desktop.terminalTarget).toBe('ians-mac-mini.local/t4');
     expect(startedBody.desktop.mcpEntry.command).toBe('cua-driver');
     expect(startedBody.desktop.permissionMode).toBe('bounded');
-    expect(spawns[0]?.argv).toEqual(['cua-driver', 'serve']);
+    expect(spawns[0]?.argv).toEqual([
+      'cua-driver',
+      'serve',
+      '--permission-mode',
+      'bounded',
+      '--capability-manifest',
+      '/tmp/cairn-cua-bounded-manifest.json',
+      '--approve-capability-manifest',
+    ]);
     expect(spawns[0]?.env?.CUA_DRIVER_PERMISSION_MODE).toBe('bounded');
 
     const stopped = await req(s.app, 'POST', `/api/teams/${s.team.id}/hc/desktop/stop`, {

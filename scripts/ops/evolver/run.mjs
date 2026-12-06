@@ -1,0 +1,96 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+export const IMMUTABLE_EVOLVER_PREFIXES = [
+  'eval/',
+  'scripts/ops/evolver/',
+  'scripts/ops/push-queue.mjs',
+  'scripts/ops/main-guard.mjs',
+  '.github/workflows/',
+];
+
+export function checkPatchAllowed(changedPaths) {
+  const blocked = [];
+  for (const raw of changedPaths) {
+    const normalized = String(raw).replace(/\\/g, '/').replace(/^\.\//, '');
+    if (IMMUTABLE_EVOLVER_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
+      blocked.push(normalized);
+    }
+  }
+  return { allowed: blocked.length === 0, blocked };
+}
+
+export function buildFailureMap(scorecards) {
+  const buckets = new Map();
+  for (const card of scorecards) {
+    const suite = card.suite ?? 'unknown';
+    for (const item of card.results ?? []) {
+      if (item.passed === true) continue;
+      const where = item.dimension ?? item.quadrant ?? item.family ?? 'general';
+      const reasons =
+        Array.isArray(item.reasons) && item.reasons.length > 0 ? item.reasons : ['failed'];
+      for (const reason of reasons) {
+        const why = String(reason).split(':')[0].trim() || 'failed';
+        const key = `${suite}|${where}|${why}`;
+        const existing = buckets.get(key) ?? {
+          suite,
+          where,
+          why,
+          count: 0,
+          caseIds: [],
+        };
+        existing.count += 1;
+        if (item.caseId && !existing.caseIds.includes(item.caseId)) {
+          existing.caseIds.push(item.caseId);
+        }
+        buckets.set(key, existing);
+      }
+    }
+  }
+  return [...buckets.values()].sort((a, b) => b.count - a.count || a.why.localeCompare(b.why));
+}
+
+export function evaluateCandidateGate(baseline, candidate) {
+  const basePass = baseline.passRate ?? 0;
+  const candPass = candidate.passRate ?? 0;
+  const baseHoldout = baseline.holdoutPassRate ?? basePass;
+  const candHoldout = candidate.holdoutPassRate ?? candPass;
+  const delta = candPass - basePass;
+  const holdoutRegression = candHoldout < baseHoldout;
+  const accepted = delta > 0 && !holdoutRegression;
+  return {
+    accepted,
+    delta: Number(delta.toFixed(4)),
+    holdoutRegression,
+    reason: holdoutRegression
+      ? 'rejected: holdout regression'
+      : delta <= 0
+        ? 'rejected: no pass-rate gain'
+        : 'accepted: positive gain with zero holdout regression',
+  };
+}
+
+function main() {
+  const args = process.argv.slice(2);
+  const inputs = [];
+  let outPath = null;
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--scorecard' && args[i + 1]) inputs.push(args[++i]);
+    else if (args[i] === '--out' && args[i + 1]) outPath = args[++i];
+  }
+  const scorecards = inputs.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+  const failureMap = buildFailureMap(scorecards);
+  const report = {
+    generatedAt: new Date().toISOString(),
+    scorecardCount: scorecards.length,
+    failureBuckets: failureMap.length,
+    failureMap,
+  };
+  const json = `${JSON.stringify(report, null, 2)}\n`;
+  if (outPath !== null) writeFileSync(outPath, json);
+  process.stdout.write(json);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main();
+}
