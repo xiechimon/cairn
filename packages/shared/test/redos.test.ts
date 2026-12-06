@@ -63,6 +63,26 @@ const hostile: [string, () => unknown][] = [
     'browser css nth target',
     () => repairBrowserToolInput('click', { target: `a${'\t'.repeat(N)}x` }),
   ],
+  [
+    'browser css prefix tab run',
+    () => repairBrowserToolInput('click', { target: `css\t${'\t'.repeat(N)}` }),
+  ],
+  [
+    'browser css prefix tab run line terminators',
+    () => repairBrowserToolInput('click', { target: `css\t${'\t\r\u2028\u2029'.repeat(N / 2)}` }),
+  ],
+  [
+    'browser role target quotes line terminators',
+    () => repairBrowserToolInput('click', { target: `z "${'"'.repeat(N)}\r` }),
+  ],
+  [
+    'browser openbot ref digit run',
+    () => repairBrowserToolInput('click', { target: `1:${'9'.repeat(N)}` }),
+  ],
+  [
+    'browser agent ref tag digit run',
+    () => repairBrowserToolInput('click', { target: `[ref=e${'9'.repeat(N)}` }),
+  ],
   ['cairn calling tool name', () => normalizeCairnToolName(`Calling ${'\t'.repeat(2_500)}x`)],
   ['notification bracket link', () => notificationPlainText(`[${'[\\'.repeat(40_000)}`)],
   ['url scheme run', () => publicUrl('a'.repeat(LONG))],
