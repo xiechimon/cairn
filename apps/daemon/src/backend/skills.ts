@@ -328,7 +328,7 @@ export function withSkillDispatchDirectives(
 }
 
 export function piWorktreeSkillDirs(cwd: string): string[] {
-  return [join(cwd, '.claude', 'skills'), join(cwd, '.pi', 'skills')];
+  return [join(cwd, '.agents', 'skills'), join(cwd, '.pi', 'skills')];
 }
 
 export function collectVisibleSkillFileMap(opts: SkillsCatalogOpts): Map<string, string> {

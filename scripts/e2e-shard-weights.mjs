@@ -43,7 +43,11 @@ export function successfulE2eJobs(gh, runId) {
     ]),
   )
     .flatMap((page) => page?.jobs ?? [])
-    .filter((job) => /^e2e(-affected)? \(\d+\)$/.test(job.name) && job.conclusion === 'success');
+    .filter(
+      (job) =>
+        /^(?:e2e(?:-affected)? \(\d+\)|browser-tests \(e2e, \d+, \d+\))$/.test(job.name) &&
+        job.conclusion === 'success',
+    );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

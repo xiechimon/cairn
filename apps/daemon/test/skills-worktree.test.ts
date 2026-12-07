@@ -49,7 +49,7 @@ describe('skills joint scan (#1299 worktree side)', () => {
 
     const worktreeDir = join(root, 'worktree');
     mkdirSync(worktreeDir, { recursive: true });
-    const wtSkillsDir = join(worktreeDir, '.claude', 'skills');
+    const wtSkillsDir = join(worktreeDir, '.agents', 'skills');
     mkdirSync(wtSkillsDir, { recursive: true });
     writeSkill(wtSkillsDir, 'wt-only', { description: 'wt desc' });
 
@@ -83,7 +83,7 @@ describe('skills joint scan (#1299 worktree side)', () => {
     mkdirSync(emptySkillsDir, { recursive: true });
 
     const worktreeDir = join(root, 'worktree');
-    const wtSkillsDir = join(worktreeDir, '.claude', 'skills');
+    const wtSkillsDir = join(worktreeDir, '.agents', 'skills');
     mkdirSync(wtSkillsDir, { recursive: true });
     writeSkill(wtSkillsDir, 'wt-only-skill', { description: 'wt only' });
 
@@ -102,7 +102,7 @@ describe('skills joint scan (#1299 worktree side)', () => {
     writeSkill(skillsDir, 'shared-skill', { description: 'cairn version' });
 
     const worktreeDir = join(root, 'worktree');
-    const wtSkillsDir = join(worktreeDir, '.claude', 'skills');
+    const wtSkillsDir = join(worktreeDir, '.agents', 'skills');
     mkdirSync(wtSkillsDir, { recursive: true });
     writeSkill(wtSkillsDir, 'shared-skill', { description: 'worktree version' });
 
@@ -123,7 +123,7 @@ describe('skills joint scan (#1299 worktree side)', () => {
     writeSkill(skillsDir, 'shared-skill', { description: 'cairn version' });
 
     const worktreeDir = join(root, 'worktree');
-    const wtSkillsDir = join(worktreeDir, '.claude', 'skills');
+    const wtSkillsDir = join(worktreeDir, '.agents', 'skills');
     mkdirSync(wtSkillsDir, { recursive: true });
     writeSkill(wtSkillsDir, 'shared-skill', { description: 'worktree version' });
 
@@ -160,7 +160,7 @@ describe('skills joint scan (#1299 worktree side)', () => {
     writeSkill(skillsDir, 'legacy-skill', { description: 'old path' });
 
     const worktreeDir = join(root, 'worktree');
-    const wtSkillsDir = join(worktreeDir, '.claude', 'skills');
+    const wtSkillsDir = join(worktreeDir, '.agents', 'skills');
     mkdirSync(wtSkillsDir, { recursive: true });
     writeSkill(wtSkillsDir, 'new-skill', { description: 'new path' });
 
