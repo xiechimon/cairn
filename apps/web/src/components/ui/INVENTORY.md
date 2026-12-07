@@ -1,6 +1,6 @@
 # Reuse inventory (cairn web)
 
-> Machine-checked primitive manifest for `apps/web/src/components/ui/` (`test/ui-reuse-inventory.test.ts`). Component choice lives in `apps/web/DESIGN.md` ("Which component to use"); visual specimens live at `/design.html`.
+> Primitive manifest for `apps/web/src/components/ui/`. Component choice lives in `apps/web/DESIGN.md` ("Which component to use"); visual specimens live at `/design.html`.
 
 ## 1. Retired old track
 

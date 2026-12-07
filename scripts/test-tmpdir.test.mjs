@@ -32,7 +32,10 @@ test('release kills processes still running inside the allocation before removin
   try {
     await once(child, 'spawn');
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(10_000) });
+    const started = performance.now();
     assert.equal(run.release(dir), true);
+    const elapsed = performance.now() - started;
+    assert.ok(elapsed < 5_000, `release took ${elapsed.toFixed(1)}ms`);
     assert.equal(existsSync(dir), false);
     const [, signal] = await exited;
     assert.equal(signal, 'SIGKILL');

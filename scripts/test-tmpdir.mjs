@@ -32,24 +32,77 @@ function listingRows(command, args) {
   return (spawnSync(command, args, { encoding: 'utf8' }).stdout ?? '').split('\n');
 }
 
+const PROC_CWD_SCRIPT = `
+import ctypes
+import json
+import sys
+
+PROC_PIDVNODEPATHINFO = 9
+INFO_SIZE = 2352
+CWD_PATH_OFFSET = 152
+CWD_PATH_END = 1176
+
+libc = ctypes.CDLL("/usr/lib/libc.dylib")
+proc_pidinfo = libc.proc_pidinfo
+proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+proc_pidinfo.restype = ctypes.c_int
+rows = []
+for pid in json.load(sys.stdin):
+    info = ctypes.create_string_buffer(INFO_SIZE)
+    result = proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, info, INFO_SIZE)
+    if result != INFO_SIZE:
+        continue
+    path = info.raw[CWD_PATH_OFFSET:CWD_PATH_END].split(b"\\0", 1)[0].decode(errors="replace")
+    if path:
+        rows.append([pid, path])
+json.dump(rows, sys.stdout, separators=(",", ":"))
+`;
+
+function procCwds(pids) {
+  const result = spawnSync('python3', ['-I', '-c', PROC_CWD_SCRIPT], {
+    input: JSON.stringify(pids),
+    encoding: 'utf8',
+  });
+  if (result.error || result.status !== 0) return null;
+  try {
+    const rows = JSON.parse(result.stdout);
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(
+      (row) => Array.isArray(row) && Number.isInteger(row[0]) && typeof row[1] === 'string',
+    );
+  } catch {
+    return null;
+  }
+}
+
+function lsofCwds(user) {
+  const rows = [];
+  let pid;
+  for (const row of listingRows('/usr/sbin/lsof', [
+    ...['-w', '-n', '-P', '-a', '-u', user, '-d', 'cwd', '-Fpn'],
+  ])) {
+    if (row.startsWith('p')) pid = Number(row.slice(1));
+    else if (row.startsWith('n')) rows.push([pid, row.slice(1)]);
+  }
+  return rows;
+}
+
 function listedProcesses() {
   const found = new Map();
   const add = (pid, ...paths) => {
     const known = found.get(pid) ?? [];
     found.set(pid, known.concat(paths));
   };
-  let pid;
   const user = String(process.getuid());
-  for (const row of listingRows('/usr/sbin/lsof', [
-    ...['-w', '-n', '-P', '-a', '-u', user, '-d', 'cwd', '-Fpn'],
-  ])) {
-    if (row.startsWith('p')) pid = Number(row.slice(1));
-    else if (row.startsWith('n')) add(pid, row.slice(1));
-  }
+  const pids = [];
   for (const row of listingRows('/bin/ps', ['-U', user, '-ww', '-o', 'pid=,command='])) {
     const [id, ...commandArguments] = row.trim().split(/\s+/);
-    if (id) add(Number(id), ...commandArguments);
+    if (!id) continue;
+    const pid = Number(id);
+    pids.push(pid);
+    add(pid, ...commandArguments);
   }
+  for (const [pid, path] of procCwds(pids) ?? lsofCwds(user)) add(pid, path);
   return [...found].map(([id, paths]) => ({ pid: id, paths: () => paths }));
 }
 
