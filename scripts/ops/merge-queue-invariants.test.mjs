@@ -34,22 +34,15 @@ test('safety invariant: push-queue lands only a green or patch-equivalent head, 
   assert.doesNotMatch(pushQueue, /enqueue\/|queue\/try|promote\.yml/);
 });
 
-test('safety invariant: main-guard reruns once, then reverts through the same preflight and push-queue path', () => {
+test('safety invariant: main-guard reruns once, then names the owner for fix-forward and never reverts', () => {
   const guard = read('.github/workflows/main-guard.yml');
   assert.match(guard, /workflows: \[ci\]\s*\n\s*types: \[completed\]\s*\n\s*branches: \[main\]/);
   assert.match(guard, /group:\s*main-guard\s*\n\s*cancel-in-progress:\s*false/);
-  assert.match(
-    guard,
-    /node scripts\/ops\/preflight\.mjs --wait[^\n]*\n\s*node scripts\/ops\/push-queue\.mjs --wait/,
-  );
-  assert.ok(
-    guard.indexOf('git config user.email') > 0 &&
-      guard.indexOf('git config user.email') < guard.indexOf('node scripts/ops/main-guard.mjs'),
-    'main-guard must give the runner a git commit identity before it runs, or the revert dies with an empty ident name',
-  );
   const script = read('scripts/ops/main-guard.mjs');
   assert.match(script, /rerun-failed-jobs/);
-  assert.match(script, /repoIdentity/);
+  assert.match(script, /fix-forward/);
+  assert.doesNotMatch(script, /buildRevert/);
+  assert.doesNotMatch(guard, /push-queue/);
   assert.doesNotMatch(script, /refs\/heads\/main/);
 });
 

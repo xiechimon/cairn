@@ -1,9 +1,9 @@
 name: main-guard
 
-# A ci run on main that fails gets its failed jobs rerun once; a failure that
-# survives the rerun and was not already failing on the previous main run is
-# reverted, the owner lane is named on the commit, and the revert lands through
-# the same preflight and push-queue path every lane uses.
+# A ci run on main that fails gets its failed jobs rerun once, which absorbs
+# flaky failures. A failure that survives the rerun and was not already failing
+# on the previous main run is not reverted: main-guard names the owner on the
+# suspect commits and main is fixed forward.
 on:
   workflow_run:
     workflows: [ci]
@@ -49,16 +49,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Give the run the bot commit identity
-        run: |
-          git config user.name "xiechimon"
-          git config user.email "157263579+xiechimon@users.noreply.github.com"
-          git var GIT_COMMITTER_IDENT >/dev/null || {
-            echo "::error::this runner has no git commit identity; the revert could not be committed"
-            exit 1
-          }
-
-      - name: Rerun a first failure, or revert the commits that turned main red
+      - name: Rerun a first failure, or name the owner to fix forward
         id: guard
         env:
           GH_TOKEN: ${{ github.token }}
@@ -66,24 +57,3 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RED_SHA: ${{ github.event.workflow_run.head_sha }}
         run: node scripts/ops/main-guard.mjs
-
-      - name: Install gitleaks for preflight secret scan (sha256-verified)
-        if: steps.guard.outputs.reverted == 'true'
-        run: |
-          node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
-          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
-
-      - name: Preflight the revert, then land it
-        if: steps.guard.outputs.reverted == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_QUEUE_WAIT_MINUTES: 180
-        run: |
-          node scripts/ops/preflight.mjs --wait --reason "main-guard revert"
-          node scripts/ops/push-queue.mjs --wait
-
-      - name: Delete the preflight branch
-        if: always() && steps.guard.outputs.reverted == 'true'
-        run: |
-          lane=$(node -e "import('./scripts/ops/push-queue.mjs').then((m) => console.log(m.localLane(process.cwd())))")
-          git push origin --delete "preflight/$lane"

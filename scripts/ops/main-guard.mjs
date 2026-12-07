@@ -6,13 +6,6 @@ import { ownerOf } from './rebase-equivalence.mjs';
 
 export const GUARD_LANE = 'main-guard';
 const RED_JOB = new Set(['failure', 'timed_out']);
-const IDENTITY = {
-  GIT_AUTHOR_NAME: 'xiechimon',
-  GIT_AUTHOR_EMAIL: '157263579+xiechimon@users.noreply.github.com',
-  GIT_COMMITTER_NAME: 'xiechimon',
-  GIT_COMMITTER_EMAIL: '157263579+xiechimon@users.noreply.github.com',
-};
-
 export function failedJobNames(jobs) {
   return [
     ...new Set(jobs.filter((job) => RED_JOB.has(job.conclusion)).map((job) => job.name)),
@@ -47,54 +40,8 @@ export function guardDecision({ attempt, failed, baselineFailed, suspects, fixed
   const known = new Set(baselineFailed);
   const jobs = failing.filter((name) => !known.has(name));
   if (jobs.length === 0) return { action: 'inherited' };
-  const owned = suspects.filter((commit) => ownerOf(commit.body)?.key !== `lane:${GUARD_LANE}`);
-  if (owned.length === 0) return { action: 'guard-only', jobs };
-  return { action: 'revert', jobs, suspects: owned };
-}
-
-export function revertMessage({ redSha, runUrl, jobs, baselineSha, suspects }) {
-  const lines = suspects.map(
-    (commit) =>
-      `- ${commit.sha.slice(0, 9)} ${commit.subject} (${ownerOf(commit.body)?.label ?? 'no owner trailer'})`,
-  );
-  return [
-    `revert(main): back out ${suspects.length === 1 ? 'the commit' : `${suspects.length} commits`} that turned main red at ${redSha.slice(0, 9)}`,
-    '',
-    `ci run ${runUrl} failed twice in ${jobs.join(', ')}, which ${baselineSha ? `passed on ${baselineSha.slice(0, 9)}` : 'had no earlier main run'}.`,
-    'Reverted:',
-    ...lines,
-    '',
-    ...suspects.map((commit) => `This reverts commit ${commit.sha}.`),
-    '',
-    `Lane: ${GUARD_LANE}`,
-  ].join('\n');
-}
-
-export function repoIdentity(cwd) {
-  const read = (key) =>
-    (spawnSync('git', ['config', '--get', key], { cwd, encoding: 'utf8' }).stdout ?? '').trim();
-  const name = read('user.name');
-  const email = read('user.email');
-  return name === '' || email === '' ? null : { name, email };
-}
-
-export function buildRevert({ cwd, suspects, message }) {
-  const env = { ...process.env, ...IDENTITY };
-  const run = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env });
-  const newestFirst = suspects.map((commit) => commit.sha);
-  const reverted = run(['revert', '--no-commit', ...newestFirst]);
-  if (reverted.status !== 0) {
-    const conflicts = run(['diff', '--name-only', '--diff-filter=U']).stdout.trim().split('\n');
-    run(['revert', '--abort']);
-    return { ok: false, conflicts: conflicts.filter(Boolean) };
-  }
-  if (run(['diff', '--cached', '--quiet']).status === 0) {
-    run(['revert', '--abort']);
-    return { ok: true, empty: true };
-  }
-  const committed = run(['commit', '--quiet', '-m', message]);
-  if (committed.status !== 0) throw new Error(committed.stderr);
-  return { ok: true, sha: run(['rev-parse', 'HEAD']).stdout.trim() };
+  const owned = suspects;
+  return { action: 'fix-forward', jobs, suspects: owned };
 }
 
 function ghJson(args) {
@@ -177,61 +124,23 @@ if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
     );
     process.exit(rerun.status ?? 1);
   }
-  if (decision.action === 'guard-only') {
-    comment(
-      repo,
-      redSha,
-      `main is red in ${decision.jobs.join(', ')} (${runUrl}) and the only new commits are main-guard reverts; a person has to fix it.`,
-    );
-    process.exit(1);
-  }
-  if (decision.action !== 'revert') process.exit(0);
+  if (decision.action !== 'fix-forward') process.exit(0);
 
-  if (repoIdentity(process.cwd()) === null) {
-    console.error(
-      '[main-guard] no git commit identity in this checkout: set user.name and user.email (git config user.name / user.email) before main-guard runs, or the revert cannot be committed and the landing step dies with an empty ident name',
-    );
-    process.exit(1);
-  }
-
-  const built = buildRevert({
-    cwd: process.cwd(),
-    suspects: decision.suspects,
-    message: revertMessage({
-      redSha,
-      runUrl,
-      jobs: decision.jobs,
-      baselineSha: baseline?.head_sha ?? null,
-      suspects: decision.suspects,
-    }),
-  });
+  // fix-forward: main stays red until a person lands the repair. Automatic
+  // reverts were retired because they cannot back out structural change (the
+  // revert's own preflight fails on the same gates) and the owner fixes
+  // forward instead; the rerun above already filtered flaky failures.
   const owners = [
     ...new Set(
       decision.suspects.map((commit) => ownerOf(commit.body)?.label ?? 'no owner trailer'),
     ),
   ].join(', ');
-  if (!built.ok) {
-    for (const commit of decision.suspects)
-      comment(
-        repo,
-        commit.sha,
-        `main went red in ${decision.jobs.join(', ')} after this commit (${runUrl}). The automatic revert conflicts on current main (${built.conflicts.join(', ')}); owner ${owners}, fix or revert it by hand.`,
-      );
-    process.exit(1);
-  }
-  if (built.empty) {
-    console.log('[main-guard] current main already undoes these commits');
-    process.exit(0);
-  }
   for (const commit of decision.suspects)
     comment(
       repo,
       commit.sha,
-      `main went red in ${decision.jobs.join(', ')} after this commit (${runUrl}); those jobs passed on the run before it. main-guard is reverting it in ${built.sha.slice(0, 9)}, which lands once its own preflight is green. Owner: ${owners}. Fix the cause and land it again.`,
+      `main went red in ${decision.jobs.join(', ')} after this commit (${runUrl}); those jobs passed on the run before it. main-guard no longer reverts: fix forward on main. Owner: ${owners}.`,
     );
-  output('reverted=true');
-  output(`revert-sha=${built.sha}`);
-  console.log(
-    `[main-guard] revert ${git(['rev-parse', '--short=9', 'HEAD'])} ready; owner ${owners}`,
-  );
+  console.log(`[main-guard] fix-forward: named ${owners} on the suspect commits`);
+  process.exit(1);
 }
