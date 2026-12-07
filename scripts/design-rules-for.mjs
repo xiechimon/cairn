@@ -3,12 +3,10 @@
 // Usage: node scripts/design-rules-for.mjs <path…>
 //        node scripts/design-rules-for.mjs --ids          (id → owning file)
 //        node scripts/design-rules-for.mjs C14 V3         (look up ids)
-//        node scripts/design-rules-for.mjs padding gap    (look up vocabulary terms)
-//        node scripts/design-rules-for.mjs --terms        (term → status and rules)
 // A rule row lives in the `## Rules` section of `apps/web/DESIGN.md` or one
 // `apps/web/design/surfaces/*.md`; the section's `Scope:` line lists the
 // repo-relative path prefixes that load it. Terms live in
-// `apps/web/design/vocabulary.json`. Paste the output into UI briefs.
+// Paste the output into UI briefs.
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
@@ -18,7 +16,6 @@ export const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const ENTRY = 'apps/web/DESIGN.md';
 const SURFACES_DIR = 'apps/web/design/surfaces';
 const RULE_HEADING = '## Rules';
-const VOCABULARY = 'apps/web/design/vocabulary.json';
 const ROW = /^\| ([A-Z]+\d+) \|/;
 const RULE_ID = /^[A-Z]+\d+$/;
 
@@ -65,17 +62,6 @@ export function selectBlocks(paths, root = ROOT) {
   );
 }
 
-export function loadVocabulary(root = ROOT) {
-  return JSON.parse(readFileSync(join(root, VOCABULARY), 'utf8')).terms;
-}
-
-export function termsByRule(terms) {
-  const byRule = new Map();
-  for (const term of terms)
-    for (const id of term.rules) byRule.set(id, [...(byRule.get(id) ?? []), term.id]);
-  return byRule;
-}
-
 function prefixIsLive(prefix) {
   const base = join(ROOT, prefix);
   if (existsSync(base)) return true;
@@ -93,24 +79,13 @@ export function deadScopePrefixes(root = ROOT) {
   );
 }
 
-function printBlocks(blocks, byRule) {
+function printBlocks(blocks) {
   for (const block of blocks) {
     console.log(`\n${block.file}:`);
     console.log('| Id | Rule | Check |');
     console.log('|---|---|---|');
     for (const row of block.rows) console.log(row.line);
-    const cited = block.rows
-      .filter((row) => byRule.has(row.id))
-      .map((row) => `${row.id} ${byRule.get(row.id).join(', ')}`);
-    if (cited.length > 0) console.log(`Terms: ${cited.join('; ')}`);
   }
-}
-
-function printTerm(term) {
-  console.log(`\n${term.term} (${term.id}, ${term.category}): ${term.definition}`);
-  if (term.status === 'na') console.log(`Not applicable: ${term.reason}`);
-  else console.log(`Say: ${term.say}`);
-  if (term.spec !== undefined) console.log(`Spec: ${term.spec}`);
 }
 
 const isMain =
@@ -118,30 +93,17 @@ const isMain =
   normalizePath(process.argv[1]) === normalizePath(fileURLToPath(import.meta.url));
 if (isMain) {
   const args = process.argv.slice(2);
-  const terms = loadVocabulary();
-  const byRule = termsByRule(terms);
-  const termOf = new Map(terms.map((term) => [term.id, term]));
-  if (args.includes('--terms')) {
-    for (const term of terms)
-      console.log(`${term.id}\t${term.term}\t${term.status}\t${term.rules.join(',')}`);
-  } else if (args.includes('--ids')) {
+  if (args.includes('--ids')) {
     for (const block of loadBlocks())
       for (const row of block.rows) console.log(`${row.id}\t${block.file}`);
   } else if (args.length === 0) {
-    console.error(
-      'usage: node scripts/design-rules-for.mjs <repo-path…> | <rule-id|term…> | --ids | --terms',
-    );
+    console.error('usage: node scripts/design-rules-for.mjs <repo-path…> | <rule-id…> | --ids');
     process.exit(1);
-  } else if (args.every((arg) => RULE_ID.test(arg) || termOf.has(arg))) {
-    const asked = args.filter((arg) => termOf.has(arg)).map((arg) => termOf.get(arg));
-    for (const term of asked) printTerm(term);
-    const wanted = new Set([
-      ...args.filter((arg) => RULE_ID.test(arg)),
-      ...asked.flatMap((t) => t.rules),
-    ]);
+  } else if (args.every((arg) => RULE_ID.test(arg))) {
+    const wanted = new Set(args);
     for (const block of loadBlocks()) {
       const rows = block.rows.filter((row) => wanted.has(row.id));
-      if (rows.length > 0) printBlocks([{ ...block, rows }], byRule);
+      if (rows.length > 0) printBlocks([{ ...block, rows }]);
     }
   } else {
     const blocks = selectBlocks(args);
@@ -150,7 +112,7 @@ if (isMain) {
       console.log(`No design rules scoped to: ${args.map(normalizePath).join(', ')}`);
     } else {
       console.log(`${count} design rules apply to: ${args.map(normalizePath).join(', ')}`);
-      printBlocks(blocks, byRule);
+      printBlocks(blocks);
     }
   }
 }

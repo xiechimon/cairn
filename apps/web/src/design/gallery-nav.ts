@@ -9,7 +9,6 @@ export const GALLERY_NAV = [
       ['elevation', 'Elevation'],
       ['motion', 'Motion'],
       ['doc-check', 'Doc check'],
-      ['vocabulary', 'Vocabulary'],
     ],
   },
   {

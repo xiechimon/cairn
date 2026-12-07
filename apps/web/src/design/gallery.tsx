@@ -60,7 +60,6 @@ import { ProductProviders } from './product-providers.js';
 import { ProductThreadReplySection } from './product-thread-reply.js';
 import { ScreensSection } from './screens.js';
 import { GroupTitle, OnlySpecimen, useOnlySpecimen } from './specimen.js';
-import { VocabularySection } from './vocabulary.js';
 
 function useActiveSection(scroller: RefObject<HTMLElement | null>): string {
   const [active, setActive] = useState('color');
@@ -105,7 +104,6 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
         <ElevationSection />
         <MotionSection />
         {only == null && <DocCheckSection theme={theme} />}
-        <VocabularySection />
       </div>
       <GroupTitle
         id="components"

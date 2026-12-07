@@ -4,6 +4,8 @@
 // verification layer.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { mergeBase } from '../diff-base.mjs';
 import { prepushPlan } from '../prepush.mjs';
 
@@ -17,9 +19,12 @@ export function listPaths(cwd = process.cwd()) {
   const base = mergeBase(cwd, 'origin/main');
   if (!base) return git(['diff', '--name-only', 'HEAD^...HEAD'], cwd).split('\n').filter(Boolean);
   process.env.PREPUSH_BASE_SHA = base;
+  // Deleted paths are in the diff but cannot be linted, formatted or added;
+  // dropping them here keeps removal-heavy branches landable.
   return git(['diff', '--name-only', `${base}...HEAD`], cwd)
     .split('\n')
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((path) => existsSync(join(cwd, path)));
 }
 
 export function fastGatePlan(paths, _lastFailedTests = [], _options = {}) {

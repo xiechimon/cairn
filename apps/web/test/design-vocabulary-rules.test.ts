@@ -20,7 +20,6 @@ function walk(dir: string): string[] {
   });
 }
 
-const BEFORE_AND_AFTER_GALLERY = 'src/design/vocabulary.tsx';
 const VENDORED_UPSTREAM = new Set(
   readdirSync(join(SRC, 'components', 'ui'))
     .filter((file) => file.endsWith('.tsx'))
@@ -29,7 +28,6 @@ const VENDORED_UPSTREAM = new Set(
 
 const sources = walk(SRC)
   .filter((path) => /\.(tsx?|css)$/.test(path))
-  .filter((path) => relative(WEB, path) !== BEFORE_AND_AFTER_GALLERY)
   .filter((path) => !VENDORED_UPSTREAM.has(relative(WEB, path)))
   .map((path) => ({ path: relative(WEB, path), text: readFileSync(path, 'utf8') }));
 
