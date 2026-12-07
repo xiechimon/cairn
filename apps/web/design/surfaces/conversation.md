@@ -33,7 +33,7 @@ Scope: `apps/web/src/chief/` `apps/web/src/detail/` `apps/web/src/components/cha
 
 ## Coordinator channels
 
-- Main (/app) and project channels (/app?project=<id>&chat=1) follow docs/architecture/channels.md; channel_messages reads peer project context while create_todo dispatches tasks.
+- Main (/app) and project channels (/app?project=<id>&chat=1) follow apps/server/AGENTS.md; channel_messages reads peer project context while create_todo dispatches tasks.
 - Empty fresh channels open with a Coordinator greeting turn ({时段}好，{name}。你想让我做什么？ or {name}，你想在 {project} 里做什么？) plus fixed chips (做个计划, 接一个仓库, 接着最近的活); archived channels show no greeting and no chips.
 
 ## Messages and bubbles

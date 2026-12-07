@@ -354,10 +354,7 @@ test('server changes run the live-server specs; files outside both apps run none
     'live-server-boot.spec.ts',
     'token-gate.spec.ts',
   ]);
-  assert.deepEqual(
-    select(['docs/ops/langfuse.md', 'scripts/e2e-shard-weights.json']).selection,
-    [],
-  );
+  assert.deepEqual(select(['docs/ops/landing.md', 'scripts/e2e-shard-weights.json']).selection, []);
 });
 
 test('a workspace package the web app links runs everything', () => {

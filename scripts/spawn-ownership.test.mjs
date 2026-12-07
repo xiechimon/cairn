@@ -44,7 +44,7 @@ test('the scanner catches every way a child is cut loose from its owner', () => 
 });
 
 test('only the owned-process helper detaches or unrefs a child in scripts and skills', () => {
-  const offenders = tracked('scripts', '.claude/skills', '.cursor/skills')
+  const offenders = tracked('scripts', '.agents/skills', '.cursor/skills')
     .filter((path) => CODE.test(path) && !/\.test\.(c|m)?(j|t)s$/.test(path))
     .filter((path) => path !== HELPER && !(path in SANDBOXED))
     .map((path) => [path, escapes(readFileSync(join(ROOT, path), 'utf8'))])
@@ -66,7 +66,7 @@ test('the sandboxed exception still needs its exception', () => {
 });
 
 test('skill recipes never background a process with nohup, setsid, disown or a trailing &', () => {
-  const offenders = tracked('.claude/skills', '.cursor/skills')
+  const offenders = tracked('.agents/skills', '.cursor/skills')
     .filter((path) => path.endsWith('.md') && !path.includes('/changelog/'))
     .filter((path) => LAUNCH_DOCS.test(readFileSync(join(ROOT, path), 'utf8')));
   assert.deepEqual(

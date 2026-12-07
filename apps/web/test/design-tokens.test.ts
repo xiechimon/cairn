@@ -116,7 +116,7 @@ describe('pageFrameLayout', () => {
 
 describe('design vocabulary', () => {
   const TERMS: VocabularyTerm[] = JSON.parse(
-    readFileSync(join(REPO_ROOT, 'docs', 'design', 'vocabulary.json'), 'utf8'),
+    readFileSync(join(REPO_ROOT, 'apps', 'web', 'design', 'vocabulary.json'), 'utf8'),
   ).terms;
   const RULE_IDS = new Set(loadBlocks().flatMap((block) => block.rows.map((row) => row.id)));
 

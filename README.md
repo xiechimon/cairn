@@ -118,7 +118,6 @@ It is not the right fit if you want:
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | Private access from your phone over Tailscale |
 | [eval/README.md](./eval/README.md) | The protected `eval/**` path and the self-use acceptance evals that replace the retired exam |
 | [CONTEXT.md](./CONTEXT.md) | Domain model and glossary |
-| [docs/architecture/](./docs/architecture/) | Living architecture notes |
 
 <details>
 <summary>Repository layout</summary>
@@ -130,7 +129,6 @@ It is not the right fit if you want:
 | `apps/server` | Server: Hono REST + SSE + SQLite (workspace package `@xiechimon/cairn`) |
 | `apps/daemon` | Executor daemon (workspace package `@xiechimon/cairn-cli`) |
 | `packages/shared` | Protocol vocabulary, record shapes, brand-slot single source (`@cairn/shared`) |
-| `docs/architecture/` | Living architecture notes |
 | `docs/ops/` | Maintainer runbooks |
 | `scripts/` | Build, CI and ops tooling |
 

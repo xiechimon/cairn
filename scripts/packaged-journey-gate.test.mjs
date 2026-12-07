@@ -3,9 +3,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { evaluate } from './packaged-journey-gate.mjs';
 
-const REGISTRY = '.claude/skills/verify-cairn/packaged-journeys.json';
-const BASELINE = '.claude/skills/verify-cairn/packaged-journey-baseline.json';
-const FEATURE_MAP = '.claude/skills/verify-cairn/feature-map.json';
+const REGISTRY = '.agents/skills/verify-cairn/packaged-journeys.json';
+const BASELINE = '.agents/skills/verify-cairn/packaged-journey-baseline.json';
+const FEATURE_MAP = '.agents/skills/verify-cairn/feature-map.json';
 const WALK = 'apps/desktop/scripts/journeys/probe.mjs';
 const RUNNER = 'node scripts/packaged-journey.mjs';
 

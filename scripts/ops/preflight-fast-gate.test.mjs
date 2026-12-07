@@ -16,7 +16,7 @@ test('fast gate uses only real engineering checks plus the landing guard', () =>
 });
 
 test('documentation-only changes still scan for leaks and lint', () => {
-  const plan = fastGatePlan(['docs/architecture/overview.md']).map((step) => step.join(' '));
+  const plan = fastGatePlan(['docs/getting-started.md']).map((step) => step.join(' '));
   assert.ok(plan.includes('node scripts/ops/secret-scan.mjs'));
   assert.ok(plan.includes('node scripts/public-content-gate.mjs'));
   assert.ok(plan.includes('pnpm lint'));

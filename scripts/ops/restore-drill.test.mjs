@@ -21,7 +21,19 @@ const root = resolve(import.meta.dirname, '../..');
 const script = join(root, 'scripts/ops/restore-drill.sh');
 let template;
 function sql(db, query) {
-  const r = spawnSync('sqlite3', [db, query], { encoding: 'utf8' });
+  // Dot commands (`.backup`) are sqlite3-CLI built-ins; SQL writes must go through a
+  // connection that registers the step-writer generation function, or the writer
+  // fence triggers in migration 0272 reject them at prepare time.
+  const r = query.trimStart().startsWith('.')
+    ? spawnSync('sqlite3', [db, query], { encoding: 'utf8' })
+    : spawnSync(
+        'node',
+        ['--import', 'tsx', join(root, 'scripts/ops/restore-drill-sql.mts'), db, query],
+        {
+          cwd: join(root, 'apps/server'),
+          encoding: 'utf8',
+        },
+      );
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }

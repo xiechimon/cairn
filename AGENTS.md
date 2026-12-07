@@ -1,24 +1,56 @@
 # Cairn Development Rules
 
-## Read before editing
+## Repository map (ownership)
 
-- UI (`apps/web/src`): read `apps/web/DESIGN.md`, then run `node scripts/design-rules-for.mjs <paths>`; check `CONTEXT.md` for copy register.
-- Server data shape: read `docs/architecture/data.md` before schema, migration, backup or memory changes.
-- Runner/runtime behavior: read `docs/architecture/machines.md` and `docs/architecture/runtimes.md` before machine, daemon or execution changes.
-- Task/channel behavior: read `docs/architecture/tasks.md` or `docs/architecture/channels.md` before changing the matching flow.
-- OAR migration work: follow `docs/architecture/oar-vnext.md`; do not create a parallel orchestration path.
+| Path | What it is | Read first |
+|---|---|---|
+| `apps/server/` | Control plane: API, Coordinator, tasks, persistence, channels | `apps/server/AGENTS.md` |
+| `apps/daemon/` | Runner: execution, machines, workspaces, computer tools | `apps/daemon/AGENTS.md` |
+| `apps/web/` | Shared UI for browser/PWA/desktop | `apps/web/AGENTS.md`, `apps/web/DESIGN.md` |
+| `apps/desktop/` | Desktop shell and native integration only | `apps/desktop/README.md` |
+| `packages/shared/` | Cross-package types and utilities | — |
+| `workers/` | Small edge workers used by the product | — |
+| `integration/` | Cross-process integration tests | — |
+| `eval/` | Real-model evaluation harnesses, not product runtime | `eval/README.md` |
+| `scripts/` | Local dev and CI helpers | — |
+| `scripts/ops/` | Production deploy, backup, landing machinery | `docs/ops/landing.md` |
+| `ops/` | Host-side production services (app-token mint) | `ops/app-token-mint/README.md` |
+| `deploy/` | Deployment artifacts (Docker Compose VPS stack) | `docs/deploy/self-hosted-vps.md` |
+| `site/` | Public website | — |
+| `docs/` | User, deploy, ops and security documentation | `docs/README.md` |
 
-## Safety and landing
+## System shape
+
+Cairn is a personal agent desktop environment: one always-on control plane coordinates work, and one or more runners execute that work close to the repositories, browsers, files and devices they need.
+
+- Presentation: `apps/web`, `apps/desktop` — rendering, interaction, notifications.
+- Control plane: `apps/server` — Coordinator, tasks, schedules, memory, channels, machine registry, stored state, API and realtime fan-out. It is the only coordination point; runners connect outward to it and never coordinate directly with one another.
+- Execution plane: `apps/daemon` — workspace preparation, runtime processes, git operations, computer/browser tools, upload of results.
+- Shared contracts: `packages/*`, `workers/*`.
+
+Main flow: the owner talks to the Coordinator; the Coordinator answers directly or creates a task; the server dispatches the task to an online runner; the runner prepares an isolated workspace, runs the selected agent runtime, streams progress back and finishes with a result; the server records state and drives review/merge or follow-up work. Production landing uses the explicit preflight, push queue, main guard and production checks; agents do not improvise a separate release path.
+
+Low-frequency relational state lives in SQLite. High-frequency progress is streamed to clients and persisted well enough for resume/reconnect behavior; do not design new features around a second coordination database. Browser clients load a bootstrap snapshot, then keep fresh through realtime invalidation and focused queries.
+
+Rules of thumb:
+
+- Keep one path for one behavior. Retire the replaced implementation in the same change.
+- Put user-visible state in the server API, not in runner-local guesses or duplicated client state.
+- Put machine-specific capability behind the runner interface; the server should not assume every machine can do everything.
+
+## Rules that apply everywhere
 
 - Never force push, use `--no-verify`, bypass hooks, run `git reset --hard`, `git clean`, `git stash`, or `git checkout .`, kill another lane's processes, or commit verification evidence or secrets. Stage explicit paths only.
 - Commit as `xiechimon <157263579+xiechimon@users.noreply.github.com>` from an isolated worktree. Skip postinstall scripts unless authorized.
 - Ship on `main` through the tested-SHA path in `docs/ops/landing.md`: rebase onto `origin/main`, run `node scripts/ops/preflight.mjs --wait`, land with `node scripts/ops/push-queue.mjs --wait`, watch CI, then verify production read-only with `node scripts/ops/agent-passage.mjs health --target prod --expect-sha <sha> --wait-deploy` (`docs/ops/production-checks.md`).
 - Edits to `scripts/ops/{push-queue,main-guard,rebase-equivalence}.mjs` or `.github/workflows/{ci,main-guard}.yml` must pass `node --test scripts/ops/merge-queue-invariants.test.mjs`.
+- OAR migration work follows `docs/oar-vnext.md`; do not create a parallel orchestration path.
 
 ## Judgment
 
 - Judge design from any Cairn user's seat; keep owner preferences out.
 - Read before editing; check all consumers before renaming or deleting; fix the whole bug class across touched paths; regression tests must fail on the parent source.
 - Run one focused test file locally (`CAIRN_LOCAL_HEAVY=1` for full suites) and `pnpm exec biome check <paths>` before committing.
+- Keep secrets on the server or in the approved secret channel; never write them into transcripts, docs, fixtures or git.
 - Ask the owner when real model access is required but missing.
 - Reply to the owner in Chinese through concrete before/after scenarios.

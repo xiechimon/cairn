@@ -19,7 +19,7 @@ import {
   callerRoot,
   refusePortPin,
   STACK_ID_ENV,
-} from '../.claude/skills/verify-cairn/scripts/stack-record.mjs';
+} from '../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import { makeTestTempDir, releaseTestTempDir } from './test-tmpdir.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');

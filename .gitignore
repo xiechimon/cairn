@@ -65,35 +65,15 @@ credentials.enc
 # OS
 .DS_Store
 
-# Claude — 本地 agent 状态全忽略。以下例外是项目级产物，随仓走：
-# verify-cairn（验证 harness）、pr-cairn（本仓 PR body 契约；名字刻意
-# 不叫 pr——个人级 skill 同名优先级压过项目级，叫 pr 会被全局 /pr 盖掉）、
-# 云端会话启动 hook
-# （settings.json 注册 + hooks/session-start.sh 装依赖）、workflows（命名
-# workflow 脚本）。
-# 个人覆写仍走 settings.local.json（上方已忽略）。
+# Agent harness state is machine-local and never committed. Project-level skills
+# live in `.agents/skills/` (the cross-harness convention). `.claude/` keeps only
+# the session hook, its settings registration, and the skills compatibility
+# symlink; personal overrides still use settings.local.json (ignored above).
 .claude/*
-!.claude/skills/
-.claude/skills/*
-!.claude/skills/verify-cairn/
-!.claude/skills/maintain-verify-cairn/
-!.claude/skills/pr-cairn/
-!.claude/skills/design-cairn/
-!.claude/skills/verify-step-claim/
-!.claude/skills/verify-merge-gate/
-!.claude/skills/retro-cairn/
-!.claude/skills/options-prototype-cairn/
-!.claude/skills/cairn-motion/
-!.claude/skills/cairn-polish/
-!.claude/skills/cairn-type/
-!.claude/skills/cairn-motion-audit/
-!.claude/skills/cairn-a11y/
-!.claude/skills/cairn-copy/
-!.claude/skills/cairn-design-review/
+!.claude/skills
 !.claude/settings.json
 !.claude/hooks/
-!.claude/workflows/
-!.claude/epics/
+
 .codegraph/
 
 # Tool-local state (design bridge, diagram/scratch tooling) — machine-local, never committed

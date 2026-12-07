@@ -20,7 +20,6 @@
     "lint": "biome ci .",
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",
-    "check:agent-context": "node scripts/agent-context-budget.mjs",
     "spec:parse": "node scripts/spec-parse-gate.mjs",
     "format": "biome format --write ."
   },

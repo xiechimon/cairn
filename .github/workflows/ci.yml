@@ -186,6 +186,10 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Install gitleaks for secret scan tests (sha256-verified)
+        run: |
+          node scripts/ops/install-gitleaks.mjs --dest "$RUNNER_TEMP/gitleaks-bin"
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
       - name: Landing and merge-queue tests
         run: node --test scripts/ops/merge-queue-invariants.test.mjs scripts/ops/push-queue.test.mjs scripts/ops/main-guard.test.mjs scripts/ops/rebase-equivalence.test.mjs scripts/ops/release-gate.test.mjs scripts/ops/release-plan.test.mjs scripts/prepush.test.mjs scripts/ops/preflight-fast-gate.test.mjs
       - name: Production operations tests
@@ -236,6 +240,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Install Playwright chromium
+        uses: ./.github/actions/playwright-chromium
       - name: Vitest integration shard ${{ matrix.shard }}/2
         run: VITEST_PROJECT_SET=integration node scripts/test-temp-run.mjs -- pnpm test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 

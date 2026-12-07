@@ -59,6 +59,6 @@ Keep screenshots and verification output in the gitignored evidence directory or
 
 ## Related
 
-- Agent-passage commands: `.claude/skills/verify-cairn/features/agent-passages.md`.
+- Agent-passage commands: `.agents/skills/verify-cairn/features/agent-passages.md`.
 - Verification as part of landing: `docs/ops/landing.md`.
-- Local isolated stacks and Playwright probes: `.claude/skills/verify-cairn/RUNBOOK.md`.
+- Local isolated stacks and Playwright probes: `.agents/skills/verify-cairn/SKILL.md`.

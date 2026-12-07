@@ -9,7 +9,7 @@ Zero-secret agent verification on the isolated local stack, plus read-only check
 - `computer-run`: verifies the target runner machine (`--machine`) is `online && hubConnected`, runs or observes a build step pinned to `machineId`, verifies `build` + `step` SQLite rows, and prints OTel `traceId` (`otlpTraceIdOfBuild`).
 - `chat-result`: verifies the task result appears back in Coordinator chat (`GET /api/teams/:id/chief`, `GET /api/conversations/:id/messages`, and SQLite `chief_message`) along with the Coordinator turn `traceId` (`otlpTraceIdOfTurn`).
 - `top-journeys`: chains `health` -> `coordinator-task` -> `computer-run` -> `chat-result`, writes redacted `result.json` to `--out` or `VERIFY_EVIDENCE_DIR` (never inside `docs/verify/`), and automatically runs `diagnose` on any failure.
-- `diagnose`: inspects `--todo`, `--build`, `--step`, or latest failed steps/builds alongside `/api/teams/:id/chief/diagnostics`, OTel `traceId`, Langfuse v4 query path (`docs/ops/langfuse.md`), and server/daemon log tails.
+- `diagnose`: inspects `--todo`, `--build`, `--step`, or latest failed steps/builds alongside `/api/teams/:id/chief/diagnostics`, OTel `traceId`, and server/daemon log tails.
 - `api`: calls `<METHOD> <path>` on the target with the owner credential injected on the server host (`--json <body>` sends a JSON body); prints redacted `{status, data}` and exits 1 on HTTP 4xx/5xx. On `--target prod` only `GET` is accepted.
 - `browser-session`: opens `--page` (default `/app`) in headless Chromium on the local stack, screenshots it to `--out/browser-session.png`, and returns `PASS/FAIL` checks; `--script <module>` runs a journey on that page. The `verify-journey.yml` workflow runs it on a GitHub runner at a given SHA.
 

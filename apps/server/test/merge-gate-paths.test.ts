@@ -44,7 +44,7 @@ describe('protected categories: any depth, case-insensitive, one true and one fa
   const cases: [string, string, string][] = [
     ['CI', '.github/workflows/ci.yml', 'apps/web/src/github.ts'],
     ['钩子', 'apps/x/.husky/pre-commit', 'apps/web/src/husky.ts'],
-    ['agent 设置', 'apps/web/.claude/skills/x/SKILL.md', 'apps/web/src/claude.ts'],
+    ['agent 设置', 'apps/web/.agents/skills/x/SKILL.md', 'apps/web/src/claude.ts'],
     ['pi 技能', '.pi/skills/x/SKILL.md', 'apps/web/src/pi.ts'],
     ['cursor', '.cursor/skills/verify-cairn/SKILL.md', 'apps/web/src/cursor.ts'],
     ['MCP 配置', '.mcp.json', 'apps/web/src/mcp.json.ts'],
@@ -107,7 +107,7 @@ describe('protected categories: any depth, case-insensitive, one true and one fa
   test('names containing newlines, carriage returns, spaces or other characters outside the whitelist: always protected (same whitelist as pr-gate SAFE_PATH)', () => {
     for (const p of [
       'apps/x\ny/src/CLAUDE.md',
-      'apps/x\ny/src/.claude/skills/foo/SKILL.md',
+      'apps/x\ny/src/.agents/skills/foo/SKILL.md',
       'apps/x\ry/src/package.json',
       'apps/x y/src/AGENTS.md',
       'apps/server/src/a\u2028b.ts',
@@ -350,7 +350,7 @@ describe('default deny: anything outside the auto-merge set is left to a human',
 
 describe('docs-only (#1621): Markdown under docs joins the auto-merge set; design decisions and the review guide still stay with the user', () => {
   test('Markdown at any depth under docs is in the set', () => {
-    const files = ['docs/ops/langfuse.md', 'docs/README.md', 'docs/a3/x.md', 'docs/research/r1.MD'];
+    const files = ['docs/ops/landing.md', 'docs/README.md', 'docs/a3/x.md', 'docs/research/r1.MD'];
     const r = classify(files.map((p) => f(p)));
     expect(r.protected).toEqual([]);
     expect(r.outsideAutoMerge).toEqual([]);

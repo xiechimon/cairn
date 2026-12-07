@@ -20,7 +20,7 @@ test('capture --video finalizes a real WebM and reports it beside the screenshot
     const child = spawn(
       process.execPath,
       [
-        resolve('.claude/skills/verify-cairn/scripts/vp.mjs'),
+        resolve('.agents/skills/verify-cairn/scripts/vp.mjs'),
         'capture',
         '/app',
         '--video',
@@ -63,7 +63,7 @@ test('archive rejects oversized recordings before copying evidence', async () =>
     const child = spawn(
       process.execPath,
       [
-        resolve('.claude/skills/verify-cairn/scripts/vp.mjs'),
+        resolve('.agents/skills/verify-cairn/scripts/vp.mjs'),
         'archive',
         '1783',
         '--from',

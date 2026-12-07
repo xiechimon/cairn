@@ -26,4 +26,4 @@ Scope: `apps/web/src/board/tasks-` `apps/web/src/board/task-` `apps/web/src/boar
 ## Task detail & Engine run
 
 - Detail header: 44px Amp-style single line (back, project tile + name + #seq in ink-3, 15px/600 title). Split right pane (RightPane, DocPane, PaneTitle, PaneViewButtons, PaneSections) uses flat --background separated by a left --border hairline.
-- Engine run (board/engine-run-view.tsx, board/engine-run.ts, docs/architecture/runtimes.md): live engine transcript view (之前的 n 步, 允许这一次 / 拒绝, 原始输出, 接管 / 交还, metadata 引擎, 时长, 花费) using text-code and DialogShell.
+- Engine run (board/engine-run-view.tsx, board/engine-run.ts, apps/daemon/AGENTS.md): live engine transcript view (之前的 n 步, 允许这一次 / 拒绝, 原始输出, 接管 / 交还, metadata 引擎, 时长, 花费) using text-code and DialogShell.

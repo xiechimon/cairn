@@ -984,7 +984,7 @@ test('the evidence gate requires the named row, api and sqlite assertions for ne
 });
 
 const driveProbe = readFileSync(
-  join(import.meta.dirname, '../../.claude/skills/verify-cairn/scripts/drive.mjs'),
+  join(import.meta.dirname, '../../.agents/skills/verify-cairn/scripts/drive.mjs'),
   'utf8',
 );
 
@@ -1001,7 +1001,7 @@ test('the new-task probe names its row, api and sqlite assertions', () => {
 
 test('the new-task probe waits for GET /api/bootstrap or GET /api/projects when loading the board', async () => {
   const { isProjectsBootstrapResponse, waitForBoardWithProjects } = await import(
-    '../../.claude/skills/verify-cairn/scripts/drive.mjs'
+    '../../.agents/skills/verify-cairn/scripts/drive.mjs'
   );
   const responseFor = (method, url, ok = true) => ({
     request: () => ({ method: () => method }),

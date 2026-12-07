@@ -3,9 +3,9 @@ import test from 'node:test';
 import { hasCode, prepushPlan } from './prepush.mjs';
 
 test('hasCode treats documentation-only paths as non-code', () => {
-  assert.equal(hasCode(['docs/architecture/overview.md', 'README.md']), false);
+  assert.equal(hasCode(['docs/getting-started.md', 'README.md']), false);
   assert.equal(hasCode(['apps/server/src/app.ts']), true);
-  assert.equal(hasCode(['docs/architecture/overview.md', 'scripts/prepush.mjs']), true);
+  assert.equal(hasCode(['docs/getting-started.md', 'scripts/prepush.mjs']), true);
 });
 
 test('an empty or unclassifiable diff is treated as product code', () => {
@@ -32,7 +32,7 @@ test('the plan contains only real engineering checks', () => {
 });
 
 test('documentation-only local changes skip expensive product checks', () => {
-  const plan = prepushPlan(['docs/architecture/overview.md']).map((step) => step.join(' '));
+  const plan = prepushPlan(['docs/getting-started.md']).map((step) => step.join(' '));
   assert.deepEqual(plan, [
     'node scripts/ops/secret-scan.mjs',
     'node scripts/public-content-gate.mjs',

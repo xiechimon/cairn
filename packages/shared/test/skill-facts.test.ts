@@ -18,7 +18,7 @@ describe('skillCallName (in-progress display name, S5)', () => {
   test('claude-code Read form: {file_path}', () => {
     expect(
       skillCallName(
-        call({ name: 'Read', arguments: { file_path: '/home/u/.claude/skills/kami/SKILL.md' } }),
+        call({ name: 'Read', arguments: { file_path: '/home/u/.agents/skills/kami/SKILL.md' } }),
       ),
     ).toBe('kami');
   });

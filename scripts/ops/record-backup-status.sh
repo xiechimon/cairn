@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage, as ExecStopPost= of the backup unit (docs/ops-db-backup.md "Monitoring"):
+# Usage, as ExecStopPost= of the backup unit (docs/ops/database-backup.md "Monitoring"):
 #   record-backup-status.sh --status <server data dir>/backup-status.json
 set -euo pipefail
 

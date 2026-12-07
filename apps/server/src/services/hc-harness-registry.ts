@@ -93,7 +93,7 @@ export function compileHcHarnessBundle(input: HcHarnessBundleInput): HcHarnessBu
     const rel = `.cairn/skills/${id}/SKILL.md`;
     files.push({ path: rel, content: skill.content });
     if (input.kind === 'claude') {
-      files.push({ path: `.claude/skills/${id}/SKILL.md`, content: skill.content });
+      files.push({ path: `.agents/skills/${id}/SKILL.md`, content: skill.content });
     }
   }
 

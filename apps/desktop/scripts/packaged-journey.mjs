@@ -280,7 +280,7 @@ async function main(argv) {
   }
   const { appPath, evidenceRoot, modes } = options;
   const { journeys } = JSON.parse(
-    readFileSync(join(REPO_ROOT, '.claude/skills/verify-cairn/packaged-journeys.json'), 'utf8'),
+    readFileSync(join(REPO_ROOT, '.agents/skills/verify-cairn/packaged-journeys.json'), 'utf8'),
   );
   const appRoot = existsSync(appPath) ? realpathSync(resolve(appPath)) : resolve(appPath);
   if (appRoot.startsWith('/Applications/')) {

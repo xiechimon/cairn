@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { requireStack } from '../../.claude/skills/verify-cairn/scripts/stack-record.mjs';
+import { requireStack } from '../../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import { redactError, redactReport, redactSecrets } from './secret-redaction.mjs';
 
 export { redactReport } from './secret-redaction.mjs';

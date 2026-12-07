@@ -171,10 +171,10 @@ describe('skills joint scan (#1299 worktree side)', () => {
     expect(names.has('new-skill')).toBe(false);
   });
 
-  test('piWorktreeSkillDirs returns .claude/skills + .pi/skills', () => {
+  test('piWorktreeSkillDirs returns .agents/skills + .pi/skills', () => {
     const dirs = piWorktreeSkillDirs('/tmp/worktree');
     expect(dirs).toHaveLength(2);
-    expect(dirs[0]).toBe('/tmp/worktree/.claude/skills');
+    expect(dirs[0]).toBe('/tmp/worktree/.agents/skills');
     expect(dirs[1]).toBe('/tmp/worktree/.pi/skills');
   });
 });

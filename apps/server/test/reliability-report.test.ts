@@ -642,18 +642,15 @@ test('cause vocabulary and live failure message classification', () => {
   ).toBe('git');
 });
 
-interface SampleTasksFile {
-  repo: string;
-  baseSha: string;
-  tasks: Array<{ id: string; kind: string }>;
-}
-
-const SAMPLE_TASKS = JSON.parse(
-  readFileSync(
-    join(import.meta.dirname, '../../../docs/reliability/1996/sample-tasks.json'),
-    'utf8',
-  ),
-) as SampleTasksFile;
+// Synthetic replay fixture: ten task ids matching the historical sample-ufo shape.
+const SAMPLE_TASKS = {
+  repo: 'xiechimon/cairn-sample-ufo',
+  baseSha: 'a'.repeat(40),
+  tasks: Array.from({ length: 10 }, (_, i) => ({
+    id: `ufo-${String(i + 1).padStart(2, '0')}`,
+    kind: 'bug',
+  })),
+};
 
 const REPLAY_REQUEST = {
   task: 'ufo-08',
@@ -674,10 +671,6 @@ function writeReplayJson(content: unknown): string {
 }
 
 test('replay normalization, file validation, matching, and redaction', () => {
-  expect(SAMPLE_TASKS.repo).toBe('xiechimon/cairn-sample-ufo');
-  expect(SAMPLE_TASKS.baseSha).toMatch(/^[0-9a-f]{40}$/);
-  expect(SAMPLE_TASKS.tasks.length).toBeGreaterThanOrEqual(10);
-
   const base = { repo: SAMPLE_TASKS.repo, baseSha: SAMPLE_TASKS.baseSha };
   const entry: BuildReplayRequest = normalizeReplay({ ...REPLAY_REQUEST, prNumber: 41 }, base);
   expect(entry.repo).toBe('xiechimon/cairn-sample-ufo');

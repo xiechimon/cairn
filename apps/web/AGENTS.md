@@ -1,6 +1,8 @@
-# Web and client architecture
+# Web rules
 
 `apps/web` is the shared user interface for browser/PWA and the desktop shell. It is a React SPA backed by the server API and realtime invalidation; it is not a separate product with its own business state.
+
+Before editing `src/`: read `apps/web/DESIGN.md` and run `node scripts/design-rules-for.mjs <paths>`; check `CONTEXT.md` for copy register. `/design.html` is the living style guide.
 
 ## Loading model
 
@@ -12,17 +14,6 @@ State ownership:
 - query cache is a client cache,
 - local component state is only for interaction in progress,
 - URL state identifies the selected surface/resource when navigation should be shareable.
-
-## Major surfaces
-
-- Coordinator home/chat (`src/chief`, board conversation surfaces),
-- projects, tasks and task detail (`src/board`, `src/detail`, `src/runs`),
-- right-hand panels for tasks, artifacts, computers and memory,
-- settings/resources/integrations (`src/settings`, `src/resources`),
-- first-run/onboarding,
-- tray and desktop-specific shells.
-
-The active UI design reference is `apps/web/DESIGN.md`; surface-specific rules live in `apps/web/design/surfaces/`, and the vocabulary is `apps/web/design/vocabulary.json`. Run `node scripts/design-rules-for.mjs <paths>` before changing UI files.
 
 ## Desktop relation
 

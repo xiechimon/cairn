@@ -117,7 +117,6 @@ Cairn 是给一个人用的，不是给团队用的：你装一份自己用，�
 | [docs/configuration.md](./docs/configuration.md) | 全部 server 与 daemon 环境变量 |
 | [docs/deploy/tailscale-mobile.md](./docs/deploy/tailscale-mobile.md) | 用 Tailscale 从手机私网访问 |
 | [CONTEXT.md](./CONTEXT.md) | 领域模型与术语表 |
-| [docs/architecture/](./docs/architecture/) | 当前系统架构文档 |
 
 <details>
 <summary>仓库结构</summary>
@@ -129,7 +128,6 @@ Cairn 是给一个人用的，不是给团队用的：你装一份自己用，�
 | `apps/server` | server：Hono REST + SSE + SQLite（workspace 包 `@xiechimon/cairn`） |
 | `apps/daemon` | 执行机 daemon（workspace 包 `@xiechimon/cairn-cli`） |
 | `packages/shared` | 协议词表 / 记录形状 / 品牌槽单源（`@cairn/shared`） |
-| `docs/architecture/` | 当前系统架构文档 |
 | `docs/ops/` | 维护者运行手册 |
 | `scripts/` | 构建、CI 与运维工具 |
 

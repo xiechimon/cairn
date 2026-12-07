@@ -212,7 +212,7 @@ describe('the task project', () => {
       'eval/self-use/cases.json': '{}',
       'AGENTS.md': 'rules',
       'CLAUDE.md': 'rules',
-      '.claude/skills/x.md': 'skill',
+      '.agents/skills/x.md': 'skill',
     })) {
       mkdirSync(dirname(join(source, path)), { recursive: true });
       writeFileSync(join(source, path), text);

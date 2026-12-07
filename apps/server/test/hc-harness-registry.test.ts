@@ -128,9 +128,9 @@ describe('Slice 4B: compiled .cairn bundle sync', () => {
     const paths = writes.map((w) => w.path);
     expect(paths).toEqual([
       '.cairn/skills/code-review/SKILL.md',
-      '.claude/skills/code-review/SKILL.md',
+      '.agents/skills/code-review/SKILL.md',
       '.cairn/skills/ship-it/SKILL.md',
-      '.claude/skills/ship-it/SKILL.md',
+      '.agents/skills/ship-it/SKILL.md',
       '.cairn/mcp.json',
       '.cairn/brief.md',
     ]);

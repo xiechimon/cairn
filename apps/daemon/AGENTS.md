@@ -1,0 +1,94 @@
+# Daemon/runner rules
+
+This file is read before editing anything under `apps/daemon`. It merges the former
+architecture notes for machines and runtimes; keep it current in the same change
+that alters the behavior it describes.
+
+## Machines and runners
+
+A machine is a computer enrolled with the control plane. A runner is the daemon process on that machine that accepts work. The distinction matters: a machine may be online while its runner is starting, updating, draining or unable to accept a particular task.
+
+## Enrollment and identity
+
+Enrollment creates machine credentials and registers capabilities with `apps/server`. Treat machine tokens as secrets. Re-enrollment or host migration must avoid confusing two runner identities on the same central server.
+
+The machine registry should expose enough truth for routing and UI:
+
+- online/offline/starting/updating state,
+- host platform and important capabilities,
+- runner version/build,
+- last seen/heartbeat,
+- whether the machine can accept new work.
+
+## Connectivity
+
+Runners connect outward to the server. Do not require inbound ports on user machines. The connection must handle reconnects, duplicate delivery and server restarts without losing externally visible task state.
+
+Offline work is not running work. If the target machine is offline, the task should be visibly parked/queued rather than silently pretending progress.
+
+## Workspaces
+
+Repository execution happens in isolated worktrees or task-specific workspaces. The runner owns setup, cleanup, disk guards and branch naming. A workspace that may be referenced by downstream work must not be garbage-collected early.
+
+Local merge and git helpers in `apps/daemon` are operational code paths, not suggestions; changes there affect landing safety and need focused tests.
+
+## Self-update and lifecycle
+
+Runner self-update must drain or preserve active sessions deliberately. A machine that is updating should report that state, avoid accepting incompatible new work, and restart through the platform service path (`runner-launch-agent`/service modules). Process cleanup must use the process-tree helpers.
+
+## Computer and browser access
+
+`apps/daemon/src/computer/` provides high-privilege screen, browser and desktop capabilities. These are gated by host permissions and platform support. Foreground control is especially sensitive: use the existing permission guards and never bypass them because a test or demo is inconvenient.
+
+## Cross-platform truth
+
+Linux headless runners, macOS desktops and laptops do not have identical behavior. Keep capability checks runtime-driven rather than inferring from hostnames.
+
+## Agent runtimes
+
+Cairn has two agent roles with different runtime needs.
+
+## Coordinator
+
+The Coordinator is the personal-assistant loop in `apps/server/src/coordinator/`. It is always available to the owner, uses the configured model providers, and is responsible for conversation, memory, schedules, lightweight direct tools and deciding when work should become a task. It is not a code runner: heavy repository execution belongs on the execution plane.
+
+Coordinator-facing behavior should be implemented as explicit server services/tools. Do not shell out to arbitrary host commands from the Coordinator path.
+
+## Workers
+
+Workers execute tasks in `apps/daemon`. The daemon prepares a workspace, constructs the runtime environment, starts the selected agent runtime, relays input/output, watches completion, and handles stop/steer/resume behavior. The runner is responsible for process-tree cleanup and for preserving enough session identity to resume or inspect a run.
+
+The current worker implementation still contains step/harness-specific machinery (`step-*`, machine-loop and related modules). New architecture should move toward the unified runtime seam described in `docs/oar-vnext.md` instead of adding another one-off runtime path.
+
+## Runtime adapter contract
+
+A runtime adapter should expose a small contract rather than leaking CLI-specific behavior through the product:
+
+- install/auth/capability discovery,
+- model selection,
+- session start and resume,
+- structured event stream,
+- user input/steering/queueing,
+- approval and question handling,
+- abort/dispose and process cleanup,
+- token/quota/error classification where available.
+
+CLI-specific details belong inside the adapter. Product code should consume normalized states such as running, waiting for approval, needs input, rate limited, failed and completed.
+
+## Steering and control
+
+User input while a worker is busy must have one well-defined behavior per runtime:
+
+- steer/interrupt when the runtime supports it,
+- queue when it does not,
+- stop/abort through the runner control path.
+
+The UI and server should not invent divergent meanings for these actions. If a capability is unavailable, hide or explain the action instead of pretending it worked.
+
+## Reliability expectations
+
+- Runner reconnects must not duplicate externally visible work.
+- Process termination must include child processes, not only the top-level CLI.
+- Rate limits and auth failures are user-visible states, not stack traces.
+- Resume is a runtime capability; where unsupported, start a clearly marked new session rather than fabricating continuity.
+- Runtime tests should use recorded/fake harnesses in unit tests and real provider smoke only in explicitly marked integration paths.

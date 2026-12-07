@@ -1,0 +1,151 @@
+# Server rules
+
+This file is read before editing anything under `apps/server`. It merges the former
+architecture notes for data, tasks, channels and MCP; keep it current in the same
+change that alters the behavior it describes.
+
+## Data and storage
+
+## Authoritative state
+
+`apps/server` uses SQLite through Drizzle. The schema is the source of truth for low-frequency product state: teams, projects, tasks, schedules, messages, machines, credentials metadata, memory metadata and operational records. Runtime secrets or tokens are stored only in the designated secret storage paths, never in ordinary text fields.
+
+Schema changes must be real migrations:
+
+1. edit the Drizzle schema,
+2. run the package's `db:generate`,
+3. inspect the generated migration,
+4. run `db:check` or the repository-level migration validation before landing.
+
+Do not edit applied migrations to hide drift. If production needs a repair, use the explicit operational migration-repair path and document the reason in the change.
+
+## Data home
+
+A self-hosted control plane keeps its mutable product data under its Cairn data directory (normally `~/.cairn` on the server host). Treat that directory as private machine state:
+
+- database files and migration metadata,
+- uploaded files and deliverables,
+- runtime/session artifacts needed for resume,
+- OAuth tokens and other secrets,
+- service logs and diagnostic state.
+
+Backups are operational requirements, not optional artifacts. Use `docs/ops/database-backup.md` and `scripts/ops/backup-server-db.sh`; restore behavior is exercised by the restore-drill scripts.
+
+## Streams and transcripts
+
+Agent output is high-volume and often incremental. The server and runner use structured records rather than scraping terminal text whenever the runtime exposes structured events. Persist enough session metadata to support reconnect, resume, auditing and user-facing paging, but do not copy entire transcripts into relational rows unless the product query needs them there.
+
+When adding a stream event, define its ownership clearly:
+
+- server-owned status transitions belong in server state,
+- runtime-owned output belongs in runtime/session records,
+- UI projection belongs in web selectors and must not become a third source of truth.
+
+## Attachments and deliverables
+
+User files, generated artifacts and task outputs are binary/data artifacts. Store them through the existing upload/deliverable paths, with size/type validation at the API boundary. A link in a transcript is a reference to stored content, not the content itself.
+
+## Memory
+
+Coordinator memory is product data with retention and privacy implications. Keep memory entries inspectable in the UI, scoped to the correct project/team context, and out of worker prompts unless deliberately injected by the context-building path. Memory writes are not a bypass around user intent: a worker should not silently mutate long-term memory as a side effect of code execution.
+
+## External effects
+
+Git pushes, PR edits, messages, emails, webhook calls and deployment actions are external effects. Record enough local state to make retries idempotent and user-visible. Prefer explicit user/system action records over hidden fire-and-forget calls.
+
+## Tasks and execution flow
+
+A task is the unit of delegated work. It carries intent, project context, assignment/routing information, execution state and user-visible results. The Coordinator can create tasks, but execution belongs to runners.
+
+## Lifecycle
+
+The exact status names live in shared/server schema and UI selectors; keep them synchronized. Conceptually a task moves through:
+
+1. created/triaged,
+2. waiting for an eligible machine/runtime,
+3. running on a runner,
+4. waiting on the owner for a question/approval when needed,
+5. completed, failed, stopped or blocked,
+6. review/merge/follow-up where applicable.
+
+Do not represent waiting states by overloading running. The UI and notification system depend on knowing who is blocking progress.
+
+## Assignment
+
+A task has a project/repository context and may prefer or require a machine/runtime. Routing should use registered machine capabilities and current availability. If no suitable machine exists, say so explicitly.
+
+## Workspace and git outcome
+
+Code tasks normally use isolated runner workspaces/worktrees. Completion may produce commits, diffs, files, reports or external actions. The result must be inspectable before merge unless the user explicitly chose an automatic path. Local merge helpers and push/PR behavior are part of the product, not incidental shell commands.
+
+## Review and merge
+
+Review outcomes belong in product state. When a task is part of a landing flow, use the repository's real merge queue/preflight contracts rather than a task-local shortcut. A failed merge or test is a first-class state that can trigger repair/follow-up work.
+
+## Follow-up and retries
+
+Retries should be explicit and bounded. Preserve the relationship between an original run and its retry/follow-up so the user can understand why work restarted. Do not silently loop failed workers.
+
+## Future DAG execution
+
+The dependency-stacked multi-node execution model is an active direction, not yet the whole current system. The current target and migration rules are documented in `docs/oar-vnext.md`; avoid adding another parallel task-orchestration model outside that path.
+
+## Channels and notifications
+
+Cairn meets the owner where they already are: web/desktop UI, IM, mail, schedules and push notifications. These are entry and notification channels, not separate agents.
+
+## Inbound channels
+
+IM/mail/webhook routes live in `apps/server/src/routes-im.ts`, `routes-mail.ts`, `routes-schedule-webhook.ts` and related services. Every inbound message must be authenticated/validated at the boundary, normalized into product state, and then handed to the Coordinator or task system. Do not let channel-specific payload shapes leak deep into orchestration logic.
+
+## Presence-aware outbound routing
+
+`notification-router.ts` decides where a user-visible event should go based on presence and channel configuration. Use it for events such as needs-you, task completion/failure, approval requests and important errors. Do not bypass it with one-off direct sends unless the event is genuinely channel-specific.
+
+Routing should prefer the active desktop/web surface when the owner is present and use IM/mail/push when away. Duplicate notifications are a product bug; if retries are needed, make them idempotent.
+
+## Worker questions and approvals
+
+`worker-question-forward.ts` carries worker questions toward the owner and returns answers to the waiting worker. A question is part of the worker/session state machine: unanswered, answered, expired or superseded. The UI should show the question where the work lives and, when presence routing requires it, forward a concise actionable copy to the owner.
+
+## Schedules
+
+Schedules are server-owned persistent state. A schedule wake should create or trigger exactly the work requested, even across server restarts. Missed/late behavior must be explicit; do not silently skip user-visible scheduled work.
+
+## Copy and identity
+
+Channel copy is user-facing product copy. Say what happened and what action is available. Automated messages should identify as Cairn/agent output where the channel requires it, and must not leak private repo paths, secrets or raw exception text.
+
+## MCP and tools
+
+Cairn uses MCP in two directions:
+
+1. agents receive tools through MCP-compatible bridges, and
+2. Cairn may expose selected product capabilities as tools to agents.
+
+## Configuration ownership
+
+MCP server definitions are configuration, not code. They belong in the existing settings/configuration path and may carry references to secrets, but never plaintext secret values in docs or fixtures. Validate configuration before storing or using it; a malformed config should fail closed.
+
+There are three common server kinds:
+
+- local stdio servers launched in the execution environment,
+- remote HTTP/SSE servers reached over the network,
+- Cairn-native bridges that expose host, browser or product capabilities.
+
+## Secrets and OAuth
+
+OAuth tokens and API keys live in the control-plane secret store or the approved machine credential path. A runner receives only the scoped environment/bridge access needed for the task. Logs, event streams and error reports must redact secret-shaped values; `scripts/ops/secret-scan.mjs` and the public-content gate are the repository-level backstop, not the first line of defense.
+
+Remote OAuth flows should use the existing relay/callback design so a headless server can complete a browser-based authorization without copying tokens through chat.
+
+## Tool exposure rules
+
+- Expose the smallest useful capability set to each runtime.
+- Host-shell, browser-control and computer-control tools are high privilege; they must stay behind the runner host-permission path.
+- Tool names and schemas are contracts. Renaming or deleting one requires checking all callers, tests and docs.
+- A tool that performs an external effect must validate input at the server boundary and make the effect visible in product state where practical.
+
+## Debugging
+
+When a tool path fails, reproduce with the smallest direct call first, then trace bridge transport, runtime serialization and server authorization in that order. Do not debug MCP behavior only through a full agent prompt unless the prompt construction itself is the suspected cause.

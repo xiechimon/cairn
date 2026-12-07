@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { allocateStackPorts } from '../.claude/skills/verify-cairn/scripts/stack-record.mjs';
+import { allocateStackPorts } from '../.agents/skills/verify-cairn/scripts/stack-record.mjs';
 import * as heavySlots from './heavy-slots.mjs';
 import {
   acquireSlot,
@@ -1202,7 +1202,7 @@ second.release();
   }
 });
 
-const launchScript = resolve('.claude/skills/verify-cairn/scripts/launch.mjs');
+const launchScript = resolve('.agents/skills/verify-cairn/scripts/launch.mjs');
 
 const startLiveStackHolder = (env) =>
   watch(
@@ -1231,11 +1231,11 @@ function fakeStackRepo(dir, name) {
   symlinkSync(resolve('scripts'), join(root, 'scripts'));
   copyFileSync(launchScript, join(skill, 'launch.mjs'));
   copyFileSync(
-    resolve('.claude/skills/verify-cairn/scripts/stack-record.mjs'),
+    resolve('.agents/skills/verify-cairn/scripts/stack-record.mjs'),
     join(skill, 'stack-record.mjs'),
   );
   copyFileSync(
-    resolve('.claude/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
+    resolve('.agents/skills/verify-cairn/scripts/hc-terminal-reaper.mjs'),
     join(skill, 'hc-terminal-reaper.mjs'),
   );
   writeFileSync(join(root, 'apps', 'server', 'package.json'), '{}\n');
@@ -1459,7 +1459,7 @@ test('launch bounds default idle and max lifetimes, waitReady timeout, and clear
   assert.match(source, /allocateStackPorts/);
   assert.match(source, /rmSync\(portsFile, \{ force: true \}\)/);
   const sweepSource = readFileSync(
-    resolve('.claude/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),
+    resolve('.agents/skills/verify-cairn/scripts/drive-1136-stale-sweep.mjs'),
     'utf8',
   );
   assert.match(sweepSource, /requireStack/);

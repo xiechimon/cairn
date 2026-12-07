@@ -135,7 +135,7 @@ describe('hc parity: skills, MCP and brief sync into every task', () => {
     expect(spawns).toHaveLength(1);
     const paths = writes.map((w) => w.path);
     expect(paths).toContain('.cairn/skills/skill-a/SKILL.md');
-    expect(paths).toContain('.claude/skills/skill-a/SKILL.md');
+    expect(paths).toContain('.agents/skills/skill-a/SKILL.md');
     expect(paths).toContain('.cairn/mcp.json');
     expect(paths).toContain('.cairn/brief.md');
     const mcpJson = writes.find((w) => w.path === '.cairn/mcp.json');

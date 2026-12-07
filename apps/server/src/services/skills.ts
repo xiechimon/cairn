@@ -150,7 +150,7 @@ function assertCairnOwnsEntry(path: string): void {
   if (shared) {
     throw new HttpError(
       409,
-      `refusing to delete ${path}: it lives in a skills directory that other agent tools share (~/.agents/skills or ~/.claude/skills), which Cairn only reads`,
+      `refusing to delete ${path}: it lives in a skills directory that other agent tools share (~/.agents/skills or ~/.agents/skills), which Cairn only reads`,
     );
   }
 }
@@ -159,7 +159,7 @@ export function assertCairnWritable(path: string): void {
   if (isInsideSharedSkillRoot(path)) {
     throw new HttpError(
       409,
-      `refusing to write ${path}: it is inside a skills directory that other agent tools share (~/.agents/skills or ~/.claude/skills), which Cairn only reads; point CAIRN_SKILLS_DIR at a Cairn-owned directory`,
+      `refusing to write ${path}: it is inside a skills directory that other agent tools share (~/.agents/skills or ~/.agents/skills), which Cairn only reads; point CAIRN_SKILLS_DIR at a Cairn-owned directory`,
     );
   }
 }
