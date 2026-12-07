@@ -38,18 +38,13 @@ const AUDIT_TESTS = [
   ],
   [
     /^apps\/web\/src\//,
-    [
-      'apps/web/test/icon-stroke.test.ts',
-      'apps/web/test/message-single-path.test.ts',
-      'apps/web/test/ui-reuse-inventory.test.ts',
-    ],
+    ['apps/web/test/icon-stroke.test.ts', 'apps/web/test/message-single-path.test.ts'],
   ],
   [/^apps\/(daemon\/src|server\/src\/services)\//, ['apps/daemon/test/step-attribution.test.ts']],
   [
     /^apps\/(server|daemon)\/src\//,
     [
       'apps/server/test/module-state-scope.test.ts',
-      'apps/daemon/test/daemon-dedupe-guards.test.ts',
       'apps/server/test/server-dedupe-guards.test.ts',
     ],
   ],

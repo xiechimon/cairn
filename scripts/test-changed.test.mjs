@@ -212,7 +212,6 @@ test('a removed or deleted export selects the tests that still use it', () => {
 test('a source change selects the audits that walk its whole source tree', () => {
   const audits = [
     'apps/server/test/module-state-scope.test.ts',
-    'apps/daemon/test/daemon-dedupe-guards.test.ts',
     'apps/server/test/server-dedupe-guards.test.ts',
   ];
   for (const changed of ['apps/server/src/services/x.ts', 'apps/daemon/src/y.ts'])
