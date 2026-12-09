@@ -1,4 +1,4 @@
-import { statSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
@@ -90,7 +90,10 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
       expect(statSync(authPath).mode & 0o777).toBe(0o600);
 
       const models = JSON.parse(readFileSync(modelsPath, 'utf8')) as {
-        providers: Record<string, { baseUrl: string; apiKey?: string; models: Array<{ id: string }> }>;
+        providers: Record<
+          string,
+          { baseUrl: string; apiKey?: string; models: Array<{ id: string }> }
+        >;
       };
       expect(models.providers['host-existing']?.baseUrl).toBe('https://host.example.test/v1');
       expect(models.providers['journey-gateway']?.baseUrl).toBe('http://127.0.0.1:41234/v1');
@@ -149,7 +152,12 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
         return { kind: 'accepted' } as never;
       },
       async deliver() {
-        return { landed: 'rejected', inputId: 'in-1', code: 'unsupported', reason: 'not needed' } as never;
+        return {
+          landed: 'rejected',
+          inputId: 'in-1',
+          code: 'unsupported',
+          reason: 'not needed',
+        } as never;
       },
       rawEvents(listener: (record: never) => void) {
         listeners.add(listener);
@@ -190,11 +198,7 @@ describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
       expect(result.status).toBe('completed');
       expect(result.assistantText).toBe('Answered.');
 
-      const tu = db
-        .select()
-        .from(tokenUsage)
-        .where(eq(tokenUsage.buildId, 'thread-usage-1'))
-        .all();
+      const tu = db.select().from(tokenUsage).where(eq(tokenUsage.buildId, 'thread-usage-1')).all();
       expect(tu).toHaveLength(1);
       expect(tu[0]?.model).toBe('journey-gateway/journey-model');
       expect(tu[0]?.input).toBe(12000);
