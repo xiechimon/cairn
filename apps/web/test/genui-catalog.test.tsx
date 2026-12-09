@@ -9,7 +9,7 @@ import { GenuiSurface } from '../src/genui/surface.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 
 function renderMarkup(node: ReactElement): string {
-  return renderToStaticMarkup(createElement(I18nProvider, { initialLocale: 'en' }, node));
+  return renderToStaticMarkup(createElement(I18nProvider, { initialLocale: 'en', children: node }));
 }
 
 afterEach(() => {
