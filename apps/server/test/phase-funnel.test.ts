@@ -1,17 +1,10 @@
 import { todoDocEventSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { todo as todoTable } from '../src/db/schema.js';
-import { startBuilds } from '../src/services/builds.js';
+import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
+import { newUuidv7 } from '../src/lib/ids.js';
 import { setTodoPhase } from '../src/services/todos.js';
-import {
-  bootServer,
-  insertMachine,
-  openStream,
-  postProject,
-  req,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, openStream, postProject, req, type TestServer } from './helpers.js';
 
 async function withConfirmTodo(): Promise<TestServer & { todoId: string }> {
   const s = bootServer({ pingIntervalMs: 100 });
@@ -19,12 +12,22 @@ async function withConfirmTodo(): Promise<TestServer & { todoId: string }> {
   const todoDoc = (await (
     await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: '写周报', spec: '' })
   ).json()) as { id: string };
-  insertMachine(s);
-  startBuilds(s.svc, {
-    projectId,
-    todoIds: [todoDoc.id],
-  });
-  setTodoPhase(s.svc, todoDoc.id, 'planning');
+  // The legacy step queue is retired; seed the live build row that a queued
+  // OAR session leaves behind before driving the phase transitions.
+  const buildId = newUuidv7();
+  s.db
+    .insert(buildTable)
+    .values({
+      id: buildId,
+      todoId: todoDoc.id,
+      withPlan: false,
+      triggerSource: 'user',
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db.update(todoTable).set({ latestBuildId: buildId }).where(eq(todoTable.id, todoDoc.id)).run();
+  // OAR vNext drops the todo -> planning edge; an unstarted task moves straight
+  // to confirm when a plan is presented.
   setTodoPhase(s.svc, todoDoc.id, 'confirm');
   return { ...s, todoId: todoDoc.id };
 }

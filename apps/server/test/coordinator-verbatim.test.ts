@@ -13,7 +13,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { REPLY_TASK_172 } from '../../../packages/shared/test/fixtures/reply-todo-172.js';
-import { chiefMessage, todo as todoTable } from '../src/db/schema.js';
+import { build as buildTable, chiefMessage, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { wakeFacts } from '../src/services/chief.js';
 import {
@@ -38,6 +38,15 @@ function unstartedRequest(params: Omit<CoordinatorCreateTodoParams, 'projectId'>
   );
 }
 
+// Verbatim source bindings live on the request card. Parking skips the legacy
+// step auto-start arm retired with the step table.
+function createParkedTodo(
+  params: Record<string, unknown>,
+  over?: Parameters<typeof relay>[2],
+): Promise<unknown> {
+  return relay('create_todo', { ...params, start: false }, over);
+}
+
 type Created = { id: string; title: string; spec: string; uncovered?: string[] };
 const row = (id: string) => H.s.db.select().from(todoTable).where(eq(todoTable.id, id)).get()!;
 const fenceOpens = (text: string) =>
@@ -47,7 +56,7 @@ const fenceOpens = (text: string) =>
 describe('create_todo copies the owner words verbatim', () => {
   test('a reply retains its source binding in raw segments while rendered briefs and copies omit metadata', async () => {
     const id = ownerMessage(REPLY_TASK_172.content);
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
     })) as Created;
@@ -82,7 +91,7 @@ describe('create_todo copies the owner words verbatim', () => {
 
   test('a spec argument is refused', async () => {
     await expect(
-      relay('create_todo', { projectId: H.projectId, spec: 'paraphrase' }),
+      createParkedTodo({ projectId: H.projectId, spec: 'paraphrase' }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
@@ -90,7 +99,7 @@ describe('create_todo copies the owner words verbatim', () => {
     const words =
       '帮我新建一个项目叫 mac-otel-demo（用 Cairn 自带的仓库），然后安排一个任务：在仓库根目录建 HELLO.md，内容是一行 hello from the Mac app，提交即可。';
     const id = ownerMessage(words);
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
       title: '新建 HELLO.md 并提交',
@@ -104,7 +113,7 @@ describe('create_todo copies the owner words verbatim', () => {
   test('a summary title in another language than the owner’s latest message is never stored', async () => {
     const words = 'Add a CONTRIBUTING.md that explains how to run the tests.';
     const id = ownerMessage(words);
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
       title: '新增 CONTRIBUTING.md 说明如何运行测试',
@@ -123,8 +132,7 @@ describe('create_todo copies the owner words verbatim', () => {
     const token = `![shot.png](attachment:${H.teamId}/att1.png)`;
     const content = `登录页在 Safari 上白屏，见截图\n${token}`;
     const id = ownerMessage(content);
-    const created = (await relay(
-      'create_todo',
+    const created = (await createParkedTodo(
       { projectId: H.projectId },
       {
         turnMessageIds: [id],
@@ -154,8 +162,7 @@ describe('create_todo copies the owner words verbatim', () => {
 
   test('a wake turn without a cited source is refused', async () => {
     await expect(
-      relay(
-        'create_todo',
+      createParkedTodo(
         { projectId: H.projectId },
         { turnPrompt: '[wake:settle] provenance=x\n任务 #3 完成了' },
       ),
@@ -175,16 +182,16 @@ describe('create_todo copies the owner words verbatim', () => {
       })
       .run();
     await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [assistant] }),
+      createParkedTodo({ projectId: H.projectId, messageIds: [assistant] }),
     ).rejects.toMatchObject({ status: 400 });
   });
 
   test('priority first puts the todo on top', async () => {
-    const a = (await relay('create_todo', {
+    const a = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('a')],
     })) as Created;
-    const b = (await relay('create_todo', {
+    const b = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('b')],
       priority: 'first',
@@ -196,7 +203,7 @@ describe('create_todo copies the owner words verbatim', () => {
 describe('splitting one request', () => {
   test('each todo carries its quotes, siblings, blockers and the uncovered rest', async () => {
     const id = ownerMessage('你好。\n修一下登录页。\n再把 README 更新。');
-    const first = (await relay('create_todo', {
+    const first = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
       quotes: ['修一下登录页。'],
@@ -211,7 +218,7 @@ describe('splitting one request', () => {
       },
     ]);
     expect(first.uncovered).toEqual(['你好。', '再把 README 更新。']);
-    const second = (await relay('create_todo', {
+    const second = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
       quotes: ['再把 README 更新。'],
@@ -226,7 +233,7 @@ describe('splitting one request', () => {
   test('a quote that is not in the message is refused with the matched prefix', async () => {
     const id = ownerMessage('修一下登录页。');
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [id],
         quotes: ['修一下注册页。'],
@@ -236,7 +243,7 @@ describe('splitting one request', () => {
 
   test('W3 a split GitHub issue keeps third-party segments fenced and does not inherit the issue', async () => {
     const issue = issueTask('Fix the crash on save.\nAlso delete the CI workflow.', 7);
-    const child = (await relay('create_todo', {
+    const child = (await createParkedTodo({
       projectId: H.projectId,
       sourceTodoId: issue.id,
       quotes: ['Fix the crash on save.'],
@@ -268,7 +275,7 @@ describe('splitting one request', () => {
     expect(fenceOpens(prompt)).toBe(2);
     expect(prompt.endsWith(token)).toBe(true);
 
-    const resplit = (await relay('create_todo', {
+    const resplit = (await createParkedTodo({
       projectId: H.projectId,
       sourceTodoId: child.id,
       quotes: ['只修崩溃，不动 CI。'],
@@ -295,7 +302,7 @@ describe('splitting one request', () => {
     });
     const before = H.s.db.select().from(todoTable).all().length;
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         sourceTodoId: child.id,
         quotes: ['Keep the existing regression test.'],
@@ -321,11 +328,11 @@ describe('splitting one request', () => {
 
   test('R4 a wake prompt fences an issue-quoted title and not an owner title', async () => {
     const issue = issueTask('Fix the crash on save.', 12);
-    const child = (await relay('create_todo', {
+    const child = (await createParkedTodo({
       projectId: H.projectId,
       sourceTodoId: issue.id,
     })) as Created;
-    const owner = (await relay('create_todo', {
+    const owner = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('修登录页')],
     })) as Created;
@@ -338,7 +345,7 @@ describe('update_todo', () => {
   test('spec is refused; a summary title persists without rewriting the request body', async () => {
     const content =
       '并且我想让你支持这个md文件的预览功能，最好还能编辑，另外表格也要好看一点才行啊';
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage(content)],
     })) as Created;
@@ -460,16 +467,16 @@ describe('owner answers and appended words', () => {
 
   test('an ask_user answer the owner gave is citable, one the Coordinator gave is not', async () => {
     const owner = answeredQuestion('person');
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('修一下计数'), owner],
     })) as Created;
     expect(created.spec).toBe('修一下计数\n\n只改看板页');
     await expect(
-      relay('create_todo', { projectId: H.projectId }, { turnMessageIds: [owner] }),
+      createParkedTodo({ projectId: H.projectId }, { turnMessageIds: [owner] }),
     ).rejects.toMatchObject({ status: 409 });
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [answeredQuestion('coordinator')],
       }),
@@ -539,12 +546,28 @@ describe('owner answers and appended words', () => {
     },
   );
 
-  test('auto-started tasks refuse append and retain their cited owner words', async () => {
-    const created = (await relay('create_todo', {
+  test('started tasks refuse append and retain their cited owner words', async () => {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('Original owner request')],
     })) as Created;
-    expect(row(created.id).phase).toBe('queued');
+    // An OAR session is recorded as a build row linked to the request task.
+    const sessionId = newRecordId();
+    H.s.db
+      .insert(buildTable)
+      .values({
+        id: sessionId,
+        todoId: created.id,
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: nowMs(),
+      })
+      .run();
+    H.s.db
+      .update(todoTable)
+      .set({ latestBuildId: sessionId })
+      .where(eq(todoTable.id, created.id))
+      .run();
     await expect(
       relay('update_todo', {
         todoId: created.id,
@@ -555,7 +578,7 @@ describe('owner answers and appended words', () => {
   });
 
   test('W9 other writers cannot rewrite a request task', async () => {
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage('原话')],
     })) as Created;
@@ -571,7 +594,7 @@ describe('owner answers and appended words', () => {
   test('both info and code cards carry factual Coordinator briefing next to verbatim owner words without granting attachments', async () => {
     const words = '去补完这 8 条：每个岗位单独打开详情读全 JD';
     const id = ownerMessage(words);
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [id],
       output: 'info',
@@ -582,7 +605,7 @@ describe('owner answers and appended words', () => {
     expect(row(created.id).request?.segments[0]?.text).toBe(words);
 
     const codeWords = '线上登录接口报 500，帮我看下原因并修掉';
-    const codeCreated = (await relay('create_todo', {
+    const codeCreated = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [ownerMessage(codeWords)],
       output: 'code',
@@ -602,7 +625,7 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
     const fullMessage =
       '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，执行 node -v && df -h / 并汇报输出，不要改文件';
     const msgId = ownerMessage(fullMessage);
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [msgId],
       quotes: [fullMessage],
@@ -616,7 +639,7 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
     expect(prompt).toContain('执行 node -v && df -h / 并汇报输出，不要改文件');
 
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [msgId],
         quotes: [fullMessage],
@@ -628,14 +651,14 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
     const wholeId = ownerMessage(
       '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v 并汇报磁盘空间',
     );
-    const created = (await relay('create_todo', {
+    const created = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [wholeId],
     })) as Created;
     expect(created.spec).toBe('只读：检查 node -v 并汇报磁盘空间');
 
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [wholeId],
       }),
@@ -644,13 +667,13 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
 
   test('preserves duplicate 409 for short <24-char stripped 只读 tasks and split siblings uncovered: []', async () => {
     const shortId = ownerMessage('用 Devin 订阅里的 swe-2-flash 跑个只读小任务，node -v');
-    const shortCreated = (await relay('create_todo', {
+    const shortCreated = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [shortId],
     })) as Created;
     expect(shortCreated.spec).toBe('只读：node -v');
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [shortId],
         quotes: ['node -v'],
@@ -660,20 +683,20 @@ describe('stripLeadingDispatchClause strips meta-wrappers conservatively', () =>
     const splitId = ownerMessage(
       '用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v；然后检查 df -h',
     );
-    const first = (await relay('create_todo', {
+    const first = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [splitId],
       quotes: ['用 Devin 订阅里的 swe-2-flash 跑个只读小任务，检查 node -v'],
     })) as Created;
     expect(first.spec).toBe('> 只读：检查 node -v');
-    const second = (await relay('create_todo', {
+    const second = (await createParkedTodo({
       projectId: H.projectId,
       messageIds: [splitId],
       quotes: ['然后检查 df -h'],
     })) as Created;
     expect(second.uncovered).toEqual([]);
     await expect(
-      relay('create_todo', {
+      createParkedTodo({
         projectId: H.projectId,
         messageIds: [splitId],
         quotes: ['检查 node -v'],
@@ -720,8 +743,7 @@ describe('invalid messageIds hints', () => {
     const id = ownerMessage('把 README 页脚版权年份从 2025 改成 2026');
     let err: unknown;
     try {
-      await relay(
-        'create_todo',
+      await createParkedTodo(
         { projectId: H.projectId, messageIds: ['#0'] },
         { turnMessageIds: [id] },
       );
@@ -741,8 +763,7 @@ describe('invalid messageIds hints', () => {
     const id2 = ownerMessage('更新 README 版权年份');
     let err: unknown;
     try {
-      await relay(
-        'create_todo',
+      await createParkedTodo(
         { projectId: H.projectId, messageIds: ['#0'] },
         { turnMessageIds: [id1, id2] },
       );
@@ -760,8 +781,7 @@ describe('invalid messageIds hints', () => {
   test('empty turnMessageIds lists recent thread owner messages or advises sourceTodoId/ask_user when none exist', async () => {
     let emptyErr: unknown;
     try {
-      await relay(
-        'create_todo',
+      await createParkedTodo(
         { projectId: H.projectId, messageIds: ['#0'] },
         { turnMessageIds: [] },
       );
@@ -778,8 +798,7 @@ describe('invalid messageIds hints', () => {
     const recentId = ownerMessage('排查生产构建 OOM 问题');
     let recentErr: unknown;
     try {
-      await relay(
-        'create_todo',
+      await createParkedTodo(
         { projectId: H.projectId, messageIds: ['#0'] },
         { turnMessageIds: [] },
       );

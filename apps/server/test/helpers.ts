@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -14,7 +15,7 @@ import {
 import type BetterSqlite from 'better-sqlite3';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { onTestFinished } from 'vitest';
+import { afterAll, afterEach, beforeEach, onTestFinished } from 'vitest';
 import webpush from 'web-push';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDirs } from '../../../scripts/test-tmpdir.mjs';
@@ -52,6 +53,62 @@ import { setTodoPhase } from '../src/services/todos.js';
 import { rejectingGithubFetch } from './network-guard.js';
 
 warmMemoryDbImage();
+
+/**
+ * `onTestFinished` only registers when bootServer is called inside a test. A
+ * server booted at module scope or in beforeAll otherwise leaves its temp dirs
+ * (homeDir/dataDir among them) behind, and a worker killed before its own
+ * hooks run leaves them behind too. Keep a module-level safety net so every
+ * allocation is released even when the per-test hook never registered or the
+ * test failed.
+ */
+type ServerCleanup = () => void | Promise<void>;
+const liveCleanups = new Set<ServerCleanup>();
+const allOwnedDirs = new Set<string>();
+let cleanupsAtTestStart = new Set<ServerCleanup>();
+
+async function runCleanup(cleanup: ServerCleanup): Promise<void> {
+  try {
+    await cleanup();
+  } catch {
+    // Cleanup must never mask the original test failure.
+  }
+}
+
+// OAR stream stores lazily recreate `<homeDir>/streams` after a server has
+// been disposed, which re-creates the home directory itself. Once released,
+// the path is no longer tracked by test-tmpdir, so sweep it directly at the
+// end of the file and again at process exit.
+function removeRecreatedTempDirs(): void {
+  for (const dir of allOwnedDirs) {
+    if (!existsSync(dir)) continue;
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // A concurrent sweep may have removed it already.
+    }
+  }
+}
+
+beforeEach(() => {
+  cleanupsAtTestStart = new Set(liveCleanups);
+});
+
+afterEach(async () => {
+  for (const cleanup of [...liveCleanups]) {
+    if (!cleanupsAtTestStart.has(cleanup)) await runCleanup(cleanup);
+  }
+});
+
+afterAll(async () => {
+  for (const cleanup of [...liveCleanups]) await runCleanup(cleanup);
+  liveCleanups.clear();
+  removeRecreatedTempDirs();
+});
+
+process.once('exit', () => {
+  removeRecreatedTempDirs();
+});
 
 export interface LegacyWorldIds {
   userId: string;
@@ -146,6 +203,7 @@ export function bootServer(
   const takeDir = (prefix: string): string => {
     const dir = makeTestTempDir(prefix);
     ownedDirs.push(dir);
+    allOwnedDirs.add(dir);
     return dir;
   };
   const reposDir = opts.reposDir ?? takeDir('server-repos-');
@@ -160,6 +218,8 @@ export function bootServer(
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    liveCleanups.delete(dispose);
+    liveCleanups.delete(shutdownMail);
     releaseTestTempDirs(ownedDirs.splice(0));
   };
   const oauthStates: AppContext['oauthStates'] = new Map();
@@ -177,6 +237,11 @@ export function bootServer(
       }),
     backoff: { initialMs: 10, maxMs: 40 },
   });
+  const shutdownMail = async (): Promise<void> => {
+    await mail.shutdown();
+  };
+  liveCleanups.add(dispose);
+  liveCleanups.add(shutdownMail);
   try {
     const appContext: AppContext = {
       remote: {

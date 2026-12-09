@@ -46,7 +46,10 @@ function contentsIn(threadId: string): Record<string, unknown>[] {
 }
 
 async function createFromMain(): Promise<string> {
-  const out = (await relay('create_todo', ownerTodo('给 demo 补一页 Q3 复盘'))) as { id: string };
+  // The legacy auto-start arm of create_todo is retired with the step queue;
+  // park the card so the test exercises the live project-channel copy path.
+  const params = ownerTodo('给 demo 补一页 Q3 复盘');
+  const out = (await relay('create_todo', { ...params, start: false })) as { id: string };
   return out.id;
 }
 

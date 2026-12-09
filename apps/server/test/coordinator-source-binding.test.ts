@@ -10,6 +10,15 @@ registerChiefHarness();
 
 const message = (text: string) => seedOwnerMessage(H.s.db, H.threadId, text);
 
+// Source bindings live on the request card; parking skips the legacy step
+// auto-start arm retired with the step table.
+function createTodo(
+  params: Record<string, unknown>,
+  over?: Parameters<typeof relay>[2],
+): Promise<unknown> {
+  return relay('create_todo', { ...params, start: false }, over);
+}
+
 function unstarted(messageIds: string[]) {
   return createRequestTodo(
     toolDeps(),
@@ -30,7 +39,7 @@ describe('Coordinator source bindings', () => {
       { projectId: H.projectId, messageIds: [preview], output: 'info' },
       { projectId: H.projectId, messageIds: [caret] },
     ]) {
-      outcomes.push(await Promise.allSettled([relay('create_todo', params, turn)]));
+      outcomes.push(await Promise.allSettled([createTodo(params, turn)]));
     }
     expect(outcomes.flat().map((result) => result.status)).toEqual([
       'rejected',
@@ -49,8 +58,8 @@ describe('Coordinator source bindings', () => {
     const request = message('Summarize 10 AI application developer jobs on BOSS.');
     const followUp = message('The BOSS window is the private browser.');
     const turn = { turnMessageIds: [followUp] };
-    await relay('create_todo', { projectId: H.projectId }, turn);
-    await relay('create_todo', { projectId: H.projectId, messageIds: [request] }, turn);
+    await createTodo({ projectId: H.projectId }, turn);
+    await createTodo({ projectId: H.projectId, messageIds: [request] }, turn);
     const rows = H.s.db.select().from(todo).all();
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => row.request?.segments.map((segment) => segment.source))).toEqual([
@@ -109,7 +118,7 @@ describe('Coordinator source bindings', () => {
       if (state === 'archived task') {
         H.s.db.update(todo).set({ archivedAt: Date.now() }).where(eq(todo.id, first.id)).run();
       }
-      const second = (await relay('create_todo', {
+      const second = (await createTodo({
         projectId: H.projectId,
         messageIds: [id],
       })) as { id: string };
@@ -121,11 +130,11 @@ describe('Coordinator source bindings', () => {
   test('a failed creation does not consume a source', async () => {
     const id = message('Fix the caret.');
     await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [id], dependsOn: ['missing'] }),
+      createTodo({ projectId: H.projectId, messageIds: [id], dependsOn: ['missing'] }),
     ).rejects.toMatchObject({ status: 404 });
-    await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [id] }),
-    ).resolves.toMatchObject({ spec: 'Fix the caret.' });
+    await expect(createTodo({ projectId: H.projectId, messageIds: [id] })).resolves.toMatchObject({
+      spec: 'Fix the caret.',
+    });
   });
 
   test('quotes explicitly allow a split after a whole-message binding', async () => {
@@ -133,21 +142,21 @@ describe('Coordinator source bindings', () => {
     unstarted([id]);
     for (const quote of ['Fix the caret.', 'Add preview.']) {
       await expect(
-        relay('create_todo', { projectId: H.projectId, messageIds: [id], quotes: [quote] }),
+        createTodo({ projectId: H.projectId, messageIds: [id], quotes: [quote] }),
       ).resolves.toMatchObject({ spec: `> ${quote}` });
     }
   });
 
   test('a later whole-message task can follow a quoted split', async () => {
     const id = message('Fix the caret. Add preview.');
-    await relay('create_todo', {
+    await createTodo({
       projectId: H.projectId,
       messageIds: [id],
       quotes: ['Fix the caret.'],
     });
-    await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [id] }),
-    ).resolves.toMatchObject({ spec: 'Fix the caret. Add preview.' });
+    await expect(createTodo({ projectId: H.projectId, messageIds: [id] })).resolves.toMatchObject({
+      spec: 'Fix the caret. Add preview.',
+    });
   });
 
   test('append can bind a message another task already cites', async () => {
@@ -171,7 +180,7 @@ describe('Coordinator source bindings', () => {
       const id = message('Fix the caret.');
       const create = async () =>
         entry === 'tool'
-          ? relay('create_todo', { projectId: H.projectId, messageIds: [id, id] })
+          ? createTodo({ projectId: H.projectId, messageIds: [id, id] })
           : unstarted([id, id]);
       await expect(create()).rejects.toMatchObject({ status: 400 });
       expect(H.s.db.select().from(todo).all()).toHaveLength(0);
@@ -200,8 +209,8 @@ describe('Coordinator source bindings', () => {
     const first = unstarted([message('Add preview.')]);
     const id = message('Use Markdown.');
     await relay('update_todo', { todoId: first.id, addMessageIds: [id] });
-    await expect(
-      relay('create_todo', { projectId: H.projectId, messageIds: [id] }),
-    ).rejects.toMatchObject({ status: 409 });
+    await expect(createTodo({ projectId: H.projectId, messageIds: [id] })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 });

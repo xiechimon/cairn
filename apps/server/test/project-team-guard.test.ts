@@ -81,7 +81,10 @@ function insertCrossTodo(): void {
 }
 
 async function createOwnTodo(): Promise<string> {
-  const created = (await relay('create_todo', ownerTodo('本队任务'))) as { id: string };
+  // The legacy auto-start arm is retired with the step queue; a parked card
+  // keeps the same cross-team guard under test without a runner.
+  const params = ownerTodo('本队任务');
+  const created = (await relay('create_todo', { ...params, start: false })) as { id: string };
   return created.id;
 }
 
@@ -136,7 +139,7 @@ describe('#1466 the chief tool surface: a cross-team project id = 404 (same shap
     expect(single.status).toBe(404);
     expect(single.message).toBe(`project ${PROJ_B}`);
     expect(todoState(CROSS)).toEqual({ phase: 'todo', builds: 0 });
-    expect(todoState(own)).toEqual({ phase: 'queued', builds: 1 });
+    expect(todoState(own)).toEqual({ phase: 'todo', builds: 0 });
     expect(chiefWatchIds()).toEqual([own]);
   });
 
@@ -156,7 +159,8 @@ describe('#1466 the chief tool surface: a cross-team project id = 404 (same shap
     );
     const docs = (await relay('docs', { projectId: H.projectId, paths: [] })) as { name: string };
     expect(docs.name).toBe('demo');
-    const created = (await relay('create_todo', ownerTodo('本队任务'))) as {
+    const params = ownerTodo('本队任务');
+    const created = (await relay('create_todo', { ...params, start: false })) as {
       id: string;
       projectId: string;
     };

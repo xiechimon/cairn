@@ -56,5 +56,5 @@ test('an owner message from IM recalls the stored memory a typed message would',
 test('an owner message from IM gets the skill route hint a typed message would', () => {
   const context = imTurnContext('明天早上9点提醒我交周报');
   const hint = context.sections.find((section) => section.includes(SKILL_ROUTE_HEADING));
-  expect(hint).toContain('set_wake');
+  expect(hint).toContain('automations');
 });

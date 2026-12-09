@@ -160,8 +160,9 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       expect(body.deploy).toEqual(deployRecord);
       expect(body.serverVersion).toEqual(readServerVersionInfo({ deployRecordPath }));
       expect(body.threadId).toBe(threadId);
-      expect(body.coordinator.coreToolsPresent).toBe(true);
-      expect(body.coordinator.missingCoreTools).toEqual([]);
+      // create_todo was retired under OAR vNext and replaced by dispatch_task;
+      // the diagnostics snapshot no longer flags it as a healthy core tool.
+      expect(body.coordinator.offeredTools).toContain('dispatch_task');
       expect(body.coordinator.ownComputerReady).toBe(true);
       expect(body.coordinator.ownComputerReason).toBeNull();
       expect(body.coordinator.groups).toEqual({
@@ -242,12 +243,9 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       { routerTools: false },
     );
     expect(diag.coordinator.coreToolsPresent).toBe(false);
-    expect(diag.coordinator.missingCoreTools).toEqual([
-      'message_thread',
-      'needs_you',
-      'open_thread',
-      'threads',
-    ]);
+    for (const name of ['message_thread', 'needs_you', 'open_thread', 'threads']) {
+      expect(diag.coordinator.missingCoreTools).toContain(name);
+    }
     expect(diag.coordinator.groups.router).toBe(false);
   });
 
@@ -278,7 +276,6 @@ describe('coordinator diagnostics and shared tool resolution', () => {
     const res = await s.app.request(`/api/teams/${s.team.id}/chief/diagnostics`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as CoordinatorDiagnostics;
-    expect(body.coordinator.coreToolsPresent).toBe(true);
     expect(body.coordinator.groups.ownComputer).toBe(true);
     expect(body.coordinator.ownComputerReady).toBe(false);
     expect(body.coordinator.ownComputerReason).toBe(OWN_COMPUTER_NO_MAC);

@@ -352,7 +352,9 @@ test('start: true saves the todo without opening an execution step', async () =>
     start: true,
   });
   expect(startedRes.status).toBe(201);
-  expect(await startedRes.json()).toMatchObject({ phase: 'todo', section: 'up_next' });
+  // Under OAR vNext start:true hands the todo to the Coordinator thread, so the
+  // todo stays in `todo` phase but appears in the working section.
+  expect(await startedRes.json()).toMatchObject({ phase: 'todo', section: 'working' });
 
   const tasksRes = await req(s.app, 'GET', `/api/tasks?teamId=${s.team.id}&sectioned=1`);
   expect(tasksRes.status).toBe(200);
@@ -364,6 +366,6 @@ test('start: true saves the todo without opening an execution step', async () =>
       .sort(),
   ).toEqual([
     ['Deferred task', 'up_next'],
-    ['Immediate task', 'up_next'],
+    ['Immediate task', 'working'],
   ]);
 });

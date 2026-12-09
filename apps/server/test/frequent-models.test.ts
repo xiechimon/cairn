@@ -26,6 +26,15 @@ import { insertClaudeSubscription, insertMachine, req, seedRoute } from './helpe
 
 registerChiefHarness();
 
+// Model routing is recorded on the request card itself; parking avoids the
+// legacy auto-start arm retired with the step queue.
+function parkedTodo(words: string, projectId?: string) {
+  return {
+    ...(projectId === undefined ? ownerTodo(words) : ownerTodo(words, projectId)),
+    start: false,
+  };
+}
+
 function frequent(...models: { provider: string; modelId: string; thinkingLevel?: 'high' }[]) {
   writeTopModels(
     H.s.db,
@@ -109,11 +118,11 @@ describe('the Coordinator picks a task model from the configured models', () => 
         ?.frequent,
     ).toBeUndefined();
     const created = (await relay('create_todo', {
-      ...ownerTodo('在 Mac mini 上用 Host model 整理文档'),
+      ...parkedTodo('在 Mac mini 上用 Host model 整理文档'),
       machine: machineId,
       model: 'antigravity/host-model',
     })) as { id: string; phase: string };
-    expect(created.phase).toBe('queued');
+    expect(created.phase).toBe('todo');
     expect(todoRow(created.id).routeOverride).toEqual({
       machineId,
       model: { provider: 'antigravity', modelId: 'host-model', thinkingLevel: null },
@@ -178,7 +187,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
     );
     frequent({ provider: 'antigravity', modelId: 'host-model' });
     const created = (await relay('create_todo', {
-      ...ownerTodo('写文档'),
+      ...parkedTodo('写文档'),
       machine: machineId,
       model: 'antigravity/host-model',
     })) as { id: string };
@@ -197,7 +206,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
       { provider: 'strong-gw', modelId: 'deep-model', thinkingLevel: 'high' },
     );
     const created = (await relay('create_todo', {
-      ...ownerTodo('重构整个调度器'),
+      ...parkedTodo('重构整个调度器'),
       model: 'deep-model',
     })) as { id: string };
     const row = todoRow(created.id);
@@ -229,7 +238,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
     });
     expect(refused.status).toBe(400);
     const created = (await relay('create_todo', {
-      ...ownerTodo('写文档'),
+      ...parkedTodo('写文档'),
       model: 'deep-model',
     })) as { id: string };
     expect(routeForStep(H.s.db, todoRow(created.id), 'build')).toMatchObject({
@@ -242,7 +251,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
     provider('stub-gw', 'fast-model');
     frequent({ provider: 'stub-gw', modelId: 'fast-model' });
     await expect(
-      relay('create_todo', { ...ownerTodo('写文档'), model: 'other-model' }),
+      relay('create_todo', { ...parkedTodo('写文档'), model: 'other-model' }),
     ).rejects.toThrow(/model other-model is not a configured model/);
     expect(H.s.db.select().from(todoTable).all()).toEqual([]);
   });
@@ -255,7 +264,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
     for (const id of ['claude-code', 'devin', 'antigravity']) {
       expect(rows.some((row) => row.modelId === `${id}-custom-model`)).toBe(false);
       await expect(
-        relay('create_todo', { ...ownerTodo('写文档'), model: `${id}/${id}-custom-model` }),
+        relay('create_todo', { ...parkedTodo('写文档'), model: `${id}/${id}-custom-model` }),
       ).rejects.toThrow(/not a configured model/);
     }
     expect(rows).toContainEqual(
@@ -273,9 +282,9 @@ describe('the Coordinator picks a task model from the configured models', () => 
         .map((row) => row.provider)
         .sort(),
     ).toEqual(['alpha', 'vendor']);
-    await expect(relay('create_todo', { ...ownerTodo('写文档'), model: 'shared' })).rejects.toThrow(
-      /ambiguous/i,
-    );
+    await expect(
+      relay('create_todo', { ...parkedTodo('写文档'), model: 'shared' }),
+    ).rejects.toThrow(/ambiguous/i);
     expect(H.s.db.select().from(todoTable).all()).toEqual([]);
   });
 
@@ -287,7 +296,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
       { provider: 'alpha', modelId: 'vendor/shared' },
     );
     const selected = (await relay('create_todo', {
-      ...ownerTodo('写文档'),
+      ...parkedTodo('写文档'),
       model: 'vendor/shared',
     })) as { id: string };
     expect(todoRow(selected.id).routeOverride?.model).toEqual({
@@ -296,7 +305,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
       thinkingLevel: null,
     });
     const slash = (await relay('create_todo', {
-      ...ownerTodo('整理文档'),
+      ...parkedTodo('整理文档'),
       model: 'alpha/vendor/shared',
     })) as { id: string };
     expect(todoRow(slash.id).routeOverride?.model).toEqual({
@@ -311,7 +320,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
     frequent({ provider: 'antigravity', modelId: 'host-model' });
     await expect(
       relay('create_todo', {
-        ...ownerTodo('写文档'),
+        ...parkedTodo('写文档'),
         machine: machineId,
         model: 'antigravity/host-model',
       }),
@@ -322,7 +331,7 @@ describe('the Coordinator picks a task model from the configured models', () => 
   test('without a pick the task keeps the team route', async () => {
     provider('strong-gw', 'deep-model');
     frequent({ provider: 'strong-gw', modelId: 'deep-model' });
-    const created = (await relay('create_todo', ownerTodo('写文档'))) as { id: string };
+    const created = (await relay('create_todo', parkedTodo('写文档'))) as { id: string };
     expect(todoRow(created.id).routeOverride?.model).toBeUndefined();
     expect(routeForStep(H.s.db, todoRow(created.id), 'build')).toMatchObject({
       provider: 'stub-gw',

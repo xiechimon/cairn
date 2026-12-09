@@ -1,5 +1,10 @@
 import { buildDocEventSchema, teamStreamEventSchema, todoDocEventSchema } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
+import { build as buildTable } from '../src/db/schema.js';
+import { newUuidv7, nowMs } from '../src/lib/ids.js';
+import { publishBuild } from '../src/services/builds.js';
+import { setTodoPhase } from '../src/services/todos.js';
 import { insertMachine, openStream, req, seedSessionRoute } from './helpers.js';
 import { bootStreamServer as bootServer } from './sse-fixture.js';
 
@@ -28,14 +33,27 @@ describe('the SSE team stream (the r5 §7.2 document event shape)', () => {
       expect(todoEv.v).toBe(created.v);
       expect(teamStreamEventSchema.safeParse(todoEv).success).toBe(true);
 
-      await req(s.app, 'POST', `/api/projects/${project.id}/builds`, {
-        todoIds: [created.id],
-      });
+      // POST /api/projects/:id/builds was retired with the step queue; an OAR
+      // session publishes the same build document through publishBuild.
+      const buildId = newUuidv7();
+      s.db
+        .insert(buildTable)
+        .values({
+          id: buildId,
+          todoId: created.id,
+          withPlan: false,
+          triggerSource: 'user',
+          createdAt: nowMs(),
+        })
+        .run();
+      const buildRow = s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()!;
+      publishBuild(s.svc, buildRow);
       const rawBuild = await stream.next((ev) => ev.type === 'build');
       expect(rawBuild).not.toHaveProperty('seq');
       const buildEv = buildDocEventSchema.parse(rawBuild);
       expect(buildEv.doc.todoId).toBe(created.id);
       expect(buildEv.doc.triggerSource).toBe('user');
+      setTodoPhase(s.svc, created.id, 'queued', { latestBuildId: buildId });
       const queuedEv = todoDocEventSchema.parse(
         await stream.next(
           (ev) => ev.type === 'todo' && (ev.doc as { phase: string }).phase === 'queued',

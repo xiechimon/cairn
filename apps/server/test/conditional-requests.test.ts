@@ -12,7 +12,6 @@ import {
   notification,
   project,
   team,
-  threadPr,
   todo,
 } from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
@@ -26,7 +25,6 @@ import { createMailAccount } from '../src/services/mail-accounts.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
 import {
   bootServer,
-  deliverCodeStep,
   insertClaudeSubscription,
   insertMachine,
   postProject,
@@ -178,41 +176,6 @@ describe('conditional requests on hot list endpoints', () => {
     }
     const own = await req(s.app, 'GET', `/api/todos?teamId=${s.team.id}`);
     expect(own.status).toBe(200);
-  });
-
-  test('pull-request panel list', async () => {
-    const s = bootServer();
-    const projectId = await postProject(s.app);
-    const todoId = await postTodo(s, projectId);
-    const { buildId } = deliverCodeStep(s.svc, todoId);
-    await expectConditionalGet(
-      s,
-      '/api/prs',
-      () => {
-        const now = nowMs();
-        s.db
-          .insert(threadPr)
-          .values({
-            id: newRecordId(),
-            teamId: s.team.id,
-            threadId: todoId,
-            buildId,
-            repo: 'xiechimon/cairn',
-            number: 1,
-            title: 'first',
-            url: 'https://example.test/pr/1',
-            head: 'abc',
-            checksReadFor: 'abc',
-            createdAt: now,
-            updatedAt: now,
-          })
-          .run();
-      },
-      {},
-      (body) => {
-        expect((body as { title: string }[]).map((row) => row.title)).toContain('first');
-      },
-    );
   });
 
   test('unread notifications', async () => {

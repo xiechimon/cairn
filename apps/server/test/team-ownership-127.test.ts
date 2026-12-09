@@ -228,33 +228,23 @@ describe('#127 the team stream follow set drops foreign conversations', () => {
   });
 });
 
-describe('#127 build routes: a foreign build is 404 and untouched', () => {
-  test('read surfaces -> 404', async () => {
+describe('retired legacy build routes', () => {
+  test('every former /api/builds read and write surface answers a generic 404', async () => {
     const s = await world();
-    for (const path of [
+    const reads = [
+      `/api/builds/${BUILD_A}`,
       `/api/builds/${BUILD_B}`,
       `/api/builds/${BUILD_B}/steps`,
       `/api/builds/${BUILD_B}/usage`,
       `/api/builds/${BUILD_B}/plans`,
       `/api/builds/${BUILD_B}/changes`,
-    ]) {
+      `/api/builds/${BUILD_B}/changes/file?path=README.md`,
+    ];
+    for (const path of reads) {
       const res = await req(s.app, 'GET', path);
       expect(res.status, path).toBe(404);
-      expect(await errorOf(res), path).toBe(`build ${BUILD_B}`);
+      expect(await errorOf(res), path).toBe('Not found');
     }
-    const own = await req(s.app, 'GET', `/api/builds/${BUILD_A}`);
-    expect(own.status).toBe(200);
-  });
-
-  test('changes/file -> 404', async () => {
-    const s = await world();
-    const res = await req(s.app, 'GET', `/api/builds/${BUILD_B}/changes/file?path=README.md`);
-    expect(res.status).toBe(404);
-    expect(await errorOf(res)).toBe(`build ${BUILD_B}`);
-  });
-
-  test('write surfaces -> 404 with no state change', async () => {
-    const s = await world();
     const writes: [string, unknown][] = [
       [`/api/builds/${BUILD_B}/stop`, { discard: false }],
       [`/api/builds/${BUILD_B}/merge`, {}],
@@ -266,7 +256,7 @@ describe('#127 build routes: a foreign build is 404 and untouched', () => {
     for (const [path, body] of writes) {
       const res = await req(s.app, 'POST', path, body);
       expect(res.status, path).toBe(404);
-      expect(await errorOf(res), path).toBe(`build ${BUILD_B}`);
+      expect(await errorOf(res), path).toBe('Not found');
     }
     expect(s.db.select().from(todoTable).where(eq(todoTable.id, TODO_B)).get()?.phase).toBe('todo');
   });

@@ -2,9 +2,9 @@ import { chatBlockSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { build as buildTable, todo as todoTable } from '../src/db/schema.js';
-import { startBuilds } from '../src/services/builds.js';
+import { newUuidv7 } from '../src/lib/ids.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
-import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
+import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const COUPON = {
   path: 'apps/server/src/services/coupon-split.ts',
@@ -31,13 +31,24 @@ async function withBuiltTodo(): Promise<TestServer & { todoId: string }> {
   const created = (await (
     await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'Fix coupon', spec: '' })
   ).json()) as { id: string };
-  insertMachine(s);
-  startBuilds(s.svc, { projectId, todoIds: [created.id] });
-  const row = s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get();
+  // OAR vNext retired the legacy step queue. show_diff reads the build row and
+  // its recorded changes directly, so seed that live state without enqueueStep.
+  const buildId = newUuidv7();
   s.db
-    .update(buildTable)
-    .set({ changes: [COUPON] })
-    .where(eq(buildTable.id, row?.latestBuildId ?? ''))
+    .insert(buildTable)
+    .values({
+      id: buildId,
+      todoId: created.id,
+      withPlan: false,
+      triggerSource: 'chief',
+      changes: [COUPON],
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db
+    .update(todoTable)
+    .set({ latestBuildId: buildId, phase: 'done' })
+    .where(eq(todoTable.id, created.id))
     .run();
   return { ...s, todoId: created.id };
 }

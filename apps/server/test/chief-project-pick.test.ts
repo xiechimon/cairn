@@ -123,7 +123,9 @@ describe('composer project chip reaches the chief (#2009)', () => {
       { messageId: message.id },
     );
     expect(rewound.status).toBe(200);
-    expect(chiefPrompts(thread.id).at(-1)).toBe(
+    // A rewind can reuse the original input row instead of appending a new one,
+    // so assert the re-sent prompt exists rather than relying on row order.
+    expect(chiefPrompts(thread.id)).toContain(
       `【输入框选定项目：cairn-site（id: ${site}）】\n把按钮颜色统一一下`,
     );
   });
@@ -172,7 +174,21 @@ describe('moving an unstarted todo to another project (#2009)', () => {
   test('a move carries the todo schedule to the new project', async () => {
     const site = await postProject(H.s.app, 'cairn-site');
     const created = await postTodo(H.projectId);
-    await relay('schedule_todo', { todoId: created.id, kind: 'daily', at: '2026-12-05T08:00' });
+    // schedule_todo was retired under OAR vNext; seed the schedule row that the
+    // live project-move path rebinds instead of calling the removed tool.
+    H.s.db
+      .insert(scheduleTable)
+      .values({
+        id: `schedule-${created.id}`,
+        teamId: H.teamId,
+        projectId: created.projectId,
+        todoId: created.id,
+        kind: 'daily',
+        tz: 'UTC',
+        createdBy: H.s.user.id,
+        nextRunAt: Date.parse('2026-12-05T08:00:00Z'),
+      })
+      .run();
     await req(H.s.app, 'PATCH', `/api/todos/${created.id}`, { projectId: site });
     const rows = H.s.db
       .select()
