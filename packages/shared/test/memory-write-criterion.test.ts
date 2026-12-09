@@ -75,9 +75,19 @@ test('Coordinator and worker memory tools share one document contract and team m
     const worker = WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === name);
     const coordinator = CHIEF_REMOTE_TOOLS.find((t) => t.name === name);
     expect({ ...coordinator, description: '' }).toEqual({ ...worker, description: '' });
-    expect(worker?.parameters).toMatchObject({
-      properties: { scope: { type: 'string' }, file: { type: 'string' } },
-    });
+    if (name === 'memory_search') {
+      expect(worker?.parameters).toMatchObject({
+        properties: { scope: { type: 'object' } },
+      });
+    } else if (name === 'memory_write') {
+      expect(worker?.parameters).toMatchObject({
+        properties: { op: { type: 'string' }, path: { type: 'string' } },
+      });
+    } else {
+      expect(worker?.parameters).toMatchObject({
+        properties: { scope: { type: 'string' }, file: { type: 'string' } },
+      });
+    }
   }
   expect(
     WORKER_MEMORY_REMOTE_TOOLS.find((t) => t.name === 'update_memory')?.parameters,

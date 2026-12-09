@@ -29,23 +29,15 @@ describe('provider scheduler tools', () => {
     },
   );
 
-  test.each([
-    'schedule_todo',
-    'schedule_create',
-    'schedule_update',
-    'schedule_pause',
-    'schedule_clear',
-    'get_schedule',
-    'unschedule_todo',
-    'set_wake',
-    'schedules',
-    'get_current_time',
-  ])('%s is Cairn schedule surface, not a provider scheduler', (name) => {
-    expect(isProviderScheduleTool(name)).toBe(false);
-  });
+  test.each(['automations', 'unschedule_todo', 'set_wake', 'schedules', 'get_current_time'])(
+    '%s is Cairn schedule surface, not a provider scheduler',
+    (name) => {
+      expect(isProviderScheduleTool(name)).toBe(false);
+    },
+  );
 
   test('the Coordinator tool surface offers Cairn schedules and no vendor scheduler', () => {
-    expect(CORE_COORDINATOR_TOOLS.has('schedule_todo')).toBe(true);
+    expect(CORE_COORDINATOR_TOOLS.has('automations')).toBe(true);
     expect(CHIEF_TOOL_NAMES.filter(isProviderScheduleTool)).toEqual([]);
   });
 });
