@@ -102,10 +102,10 @@ import {
 } from './work-panel.js';
 
 const RunTraceDialog = retryableLazy(() =>
-  import('../oar/trace-dialog.js').then((m) => ({ default: m.OarTraceDialog })),
+  import('../runs/run-trace.js').then((m) => ({ default: m.RunTraceDialog })),
 );
 const RunTraceView = retryableLazy(() =>
-  import('../oar/trace-dialog.js').then((m) => ({ default: m.OarTraceView })),
+  import('../runs/run-trace.js').then((m) => ({ default: m.RunTraceView })),
 );
 
 const GREETINGS: [number, string][] = [
