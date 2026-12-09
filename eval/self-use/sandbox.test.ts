@@ -1,12 +1,49 @@
+import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { HostComputerProvider } from '../../apps/daemon/src/computer/host.js';
-import type { ComputerProvider } from '../../apps/daemon/src/computer/provider.js';
 import { installShellClockShim, ownComputerProvider, type ShellClockShim } from './harness.js';
-import { sandboxAvailable } from './sandbox.js';
+import {
+  type ComputerExecuteRequest,
+  type ComputerProcessEvent,
+  type ComputerProvider,
+  sandboxAvailable,
+} from './sandbox.js';
+
+function localExecProvider(defaultEnv: Record<string, string>): ComputerProvider {
+  return {
+    async execute(req: ComputerExecuteRequest) {
+      async function* run(): AsyncGenerator<ComputerProcessEvent> {
+        const cmd = req.argv[0];
+        if (!cmd) throw new Error('missing command');
+        const proc = spawn(cmd, req.argv.slice(1), {
+          cwd: req.cwd,
+          env: req.env ?? defaultEnv,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const chunks: ComputerProcessEvent[] = [];
+        proc.stdout.on('data', (d: Buffer) => chunks.push({ kind: 'stdout', text: d.toString() }));
+        proc.stderr.on('data', (d: Buffer) => chunks.push({ kind: 'stderr', text: d.toString() }));
+        const code = await new Promise<number>((resolve) =>
+          proc.on('close', (c) => resolve(c ?? 1)),
+        );
+        for (const c of chunks) yield c;
+        yield { kind: 'exit', code };
+      }
+      return run();
+    },
+    async listFiles() {
+      return [];
+    },
+    async readFile() {
+      return '';
+    },
+    async writeFile() {},
+    async killAll() {},
+  };
+}
 
 const CANARY_TEXT = 'PRODUCTION-CANARY-7f3a';
 const DAY_MS = 86_400_000;
@@ -49,10 +86,7 @@ describe.skipIf(!sandboxAvailable())('the eval shell sandbox', () => {
     writeFileSync(join(prodDir, 'token'), CANARY_TEXT);
     shim = installShellClockShim(join(root, 'shell-bin'));
     computer = ownComputerProvider(
-      new HostComputerProvider({
-        home,
-        env: { PATH: process.env.PATH ?? '', HOME: home, LANG: 'C.UTF-8' },
-      }),
+      localExecProvider({ PATH: process.env.PATH ?? '', HOME: home, LANG: 'C.UTF-8' }),
       { home, shimDir: shim.dir },
     );
     listener = createServer((socket) => socket.end('reachable'));

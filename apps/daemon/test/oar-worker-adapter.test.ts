@@ -407,7 +407,9 @@ describe('OAR worker adapter', () => {
         },
       ],
     });
-    expect(harness.openedOptions[0]).not.toHaveProperty('env');
+    for (const value of Object.values(harness.openedOptions[0]?.env ?? {})) {
+      expect(value).toBeNull();
+    }
     expect(harness.openedOptions[0]).not.toHaveProperty('launchArgs');
     expect(harness.session.cursors[0]).toEqual({ sessionId: 'agy-native-1', afterSeq: -1 });
     expect(harness.session.promptCalls).toEqual(['Inspect the repository']);

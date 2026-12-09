@@ -1,12 +1,12 @@
 import { redactText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import type { Context, Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { machine } from './db/schema.js';
-import { HttpError, parseWith } from './lib/errors.js';
+import { HttpError } from './lib/errors.js';
 import { requireOwnerCaller } from './lib/token-auth.js';
-import { jsonBody } from './routes-helpers.js';
+import { zodJson } from './routes-helpers.js';
 
 export type SessionlessOperation =
   | 'installation'
@@ -209,13 +209,13 @@ export async function readAgySessionlessInventory(
   }) as AgySessionlessInventory;
 }
 
-export function registerOarRuntimeRoutes(app: Hono, ctx: AppContext): void {
+export function createOarRuntimeRoutes(ctx: AppContext) {
   const requireOwner = (c: Context): void => requireOwnerCaller(c, ctx.authToken);
   const noStore = (c: Context): void => {
     c.header('cache-control', 'no-store');
   };
 
-  app.get('/api/oar/runtimes/antigravity', async (c) => {
+  return new Hono().get('/api/oar/runtimes/antigravity', async (c) => {
     requireOwner(c);
     noStore(c);
     if (ctx.agySessionless !== undefined) {
@@ -228,11 +228,11 @@ export function registerOarRuntimeRoutes(app: Hono, ctx: AppContext): void {
 
 /** Store a daemon's redacted AGY snapshot for the owner's team to read later. */
 export function registerMachineOarRuntimeRoutes(app: Hono, ctx: AppContext): void {
-  app.post('/api/machine/oar/runtimes/antigravity', async (c) => {
+  app.post('/api/machine/oar/runtimes/antigravity', zodJson(inventoryReportSchema), (c) => {
     const machineId = c.get('authenticatedMachineId');
     const row = ctx.db.select().from(machine).where(eq(machine.id, machineId)).get();
     if (row === undefined) throw new HttpError(401, 'unauthorized');
-    const body = parseWith(inventoryReportSchema, await jsonBody(c), 'body');
+    const body = c.req.valid('json');
     const inventory = redactDeep(body) as AgySessionlessInventory;
     reportStoreOf(ctx).set(machineId, {
       teamId: row.teamId,

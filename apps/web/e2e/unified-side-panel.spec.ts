@@ -77,7 +77,7 @@ function setupMock(page: Page) {
           if (path === '/api/teams/t1/runs') {
             return json({ runs: [] });
           }
-          if (path === '/api/teams/t1/memories' || path === '/api/teams/t1/memory-consolidation') {
+          if (path === '/api/teams/t1/memories') {
             return json([]);
           }
           if (path === '/api/teams/t1/memory-edits/current') {

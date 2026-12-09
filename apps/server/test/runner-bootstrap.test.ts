@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { machine, runnerBootstrapJob } from '../src/db/schema.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
+import type { TailnetPeerView } from '../src/services/runner-bootstrap.js';
 import {
   createRunnerBootstrap,
   type RunnerBootstrap,
@@ -9,7 +10,6 @@ import {
   type RunnerSshInput,
   type RunnerSshResult,
 } from '../src/services/runner-bootstrap.js';
-import type { TailnetPeerView } from '../src/services/tailnet-peers.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const SERVER_URL = 'http://server.test:8787';

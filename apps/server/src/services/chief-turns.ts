@@ -19,7 +19,6 @@ import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
-import { stopThreadBackgroundComputerCalls } from './computer-call-store.js';
 import {
   liveCoordinatorInputs,
   STEER_WITHDRAW_HOLD,
@@ -421,9 +420,6 @@ export function stopChiefTurn(
   const thread = requireThread(deps.db, teamId, threadId);
   const target = chiefTurnToStop(liveChiefSteps(deps.db, threadId), messageId);
   if (target === undefined) {
-    if (messageId === undefined && stopThreadBackgroundComputerCalls(deps, threadId) > 0) {
-      return { delegated: false };
-    }
     throw new HttpError(
       409,
       'no chief turn in flight (Coordinator 当前没有在回复)',
@@ -495,7 +491,7 @@ export function stopProjectChiefTurns(
       woke = true;
     }
     if (live.length === 0) {
-      stopThreadBackgroundComputerCalls(deps, thread.id);
+      // background computer calls removed
     }
   }
   if (woke) deps.machineHub?.wake(teamId);
@@ -512,7 +508,6 @@ export function endChiefStepAsStopped(
   deps.db.transaction(() => {
     releaseInput(deps.db, head.id);
   });
-  stopThreadBackgroundComputerCalls(deps, threadId);
   // A claimed in-server turn is delegated to the runtime stop signal; keep activeRun pinned
   // until the runtime settles it. Queued inputs are removed immediately and can settle now.
   if (head.status !== 'claimed') settleChiefActiveRun(deps.db, threadId);

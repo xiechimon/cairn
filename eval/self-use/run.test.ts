@@ -32,20 +32,20 @@ const plan = (...argv: string[]) => parseArgs(argv, { changedPaths: () => [] });
 
 describe('the schedule the owner approved', () => {
   it('runs the affected scenario once on a change', () => {
-    expect(plan('--scenario', 'mail')).toMatchObject({
+    expect(plan('--scenario', 'wechat')).toMatchObject({
       mode: 'change',
-      scenarios: ['mail'],
+      scenarios: ['wechat'],
       repetitions: 1,
       required: 1,
     });
-    expect(plan('--scenario', 'computer,mail').scenarios).toEqual(['mail', 'computer']);
+    expect(plan('--scenario', 'computer,wechat').scenarios).toEqual(['wechat', 'computer']);
   });
 
-  it('runs all five once each in the weekly run', () => {
+  it('runs all four once each in the weekly run', () => {
     const weekly = plan('--weekly');
     expect(weekly).toMatchObject({ mode: 'weekly', repetitions: 1, required: 1 });
     expect(weekly.scenarios).toEqual([...SCENARIOS]);
-    expect(weekly.maxCostUsd).toBeCloseTo(4.6);
+    expect(weekly.maxCostUsd).toBeCloseTo(4.3);
   });
 
   it('uses three repetitions, all of which must pass, only for sign-off or a flake check', () => {
@@ -55,11 +55,11 @@ describe('the schedule the owner approved', () => {
       required: 3,
       scenarios: [...SCENARIOS],
     });
-    expect(plan('--flake-check', '--scenario', 'mail')).toMatchObject({
+    expect(plan('--flake-check', '--scenario', 'wechat')).toMatchObject({
       mode: 'flake-check',
       repetitions: 3,
       required: 3,
-      scenarios: ['mail'],
+      scenarios: ['wechat'],
     });
   });
 
@@ -67,17 +67,17 @@ describe('the schedule the owner approved', () => {
     for (const argv of [['--daily'], ['--repetitions', '3'], ['--weekly', '--repetitions', '3']])
       expect(() => plan(...argv), argv.join(' ')).toThrow(UsageError);
     expect(() => plan('--weekly', '--signoff')).toThrow(UsageError);
-    expect(() => plan('--scenario', 'mail', '--weekly')).toThrow(UsageError);
+    expect(() => plan('--scenario', 'wechat', '--weekly')).toThrow(UsageError);
     expect(() => plan()).toThrow(UsageError);
     expect(() => plan('--scenario', 'nope')).toThrow(UsageError);
     expect(() => plan('--flake-check')).toThrow(UsageError);
-    expect(() => plan('--flake-check', '--scenario', 'mail,digest')).toThrow(UsageError);
+    expect(() => plan('--flake-check', '--scenario', 'wechat,digest')).toThrow(UsageError);
   });
 
   it('caps the code task at 1 USD a run and sums the caps into the plan ceiling', () => {
     expect(CAPS_USD['code-task']).toBe(1);
     expect(plan('--scenario', 'code-task').maxCostUsd).toBe(1);
-    expect(plan('--signoff').maxCostUsd).toBeCloseTo(13.8);
+    expect(plan('--signoff').maxCostUsd).toBeCloseTo(12.9);
   });
 
   it('keeps the results path in step with the scorecard', () => {
@@ -86,16 +86,12 @@ describe('the schedule the owner approved', () => {
 });
 
 describe('what a change runs', () => {
-  it('selects the scenario a path belongs to and never all five', () => {
+  it('selects the scenario a path belongs to and never all four', () => {
     expect(scenariosAffectedBy(['apps/server/src/services/schedules.ts'])).toEqual(['digest']);
-    expect(scenariosAffectedBy(['apps/server/src/services/mail-imap.ts'])).toEqual(['mail']);
     expect(scenariosAffectedBy(['apps/server/src/services/im/core.ts'])).toEqual(['wechat']);
     expect(scenariosAffectedBy(['apps/daemon/src/computer/host.ts'])).toEqual(['computer']);
     expect(scenariosAffectedBy(['apps/daemon/src/workspace.ts'])).toEqual(['code-task']);
-    expect(scenariosAffectedBy(['apps/server/src/coordinator/turn.ts'])).toEqual([
-      'digest',
-      'mail',
-    ]);
+    expect(scenariosAffectedBy(['apps/server/src/coordinator/turn.ts'])).toEqual(['digest']);
     const everything = scenariosAffectedBy([
       'apps/server/src/coordinator/turn.ts',
       'apps/server/src/services/im/core.ts',
@@ -112,9 +108,9 @@ describe('what a change runs', () => {
 
   it('reads the paths of the given ref into a one-repetition plan', () => {
     const selected = parseArgs(['--changed', 'origin/main'], {
-      changedPaths: (ref) => (ref === 'origin/main' ? ['apps/server/src/routes-mail.ts'] : []),
+      changedPaths: (ref) => (ref === 'origin/main' ? ['apps/server/src/routes-im.ts'] : []),
     });
-    expect(selected).toMatchObject({ mode: 'change', scenarios: ['mail'], repetitions: 1 });
+    expect(selected).toMatchObject({ mode: 'change', scenarios: ['wechat'], repetitions: 1 });
   });
 });
 
@@ -158,14 +154,14 @@ async function run(argv: string[], reports: (n: number) => TrialReport | Error) 
 
 describe('the pass rule', () => {
   it('passes a sign-off when all three repetitions pass', async () => {
-    const { entry, trials } = await run(['--flake-check', '--scenario', 'mail'], () => report());
+    const { entry, trials } = await run(['--flake-check', '--scenario', 'wechat'], () => report());
     expect(trials()).toBe(3);
     expect(entry.scenarios[0]?.verdict).toBe('pass');
     expect(exitCodeOf(entry)).toBe(0);
   });
 
   it('fails when 2 of 3 pass, without averaging or an extra repetition', async () => {
-    const { entry, trials } = await run(['--flake-check', '--scenario', 'mail'], (n) =>
+    const { entry, trials } = await run(['--flake-check', '--scenario', 'wechat'], (n) =>
       n === 2 ? report({ failedChecks: ['wrong-fact'] }) : report(),
     );
     expect(trials()).toBe(3);
@@ -182,7 +178,7 @@ describe('the pass rule', () => {
   });
 
   it('counts a trial that throws as infra and reruns it, not as a product failure', async () => {
-    const { entry, trials } = await run(['--scenario', 'mail'], (n) =>
+    const { entry, trials } = await run(['--scenario', 'wechat'], (n) =>
       n === 1 ? new Error('fixture crashed') : report(),
     );
     expect(trials()).toBe(2);
@@ -192,7 +188,7 @@ describe('the pass rule', () => {
 
   it('records the cost of every attempt of a scenario', async () => {
     const { entry } = await run(['--weekly'], () => report({ costUsd: 0.25 }));
-    expect(entry.scenarios).toHaveLength(5);
+    expect(entry.scenarios).toHaveLength(4);
     for (const scenario of entry.scenarios) expect(scenario.costUsd).toBeCloseTo(0.25);
   });
 
@@ -219,7 +215,7 @@ const spentRun = (startedAt: string, costUsd: number): RunEntry => ({
   status: 'complete',
   startedAt,
   mode: 'change',
-  scenarios: [{ scenario: 'mail', verdict: 'pass', repetitions: [], costUsd }],
+  scenarios: [{ scenario: 'wechat', verdict: 'pass', repetitions: [], costUsd }],
 });
 
 describe('the weekly spend limit', () => {
@@ -258,11 +254,11 @@ describe('the weekly spend limit', () => {
 
   it('stops before a scenario whose cap would take the week past the limit', async () => {
     const { entry, started, budgetStop } = await weekly({ limitUsd: 6, spentBeforeUsd: 4 }, 0.1);
-    expect(started).toEqual(['digest', 'mail', 'wechat']);
+    expect(started).toEqual(['digest', 'wechat']);
     expect(budgetStop).toMatchObject({ scenario: 'computer', limitUsd: 6 });
     expect(budgetStop?.wouldSpendUsd).toBeGreaterThan(6);
     expect(entry.status).toBe('incomplete');
-    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'mail', 'wechat']);
+    expect(entry.scenarios.map((s) => s.scenario)).toEqual(['digest', 'wechat']);
   });
 
   it('refuses the first scenario when the week has already used the limit', async () => {
@@ -272,12 +268,12 @@ describe('the weekly spend limit', () => {
     expect(entry.scenarios).toEqual([]);
   });
 
-  it('runs all five when the week has room for every cap, and with no limit set', async () => {
+  it('runs all four when the week has room for every cap, and with no limit set', async () => {
     const roomy = await weekly({ limitUsd: 6, spentBeforeUsd: 1 }, 0.1);
-    expect(roomy.started).toHaveLength(5);
+    expect(roomy.started).toHaveLength(4);
     expect(roomy.budgetStop).toBeNull();
     const unlimited = await weekly(null, 0.1);
-    expect(unlimited.started).toHaveLength(5);
+    expect(unlimited.started).toHaveLength(4);
   });
 });
 
@@ -310,7 +306,7 @@ describe('the history file and the scorecard section', () => {
     mode: 'weekly',
     scenarios: [
       {
-        scenario: 'mail',
+        scenario: 'wechat',
         verdict,
         costUsd: 0.002,
         repetitions: [
@@ -347,10 +343,10 @@ describe('the history file and the scorecard section', () => {
       entry('2026-12-09T00:00:00Z', 'no-verdict'),
     ];
     const section = evalSection(runs);
-    const mail = section.scenarios.find((s) => s.scenario === 'mail');
-    expect(mail?.last).toHaveLength(7);
+    const wechat = section.scenarios.find((s) => s.scenario === 'wechat');
+    expect(wechat?.last).toHaveLength(7);
     const text = formatEvalSection(section).join('\n');
-    expect(text).toContain('mail: pass pass pass pass pass pass infra+infra');
+    expect(text).toContain('wechat: pass pass pass pass pass pass infra+infra');
     expect(text).toContain('digest: never run');
     expect(text).not.toContain('FAIL');
     expect(formatEvalSection(evalSection([]))[0]).toContain('no run recorded yet');

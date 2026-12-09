@@ -163,7 +163,14 @@ describe('shared OAR session adapter', () => {
       unackedRecords: [],
     });
     expect(session.promptCalls).toEqual(['Inspect the repository']);
-    expect(openedOptions).toEqual([{ cwd: '/tmp/project' }]);
+    expect(openedOptions).toHaveLength(1);
+    expect(openedOptions[0]).toMatchObject({ cwd: '/tmp/project' });
+    expect(Object.keys(openedOptions[0] ?? {}).every((key) => key === 'cwd' || key === 'env')).toBe(
+      true,
+    );
+    for (const value of Object.values(openedOptions[0]?.env ?? {})) {
+      expect(value).toBeNull();
+    }
     expect(statuses).toEqual([
       { sessionId: 'session-1', status: 'active', runtimeSessionId: 'native-1' },
       { sessionId: 'session-1', status: 'completed' },

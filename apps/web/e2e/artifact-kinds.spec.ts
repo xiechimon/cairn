@@ -35,43 +35,6 @@ function pdfPages(streams: readonly string[], box: readonly [number, number]): B
   return Buffer.from(body, 'latin1');
 }
 
-const SCENE = JSON.stringify({
-  type: 'excalidraw',
-  version: 2,
-  source: 'https://excalidraw.com',
-  elements: [
-    {
-      id: 'box-1',
-      type: 'rectangle',
-      x: 100,
-      y: 100,
-      width: 240,
-      height: 120,
-      angle: 0,
-      strokeColor: '#1e1e1e',
-      backgroundColor: 'transparent',
-      fillStyle: 'solid',
-      strokeWidth: 2,
-      strokeStyle: 'solid',
-      roughness: 1,
-      opacity: 100,
-      groupIds: [],
-      frameId: null,
-      roundness: null,
-      seed: 1,
-      version: 1,
-      versionNonce: 1,
-      isDeleted: false,
-      boundElements: null,
-      updated: 1,
-      link: null,
-      locked: false,
-    },
-  ],
-  appState: { viewBackgroundColor: '#ffffff' },
-  files: {},
-});
-
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const PNG_1200_1200_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200"><rect width="1200" height="1200" fill="#ecebe6"/><circle cx="600" cy="600" r="400" fill="#9a6500"/></svg>`;
@@ -104,7 +67,6 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
     body: pdf(['Q3 review', 'Numbers', 'Next steps'], [960, 540]),
   },
   'att-flow': { type: 'text/plain', body: 'flowchart LR\n  A[需求] --> B[设计] --> C[上线]\n' },
-  'att-board': { type: 'application/json', body: SCENE },
   'att-photo': { type: 'image/svg+xml', body: PNG_1200_1200_SVG },
   'att-small': { type: 'image/svg+xml', body: SMALL_SVG },
   'att-pic': { type: 'image/png', body: PNG_1X1 },
@@ -117,19 +79,7 @@ const FILES: Record<string, { type: string; body: string | Buffer }> = {
 };
 
 async function openArtifact(page: Page, key: string, name: string, messages: unknown[] = []) {
-  const saves: string[] = [];
   const base = `/api/todos/${BOARD_TASK.id}/design`;
-  const current = {
-    id: 'ver-1',
-    todoId: BOARD_TASK.id,
-    fileName: 'flow.excalidraw',
-    seq: 1,
-    attachmentId: 'att-board',
-    sizeBytes: SCENE.length,
-    source: 'agent',
-    restoredFromSeq: null,
-    createdAt: Date.now() - 60_000,
-  };
   const pageCurrent = {
     id: 'ver-p1',
     todoId: BOARD_TASK.id,
@@ -142,17 +92,6 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
     createdAt: Date.now() - 60_000,
   };
   await mockLive(page, { threads: [THREAD], messages, todos: [BOARD_TASK] } as Parameters<typeof mockLive>[1], (path, route, json) => {
-    const method = route.request().method();
-    if (path === '/api/attachments/att-board/artifact')
-      return json({
-        todoId: BOARD_TASK.id,
-        fileName: 'flow.excalidraw',
-        kind: 'whiteboard',
-        versionId: 'ver-1',
-        versionSeq: 1,
-        versionCount: 1,
-        openComments: 0,
-      });
     if (path === '/api/attachments/att-page/artifact')
       return json({
         todoId: BOARD_TASK.id,
@@ -167,17 +106,10 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
     if (path === base)
       return json({
         pages: [
-          { fileName: 'flow.excalidraw', current, versionCount: 1, openComments: 0, shareToken: null },
           { fileName: 'page.html', current: pageCurrent, versionCount: 1, openComments: 0, shareToken: null },
         ],
         shareOrigin: null,
       });
-    if (path === `${base}/flow.excalidraw/versions` && method === 'POST') {
-      saves.push((route.request().postDataJSON() as { content: string }).content);
-      return json({ ...current, id: 'ver-2', seq: 2, source: 'user' }, 201);
-    }
-    if (path === `${base}/flow.excalidraw/versions`) return json([current]);
-    if (path === `${base}/flow.excalidraw/comments`) return json([]);
     if (path === `${base}/page.html/versions`) return json([pageCurrent]);
     if (path === `${base}/page.html/comments`) return json([]);
     if (path === '/api/design/versions/ver-p1/page') {
@@ -189,7 +121,7 @@ async function openArtifact(page: Page, key: string, name: string, messages: unk
     return undefined;
   });
   await page.goto(`/app?artifact=${encodeURIComponent(key)}&artifactName=${encodeURIComponent(name)}`);
-  return { panel: page.getByTestId('artifact-panel'), saves };
+  return { panel: page.getByTestId('artifact-panel') };
 }
 
 test('a PDF in a Coordinator reply shows its first page and page count, and opens in the panel', async ({ page }) => {
@@ -400,25 +332,6 @@ test('a Mermaid file draws its diagram and keeps the source one toggle away', as
   await expect(panel.getByTestId('file-preview-text')).toContainText('flowchart LR');
 });
 
-test('a whiteboard opens read-only, edits in place and saves a new version', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const { panel, saves } = await openArtifact(page, 'att-board.excalidraw', 'flow.excalidraw');
-  const board = panel.getByTestId('artifact-whiteboard');
-  await expect(board.locator('canvas').first()).toBeVisible();
-  await expect(board).not.toHaveAttribute('data-editing');
-  const edit = panel.getByTestId('artifact-whiteboard-edit');
-  await expect(edit).toHaveText('编辑');
-  await edit.click();
-  await expect(board).toHaveAttribute('data-editing', 'true');
-  await expect(edit).toHaveText('保存');
-  await edit.click();
-  await expect(edit).toHaveText('编辑');
-  expect(saves).toHaveLength(1);
-  const saved = JSON.parse(saves[0] ?? '{}') as { type?: string; elements?: { id: string }[] };
-  expect(saved.type).toBe('excalidraw');
-  expect(saved.elements?.map((element) => element.id)).toEqual(['box-1']);
-});
-
 test('a landscape PDF opens as a deck with a slide rail, paging and arrow keys', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const { panel } = await openArtifact(page, 'att-deck.pdf', 'q3-review.pdf');
@@ -524,16 +437,6 @@ test('SVG, PDF, PDF deck, and HTML design viewers support zoom shortcuts and ctr
   await expect(deckDoc.panel.getByTestId('artifact-zoom-fit')).toHaveText('适应');
   await page.keyboard.press('Escape');
   await expect(deckDoc.panel).toHaveCount(0);
-
-  const design = await openArtifact(page, 'att-page.html', 'page.html');
-  await expect(design.panel.getByTestId('design-frame')).toBeVisible();
-  await expect(design.panel.getByTestId('artifact-zoom-fit')).toHaveText('适应');
-  await page.keyboard.press(`${MOD}+Equal`);
-  await expect(design.panel.getByTestId('artifact-zoom-fit')).toHaveText('125%');
-  await page.keyboard.press(`${MOD}+0`);
-  await expect(design.panel.getByTestId('artifact-zoom-fit')).toHaveText('适应');
-  await page.keyboard.press('Escape');
-  await expect(design.panel).toHaveCount(0);
 });
 
 test('Esc respects open menus, dialogs, and text inputs before closing the artifact panel', async ({

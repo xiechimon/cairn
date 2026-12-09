@@ -125,17 +125,6 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
     note: 'spec 13 #367：技能目录文件读面（磁盘现读，文本投影）',
   },
   {
-    method: 'GET',
-    path: '/api/teams/{id}/skill-learning',
-    query: ['limit'],
-    note: 'recent skill-learning review events, newest first: applied, undone, empty and rejected reviews',
-  },
-  {
-    method: 'POST',
-    path: '/api/teams/{id}/skill-learning/{eid}/undo',
-    note: 'undo an automatically learned skill creation or update',
-  },
-  {
     method: 'PUT',
     path: '/api/teams/{id}/skills/{sid}/lock',
     note: 'body {locked}: a locked skill cannot be changed by any agent or archived; people still edit it',

@@ -93,6 +93,8 @@ export interface WorktreePrepareInput {
   readonly?: boolean;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
+  sharedDirectories?: readonly string[];
+  waitForSetup?: boolean;
 }
 
 export interface PreparedWorkspace {
@@ -104,6 +106,9 @@ export interface PreparedWorkspace {
   hooks?: WorkspaceHookNoteData[];
   credentialSource?: GitCredentialSource;
   readonly?: boolean;
+  copiedIncludeFiles?: string[];
+  linkedSharedDirectories?: string[];
+  setupPending?: Promise<void>;
   plainFolder?: {
     mode: 'isolated' | 'in-place';
     realFolder: string;
@@ -113,11 +118,22 @@ export interface PreparedWorkspace {
   release?: () => void;
 }
 
+export interface WorktreeArchiveSummary {
+  conversationId: string;
+  branch: string | null;
+  baseRepoDir: string | null;
+  lastActivityMs: number;
+  archivedAtMs: number;
+  reason: 'orphan' | 'reclaim';
+  metadata?: Record<string, unknown>;
+}
+
 export interface OrphanCleanupInput {
   workspacesRoot: string;
   ttlMs: number;
   now: number;
   activeConversationIds: Iterable<string>;
+  archiveMetadata?: Record<string, Record<string, unknown>>;
 }
 
 export interface PlainFolderActionInput {

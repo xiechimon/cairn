@@ -1,4 +1,3 @@
-import type { Db } from '../db/client.js';
 import { HttpError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 
@@ -6,18 +5,6 @@ export interface DeviceJsonResponse {
   ok: boolean;
   status: number;
   body: Record<string, unknown>;
-}
-
-export function createRefreshInflightMap<T = string>(): (db: Db) => Map<string, Promise<T>> {
-  const inflights = new WeakMap<Db, Map<string, Promise<T>>>();
-  return (db: Db) => {
-    let map = inflights.get(db);
-    if (map === undefined) {
-      map = new Map<string, Promise<T>>();
-      inflights.set(db, map);
-    }
-    return map;
-  };
 }
 
 export function sweepExpiredStates<T extends { expiresAt: number }>(

@@ -207,7 +207,7 @@ function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToo
   };
 }
 
-/** The three core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
+/** The four core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
 export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
@@ -311,6 +311,27 @@ export function createOarHostTools(
           token: string;
           sha256: string;
         }>('/api/machine/oar/attachments', prepared);
+        return JSON.stringify(result);
+      },
+    },
+    {
+      name: 'get_secret',
+      description: 'Read a granted secret value by name on demand; every access is audited.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1 },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const name = typeof args.name === 'string' ? args.name.trim() : '';
+        if (!name) throw new Error('get_secret requires a non-empty secret name');
+        const result = await transport.post<{ name: string; value: string }>(
+          '/api/machine/oar/secrets',
+          { name },
+        );
         return JSON.stringify(result);
       },
     },

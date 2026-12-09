@@ -28,7 +28,7 @@ import { stopProjectChiefTurns } from './chief-turns.js';
 import type { ConversationStreamHub } from './events.js';
 import { isOwnerDecider } from './instance-owner.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { isPersonalSpace } from './personal-space.js';
+import { isPersonalSpace } from './project-scope.js';
 import { deleteProject } from './projects.js';
 import { localeOfTeam } from './user-locale.js';
 

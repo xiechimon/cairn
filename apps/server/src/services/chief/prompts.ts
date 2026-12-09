@@ -21,7 +21,7 @@ import { type ChiefResourceDeps, ensureChief } from '../chief-store.js';
 import { type ProjectReadmeResult, type RepoReadCtx, readProjectReadme } from '../git.js';
 import { injectMemoryDocuments } from '../memory.js';
 import { ownershipOf } from '../owner-state.js';
-import { listedProjects } from '../personal-space.js';
+import { listedProjects } from '../project-scope.js';
 import { outsideArchivedProject } from '../project-visibility.js';
 import { coordinatorMemoryOwner, coordinatorProfile } from '../routing-rules.js';
 import { extractText, getChiefThread, promptProjectName, taskLink } from './helpers.js';

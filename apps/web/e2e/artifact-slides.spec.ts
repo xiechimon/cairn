@@ -114,9 +114,6 @@ test('a page whose carousel uses section.slide, without the deck mark, opens as 
   await expect(frame.getByRole('heading', { name: 'Cairn 定价' })).toBeVisible();
   await expect(frame.getByText('轮播：团队版')).toBeVisible();
   await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
-  await panel.getByTestId('artifact-name').click();
-  await expect(page.getByTestId('design-viewport-menu-mobile')).toBeVisible();
-  await page.keyboard.press('Escape');
   await expect(panel.getByTestId('artifact-slides')).toHaveCount(0);
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
@@ -157,14 +154,11 @@ test('an HTML deck shows one 16:9 slide at a time and pages with the pager and t
 test('present fills the screen with the deck, Esc never closes the panel, and leaving full screen keeps the slide', async ({ page }) => {
   const { panel } = await openFile(page, 'q3-review.html', DECK);
   await panel.getByTestId('artifact-deck-next').click();
-  await panel.getByTestId('artifact-comment-toggle').click();
-  await expect(panel.getByTestId('design-comment-list')).toBeVisible();
   await panel.getByTestId('artifact-deck-present').click();
   await expect
     .poll(() => page.evaluate(() => document.fullscreenElement?.getAttribute('data-testid') ?? null))
     .toBe('artifact-slides');
   await expect(panel.getByTestId('artifact-deck-present')).toHaveCount(0);
-  await expect(panel.getByTestId('design-comment-list')).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
   await expect(panel.getByTestId('artifact-deck-position')).toHaveText('3 / 3');
   await page.keyboard.press('Escape');
@@ -176,60 +170,15 @@ test('present fills the screen with the deck, Esc never closes the panel, and le
   await expect(panel.getByTestId('artifact-deck-present')).toBeVisible();
 });
 
-test('a comment on a slide saves the slide, pins only on that slide and the list row brings it back', async ({
-  page,
-}) => {
-  const { panel, frame, state } = await openFile(page, 'q3-review.html', DECK);
-  await panel.getByTestId('artifact-deck-next').click();
-  await panel.getByTestId('artifact-deck-next').click();
-  await expect(frame.getByText('¥1,280 万')).toBeVisible();
-
-  await panel.getByTestId('artifact-comment-toggle').click();
-  await expect(panel.getByTestId('artifact-comment-strip')).toBeVisible();
-  await expect(panel.getByTestId('design-mark-mode')).toHaveCount(0);
-  await frame.getByRole('heading', { name: '收入' }).hover();
-  await expect(panel.getByTestId('design-hover-outline')).toBeVisible();
-  await panel.getByTestId('artifact-deck-prev').click();
-  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('2 / 3');
-  await expect(panel.getByTestId('design-hover-outline')).toHaveCount(0);
-  await panel.getByTestId('artifact-deck-next').click();
-  await frame.getByRole('heading', { name: '收入' }).click();
-  const popover = page.getByTestId('design-comment-popover');
-  await expect(popover).toBeVisible();
-  await panel.getByTestId('artifact-deck-prev').click();
-  await expect(popover).toHaveCount(0);
-  await panel.getByTestId('artifact-deck-next').click();
-  await frame.getByText('¥1,280 万').click();
-  await popover.getByTestId('design-comment-note').fill('换成柱状图');
-  await popover.getByTestId('design-comment-save').click();
-  await expect(popover).toHaveCount(0);
-  expect(state.posts[0]).toMatchObject({ anchor: { type: 'slide', slide: 3 }, viewport: 'desktop', label: 'b' });
-  await expect(panel.locator('[data-testid="design-pin"][data-pin="1"]')).toBeVisible();
-  await expect(panel.getByTestId('design-comment-where')).toHaveText(/^第 3 页幻灯片 · b「¥1,280 万」/);
-
-  await page.keyboard.press('Escape');
-  await panel.getByTestId('artifact-deck-prev').click();
-  await panel.getByTestId('artifact-deck-prev').click();
-  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('1 / 3');
-  await expect(panel.locator('[data-testid="design-pin"][data-pin="1"]')).toHaveCount(0);
-
-  await panel.getByTestId('design-comment-where').click();
-  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('3 / 3');
-  await expect(panel.locator('[data-testid="design-pin"][data-pin="1"]')).toBeVisible();
-});
-
-test('a refused full screen keeps the slide and the comment list in the panel and says so', async ({ page }) => {
+test('a refused full screen keeps the slide in the panel and says so', async ({ page }) => {
   await page.addInitScript(() => {
     HTMLElement.prototype.requestFullscreen = () => Promise.reject(new TypeError('Permissions check failed'));
   });
   const { panel } = await openFile(page, 'q3-review.html', DECK);
-  await panel.getByTestId('artifact-comment-toggle').click();
-  await expect(panel.getByTestId('design-comment-list')).toBeVisible();
   await panel.getByTestId('artifact-deck-present').click();
   const toast = page.locator('[data-sonner-toast]').filter({ hasText: '未能全屏放映' });
   await expect(toast).toBeVisible();
   await expect(toast).not.toContainText('网络');
-  await expect(panel.getByTestId('design-comment-list')).toBeVisible();
   await expect(panel.getByTestId('artifact-deck-position')).toHaveText('1 / 3');
 });
 
@@ -270,21 +219,6 @@ test('source view and back keeps the slide', async ({ page }) => {
   await expect(frame.getByRole('heading', { name: '本季目标' })).toBeVisible();
 });
 
-test('an older comment without a slide has no pin, and one past the last slide opens the last slide', async ({
-  page,
-}) => {
-  const { panel } = await openFile(page, 'q3-review.html', DECK, [
-    seeded('cmt-old', 1, null, '封面换图'),
-    seeded('cmt-far', 2, { type: 'slide', slide: 9 }, '删掉这页'),
-  ]);
-  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('1 / 3');
-  await panel.getByTestId('artifact-comment-toggle').click();
-  await expect(panel.getByTestId('design-comment-row')).toHaveCount(2);
-  await expect(panel.getByTestId('design-pin')).toHaveCount(0);
-  await panel.getByTestId('design-comment-where').filter({ hasText: '第 9 页幻灯片' }).click();
-  await expect(panel.getByTestId('artifact-deck-position')).toHaveText('3 / 3');
-});
-
 test('a marked file without any slide falls back to the page', async ({ page }) => {
   const { panel, frame } = await openFile(
     page,
@@ -293,9 +227,6 @@ test('a marked file without any slide falls back to the page', async ({ page }) 
   );
   await expect(frame.getByRole('heading', { name: '只有标题' })).toBeVisible();
   await expect(panel.getByTestId('design-viewport-mobile')).toHaveCount(1);
-  await panel.getByTestId('artifact-name').click();
-  await expect(page.getByTestId('design-viewport-menu-mobile')).toBeVisible();
-  await page.keyboard.press('Escape');
   await expect(panel.getByTestId('artifact-deck-position')).toHaveCount(0);
 });
 

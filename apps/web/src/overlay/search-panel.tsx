@@ -796,13 +796,73 @@ export function SearchPanel({
   );
 }
 
-export function useSearchState(initialOpen: boolean, initialQuery: string) {
+export const ATTENTION_SESSION_STATUSES = [
+  'waiting_question',
+  'waiting_approval',
+  'rate_limited',
+] as const;
+
+export interface AttentionSessionCandidate {
+  id: string;
+  status: string;
+  updatedAt?: number;
+}
+
+export function nextAttentionSessionId(
+  sessions: readonly AttentionSessionCandidate[],
+  currentSessionId?: string | null,
+): string | null {
+  const attentionSet = new Set<string>(ATTENTION_SESSION_STATUSES);
+  const blocked = sessions.filter((s) => attentionSet.has(s.status));
+  if (blocked.length === 0) return null;
+  if (!currentSessionId) return blocked[0]?.id ?? null;
+  const idx = blocked.findIndex((s) => s.id === currentSessionId);
+  if (idx === -1) return blocked[0]?.id ?? null;
+  return blocked[(idx + 1) % blocked.length]?.id ?? null;
+}
+
+export function jumpToNextAttention(params: {
+  sessions: readonly AttentionSessionCandidate[];
+  currentSessionId?: string | null;
+  onSelectSession: (sessionId: string) => void;
+}): string | null {
+  const nextId = nextAttentionSessionId(params.sessions, params.currentSessionId);
+  if (nextId === null) return null;
+  params.onSelectSession(nextId);
+  return nextId;
+}
+
+export interface UseSearchStateAttentionOptions {
+  sessions: readonly AttentionSessionCandidate[];
+  currentSessionId?: string | null;
+  onSelectSession?: (sessionId: string) => void;
+}
+
+export function useSearchState(
+  initialOpen: boolean,
+  initialQuery: string,
+  attentionOptions?: UseSearchStateAttentionOptions,
+) {
   const [open, setOpen] = useState(initialOpen);
   const [query, setQuery] = useState(initialQuery);
   const openSearch = useCallback(() => setOpen(true), []);
   useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
+      if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'k') {
+        if (attentionOptions?.onSelectSession) {
+          const jumped = jumpToNextAttention({
+            sessions: attentionOptions.sessions,
+            currentSessionId: attentionOptions.currentSessionId,
+            onSelectSession: attentionOptions.onSelectSession,
+          });
+          if (jumped !== null) {
+            event.preventDefault();
+            setOpen(false);
+          }
+        }
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setOpen((value) => !value);
@@ -812,7 +872,7 @@ export function useSearchState(initialOpen: boolean, initialQuery: string) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [attentionOptions]);
   useDesktopMenu('search', openSearch);
   return { open, setOpen, query, setQuery };
 }

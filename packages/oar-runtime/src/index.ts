@@ -19,3 +19,4 @@ export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';
 export * from './runtimes.js';
 export * from './session-options.js';
 export type { OarStreamRecordPart } from './stream-mapper.js';
+export * from './tui-handoff.js';

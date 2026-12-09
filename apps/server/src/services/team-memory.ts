@@ -9,7 +9,7 @@ import type { Db } from '../db/client.js';
 import { project, teamMemoryEntry } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 import { researchProjectId } from './projects.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

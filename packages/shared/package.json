@@ -36,13 +36,15 @@
     "./realpath-nearest": "./src/node/realpath-nearest.ts",
     "./shell-env": "./src/node/shell-env.ts",
     "./plain-folder-path": "./src/node/plain-folder-path.ts",
-    "./trash": "./src/node/trash.ts"
+    "./trash": "./src/node/trash.ts",
+    "./git": "./src/node/git.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "^1.8.0",
     "@langfuse/core": "6.1.1",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/core": "3.1.0",
@@ -51,6 +53,8 @@
     "@opentelemetry/sdk-trace": "3.1.0",
     "@opentelemetry/semantic-conventions": "1.45.0",
     "semver": "7.7.4",
+    "shell-env": "^4.0.3",
+    "simple-git": "^4.2.2",
     "yaml": "2.9.0",
     "zod": "catalog:"
   },

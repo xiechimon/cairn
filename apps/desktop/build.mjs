@@ -19,6 +19,12 @@ await build({
   outdir: 'dist',
   outExtension: { '.js': '.mjs' },
   format: 'esm',
+  banner: {
+    js: [
+      "import { createRequire as __cairnCreateRequire } from 'node:module';",
+      'const require = __cairnCreateRequire(import.meta.url);',
+    ].join('\n'),
+  },
 });
 await build({
   ...shared,

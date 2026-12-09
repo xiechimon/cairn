@@ -1,5 +1,14 @@
 import { connect, type Socket } from 'node:net';
 import process from 'node:process';
+import type { Readable, Writable } from 'node:stream';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import {
+  ErrorCode,
+  isJSONRPCRequest,
+  isJSONRPCResponse,
+  type JSONRPCMessage,
+} from '@modelcontextprotocol/sdk/types.js';
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 5_000;
 /** Field `agy` injects into tool arguments; not part of any declared host tool schema. */
@@ -11,15 +20,6 @@ export interface StdioMcpBridgeOptions {
   readonly input?: NodeJS.ReadableStream;
   readonly output?: NodeJS.WritableStream;
   readonly connectTimeoutMs?: number;
-}
-
-interface JsonRpcMessage {
-  readonly jsonrpc?: unknown;
-  readonly id?: unknown;
-  readonly method?: unknown;
-  readonly params?: unknown;
-  readonly result?: unknown;
-  readonly error?: unknown;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,9 +49,9 @@ export function stripUndeclaredToolSummary(
 function sanitizeToolCallParams(
   params: unknown,
   schemas: ReadonlyMap<string, ReadonlySet<string>>,
-): unknown {
-  if (!isRecord(params)) return params;
-  const sanitized = { ...params };
+): Record<string, unknown> | undefined {
+  if (!isRecord(params)) return undefined;
+  const sanitized: Record<string, unknown> = { ...params };
   delete sanitized[AGY_INJECTED_FIELD];
   if (isRecord(sanitized.arguments)) {
     const toolName = typeof sanitized.name === 'string' ? sanitized.name : undefined;
@@ -73,16 +73,16 @@ function rememberToolSchemas(result: unknown, schemas: Map<string, ReadonlySet<s
   }
 }
 
-/** Forwards JSON-RPC requests over the runner's private Unix socket. */
-class RunnerChannel {
+/** Forwards MCP SDK JSON-RPC messages over the runner's private Unix socket. */
+class RunnerSocketChannel {
   private socket: Socket | undefined;
   private connecting: Promise<Socket> | undefined;
   private closed = false;
+  private readonly readBuffer = new ReadBuffer();
   private readonly pending = new Map<
     string,
-    { resolve: (message: JsonRpcMessage) => void; reject: (error: Error) => void }
+    { resolve: (message: JSONRPCMessage) => void; reject: (error: Error) => void }
   >();
-  private buffer = '';
 
   private readonly socketPath: string;
   private readonly connectTimeoutMs: number;
@@ -128,19 +128,31 @@ class RunnerChannel {
   }
 
   private attach(socket: Socket): void {
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => {
-      this.buffer += chunk;
+    socket.on('data', (chunk: Buffer) => {
+      this.readBuffer.append(chunk);
       for (;;) {
-        const newline = this.buffer.indexOf('\n');
-        if (newline < 0) break;
-        const line = this.buffer.slice(0, newline).trim();
-        this.buffer = this.buffer.slice(newline + 1);
-        if (line !== '') this.settle(line);
+        let message: JSONRPCMessage | null;
+        try {
+          message = this.readBuffer.readMessage();
+        } catch {
+          break;
+        }
+        if (message === null) break;
+        if (
+          !('id' in message) ||
+          (typeof message.id !== 'number' && typeof message.id !== 'string')
+        ) {
+          continue;
+        }
+        const pending = this.pending.get(String(message.id));
+        if (pending === undefined) continue;
+        this.pending.delete(String(message.id));
+        pending.resolve(message);
       }
     });
     socket.on('close', () => {
       this.socket = undefined;
+      this.readBuffer.clear();
       this.rejectAll(new Error('runner host-tools socket closed'));
     });
     socket.on('error', (error) => {
@@ -148,33 +160,17 @@ class RunnerChannel {
     });
   }
 
-  private settle(line: string): void {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      return;
-    }
-    if (!isRecord(parsed)) return;
-    const id = parsed.id;
-    if (typeof id !== 'number' && typeof id !== 'string') return;
-    const pending = this.pending.get(String(id));
-    if (pending === undefined) return;
-    this.pending.delete(String(id));
-    pending.resolve(parsed);
-  }
-
   private rejectAll(error: Error): void {
     for (const pending of this.pending.values()) pending.reject(error);
     this.pending.clear();
   }
 
-  async request(message: Record<string, unknown>): Promise<JsonRpcMessage> {
+  async request(message: JSONRPCMessage & { id: string | number }): Promise<JSONRPCMessage> {
     const socket = await this.connect();
     const key = String(message.id);
-    return await new Promise<JsonRpcMessage>((resolve, reject) => {
+    return await new Promise<JSONRPCMessage>((resolve, reject) => {
       this.pending.set(key, { resolve, reject });
-      socket.write(`${JSON.stringify(message)}\n`, (error) => {
+      socket.write(serializeMessage(message), (error) => {
         if (error === undefined || error === null) return;
         this.pending.delete(key);
         reject(error);
@@ -182,16 +178,17 @@ class RunnerChannel {
     });
   }
 
-  notify(message: Record<string, unknown>): void {
+  notify(message: JSONRPCMessage): void {
     void this.connect()
       .then((socket) => {
-        socket.write(`${JSON.stringify(message)}\n`);
+        socket.write(serializeMessage(message));
       })
       .catch(() => {});
   }
 
   close(): void {
     this.closed = true;
+    this.readBuffer.clear();
     this.socket?.end();
     this.socket = undefined;
     this.rejectAll(new Error('runner host-tools channel closed'));
@@ -199,86 +196,73 @@ class RunnerChannel {
 }
 
 /**
- * Runs the credential-free stdio MCP server the runtime spawns. Every MCP
- * request is forwarded across the runner-private socket; `tools/call`
- * arguments are sanitized first so `agy`'s injected `toolSummary` never
- * reaches the runner's schema validation.
+ * Runs the credential-free stdio MCP bridge using the official `@modelcontextprotocol/sdk`
+ * `StdioServerTransport` and `ReadBuffer`/`serializeMessage` framing. Every MCP request is
+ * forwarded across the runner-private Unix socket; `tools/call` arguments are sanitized
+ * first so `agy`'s injected `toolSummary` never reaches the runner's schema validation.
  */
 export async function runStdioMcpBridge(options: StdioMcpBridgeOptions): Promise<void> {
-  const input: NodeJS.ReadableStream = options.input ?? process.stdin;
-  const output = options.output ?? process.stdout;
-  const channel = new RunnerChannel(
+  const input = (options.input ?? process.stdin) as Readable;
+  const output = (options.output ?? process.stdout) as Writable;
+  const transport = new StdioServerTransport(input, output);
+  const channel = new RunnerSocketChannel(
     options.socketPath,
     options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS,
   );
   const schemas = new Map<string, ReadonlySet<string>>();
-  let buffer = '';
 
-  const write = (message: unknown): void => {
-    output.write(`${JSON.stringify(message)}\n`);
-  };
-
-  const handle = async (line: string): Promise<void> => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
-      write({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
-      return;
-    }
-    if (!isRecord(parsed) || parsed.jsonrpc !== '2.0' || typeof parsed.method !== 'string') {
-      const id =
-        isRecord(parsed) && (typeof parsed.id === 'string' || typeof parsed.id === 'number')
-          ? parsed.id
-          : null;
-      write({ jsonrpc: '2.0', id, error: { code: -32600, message: 'invalid request' } });
-      return;
-    }
-    const id = parsed.id;
-    const isRequest = typeof id === 'string' || typeof id === 'number';
-    const message =
-      isRequest && parsed.method === 'tools/call'
-        ? { ...parsed, params: sanitizeToolCallParams(parsed.params, schemas) }
-        : parsed;
-    if (!isRequest) {
+  transport.onmessage = (message) => {
+    if (!isJSONRPCRequest(message)) {
       channel.notify(message);
       return;
     }
-    try {
-      const response = await channel.request(message);
-      if (parsed.method === 'tools/list') rememberToolSchemas(response.result, schemas);
-      write(response);
-    } catch (error) {
-      write({
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: -32603,
-          message: `runner host-tools channel failed: ${messageOf(error)}`,
-        },
-      });
-    }
+    const outbound =
+      message.method === 'tools/call'
+        ? { ...message, params: sanitizeToolCallParams(message.params, schemas) }
+        : message;
+    void channel
+      .request(outbound)
+      .then((response) => {
+        if (message.method === 'tools/list' && isJSONRPCResponse(response)) {
+          rememberToolSchemas(response.result, schemas);
+        }
+        return transport.send(response);
+      })
+      .catch((error) =>
+        transport.send({
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: ErrorCode.InternalError,
+            message: `runner host-tools channel failed: ${messageOf(error)}`,
+          },
+        }),
+      )
+      .catch(() => {});
   };
 
+  transport.onerror = (error) => {
+    void transport
+      .send({
+        jsonrpc: '2.0',
+        id: null as unknown as string,
+        error: {
+          code: ErrorCode.ParseError,
+          message: messageOf(error),
+        },
+      })
+      .catch(() => {});
+  };
+
+  await transport.start();
   await new Promise<void>((resolve, reject) => {
-    input.setEncoding('utf8');
-    input.on('data', (chunk: string | Buffer) => {
-      buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-      for (;;) {
-        const newline = buffer.indexOf('\n');
-        if (newline < 0) break;
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (line !== '') void handle(line);
-      }
-    });
-    input.on('end', () => {
+    input.once('end', () => {
       channel.close();
-      resolve();
+      void transport.close().finally(resolve);
     });
-    input.on('error', (error: Error) => {
+    input.once('error', (error: Error) => {
       channel.close();
-      reject(error);
+      void transport.close().finally(() => reject(error));
     });
   });
 }

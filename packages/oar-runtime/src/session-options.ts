@@ -1,4 +1,5 @@
 import type { SessionOptions } from '@botiverse/oar';
+import { sanitizeWorkerEnvironment } from '@cairn/shared/shell-env';
 
 export interface OarWorkerSessionOpenInput {
   readonly cwd: string;
@@ -8,23 +9,26 @@ export interface OarWorkerSessionOpenInput {
    * never replaced.
    */
   readonly appendSystemPrompt?: string;
+  readonly env?: Readonly<Record<string, string | null>>;
 }
 
 /**
  * The worker loop's open face: the exact `SessionOptions` an OAR worker opens
  * with. Keeping the shape here makes the dispatch -> machine SSE -> daemon ->
- * runtime path carry `appendSystemPrompt` in one typed place.
+ * runtime path carry `appendSystemPrompt` and sanitized `env` in one typed place.
  */
 export function oarWorkerSessionOptions(
   input: OarWorkerSessionOpenInput,
   mcpServers: SessionOptions['mcpServers'] | undefined,
 ): SessionOptions {
+  const env = sanitizeWorkerEnvironment(process.env, input.env);
   return {
     cwd: input.cwd,
     ...(mcpServers !== undefined && mcpServers.length > 0 ? { mcpServers } : {}),
     ...(input.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: input.appendSystemPrompt }
       : {}),
+    ...(Object.keys(env).length > 0 ? { env } : {}),
   };
 }
 

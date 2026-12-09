@@ -1,6 +1,6 @@
 import { mkdirSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -237,7 +237,11 @@ describe('stdio mcp-bridge sanitization', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
-        params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'agy' } },
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'agy', version: '0.1.0' },
+        },
       });
       expect((await peer.response(1)).result).toMatchObject({
         protocolVersion: '2024-11-05',
@@ -320,7 +324,11 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
         jsonrpc: '2.0',
         id: 'init',
         method: 'initialize',
-        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agy' } },
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'agy', version: '0.1.0' },
+        },
       });
       const initialized = await peer.response('init');
       expect(initialized.error).toBeUndefined();
@@ -392,13 +400,17 @@ describe('stdio mcp-bridge Unix-socket round trip', () => {
       expect(Buffer.byteLength(bridge.socketPath)).toBeLessThanOrEqual(limit);
       expect(statSync(bridge.socketPath).isSocket()).toBe(true);
       expect(statSync(bridge.socketPath).mode & 0o777).toBe(0o600);
-      expect(statSync(dirname(bridge.socketPath)).mode & 0o777).toBe(0o700);
+      expect(bridge.socketPath).toMatch(/^\/tmp\/cairn-mcp-[0-9a-f]{16}\.sock$/);
 
       peer.send({
         jsonrpc: '2.0',
         id: 'init',
         method: 'initialize',
-        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'agy' } },
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'agy', version: '0.1.0' },
+        },
       });
       expect((await peer.response('init')).error).toBeUndefined();
 

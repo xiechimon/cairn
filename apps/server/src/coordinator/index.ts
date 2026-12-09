@@ -25,7 +25,6 @@ import {
   sweepCoordinatorWorkspaces,
 } from '../services/coordinator-workspace.js';
 import { readDeployLease } from '../services/deploy-lease.js';
-import { sweepExpiredComputerCalls } from '../services/machine-computer.js';
 import {
   type MachineDeps,
   publishStepStatus,
@@ -56,7 +55,6 @@ import {
 } from '../services/skill-lifecycle.js';
 import { readSchedule } from '../services/step-groups/schedule.js';
 import { coordinatorProviders, scrubProviderError } from './credentials.js';
-import { createMemoryConsolidationSweep } from './memory-consolidation.js';
 
 const TICK_MS = 5_000;
 
@@ -80,11 +78,6 @@ export interface CoordinatorOptions {
   idleMemoryFlushMs?: number;
   idleMemoryRetryMs?: number;
   idleMemoryTimeoutMs?: number;
-  memoryConsolidationIdleMs?: number;
-  memoryConsolidationIntervalMs?: number;
-  memoryConsolidationTimeoutMs?: number;
-  memoryConsolidationRetryMs?: number;
-  skillLearningMaxTeamSkills?: number;
   stopPollMs?: number;
   streamIdleTimeoutMs?: number;
   disableAutoSuggestions?: boolean;
@@ -424,39 +417,6 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     return [...new Set([...active, ...pending.map((row) => row.threadId)])];
   };
 
-  const consolidation = createMemoryConsolidationSweep(
-    {
-      db: machine.db,
-      box: machine.box,
-      skillsDir: machine.skillsDir,
-      ...(machine.dataDir !== undefined ? { dataDir: machine.dataDir } : {}),
-      ...(machine.dataDir !== undefined
-        ? {
-            skillSourcesPath: join(machine.dataDir, 'skill-sources.json'),
-            cairnHome: machine.dataDir,
-          }
-        : {}),
-      chief: {
-        db: machine.db,
-        hub: machine.hub,
-        ...(machine.machineHub === undefined ? {} : { machineHub: machine.machineHub }),
-        ...(machine.convHub === undefined ? {} : { convHub: machine.convHub }),
-        user: machine.user,
-      },
-    },
-    {
-      idleMs: options.memoryConsolidationIdleMs,
-      minIntervalMs: options.memoryConsolidationIntervalMs,
-      timeoutMs: options.memoryConsolidationTimeoutMs,
-      retryMs: options.memoryConsolidationRetryMs,
-      ...(options.skillLearningMaxTeamSkills !== undefined
-        ? { skillLearningMaxTeamSkills: options.skillLearningMaxTeamSkills }
-        : {}),
-      oarRegistry: registry,
-      logger,
-    },
-  );
-
   let lastSkillLifecycleSweepAt: number | null = null;
   const sweepSkills = (): void => {
     const now = (options.now ?? nowMs)();
@@ -502,15 +462,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
 
   const tick = (): void => {
     if (closing) return;
-    sweepExpiredComputerCalls({
-      db: machine.db,
-      hub: machine.hub,
-      machineHub: machine.machineHub,
-      ...(machine.convHub === undefined ? {} : { convHub: machine.convHub }),
-      user: machine.user,
-    });
     for (const threadId of liveThreads()) wake(threadId);
-    consolidation.sweep();
     sweepSkills();
     sweepWorkspaces();
   };
@@ -539,12 +491,10 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
     idle: async () => {
       await Promise.resolve();
       while (draining.size > 0) await Promise.allSettled([...draining.values()]);
-      await consolidation.drain();
     },
     close: async (): Promise<void> => {
       closing = true;
       clearInterval(timer);
-      await consolidation.close();
       await supervisor.disposeAll();
       while (draining.size > 0) await Promise.allSettled([...draining.values()]);
     },

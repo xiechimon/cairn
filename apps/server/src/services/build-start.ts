@@ -10,7 +10,6 @@ import { recordEffectKindOutcome } from './external-effects.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
 import { teamDefaultMachineId } from './machine-routing.js';
 import { assertPhaseTransition } from './phase.js';
-import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import { carriedRetryStreak, nextRetryAttempt } from './retry-policy.js';
 import { profileForStep } from './routing-rules.js';
@@ -238,13 +237,7 @@ export function startBuilds(
           createdAt,
         })
         .run();
-      const lessons =
-        todoRecord.phase === 'failed' && todoRecord.latestBuildId !== null
-          ? retryLessonsOf(fencedDeps.db, todoRecord.latestBuildId)
-          : null;
-      const stepPrompt =
-        [input.prompt, lessons].filter((part) => part != null && part !== '').join('\n\n') ||
-        undefined;
+      const stepPrompt = input.prompt || undefined;
       const afterCommit: (() => void)[] = [];
       const scheduledStep = enqueueStep(
         fencedDeps,

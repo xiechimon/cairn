@@ -21,7 +21,6 @@ import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
-import { useOwnComputerRow } from './own-computer-panel.js';
 
 export interface RunnerUpdateSummary {
   text: string;
@@ -131,8 +130,6 @@ export function MachineRowView({
 
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const ownComputer = useOwnComputerRow(machine);
-
   const checkUpdates = () => {
     if (!live) {
       blockDemoWrite();
@@ -189,7 +186,6 @@ export function MachineRowView({
       data-testid="machine-item"
       data-machine-id={machine.id}
       data-kind={machine.kind ?? 'remote'}
-      data-oc-state={ownComputer.state ?? undefined}
       className={cn(
         'flex min-w-0 flex-col border-b border-border last:border-b-0',
         highlighted && 'bg-(--menu-hover)/60 ring-2 ring-inset ring-(--focus-ring)',
@@ -276,7 +272,6 @@ export function MachineRowView({
                 </span>
               </>
             )}
-            {ownComputer.meta}
           </div>
           {specItems.length > 0 && (
             <div data-testid="machine-specs" className="truncate text-meta text-content-secondary">
@@ -332,7 +327,6 @@ export function MachineRowView({
           </KeyedMenuContent>
         </DropdownMenu>
       </div>
-      {ownComputer.drawer}
       <DeleteConfirm
         open={confirmOpen}
         title={t('确定删除这台执行机？此操作不可撤销。')}

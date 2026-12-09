@@ -495,7 +495,16 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(retried.requestId).toBe(DISPATCH_ID);
 
     await waitFor(() => fakeSession.promptCalls.includes(ROOT_PROMPT), 10_000, 5);
-    expect(fakeRuntime.openedOptions).toEqual([{ cwd: WORKER_CWD }]);
+    expect(fakeRuntime.openedOptions).toHaveLength(1);
+    expect(fakeRuntime.openedOptions[0]).toMatchObject({ cwd: WORKER_CWD });
+    expect(
+      Object.keys(fakeRuntime.openedOptions[0] ?? {}).every(
+        (key) => key === 'cwd' || key === 'env',
+      ),
+    ).toBe(true);
+    for (const value of Object.values(fakeRuntime.openedOptions[0]?.env ?? {})) {
+      expect(value).toBeNull();
+    }
     expect(fakeSession.promptCalls).toEqual([ROOT_PROMPT]);
 
     fakeSession.emitToolStarted('call-1', 'shell');
@@ -621,6 +630,7 @@ test('coordinator dispatch, daemon worker loop, owner SSE and restart form one l
     expect(payloads[10]).toMatchObject({ event: 'control_accepted' });
     expect(payloads[11]).toMatchObject({ event: 'turn_ended', outcome: 'completed' });
   } finally {
+    fakeSession.completeTurn();
     await stream.dispose();
     await first.close();
   }

@@ -176,6 +176,9 @@ export interface OarWorkerStreamPanelViewProps {
   onLoadOlder?: (() => void) | undefined;
   /** Session/stream says the run is waiting on a provider rate limit. */
   rateLimited?: boolean;
+  /** §11 GUI ⇄ TUI exclusive handoff state. */
+  handoffState?: 'OAR_ACTIVE' | 'HANDOFF_DRAINING' | 'TUI_ACTIVE';
+  onReturnToGui?: () => void;
   className?: string;
 }
 
@@ -187,6 +190,8 @@ export function OarWorkerStreamPanelView({
   onSend,
   onLoadOlder,
   rateLimited = false,
+  handoffState = 'OAR_ACTIVE',
+  onReturnToGui,
   className,
 }: OarWorkerStreamPanelViewProps) {
   const { t } = useI18n();
@@ -199,7 +204,8 @@ export function OarWorkerStreamPanelView({
   const settled = badge === 'done' || badge === 'failed' || badge === 'cancelled';
   const text = draft.trim();
   const unsupported = unsupportedOperationsOf(state.capabilities);
-  const steerUnsupported = unsupported.includes('steer');
+  const tuiLocked = handoffState !== 'OAR_ACTIVE';
+  const steerUnsupported = unsupported.includes('steer') || tuiLocked;
   const sideUnsupported = unsupported.filter((operation) => operation !== 'steer');
   const sideReason =
     sideUnsupported.length === 0
@@ -349,6 +355,27 @@ export function OarWorkerStreamPanelView({
         ) : null}
       </div>
       <div className="flex-none px-3 pt-1 pb-3">
+        {tuiLocked && (
+          <NoticeLine
+            testId="oar-worker-tui-locked-banner"
+            layout="separator"
+            tone="waiting"
+            label={<span>{t('此会话当前已在终端中打开')}</span>}
+            actions={
+              onReturnToGui === undefined ? undefined : (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-testid="oar-worker-return-to-gui"
+                  onClick={onReturnToGui}
+                >
+                  {t('回到对话')}
+                </Button>
+              )
+            }
+          />
+        )}
         <InputGroup
           data-slot="worker-stream-composer"
           className="h-auto flex-none rounded-(--radius-composer) border-0 bg-(--composer-fill) px-3 py-2 shadow-(--shadow-composer) focus-within:border-inherit focus-within:shadow-(--shadow-composer-focus) focus-within:ring-0 has-disabled:opacity-100"

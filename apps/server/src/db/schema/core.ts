@@ -269,7 +269,7 @@ export const externalEffect = sqliteTable(
       .notNull()
       .references(() => team.id, { onDelete: 'cascade' }),
     scopeKind: text('scopeKind')
-      .$type<'todo' | 'build' | 'step' | 'chiefThread' | 'mailEvent' | 'imConnection' | 'team'>()
+      .$type<'todo' | 'build' | 'step' | 'chiefThread' | 'imConnection' | 'team'>()
       .notNull(),
     scopeId: text('scopeId').notNull(),
     stepId: text('stepId'),

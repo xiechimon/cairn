@@ -34,7 +34,6 @@ import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { PageShell } from '../pages/shell.js';
 import { MCP_HREF } from './hrefs.js';
-import { useMailConnectors } from './mail-connectors.js';
 import {
   McpConnectorDialog,
   type McpDialogTarget,
@@ -42,7 +41,7 @@ import {
   type McpSignIn,
   McpSignInDialog,
 } from './mcp-connector-dialog.js';
-import { MailProviderIcon, McpConnectorIcon } from './mcp-connector-icon.js';
+import { McpConnectorIcon } from './mcp-connector-icon.js';
 import { GithubDeviceDialog } from './mcp-github-device-dialog.js';
 import {
   type IntegrationItem,
@@ -200,13 +199,6 @@ export function McpServersPage() {
       entry !== undefined ? catalogAttempt(entry) : null,
     );
   });
-  const mail = useMailConnectors({
-    teamId,
-    live,
-    fixtureAccounts: fixture.resources?.mailAccounts ?? [],
-  });
-  const mailConnected = mail.cards.filter((card) => card.connected);
-  const mailAvailable = mail.cards.filter((card) => !card.connected);
   const connectedCatalog = new Set(connectors.map((c) => c.catalogId));
   const available = MCP_CATALOG.filter((entry) => !connectedCatalog.has(entry.id));
   const connectButton = (label: string, onClick: () => void, busy = false) => (
@@ -257,17 +249,6 @@ export function McpServersPage() {
         action: manageButton(record.label, () => setDialog({ kind: 'manage', connector: record })),
       };
     }),
-    ...mailConnected.map(
-      (card): IntegrationItem => ({
-        key: card.provider,
-        testId: `mail-card-${card.provider}`,
-        icon: <MailProviderIcon provider={card.provider} />,
-        name: t(card.name),
-        description: mail.summaryOf(card.provider),
-        ...(card.needsAttention ? { status: <RowNote danger>{t('需要处理')}</RowNote> } : {}),
-        action: manageButton(t(card.name), card.open),
-      }),
-    ),
   ];
   const availableItems: IntegrationItem[] = [
     ...available.map(
@@ -277,17 +258,6 @@ export function McpServersPage() {
         name: entry.name,
         description: t(entry.description),
         action: connectButton(entry.name, () => connect(entry), authorizing === entry.id),
-      }),
-    ),
-    ...mailAvailable.map(
-      (card): IntegrationItem => ({
-        key: card.provider,
-        testId: `mail-card-${card.provider}`,
-        icon: <MailProviderIcon provider={card.provider} />,
-        name: t(card.name),
-        info: t(card.info),
-        description: t(card.description),
-        action: connectButton(t(card.name), card.open),
       }),
     ),
   ];
@@ -521,7 +491,6 @@ export function McpServersPage() {
           )}
         </div>
       </QueryBoundary>
-      {mail.dialogs}
       <McpConnectorDialog
         target={dialog}
         live={live}

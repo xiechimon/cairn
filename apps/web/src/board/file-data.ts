@@ -4,12 +4,15 @@ import { fetchWithSession } from '../api/auth.js';
 import { useLiveData } from '../api/provider.js';
 import { attachmentIdFromKey } from '../detail/attachment-chip.js';
 import { resolveScenario } from '../fixtures/scenario.js';
-import type { DocumentPreview } from '../vendor-open-design/viewers/document-preview-viewer.js';
-import { type FileViewerKind, kindFor } from '../vendor-open-design/viewers/file-kind.js';
 import { isInlineArtifactKey } from './artifact/inline-artifact.js';
+import { type FileViewerKind, kindFor } from './artifact/viewers/file-kind.js';
 import { attachmentUrl } from './file-pane.js';
 
-const DOCUMENT_UNAVAILABLE_STATUSES = new Set([413, 415, 422]);
+export interface DocumentPreview {
+  kind: string;
+  title: string;
+  sections: Array<{ heading?: string; lines: string[] }>;
+}
 
 const TILE_PREVIEW_LINES = 8;
 
@@ -26,12 +29,8 @@ async function fetchAttachmentText(url: string, fallbackText?: string): Promise<
   }
 }
 
-async function fetchDocumentPreview(url: string): Promise<DocumentPreview> {
-  const res = await fetchWithSession(`${url}/document-preview`);
-  if (DOCUMENT_UNAVAILABLE_STATUSES.has(res.status))
-    throw new DocumentPreviewUnavailable(`document preview unavailable: ${res.status}`);
-  if (!res.ok) throw new Error(`document preview failed: ${res.status}`);
-  return (await res.json()) as DocumentPreview;
+async function fetchDocumentPreview(): Promise<DocumentPreview> {
+  throw new DocumentPreviewUnavailable('document preview unavailable');
 }
 
 async function fetchAttachmentSize(url: string): Promise<number | null> {
@@ -96,7 +95,7 @@ export function useAttachmentFiles(
   const document = useQuery({
     queryKey: ['attachment-document-preview', key, fixtureDocument ?? null],
     queryFn: () =>
-      fixtureDocument !== undefined ? Promise.resolve(fixtureDocument) : fetchDocumentPreview(url),
+      fixtureDocument !== undefined ? Promise.resolve(fixtureDocument) : fetchDocumentPreview(),
     enabled: readsDocument,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,

@@ -9,16 +9,7 @@ export const MACHINE_ENDPOINTS: readonly MachineEndpoint[] = [
   { path: '/api/machine/enroll/poll' },
   { path: '/api/machine/me', note: '机器自述' },
   { path: '/api/machine/presence', note: '心跳（断网时并行失败，进程不退出，r3 §1.5）' },
-  {
-    path: '/api/machine/computer-skills',
-    note: 'full list of the skills in this computer shared skills folders; the answer names the ones whose files the server still needs',
-  },
-  {
-    path: '/api/machine/computer-skills/files',
-    note: 'the files of one reported skill, verified against the reported hashes before they are kept',
-  },
   { path: '/api/machine/stream', note: 'wake SSE 低延迟派发（02 §1.2/§5.4）' },
-  { path: '/api/machine/computer/{callId}', note: 'Computer call frames from the daemon (D75)' },
 ];
 
 export const CLAIM_POLL_INTERVAL_MS = 75_000;

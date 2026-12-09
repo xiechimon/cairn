@@ -2,7 +2,6 @@ import { ImageOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { EmptyState } from '../../../components/empty-state.js';
 import { useI18n } from '../../../i18n/provider.js';
-import { RegionSurface } from '../file-comments.js';
 import { fillZoom, MIN_ZOOM, usePinchZoom, type Zoom } from './zoom.js';
 
 interface Box {
@@ -119,9 +118,7 @@ export function ZoomImage({
         }
       />
       {box !== null && box.width > 0 && (
-        <div className="pointer-events-none absolute" style={box}>
-          <RegionSurface />
-        </div>
+        <div className="pointer-events-none absolute" style={box}></div>
       )}
     </div>
   );

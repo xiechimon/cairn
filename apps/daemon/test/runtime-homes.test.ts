@@ -1,18 +1,23 @@
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  readlinkSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   claudeConfigHome,
+  claudeKeychainService,
   migrateRuntimeHomes,
   piHome,
+  RuntimeHomeMaterializer,
   removeRetiredRuntimeDirs,
   runtimeHome,
   toolInstallRoot,
@@ -153,5 +158,112 @@ describe('removeRetiredRuntimeDirs', () => {
     expect(removeRetiredRuntimeDirs(cairn).sort()).toEqual(['homes/gemini', 'tools/gemini']);
     expect(existsSync(geminiTools)).toBe(false);
     expect(existsSync(geminiHome)).toBe(false);
+  });
+});
+
+describe('RuntimeHomeMaterializer', () => {
+  test('materializes 0700 claude home, symlinks non-sensitive config, computes scoped keychain, and never modifies host ~/.claude', () => {
+    const root = tmp();
+    const userHome = join(root, 'user');
+    const cairnHome = join(root, 'cairn');
+    mkdirSync(join(userHome, '.claude', 'skills'), { recursive: true });
+    mkdirSync(join(userHome, '.ssh'), { recursive: true });
+    writeFileSync(join(userHome, '.gitconfig'), '[user]\n\tname = Ada\n');
+    writeFileSync(join(userHome, '.claude', 'settings.json'), '{"theme":"dark"}\n');
+    writeFileSync(join(userHome, '.claude', 'AGENTS.md'), '# Rules\n');
+    writeFileSync(join(userHome, '.claude', '.credentials.json'), '{"token":"host-secret"}\n');
+
+    const materializer = new RuntimeHomeMaterializer(cairnHome, userHome);
+    const result = materializer.materialize({ harness: 'claude', accountId: 'acct-1' });
+
+    expect(result.env.CLAUDE_CONFIG_DIR).toBe(result.configDir);
+    expect(result.env.HOME).toBe(result.homeDir);
+    expect(result.env.XDG_CONFIG_HOME).toBe(join(result.rootDir, 'config'));
+    expect(statSync(result.rootDir).mode & 0o777).toBe(0o700);
+    expect(statSync(result.homeDir).mode & 0o777).toBe(0o700);
+    expect(statSync(result.configDir).mode & 0o777).toBe(0o700);
+
+    expect(readlinkSync(join(result.homeDir, '.gitconfig'))).toBe(join(userHome, '.gitconfig'));
+    expect(readlinkSync(join(result.homeDir, '.ssh'))).toBe(join(userHome, '.ssh'));
+    expect(readlinkSync(join(result.configDir, 'settings.json'))).toBe(
+      join(userHome, '.claude', 'settings.json'),
+    );
+    expect(readlinkSync(join(result.configDir, 'AGENTS.md'))).toBe(
+      join(userHome, '.claude', 'AGENTS.md'),
+    );
+    expect(readlinkSync(join(result.configDir, 'skills'))).toBe(
+      join(userHome, '.claude', 'skills'),
+    );
+    expect(existsSync(join(result.configDir, '.credentials.json'))).toBe(false);
+
+    const expectedHash = createHash('sha256')
+      .update(resolve(result.configDir))
+      .digest('hex')
+      .slice(0, 8);
+    expect(result.keychainService).toBe(`Claude Code-credentials-${expectedHash}`);
+    expect(claudeKeychainService(result.configDir)).toBe(result.keychainService);
+    expect(readFileSync(join(userHome, '.claude', '.credentials.json'), 'utf8')).toBe(
+      '{"token":"host-secret"}\n',
+    );
+  });
+
+  test('materializes 0700 codex home with cli_auth_credentials_store = "file" and leaves host ~/.codex untouched', () => {
+    const root = tmp();
+    const userHome = join(root, 'user');
+    const cairnHome = join(root, 'cairn');
+    mkdirSync(join(userHome, '.codex'), { recursive: true });
+    writeFileSync(join(userHome, '.codex', 'config.toml'), 'model = "gpt-5"\n');
+    writeFileSync(join(userHome, '.codex', 'auth.json'), '{"token":"host-codex"}\n');
+
+    const materializer = new RuntimeHomeMaterializer(cairnHome, userHome);
+    const result = materializer.materialize({ harness: 'codex', accountId: 'acct-codex' });
+
+    expect(result.env.CODEX_HOME).toBe(result.configDir);
+    expect(statSync(result.configDir).mode & 0o777).toBe(0o700);
+    expect(result.codexConfigPath).toBe(join(result.configDir, 'config.toml'));
+    const toml = readFileSync(result.codexConfigPath!, 'utf8');
+    expect(toml).toContain('cli_auth_credentials_store = "file"');
+    expect(existsSync(join(result.configDir, 'auth.json'))).toBe(false);
+    expect(readFileSync(join(userHome, '.codex', 'config.toml'), 'utf8')).toBe('model = "gpt-5"\n');
+
+    // Idempotent update if config.toml already has cli_auth_credentials_store = "keyring"
+    writeFileSync(
+      result.codexConfigPath!,
+      'model = "o3"\ncli_auth_credentials_store = "keyring"\n',
+    );
+    materializer.materialize({ harness: 'codex', accountId: 'acct-codex' });
+    const updatedToml = readFileSync(result.codexConfigPath!, 'utf8');
+    expect(updatedToml).toBe('model = "o3"\ncli_auth_credentials_store = "file"\n');
+  });
+
+  test('locks session resume affinity to original accountId across materializer restarts', () => {
+    const root = tmp();
+    const userHome = join(root, 'user');
+    const cairnHome = join(root, 'cairn');
+    mkdirSync(userHome, { recursive: true });
+
+    const first = new RuntimeHomeMaterializer(cairnHome, userHome);
+    const initial = first.materialize({
+      harness: 'claude',
+      accountId: 'acct-alpha',
+      sessionId: 'sess-123',
+    });
+
+    const restarted = new RuntimeHomeMaterializer(cairnHome, userHome);
+    const resumed = restarted.materialize({
+      harness: 'claude',
+      accountId: 'acct-beta',
+      sessionId: 'sess-123',
+    });
+
+    expect(resumed.accountId).toBe('acct-alpha');
+    expect(resumed.configDir).toBe(initial.configDir);
+    expect(resumed.env.CLAUDE_CONFIG_DIR).toBe(initial.env.CLAUDE_CONFIG_DIR);
+  });
+
+  test('rejects path-traversal accountId', () => {
+    const root = tmp();
+    const materializer = new RuntimeHomeMaterializer(join(root, 'cairn'), join(root, 'user'));
+    expect(() => materializer.materialize({ harness: 'claude', accountId: '../escape' })).toThrow();
   });
 });

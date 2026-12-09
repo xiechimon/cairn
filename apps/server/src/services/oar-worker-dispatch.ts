@@ -5,6 +5,7 @@ import {
   type OarWorkerDispatchRequest,
   type OarWorkerInputRequest,
   oarWorkerDispatchResponseSchema,
+  type SecretBox,
   type TodoRecord,
 } from '@cairn/shared';
 import { and, asc, eq, isNull } from 'drizzle-orm';
@@ -17,6 +18,8 @@ import type { MachineWakeHub } from './machine-wake-hub.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
+import { workPolicyFor } from './routing-rules.js';
+import { openEnvSecretValues } from './secrets.js';
 
 type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
 type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
@@ -26,8 +29,23 @@ export interface OarWorkerDispatchDeps {
   machineHub: SessionHub;
   store: OarStreamStore;
   teamId: string;
+  secretBox?: SecretBox | undefined;
   hub?: TeamHub | undefined;
   logger?: Pick<Logger, 'warn'>;
+}
+
+/** Resolves `kind: 'env'` plaintext grants for safe worker environment injection. */
+export function workerDispatchEnv(
+  db: Db,
+  secretBox: SecretBox | undefined,
+  teamId: string,
+  projectId: string | null,
+): Record<string, string> | undefined {
+  if (secretBox === undefined) return undefined;
+  const grantedIds = workPolicyFor(db, teamId, 'session').secrets;
+  if (grantedIds.length === 0) return undefined;
+  const env = openEnvSecretValues({ db, box: secretBox }, teamId, grantedIds, projectId);
+  return Object.keys(env).length > 0 ? env : undefined;
 }
 
 type SessionRow = typeof session.$inferSelect;
@@ -260,6 +278,7 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
           ? HTML_PROTOTYPE_WORKER_NOTE
           : `${baseAppendPrompt}\n\n${HTML_PROTOTYPE_WORKER_NOTE}`
         : baseAppendPrompt;
+      const env = workerDispatchEnv(deps.db, deps.secretBox, deps.teamId, projectId);
       const event = machineOarWorkerEventSchema.parse({
         type: 'oar.worker',
         sessionId: row.id,
@@ -268,6 +287,7 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
         cwd: body.cwd,
         runEpoch: row.runEpoch,
         clientMessageId: requestId,
+        ...(env !== undefined ? { env } : {}),
       });
       // AGY/OAR workers only ever receive appended context; the base prompt is never replaced.
       const dispatched = appendSystemPrompt === null ? event : { ...event, appendSystemPrompt };

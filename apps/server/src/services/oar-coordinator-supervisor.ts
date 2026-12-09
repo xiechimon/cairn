@@ -949,7 +949,7 @@ export interface NoToolsOarTurnResult {
 }
 
 /**
- * Stateless, no-tools OAR turn helper for nightly memory consolidation.
+ * Stateless, no-tools OAR turn helper for background coordinator turns.
  * Opens a fresh OAR session with `mcpServers: []`, runs one prompt, collects the
  * assistant text, and disposes the session cleanly.
  */
@@ -958,7 +958,7 @@ export async function runNoToolsOarTurn(
 ): Promise<NoToolsOarTurnResult> {
   const registry = options.registry ?? createCoordinatorRuntimeRegistry();
   const runtime = options.runtimeOverride ?? registry.get(options.runtime ?? 'pi');
-  const client = createOarRuntimeClient(runtime, 'memory-consolidation');
+  const client = createOarRuntimeClient(runtime, 'coordinator-no-tools');
   const installation = await client.probeInstallation();
   if (installation.kind !== 'available') {
     throw new Error(`No-tools OAR runtime is unavailable: ${installation.kind}`);

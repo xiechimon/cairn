@@ -6,7 +6,6 @@ import {
   isDesktopDismissTag,
   isDesktopNotifyPayload,
 } from '@cairn/shared';
-import { activeManagedBin } from '@cairn/shared/managed-bin';
 import {
   app,
   BrowserWindow,
@@ -29,13 +28,6 @@ import { createDesktopNotificationController } from '../desktop-notifications.js
 import { canInvokeHostIpc, canSwitchHost, probeRemoteReachable } from '../host-lifecycle.js';
 import { resolveLocalHostOwner } from '../local-host-owner.js';
 import {
-  markPermissionsStepDone,
-  openPermissionGuide,
-  permissionsStepDone,
-  readPermissions,
-  registerOwnComputerIpc,
-} from '../own-computer.js';
-import {
   clearServerOwner,
   handoffFromResidentHost,
   handoffToResidentHost,
@@ -47,12 +39,7 @@ import {
   waitForResidentServer,
   writeServerOwner,
 } from '../resident-host.js';
-import {
-  RunnerAlreadyServingError,
-  RunnerAuthPendingError,
-  readRunnerRegistration,
-  startLocalRunner,
-} from '../runner.js';
+import { RunnerAlreadyServingError, RunnerAuthPendingError, startLocalRunner } from '../runner.js';
 import { migrateRunnerHome } from '../runner-home.js';
 import {
   bundledCaptureHelper,
@@ -77,27 +64,18 @@ import {
 import { startHealthWatch } from './update-guard-controller.js';
 import { openWindow, sendToWindow } from './window-manager.js';
 
-export function serveOwnComputer(origin: string, runnerHomePath: string | null): void {
-  const installed = () =>
-    runnerHomePath === null
-      ? null
-      : (activeManagedBin(join(runnerHomePath, 'tools', 'agent-desktop'))?.command ?? null);
-  registerOwnComputerIpc(
-    ipcMain,
-    (event: IpcMainInvokeEvent) => event.senderFrame?.origin === origin,
-    process.platform === 'darwin' && runnerHomePath !== null
-      ? {
-          guide: () => openPermissionGuide(installed()),
-          permissions: () => readPermissions(installed()),
-          machineId: () =>
-            runnerHomePath === null
-              ? null
-              : (readRunnerRegistration(runnerHomePath)?.machineId ?? null),
-          stepDone: () => permissionsStepDone(app.getPath('userData')),
-          markStepDone: () => markPermissionsStepDone(app.getPath('userData')),
-        }
-      : null,
-  );
+export function serveOwnComputer(_origin: string, _runnerHomePath: string | null): void {
+  // Full-desktop own-computer IPC retired; keep channels returning null cleanly.
+  for (const channel of [
+    'own-computer:guide',
+    'own-computer:permissions',
+    'own-computer:machine-id',
+    'own-computer:step-done',
+    'own-computer:mark-step-done',
+  ]) {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, () => null);
+  }
 }
 
 export function servePageActivity(origin: string): void {

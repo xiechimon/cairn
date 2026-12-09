@@ -17,7 +17,7 @@ import {
   searchMemoryEntries,
   validateMemoryText,
 } from './memory.js';
-import { listedProjects, projectNotFound } from './personal-space.js';
+import { listedProjects, projectNotFound } from './project-scope.js';
 import { guardTeamMemory, syncTeamMemoryEntries } from './team-memory.js';
 
 export { memoryDocumentVersion } from './memory.js';

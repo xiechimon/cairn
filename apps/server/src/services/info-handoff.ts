@@ -6,7 +6,7 @@ import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { attachment, build, designVersion, message } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { recordDesignVersion } from './design.js';
+import { recordDesignVersion } from './artifact-versions.js';
 
 export interface InfoReportDeps extends CommitEffects {
   db: Db;

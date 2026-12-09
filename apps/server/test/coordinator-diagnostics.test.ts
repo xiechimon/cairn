@@ -1,13 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  chiefDigestThreadId,
-  chiefMemoryThreadId,
-  connectorToolName,
-  OWN_COMPUTER_NO_ACCESSIBILITY,
-  OWN_COMPUTER_NO_MAC,
-  OWN_COMPUTER_NOT_OWNER,
-} from '@cairn/shared';
+import { chiefDigestThreadId, chiefMemoryThreadId, connectorToolName } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
@@ -163,12 +156,12 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       // create_todo was retired under OAR vNext and replaced by dispatch_task;
       // the diagnostics snapshot no longer flags it as a healthy core tool.
       expect(body.coordinator.offeredTools).toContain('dispatch_task');
-      expect(body.coordinator.ownComputerReady).toBe(true);
+      expect(body.coordinator.ownComputerReady).toBe(false);
       expect(body.coordinator.ownComputerReason).toBeNull();
       expect(body.coordinator.groups).toEqual({
         router: true,
-        desktop: true,
-        ownComputer: true,
+        desktop: false,
+        ownComputer: false,
         agentBrowser: false,
         connectorToolCount: 1,
       });
@@ -276,9 +269,9 @@ describe('coordinator diagnostics and shared tool resolution', () => {
     const res = await s.app.request(`/api/teams/${s.team.id}/chief/diagnostics`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as CoordinatorDiagnostics;
-    expect(body.coordinator.groups.ownComputer).toBe(true);
+    expect(body.coordinator.groups.ownComputer).toBe(false);
     expect(body.coordinator.ownComputerReady).toBe(false);
-    expect(body.coordinator.ownComputerReason).toBe(OWN_COMPUTER_NO_MAC);
+    expect(body.coordinator.ownComputerReason).toBeNull();
     expect(body.machines[0]?.hubConnected).toBe(false);
   });
 
@@ -316,7 +309,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       };
       const guiOnly = buildCoordinatorDiagnostics(deps, s.team.id, threadId);
       expect(guiOnly.coordinator.ownComputerReady).toBe(false);
-      expect(guiOnly.coordinator.ownComputerReason).toBe(OWN_COMPUTER_NO_ACCESSIBILITY('gui-mac'));
+      expect(guiOnly.coordinator.ownComputerReason).toBeNull();
 
       s.db
         .update(machineTable)
@@ -331,7 +324,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
         .run();
 
       const shellOnly = buildCoordinatorDiagnostics(deps, s.team.id, threadId);
-      expect(shellOnly.coordinator.ownComputerReady).toBe(true);
+      expect(shellOnly.coordinator.ownComputerReady).toBe(false);
       expect(shellOnly.coordinator.ownComputerReason).toBeNull();
     } finally {
       release();
@@ -486,7 +479,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       expect(defaultRes.status).toBe(200);
       const defaultBody = (await defaultRes.json()) as CoordinatorDiagnostics;
       expect(defaultBody.threadId).toBe(ownerMainThreadId);
-      expect(defaultBody.coordinator.ownComputerReady).toBe(true);
+      expect(defaultBody.coordinator.ownComputerReady).toBe(false);
 
       const nonOwnerRes = await s.app.request(
         `/api/teams/${s.team.id}/chief/diagnostics?threadId=thread-other-user`,
@@ -495,7 +488,7 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       const nonOwnerBody = (await nonOwnerRes.json()) as CoordinatorDiagnostics;
       expect(nonOwnerBody.threadId).toBe('thread-other-user');
       expect(nonOwnerBody.coordinator.ownComputerReady).toBe(false);
-      expect(nonOwnerBody.coordinator.ownComputerReason).toBe(OWN_COMPUTER_NOT_OWNER);
+      expect(nonOwnerBody.coordinator.ownComputerReason).toBeNull();
 
       expect(
         (await s.app.request(`/api/teams/${s.team.id}/chief/diagnostics?threadId=${memoryId}`))

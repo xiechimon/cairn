@@ -48,13 +48,12 @@ import {
 } from './server-owner.js';
 import { createS3BackupStore, loadBackupS3Config } from './services/backup-s3.js';
 import { applyPendingRestoreIfAny, createBackupService } from './services/backup-service.js';
+import { browserScreensOf } from './services/browser-screen.js';
 import {
   createStreamTicketBook,
   revokeAllExternalBrowserSessions,
 } from './services/browser-session.js';
 import { closeQuestionsOwnerWrotePast } from './services/chief-question-store.js';
-import { sweepComputerHandoffs } from './services/computer-handoff.js';
-import { computerScreensOf } from './services/computer-screen.js';
 import {
   setCoordinatorCacheAudit,
   setCoordinatorInServer,
@@ -77,7 +76,6 @@ import { backfillInfoReportVersions } from './services/info-handoff.js';
 import { createLocalApiService } from './services/local-api.js';
 import { MachineWakeHub } from './services/machine-wake-hub.js';
 import { demoteMigratedLocalMachines, seedLocalMachine } from './services/machines.js';
-import { createMailConnector } from './services/mail-connector.js';
 import { adoptGithubConnectorGrants } from './services/mcp-github-connector.js';
 import {
   hydrateMissingConnectorTools,
@@ -107,19 +105,9 @@ import { pathsOverlap, sharedAgentSkillRoots } from './services/skills.js';
 import { prepareSkillsHome } from './services/skills-home.js';
 import { drainThenReleaseStreams } from './services/stream-drain.js';
 import { fillSystemAvatar } from './services/system-avatar.js';
-import {
-  classifyTailnetPeers,
-  createPeerReachabilityCache,
-  parseTailnetStatus,
-  probeTcpPort,
-  tailnetServerUrl,
-} from './services/tailnet-peers.js';
-import { createTailscaleServe } from './services/tailscale-serve.js';
 import { attachTeamStreamSockets } from './services/team-stream-socket.js';
 import { backfillTokenUsageCost } from './services/token-usage-cost.js';
 import { backfillTranscriptOrigins } from './services/transcript-origin-backfill.js';
-import { startWebRtcHostBridge } from './services/webrtc-host.js';
-import { webrtcSignalOf } from './services/webrtc-signal.js';
 import { createHttpDrain } from './shutdown-http.js';
 import { startupMessage } from './startup-log.js';
 
@@ -299,11 +287,6 @@ try {
 } catch (error) {
   logger.warn({ err: String(error) }, 'failed to reap leftover credential profiles');
 }
-const tailscale = createTailscaleServe({
-  environmentId,
-  listenPort: config.port,
-  recordPath: join(config.dataDir, 'tailscale-serve.json'),
-});
 const im = createImService({
   db,
   hub,
@@ -321,11 +304,6 @@ const im = createImService({
 });
 setImRuntime(im.runtime, db);
 registerNotificationDelivery(db, vapidKeys);
-const mail = createMailConnector({
-  secrets: { db, box: secretBox },
-  mailDeps: { db, hub, machineHub, user: seeded.user, vapidKeys },
-  log: logger,
-});
 const ownerChannel = ownerChannelFromEnv(process.env);
 listenOwnerChannel(ownerChannel);
 const desktopPort = parentPortOf(process);
@@ -376,7 +354,6 @@ const ctx: AppContext = {
     listenPort: config.port,
     signalUrl: config.signalUrl,
     webrtcIceServers: config.webrtcIceServers,
-    tailscale,
   },
   db,
   hub,
@@ -387,7 +364,6 @@ const ctx: AppContext = {
   user: seeded.user,
   team: seeded.team,
   im,
-  mail,
   pingIntervalMs: config.pingIntervalMs,
   claimHoldMs: config.claimHoldMs,
   streamTickets: createStreamTicketBook(),
@@ -436,50 +412,22 @@ const ctx: AppContext = {
   mcpConfigPath: config.mcpConfigPath,
   logger,
 };
-const peerProbe = createPeerReachabilityCache(probeTcpPort);
 const runnerBootstrap = createRunnerBootstrap({
   db,
   box: secretBox,
   machineDeps: { ...ctx, box: secretBox },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
-  serverUrl: async () => {
-    const access = await tailscale.status();
-    if (access.url !== null) return access.url;
-    const snapshot = await tailscale.peerStatus();
-    const parsed = parseTailnetStatus(snapshot.status);
-    return tailnetServerUrl({
-      accessUrl: null,
-      selfAddress: parsed?.self.tailscaleIPs[0] ?? null,
-      port: config.port,
-      fallback: config.webOrigin,
-    });
-  },
-  discoverPeers: async () => {
-    const snapshot = await tailscale.peerStatus();
-    if (snapshot.state !== 'ready') return { state: snapshot.state, peers: [] };
-    const parsed = parseTailnetStatus(snapshot.status);
-    if (parsed === null) return { state: 'unavailable' as const, peers: [] };
-    return {
-      state: 'ready' as const,
-      peers: await classifyTailnetPeers(parsed.peers, peerProbe),
-    };
-  },
+  serverUrl: async () => config.webOrigin,
+  discoverPeers: async () => ({ state: 'unavailable' as const, peers: [] }),
   runSsh: async (input) => {
     if (input.transport === 'ssh') {
       return spawnRunnerSsh({ bin: 'ssh', prefixArgs: [], ...input });
     }
-    const client = await tailscale.runningClient();
-    if (client === null) throw new Error('Tailscale is not connected');
-    return spawnRunnerSsh({ bin: client.bin, prefixArgs: client.prefixArgs, ...input });
+    throw new Error('Tailscale is not connected');
   },
-  peerHostKeys: async (peerId) => {
-    const snapshot = await tailscale.peerStatus();
-    if (snapshot.state !== 'ready') return null;
-    const parsed = parseTailnetStatus(snapshot.status);
-    return parsed?.peers.find((peer) => peer.id === peerId)?.sshHostKeys ?? null;
-  },
-  tailscaleSshAvailable: process.platform !== 'darwin',
+  peerHostKeys: async () => null,
+  tailscaleSshAvailable: false,
 });
 if (ctx.remote !== undefined) ctx.remote.runnerBootstrap = runnerBootstrap;
 const localApi = createLocalApiService(
@@ -586,11 +534,10 @@ setCoordinatorSignal((threadId, kind) =>
 );
 if (config.disableExternalConnectors) {
   logger.warn(
-    'CAIRN_DISABLE_EXTERNAL_CONNECTORS is set (migration staging only): IM polling, mail polling, and scheduled runs are paused so this instance does not conflict with the source server; remove it before cutover',
+    'CAIRN_DISABLE_EXTERNAL_CONNECTORS is set (migration staging only): IM polling and scheduled runs are paused so this instance does not conflict with the source server; remove it before cutover',
   );
 } else {
   scheduler.start();
-  mail.resume();
   void im.resume().catch((error: unknown) => {
     logger.warn({ err: error }, 'im connections could not be resumed');
   });
@@ -598,11 +545,6 @@ if (config.disableExternalConnectors) {
 
 if (config.cloudflareAccess === null && config.clerkAuth === null) {
   revokeAllExternalBrowserSessions(db);
-}
-if (config.authToken === null) {
-  await tailscale.withdraw().catch((error: unknown) => {
-    logger.warn({ err: error }, 'tailscale serve mapping could not be withdrawn with auth off');
-  });
 }
 
 await localApi.sync().catch((error: unknown) => {
@@ -628,34 +570,22 @@ const server = serve(
 backupService?.start();
 
 const drainHttp = createHttpDrain(server);
-const computerScreens = computerScreensOf({
+const browserScreens = browserScreensOf({
   db,
   machineHub,
   secretBox,
   trustedProxies: new Set(config.trustedProxies),
 });
-computerScreens.recover();
-sweepComputerHandoffs(db, Date.now());
+browserScreens.recover();
 retireGithubIssueEffects(db, effectRegistry);
 void reconcileEffects(db, effectRegistry)
   .then(() => drainEffects(db, effectRegistry))
   .catch((error: unknown) => {
     logger.warn({ err: error }, 'external effects could not be reconciled');
   });
-computerScreens.attach(server);
+browserScreens.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
-const webrtcHost = startWebRtcHostBridge({
-  ctx,
-  appFetch: app.fetch,
-  signalService: webrtcSignalOf(ctx),
-});
-
-if (config.authToken !== null) {
-  void tailscale.reapply().catch((error: unknown) => {
-    logger.warn({ err: error }, 'tailscale serve could not be pointed at this server');
-  });
-}
 
 const hostUpdateIdleWatch = setInterval(() => {
   void maybeRetriggerIdleHostUpdate({ db, homeDir: config.homeDir }).catch((error: unknown) => {
@@ -663,11 +593,6 @@ const hostUpdateIdleWatch = setInterval(() => {
   });
 }, 15_000);
 hostUpdateIdleWatch.unref();
-
-const computerHandoffWatch = setInterval(() => {
-  sweepComputerHandoffs(db, Date.now());
-}, 15_000);
-computerHandoffWatch.unref();
 
 const skillUpdateWatch = setInterval(() => {
   void checkSkillUpdates(skillImportOptsOf(ctx, ctx.team.id), {
@@ -679,7 +604,6 @@ const skillUpdateWatch = setInterval(() => {
 skillUpdateWatch.unref();
 
 const COORDINATOR_CLOSE_MS = SHUTDOWN_TURN_DRAIN_MS;
-const TAILSCALE_WITHDRAW_MS = 3_000;
 const SHUTDOWN_STEP_MS = 3_000;
 const OTEL_SEAL_MS = 2_000;
 let shuttingDown = false;
@@ -695,7 +619,7 @@ async function shutdown(): Promise<void> {
   const drained = drainThenReleaseStreams({
     drain: drainHttp,
     release: () => {
-      computerScreens.close();
+      browserScreens.close();
       stopTeamStreams();
       stopUnclaimedUpgrades();
     },
@@ -703,12 +627,10 @@ async function shutdown(): Promise<void> {
   await runShutdownSteps(
     [
       { run: () => drained, deadlineMs: SHUTDOWN_STEP_MS },
-      { run: () => webrtcHost.close(), deadlineMs: SHUTDOWN_STEP_MS },
       { run: () => localApi.stop(), deadlineMs: SHUTDOWN_STEP_MS },
-      { run: () => tailscale.withdraw(), deadlineMs: TAILSCALE_WITHDRAW_MS },
       { run: () => coordinator.close(), deadlineMs: COORDINATOR_CLOSE_MS },
       {
-        run: () => Promise.allSettled([im.shutdown(), mail.shutdown()]),
+        run: () => im.shutdown(),
         deadlineMs: SHUTDOWN_STEP_MS,
       },
     ],

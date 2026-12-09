@@ -239,7 +239,7 @@ describe('host-tools socket hardening', () => {
     const root = tempDir('oar-runtime-deep-');
     const directory = join(root, 'a'.repeat(36), 'b'.repeat(36), 'c'.repeat(36));
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    expect(Buffer.byteLength(join(directory, 'ht-aaaaaaaaaaaa.sock'))).toBeGreaterThan(100);
+    expect(Buffer.byteLength(join(directory, 's-aaaaaaaaaaaa.sock'))).toBeGreaterThan(100);
     const sessionId = 'deep-session';
     const expectedPath = hostToolsFallbackSocketPath(directory, sessionId);
     expect(expectedPath).toMatch(/^\/tmp\/cairn-mcp-[0-9a-f]{16}\.sock$/);
@@ -261,7 +261,7 @@ describe('host-tools socket hardening', () => {
     const root = shortTempDir('oar-runtime-utf8-');
     // One CJK character adds two UTF-8 bytes without adding to string length; size the ASCII
     // padding from this run's base directory so the configured path stays at 99 chars but 101 bytes.
-    const socketFileName = 'ht-aaaaaaaaaaaa.sock';
+    const socketFileName = 's-aaaaaaaaaaaa.sock';
     const asciiPaddingLength = 99 - root.length - socketFileName.length - 3;
     expect(asciiPaddingLength).toBeGreaterThan(0);
     const directory = join(root, `中${'a'.repeat(asciiPaddingLength)}`);
@@ -281,7 +281,7 @@ describe('host-tools socket hardening', () => {
     }
   });
 
-  test('cleans up ht-*.sock when aborted before or during open', async () => {
+  test('cleans up s-*.sock when aborted before or during open', async () => {
     const directory = tempDir('oar-runtime-abort-');
     const preAborted = new AbortController();
     preAborted.abort(new Error('pre-aborted'));
@@ -294,7 +294,7 @@ describe('host-tools socket hardening', () => {
       }),
     ).rejects.toThrow(/pre-aborted/);
     expect(existsSync(directory)).toBe(true);
-    expect(readdirSync(directory).filter((entry) => entry.startsWith('ht-'))).toEqual([]);
+    expect(readdirSync(directory).filter((entry) => entry.startsWith('s-'))).toEqual([]);
 
     const midAborted = new AbortController();
     const pending = startHostToolsBridge({
@@ -305,7 +305,7 @@ describe('host-tools socket hardening', () => {
     });
     midAborted.abort(new Error('mid-open-abort'));
     await expect(pending).rejects.toThrow(/mid-open-abort/);
-    expect(readdirSync(directory).filter((entry) => entry.startsWith('ht-'))).toEqual([]);
+    expect(readdirSync(directory).filter((entry) => entry.startsWith('s-'))).toEqual([]);
     cleanupTempDir(directory);
   });
 });
@@ -373,6 +373,86 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       expect(response.error).toBeUndefined();
       expect(response.result).toMatchObject({ tools: [{ name: 'probe_echo' }] });
     } finally {
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('binds session ACL (readOnlyHint and get_secret allowedSecretNames) to s-<nonce>.sock', async () => {
+    const directory = tempDir('oar-runtime-acl-');
+    const secretReads: string[] = [];
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'acl-session',
+      acl: {
+        readOnly: true,
+        allowedSecretNames: new Set(['GITHUB_TOKEN']),
+      },
+      tools: [
+        {
+          name: 'get_secret',
+          annotations: { readOnlyHint: true },
+          inputSchema: {
+            type: 'object',
+            properties: { name: { type: 'string' } },
+            required: ['name'],
+            additionalProperties: false,
+          },
+          invoke: (args) => {
+            secretReads.push(String(args.name));
+            return `val:${String(args.name)}`;
+          },
+        },
+        {
+          name: 'write_file',
+          annotations: { destructiveHint: true },
+          inputSchema: { type: 'object', properties: {} },
+          invoke: () => 'wrote',
+        },
+      ],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      expect(bridge.socketPath).toMatch(/\/s-[0-9a-f]{12}\.sock$/);
+      peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      const listed = await peer.response('list');
+      expect(listed.result).toMatchObject({
+        tools: [{ name: 'get_secret', annotations: { readOnlyHint: true } }],
+      });
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-write',
+        method: 'tools/call',
+        params: { name: 'write_file', arguments: {} },
+      });
+      expect((await peer.response('call-write')).error).toBeDefined();
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-forbidden-secret',
+        method: 'tools/call',
+        params: { name: 'get_secret', arguments: { name: 'OPENAI_API_KEY' } },
+      });
+      expect((await peer.response('call-forbidden-secret')).error).toBeDefined();
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-allowed-secret',
+        method: 'tools/call',
+        params: { name: 'get_secret', arguments: { name: 'GITHUB_TOKEN' } },
+      });
+      const allowed = await peer.response('call-allowed-secret');
+      expect(allowed.error).toBeUndefined();
+      expect(secretReads).toEqual(['GITHUB_TOKEN']);
+    } finally {
+      peer.end();
+      await running;
       await bridge.close();
       cleanupTempDir(directory);
     }

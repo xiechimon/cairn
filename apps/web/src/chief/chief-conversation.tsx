@@ -22,7 +22,6 @@ import { flushSync } from 'react-dom';
 import { useConnected, useConnectionOutage } from '../api/connection-state.js';
 import { useArchivedTodos, useMachines, useProjects, useSkills, useTodos } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
-import type { PendingComments } from '../board/design/design-composer.js';
 import { useUnreadThreadIds } from '../board/use-thread-unread.js';
 import { EarlierLoader, type EarlierPages } from '../components/chat/earlier-loader.js';
 import { FadeScrollerViewport } from '../components/chat/fade-scroller-viewport.js';
@@ -208,7 +207,6 @@ export interface ChiefConversationProps {
   composerReplacement?: ReactNode;
   hideComposer?: boolean;
   notice?: ReactNode;
-  pendingComments?: PendingComments | null;
   focusMessageId?: string | null;
   onFocusMessage?: (found: boolean) => void;
 }
@@ -239,7 +237,6 @@ export function ChiefConversation({
   composerReplacement,
   hideComposer = false,
   notice,
-  pendingComments,
   focusMessageId = null,
   onFocusMessage,
 }: ChiefConversationProps) {
@@ -874,21 +871,6 @@ export function ChiefConversation({
                 binding={composerBinding}
                 editable={onSend != null}
                 onSend={sendFromComposer}
-                send={
-                  pendingComments != null && pendingComments.count > 0
-                    ? {
-                        label: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                        text: t('发送（含 {n} 条评论）', { n: pendingComments.count }),
-                        testId: 'chief-send-comments',
-                        enabled: onSend != null,
-                        ...(liveDraft.trim() === '' && sendFromComposer !== undefined
-                          ? {
-                              onClick: () => void sendFromComposer(pendingComments.emptyDraftText),
-                            }
-                          : {}),
-                      }
-                    : undefined
-                }
                 onAttachment={onAttachment}
                 mentionGroups={mentionGroups}
                 stop={{
@@ -900,12 +882,7 @@ export function ChiefConversation({
                 placeholder={composerPlaceholder}
                 composerRef={composerRef}
                 tab={queueTab}
-                above={
-                  <>
-                    {pendingComments?.chips}
-                    {capsules}
-                  </>
-                }
+                above={capsules}
                 context={chief.context}
                 running={chief.running}
                 threadId={chief.threadId ?? null}

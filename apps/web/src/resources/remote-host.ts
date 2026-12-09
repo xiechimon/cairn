@@ -1,16 +1,11 @@
 import {
   BROWSER_AUTH_HEADER,
   isWebSocketSignalUrl,
-  type PairResponse,
   type ParsedPairFragment,
   parsePairFragment,
-  type WebRtcConfigResponse,
 } from '@cairn/shared';
 import type { DesktopHostBridge, DesktopHostStatus } from '../desktop-shell.js';
 import { isLoopbackOrigin } from '../lib/pairing-origin.js';
-import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
-import { pairViaWebRtc } from '../lib/webrtc-remote-bridge.js';
-import { startWebRtcSignalSession } from '../lib/webrtc-session.js';
 
 export interface ParsedRemoteHost {
   origin: string;
@@ -18,9 +13,7 @@ export interface ParsedRemoteHost {
   pairing?: ParsedPairFragment | null;
 }
 
-export type ConnectRemoteHostResult =
-  | { mode: 'http'; status: DesktopHostStatus | null }
-  | { mode: 'webrtc'; status: null };
+export type ConnectRemoteHostResult = { mode: 'http'; status: DesktopHostStatus | null };
 
 const DIRECT_PAIR_TIMEOUT_MS = 2_000;
 
@@ -69,7 +62,6 @@ export async function connectRemoteHostWithPairing(
   input: {
     url: string;
     name?: string;
-    onStatusChange?: (status: WebRtcConnectionStatus) => void;
   },
 ): Promise<ConnectRemoteHostResult> {
   const parsed = parseRemoteHostOrigin(input.url);
@@ -84,8 +76,6 @@ export async function connectRemoteHostWithPairing(
   const hasWsSignal = isWebSocketSignalUrl(pairing.signal);
   const samePageOrigin = typeof window !== 'undefined' && window.location?.origin === parsed.origin;
   const skipDirectHttp = hasWsSignal && isLoopbackOrigin(parsed.origin) && !samePageOrigin;
-
-  input.onStatusChange?.('connecting');
 
   let pairRes: Response | null = null;
   if (!skipDirectHttp) {
@@ -105,7 +95,6 @@ export async function connectRemoteHostWithPairing(
       });
     } catch (error) {
       if (!hasWsSignal) {
-        input.onStatusChange?.('error');
         throw error;
       }
       pairRes = null;
@@ -113,64 +102,13 @@ export async function connectRemoteHostWithPairing(
   }
 
   if (pairRes === null) {
-    if (!hasWsSignal || pairing.signal === undefined) {
-      input.onStatusChange?.('error');
-      throw new Error('pairing failed: unreachable');
-    }
-    await pairViaWebRtc({
-      signalUrl: pairing.signal,
-      signalToken: pairing.signalToken,
-      environmentId: pairing.environmentId,
-      code: pairing.code,
-      deviceName,
-      onStatusChange: (status) => {
-        input.onStatusChange?.(status);
-      },
-    });
-    return { mode: 'webrtc', status: null };
+    throw new Error('pairing failed: unreachable');
   }
 
   if (!pairRes.ok) {
-    input.onStatusChange?.('error');
     throw new Error(`pairing failed: ${pairRes.status}`);
   }
-  const paired = (await pairRes.json()) as PairResponse;
-  const configRes = await fetch(`${parsed.origin}/api/remote/webrtc`, {
-    headers: { authorization: `Bearer ${paired.token}` },
-  });
-  if (configRes.ok) {
-    const config = (await configRes.json()) as WebRtcConfigResponse;
-    if (config.hostOnline || isWebSocketSignalUrl(config.signalUrl)) {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          session.close();
-          resolve();
-        }, 4_000);
-        const session = startWebRtcSignalSession({
-          role: 'client',
-          origin: parsed.origin,
-          environmentId: config.environmentId,
-          signalUrl: config.signalUrl,
-          signalToken: config.signalToken,
-          authToken: paired.token,
-          routeMode: config.routeMode,
-          iceServers: config.iceServers,
-          onStatusChange: (status, detail) => {
-            input.onStatusChange?.(status);
-            if (status === 'online') {
-              clearTimeout(timeout);
-              session.close();
-              resolve();
-            } else if (status === 'error') {
-              clearTimeout(timeout);
-              session.close();
-              reject(new Error(detail?.message ?? 'update required'));
-            }
-          },
-        });
-      });
-    }
-  }
+  await pairRes.json();
   const status = await addAndSwitchRemoteHost(bridge, { url: parsed.origin, name: deviceName });
   return { mode: 'http', status };
 }

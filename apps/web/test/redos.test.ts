@@ -5,7 +5,6 @@ import { parseChatMarkdown } from '../src/lib/markdown.js';
 import { baseName } from '../src/lib/path-name.js';
 import { parseMentionSegments } from '../src/overlay/mention-token.js';
 import { findListMarkers } from '../src/overlay/ordered-list.js';
-import { safeFilename } from '../src/vendor-open-design/design-handoff.js';
 
 const BOUND_MS = 1_500;
 const N = 160_000;
@@ -17,7 +16,6 @@ const hostile: [string, () => unknown][] = [
   ['path slashes', () => baseName(`${'/'.repeat(N)}x`)],
   ['mention brackets', () => parseMentionSegments('['.repeat(N))],
   ['list marker spaces', () => findListMarkers(`1. ${' '.repeat(N)}\r`)],
-  ['file name dashes', () => safeFilename(`a${'-'.repeat(N)}x`, 'file')],
 ];
 
 describe('web parsers stay linear on hostile text', () => {

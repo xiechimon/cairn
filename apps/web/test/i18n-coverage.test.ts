@@ -45,7 +45,6 @@ const ALLOWLIST: Record<string, string> = {
 const LATIN_ALLOWLIST: Record<string, string> = {
   'board/first-run-setup.tsx::Cairn': 'product name',
   'chief/memory-edit-composer.tsx::MEMORY.md': 'memory file name fallback',
-  'board/artifact/comment-strip.tsx::Esc': 'keycap label inside <Kbd>',
   'chief/queue-tabs.tsx::Esc': 'keycap label inside <Kbd>',
   'components/thread/pr-card.tsx::PR #': 'PR is a kept term; the issue number follows',
   'components/thread/pr-link.tsx::PR #': 'PR is a kept term; the issue number follows',
@@ -58,10 +57,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
     '.env format example',
   'resources/create-machine-dialog.tsx::XXXX-XXXX': 'pairing code shape',
   'resources/create-provider-dialog.tsx::https://api.example.com/v1': 'URL placeholder',
-  'resources/mail-connectors.tsx::imap.example.com': 'hostname placeholder',
   'resources/skill-detail-view.tsx::GitHub': 'screen-reader product name before the owner/repo source link',
-  'resources/mail-connectors.tsx::smtp.example.com': 'hostname placeholder',
-  'resources/mail-connectors.tsx::boss@example.com': 'address placeholder',
   'resources/mcp-connector-dialog.tsx::Authorization': 'HTTP header name',
   'resources/mcp-connector-dialog.tsx::Bearer …': 'HTTP auth scheme',
   'resources/secret-dialog.tsx::MY_VAR': 'env var example',

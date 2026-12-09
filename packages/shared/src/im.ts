@@ -36,6 +36,7 @@ export const imPairedSenderSchema = z.object({
   name: z.string().nullable(),
   chatKey: z.string().nullable(),
   addedAt: z.number().int(),
+  access: z.enum(['owner', 'dm']).optional(),
 });
 export type ImPairedSender = z.infer<typeof imPairedSenderSchema>;
 

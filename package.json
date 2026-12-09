@@ -16,7 +16,6 @@
     "start": "pnpm --filter @cairn/web build && pnpm --filter @xiechimon/cairn start",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
-    "rel:report": "pnpm --filter @xiechimon/cairn exec node --import tsx src/reliability-report-cli.ts",
     "lint": "biome ci .",
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",

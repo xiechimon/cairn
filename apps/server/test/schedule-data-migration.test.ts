@@ -93,6 +93,7 @@ test.each(['fresh', 'upgrade'])(
           precheckCommand: null,
           precheckTimeoutMs: 30000,
           retryCount: 0,
+          skipIfRunning: 0,
         },
       ]);
       if (mode === 'upgrade')

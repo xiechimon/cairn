@@ -28,7 +28,8 @@
   },
   "dependencies": {
     "@botiverse/oar": "0.145.0",
-    "@cairn/shared": "workspace:*"
+    "@cairn/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.2"
   },
   "devDependencies": {
     "@types/node": "26.6.2",

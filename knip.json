@@ -26,7 +26,6 @@
     "apps/server": {
       "entry": [
         "src/rehearse-migrations.ts",
-        "src/reliability-report-cli.ts",
         "scripts/*.mjs"
       ],
       "project": [
@@ -86,12 +85,9 @@
       "exports"
     ],
     "apps/daemon/src/backend/browsermcp.ts": [
-      "exports"
+      "files"
     ],
-    "apps/daemon/src/computer/agent-browser.ts": [
-      "exports"
-    ],
-    "apps/daemon/src/computer/user-idle.ts": [
+    "apps/daemon/src/host-permissions.ts": [
       "exports"
     ],
     "apps/daemon/src/runtime-homes.ts": [
@@ -115,6 +111,9 @@
     "apps/daemon/src/state.ts": [
       "exports"
     ],
+    "apps/server/src/coordinator/credentials.ts": [
+      "exports"
+    ],
     "apps/server/src/coordinator/idle-memory.ts": [
       "files"
     ],
@@ -127,11 +126,14 @@
     "apps/server/src/db/identity.ts": [
       "exports"
     ],
+    "apps/server/src/lib/errors.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/git.ts": [
+      "exports"
+    ],
     "apps/server/src/lib/github-rest.ts": [
       "files"
-    ],
-    "apps/server/src/reliability-report.ts": [
-      "exports"
     ],
     "apps/server/src/lib/github-token.ts": [
       "exports"
@@ -142,16 +144,28 @@
     "apps/server/src/lib/keys.ts": [
       "exports"
     ],
+    "apps/server/src/lib/receive-pack-commands.ts": [
+      "exports"
+    ],
     "apps/server/src/lib/ui.ts": [
       "exports"
     ],
+    "apps/server/src/routes-helpers.ts": [
+      "exports"
+    ],
     "apps/server/src/routes-oar-streams.ts": [
+      "exports"
+    ],
+    "apps/server/src/routes.ts": [
       "exports"
     ],
     "apps/server/src/runtime-otel.ts": [
       "exports"
     ],
     "apps/server/src/services/active-records.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/agent-browser-computer.ts": [
       "exports"
     ],
     "apps/server/src/services/agent-turn-kernel.ts": [
@@ -164,6 +178,9 @@
       "exports"
     ],
     "apps/server/src/services/blockers.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/browser-vault.ts": [
       "exports"
     ],
     "apps/server/src/services/build-delivery.ts": [
@@ -238,7 +255,10 @@
     "apps/server/src/services/dispatch-timeouts.ts": [
       "exports"
     ],
-    "apps/server/src/services/machine-computer.ts": [
+    "apps/server/src/services/external-effects.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/im/errors.ts": [
       "exports"
     ],
     "apps/server/src/services/machine-deliverables.ts": [
@@ -254,9 +274,6 @@
       "exports"
     ],
     "apps/server/src/services/machines.ts": [
-      "exports"
-    ],
-    "apps/server/src/services/memory-consolidation.ts": [
       "exports"
     ],
     "apps/server/src/services/memory-file-layout.ts": [
@@ -289,9 +306,6 @@
     "apps/server/src/services/owner.ts": [
       "exports"
     ],
-    "apps/server/src/services/personal-space.ts": [
-      "exports"
-    ],
     "apps/server/src/services/phase.ts": [
       "exports"
     ],
@@ -304,9 +318,6 @@
     "apps/server/src/services/quota-wait.ts": [
       "exports"
     ],
-    "apps/server/src/services/retry-lessons.ts": [
-      "exports"
-    ],
     "apps/server/src/services/retry-parking.ts": [
       "exports"
     ],
@@ -317,6 +328,9 @@
       "exports"
     ],
     "apps/server/src/services/schedules.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/skill-lifecycle.ts": [
       "exports"
     ],
     "apps/server/src/services/step-groups/blocker-handoff.ts": [
@@ -356,12 +370,21 @@
       "exports"
     ],
     "apps/server/src/services/tool-images.ts": [
-      "exports"
+      "files"
     ],
     "apps/server/src/services/turn-provenance.ts": [
       "exports"
     ],
     "apps/web/src/api/hooks.ts": [
+      "exports"
+    ],
+    "apps/web/src/board/artifact/artifact-panel.tsx": [
+      "exports"
+    ],
+    "apps/web/src/board/screen-control.ts": [
+      "exports"
+    ],
+    "apps/web/src/desktop-shell.ts": [
       "exports"
     ],
     "apps/web/src/components/chat/live-row.tsx": [

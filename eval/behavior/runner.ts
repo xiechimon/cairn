@@ -44,7 +44,6 @@ import {
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
-import { receiveComputerFrames } from '../../apps/server/src/services/machine-computer.js';
 import { getTodo } from '../../apps/server/src/services/todos.js';
 import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
@@ -879,17 +878,7 @@ export async function runBehaviorCase(
     if (seeded.connected) {
       s.machineHub.subscribeMachine(s.team.id, machineId, (ev: MachineStreamEvent) => {
         if (ev.type !== 'computer') return;
-        const { callId, tool, params } = ev.call;
-        const reply = computerReplyFor(testCase.seed.computerReplies, tool, params);
-        setImmediate(() => {
-          try {
-            receiveComputerFrames(s.db, s.hub, machineId, callId, [
-              { kind: 'done', seq: 1, text: reply.text, exitCode: reply.exitCode },
-            ]);
-          } catch (err) {
-            machineReplyProblem = `machine_reply_failed:${err instanceof Error ? err.message : String(err)}`;
-          }
-        });
+        machineReplyProblem = 'machine_reply_failed:legacy computer frames retired';
       });
     }
   }

@@ -14,7 +14,6 @@ import { pathToFileURL } from 'node:url';
 import { PROVIDER_PRESET_DEFAULTS } from '@cairn/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import type { ComputerProvider } from '../../apps/daemon/src/computer/provider.js';
 import { type Coordinator, startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import { chiefMessage, chiefTurnUsage, session } from '../../apps/server/src/db/schema.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
@@ -22,8 +21,6 @@ import {
   setCoordinatorInServer,
   setCoordinatorWake,
 } from '../../apps/server/src/services/coordinator-mode.js';
-import type { MailReader, OpenMailbox } from '../../apps/server/src/services/mail-imap.js';
-import type { SendMail } from '../../apps/server/src/services/mail-smtp.js';
 import { seedDefaultRouting } from '../../apps/server/src/services/routing-migration.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { findBlindingLeaks } from '../harness/product-tasks.js';
@@ -41,6 +38,7 @@ import {
   type TrialOutcome,
   trialClassSchema,
 } from './classify.js';
+import type { ComputerProvider } from './sandbox.js';
 import { type SandboxSpec, sandboxAvailable, sandboxComputer } from './sandbox.js';
 
 export const PROVIDER_ID = 'anthropic';
@@ -373,10 +371,6 @@ export function anthropicCanaryProbe(apiKey: string, fetchImpl: typeof fetch = f
 export interface StackSpec {
   apiKey: string;
   requestProject?: string;
-  /** Mail seams the product already exposes to its tests: the reader behind the mail tools, the sender, the inbox watcher. */
-  mailRead?: MailReader;
-  mailSend?: SendMail;
-  openMailbox?: OpenMailbox;
 }
 
 const AUTHORED_LABELS = {
@@ -440,9 +434,6 @@ export async function openStack(
     assertIsolatedStack({ homeDir }, env);
     tap = tapProviderFetch(ANTHROPIC_BASE_URL);
     s = bootServer({
-      ...(spec.mailRead === undefined ? {} : { mailRead: spec.mailRead }),
-      ...(spec.mailSend === undefined ? {} : { mailSend: spec.mailSend }),
-      ...(spec.openMailbox === undefined ? {} : { openMailbox: spec.openMailbox }),
       homeDir: sub('home'),
       dataDir: sub('data'),
       reposDir: sub('repos'),
@@ -488,8 +479,6 @@ export async function openStack(
         skillsDir: s.skillsDir,
         dataDir: s.dataDir,
         convHub: s.convHub,
-        ...(spec.mailRead === undefined ? {} : { mailRead: spec.mailRead }),
-        ...(spec.mailSend === undefined ? {} : { mailSend: spec.mailSend }),
       },
       storageDir: sub('coordinator'),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
@@ -510,7 +499,6 @@ export async function openStack(
         opened.tap.restore();
         opened.clock.restore();
         opened.shellClock.restore();
-        await opened.s.mail.shutdown();
         opened.s.dispose();
         rmSync(homeDir, { recursive: true, force: true });
       },

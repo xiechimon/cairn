@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { I18nProvider } from '../src/i18n/provider.js';
+import { EN } from '../src/i18n/en.js';
 import {
   findExternalResources,
   OarInspectorPreviewPanel,
@@ -56,12 +58,20 @@ const TSX_UNCOMPILED: OarTsxArtifactVersion = {
 
 function renderPreview(props: Partial<OarInspectorPreviewPanelProps> = {}): string {
   return renderToStaticMarkup(
-    createElement(OarInspectorPreviewPanel, { versions: [], ...props }),
+    createElement(I18nProvider, {
+      initialLocale: 'en',
+      children: createElement(OarInspectorPreviewPanel, { versions: [], ...props }),
+    }),
   );
 }
 
 function renderShell(props: Partial<OarInspectorShellPanelProps> = {}): string {
-  return renderToStaticMarkup(createElement(OarInspectorShellPanel, { runners: [], ...props }));
+  return renderToStaticMarkup(
+    createElement(I18nProvider, {
+      initialLocale: 'en',
+      children: createElement(OarInspectorShellPanel, { runners: [], ...props }),
+    }),
+  );
 }
 
 function count(html: string, testId: string): number {
@@ -412,7 +422,9 @@ describe('OarInspector panels are decoupled and scan clean', () => {
     for (const rel of ['oar/inspector-preview-panel.tsx', 'oar/inspector-shell-panel.tsx']) {
       const found = scanFile(join(SRC, rel), SRC, true, true);
       const cjk = found.filter(
-        (item) => item.kind === 'literal' || item.kind === 'template' || item.kind === 'jsx-text',
+        (item) =>
+          (item.kind === 'literal' || item.kind === 'template' || item.kind === 'jsx-text') &&
+          !(item.text in EN),
       );
       const latin = found.filter((item) => item.kind.startsWith('latin'));
       expect(cjk).toEqual([]);

@@ -5,11 +5,7 @@ import { describe, expect, it } from 'vitest';
 const WEB_SRC = resolve(import.meta.dirname, '../src');
 const source = (file: string) => readFileSync(resolve(WEB_SRC, file), 'utf8');
 
-describe('the file comment composer and tray runner tile use shared primitives', () => {
-  it('anchors the file comment composer on Popover', () => {
-    expect(source('board/artifact/file-comments.tsx')).toContain('PopoverPrimitive.Positioner');
-  });
-
+describe('tray runner tile and quote box use shared primitives', () => {
   it('renders the tray runner tile with the shared Switch', () => {
     const trayPage = source('tray/tray-page.tsx');
     expect(trayPage).toContain('<Switch');

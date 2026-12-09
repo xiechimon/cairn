@@ -16,9 +16,6 @@ import type { ImService } from './services/im/core.js';
 import type { LocalApiController } from './services/local-api.js';
 import type { EnrollmentEntry } from './services/machine-enrollment.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
-import type { MailConnector } from './services/mail-connector.js';
-import type { MailReader } from './services/mail-imap.js';
-import type { SendMail } from './services/mail-smtp.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
 import type { OarCoordinatorSupervisor } from './services/oar-coordinator-supervisor.js';
 import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
@@ -30,7 +27,6 @@ import type { ReleaseWatcher } from './services/release-watcher.js';
 import type { RunnerBootstrap } from './services/runner-bootstrap.js';
 import type { HostUpdateContext } from './services/server-version.js';
 import type { SkillImportFetch } from './services/skill-import.js';
-import type { TailscaleServe } from './services/tailscale-serve.js';
 import type { XaiDeviceState } from './services/xai-device-login.js';
 
 export interface ClerkAuthContext {
@@ -45,7 +41,6 @@ export interface RemoteAccessContext {
   listenPort: number;
   signalUrl?: string | null;
   webrtcIceServers?: IceServerConfig[];
-  tailscale?: TailscaleServe;
   runnerBootstrap?: RunnerBootstrap;
   networkInterfaces?: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
 }
@@ -64,9 +59,6 @@ export interface AppContext {
   user: UserRecord;
   team: TeamRecord;
   im?: ImService;
-  mail?: MailConnector;
-  mailSend?: SendMail;
-  mailRead?: MailReader;
   pingIntervalMs: number;
   claimHoldMs: number;
   streamTickets: StreamTicketBook;

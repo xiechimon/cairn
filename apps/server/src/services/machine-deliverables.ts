@@ -10,7 +10,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { attachment, build, message } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { recordDesignVersion } from './design.js';
+import { recordDesignVersion } from './artifact-versions.js';
 
 const KIND_EXTS: Record<DeliverableKind, readonly string[]> = {
   page: ['html'],

@@ -64,11 +64,23 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 }
 
 describe('worker HostTools', () => {
-  test('mounts exactly ask_user, request_approval and attach_file', () => {
+  test('mounts ask_user, request_approval, attach_file, and get_secret', () => {
     const { config, paths } = fixture();
     expect(createOarHostTools(config, paths, paths.workspacesDir).map((tool) => tool.name)).toEqual(
-      ['ask_user', 'request_approval', 'attach_file'],
+      ['ask_user', 'request_approval', 'attach_file', 'get_secret'],
     );
+  });
+
+  test('get_secret posts secret name to /api/machine/oar/secrets with machine auth', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'get_secret');
+
+    const result = await tool.invoke({ name: 'DEPLOY_TOKEN' });
+
+    expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
+    expect(calls[0]?.path).toBe('/api/machine/oar/secrets');
+    expect(calls[0]?.body).toEqual({ name: 'DEPLOY_TOKEN' });
   });
 
   test('ask_user posts a validated question card with machine auth', async () => {

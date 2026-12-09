@@ -16,7 +16,7 @@ import {
   executeMemoryDocumentTool,
   memoryDocumentVersion,
 } from '../services/memory-documents.js';
-import { listedProjects } from '../services/personal-space.js';
+import { listedProjects } from '../services/project-scope.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
 import {
   markTeamMemoryUsed,

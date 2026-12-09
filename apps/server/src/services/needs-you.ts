@@ -1,6 +1,6 @@
 import type { NeedsYouQuery } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { build, todo } from '../db/schema.js';
+import { build, session, todo } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { BuildDeps } from './build-core.js';
@@ -34,9 +34,16 @@ export function listNeedsYou(
     .all()
     .flatMap((row) => {
       const ownership = ownershipOf(deps.db, row);
-      return ownership?.owner === 'owner'
-        ? [{ todoId: row.id, reason: ownership.reason, phaseAt: row.phaseAt }]
-        : [];
+      if (ownership?.owner !== 'owner') return [];
+      if (row.latestBuildId !== null) {
+        const workerSession = deps.db
+          .select({ parentChiefThreadId: session.parentChiefThreadId })
+          .from(session)
+          .where(eq(session.id, row.latestBuildId))
+          .get();
+        if (workerSession?.parentChiefThreadId != null) return [];
+      }
+      return [{ todoId: row.id, reason: ownership.reason, phaseAt: row.phaseAt }];
     });
   entries.sort((a, b) => b.phaseAt - a.phaseAt || (a.todoId < b.todoId ? -1 : 1));
   const current: NeedsYouQuery['current'] = [];

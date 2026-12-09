@@ -12,13 +12,9 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, mailAccount, mailRule, notification, todo, user } from '../src/db/schema.js';
-import { newRecordId } from '../src/lib/ids.js';
-import { runWithLocale } from '../src/lib/request-locale.js';
+import { chiefMessage, notification, todo, user } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { questionNoticeText } from '../src/services/chief-question-store.js';
-import { mailNotice } from '../src/services/mail.js';
-import { addMailRule } from '../src/services/mail-accounts.js';
 import { notificationDisplayText } from '../src/services/notification-router.js';
 import {
   type NotificationDeps,
@@ -212,15 +208,9 @@ describe('server notice localization', () => {
     }
   });
 
-  test('daily brief and mail pushes follow the recipient language', () => {
+  test('daily brief pushes follow the recipient language', () => {
     expect(serverText('en', 'push_daily_brief')).toBe('Daily brief');
     expect(serverText('zh', 'push_daily_brief')).toBe('每日简报');
-    const mail = mailNotice('invoices', 'en');
-    expect(mail.title).toBe('New mail');
-    expect(mail.body).toContain('"invoices"');
-    expect(HAN.test(`${mail.title}${mail.body}`)).toBe(false);
-    expect(mailNotice('invoices', 'zh').body).toContain('invoices');
-    expect(mailNotice(null, 'en').body).toBe('New mail arrived');
   });
 
   test('provider schedule conversion notices follow the recipient language', async () => {
@@ -330,53 +320,16 @@ describe('server notice localization', () => {
     }
   });
 
-  test('mail rule names and question notices follow the recipient language', async () => {
-    const s = bootServer();
-    try {
-      const accountId = newRecordId();
-      s.db
-        .insert(mailAccount)
-        .values({
-          id: accountId,
-          teamId: s.team.id,
-          userId: s.user.id,
-          provider: 'imap',
-          mailbox: 'INBOX',
-          status: 'watching',
-          generation: 1,
-          createdAt: 1,
-          updatedAt: 1,
-        })
-        .run();
-      const ruleName = (locale: 'zh' | 'en') =>
-        runWithLocale(locale, () => {
-          s.db.delete(mailRule).run();
-          addMailRule(s.db, s.team.id, accountId, {
-            matchKind: 'subject_contains',
-            pattern: 'invoices',
-          });
-          return s.db
-            .select({ name: mailRule.name })
-            .from(mailRule)
-            .where(eq(mailRule.accountId, accountId))
-            .get()?.name;
-        });
-      expect(ruleName('en')).toBe('Subject contains invoices');
-      expect(HAN.test(ruleName('en') ?? '')).toBe(false);
-      expect(ruleName('zh')).toBe('主题含 invoices');
-
-      const questions = [
-        {
-          header: 'Ship it',
-          question: 'Ship the checkout flow?',
-          options: [{ label: 'Yes' }, { label: 'No' }],
-        },
-      ];
-      expect(questionNoticeText(questions, 'en')).toBe('Ship the checkout flow? (Yes / No)');
-      expect(questionNoticeText(questions, 'zh')).toBe('Ship the checkout flow?（Yes / No）');
-    } finally {
-      s.dispose();
-    }
+  test('question notices follow the recipient language', () => {
+    const questions = [
+      {
+        header: 'Ship it',
+        question: 'Ship the checkout flow?',
+        options: [{ label: 'Yes' }, { label: 'No' }],
+      },
+    ];
+    expect(questionNoticeText(questions, 'en')).toBe('Ship the checkout flow? (Yes / No)');
+    expect(questionNoticeText(questions, 'zh')).toBe('Ship the checkout flow?（Yes / No）');
   });
 
   test('renders a converted HTTP error in the requesting language', async () => {

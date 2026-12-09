@@ -43,9 +43,6 @@ import { createDevinSubscription } from '../src/services/devin-subscriptions.js'
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { createMailConnector } from '../src/services/mail-connector.js';
-import type { MailReader, OpenMailbox } from '../src/services/mail-imap.js';
-import type { SendMail } from '../src/services/mail-smtp.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { type CapturePage, createPageThumbnails } from '../src/services/page-thumbnails.js';
 import type { VapidKeys } from '../src/services/push.js';
@@ -179,9 +176,6 @@ export function bootServer(
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
     oarHandoffSummarize?: AppContext['oarHandoffSummarize'];
-    openMailbox?: OpenMailbox;
-    mailSend?: SendMail;
-    mailRead?: MailReader;
   } = {},
 ) {
   const db = opts.db ?? openMemoryDb();
@@ -219,7 +213,6 @@ export function bootServer(
     if (disposed) return;
     disposed = true;
     liveCleanups.delete(dispose);
-    liveCleanups.delete(shutdownMail);
     releaseTestTempDirs(ownedDirs.splice(0));
   };
   const oauthStates: AppContext['oauthStates'] = new Map();
@@ -227,21 +220,7 @@ export function bootServer(
   const codexDeviceStates: AppContext['codexDeviceStates'] = new Map();
   const mcpOAuthState = newMcpOAuthState();
   const githubConnectionDeviceStates: AppContext['githubConnectionDeviceStates'] = new Map();
-  const mail = createMailConnector({
-    secrets: { db, box: secretBox },
-    mailDeps: { db, hub, machineHub, user, vapidKeys },
-    openMailbox:
-      opts.openMailbox ??
-      (() => {
-        throw new Error('no mailbox in this test');
-      }),
-    backoff: { initialMs: 10, maxMs: 40 },
-  });
-  const shutdownMail = async (): Promise<void> => {
-    await mail.shutdown();
-  };
   liveCleanups.add(dispose);
-  liveCleanups.add(shutdownMail);
   try {
     const appContext: AppContext = {
       remote: {
@@ -265,9 +244,6 @@ export function bootServer(
       ...(opts.oarHandoffSummarize !== undefined
         ? { oarHandoffSummarize: opts.oarHandoffSummarize }
         : {}),
-      mail,
-      ...(opts.mailSend !== undefined ? { mailSend: opts.mailSend } : {}),
-      ...(opts.mailRead !== undefined ? { mailRead: opts.mailRead } : {}),
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
       streamTickets: createStreamTicketBook(),
@@ -357,7 +333,6 @@ export function bootServer(
       }
     }) as typeof app.request;
     try {
-      onTestFinished(() => mail.shutdown());
       onTestFinished(dispose);
     } catch {
       void 0;
@@ -373,7 +348,6 @@ export function bootServer(
       vapidKeys,
       user,
       team,
-      mail,
       reposDir,
       attachmentsDir,
       skillsDir,

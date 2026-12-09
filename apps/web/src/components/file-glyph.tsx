@@ -1,7 +1,7 @@
 import { cn } from 'cn';
 import { File, FileImage, FileText, FileVideoCamera, type LucideIcon } from 'lucide-react';
-import { FileTypeIcon, resolveFileTypeIcon } from '../vendor-open-design/file-type-icon.js';
-import { type FileViewerKind, kindFor } from '../vendor-open-design/viewers/file-kind.js';
+import { type FileViewerKind, kindFor } from '../board/artifact/viewers/file-kind.js';
+import { FileTypeIcon, resolveFileTypeIcon } from './file-type-icon.js';
 
 const LUCIDE_GLYPH: Partial<Record<FileViewerKind, LucideIcon>> = {
   image: FileImage,

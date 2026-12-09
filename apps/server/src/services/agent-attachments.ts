@@ -19,8 +19,8 @@ import {
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { recordDesignVersion } from './artifact-versions.js';
 import { extOf, validateAttachmentUpload, writeAttachmentFile } from './attachments.js';
-import { recordDesignVersion } from './design.js';
 import { type MachineDeps, upsertChiefRow, upsertMessage } from './machine-deps.js';
 import { stepScopeProjectId } from './picked-project.js';
 

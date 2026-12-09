@@ -13,8 +13,8 @@ import { chief, chiefMessage, chiefThread, coordinatorInput, project } from '../
 import { HttpError } from '../../lib/errors.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import type { ChiefDeps, ChiefRow, ThreadRow } from '../chief-store.js';
-import { listedProjects } from '../personal-space.js';
 import { PICKED_PROJECT_OPEN } from '../picked-project.js';
+import { listedProjects } from '../project-scope.js';
 import { coordinatorProfile, type RouteProfile } from '../routing-rules.js';
 import { isValidTimezone } from '../schedules.js';
 

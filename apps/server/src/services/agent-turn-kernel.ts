@@ -11,7 +11,6 @@ import { runAfterCommit } from '../db/commit-effects.js';
 import { chiefMessage, chiefThread, type MessageFileSource, message } from '../db/schema.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
 import { finishCoordinatorTurn, recordStepUsage } from './coordinator-steps.js';
-import { stopStepComputer } from './machine-computer.js';
 import {
   isChiefConversation,
   type MachineDeps,
@@ -173,7 +172,7 @@ export function settleCoordinatorTurn(
     endedToReadMessage: opts?.endedToReadMessage ?? false,
   });
   if (opts?.stopComputer) {
-    stopStepComputer(deps, stepRow.id, { includeBackgrounded: outcome.status !== 'success' });
+    // stopStepComputer removed with VNC/desktop computer stack
   }
   return { fellBack: false };
 }

@@ -23,7 +23,6 @@ import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { askQuestionContentOf } from './chief-question-store.js';
 import { ownerTextOf } from './coordinator-steps.js';
-import { isDesignCommentRelay } from './design-comments.js';
 import { memoryIndexText } from './memory.js';
 import {
   currentMemoryDocument,
@@ -131,10 +130,7 @@ function saidInCoordinatorTurn(tx: Tx, turn: StepRow): Said[] {
       insertedAt: row.createdAt,
     };
     if (row.sentByAgent === true) return [];
-    if (row.role === 'user')
-      return isDesignCommentRelay(ownerTextOf(row.content))
-        ? []
-        : [{ ...said, content: row.content }];
+    if (row.role === 'user') return [{ ...said, content: row.content }];
     const answers = askQuestionContentOf(row.content)?.answers;
     if (!answers) return [];
     const content = answers.map((each) => each.text ?? each.choices?.join(', ') ?? '').join('\n');

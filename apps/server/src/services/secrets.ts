@@ -9,9 +9,10 @@ import type {
 import {
   isDaemonReadSecretName,
   isHttpSecretValue,
-  isMailSecretName,
   normalizeSecretOrigin,
   replaceSecretValueGroup,
+  SECRET_NAME_PATTERN,
+  SECRET_NAME_RULE,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -19,8 +20,7 @@ import { project, secret } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { conflict, HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { linkedMailSecretIds } from './mail.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 
 export interface SecretDeps {
   db: Db;
@@ -29,20 +29,15 @@ export interface SecretDeps {
 
 type SecretRow = typeof secret.$inferSelect;
 
-function isManagedMailSecret(row: SecretRow, linked: ReadonlySet<string>): boolean {
-  return isMailSecretName(row.name) || linked.has(row.id);
-}
-
-function isEnvRow(row: SecretRow, linked: ReadonlySet<string>): boolean {
+function isEnvRow(row: SecretRow): boolean {
   return (
     row.valueCipher !== null &&
     row.delivery === 'plaintext' &&
-    row.envSeal === sha256Hex(row.valueCipher) &&
-    !linked.has(row.id)
+    row.envSeal === sha256Hex(row.valueCipher)
   );
 }
 
-function toSecretRecord(row: SecretRow, linked: ReadonlySet<string>): SecretRecord {
+function toSecretRecord(row: SecretRow): SecretRecord {
   return {
     id: row.id,
     teamId: row.teamId,
@@ -52,7 +47,7 @@ function toSecretRecord(row: SecretRow, linked: ReadonlySet<string>): SecretReco
     delivery: row.delivery,
     http: httpPolicyOf(row),
     policyRevision: row.policyRevision,
-    kind: isEnvRow(row, linked) ? 'env' : 'secret',
+    kind: isEnvRow(row) ? 'env' : 'secret',
     updatedAt: row.updatedAt,
   };
 }
@@ -136,21 +131,15 @@ function teamRows(deps: SecretDeps, teamId: string): SecretRow[] {
 }
 
 export function listSecrets(deps: SecretDeps, teamId: string): SecretRecord[] {
-  const linked = linkedMailSecretIds(deps.db, teamId);
-  return teamRows(deps, teamId)
-    .filter((row) => !isManagedMailSecret(row, linked))
-    .map((row) => toSecretRecord(row, linked));
+  return teamRows(deps, teamId).map((row) => toSecretRecord(row));
 }
 
 export function listSecretsWithEnvValues(deps: SecretDeps, teamId: string): SecretListEntry[] {
-  const linked = linkedMailSecretIds(deps.db, teamId);
-  return teamRows(deps, teamId)
-    .filter((row) => !isManagedMailSecret(row, linked))
-    .map((row) => {
-      const record = toSecretRecord(row, linked);
-      if (record.kind !== 'env' || row.valueCipher === null) return record;
-      return { ...record, value: deps.box.open(row.valueCipher) };
-    });
+  return teamRows(deps, teamId).map((row) => {
+    const record = toSecretRecord(row);
+    if (record.kind !== 'env' || row.valueCipher === null) return record;
+    return { ...record, value: deps.box.open(row.valueCipher) };
+  });
 }
 
 export function createSecret(
@@ -198,7 +187,7 @@ export function createSecret(
   const row = getRow(deps, input.teamId, id);
   if (!row) throw new Error('secret missing after insert');
   syncRegisteredTeamSecrets(deps);
-  return toSecretRecord(row, linkedMailSecretIds(deps.db, input.teamId));
+  return toSecretRecord(row);
 }
 
 export function updateSecret(
@@ -216,14 +205,10 @@ export function updateSecret(
 ): SecretRecord {
   const row = getRow(deps, teamId, id);
   if (!row) throw notFound(`secret ${id}`);
-  const linked = linkedMailSecretIds(deps.db, teamId);
-  if (
-    isManagedMailSecret(row, linked) ||
-    (patch.name !== undefined && isMailSecretName(patch.name))
-  ) {
-    throw new HttpError(400, 'mail account credentials are managed from the mailbox settings');
+  if (patch.name !== undefined && !SECRET_NAME_PATTERN.test(patch.name)) {
+    throw new HttpError(400, SECRET_NAME_RULE);
   }
-  const wasEnv = isEnvRow(row, linked);
+  const wasEnv = isEnvRow(row);
   const kind: SecretKind = patch.kind ?? (wasEnv ? 'env' : 'secret');
   if (patch.name !== undefined && patch.name !== row.name) {
     assertNameFree(deps, teamId, row.projectId, patch.name, id);
@@ -247,8 +232,6 @@ export function updateSecret(
     patch.value ?? (row.valueCipher === null ? '' : deps.box.open(row.valueCipher));
   assertStorable(kind, policy.delivery, resultingValue);
   if (policy.delivery === 'http') {
-    if (linked.has(row.id))
-      throw new HttpError(400, 'a secret linked to a mail account cannot use http delivery');
     assertHttpDeliverable(patch.name ?? row.name, resultingValue);
   }
   deps.db
@@ -273,21 +256,17 @@ export function updateSecret(
   const updated = getRow(deps, teamId, id);
   if (!updated) throw new Error('secret missing after update');
   syncRegisteredTeamSecrets(deps);
-  return toSecretRecord(updated, linked);
+  return toSecretRecord(updated);
 }
 
 export function deleteSecret(
   deps: SecretDeps,
   teamId: string,
   id: string,
-  options?: { allowManaged?: boolean },
+  _options?: { allowManaged?: boolean },
 ): boolean {
   const row = getRow(deps, teamId, id);
   if (!row) return false;
-  const linked = linkedMailSecretIds(deps.db, teamId);
-  if (!options?.allowManaged && isManagedMailSecret(row, linked)) {
-    throw new HttpError(400, 'mail account credentials are managed from the mailbox settings');
-  }
   deps.db.delete(secret).where(eq(secret.id, id)).run();
   syncRegisteredTeamSecrets(deps);
   return true;
@@ -295,32 +274,16 @@ export function deleteSecret(
 
 export function syncRegisteredTeamSecrets(deps: SecretDeps): void {
   const rows = deps.db.select().from(secret).all();
-  const linkedByTeam = new Map<string, ReadonlySet<string>>();
   const values: string[] = [];
   for (const row of rows) {
     if (row.valueCipher === null || row.usernameCipher !== null) continue;
-    let linked = linkedByTeam.get(row.teamId);
-    if (linked === undefined) {
-      linked = linkedMailSecretIds(deps.db, row.teamId);
-      linkedByTeam.set(row.teamId, linked);
-    }
-    if (isEnvRow(row, linked)) continue;
+    if (isEnvRow(row)) continue;
     try {
       const plaintext = deps.box.open(row.valueCipher);
       if (plaintext !== '') values.push(plaintext);
     } catch {}
   }
   replaceSecretValueGroup('team-secrets', [{ values }]);
-}
-
-export function openMailPassword(
-  deps: SecretDeps,
-  teamId: string,
-  secretId: string,
-): string | null {
-  const row = getRow(deps, teamId, secretId);
-  if (row === undefined || !isMailSecretName(row.name) || row.valueCipher === null) return null;
-  return deps.box.open(row.valueCipher);
 }
 
 export interface HttpSecretRow {
@@ -333,6 +296,7 @@ export interface HttpSecretRow {
 
 export interface SecretGrants {
   values: Record<string, string>;
+  env: Record<string, string>;
   http: HttpSecretRow[];
 }
 
@@ -345,14 +309,35 @@ export function openSecretValues(
   return openSecretGrants(deps, teamId, ids, projectId).values;
 }
 
+/** Opens only `kind: 'env'` plaintext grants for safe worker environment injection. */
+export function openEnvSecretValues(
+  deps: SecretDeps,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+): Record<string, string> {
+  return openSecretGrants(deps, teamId, ids, projectId).env;
+}
+
+/** Opens a single granted plaintext secret by name for on-demand `get_secret` HostTool reads. */
+export function openGrantedSecretValue(
+  deps: SecretDeps,
+  teamId: string,
+  ids: readonly string[],
+  projectId: string | null,
+  name: string,
+): string | null {
+  const values = openSecretValues(deps, teamId, ids, projectId);
+  return Object.hasOwn(values, name) ? (values[name] ?? null) : null;
+}
+
 export function openSecretGrants(
   deps: SecretDeps,
   teamId: string,
   ids: readonly string[],
   projectId: string | null,
 ): SecretGrants {
-  if (ids.length === 0) return { values: {}, http: [] };
-  const linked = linkedMailSecretIds(deps.db, teamId);
+  if (ids.length === 0) return { values: {}, env: {}, http: [] };
   const granted = deps.db
     .select()
     .from(secret)
@@ -360,10 +345,7 @@ export function openSecretGrants(
     .all()
     .filter(
       (row) =>
-        (row.projectId === null || row.projectId === projectId) &&
-        !isMailSecretName(row.name) &&
-        !linked.has(row.id) &&
-        row.usernameCipher === null,
+        (row.projectId === null || row.projectId === projectId) && row.usernameCipher === null,
     );
   const names = [...new Set(granted.map((row) => row.name))];
   const projectRows =
@@ -380,8 +362,9 @@ export function openSecretGrants(
             ),
           )
           .all()
-          .filter((row) => !linked.has(row.id) && row.usernameCipher === null);
+          .filter((row) => row.usernameCipher === null);
   const values: Record<string, string> = {};
+  const env: Record<string, string> = {};
   const http = new Map<string, HttpSecretRow>();
   for (const row of [
     ...granted.filter((r) => r.projectId === null),
@@ -390,6 +373,7 @@ export function openSecretGrants(
   ]) {
     if (row.delivery === 'http') {
       delete values[row.name];
+      delete env[row.name];
       const policy = httpPolicyOf(row);
       if (policy === null) http.delete(row.name);
       else
@@ -402,16 +386,13 @@ export function openSecretGrants(
         });
       continue;
     }
-    if (
-      row.delivery !== 'plaintext' ||
-      row.valueCipher === null ||
-      isMailSecretName(row.name) ||
-      linked.has(row.id) ||
-      row.usernameCipher !== null
-    )
+    if (row.delivery !== 'plaintext' || row.valueCipher === null || row.usernameCipher !== null)
       continue;
     http.delete(row.name);
-    values[row.name] = deps.box.open(row.valueCipher);
+    const opened = deps.box.open(row.valueCipher);
+    values[row.name] = opened;
+    if (isEnvRow(row)) env[row.name] = opened;
+    else delete env[row.name];
   }
-  return { values, http: [...http.values()] };
+  return { values, env, http: [...http.values()] };
 }

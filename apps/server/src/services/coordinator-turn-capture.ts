@@ -8,7 +8,7 @@ import { build, chiefThread, coordinatorTurnSnapshot, project, todo } from '../d
 import { activeTodoScope } from './active-records.js';
 import { blockedNow } from './blockers.js';
 import { ownershipOf } from './owner.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 
 type StepRow = { id: string; buildId: string };
 

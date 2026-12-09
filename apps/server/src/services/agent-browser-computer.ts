@@ -2,9 +2,22 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computer, machine } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { HANDOFF_CLEARED, ownerHoldsControl } from './computer-handoff.js';
 
 type ComputerRow = typeof computer.$inferSelect;
+
+const HANDOFF_CLEARED = {
+  handoffReason: null,
+  handoffStepId: null,
+  handoffRequestedAt: null,
+} as const;
+
+function ownerHoldsControl(row: ComputerRow, now: number): boolean {
+  return (
+    row.controlHolder === 'user' &&
+    row.controlLeaseExpiresAt !== null &&
+    row.controlLeaseExpiresAt > now
+  );
+}
 
 export const AGENT_BROWSER_PROVIDER_REF = 'agent-browser';
 

@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import type { AgyRuntimeInventory } from '../src/api/oar-runtimes.js';
 import { summarizeAgyRuntime, type AgyStatusLine } from '../src/board/machine-runtime-status.js';
+import { I18nProvider } from '../src/i18n/provider.js';
 import { OarInspectorShellPanel } from '../src/oar/inspector-shell-panel.js';
 
 function inventory(patch: Partial<AgyRuntimeInventory> = {}): AgyRuntimeInventory {
@@ -144,20 +145,23 @@ describe('AGY runtime status projection', () => {
 describe('machine-scoped manual terminal surface', () => {
   test('the shell panel keeps one runner per machine and translated chrome', () => {
     const html = renderToStaticMarkup(
-      createElement(OarInspectorShellPanel, {
-        runners: [{ id: 'machine-42', label: 'Mac mini' }],
-        state: 'closed',
-        defaultOpen: true,
-        labels: {
-          title: '手动终端',
-          runnerLabel: '执行机',
-          terminalTitle: '手动终端',
-          emptyRunners: '暂无可用的终端',
-          connecting: '正在连接',
-          connected: '已连接',
-          closed: '已关闭',
-          error: '无法连接手动终端',
-        },
+      createElement(I18nProvider, {
+        initialLocale: 'en',
+        children: createElement(OarInspectorShellPanel, {
+          runners: [{ id: 'machine-42', label: 'Mac mini' }],
+          state: 'closed',
+          defaultOpen: true,
+          labels: {
+            title: '手动终端',
+            runnerLabel: '执行机',
+            terminalTitle: '手动终端',
+            emptyRunners: '暂无可用的终端',
+            connecting: '正在连接',
+            connected: '已连接',
+            closed: '已关闭',
+            error: '无法连接手动终端',
+          },
+        }),
       }),
     );
     expect(html).toContain('data-runner-id="machine-42"');

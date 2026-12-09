@@ -1,10 +1,13 @@
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   AGGREGATOR_PRESET_IDS,
+  DYNAMIC_CHAT_PROVIDERS,
   derivePresetDefaults,
+  getDynamicBuiltinModels,
+  getModelThinkingLevels,
   MAX_DEFAULT_PICKS,
   PROVIDER_OAUTH_PRESET_IDS,
   PROVIDER_PRESET_DEFAULTS,
@@ -19,7 +22,6 @@ const CATALOG_DIR = join(
   REPO_ROOT,
   'apps/server/node_modules/@earendil-works/pi-ai/dist/providers/data',
 );
-const DATA_FILE = join(REPO_ROOT, 'packages/shared/src/records/provider-preset-data.ts');
 
 function installedCatalogs(): PresetCatalog[] {
   return readdirSync(CATALOG_DIR)
@@ -41,15 +43,31 @@ const UNSPOKEN_PROTOCOL_PRESETS = ['amazon-bedrock', 'google', 'google-vertex', 
 describe('provider preset defaults', () => {
   const derived = derivePresetDefaults(installedCatalogs());
 
-  if (process.env.UPDATE_PROVIDER_PRESETS === '1') {
-    writeFileSync(
-      DATA_FILE,
-      `import type { ProviderPresetDefaults } from './provider-presets.js';\n\nexport const PROVIDER_PRESET_DEFAULTS: Readonly<Record<string, ProviderPresetDefaults>> = ${JSON.stringify(derived, null, 2)};\n`,
-    );
-  }
-
-  test('the checked-in snapshot matches the installed pi model catalogs (UPDATE_PROVIDER_PRESETS=1 rewrites it)', () => {
+  test('the dynamic catalog matches the installed pi model catalogs', () => {
     expect(PROVIDER_PRESET_DEFAULTS).toEqual(derived);
+  });
+
+  test('excludes classifier-only providers with 0 chat models and gates xhigh/max via thinkingLevelMap', () => {
+    expect(DYNAMIC_CHAT_PROVIDERS).not.toContain('typesafe');
+    expect(getDynamicBuiltinModels('typesafe')).toEqual([]);
+    const fable = getDynamicBuiltinModels('anthropic').find((m) => m.id === 'claude-fable-5');
+    expect(fable).toBeDefined();
+    if (fable !== undefined) {
+      expect(getModelThinkingLevels(fable)).toEqual([
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max',
+      ]);
+      expect(
+        getModelThinkingLevels({
+          ...fable,
+          thinkingLevelMap: undefined,
+        }),
+      ).toEqual(['off', 'minimal', 'low', 'medium', 'high']);
+    }
   });
 
   test('anthropic fills the route the Coordinator keyed route requires', () => {

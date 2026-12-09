@@ -64,7 +64,6 @@ import {
   takeRelaunchWindow,
 } from './main/window-manager.js';
 import { desktopOtelEnv } from './otel-config.js';
-import { seedPermissionsStep } from './own-computer.js';
 import { finishQuit } from './quit-steps.js';
 import { clearServerOwner } from './resident-host.js';
 import { localRunnerHome } from './runner-home.js';
@@ -233,7 +232,6 @@ desktopRuntime.onStartHealthWatch = startHealthWatch;
 
 async function boot(): Promise<void> {
   const userData = app.getPath('userData');
-  seedPermissionsStep(userData);
   let guard: VersionGuard | null = null;
   if (!BACKGROUND_LAUNCH) openBootSplash(userData);
   try {

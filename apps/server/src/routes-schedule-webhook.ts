@@ -1,4 +1,4 @@
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { fireScheduleWebhook } from './services/schedule-webhook.js';
 
@@ -10,11 +10,8 @@ function headerMap(request: Request): Record<string, string> {
   return headers;
 }
 
-export function registerScheduleWebhookRoutes(
-  app: Hono,
-  ctx: Pick<AppContext, 'db' | 'hub'>,
-): void {
-  app.post('/api/webhook/schedule/:token', async (c) => {
+export function createScheduleWebhookRoutes(ctx: Pick<AppContext, 'db' | 'hub'>) {
+  return new Hono().post('/api/webhook/schedule/:token', async (c) => {
     const text = await c.req.text();
     let payload: unknown = null;
     let parseError = false;

@@ -7,7 +7,6 @@ import { Button } from '../../../components/ui/button.js';
 import { Skeleton } from '../../../components/ui/skeleton.js';
 import { useI18n } from '../../../i18n/provider.js';
 import { isEditableTarget } from '../../../overlay/hotkeys.js';
-import { RegionSurface, useCommentLayer } from '../file-comments.js';
 import { DECK_KEYS, DeckPager, useFullscreen } from './deck-pager.js';
 import { useFileBytes } from './use-file-bytes.js';
 import { MIN_ZOOM, usePinchZoom, type Zoom } from './zoom.js';
@@ -405,25 +404,6 @@ export function PdfViewer({
   useEffect(() => {
     if (!deck) onFitScale(fit);
   }, [deck, fit, onFitScale]);
-  const report = useCommentLayer()?.report;
-  useEffect(() => {
-    if (opened === null) return;
-    report?.({ pages: opened.doc.numPages });
-    let live = true;
-    void pdfWords(opened.doc).then(
-      (words) => {
-        if (!live) return;
-        report?.({
-          textIn: (page, rect) => textIn(words, page, rect),
-          findText: (text) => findText(words, text),
-        });
-      },
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [opened, report]);
   const scale = zoom === 'fit' ? fit : zoom;
   usePinchZoom({ stage: deck ? null : element, content, scale, onChange });
   if (bytesQ.isError || failed)
@@ -737,7 +717,6 @@ function PdfPage({
       <div ref={detailRef} className="absolute inset-0" />
       <div ref={textRef} hidden={moving} className="absolute inset-0" />
       {!drawn && <Skeleton className="absolute inset-0 rounded-none" />}
-      {textLayer && drawn && <RegionSurface page={number} />}
     </div>
   );
 }
@@ -774,17 +753,6 @@ function PdfDeck({
     return () => onPosition(null);
   }, [current, count, onPosition]);
   const go = (next: number) => setCurrent(Math.min(count - 1, Math.max(0, next)));
-  const layer = useCommentLayer();
-  const focusedId = layer?.focusedId ?? null;
-  const focusedComment =
-    focusedId === null ? undefined : layer?.comments.find((c) => c.id === focusedId);
-  const focusedPage =
-    focusedComment?.anchor?.type === 'region' ? focusedComment.anchor.page : undefined;
-  useEffect(() => {
-    if (focusedPage !== undefined && focusedPage >= 1 && focusedPage <= count) {
-      setCurrent(focusedPage - 1);
-    }
-  }, [focusedId, focusedPage, count]);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (root === null) return;

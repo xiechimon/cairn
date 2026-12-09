@@ -157,6 +157,7 @@ export function normalizeMemoryRelPath(relPath: string): string {
 export function memoryFileKind(relPath: string): MemoryFileKind {
   const normalized = normalizeMemoryRelPath(relPath);
   if (normalized === 'MEMORY.md') return 'index';
+  if (normalized === '_removed.md') return 'topic';
   if (/^memory\/[^/]+\.md$/.test(normalized)) return 'topic';
   if (/^journal\/\d{4}-\d{2}\.md$/.test(normalized)) return 'journal';
   throw new HttpError(400, `invalid memory path ${relPath}`);

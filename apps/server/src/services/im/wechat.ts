@@ -1,5 +1,6 @@
 import { createDecipheriv, randomBytes } from 'node:crypto';
 import { redactPostText } from '@cairn/shared';
+import { chunkMarkdownCodeFenceSafe } from './chunking.js';
 import { asSendError, ImSendError, sleepAbortable } from './errors.js';
 import type {
   ImAdapter,
@@ -221,26 +222,7 @@ const isUpdatesAnswer = (answer: IlinkObject) =>
   typeof answer.get_updates_buf === 'string' ||
   typeof answer.sync_buf === 'string';
 
-const chunk = (text: string, limit: number) => {
-  const chunks: string[] = [];
-  let rest = String(text);
-  while (rest !== '') {
-    if (rest.length <= limit) {
-      chunks.push(rest);
-      break;
-    }
-    let at = limit;
-    const newline = rest.lastIndexOf('\n', at);
-    if (newline > limit / 2) at = newline;
-    else {
-      const space = rest.lastIndexOf(' ', at);
-      if (space > limit / 2) at = space;
-    }
-    chunks.push(rest.slice(0, at));
-    rest = rest.slice(at).replace(/^\s+/, '');
-  }
-  return chunks;
-};
+const chunk = (text: string, limit: number) => chunkMarkdownCodeFenceSafe(text, limit);
 
 function orderMessages(messages: unknown): WireMessage[] {
   if (!Array.isArray(messages)) return [];

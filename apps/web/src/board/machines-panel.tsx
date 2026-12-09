@@ -38,7 +38,6 @@ import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
 import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
-import { ComputerScreenDialog } from './computer-screen-dialog.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
 import { type AgyStatusTone, summarizeAgyRuntime } from './machine-runtime-status.js';
@@ -318,8 +317,8 @@ function MachineSurface({
   machine,
   name,
   computer,
-  control,
-  screen,
+  control: _control,
+  screen: _screen,
   teamId,
   view,
   onViewChange,
@@ -342,7 +341,7 @@ function MachineSurface({
       createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),
     [t],
   );
-  const screenLive =
+  const _screenLive =
     computer !== null && teamId !== undefined && desktopControlOnline(machine, computer);
   const browserHere = agentBrowser !== null && agentBrowser.machine.id === machine.id;
 
@@ -371,24 +370,12 @@ function MachineSurface({
         ))}
       </TabsList>
       <TabsContent value="desktop" data-testid="machine-surface-desktop" className="min-h-0">
-        {screenLive && computer !== null && teamId !== undefined ? (
-          <ComputerScreenDialog
-            docked
-            onClose={onClose}
-            title={name}
-            teamId={teamId}
-            computer={computer}
-            control={control}
-            screen={screen}
-          />
-        ) : (
-          <p
-            data-testid="machine-desktop-unavailable"
-            className="m-0 px-1 py-6 text-ui text-content-tertiary"
-          >
-            {t('这台执行机的桌面不可用')}
-          </p>
-        )}
+        <p
+          data-testid="machine-desktop-unavailable"
+          className="m-0 px-1 py-6 text-ui text-content-tertiary"
+        >
+          {t('这台执行机的桌面不可用')}
+        </p>
       </TabsContent>
       <TabsContent value="browser" data-testid="machine-surface-browser" className="min-h-0">
         {agentBrowser === null ? (

@@ -1,10 +1,5 @@
 import type {
-  ArtifactAnchor,
   BuildStop,
-  DesignCommentStatus,
-  DesignRect,
-  DesignStyle,
-  DesignViewport,
   DocumentDiffFile,
   EvidenceStore,
   ModelRef,
@@ -362,71 +357,6 @@ export const designVersion = sqliteTable(
     createdAt: epochMs('createdAt').notNull(),
   },
   (t) => [uniqueIndex('design_version_scope_seq_idx').on(t.scopeKey, t.fileName, t.seq)],
-);
-
-export const designComment = sqliteTable(
-  'design_comment',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id),
-    todoId: text('todoId').references(() => todo.id, { onDelete: 'cascade' }),
-    threadId: text('threadId').references(() => chiefThread.id, { onDelete: 'cascade' }),
-    /** `todoId` for task artifacts, `thread:<threadId>` for Coordinator-thread artifacts. */
-    scopeKey: text('scopeKey').notNull(),
-    fileName: text('fileName').notNull(),
-    versionId: text('versionId')
-      .notNull()
-      .references(() => designVersion.id, { onDelete: 'cascade' }),
-    pin: integer('pin').notNull(),
-    elementId: text('elementId').notNull(),
-    selector: text('selector').notNull(),
-    label: text('label').notNull(),
-    text: text('text').notNull(),
-    htmlHint: text('htmlHint').notNull(),
-    position: json<DesignRect>('position').notNull(),
-    viewport: text('viewport').$type<DesignViewport>().notNull(),
-    style: json<DesignStyle | null>('style'),
-    note: text('note').notNull(),
-    markAttachmentId: text('markAttachmentId'),
-    status: text('status').$type<DesignCommentStatus>().notNull(),
-    messageId: text('messageId'),
-    anchor: json<ArtifactAnchor | null>('anchor'),
-    sentAt: epochMs('sentAt'),
-    createdBy: text('createdBy').notNull(),
-    createdAt: epochMs('createdAt').notNull(),
-    updatedAt: epochMs('updatedAt').notNull(),
-  },
-  (t) => [
-    uniqueIndex('design_comment_scope_pin_idx').on(t.scopeKey, t.fileName, t.pin),
-    index('design_comment_status_idx').on(t.scopeKey, t.status),
-  ],
-);
-
-export const designShare = sqliteTable(
-  'design_share',
-  {
-    id: text('id').primaryKey(),
-    teamId: text('teamId')
-      .notNull()
-      .references(() => team.id),
-    todoId: text('todoId').references(() => todo.id, { onDelete: 'cascade' }),
-    threadId: text('threadId').references(() => chiefThread.id, { onDelete: 'cascade' }),
-    /** `todoId` for task artifacts, `thread:<threadId>` for Coordinator-thread artifacts. */
-    scopeKey: text('scopeKey').notNull(),
-    fileName: text('fileName').notNull(),
-    token: text('token').notNull(),
-    createdBy: text('createdBy').notNull(),
-    createdAt: epochMs('createdAt').notNull(),
-    revokedAt: epochMs('revokedAt'),
-  },
-  (t) => [
-    uniqueIndex('design_share_token_idx').on(t.token),
-    uniqueIndex('design_share_scope_live_idx')
-      .on(t.scopeKey, t.fileName)
-      .where(sql`"revokedAt" IS NULL`),
-  ],
 );
 
 export const tokenUsage = sqliteTable(

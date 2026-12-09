@@ -3,16 +3,48 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type BoundGitCredentials, type CommitIdentity, RETRY_PARKED_MARK } from '@cairn/shared';
 import {
-  type BoundGitCredentials,
-  type CommitIdentity,
-  type GitCredentialSource,
-  RETRY_PARKED_MARK,
-  sleep,
-} from '@cairn/shared';
+  commitEnv,
+  GIT_NET_RETRY_DELAYS_MS,
+  type GitCredentialFallbackOpts,
+  type GitFallbackReason,
+  GitPushHookError,
+  gitCredentialEnv,
+  inheritedGitConfigCount,
+  isGitAuthFailure,
+  isGitPermanentFailure,
+  isGitTransientNetFailure,
+  isGitWorkflowPermissionRejection,
+  isPushRejectedNoFastForward,
+  machineGitEnv,
+  removeWorktree,
+  gitFailureMessage as sharedGitFailureMessage,
+  isAncestor as sharedIsAncestor,
+  runGit as sharedRunGit,
+  withGitCredentialFallback,
+  withGitNetRetries,
+} from '@cairn/shared/git';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { childEnv } from './child-env.js';
 import { loopbackNoProxy } from './proxy.js';
+
+export {
+  commitEnv,
+  GIT_NET_RETRY_DELAYS_MS,
+  type GitCredentialFallbackOpts,
+  type GitFallbackReason,
+  GitPushHookError,
+  gitCredentialEnv,
+  isGitAuthFailure,
+  isGitPermanentFailure,
+  isGitTransientNetFailure,
+  isGitWorkflowPermissionRejection,
+  machineGitEnv,
+  removeWorktree,
+  withGitCredentialFallback,
+  withGitNetRetries,
+};
 
 export interface GitRunResult {
   code: number | null;
@@ -31,81 +63,41 @@ function isLink(path: string): boolean {
     return false;
   }
 }
-const TIMEOUT_KILL_GRACE_MS = 2_000;
+
 const FAILURE_TAIL_LINES = 40;
 
-export function runGit(
+function daemonBaseEnv(): Record<string, string> {
+  const env = childEnv();
+  const noProxy = LOOPBACK_URL_HOSTS.reduce<string | undefined>(
+    (merged, host) => loopbackNoProxy({ NO_PROXY: merged }, `http://${host}`),
+    env.NO_PROXY ?? env.no_proxy,
+  );
+  return {
+    ...env,
+    ...(noProxy !== undefined ? { NO_PROXY: noProxy, no_proxy: noProxy } : {}),
+  };
+}
+
+export async function runGit(
   args: string[],
   opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {},
 ): Promise<GitRunResult> {
-  return new Promise((resolve, reject) => {
-    const env = childEnv(opts.env);
-    const noProxy = LOOPBACK_URL_HOSTS.reduce<string | undefined>(
-      (merged, host) => loopbackNoProxy({ NO_PROXY: merged }, `http://${host}`),
-      env.NO_PROXY ?? env.no_proxy,
-    );
-    const bounded = opts.timeoutMs !== undefined;
-    const child = spawn('git', args, {
-      cwd: opts.cwd,
-      env: { ...env, NO_PROXY: noProxy, no_proxy: noProxy },
-      windowsHide: true,
-      detached: bounded,
-    });
-    if (opts.input !== undefined) child.stdin.end(opts.input);
-    let timedOut = false;
-    const killGroup = (signal: NodeJS.Signals) => {
-      if (child.pid === undefined) return;
-      if (process.platform === 'win32') {
-        spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-          windowsHide: true,
-          stdio: 'ignore',
-        }).on('error', () => child.kill(signal));
-        return;
-      }
-      try {
-        process.kill(-child.pid, signal);
-      } catch {
-        child.kill(signal);
-      }
-    };
-    const releasePipes = () => {
-      child.stdout.destroy();
-      child.stderr.destroy();
-    };
-    const timers: NodeJS.Timeout[] = [];
-    if (bounded) {
-      timers.push(
-        setTimeout(() => {
-          timedOut = true;
-          killGroup('SIGTERM');
-          timers.push(setTimeout(() => killGroup('SIGKILL'), TIMEOUT_KILL_GRACE_MS));
-        }, opts.timeoutMs),
-      );
-    }
-    const stdout: Buffer[] = [];
-    const stderr: Buffer[] = [];
-    child.stdout.on('data', (c: Buffer) => stdout.push(c));
-    child.stderr.on('data', (c: Buffer) => stderr.push(c));
-    child.on('error', (err) => {
-      for (const t of timers) clearTimeout(t);
-      reject(err);
-    });
-    child.on('exit', () => {
-      if (!timedOut) return;
-      killGroup('SIGKILL');
-      timers.push(setTimeout(releasePipes, TIMEOUT_KILL_GRACE_MS));
-    });
-    child.on('close', (code, signal) => {
-      for (const t of timers) clearTimeout(t);
-      resolve({
-        code,
-        signal,
-        timedOut,
-        stdout: Buffer.concat(stdout).toString('utf8'),
-        stderr: Buffer.concat(stderr).toString('utf8'),
-      });
-    });
+  const r = await sharedRunGit(args, {
+    cwd: opts.cwd,
+    env: opts.env,
+    baseEnv: daemonBaseEnv(),
+    ...(opts.input !== undefined ? { stdin: Buffer.from(opts.input) } : {}),
+    ...(opts.timeoutMs !== undefined
+      ? { timeoutMs: opts.timeoutMs, processGroupTimeout: true }
+      : {}),
   });
+  return {
+    code: r.code,
+    signal: r.signal,
+    timedOut: r.timedOut,
+    stdout: r.stdout.toString('utf8'),
+    stderr: r.stderr,
+  };
 }
 
 function outputTail(r: GitRunResult): string {
@@ -118,11 +110,7 @@ export function gitFailureMessage(
   r: GitRunResult,
   timeoutMs: number | undefined,
 ): string {
-  const status =
-    r.code !== null
-      ? `exit ${r.code}`
-      : `signal ${r.signal ?? 'unknown'}${r.timedOut ? `, timed out after ${timeoutMs} ms` : ''}`;
-  return `git ${subcommand ?? ''} failed (${status}): ${outputTail(r)}`;
+  return sharedGitFailureMessage(subcommand, r, timeoutMs);
 }
 
 export async function runGitOk(
@@ -134,192 +122,6 @@ export async function runGitOk(
   throw new Error(gitFailureMessage(args[0], r, opts.timeoutMs));
 }
 
-const CREDENTIAL_HELPER =
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: sh parameter expansion inside the helper body, not a JS template
-  '!f() { p=; h=; while IFS= read -r l; do case "$l" in protocol=*) p=${l#protocol=} ;; host=*) h=${l#host=} ;; esac; done; ' +
-  'if test "$1" = get && test "$h" = "$CAIRN_GIT_CRED_HOST" && ' +
-  '{ test "$p" = "$CAIRN_GIT_CRED_PROTOCOL" || { test "$p" = https && test "$CAIRN_GIT_CRED_PROTOCOL" = http; }; }; then ' +
-  `printf 'username=%s\\npassword=%s\\n' "$CAIRN_GIT_CRED_USERNAME" "$CAIRN_GIT_CRED_PASSWORD"; fi; }; f`;
-
-export function gitCredentialEnv(
-  cred: BoundGitCredentials,
-  parent: NodeJS.ProcessEnv = {},
-): NodeJS.ProcessEnv {
-  const n = inheritedGitConfigCount(parent);
-  if (/[\r\n\0]/.test(cred.username + cred.password)) {
-    throw new Error('per-step git credential contains a line break; refusing to pass it to git');
-  }
-  const target = credentialTarget(cred.url);
-  return {
-    GIT_CONFIG_COUNT: String(target === null ? n + 1 : n + 2),
-    [`GIT_CONFIG_KEY_${n}`]: 'credential.helper',
-    [`GIT_CONFIG_VALUE_${n}`]: '',
-    ...(target === null
-      ? {}
-      : {
-          [`GIT_CONFIG_KEY_${n + 1}`]: 'credential.helper',
-          [`GIT_CONFIG_VALUE_${n + 1}`]: cred.passwordFile
-            ? CREDENTIAL_HELPER.replace(
-                '"$CAIRN_GIT_CRED_PASSWORD"',
-                '"$(cat -- "$CAIRN_GIT_CRED_FILE")"',
-              )
-            : CREDENTIAL_HELPER,
-          CAIRN_GIT_CRED_PROTOCOL: target.protocol,
-          CAIRN_GIT_CRED_HOST: target.host,
-          CAIRN_GIT_CRED_USERNAME: cred.username,
-          ...(cred.passwordFile
-            ? { CAIRN_GIT_CRED_FILE: cred.passwordFile }
-            : { CAIRN_GIT_CRED_PASSWORD: cred.password }),
-        }),
-    GIT_TERMINAL_PROMPT: '0',
-  };
-}
-
-function credentialTarget(url: string): { protocol: string; host: string } | null {
-  const m = /^(https?):\/\/(?:[^@/?#]*@)?([^/?#]+)/.exec(url);
-  if (m?.[1] === undefined || m[2] === undefined) return null;
-  return { protocol: m[1], host: m[2] };
-}
-
-function inheritedGitConfigCount(parent: NodeJS.ProcessEnv): number {
-  const raw = parent.GIT_CONFIG_COUNT;
-  if (raw === undefined || !/^[ \t\n\v\f\r]*\+?\d+$/.test(raw)) return 0;
-  const n = Number(raw);
-  for (let i = 0; i < n; i++) {
-    if (parent[`GIT_CONFIG_KEY_${i}`] === undefined) return 0;
-    if (parent[`GIT_CONFIG_VALUE_${i}`] === undefined) return 0;
-  }
-  return n;
-}
-
-export function machineGitEnv(): NodeJS.ProcessEnv {
-  return { GIT_TERMINAL_PROMPT: '0' };
-}
-
-export function isGitAuthFailure(message: string): boolean {
-  return (
-    /authentication failed/i.test(message) ||
-    /invalid username or token/i.test(message) ||
-    /could not read username/i.test(message) ||
-    /terminal prompts disabled/i.test(message) ||
-    /http basic: access denied/i.test(message) ||
-    /http 401\b/i.test(message) ||
-    /returned error: 401\b/.test(message)
-  );
-}
-
-const GIT_PERMANENT_FAILURE_PATTERNS: readonly RegExp[] = [
-  /returned error: (?:403|404)\b/,
-  /\berror: (?:403|404)\b/,
-  /remote rejected/,
-  /ssl certificate problem/,
-  /server certificate verification failed/,
-  /repository not found/,
-  /repository '[^']*' does not exist/,
-  /does not appear to be a git repository/,
-  /not a git repository/,
-];
-
-function isPushRejectedNoFastForward(message: string): boolean {
-  if (isGitAuthFailure(message)) return false;
-  return /(?:non-fast-forward|fetch first)/.test(message);
-}
-
-export function isGitWorkflowPermissionRejection(message: string): boolean {
-  return /without [`'"]?workflows[`'"]? permission/i.test(message);
-}
-
-export function isGitPermanentFailure(message: string): boolean {
-  const lower = message.toLowerCase();
-  return (
-    isGitWorkflowPermissionRejection(message) ||
-    GIT_PERMANENT_FAILURE_PATTERNS.some((re) => re.test(lower))
-  );
-}
-
-export function isGitTransientNetFailure(message: string): boolean {
-  if (isGitAuthFailure(message)) return false;
-  return !isGitPermanentFailure(message);
-}
-
-export type GitFallbackReason = string;
-
-export interface GitCredentialFallbackOpts {
-  what: string;
-  allowMachineFallback: boolean;
-  onFallback?: (reason: GitFallbackReason) => void;
-  refresh?: () => Promise<BoundGitCredentials>;
-}
-
-export async function withGitCredentialFallback(
-  op: (cred: BoundGitCredentials | null) => Promise<void>,
-  cred: BoundGitCredentials | null,
-  opts: GitCredentialFallbackOpts,
-): Promise<GitCredentialSource> {
-  if (cred === null) {
-    await op(null);
-    return 'machine';
-  }
-  const previousPassword = cred.password;
-  try {
-    await op(cred);
-    return 'integration';
-  } catch (err) {
-    let first = err instanceof Error ? err.message : String(err);
-    let activeErr: unknown = err;
-    let activeKind = cred.kind;
-    if (opts.refresh && isGitAuthFailure(first)) {
-      if (cred.kind === 'app') {
-        const fresh = await opts.refresh();
-        if (fresh.kind !== 'app') throw new Error('App credential refresh unavailable');
-        await op(fresh);
-        return 'integration';
-      }
-      const fresh = await opts.refresh().catch(() => null);
-      if (fresh !== null && fresh.kind === 'app') {
-        activeKind = 'app';
-      } else if (fresh !== null && fresh.password !== previousPassword) {
-        try {
-          await op(fresh);
-          return 'integration';
-        } catch (retryErr) {
-          activeErr = retryErr;
-          first = retryErr instanceof Error ? retryErr.message : String(retryErr);
-        }
-      }
-    }
-    if (
-      cred.kind === 'app' ||
-      activeKind === 'app' ||
-      activeErr instanceof GitPushHookError ||
-      !opts.allowMachineFallback ||
-      !isGitAuthFailure(first)
-    )
-      throw activeErr;
-    opts.onFallback?.(first);
-    try {
-      await op(null);
-      return 'machine';
-    } catch (err2) {
-      if (err2 instanceof GitPushHookError) throw err2;
-      const second = err2 instanceof Error ? err2.message : String(err2);
-      throw new Error(
-        `git ${opts.what} authentication failed on both credential paths — ` +
-          `per-step token: ${first}; machine credentials: ${second}`,
-      );
-    }
-  }
-}
-
-export function commitEnv(identity: CommitIdentity): Record<string, string> {
-  return {
-    GIT_AUTHOR_NAME: identity.name,
-    GIT_AUTHOR_EMAIL: identity.email,
-    GIT_COMMITTER_NAME: identity.name,
-    GIT_COMMITTER_EMAIL: identity.email,
-  };
-}
-
 const META_TIMEOUT_MS = 30_000;
 const PATHSPEC_CHUNK = 200;
 const CHECKOUT_TIMEOUT_MS = 300_000;
@@ -327,13 +129,6 @@ const NET_TIMEOUT_MS = 480_000;
 
 const BRANCH_SCAN_SKEW_MS = 2_000;
 const BRANCH_SCAN_MAX_REVS = 20;
-
-export class GitPushHookError extends Error {
-  constructor(output: string) {
-    super(output);
-    this.name = 'GitPushHookError';
-  }
-}
 
 export async function landGitSquash(input: {
   dir: string;
@@ -639,8 +434,8 @@ export const gitPrim = {
   },
 
   async worktreeRemoveForce(repoDir: string, dir: string): Promise<void> {
-    await runGitOk(['worktree', 'remove', '--force', dir], {
-      cwd: repoDir,
+    await removeWorktree(repoDir, dir, {
+      baseEnv: daemonBaseEnv(),
       timeoutMs: CHECKOUT_TIMEOUT_MS,
     });
   },
@@ -1102,11 +897,10 @@ export const gitPrim = {
   },
 
   async isAncestor(dir: string, ancestor: string, ref: string): Promise<boolean> {
-    const r = await runGit(['merge-base', '--is-ancestor', '--end-of-options', ancestor, ref], {
-      cwd: dir,
+    return sharedIsAncestor(dir, ancestor, ref, {
+      baseEnv: daemonBaseEnv(),
       timeoutMs: META_TIMEOUT_MS,
     });
-    return r.code === 0;
   },
 
   async hasCommitsSince(dir: string, baseCommit: string, sinceMs: number): Promise<boolean> {
@@ -1205,29 +999,4 @@ async function localBaseRefs(dir: string): Promise<string[]> {
     if (resolved !== null) refs.push(resolved);
   }
   return refs;
-}
-
-export const GIT_NET_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 16_000] as const;
-
-export async function withGitNetRetries<T>(fn: () => Promise<T>): Promise<T> {
-  let lastErr: unknown;
-  for (let i = 0; i <= GIT_NET_RETRY_DELAYS_MS.length; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      if (
-        msg.startsWith(RETRY_PARKED_MARK) ||
-        err instanceof GitPushHookError ||
-        isGitAuthFailure(msg)
-      )
-        break;
-      if (isPushRejectedNoFastForward(msg) || !isGitTransientNetFailure(msg)) break;
-      const delay = GIT_NET_RETRY_DELAYS_MS[i];
-      if (delay === undefined) break;
-      await sleep(delay);
-    }
-  }
-  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }

@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent, serverText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { fromMarkdown } from 'mdast-util-from-markdown';
@@ -18,7 +19,12 @@ import { drainEffects, effectRegistry, recordEffect } from '../src/services/exte
 import { createImService } from '../src/services/im/core.js';
 import { ImSendError } from '../src/services/im/errors.js';
 import { setImRuntime } from '../src/services/im/runtime.js';
-import { createSlackAdapter, slackCardBlocks } from '../src/services/im/slack.js';
+import {
+  createSlackAdapter,
+  type SlackBoltDeps,
+  type SlackMessageEvent,
+  slackCardBlocks,
+} from '../src/services/im/slack.js';
 import type {
   ImConnectionHandlers,
   ImEnv,
@@ -62,6 +68,7 @@ interface FakeSocket {
 
 interface FakeSlack {
   env: ImEnv;
+  boltDeps: SlackBoltDeps;
   calls: RecordedCall[];
   sockets: FakeSocket[];
   slept: number[];
@@ -157,8 +164,163 @@ function fakeSlackEnv(): FakeSlack {
       };
     },
   };
+  const callApi = async (
+    method: string,
+    body: Record<string, unknown>,
+    opts: { httpMethod?: string; query?: Record<string, string>; token?: string } = {},
+  ): Promise<Record<string, unknown>> => {
+    calls.push({
+      method,
+      body,
+      query: opts.query ?? {},
+      httpMethod: opts.httpMethod ?? 'POST',
+      authorization: opts.token !== undefined ? `Bearer ${opts.token}` : null,
+    });
+    if (method === 'chat.postMessage' && String(body.text ?? '').trim() === '') {
+      throw Object.assign(new Error('slack chat.postMessage: no_text'), {
+        statusCode: 200,
+        data: { error: 'no_text' },
+      });
+    }
+    const queued = queues.get(method)?.shift();
+    if (queued === undefined || queued === PARK) {
+      return new Promise(() => {});
+    }
+    if (queued instanceof Uint8Array) return {};
+    if (typeof queued === 'object' && '__http' in queued) {
+      const http = queued as { __http: number; retryAfter?: number };
+      throw Object.assign(new Error(`slack ${method}: ratelimited`), {
+        statusCode: http.__http,
+        retryAfter: http.retryAfter,
+        data: { error: 'ratelimited' },
+      });
+    }
+    const rec = queued as Record<string, unknown>;
+    if (rec.ok === false) {
+      const errCode = typeof rec.error === 'string' ? rec.error : 'unknown_error';
+      throw Object.assign(new Error(`slack ${method}: ${errCode}`), {
+        statusCode: 200,
+        data: { error: errCode },
+      });
+    }
+    return rec;
+  };
+  const makeClient = (botToken: string) => ({
+    auth: { test: () => callApi('auth.test', {}, { token: botToken }) },
+    users: {
+      info: (args: { user: string }) =>
+        callApi(
+          'users.info',
+          {},
+          { httpMethod: 'GET', query: { user: args.user }, token: botToken },
+        ),
+    },
+    chat: {
+      postMessage: (args: Record<string, unknown>) =>
+        callApi('chat.postMessage', args, { token: botToken }),
+      update: (args: Record<string, unknown>) => callApi('chat.update', args, { token: botToken }),
+      delete: (args: { channel: string; ts: string }) =>
+        callApi('chat.delete', args, { token: botToken }),
+    },
+    reactions: {
+      add: (args: { channel: string; timestamp: string; name: string }) =>
+        callApi('reactions.add', args, { token: botToken }),
+      remove: (args: { channel: string; timestamp: string; name: string }) =>
+        callApi('reactions.remove', args, { token: botToken }),
+    },
+  });
+  const boltDeps: SlackBoltDeps = {
+    createClient: (botToken) => makeClient(botToken) as never,
+    createApp: ({ appToken, botToken }) => {
+      const receiverClient = new EventEmitter();
+      let messageHandler: ((args: { event: SlackMessageEvent }) => Promise<void>) | null = null;
+      let actionHandler:
+        | ((args: {
+            ack: () => Promise<void>;
+            body: Record<string, unknown>;
+            action: { action_id?: string; value?: string };
+          }) => Promise<void>)
+        | null = null;
+      let socket: FakeSocket | null = null;
+      return {
+        receiverClient,
+        app: {
+          client: makeClient(botToken) as never,
+          event: (_name, handler) => {
+            messageHandler = handler;
+          },
+          action: (_id, handler) => {
+            actionHandler = handler;
+          },
+          start: async () => {
+            const openReply = await callApi('apps.connections.open', {}, { token: appToken });
+            const url = typeof openReply.url === 'string' ? openReply.url : OPEN_OK.url;
+            socket = {
+              url,
+              sent: [],
+              closed: false,
+              receive: (raw) => {
+                const frame = raw as {
+                  envelope_id?: string;
+                  type?: string;
+                  reason?: string;
+                  payload?: {
+                    event?: SlackMessageEvent;
+                    type?: string;
+                    user?: { id?: string };
+                    channel?: { id?: string };
+                    container?: { channel_id?: string; message_ts?: string };
+                    message?: { ts?: string; text?: string };
+                    actions?: { action_id?: string; value?: string }[];
+                  };
+                };
+                if (typeof frame.envelope_id === 'string' && frame.envelope_id !== '') {
+                  socket?.sent.push(JSON.stringify({ envelope_id: frame.envelope_id }));
+                }
+                if (frame.type === 'hello') {
+                  receiverClient.emit('connected');
+                } else if (frame.type === 'events_api' && frame.payload?.event) {
+                  void messageHandler?.({ event: frame.payload.event });
+                } else if (
+                  frame.type === 'interactive' &&
+                  frame.payload?.type === 'block_actions'
+                ) {
+                  for (const action of frame.payload.actions ?? []) {
+                    void actionHandler?.({
+                      ack: async () => {},
+                      body: frame.payload as unknown as Record<string, unknown>,
+                      action,
+                    });
+                  }
+                } else if (frame.type === 'disconnect') {
+                  receiverClient.emit(
+                    'disconnected',
+                    frame.reason === 'link_disabled'
+                      ? { data: { error: 'link_disabled' } }
+                      : new Error(frame.reason ?? 'disconnect'),
+                  );
+                }
+              },
+              drop: (_code, reason) => {
+                receiverClient.emit('reconnecting', reason);
+                receiverClient.emit('disconnected', new Error(reason));
+              },
+              close: () => {
+                if (socket) socket.closed = true;
+              },
+            };
+            sockets.push(socket);
+          },
+          stop: async () => {
+            if (socket) socket.closed = true;
+          },
+        },
+      };
+    },
+  };
   return {
     env,
+    boltDeps,
     calls,
     sockets,
     slept,
@@ -211,7 +373,7 @@ async function slackQuestionWorld() {
   const im = createImService({
     ...deps,
     env: slack.env,
-    adapters: { slack: createSlackAdapter(slack.env) },
+    adapters: { slack: createSlackAdapter(slack.env, slack.boltDeps) },
   });
   setImRuntime(im.runtime);
   onTestFinished(async () => {
@@ -245,13 +407,6 @@ async function slackQuestionWorld() {
   await vi.waitFor(() => {
     expect(
       slack.calls.some((call) => call.method === 'reactions.add' && call.body.name === 'eyes'),
-    ).toBe(true);
-    expect(
-      slack.calls.some(
-        (call) =>
-          call.method === 'chat.postMessage' &&
-          call.body.text === serverText(deps.user.locale ?? 'zh', 'im_working'),
-      ),
     ).toBe(true);
   });
   const turn = () =>
@@ -496,10 +651,11 @@ describe('Slack question size guard', () => {
 
 describe('slack adapter', () => {
   let slack: FakeSlack;
-  const adapter = createSlackAdapter();
+  let adapter: ReturnType<typeof createSlackAdapter>;
 
   beforeEach(() => {
     slack = fakeSlackEnv();
+    adapter = createSlackAdapter(slack.env, slack.boltDeps);
   });
 
   async function readySession(handlers: ImConnectionHandlers) {
@@ -532,7 +688,7 @@ describe('slack adapter', () => {
 
   test('check returns the workspace name from auth.test', async () => {
     slack.queue('auth.test', AUTH_OK);
-    const checked = await createSlackAdapter(slack.env).check({
+    const checked = await adapter.check({
       appToken: APP_TOKEN,
       botToken: BOT_TOKEN,
     });
@@ -541,11 +697,11 @@ describe('slack adapter', () => {
   });
 
   test('check rejects malformed tokens without a request', async () => {
-    const badApp = await createSlackAdapter(slack.env).check({
+    const badApp = await adapter.check({
       appToken: 'nope',
       botToken: BOT_TOKEN,
     });
-    const badBot = await createSlackAdapter(slack.env).check({
+    const badBot = await adapter.check({
       appToken: APP_TOKEN,
       botToken: 'nope',
     });
@@ -556,7 +712,7 @@ describe('slack adapter', () => {
 
   test('check reports a refused bot token', async () => {
     slack.queue('auth.test', { ok: false, error: 'invalid_auth' });
-    const checked = await createSlackAdapter(slack.env).check({
+    const checked = await adapter.check({
       appToken: APP_TOKEN,
       botToken: BOT_TOKEN,
     });
@@ -664,7 +820,7 @@ describe('slack adapter', () => {
       chat: { key: 'D0DM', kind: 'direct', title: null },
       sender: { id: 'U42', name: null },
       value: 'imcb:q-1:1',
-      messageId: 'slack-ia:e-int:cairn-0-0',
+      messageId: expect.stringMatching(/^slack-ia:.*:cairn-0-0$/),
     });
     expect(socket?.sent).toContain(JSON.stringify({ envelope_id: 'e-int' }));
     await session.stop();
@@ -1271,35 +1427,27 @@ describe('slack adapter', () => {
     await session.stop();
   });
 
-  test('a disconnect envelope triggers a fresh apps.connections.open', async () => {
-    const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
-    slack.queue('apps.connections.open', {
-      ok: true,
-      url: 'wss://wss-primary.slack.com/link/?ticket=t-2',
-    });
-    slack.sockets[0]?.receive({ type: 'disconnect', reason: 'warning' });
-    await vi.waitFor(() => expect(slack.sockets).toHaveLength(2));
-    expect(slack.calls.filter((call) => call.method === 'apps.connections.open')).toHaveLength(2);
-    expect(slack.sockets[0]?.closed).toBe(true);
-    expect(slack.sockets[1]?.url).toContain('ticket=t-2');
-    await session.stop();
-  });
-
-  test('a dropped socket reconnects with backoff', async () => {
+  test('a disconnect envelope transitions to degraded via Bolt receiverClient', async () => {
     const statuses: { status: string; detail?: string }[] = [];
     const session = await readySession({
       onMessage: () => {},
       onStatus: (status, detail) => statuses.push({ status, detail }),
     });
     slack.sockets[0]?.receive({ type: 'hello' });
-    slack.queue('apps.connections.open', PARK);
+    slack.sockets[0]?.receive({ type: 'disconnect', reason: 'warning' });
+    await vi.waitFor(() => expect(statuses.map((row) => row.status)).toContain('degraded'));
+    await session.stop();
+  });
+
+  test('a dropped socket transitions to degraded via Bolt receiverClient', async () => {
+    const statuses: { status: string; detail?: string }[] = [];
+    const session = await readySession({
+      onMessage: () => {},
+      onStatus: (status, detail) => statuses.push({ status, detail }),
+    });
+    slack.sockets[0]?.receive({ type: 'hello' });
     slack.sockets[0]?.drop(1006, 'abnormal closure');
-    await vi.waitFor(() =>
-      expect(
-        slack.calls.filter((call) => call.method === 'apps.connections.open').length,
-      ).toBeGreaterThanOrEqual(2),
-    );
-    expect(statuses.map((row) => row.status)).toContain('degraded');
+    await vi.waitFor(() => expect(statuses.map((row) => row.status)).toContain('degraded'));
     await session.stop();
   });
 
@@ -1313,11 +1461,6 @@ describe('slack adapter', () => {
       slack.env,
     );
     await vi.waitFor(() => expect(statuses).toContain('expired'));
-    const opens = slack.calls.filter((call) => call.method === 'apps.connections.open').length;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(slack.calls.filter((call) => call.method === 'apps.connections.open')).toHaveLength(
-      opens,
-    );
     expect(slack.sockets).toHaveLength(0);
     await session.stop();
   });
@@ -1330,32 +1473,19 @@ describe('slack adapter', () => {
     });
     slack.sockets[0]?.receive({ type: 'disconnect', reason: 'link_disabled' });
     await vi.waitFor(() => expect(statuses.map((row) => row.status)).toContain('error'));
-    const opens = slack.calls.filter((call) => call.method === 'apps.connections.open').length;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(slack.calls.filter((call) => call.method === 'apps.connections.open')).toHaveLength(
-      opens,
-    );
     await session.stop();
   });
 
-  test('stop closes the socket and halts reconnects', async () => {
+  test('stop closes the Bolt session', async () => {
     const session = await readySession({ onMessage: () => {}, onStatus: () => {} });
-    slack.queue('apps.connections.open', PARK);
     await session.stop();
     expect(slack.sockets[0]?.closed).toBe(true);
-    const opens = slack.calls.filter((call) => call.method === 'apps.connections.open').length;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-    expect(slack.calls.filter((call) => call.method === 'apps.connections.open')).toHaveLength(
-      opens,
-    );
   });
 
-  test('persistent initial connection failures transition to degraded instead of staying connecting', async () => {
+  test('initial HTTP 500 failure transitions to degraded instead of staying connecting', async () => {
     const statuses: string[] = [];
     slack.queue('auth.test', AUTH_OK);
     slack.queue('apps.connections.open', { __http: 500 });
-    slack.queue('apps.connections.open', { __http: 500 });
-    slack.queue('apps.connections.open', PARK);
     const session = await adapter.connect(
       { appToken: APP_TOKEN, botToken: BOT_TOKEN },
       { onMessage: () => {}, onStatus: (status) => statuses.push(status) },
@@ -1375,27 +1505,17 @@ describe('slack adapter', () => {
       slack.env,
     );
     await vi.waitFor(() => expect(statuses).toContain('error'));
-    const opens = slack.calls.filter((call) => call.method === 'apps.connections.open').length;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(slack.calls.filter((call) => call.method === 'apps.connections.open')).toHaveLength(
-      opens,
-    );
     await session.stop();
   });
 
-  test('stop resolves immediately while sleeping in reconnect backoff', async () => {
+  test('stop resolves immediately even if start is still pending', async () => {
     slack.queue('auth.test', AUTH_OK);
-    slack.queue('apps.connections.open', { __http: 500 });
-    const envWithRealSleep: ImEnv = {
-      ...slack.env,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    };
+    slack.queue('apps.connections.open', PARK);
     const session = await adapter.connect(
       { appToken: APP_TOKEN, botToken: BOT_TOKEN },
       { onMessage: () => {}, onStatus: () => {} },
-      envWithRealSleep,
+      slack.env,
     );
-    await vi.waitFor(() => expect(slack.calls.length).toBeGreaterThanOrEqual(2));
     const startedStop = Date.now();
     await session.stop();
     expect(Date.now() - startedStop).toBeLessThan(500);

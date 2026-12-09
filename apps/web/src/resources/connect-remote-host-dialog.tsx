@@ -1,15 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useId, useState } from 'react';
-import { clearPersistedQueryCache } from '../api/query-persist.js';
 import { Button } from '../components/ui/button.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Field, FieldError, FieldGroup, FieldLabel } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
 import type { DesktopHostBridge } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
-import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
 import { connectRemoteHostWithPairing, parseRemoteHostOrigin } from './remote-host.js';
-import { webrtcStatusLabel } from './webrtc-remote-section.js';
 
 interface ConnectRemoteHostDialogProps {
   open: boolean;
@@ -19,13 +16,12 @@ interface ConnectRemoteHostDialogProps {
 
 export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemoteHostDialogProps) {
   const { t } = useI18n();
-  const queryClient = useQueryClient();
+  const _queryClient = useQueryClient();
   const formId = useId();
   const urlId = useId();
   const nameId = useId();
   const [url, setUrl] = useState('');
   const [name, setName] = useState('');
-  const [webrtcStatus, setWebrtcStatus] = useState<WebRtcConnectionStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -33,7 +29,6 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     if (!open) {
       setError(null);
       setBusy(false);
-      setWebrtcStatus(null);
     }
   }, [open]);
 
@@ -47,20 +42,10 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
     setBusy(true);
     setError(null);
     try {
-      const result = await connectRemoteHostWithPairing(bridge, {
+      await connectRemoteHostWithPairing(bridge, {
         url,
         name,
-        onStatusChange: setWebrtcStatus,
       });
-      if (result.mode === 'webrtc') {
-        clearPersistedQueryCache();
-        void queryClient.invalidateQueries();
-        setBusy(false);
-        onClose();
-        if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
-          window.location.reload();
-        }
-      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setError(
@@ -145,14 +130,6 @@ export function ConnectRemoteHostDialog({ open, onClose, bridge }: ConnectRemote
             />
           </Field>
         </FieldGroup>
-        {webrtcStatus !== null && (
-          <p
-            data-testid="connect-remote-webrtc-status"
-            className="m-0 text-meta text-content-secondary"
-          >
-            {webrtcStatusLabel(webrtcStatus, t)}
-          </p>
-        )}
       </form>
     </DialogShell>
   );

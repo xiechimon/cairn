@@ -117,18 +117,15 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
 });
 
 describe('machine protocol (02 §5, r3 §1.6)', () => {
-  it('has the 9 machine-face endpoints', () => {
-    expect(MACHINE_ENDPOINTS).toHaveLength(9);
+  it('has the 6 machine-face endpoints', () => {
+    expect(MACHINE_ENDPOINTS).toHaveLength(6);
     expect(MACHINE_ENDPOINTS.map((e) => e.path)).toEqual([
       '/api/machine/enroll',
       '/api/machine/enroll/start',
       '/api/machine/enroll/poll',
       '/api/machine/me',
       '/api/machine/presence',
-      '/api/machine/computer-skills',
-      '/api/machine/computer-skills/files',
       '/api/machine/stream',
-      '/api/machine/computer/{callId}',
     ]);
   });
 
@@ -510,7 +507,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
 describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; #310 +attachment; #319 +branch_sync; spec 12 +github_connection; spec 13 −skill −mcp_server; XMON-109 +skill_audit; XMON-108 +shell_command; #1029 −document_diff; #1137 +webhook_token; #1404 +gate_*; #1491 +autonomy_state +member_activity; #1686 +push_subscription; #2243 +claude_subscription; +devin_subscription; #2233 +queued_message; #2592 +chief_report +retro_proposal; D75 +computer +computer_call; #2501 +client_message; 5346 −chief_report −retro_proposal; seq-13 +computer_browser_lease; −computer_browser_lease; 5349 −chief_summary; 5348 −harness_* −thread_*; seq-11 +external_effect +im_seen_inbound +im_turn_origin; +phone; −autonomy_state −member_activity −schedule_report; +pairing_request; +memory_write_receipt; −pairing_request; +skill_state)', () => {
   it('DB table registry keeps schedules and drops whats_new, webhook_token, shell_command, and memory_candidate (#1796)', () => {
-    expect(DB_TABLES).toHaveLength(83);
+    expect(DB_TABLES).toHaveLength(80);
     expect(DB_TABLES).toContain('skill_state');
     expect(INTERNAL_ONLY_TABLES).toContain('skill_state');
     expect(DB_TABLES).toContain('skill_learning_event');
@@ -530,9 +527,6 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
       'action_subscriber',
       'action_wake_outbox',
       'hosted_cleanup_outbox',
-      'mail_account',
-      'mail_event',
-      'mail_rule',
       'im_connection',
       'im_pairing_request',
       'mcp_connector',
@@ -695,8 +689,8 @@ describe('thinking-level capability read surface (XMON-16 / #499 B3 ruling A)', 
 });
 
 describe('machine wire (02 §5 canonical, wire layer enters CI)', () => {
-  it('MACHINE_WIRE covers exactly the 9 endpoint paths (single source)', () => {
-    expect(MACHINE_WIRE).toHaveLength(9);
+  it('MACHINE_WIRE covers exactly the 6 endpoint paths (single source)', () => {
+    expect(MACHINE_WIRE).toHaveLength(6);
     expect(MACHINE_WIRE.map((w) => w.path)).toEqual(MACHINE_ENDPOINTS.map((e) => e.path));
   });
 
@@ -705,7 +699,7 @@ describe('machine wire (02 §5 canonical, wire layer enters CI)', () => {
     expect(byPath['/api/machine/enroll']).toBe('POST');
     expect(byPath['/api/machine/stream']).toBe('GET');
     expect(byPath['/api/machine/me']).toBe('GET');
-    expect(byPath['/api/machine/computer-skills']).toBe('POST');
+    expect(byPath['/api/machine/presence']).toBe('POST');
   });
 });
 

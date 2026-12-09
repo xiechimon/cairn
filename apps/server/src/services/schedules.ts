@@ -205,6 +205,7 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
       pausedReason: row.pausedReason,
       precheckCommand: row.precheckCommand,
       precheckTimeoutMs: row.precheckTimeoutMs,
+      skipIfRunning: row.skipIfRunning,
       consecutiveFailures: row.consecutiveFailures,
       retryCount: row.retryCount,
       lastTriggerKey: row.lastTriggerKey,
@@ -261,6 +262,7 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
     pausedReason: row.pausedReason,
     precheckCommand: row.precheckCommand,
     precheckTimeoutMs: row.precheckTimeoutMs,
+    skipIfRunning: row.skipIfRunning,
     consecutiveFailures: row.consecutiveFailures,
     retryCount: row.retryCount,
     lastTriggerKey: row.lastTriggerKey,
@@ -387,6 +389,7 @@ export function createSchedule(
     pausedReason: null,
     precheckCommand: input.precheckCommand ?? null,
     precheckTimeoutMs: input.precheckTimeoutMs ?? 30_000,
+    skipIfRunning: input.skipIfRunning ?? false,
     consecutiveFailures: 0,
     retryCount: 0,
     lastTriggerKey: null,
@@ -509,6 +512,8 @@ export function updateSchedule(
         precheckCommand:
           input.precheckCommand !== undefined ? input.precheckCommand : existing.precheckCommand,
         precheckTimeoutMs: input.precheckTimeoutMs ?? existing.precheckTimeoutMs,
+        skipIfRunning:
+          input.skipIfRunning !== undefined ? input.skipIfRunning : existing.skipIfRunning,
         retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
         ...webhookPatch,
       })
@@ -770,6 +775,8 @@ export function scheduleFailureIsTransient(reason: string): boolean {
   );
 }
 
+export const DISPATCH_CIRCUIT_BREAK_FAILURES = AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+
 export function recordScheduleFailure(
   deps: ScheduleDeps,
   id: string,
@@ -782,7 +789,7 @@ export function recordScheduleFailure(
   if (expectedStepId !== undefined && existing.lastRunStepId !== expectedStepId) return;
   const transient = scheduleFailureIsTransient(reason);
   const consecutiveFailures = existing.consecutiveFailures + 1;
-  const capped = transient && consecutiveFailures >= 3;
+  const capped = consecutiveFailures >= DISPATCH_CIRCUIT_BREAK_FAILURES;
   const retryNotBefore = transient && !capped ? at + 5 * 60_000 : null;
   const guard =
     expectedStepId === undefined
@@ -828,6 +835,15 @@ export function recordScheduleFailure(
         .set({ status: 'paused_retry_cap', finishedAt: latestRun.finishedAt ?? at })
         .where(eq(automationRun.id, latestRun.id))
         .run();
+    }
+    if ('user' in deps && (deps as { user?: UserRecord }).user !== undefined) {
+      notifyScheduleTarget(
+        deps as ScheduleDeps & { user: UserRecord },
+        existing,
+        formatScheduleFailureNotice(
+          `Schedule paused after ${DISPATCH_CIRCUIT_BREAK_FAILURES} consecutive failures: ${reason}`,
+        ),
+      );
     }
     notifyScheduleClock(deps.db, deps);
     return;

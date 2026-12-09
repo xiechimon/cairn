@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test } from 'vitest';
 import { build as buildTable, designVersion, todo as todoTable } from '../src/db/schema.js';
-import { artifactOfAttachment } from '../src/services/design.js';
+import { artifactOfAttachment } from '../src/services/artifact-versions.js';
 import { backfillInfoReportVersions, storeInfoReport } from '../src/services/info-handoff.js';
 import { bootServer, req } from './helpers.js';
 

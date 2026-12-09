@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect } from 'react';
-import { useArtifactOf, useTodo } from '../../api/hooks.js';
+import { useArtifactOf } from '../../api/hooks.js';
 import { useLiveData } from '../../api/provider.js';
 import { DelayedArtifactFrame } from '../../components/loading-frames.js';
 import { SegmentedTabs } from '../../components/segmented.js';
@@ -10,16 +10,10 @@ import type { FileTarget } from '../file-pane.js';
 import { useArtifactPanel } from './artifact-route.js';
 import { FileArtifact } from './file-artifact.js';
 import { isInlineArtifactKey } from './inline-artifact.js';
-import { PageArtifact, type SendDesignComments } from './page-artifact.js';
+import { PageArtifact } from './page-artifact.js';
 import { hasBlockingLayer } from './viewers/zoom.js';
 
-const ARTIFACT_ESCAPE_BLOCKERS = [
-  '[data-testid="artifact-comment-strip"]',
-  '[data-testid="design-mark-bar"]',
-  '[data-testid="artifact-history"]',
-  '[data-testid="design-comment-list"]',
-  '[data-testid="artifact-whiteboard"][data-editing="true"]',
-].join(', ');
+const ARTIFACT_ESCAPE_BLOCKERS = ['[data-testid="artifact-history"]'].join(', ');
 
 function hasArtifactEscapeBlocker(): boolean {
   if (document.fullscreenElement !== null || hasBlockingLayer()) return true;
@@ -117,12 +111,10 @@ export function ArtifactBody({
   target,
   active,
   closePanel,
-  sendComments,
 }: {
   target: FileTarget;
   active: boolean;
   closePanel: () => void;
-  sendComments: SendDesignComments | undefined;
 }) {
   const closeIfUnblocked = useCallback(() => {
     if (!hasArtifactEscapeBlocker()) closePanel();
@@ -143,7 +135,7 @@ export function ArtifactBody({
     <ArtifactPanelControlContext.Provider value={{ active, closePanel: closeIfUnblocked }}>
       <div className="artifact-panel-enter flex min-h-0 flex-1 flex-col">
         <div key={target.key} className="pane-stage-enter flex min-h-0 flex-1 flex-col">
-          <ArtifactTab target={target} sendComments={sendComments} />
+          <ArtifactTab target={target} />
         </div>
       </div>
     </ArtifactPanelControlContext.Provider>
@@ -160,20 +152,12 @@ export function ArtifactFocusSwitch({
   return <FocusSwitch value={value} onChange={onChange} />;
 }
 
-function ArtifactTab({
-  target,
-  sendComments,
-}: {
-  target: FileTarget;
-  sendComments: SendDesignComments | undefined;
-}) {
+function ArtifactTab({ target }: { target: FileTarget }) {
   const { live } = useLiveData();
   const inline = isInlineArtifactKey(target.key);
   const artifactQ = useArtifactOf(attachmentIdFromKey(target.key), live && !inline);
   const artifact = inline ? null : (artifactQ.data ?? null);
   const todoArtifact = artifact !== null && artifact.todoId !== '' ? artifact : null;
-  const todoQ = useTodo(todoArtifact?.todoId ?? '', live && todoArtifact !== null);
-  const readOnly = inline || todoQ.data?.archivedAt != null;
   if (live && !inline && artifactQ.isPending) {
     return <DelayedArtifactFrame testId="artifact-loading" mode="panel" />;
   }
@@ -183,17 +167,8 @@ function ArtifactTab({
         todoId={todoArtifact.todoId}
         fileName={todoArtifact.fileName}
         openedVersionId={todoArtifact.versionId}
-        readOnly={readOnly}
-        sendComments={sendComments}
       />
     );
   }
-  return (
-    <FileArtifact
-      target={target}
-      artifact={todoArtifact}
-      readOnly={readOnly}
-      sendComments={sendComments}
-    />
-  );
+  return <FileArtifact target={target} artifact={todoArtifact} />;
 }

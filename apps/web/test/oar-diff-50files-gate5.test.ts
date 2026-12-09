@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { I18nProvider } from '../src/i18n/provider.js';
 import {
   type OarDiffFileStatus,
   type OarInspectorDiffFile,
@@ -83,10 +84,13 @@ function makeFixture(
 
 function render(props: Partial<OarInspectorDiffPanelProps>): string {
   return renderToStaticMarkup(
-    createElement(OarInspectorDiffPanel, {
-      files: [],
-      maxHunkLines: MAX_HUNK_LINES,
-      ...props,
+    createElement(I18nProvider, {
+      initialLocale: 'en',
+      children: createElement(OarInspectorDiffPanel, {
+        files: [],
+        maxHunkLines: MAX_HUNK_LINES,
+        ...props,
+      }),
     }),
   );
 }

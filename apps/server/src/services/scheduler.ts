@@ -62,6 +62,9 @@ import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
 import { profileForStep } from './routing-rules.js';
 import { sweepOfflineRunners } from './runner-offline.js';
+
+export { DISPATCH_CIRCUIT_BREAK_FAILURES } from './schedules.js';
+
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
   applyMissedRunWindow,
@@ -203,8 +206,17 @@ export function createScheduler(
         : row.lastTriggerKey?.startsWith('manual:') === true
           ? 'manual'
           : 'schedule';
+    if (row.skipIfRunning && triggerKind !== 'manual' && targetIsBusy(row)) {
+      if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
+      else if (row.kind === 'once') {
+        deps.db.update(schedule).set({ nextRunAt: null }).where(eq(schedule.id, row.id)).run();
+      }
+      notifyScheduleClock(deps.db);
+      return;
+    }
     const admission = await admitAutomationTrigger(deps.db, row, {
       triggerKind,
+      runPrecheck: triggerKind !== 'manual',
       triggerKey:
         row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith('manual:')
           ? row.lastTriggerKey

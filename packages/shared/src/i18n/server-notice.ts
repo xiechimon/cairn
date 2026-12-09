@@ -88,10 +88,6 @@ export const SERVER_TEXT = {
     zh: '本地合并失败：{reason}',
     en: 'Local merge failed: {reason}',
   },
-  mail_rule_hit: {
-    zh: '规则「{rule}」命中。打开协调者线程。',
-    en: 'Rule "{rule}" matched. Open the Coordinator thread.',
-  },
   notif_title_plan_ready: { zh: '方案已就绪', en: 'Plan ready' },
   notif_title_build_review: { zh: '构建待审核', en: 'Build needs review' },
   notif_title_coordinator_handoff: { zh: '需要你决定', en: 'Needs your decision' },
@@ -130,12 +126,6 @@ export const SERVER_TEXT = {
     zh: 'Coordinator 需要你接管它的电脑。',
     en: 'The Coordinator needs you to take over its computer.',
   },
-  mail_push_title: { zh: '有邮件', en: 'New mail' },
-  mail_push_body: {
-    zh: '规则「{rule}」命中。打开协调者线程。',
-    en: 'Rule "{rule}" matched. Open the Coordinator thread.',
-  },
-  mail_push_body_new: { zh: '收到一封新邮件', en: 'New mail arrived' },
   im_pairing_requested: {
     zh: '你的配对请求已记录：请在 Cairn 应用弹窗或「设置 → 聊天应用」里批准后，再继续对话。',
     en: 'Your pairing request is recorded. Approve it in the Cairn app or Settings → Chat apps, then keep chatting.',
@@ -333,7 +323,6 @@ export const SERVER_NOTICE_REASONS = [
   'schedule_failed_retry',
   'schedule_failed_paused',
   'local_merge_failed',
-  'mail_rule_hit',
   'stall_permission_wait_chief',
   'stall_permission_wait_worker',
   'stall_local_merge_stalled',

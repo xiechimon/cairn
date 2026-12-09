@@ -1,12 +1,12 @@
 import { createReadStream, statSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { isInlineAttachment, isInlineImageAttachment, servedAttachmentMime } from '@cairn/shared';
-import type { Context, Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { attachmentDownloadDisposition } from './lib/attachment-disposition.js';
-import { HttpError, parseWith } from './lib/errors.js';
-import { jsonBody } from './routes-helpers.js';
+import { HttpError } from './lib/errors.js';
+import { zodJson } from './routes-helpers.js';
 import {
   grantUpload as grantAttachmentUpload,
   readAttachment,
@@ -35,65 +35,15 @@ function parseByteRange(header: string, size: number): { start: number; end: num
   return { start, end: Math.min(end, size - 1) };
 }
 
-export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
-  const grantBodySchema = z.object({
-    kind: z.literal('attachment'),
-    fileName: z.string(),
-    mimeType: z.string(),
-    size: z.number().int().nonnegative(),
-    scope: z.enum(['spec', 'message']).optional(),
-  });
+const grantBodySchema = z.object({
+  kind: z.literal('attachment'),
+  fileName: z.string(),
+  mimeType: z.string(),
+  size: z.number().int().nonnegative(),
+  scope: z.enum(['spec', 'message']).optional(),
+});
 
-  app.post('/api/uploads/grant', async (c) => {
-    const body = parseWith(grantBodySchema, await jsonBody(c), 'body');
-    const out = grantAttachmentUpload(
-      {
-        db: ctx.db,
-        secretBox: ctx.secretBox,
-        attachmentsDir: ctx.attachmentsDir,
-        userId: ctx.user.id,
-        teamId: ctx.team.id,
-      },
-      {
-        fileName: body.fileName,
-        mimeType: body.mimeType,
-        size: body.size,
-        scope: body.scope ?? 'message',
-      },
-    );
-    return c.json(out, 200);
-  });
-
-  app.post('/api/uploads/upload', async (c) => {
-    const form = await c.req.formData();
-    const grant = form.get('grant');
-    const file = form.get('file');
-    if (typeof grant !== 'string' || grant === '') {
-      throw new HttpError(401, 'grant missing');
-    }
-    if (!(file instanceof File)) {
-      throw new HttpError(400, 'file missing');
-    }
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    assertDeviceActive(c);
-    const out = uploadAttachmentFile(
-      {
-        db: ctx.db,
-        secretBox: ctx.secretBox,
-        attachmentsDir: ctx.attachmentsDir,
-        userId: ctx.user.id,
-        teamId: ctx.team.id,
-      },
-      {
-        grant,
-        fileBytes: bytes,
-        fileMimeType: file.type || 'application/octet-stream',
-        fileName: file.name || '',
-      },
-    );
-    return c.json(out, 201);
-  });
-
+export function createUploadRoutes(ctx: AppContext) {
   const serveAttachment = async (c: Context) => {
     const id = c.req.param('id') ?? '';
     const download = c.req.query('download') === '1';
@@ -173,21 +123,69 @@ export function registerUploadRoutes(app: Hono, ctx: AppContext): void {
     });
   };
 
-  app.get('/api/attachments/:id', serveAttachment);
-
-  app.get('/api/attachments/:id/thumbnail', async (c) => {
-    const row = requireAttachmentRow(ctx.db, ctx.team.id, c.req.param('id'));
-    const image = (await ctx.pageThumbnails?.thumbnail(row)) ?? null;
-    if (image === null) throw new HttpError(404, 'no thumbnail for this attachment');
-    return new Response(image, {
-      status: 200,
-      headers: {
-        'content-type': 'image/jpeg',
-        'content-length': String(image.length),
-        'cache-control': 'private, max-age=86400',
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': "sandbox; default-src 'none'",
-      },
+  return new Hono()
+    .post('/api/uploads/grant', zodJson(grantBodySchema), (c) => {
+      const body = c.req.valid('json');
+      const out = grantAttachmentUpload(
+        {
+          db: ctx.db,
+          secretBox: ctx.secretBox,
+          attachmentsDir: ctx.attachmentsDir,
+          userId: ctx.user.id,
+          teamId: ctx.team.id,
+        },
+        {
+          fileName: body.fileName,
+          mimeType: body.mimeType,
+          size: body.size,
+          scope: body.scope ?? 'message',
+        },
+      );
+      return c.json(out, 200);
+    })
+    .post('/api/uploads/upload', async (c) => {
+      const form = await c.req.formData();
+      const grant = form.get('grant');
+      const file = form.get('file');
+      if (typeof grant !== 'string' || grant === '') {
+        throw new HttpError(401, 'grant missing');
+      }
+      if (!(file instanceof File)) {
+        throw new HttpError(400, 'file missing');
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      assertDeviceActive(c);
+      const out = uploadAttachmentFile(
+        {
+          db: ctx.db,
+          secretBox: ctx.secretBox,
+          attachmentsDir: ctx.attachmentsDir,
+          userId: ctx.user.id,
+          teamId: ctx.team.id,
+        },
+        {
+          grant,
+          fileBytes: bytes,
+          fileMimeType: file.type || 'application/octet-stream',
+          fileName: file.name || '',
+        },
+      );
+      return c.json(out, 201);
+    })
+    .get('/api/attachments/:id', serveAttachment)
+    .get('/api/attachments/:id/thumbnail', async (c) => {
+      const row = requireAttachmentRow(ctx.db, ctx.team.id, c.req.param('id'));
+      const image = (await ctx.pageThumbnails?.thumbnail(row)) ?? null;
+      if (image === null) throw new HttpError(404, 'no thumbnail for this attachment');
+      return new Response(new Uint8Array(image), {
+        status: 200,
+        headers: {
+          'content-type': 'image/jpeg',
+          'content-length': String(image.length),
+          'cache-control': 'private, max-age=86400',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "sandbox; default-src 'none'",
+        },
+      });
     });
-  });
 }

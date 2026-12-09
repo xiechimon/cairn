@@ -148,7 +148,11 @@
       }
     },
     {
-      "includes": ["packages/shared/src/otel.ts", "packages/shared/src/genai-conventions.ts"],
+      "includes": [
+        "packages/shared/src/otel.ts",
+        "packages/shared/src/genai-conventions.ts",
+        "packages/shared/src/records/provider-preset-data.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -308,7 +312,9 @@
         "apps/server/src/coordinator/runtime/**",
         "apps/server/src/db/client.ts",
         "apps/server/src/services/mcp-servers.ts",
-        "apps/server/src/services/schedules.ts"
+        "apps/server/src/services/schedules.ts",
+        "packages/oar-runtime/src/mcp.ts",
+        "packages/oar-runtime/src/mcp-bridge.ts"
       ],
       "linter": {
         "rules": {

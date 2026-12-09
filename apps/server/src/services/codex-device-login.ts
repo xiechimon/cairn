@@ -7,13 +7,13 @@ import { HttpError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { newRecordId } from '../lib/ids.js';
 import {
-  createRefreshInflightMap,
   ownDeviceState,
   postDeviceForm,
   postDeviceJson,
   requiredDeviceString,
   sweepExpiredStates,
 } from './device-login-helpers.js';
+import { materializeProviderOAuthToken } from './oauth-refresher.js';
 import { nextProviderVersion, replaceProviderCredential } from './provider-configuration.js';
 import { createProvider } from './provider-store.js';
 
@@ -65,7 +65,6 @@ export interface CodexDeviceDeps {
 }
 
 const DEVICE_LABEL = 'Codex device login';
-const refreshInflightOf = createRefreshInflightMap<string>();
 const requiredString = (body: Record<string, unknown>, field: string) =>
   requiredDeviceString(body, field, DEVICE_LABEL);
 const postJson = (fetchImpl: FetchLike, url: string, payload: Record<string, string>) =>
@@ -332,77 +331,29 @@ export async function pollCodexDeviceLogin(
   throw new HttpError(502, 'Codex device login failed');
 }
 
-function storedSecret(deps: CodexDeviceDeps, id: string) {
-  const latest = deps.db
-    .select({ apiKeyCipher: provider.apiKeyCipher })
-    .from(provider)
-    .where(eq(provider.id, id))
-    .get();
-  const raw = latest?.apiKeyCipher == null ? null : deps.box.open(latest.apiKeyCipher);
-  return { raw, secret: raw == null ? null : secretOf(raw) };
-}
-
-async function refreshAccess(
-  deps: CodexDeviceDeps,
-  teamId: string,
-  secret: CodexOAuthSecret,
-): Promise<string> {
-  if (Date.now() < secret.expires) return secret.access;
-  const row = providerRow(deps.db, teamId);
-  if (!row?.apiKeyCipher) throw new HttpError(502, 'Codex subscription token refresh failed');
-  const response = await postForm(deps.fetch, CODEX_TOKEN_URL, {
-    grant_type: 'refresh_token',
-    client_id: CODEX_PI_PUBLIC_CLIENT_ID,
-    refresh_token: secret.refresh,
-  });
-  if (!response.ok) throw new HttpError(502, 'Codex subscription token refresh failed');
-  const refreshed = sealedTokens(response.body, secret.refresh);
-  const latest = storedSecret(deps, row.id);
-  if (latest.secret?.refresh !== secret.refresh) {
-    if (latest.raw == null) throw new HttpError(502, 'Codex subscription token refresh failed');
-    if (latest.secret == null) return latest.raw;
-    return refreshAccess(deps, teamId, latest.secret);
-  }
-  const written = deps.db
-    .update(provider)
-    .set({
-      apiKeyCipher: deps.box.seal(refreshed.sealed),
-      ...(row.accountName === null && refreshed.accountName !== null
-        ? { accountName: refreshed.accountName }
-        : {}),
-      updatedAt: nextProviderVersion(),
-    })
-    .where(and(eq(provider.id, row.id), eq(provider.apiKeyCipher, row.apiKeyCipher)))
-    .run();
-  if (written.changes === 0) {
-    const again = storedSecret(deps, row.id);
-    if (again.raw == null) throw new HttpError(502, 'Codex subscription token refresh failed');
-    if (again.secret == null) return again.raw;
-    if (again.secret.refresh === secret.refresh) {
-      throw new HttpError(502, 'Codex subscription token refresh failed');
-    }
-    return refreshAccess(deps, teamId, again.secret);
-  }
-  return refreshed.secret.access;
-}
-
-export async function materializeCodexAccessToken(
+export function materializeCodexAccessToken(
   deps: CodexDeviceDeps,
   teamId: string,
 ): Promise<string> {
-  const stored = providerRow(deps.db, teamId);
-  if (stored?.apiKeyCipher == null) {
-    throw new HttpError(409, 'provider credential is no longer stored');
-  }
-  const raw = deps.box.open(stored.apiKeyCipher);
-  const secret = secretOf(raw);
-  if (!secret) return raw;
-  const inflights = refreshInflightOf(deps.db);
-  const inflight = inflights.get(teamId);
-  if (inflight) return inflight;
-  const pending = refreshAccess(deps, teamId, secret).finally(() => {
-    inflights.delete(teamId);
+  return materializeProviderOAuthToken<CodexOAuthSecret>({
+    db: deps.db,
+    box: deps.box,
+    teamId,
+    providerId: CODEX_PROVIDER_ID,
+    parseSecret: secretOf,
+    sealRecord: (record) => ({
+      sealed: JSON.stringify(record),
+      accountName: extractJwtAccountName(record.access),
+    }),
+    refreshRecord: async (current) => {
+      const response = await postForm(deps.fetch, CODEX_TOKEN_URL, {
+        grant_type: 'refresh_token',
+        client_id: CODEX_PI_PUBLIC_CLIENT_ID,
+        refresh_token: current.refresh,
+      });
+      if (!response.ok) throw new HttpError(502, 'Codex subscription token refresh failed');
+      return sealedTokens(response.body, current.refresh).secret;
+    },
+    errorLabel: 'Codex subscription token refresh failed',
   });
-  inflights.set(teamId, pending);
-  return pending;
 }

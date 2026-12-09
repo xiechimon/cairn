@@ -85,6 +85,15 @@ import {
 import { answerForwardedCard, messageThreadAsUser } from '../thread-message.js';
 import { turnProvenance } from '../turn-provenance.js';
 import { asSendError } from './errors.js';
+import {
+  generatePairingCode,
+  hasAdminCommandAccess,
+  isOwnerAllowlisted,
+  isPairingExpired,
+  isValidPairingCode,
+  PAIRING_MAX_PENDING,
+  parseOwnerAllowlist,
+} from './pairing.js';
 import type { ImAwayNoticeInput, ImRuntimeHooks, ImStepRow } from './runtime.js';
 import type {
   ImAdapter,
@@ -106,6 +115,9 @@ export interface ImServiceDeps extends ChiefDeps {
   adapters: Partial<Record<ImPlatform, ImAdapter>>;
   attachmentsDir: string;
   reposDir: string;
+  ownerAllowlist?: string;
+  publicUrl?: string;
+  statusCardDelayMs?: number;
 }
 
 export interface ImService {
@@ -128,6 +140,7 @@ export interface ImService {
     requestId: string,
     decision: 'approved' | 'rejected',
   ): Promise<ImPairingRequestRecord>;
+  approvePairingCode?(teamId: string, code: string): Promise<ImPairingRequestRecord>;
   resume(): Promise<void>;
   shutdown(): Promise<void>;
 }
@@ -137,6 +150,7 @@ const isSupportedPlatform = (platform: string): platform is ImPlatform =>
 
 const SEND_ATTEMPTS = 4;
 const IM_DIAGNOSTICS_MAX_EVENTS = 50;
+const IM_STATUS_CARD_DELAY_MS = 15_000;
 const TURN_FAILURE_REASONS: readonly [RegExp, ServerTextKey][] = [
   [/ACP initialization timed out/i, 'im_failure_timeout'],
   [/MCP servers did not become ready in time/i, 'im_failure_tools'],
@@ -300,6 +314,22 @@ export function createImService(deps: ImServiceDeps): ImService {
   const imOwnedMessageIds = new Set<string>();
   const queueChains = new Map<string, Promise<void>>();
   const activeStatusByChat = new Map<string, ImCardMessageRef>();
+  const pendingStatusTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const pairingCodes = new Map<
+    string,
+    { code: string; requestId: string; connId: string; senderId: string; requestedAt: number }
+  >();
+  const ownerAllowlist = parseOwnerAllowlist(
+    deps.ownerAllowlist ?? process.env.CAIRN_IM_OWNER_ALLOWLIST,
+  );
+  const statusCardDelayMs = deps.statusCardDelayMs ?? IM_STATUS_CARD_DELAY_MS;
+  const cancelPendingStatusTimer = (chatStateKey: string): void => {
+    const timer = pendingStatusTimers.get(chatStateKey);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      pendingStatusTimers.delete(chatStateKey);
+    }
+  };
   const diagnosticsByTeam = new Map<string, ImDiagnosticEvent[]>();
   const stepInboundRefs = new Map<
     string,
@@ -464,6 +494,7 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (session === undefined) return 'offline';
     const safeMsg = sanitizeOutbound(msg);
     const chatStateKey = `${connId}\n${safeMsg.chatKey}`;
+    cancelPendingStatusTimer(chatStateKey);
     const statusRef = activeStatusByChat.get(chatStateKey);
     const hasButtons = safeMsg.buttons !== undefined && safeMsg.buttons.length > 0;
     if (statusRef !== undefined) {
@@ -1023,21 +1054,69 @@ export function createImService(deps: ImServiceDeps): ImService {
       .where(and(eq(imPairingRequest.connId, row.id), eq(imPairingRequest.senderId, msg.sender.id)))
       .get();
     if (existing !== undefined) {
+      if (existing.status === 'pending' && !isPairingExpired(existing.requestedAt, now)) {
+        deps.db
+          .update(imPairingRequest)
+          .set({
+            senderName: msg.sender.name,
+            chatKey: msg.chat.key,
+            updatedAt: now,
+          })
+          .where(eq(imPairingRequest.id, existing.id))
+          .run();
+        return;
+      }
+      if (existing.status === 'rejected') {
+        return;
+      }
+      // Expired pending request: issue a fresh 8-char pairing code and reset TTL.
+      const code = generatePairingCode();
       deps.db
         .update(imPairingRequest)
         .set({
           senderName: msg.sender.name,
           chatKey: msg.chat.key,
+          status: 'pending',
+          requestedAt: now,
+          decidedAt: null,
           updatedAt: now,
         })
         .where(eq(imPairingRequest.id, existing.id))
         .run();
+      pairingCodes.set(`${row.id}\n${msg.sender.id}`, {
+        code,
+        requestId: existing.id,
+        connId: row.id,
+        senderId: msg.sender.id,
+        requestedAt: now,
+      });
+      enqueueSend(
+        row.id,
+        {
+          chatKey: msg.chat.key,
+          text: `${serverText(imLocale(), 'im_pairing_requested')} (${code})`,
+          replyToMessageId: msg.messageId,
+        },
+        { kind: 'imConnection', id: row.id, dedupe: `pairing:${msg.sender.id}:${now}` },
+      );
       return;
     }
+    const activePendingCount = deps.db
+      .select({ requestedAt: imPairingRequest.requestedAt })
+      .from(imPairingRequest)
+      .where(and(eq(imPairingRequest.connId, row.id), eq(imPairingRequest.status, 'pending')))
+      .all()
+      .filter((entry) => !isPairingExpired(entry.requestedAt, now)).length;
+    if (activePendingCount >= PAIRING_MAX_PENDING) {
+      recordDiagnostic(row, 'inbound', 'pairing_limit_reached');
+      return;
+    }
+    const requestId = newRecordId();
+    const code = generatePairingCode();
     deps.db
       .insert(imPairingRequest)
       .values({
-        id: newRecordId(),
+        id: requestId,
         connId: row.id,
         senderId: msg.sender.id,
         senderName: msg.sender.name,
@@ -1048,11 +1127,18 @@ export function createImService(deps: ImServiceDeps): ImService {
         updatedAt: now,
       })
       .run();
+    pairingCodes.set(`${row.id}\n${msg.sender.id}`, {
+      code,
+      requestId,
+      connId: row.id,
+      senderId: msg.sender.id,
+      requestedAt: now,
+    });
     enqueueSend(
       row.id,
       {
         chatKey: msg.chat.key,
-        text: serverText(imLocale(), 'im_pairing_requested'),
+        text: `${serverText(imLocale(), 'im_pairing_requested')} (${code})`,
         replyToMessageId: msg.messageId,
       },
       { kind: 'imConnection', id: row.id, dedupe: `pairing:${msg.sender.id}` },
@@ -1063,17 +1149,31 @@ export function createImService(deps: ImServiceDeps): ImService {
     const refs = stepInboundRefs.get(stepId) ?? [];
     refs.push({ connId, chatKey: msg.chat.key, messageId: msg.messageId });
     stepInboundRefs.set(stepId, refs);
+    const chatStateKey = `${connId}\n${msg.chat.key}`;
+    cancelPendingStatusTimer(chatStateKey);
+    const baseUrl = (deps.publicUrl ?? process.env.CAIRN_PUBLIC_URL ?? '').replace(/\/+$/, '');
+    const deepLink = baseUrl !== '' ? `${baseUrl}/?thread=${encodeURIComponent(stepId)}` : '';
+    const statusText =
+      deepLink !== ''
+        ? `${serverText(imLocale(), 'im_working')} (${deepLink})`
+        : serverText(imLocale(), 'im_working');
+    const timer = setTimeout(() => {
+      pendingStatusTimers.delete(chatStateKey);
+      chainChatTask(connId, msg.chat.key, async () => {
+        const session = live.get(connId);
+        if (session === undefined) return;
+        if (!activeStatusByChat.has(chatStateKey) && session.postStatus !== undefined) {
+          const ref = await session.postStatus(msg.chat.key, statusText).catch(() => null);
+          if (ref !== null) activeStatusByChat.set(chatStateKey, ref);
+        }
+      });
+    }, statusCardDelayMs);
+    timer.unref?.();
+    pendingStatusTimers.set(chatStateKey, timer);
     chainChatTask(connId, msg.chat.key, async () => {
       const session = live.get(connId);
       if (session === undefined) return;
       await safeReact(connId, session, msg.chat.key, msg.messageId, 'eyes', 'add');
-      const chatStateKey = `${connId}\n${msg.chat.key}`;
-      if (!activeStatusByChat.has(chatStateKey) && session.postStatus !== undefined) {
-        const ref = await session
-          .postStatus(msg.chat.key, serverText(imLocale(), 'im_working'))
-          .catch(() => null);
-        if (ref !== null) activeStatusByChat.set(chatStateKey, ref);
-      }
     });
   };
 
@@ -1126,7 +1226,9 @@ export function createImService(deps: ImServiceDeps): ImService {
     if (session === undefined || row === undefined) return;
     persistPollOffset(connId, row);
     if (!rememberInbound(connId, msg.messageId)) return;
-    const paired = row.pairedSenders.some((sender) => sender.id === msg.sender.id);
+    const pairedSender = row.pairedSenders.find((sender) => sender.id === msg.sender.id);
+    const allowlisted = isOwnerAllowlisted(msg.sender.id, ownerAllowlist);
+    const paired = pairedSender !== undefined || allowlisted;
     recordDiagnostic(
       row,
       'inbound',
@@ -1136,6 +1238,7 @@ export function createImService(deps: ImServiceDeps): ImService {
       recordPairingRequest(row, msg);
       return;
     }
+    const canRunAdminCommands = hasAdminCommandAccess(pairedSender, msg.sender.id, ownerAllowlist);
     if (msg.images.length === 0 && msg.files.length === 0 && msg.text.trim() !== '') {
       const cardChoice = findPendingCardChoice(connId, msg.chat.key, msg.text);
       if (cardChoice !== null) {
@@ -1148,6 +1251,18 @@ export function createImService(deps: ImServiceDeps): ImService {
         return;
       }
       if (/^(stop|cancel)$/i.test(msg.text.trim())) {
+        if (!canRunAdminCommands) {
+          enqueueSend(
+            connId,
+            {
+              chatKey: msg.chat.key,
+              text: 'Admin commands require owner access.',
+              replyToMessageId: msg.messageId,
+            },
+            { kind: 'imConnection', id: connId, dedupe: `admin-denied:${msg.messageId}` },
+          );
+          return;
+        }
         handleStopCommand(connId, row, msg);
         return;
       }
@@ -1155,6 +1270,18 @@ export function createImService(deps: ImServiceDeps): ImService {
         /^\/to\s+#?(\d+)\s+([\s\S]+)$/i.exec(msg.text.trim()) ??
         /^#(\d+)\s+([\s\S]+)$/.exec(msg.text.trim());
       if (directMatch !== null) {
+        if (!canRunAdminCommands) {
+          enqueueSend(
+            connId,
+            {
+              chatKey: msg.chat.key,
+              text: 'Admin commands require owner access.',
+              replyToMessageId: msg.messageId,
+            },
+            { kind: 'imConnection', id: connId, dedupe: `admin-denied:${msg.messageId}` },
+          );
+          return;
+        }
         const seqNum = Number(directMatch[1]);
         const directContent = (directMatch[2] ?? '').trim();
         if (Number.isInteger(seqNum) && seqNum > 0 && directContent !== '') {
@@ -1797,6 +1924,7 @@ export function createImService(deps: ImServiceDeps): ImService {
             const session = live.get(connId);
             if (session === undefined) return;
             const chatStateKey = `${connId}\n${chatKey}`;
+            cancelPendingStatusTimer(chatStateKey);
             const statusRef = activeStatusByChat.get(chatStateKey);
             if (statusRef !== undefined) {
               activeStatusByChat.delete(chatStateKey);
@@ -2056,6 +2184,16 @@ export function createImService(deps: ImServiceDeps): ImService {
         throw new HttpError(409, 'pairing request already decided');
       }
       const now = nowMs();
+      if (isPairingExpired(found.request.requestedAt, now)) {
+        pairingCodes.delete(`${found.conn.id}\n${found.request.senderId}`);
+        deps.db
+          .update(imPairingRequest)
+          .set({ status: 'rejected', decidedAt: now, updatedAt: now })
+          .where(eq(imPairingRequest.id, requestId))
+          .run();
+        throw new HttpError(410, 'pairing request expired');
+      }
+      pairingCodes.delete(`${found.conn.id}\n${found.request.senderId}`);
       deps.db.transaction(() => {
         deps.db
           .update(imPairingRequest)
@@ -2108,6 +2246,23 @@ export function createImService(deps: ImServiceDeps): ImService {
       };
     },
 
+    async approvePairingCode(teamId: string, rawCode: string): Promise<ImPairingRequestRecord> {
+      const normalized = rawCode.trim().toUpperCase();
+      if (!isValidPairingCode(normalized)) {
+        throw new HttpError(400, 'invalid pairing code');
+      }
+      const now = nowMs();
+      for (const [key, entry] of pairingCodes.entries()) {
+        if (entry.code !== normalized) continue;
+        if (isPairingExpired(entry.requestedAt, now)) {
+          pairingCodes.delete(key);
+          throw new HttpError(410, 'pairing code expired');
+        }
+        return service.decidePairingRequest(teamId, entry.requestId, 'approved');
+      }
+      throw new HttpError(404, 'pairing code not found');
+    },
+
     async resume(): Promise<void> {
       const rows = deps.db
         .select()
@@ -2126,6 +2281,8 @@ export function createImService(deps: ImServiceDeps): ImService {
     },
 
     async shutdown(): Promise<void> {
+      for (const timer of pendingStatusTimers.values()) clearTimeout(timer);
+      pendingStatusTimers.clear();
       const sessions = [...live.values()];
       live.clear();
       for (const session of sessions) {

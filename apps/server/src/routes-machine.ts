@@ -1,15 +1,10 @@
 import {
-  COMPUTER_ACK_HEADER,
-  computerAcknowledgementSchema,
   computerCallIdSchema,
   isServerVersionNewer,
   machineAntigravityLoginEventBodySchema,
   machineAntigravityUsageProbeClaimBodySchema,
   machineAntigravityUsageProbeResultBodySchema,
   machineAntigravityVerifyBodySchema,
-  machineComputerFramesBodySchema,
-  machineComputerSkillsReportBodySchema,
-  machineComputerSkillUploadBodySchema,
   machineCredentialBindBodySchema,
   machineCredentialChallengeBodySchema,
   machineCredentialTokenBodySchema,
@@ -28,7 +23,7 @@ import {
   runnerNeedsVersionUpdate,
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { Context, Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { machine, type machine as machineTable } from './db/schema.js';
 import { HttpError, notFound, parseWith } from './lib/errors.js';
@@ -41,7 +36,7 @@ import {
 } from './lib/request-origin.js';
 import { openSseStream } from './lib/sse-headers.js';
 import { requireOwnerCaller } from './lib/token-auth.js';
-import { githubAppOf, jsonBody } from './routes-helpers.js';
+import { githubAppOf, jsonBody, zodJson } from './routes-helpers.js';
 import { registerMachineOarRuntimeRoutes } from './routes-oar-runtimes.js';
 import { oarWorkerDispatchOf, registerMachineOarStreamRoutes } from './routes-oar-streams.js';
 import {
@@ -49,16 +44,10 @@ import {
   finishAntigravityUsageProbe,
 } from './services/antigravity-usage-probes.js';
 import { redeemBrowserSecretGrant } from './services/browser-vault.js';
-import { receiveComputerSkillUpload, reportComputerSkills } from './services/computer-skills.js';
 import { hasActiveDevinSubscription } from './services/devin-subscriptions.js';
 import { activeTeamGithubRepos } from './services/git.js';
 import { receiveAntigravityLoginEvent } from './services/machine-antigravity-login.js';
 import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
-import {
-  computerCallDownloadAttachment,
-  computerCallUploadAttachment,
-  receiveComputerFrames,
-} from './services/machine-computer.js';
 import {
   findMachineByBearer,
   isDevicePublicKey,
@@ -189,9 +178,10 @@ export function registerMachineAuth(app: Hono, ctx: Pick<AppContext, 'db' | 'sec
   });
 }
 
-export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
-  registerMachineOarStreamRoutes(app, ctx);
-  registerMachineOarRuntimeRoutes(app, ctx);
+export function createMachineRoutes(ctx: AppContext) {
+  const machineSub = new Hono();
+  registerMachineOarStreamRoutes(machineSub, ctx);
+  registerMachineOarRuntimeRoutes(machineSub, ctx);
   const deps = {
     ...githubAppOf(ctx),
     db: ctx.db,
@@ -212,8 +202,6 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     ...(ctx.githubBaseFetch !== undefined ? { githubBaseFetch: ctx.githubBaseFetch } : {}),
     ...(ctx.oauthFetch !== undefined ? { oauthFetch: ctx.oauthFetch } : {}),
     ...(ctx.mcpFetch !== undefined ? { mcpFetch: ctx.mcpFetch } : {}),
-    ...(ctx.mailSend !== undefined ? { mailSend: ctx.mailSend } : {}),
-    ...(ctx.mailRead !== undefined ? { mailRead: ctx.mailRead } : {}),
     mcpOAuthState: ctx.mcpOAuthState,
     oarWorkers: () => oarWorkerDispatchOf(ctx),
   };
@@ -237,7 +225,7 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
     return await execute(row, body);
   };
 
-  app.post('/api/machine/enroll', async (c) => {
+  const sub1 = new Hono().post('/api/machine/enroll', async (c) => {
     const key = bearer(c);
     const keyRow = key ? findApiKeyByPlain(ctx.db, key) : undefined;
     if (!keyRow) throw unauthorized();
@@ -265,426 +253,340 @@ export function registerMachineRoutes(app: Hono, ctx: AppContext): void {
   const ENROLL_START_PEER_CAP = 1_000;
   const enrollStartRates = new Map<string, number[]>();
 
-  app.post('/api/machine/enroll/start', async (c) => {
-    const now = Date.now();
-    const peer = requestPeerOf(c, ctx.trustedProxies);
-    const cutoff = now - ENROLL_START_RATE_WINDOW_MS;
-    if (enrollStartRates.size >= ENROLL_START_PEER_CAP && !enrollStartRates.has(peer)) {
-      for (const [trackedPeer, timestamps] of enrollStartRates) {
-        const fresh = timestamps.filter((t) => t > cutoff);
-        if (fresh.length === 0) enrollStartRates.delete(trackedPeer);
-        else enrollStartRates.set(trackedPeer, fresh);
+  const sub2 = new Hono()
+    .post('/api/machine/enroll/start', async (c) => {
+      const now = Date.now();
+      const peer = requestPeerOf(c, ctx.trustedProxies);
+      const cutoff = now - ENROLL_START_RATE_WINDOW_MS;
+      if (enrollStartRates.size >= ENROLL_START_PEER_CAP && !enrollStartRates.has(peer)) {
+        for (const [trackedPeer, timestamps] of enrollStartRates) {
+          const fresh = timestamps.filter((t) => t > cutoff);
+          if (fresh.length === 0) enrollStartRates.delete(trackedPeer);
+          else enrollStartRates.set(trackedPeer, fresh);
+        }
+        if (enrollStartRates.size >= ENROLL_START_PEER_CAP) {
+          throw new HttpError(429, 'too many enrollment requests; wait and retry');
+        }
       }
-      if (enrollStartRates.size >= ENROLL_START_PEER_CAP) {
+      const recent = (enrollStartRates.get(peer) ?? []).filter((t) => t > cutoff);
+      if (recent.length >= ENROLL_START_RATE_CAP) {
         throw new HttpError(429, 'too many enrollment requests; wait and retry');
       }
-    }
-    const recent = (enrollStartRates.get(peer) ?? []).filter((t) => t > cutoff);
-    if (recent.length >= ENROLL_START_RATE_CAP) {
-      throw new HttpError(429, 'too many enrollment requests; wait and retry');
-    }
-    recent.push(now);
-    enrollStartRates.delete(peer);
-    enrollStartRates.set(peer, recent);
+      recent.push(now);
+      enrollStartRates.delete(peer);
+      enrollStartRates.set(peer, recent);
 
-    const body = parseWith(machineEnrollStartBodySchema, await jsonBody(c), 'body');
-    const created = createEnrollment(
-      ctx.db,
-      ctx.enrollments,
-      {
-        teamId: body.teamId ?? ctx.team.id,
-        name: body.name,
-        hostKey: body.hostKey,
-        legacyHostKeys: body.legacyHostKeys,
-        devicePublicKey: provenDeviceKey(ctx.secretBox, body),
-        fromLocalHost: isDirectLoopbackPeer(c),
-      },
-      now,
-    );
-    c.header('cache-control', 'no-store');
-    return c.json({
-      enrollId: created.enrollId,
-      url: `${enrollOrigin(c, ctx.trustedProxies)}/app/machines/authorize?enroll=${created.enrollId}`,
-      code: `${created.code.slice(0, 4)}-${created.code.slice(4)}`,
-      pollSecret: created.pollSecret,
-    });
-  });
-
-  app.post('/api/machine/enroll/poll', async (c) => {
-    c.header('cache-control', 'no-store');
-    const body = parseWith(machineEnrollPollBodySchema, await jsonBody(c), 'body');
-    return c.json(pollEnrollment(ctx.enrollments, body));
-  });
-
-  app.post('/api/machine/enroll/confirm', async (c) => {
-    c.header('cache-control', 'no-store');
-    const body = parseWith(machineEnrollConfirmBodySchema, await jsonBody(c), 'body');
-    const machine = confirmEnrollment(deps, ctx.enrollments, {
-      ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
-      teamId: ctx.team.id,
-      serverUrl: originOf(c, ctx.trustedProxies),
-      ownerApproved: ctx.authToken === null || c.get('ownerIdentity') !== undefined,
-      retireToken: body.retireToken,
-    });
-    return c.json({ machine });
-  });
-
-  app.get('/api/machine/me', (c) => {
-    const row = me(c);
-    return c.json(toMachineRecord(row, machineRunningCount(deps.db, row.id)));
-  });
-
-  app.get('/api/machine/locale', (c) => {
-    me(c);
-    return c.json({ locale: localeOfTeam(ctx.db) });
-  });
-
-  app.post('/api/machine/presence', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machinePresenceBodySchema, decoded ?? {}, 'body');
-        const admission = ctx.machineHub.admitPresence(row.id, body.connectionId);
-        if (admission !== 'ignore') {
-          markPresence(deps, row.id, body, admission === 'online');
-        }
-        const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
-        const update = presenceUpdateFor(ctx, row, body.capabilities);
-        return c.json({
-          ok: true as const,
-          ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
-          ...(githubRepos.length > 0 ? { githubRepos } : {}),
-          ...(update !== undefined ? { update } : {}),
-        });
-      },
-    );
-  });
-
-  app.post('/api/machine/offline', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineOfflineBodySchema, decoded ?? {}, 'body');
-        const applied = ctx.machineHub.endConnection(row.id, body.connectionId);
-        if (applied) markOffline(deps, row.id);
-        return c.json({ applied });
-      },
-    );
-  });
-
-  app.post('/api/machine/computer-skills', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineComputerSkillsReportBodySchema, decoded ?? {}, 'body');
-        return c.json(reportComputerSkills(ctx, row.id, body));
-      },
-    );
-  });
-
-  app.post('/api/machine/computer-skills/files', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineComputerSkillUploadBodySchema, decoded ?? {}, 'body');
-        receiveComputerSkillUpload(ctx, row.id, body);
-        return c.json({ ok: true });
-      },
-    );
-  });
-
-  app.get('/api/machine/stream', (c) => {
-    const row = me(c);
-    const token = bearer(c) ?? '';
-    return openSseStream(c, async (stream) => {
-      let lastWrite: Promise<unknown> = Promise.resolve();
-      const unsubscribe = ctx.machineHub.subscribeMachine(
-        row.teamId,
-        row.id,
-        (ev) => {
-          lastWrite = stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {});
+      const body = parseWith(machineEnrollStartBodySchema, await jsonBody(c), 'body');
+      const created = createEnrollment(
+        ctx.db,
+        ctx.enrollments,
+        {
+          teamId: body.teamId ?? ctx.team.id,
+          name: body.name,
+          hostKey: body.hostKey,
+          legacyHostKeys: body.legacyHostKeys,
+          devicePublicKey: provenDeviceKey(ctx.secretBox, body),
+          fromLocalHost: isDirectLoopbackPeer(c),
         },
-        () => {
-          void lastWrite.then(() => release());
+        now,
+      );
+      c.header('cache-control', 'no-store');
+      return c.json({
+        enrollId: created.enrollId,
+        url: `${enrollOrigin(c, ctx.trustedProxies)}/app/machines/authorize?enroll=${created.enrollId}`,
+        code: `${created.code.slice(0, 4)}-${created.code.slice(4)}`,
+        pollSecret: created.pollSecret,
+      });
+    })
+
+    .post('/api/machine/enroll/poll', async (c) => {
+      c.header('cache-control', 'no-store');
+      const body = parseWith(machineEnrollPollBodySchema, await jsonBody(c), 'body');
+      return c.json(pollEnrollment(ctx.enrollments, body));
+    })
+
+    .post('/api/machine/enroll/confirm', zodJson(machineEnrollConfirmBodySchema), (c) => {
+      c.header('cache-control', 'no-store');
+      const body = c.req.valid('json');
+      const machine = confirmEnrollment(deps, ctx.enrollments, {
+        ...('enrollId' in body ? { enrollId: body.enrollId } : { code: body.code }),
+        teamId: ctx.team.id,
+        serverUrl: originOf(c, ctx.trustedProxies),
+        ownerApproved: ctx.authToken === null || c.get('ownerIdentity') !== undefined,
+        retireToken: body.retireToken,
+      });
+      return c.json({ machine });
+    })
+
+    .get('/api/machine/me', (c) => {
+      const row = me(c);
+      return c.json(toMachineRecord(row, machineRunningCount(deps.db, row.id)));
+    })
+
+    .get('/api/machine/locale', (c) => {
+      me(c);
+      return c.json({ locale: localeOfTeam(ctx.db) });
+    })
+
+    .post('/api/machine/presence', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machinePresenceBodySchema, decoded ?? {}, 'body');
+          const admission = ctx.machineHub.admitPresence(row.id, body.connectionId);
+          if (admission !== 'ignore') {
+            markPresence(deps, row.id, body, admission === 'online');
+          }
+          const githubRepos = activeTeamGithubRepos(ctx.db, row.teamId);
+          const update = presenceUpdateFor(ctx, row, body.capabilities);
+          return c.json({
+            ok: true as const,
+            ...(hasActiveDevinSubscription(deps, row.teamId) ? { installDevin: true } : {}),
+            ...(githubRepos.length > 0 ? { githubRepos } : {}),
+            ...(update !== undefined ? { update } : {}),
+          });
         },
       );
-      const connectionId = ctx.machineHub.connectionId(row.id) ?? '';
-      markConnected(deps, row.id);
-      lastWrite = stream
-        .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
-        .catch(() => {});
-      const pingTimer = setInterval(() => {
-        if (!machineStillAuthorized(ctx, token, row.id)) {
-          if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);
+    })
+
+    .post('/api/machine/offline', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machineOfflineBodySchema, decoded ?? {}, 'body');
+          const applied = ctx.machineHub.endConnection(row.id, body.connectionId);
+          if (applied) markOffline(deps, row.id);
+          return c.json({ applied });
+        },
+      );
+    })
+
+    .get('/api/machine/stream', (c) => {
+      const row = me(c);
+      const token = bearer(c) ?? '';
+      return openSseStream(c, async (stream) => {
+        let lastWrite: Promise<unknown> = Promise.resolve();
+        const unsubscribe = ctx.machineHub.subscribeMachine(
+          row.teamId,
+          row.id,
+          (ev) => {
+            lastWrite = stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {});
+          },
+          () => {
+            void lastWrite.then(() => release());
+          },
+        );
+        const connectionId = ctx.machineHub.connectionId(row.id) ?? '';
+        markConnected(deps, row.id);
+        lastWrite = stream
+          .writeSSE({ data: JSON.stringify({ type: 'hello', connectionId }) })
+          .catch(() => {});
+        const pingTimer = setInterval(() => {
+          if (!machineStillAuthorized(ctx, token, row.id)) {
+            if (ctx.machineHub.endConnection(row.id, connectionId)) markOffline(deps, row.id);
+            release();
+            return;
+          }
+          void stream.write(': ping\n\n').catch(() => {});
+        }, ctx.pingIntervalMs);
+        let release: () => void = () => {};
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        stream.onAbort(() => {
+          ctx.machineHub.dropConnection(row.id, connectionId, () => markOffline(deps, row.id));
           release();
-          return;
-        }
-        void stream.write(': ping\n\n').catch(() => {});
-      }, ctx.pingIntervalMs);
-      let release: () => void = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
+        });
+        await held;
+        clearInterval(pingTimer);
+        unsubscribe();
       });
-      stream.onAbort(() => {
-        ctx.machineHub.dropConnection(row.id, connectionId, () => markOffline(deps, row.id));
-        release();
-      });
-      await held;
-      clearInterval(pingTimer);
-      unsubscribe();
-    });
-  });
+    })
 
-  app.post('/api/machine/provider/model-test/:requestId', (c) =>
-    executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      (row, decoded) => {
-        const body = parseWith(machineModelTurnBodySchema, decoded, 'body');
-        const id = c.req.param('requestId');
-        const hub = ctx.machineHub;
-        if (body.phase === 'claim') {
-          const claim = modelTurnQueue.claim(hub, id, row.id, body.connectionId);
-          if (!claim) throw new HttpError(404, 'Model test not found');
-          return c.json(claim, 200, { 'Cache-Control': 'no-store' });
-        }
-        const accepted = modelTurnQueue.finish(hub, id, row.id, body.connectionId, body.result);
-        if (accepted === 'missing') throw new HttpError(404, 'Model test not found');
-        if (accepted === 'revoked') throw new HttpError(409, 'Model test authorization changed');
-        return c.json({ ok: true as const });
-      },
-    ),
-  );
+    .post('/api/machine/provider/model-test/:requestId', (c) =>
+      executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineModelTurnBodySchema, decoded, 'body');
+          const id = c.req.param('requestId');
+          const hub = ctx.machineHub;
+          if (body.phase === 'claim') {
+            const claim = modelTurnQueue.claim(hub, id, row.id, body.connectionId);
+            if (!claim) throw new HttpError(404, 'Model test not found');
+            return c.json(claim, 200, { 'Cache-Control': 'no-store' });
+          }
+          const accepted = modelTurnQueue.finish(hub, id, row.id, body.connectionId, body.result);
+          if (accepted === 'missing') throw new HttpError(404, 'Model test not found');
+          if (accepted === 'revoked') throw new HttpError(409, 'Model test authorization changed');
+          return c.json({ ok: true as const });
+        },
+      ),
+    )
 
-  app.post('/api/machine/antigravity/usage/:requestId/claim', async (c) => {
-    const requestId = c.req.param('requestId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      (row, decoded) => {
-        const body = parseWith(machineAntigravityUsageProbeClaimBodySchema, decoded, 'body');
-        const claim = claimAntigravityUsageProbe(
-          ctx.machineHub,
-          requestId,
-          row.id,
-          body.connectionId,
-        );
-        if (claim === undefined) throw new HttpError(404, 'Usage probe not found');
-        return c.json(claim, 200, { 'Cache-Control': 'no-store' });
-      },
-    );
-  });
-
-  app.post('/api/machine/antigravity/usage/:requestId/result', async (c) => {
-    const requestId = c.req.param('requestId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      (row, decoded) => {
-        const body = parseWith(machineAntigravityUsageProbeResultBodySchema, decoded, 'body');
-        const accepted = finishAntigravityUsageProbe(
-          ctx.machineHub,
-          requestId,
-          row.id,
-          body.connectionId,
-          body.result,
-        );
-        if (accepted === 'not-found') throw new HttpError(404, 'Usage probe not found');
-        if (accepted === 'revoked') {
-          throw new HttpError(409, 'Usage probe authorization changed after claim', undefined, {
-            code: 'probe-authorization-changed',
-          });
-        }
-        return c.json({ ok: true as const });
-      },
-    );
-  });
-
-  app.post('/api/machine/workspace-file/:requestId', async (c) => {
-    const requestId = c.req.param('requestId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      (row, decoded) => {
-        const body = parseWith(machineWorkspaceFileReplySchema, decoded, 'body');
-        if (!acceptWorkspaceFile(ctx.machineHub, row.id, requestId, body)) {
-          throw new HttpError(404, 'Workspace file request not found');
-        }
-        return c.json({ ok: true as const });
-      },
-    );
-  });
-
-  app.post('/api/machine/antigravity/verify', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineAntigravityVerifyBodySchema, decoded ?? {}, 'body');
-        receiveAntigravityVerify(deps, row.id, body);
-        return c.json({ ok: true as const });
-      },
-    );
-  });
-
-  app.post('/api/machine/antigravity/login/event', async (c) => {
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineAntigravityLoginEventBodySchema, decoded ?? {}, 'body');
-        const accepted = receiveAntigravityLoginEvent(
-          { machineHub: ctx.machineHub, hub: ctx.hub },
-          row.id,
-          body,
-        );
-        if (!accepted) throw notFound('Antigravity login session');
-        return c.json({ ok: true as const });
-      },
-    );
-  });
-
-  app.post('/api/machine/computer/:callId', async (c) => {
-    const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
-    return executeMachineCommand(
-      c,
-      () => jsonBody(c),
-      async (row, decoded) => {
-        const body = parseWith(machineComputerFramesBodySchema, decoded, 'body');
-        const acknowledgement = c.req.header(COMPUTER_ACK_HEADER);
-        return c.json(
-          receiveComputerFrames(
-            ctx.db,
-            ctx.hub,
+    .post('/api/machine/antigravity/usage/:requestId/claim', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineAntigravityUsageProbeClaimBodySchema, decoded, 'body');
+          const claim = claimAntigravityUsageProbe(
+            ctx.machineHub,
+            requestId,
             row.id,
-            callId,
-            body.frames,
-            { machineHub: ctx.machineHub, convHub: ctx.convHub, user: ctx.user },
-            acknowledgement === undefined
-              ? undefined
-              : parseWith(computerAcknowledgementSchema, acknowledgement, COMPUTER_ACK_HEADER),
-          ),
-        );
-      },
-    );
-  });
+            body.connectionId,
+          );
+          if (claim === undefined) throw new HttpError(404, 'Usage probe not found');
+          return c.json(claim, 200, { 'Cache-Control': 'no-store' });
+        },
+      );
+    })
 
-  app.get('/api/machine/computer/:callId/attachment', (c) => {
-    const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
-    const row = me(c);
-    const file = computerCallDownloadAttachment(deps, row.id, callId);
-    return new Response(new Uint8Array(file.bytes), {
-      status: 200,
-      headers: {
-        'content-type': 'application/octet-stream',
-        'content-length': String(file.bytes.length),
-        'cache-control': 'no-store',
-        'x-cairn-filename': encodeURIComponent(file.fileName),
-      },
+    .post('/api/machine/antigravity/usage/:requestId/result', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineAntigravityUsageProbeResultBodySchema, decoded, 'body');
+          const accepted = finishAntigravityUsageProbe(
+            ctx.machineHub,
+            requestId,
+            row.id,
+            body.connectionId,
+            body.result,
+          );
+          if (accepted === 'not-found') throw new HttpError(404, 'Usage probe not found');
+          if (accepted === 'revoked') {
+            throw new HttpError(409, 'Usage probe authorization changed after claim', undefined, {
+              code: 'probe-authorization-changed',
+            });
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/workspace-file/:requestId', async (c) => {
+      const requestId = c.req.param('requestId');
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        (row, decoded) => {
+          const body = parseWith(machineWorkspaceFileReplySchema, decoded, 'body');
+          if (!acceptWorkspaceFile(ctx.machineHub, row.id, requestId, body)) {
+            throw new HttpError(404, 'Workspace file request not found');
+          }
+          return c.json({ ok: true as const });
+        },
+      );
+    })
+
+    .post('/api/machine/antigravity/verify', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machineAntigravityVerifyBodySchema, decoded ?? {}, 'body');
+          receiveAntigravityVerify(deps, row.id, body);
+          return c.json({ ok: true as const });
+        },
+      );
     });
-  });
 
-  app.post('/api/machine/computer/:callId/attachment', async (c) => {
-    const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
-    const rawFileName = c.req.header('x-cairn-filename');
-    if (rawFileName === undefined || rawFileName === '') {
-      throw new HttpError(400, 'missing x-cairn-filename header');
-    }
-    let fileName: string;
-    let caption: string | undefined;
-    try {
-      fileName = decodeURIComponent(rawFileName);
-      const rawCaption = c.req.header('x-cairn-caption');
-      if (rawCaption !== undefined) caption = decodeURIComponent(rawCaption);
-    } catch {
-      throw new HttpError(400, 'invalid attachment header encoding');
-    }
-    return executeMachineCommand(
-      c,
-      async () => Buffer.from(await c.req.arrayBuffer()),
-      (row, bytes) =>
-        c.json(
-          computerCallUploadAttachment(deps, row.id, callId, { fileName, caption, bytes }),
-          201,
-        ),
-    );
-  });
+  const sub3 = new Hono()
+    .post('/api/machine/antigravity/login/event', async (c) => {
+      return executeMachineCommand(
+        c,
+        () => jsonBody(c),
+        async (row, decoded) => {
+          const body = parseWith(machineAntigravityLoginEventBodySchema, decoded ?? {}, 'body');
+          const accepted = receiveAntigravityLoginEvent(
+            { machineHub: ctx.machineHub, hub: ctx.hub },
+            row.id,
+            body,
+          );
+          if (!accepted) throw notFound('Antigravity login session');
+          return c.json({ ok: true as const });
+        },
+      );
+    })
 
-  app.get('/api/machine/computer/:callId/secrets', (c) => {
-    const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
-    const row = me(c);
-    const payload = redeemBrowserSecretGrant({ db: deps.db, box: deps.box }, row.id, callId);
-    c.header('cache-control', 'no-store');
-    return c.json(payload);
-  });
+    .get('/api/machine/computer/:callId/secrets', (c) => {
+      const callId = parseWith(computerCallIdSchema, c.req.param('callId'), 'callId');
+      const row = me(c);
+      const payload = redeemBrowserSecretGrant({ db: deps.db, box: deps.box }, row.id, callId);
+      c.header('cache-control', 'no-store');
+      return c.json(payload);
+    })
 
-  app.post('/api/machine/credential/bind', async (c) => {
-    const token = bearer(c);
-    if (!token) throw unauthorized();
-    const body = parseWith(machineCredentialBindBodySchema, await jsonBody(c), 'body');
-    if (!isDevicePublicKey(body.devicePublicKey)) throw new HttpError(400, 'invalid device key');
-    const row = findMachineByBearer(ctx.db, ctx.secretBox, token);
-    if (row === undefined || isMachineAccessToken(token)) throw unauthorized();
-    const bound = ctx.db
-      .update(machine)
-      .set({ devicePublicKey: body.devicePublicKey })
-      .where(and(eq(machine.id, row.id), isNull(machine.devicePublicKey)))
-      .run();
-    if (bound.changes !== 1) throw unauthorized();
-    c.header('cache-control', 'no-store');
-    return c.json({ ok: true as const });
-  });
+    .post('/api/machine/credential/bind', async (c) => {
+      const token = bearer(c);
+      if (!token) throw unauthorized();
+      const body = parseWith(machineCredentialBindBodySchema, await jsonBody(c), 'body');
+      if (!isDevicePublicKey(body.devicePublicKey)) throw new HttpError(400, 'invalid device key');
+      const row = findMachineByBearer(ctx.db, ctx.secretBox, token);
+      if (row === undefined || isMachineAccessToken(token)) throw unauthorized();
+      const bound = ctx.db
+        .update(machine)
+        .set({ devicePublicKey: body.devicePublicKey })
+        .where(and(eq(machine.id, row.id), isNull(machine.devicePublicKey)))
+        .run();
+      if (bound.changes !== 1) throw unauthorized();
+      c.header('cache-control', 'no-store');
+      return c.json({ ok: true as const });
+    })
 
-  app.post('/api/machine/credential/challenge', async (c) => {
-    const body = parseWith(machineCredentialChallengeBodySchema, await jsonBody(c), 'body');
-    c.header('cache-control', 'no-store');
-    return c.json({ challenge: newMachineChallenge(ctx.secretBox, body.machineId) });
-  });
+    .post('/api/machine/credential/challenge', async (c) => {
+      const body = parseWith(machineCredentialChallengeBodySchema, await jsonBody(c), 'body');
+      c.header('cache-control', 'no-store');
+      return c.json({ challenge: newMachineChallenge(ctx.secretBox, body.machineId) });
+    })
 
-  app.post('/api/machine/credential/token', async (c) => {
-    const body = parseWith(machineCredentialTokenBodySchema, await jsonBody(c), 'body');
-    const row = ctx.db.select().from(machine).where(eq(machine.id, body.machineId)).get();
-    if (
-      row === undefined ||
-      row.retiredAt !== null ||
-      row.tokenHash === null ||
-      !redeemMachineChallenge(ctx.secretBox, row, body.challenge, body.signature)
-    ) {
-      throw unauthorized();
-    }
-    c.header('cache-control', 'no-store');
-    return c.json(mintMachineAccessToken(ctx.secretBox, row));
-  });
+    .post('/api/machine/credential/token', async (c) => {
+      const body = parseWith(machineCredentialTokenBodySchema, await jsonBody(c), 'body');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, body.machineId)).get();
+      if (
+        row === undefined ||
+        row.retiredAt !== null ||
+        row.tokenHash === null ||
+        !redeemMachineChallenge(ctx.secretBox, row, body.challenge, body.signature)
+      ) {
+        throw unauthorized();
+      }
+      c.header('cache-control', 'no-store');
+      return c.json(mintMachineAccessToken(ctx.secretBox, row));
+    })
 
-  app.get('/api/machines/:id/workspaces/reclaimable', (c) => {
-    const machineId = c.req.param('id');
-    const token = bearer(c);
-    const machineCaller = token ? findMachineByBearer(ctx.db, ctx.secretBox, token) : undefined;
-    let teamId: string;
-    if (machineCaller !== undefined) {
-      if (machineCaller.id !== machineId) throw unauthorized();
-      teamId = machineCaller.teamId;
-    } else {
-      requireOwnerCaller(c, ctx.authToken);
-      teamId = ctx.team.id;
-    }
-    const rawIds = c.req.query('ids') ?? c.req.query('conversationIds');
-    const conversationIds =
-      rawIds === undefined || rawIds.trim() === ''
-        ? undefined
-        : rawIds
-            .split(',')
-            .map((s) => s.trim())
-            .filter((s) => s !== '');
-    const reclaimable = listReclaimableMachineWorkspaces(ctx.db, {
-      machineId,
-      teamId,
-      ...(conversationIds !== undefined ? { conversationIds } : {}),
+    .get('/api/machines/:id/workspaces/reclaimable', (c) => {
+      const machineId = c.req.param('id');
+      const token = bearer(c);
+      const machineCaller = token ? findMachineByBearer(ctx.db, ctx.secretBox, token) : undefined;
+      let teamId: string;
+      if (machineCaller !== undefined) {
+        if (machineCaller.id !== machineId) throw unauthorized();
+        teamId = machineCaller.teamId;
+      } else {
+        requireOwnerCaller(c, ctx.authToken);
+        teamId = ctx.team.id;
+      }
+      const rawIds = c.req.query('ids') ?? c.req.query('conversationIds');
+      const conversationIds =
+        rawIds === undefined || rawIds.trim() === ''
+          ? undefined
+          : rawIds
+              .split(',')
+              .map((s) => s.trim())
+              .filter((s) => s !== '');
+      const reclaimable = listReclaimableMachineWorkspaces(ctx.db, {
+        machineId,
+        teamId,
+        ...(conversationIds !== undefined ? { conversationIds } : {}),
+      });
+      return c.json(machineWorkspaceReclaimResponseSchema.parse({ conversationIds: reclaimable }));
     });
-    return c.json(machineWorkspaceReclaimResponseSchema.parse({ conversationIds: reclaimable }));
-  });
+  return new Hono().route('/', machineSub).route('/', sub1).route('/', sub2).route('/', sub3);
 }

@@ -9,7 +9,7 @@ import { afterEach, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { closeUnclaimedUpgrades } from '../src/lib/upgrade-claims.js';
-import { computerScreensOf } from '../src/services/computer-screen.js';
+import { browserScreensOf as computerScreensOf } from '../src/services/browser-screen.js';
 import { deviceStreamsOf } from '../src/services/paired-devices.js';
 import { drainThenReleaseStreams } from '../src/services/stream-drain.js';
 import { attachTeamStreamSockets } from '../src/services/team-stream-socket.js';

@@ -5,7 +5,6 @@ import {
   type BrowserSecretGrantItem,
   COMPUTER_BROWSER_TOOLS,
   isDaemonReadSecretName,
-  isMailSecretName,
   type Locale,
   type MachineBrowserSecretsResponse,
   type SecretBox,
@@ -26,10 +25,19 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { announceQuestion } from './chief-questions.js';
-import { browserScopeFor, type ComputerThread } from './computer-thread.js';
 import { isOwnerDecider } from './instance-owner.js';
+
+export interface ComputerThread {
+  teamId: string;
+  userId: string;
+  id: string;
+}
+
+function browserScopeFor(thread: ComputerThread): string {
+  return `browser:${thread.userId}`;
+}
+
 import type { MachineDeps } from './machine-deps.js';
-import { linkedMailSecretIds } from './mail.js';
 import { turnForcesOutboundApproval } from './report-turn.js';
 import { localeOfTeam } from './user-locale.js';
 
@@ -177,7 +185,6 @@ function resolveEligibleBrowserSecret(
   secretName: string,
   origin: string,
 ): SecretRow {
-  const linked = linkedMailSecretIds(db, teamId);
   const rows = db
     .select()
     .from(secret)
@@ -190,12 +197,7 @@ function resolveEligibleBrowserSecret(
   if (row === undefined || row.valueCipher === null) {
     throw new HttpError(404, `secret ${secretName} not found`);
   }
-  if (
-    isMailSecretName(row.name) ||
-    linked.has(row.id) ||
-    row.usernameCipher !== null ||
-    isDaemonReadSecretName(row.name)
-  ) {
+  if (row.usernameCipher !== null || isDaemonReadSecretName(row.name)) {
     throw new HttpError(403, `secret ${secretName} cannot be filled into browser forms`);
   }
   if (row.delivery === 'http' && row.httpOrigin !== origin) {

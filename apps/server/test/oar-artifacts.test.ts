@@ -2,10 +2,8 @@ import { readFileSync } from 'node:fs';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
-  chiefMessage,
   chief as chiefTable,
   chiefThread,
-  designComment,
   designVersion,
   project,
   session,
@@ -15,14 +13,12 @@ import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { attachCoordinatorFile, attachOarWorkerFile } from '../src/services/agent-attachments.js';
 import {
   artifactScopeKey,
-  createThreadDesignComment,
   listDesignPages,
   listDesignVersions,
   listThreadDesignPages,
   listThreadDesignVersions,
   recordDesignVersion,
-  sendThreadDesignFeedback,
-} from '../src/services/design.js';
+} from '../src/services/artifact-versions.js';
 import { bootServer } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
@@ -191,55 +187,6 @@ describe('OAR Artifacts single-tool loop', () => {
       { fileName: PAGE_NAME, versionSeq: 2, versionCount: 2, openComments: 0 },
     ]);
     expect(listThreadDesignVersions(s.db, s.team.id, threadRow.id, PAGE_NAME)).toHaveLength(2);
-  });
-
-  test('thread comments flow back into the producing Coordinator thread', () => {
-    const s = bootServer();
-    const threadRow = seedThread(s);
-    const version = recordDesignVersion(s.db, {
-      teamId: s.team.id,
-      threadId: threadRow.id,
-      fileName: PAGE_NAME,
-      attachmentId: newRecordId(),
-      sha256: 'abc',
-      createdBy: 'test',
-      createdAt: nowMs(),
-    });
-    if (version === undefined) throw new Error('missing version');
-    const comment = createThreadDesignComment(s.db, {
-      teamId: s.team.id,
-      threadId: threadRow.id,
-      fileName: PAGE_NAME,
-      versionId: version.id,
-      pin: 1,
-      userId: s.user.id,
-      note: '请改成蓝色',
-      text: '按钮颜色',
-      elementId: '',
-      selector: 'button',
-      label: 'button',
-      htmlHint: '',
-    });
-
-    const sent = sendThreadDesignFeedback(s.db, {
-      teamId: s.team.id,
-      threadId: threadRow.id,
-      commentIds: [comment.id],
-      content: '按批注修改',
-      userId: s.user.id,
-    });
-
-    const message = s.db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, sent.messageId))
-      .get();
-    expect(message?.threadId).toBe(threadRow.id);
-    expect(String(message?.content)).toContain('按批注修改');
-    expect(String(message?.content)).toContain(PAGE_NAME);
-    const stored = s.db.select().from(designComment).where(eq(designComment.id, comment.id)).get();
-    expect(stored?.status).toBe('sent');
-    expect(stored?.messageId).toBe(sent.messageId);
   });
 
   test('legacy todo-scoped recordDesignVersion still works', () => {

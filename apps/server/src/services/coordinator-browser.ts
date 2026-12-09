@@ -2,8 +2,12 @@ import { COMPUTER_BROWSER_TOOLS } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { computerCall, machine } from '../db/schema.js';
-import type { ComputerThread } from './computer-thread.js';
 import { isOwner } from './instance-owner.js';
+
+export interface ComputerThread {
+  teamId: string;
+  userId: string;
+}
 
 type MachineRow = typeof machine.$inferSelect;
 

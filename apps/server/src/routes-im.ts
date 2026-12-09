@@ -1,9 +1,9 @@
 import { imSlackConnectBodySchema } from '@cairn/shared';
-import type { Hono } from 'hono';
+import { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { HttpError, parseWith } from './lib/errors.js';
-import { jsonBody, requireTeam } from './routes-helpers.js';
+import { HttpError } from './lib/errors.js';
+import { requireTeam, zodJson } from './routes-helpers.js';
 import type { ImService } from './services/im/core.js';
 
 function requireIm(ctx: AppContext): ImService {
@@ -11,77 +11,69 @@ function requireIm(ctx: AppContext): ImService {
   return ctx.im;
 }
 
-export function registerImRoutes(app: Hono, ctx: AppContext): void {
-  app.get('/api/teams/:id/im/connections', conditionalGet(), (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    return c.json({ connections: requireIm(ctx).listConnections(ctx.team.id) });
-  });
-
-  app.post('/api/teams/:id/im/slack', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const body = parseWith(imSlackConnectBodySchema, await jsonBody(c), 'body');
-    const record = await requireIm(ctx).createConnection(ctx.team.id, 'slack', {
-      appToken: body.appToken,
-      botToken: body.botToken,
+export function createImRoutes(ctx: AppContext) {
+  return new Hono()
+    .get('/api/teams/:id/im/connections', conditionalGet(), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      return c.json({ connections: requireIm(ctx).listConnections(ctx.team.id) });
+    })
+    .post('/api/teams/:id/im/slack', zodJson(imSlackConnectBodySchema), async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const body = c.req.valid('json');
+      const record = await requireIm(ctx).createConnection(ctx.team.id, 'slack', {
+        appToken: body.appToken,
+        botToken: body.botToken,
+      });
+      return c.json({ connection: record });
+    })
+    .post('/api/teams/:id/im/wechat/login', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      return c.json(await requireIm(ctx).startWechatLogin());
+    })
+    .get('/api/teams/:id/im/wechat/login/:loginId', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const result = await requireIm(ctx).pollWechatLogin(ctx.team.id, c.req.param('loginId'));
+      return c.json(result);
+    })
+    .delete('/api/teams/:id/im/connections/:connId', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      await requireIm(ctx).deleteConnection(ctx.team.id, c.req.param('connId'));
+      return c.json({ ok: true });
+    })
+    .post('/api/teams/:id/im/connections/:connId/reconnect', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const record = await requireIm(ctx).reconnectConnection(ctx.team.id, c.req.param('connId'));
+      return c.json({ connection: record });
+    })
+    .get('/api/teams/:id/im/pairing-requests', conditionalGet(), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      return c.json({ requests: requireIm(ctx).listPairingRequests(ctx.team.id) });
+    })
+    .get('/api/teams/:id/im/diagnostics', conditionalGet(), (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const connId = c.req.query('connId');
+      const rawLimit = c.req.query('limit');
+      const limit = rawLimit === undefined ? undefined : Number(rawLimit);
+      return c.json({
+        events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
+      });
+    })
+    .post('/api/teams/:id/im/pairing-requests/:requestId/approve', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const record = await requireIm(ctx).decidePairingRequest(
+        ctx.team.id,
+        c.req.param('requestId'),
+        'approved',
+      );
+      return c.json({ request: record });
+    })
+    .post('/api/teams/:id/im/pairing-requests/:requestId/reject', async (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      const record = await requireIm(ctx).decidePairingRequest(
+        ctx.team.id,
+        c.req.param('requestId'),
+        'rejected',
+      );
+      return c.json({ request: record });
     });
-    return c.json({ connection: record });
-  });
-
-  app.post('/api/teams/:id/im/wechat/login', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    return c.json(await requireIm(ctx).startWechatLogin());
-  });
-
-  app.get('/api/teams/:id/im/wechat/login/:loginId', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const result = await requireIm(ctx).pollWechatLogin(ctx.team.id, c.req.param('loginId'));
-    return c.json(result);
-  });
-
-  app.delete('/api/teams/:id/im/connections/:connId', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    await requireIm(ctx).deleteConnection(ctx.team.id, c.req.param('connId'));
-    return c.json({ ok: true });
-  });
-
-  app.post('/api/teams/:id/im/connections/:connId/reconnect', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const record = await requireIm(ctx).reconnectConnection(ctx.team.id, c.req.param('connId'));
-    return c.json({ connection: record });
-  });
-
-  app.get('/api/teams/:id/im/pairing-requests', conditionalGet(), (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    return c.json({ requests: requireIm(ctx).listPairingRequests(ctx.team.id) });
-  });
-
-  app.get('/api/teams/:id/im/diagnostics', conditionalGet(), (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const connId = c.req.query('connId');
-    const rawLimit = c.req.query('limit');
-    const limit = rawLimit === undefined ? undefined : Number(rawLimit);
-    return c.json({
-      events: requireIm(ctx).listDiagnostics(ctx.team.id, { connId, limit }),
-    });
-  });
-
-  app.post('/api/teams/:id/im/pairing-requests/:requestId/approve', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const record = await requireIm(ctx).decidePairingRequest(
-      ctx.team.id,
-      c.req.param('requestId'),
-      'approved',
-    );
-    return c.json({ request: record });
-  });
-
-  app.post('/api/teams/:id/im/pairing-requests/:requestId/reject', async (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    const record = await requireIm(ctx).decidePairingRequest(
-      ctx.team.id,
-      c.req.param('requestId'),
-      'rejected',
-    );
-    return c.json({ request: record });
-  });
 }

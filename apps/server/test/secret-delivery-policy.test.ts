@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { mailAccount, secret, user } from '../src/db/schema.js';
+import { secret } from '../src/db/schema.js';
 import { createSecret, openSecretValues, updateSecret } from '../src/services/secrets.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -135,27 +135,6 @@ describe('secret delivery policy', () => {
     });
     expect(await (await patch(id, { http: policy })).json()).toMatchObject({ policyRevision: 1 });
     expect(await (await patch(id, { value: 'v2' })).json()).toMatchObject({ policyRevision: 2 });
-  });
-
-  test('a secret linked to a mail account cannot become http', async () => {
-    const id = ((await (await post({ name: 'T', value: 'v1' })).json()) as { id: string }).id;
-    const owner = s.db.select().from(user).all()[0];
-    if (!owner) throw new Error('test server has no user');
-    s.db
-      .insert(mailAccount)
-      .values({
-        id: 'mail-1',
-        teamId: s.team.id,
-        userId: owner.id,
-        provider: 'imap',
-        mailbox: 'inbox@example.com',
-        status: 'disconnected',
-        secretId: id,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    expect((await patch(id, { delivery: 'http', http: policy })).status).toBe(400);
   });
 
   test('the table refuses a row whose columns disagree with its delivery', () => {

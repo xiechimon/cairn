@@ -48,7 +48,7 @@ import {
   ArchivedProjectBar,
   type ArchivedProjectState,
 } from './archived-project-bar.js';
-import { ArtifactBody, ArtifactFocusSwitch, useActiveArtifact } from './artifact/artifact-panel.js';
+import { ArtifactBody, ArtifactFocusSwitch } from './artifact/artifact-panel.js';
 import {
   ARTIFACT_FROM_PARAM,
   artifactFromOf,
@@ -56,7 +56,6 @@ import {
   withArtifact,
 } from './artifact/artifact-route.js';
 import { BrowserGlobeButton, BrowserPane, useAgentBrowser, useBrowserDot } from './browser-pane.js';
-import { useDesignComposer } from './design/design-composer.js';
 import { ARTIFACT_NAME_PARAM, ARTIFACT_PARAM, type FileTarget } from './file-pane.js';
 import { LoadingComposer } from './loading-composer.js';
 import { MachineChip, MachinesPanel } from './machines-panel.js';
@@ -269,12 +268,6 @@ export function HomeC({
       }),
     [machines, coordinatorMachineId, defaultMachineId],
   );
-  const sendDesignComments =
-    archived === null && surface.onSend != null
-      ? (ids: readonly string[]) =>
-          Promise.resolve(surface.onSend?.(t('按下面的批注改。'), projectId, ids))
-      : undefined;
-  const designComposer = useDesignComposer(useActiveArtifact());
   const paneShown = true;
   const narrow = useNarrow();
   const wide = usePanelDocked();
@@ -1013,12 +1006,7 @@ export function HomeC({
       <MemoryPanel live={live} teamId={teamId} project={memoryProject} />
     </div>
   ) : activePane === 'artifact' && activeFile !== null ? (
-    <ArtifactBody
-      target={activeFile}
-      active={!layout.panelHidden}
-      closePanel={collapsePanel}
-      sendComments={sendDesignComments}
-    />
+    <ArtifactBody target={activeFile} active={!layout.panelHidden} closePanel={collapsePanel} />
   ) : (
     <SidePanelLauncher availablePanes={launchablePanes} onOpen={(next) => openSidePane(next)} />
   );
@@ -1239,7 +1227,7 @@ export function HomeC({
                 archived !== null || modelsBlocked
                   ? undefined
                   : surface.onSend != null
-                    ? (text: string) => surface.onSend?.(text, projectId, designComposer?.ids)
+                    ? (text: string) => surface.onSend?.(text, projectId)
                     : live
                       ? undefined
                       : () => {}
@@ -1251,7 +1239,6 @@ export function HomeC({
               onStop={archived === null ? surface.onStop : undefined}
               composerReplacement={archivedBar}
               hideComposer={setupEmpty}
-              pendingComments={archived === null ? designComposer : null}
               earlier={surface.earlier}
               onSettings={() => navigate(COORDINATOR_ROUTING_HREF)}
               todoGlances={todoGlances}

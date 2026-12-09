@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { I18nProvider } from '../src/i18n/provider.js';
 import {
   type OarDiffFileStatus,
   type OarDiffMode,
@@ -38,9 +39,12 @@ function files(count: number): OarInspectorDiffFile[] {
 
 function render(props: Partial<OarInspectorDiffPanelProps> = {}): string {
   return renderToStaticMarkup(
-    createElement(OarInspectorDiffPanel, {
-      files: [],
-      ...props,
+    createElement(I18nProvider, {
+      initialLocale: 'en',
+      children: createElement(OarInspectorDiffPanel, {
+        files: [],
+        ...props,
+      }),
     }),
   );
 }

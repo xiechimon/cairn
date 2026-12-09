@@ -8,9 +8,9 @@ import {
   type SkillLifecycle,
 } from '@cairn/shared';
 import { parseSkillFrontmatter } from '@cairn/shared/skill-frontmatter';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { skillAudit, skillLearningEvent, skillState } from '../db/schema.js';
+import { skillAudit, skillState } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { NotFoundError } from './builds.js';
 import {
@@ -135,42 +135,6 @@ function auditTimes(db: Db, skillIds: readonly string[]): AuditTimes {
   return times;
 }
 
-function learnedContents(db: Db): { content: Map<string, string>; audit: AuditTimes } {
-  const events = db
-    .select({
-      skillId: skillLearningEvent.skillId,
-      action: skillLearningEvent.action,
-      createdAt: skillLearningEvent.createdAt,
-      previousContent: skillLearningEvent.previousContent,
-      createdContent: skillLearningEvent.createdContent,
-    })
-    .from(skillLearningEvent)
-    .where(and(eq(skillLearningEvent.status, 'applied'), isNotNull(skillLearningEvent.skillId)))
-    .orderBy(asc(skillLearningEvent.createdAt))
-    .all();
-  const audit = auditTimes(db, [...new Set(events.flatMap((event) => event.skillId ?? []))]);
-  const content = new Map<string, string>();
-  for (const event of events) {
-    const id = event.skillId;
-    if (id === null || event.createdContent === null) continue;
-    if (event.createdAt <= (audit.deletedAt.get(id) ?? -1)) continue;
-    if (event.action === 'create' || content.get(id) === event.previousContent) {
-      content.set(id, event.createdContent);
-    } else {
-      content.delete(id);
-    }
-  }
-  return { content, audit };
-}
-
-function entryContent(dir: string): string | null {
-  try {
-    return readFileSync(join(dir, SKILL_ENTRY_FILE), 'utf8');
-  } catch {
-    return null;
-  }
-}
-
 interface LifecycleInputs {
   state: Map<string, StateRow>;
   managed: Set<string>;
@@ -178,26 +142,13 @@ interface LifecycleInputs {
 }
 
 function lifecycleInputs(db: Db, skills: readonly { id: string; dir: string }[]): LifecycleInputs {
-  const state = stateRows(
-    db,
-    skills.map((skill) => skill.id),
-  );
-  const learned = learnedContents(db);
+  const ids = skills.map((skill) => skill.id);
+  const state = stateRows(db, ids);
+  const audit = auditTimes(db, ids);
   return {
     state,
-    managed: new Set(
-      skills
-        .filter((skill) => {
-          const written = learned.content.get(skill.id);
-          return (
-            written !== undefined &&
-            state.get(skill.id)?.archivedAt == null &&
-            entryContent(skill.dir) === written
-          );
-        })
-        .map((skill) => skill.id),
-    ),
-    authored: learned.audit.authoredAt,
+    managed: new Set(),
+    authored: audit.authoredAt,
   };
 }
 
@@ -239,7 +190,7 @@ function archiveRoot(skillsDir: string): string {
   return join(skillsDir, SKILL_ARCHIVE_DIR);
 }
 
-function archiveSkill(
+export function archiveSkill(
   db: Db,
   skillsDir: string,
   skill: { id: string; dir: string; dirName: string },

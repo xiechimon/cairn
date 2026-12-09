@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { TailnetPeer } from '@cairn/shared';
 import {
   MACHINE_ENROLL_TTL_MS,
   type RunnerBootstrapErrorKind,
@@ -22,7 +23,16 @@ import type { KeySecretBox } from '../lib/secret-box.js';
 import type { MachineDeps } from './machine-deps.js';
 import { confirmEnrollment, createEnrollment, type EnrollmentBook } from './machine-enrollment.js';
 import { buildRunnerBootstrapScript } from './runner-bootstrap-script.js';
-import { peerAddress, type TailnetPeerView } from './tailnet-peers.js';
+
+export type TailnetPeerView = Omit<TailnetPeer, 'enrolledMachineId'> & {
+  tailscaleIPs: string[];
+  dnsName: string | null;
+  keyExpiry: number | null;
+};
+
+function peerAddress(peer: Pick<TailnetPeerView, 'tailscaleIPs' | 'dnsName'>): string | null {
+  return peer.tailscaleIPs[0] ?? peer.dnsName;
+}
 
 export interface RunnerSshInput {
   transport: 'tailscale' | 'ssh';

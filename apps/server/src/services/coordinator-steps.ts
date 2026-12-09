@@ -27,7 +27,6 @@ import {
   chiefThread,
   chiefTurnUsage,
   coordinatorInput,
-  machine,
   provider,
   type StepFallbackRow,
   type StepRanModel,
@@ -54,7 +53,6 @@ import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-
 import { chiefRowOf, stepScopeProject } from './chief-rows.js';
 import { isOwnerTurn } from './chief-store.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
-import { scanTeamSkills } from './computer-skills.js';
 import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-context.js';
 import {
   clearRelayResponsiveness,
@@ -75,15 +73,16 @@ import {
 } from './machine-deps.js';
 import { injectMemoryDocuments } from './memory.js';
 import { settleMemoryEditTurn } from './memory-edit-turns.js';
+import { resolveSessionMemoryPrompt } from './memory-prefix-cache.js';
 import { recallMemorySection } from './memory-recall.js';
 import { ranModel } from './model-fallback.js';
-import { machineServesOwnComputer } from './own-computer.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { projectTurnContextTraced } from './project-instructions.js';
 import { convertProviderSchedules } from './provider-schedule-conversion.js';
 import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep, isValidTimezone, serverTimezone } from './schedules.js';
+import { scanTeamSkills } from './skills.js';
 import { acquireChiefStepLease, nextClaimGeneration } from './step-lease.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { costFromRates, ratesForModel } from './token-usage-cost.js';
@@ -526,18 +525,7 @@ function ownerWordsOfTurn(db: Db, stepRow: StepRow, threadRow: ThreadRow): strin
 
 function offlineOwnBrowserNote(deps: MachineDeps, threadRow: ThreadRow): string | null {
   if (!isOwner(deps.db, threadRow.userId)) return null;
-  const hosts = deps.db
-    .select({
-      id: machine.id,
-      name: machine.name,
-      retiredAt: machine.retiredAt,
-      apiKeyId: machine.apiKeyId,
-      capabilities: machine.capabilities,
-    })
-    .from(machine)
-    .where(eq(machine.teamId, threadRow.teamId))
-    .all()
-    .filter((row) => machineServesOwnComputer(row, OWN_BROWSER_TOOL));
+  const hosts: { id: string; name: string }[] = [];
   if (hosts.length === 0) return null;
   if (hosts.some((row) => deps.machineHub.isConnected(row.id))) return null;
   return `Owner browser (${OWN_BROWSER_TOOL}): offline (${hosts.map((row) => row.name).join(', ')})`;
@@ -584,10 +572,12 @@ export function chiefTurnContext(
               fileCount: fresh.fileCount,
             };
           })();
-  const memories = [
+  const rawMemories = [
     ...injected.memories,
     { title: '记忆文件', content: `${injected.fileCount} 个；用 memories 按需读取。` },
   ];
+  const promptMemory = resolveSessionMemoryPrompt(threadRow.id, rawMemories, undefined, deps.db);
+  const memories = [...promptMemory.prefixEntries, ...promptMemory.tailEntries];
   const project = projectTurnContextTraced(deps.db, {
     teamId: threadRow.teamId,
     agentId,

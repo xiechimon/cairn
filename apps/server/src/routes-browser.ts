@@ -1,0 +1,96 @@
+import {
+  type ComputerRecord,
+  computerControlLeaseSchema,
+  openComputerScreenSchema,
+} from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import { type Context, Hono } from 'hono';
+import type { AppContext } from './context.js';
+import { computer, machine } from './db/schema.js';
+import { conditionalGet } from './lib/conditional-get.js';
+import { HttpError } from './lib/errors.js';
+import { pairedDeviceIdOf } from './lib/token-auth.js';
+import { zodJson } from './routes-helpers.js';
+import { browserScreensOf } from './services/browser-screen.js';
+
+const leaseIdBodySchema = computerControlLeaseSchema.pick({ leaseId: true }).strict();
+
+export function createBrowserRoutes(ctx: AppContext) {
+  const checkedTeam = (c: Context): string => {
+    if (c.req.param('teamId') !== ctx.team.id) throw new HttpError(404, 'team not found');
+    c.header('cache-control', 'no-store');
+    c.header('referrer-policy', 'no-referrer');
+    return ctx.team.id;
+  };
+
+  return new Hono()
+    .get('/api/computers', conditionalGet(), (c) => {
+      const rows = ctx.db
+        .select({ row: computer, machineRow: machine })
+        .from(computer)
+        .innerJoin(machine, eq(machine.id, computer.machineId))
+        .where(and(eq(computer.teamId, ctx.team.id), eq(computer.kind, 'browser')))
+        .all();
+      const computers: ComputerRecord[] = rows.map(({ row, machineRow }) => ({
+        id: row.id,
+        kind: row.kind,
+        scopeKey: row.scopeKey,
+        state: machineRow.online ? row.state : 'stopped',
+        controlHolder: row.controlHolder,
+        handoffReason: row.handoffReason,
+        machine: {
+          id: machineRow.id,
+          name: machineRow.name,
+          online: machineRow.online,
+          capabilities: machineRow.capabilities,
+        },
+        activity: null,
+      }));
+      return c.json({ computers });
+    })
+    .use('/api/teams/:teamId/computers/:computerId/*', async (c, next) => {
+      if (!['POST', 'PATCH', 'DELETE'].includes(c.req.method)) return next();
+      if (!/^application\/json(?:\s*;|$)/i.test(c.req.header('content-type') ?? '')) {
+        throw new HttpError(415, 'browser control requires an application/json request');
+      }
+      return next();
+    })
+    .post(
+      '/api/teams/:teamId/computers/:computerId/screen',
+      zodJson(openComputerScreenSchema),
+      (c) => {
+        const teamId = checkedTeam(c);
+        const body = c.req.valid('json');
+        return c.json(
+          browserScreensOf(ctx).open(
+            teamId,
+            ctx.user.id,
+            c.req.param('computerId'),
+            body,
+            pairedDeviceIdOf(c),
+          ),
+          201,
+        );
+      },
+    )
+    .post('/api/teams/:teamId/computers/:computerId/control', (c) => {
+      const teamId = checkedTeam(c);
+      return c.json(
+        browserScreensOf(ctx).acquireControl(teamId, ctx.user.id, c.req.param('computerId')),
+        201,
+      );
+    })
+    .patch('/api/teams/:teamId/computers/:computerId/control', zodJson(leaseIdBodySchema), (c) => {
+      const teamId = checkedTeam(c);
+      const { leaseId } = c.req.valid('json');
+      return c.json(
+        browserScreensOf(ctx).renewControl(teamId, ctx.user.id, c.req.param('computerId'), leaseId),
+      );
+    })
+    .delete('/api/teams/:teamId/computers/:computerId/control', zodJson(leaseIdBodySchema), (c) => {
+      const teamId = checkedTeam(c);
+      const { leaseId } = c.req.valid('json');
+      browserScreensOf(ctx).releaseControl(teamId, ctx.user.id, c.req.param('computerId'), leaseId);
+      return c.json({ released: true });
+    });
+}

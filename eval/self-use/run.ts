@@ -21,13 +21,12 @@ import {
 } from './harness.js';
 import { sandboxAvailable } from './sandbox.js';
 
-export const SCENARIOS = ['digest', 'mail', 'wechat', 'computer', 'code-task'] as const;
+export const SCENARIOS = ['digest', 'wechat', 'computer', 'code-task'] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
 /** Hard cost cap of one repetition; each scenario enforces it itself and ends `incomplete` past it. */
 export const CAPS_USD: Record<ScenarioName, number> = {
   digest: 0.3,
-  mail: 0.3,
   wechat: 1,
   computer: 2,
   'code-task': 1,
@@ -72,11 +71,6 @@ const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }
     scenarios: ['digest'],
   },
   {
-    pattern:
-      /^apps\/server\/src\/(services\/(mail|connector-broker)|routes-mail)|^eval\/self-use\/(mail|fixtures\/imap)/,
-    scenarios: ['mail'],
-  },
-  {
     pattern: /^apps\/server\/src\/(services\/im\/|routes-im)|^eval\/self-use\/wechat/,
     scenarios: ['wechat'],
   },
@@ -92,7 +86,7 @@ const AFFECTED: readonly { pattern: RegExp; scenarios: readonly ScenarioName[] }
   },
   {
     pattern: /^apps\/server\/src\/coordinator\/|^eval\/self-use\/(harness|classify|run)/,
-    scenarios: ['digest', 'mail'],
+    scenarios: ['digest'],
   },
 ];
 
@@ -223,10 +217,6 @@ export const RUNNERS: Record<ScenarioName, () => Promise<ScenarioRunner>> = {
   digest: async () => {
     const { runDigestTrial } = await import('./digest.js');
     return async (key) => reportOf(await runDigestTrial(key));
-  },
-  mail: async () => {
-    const { runMailTrial } = await import('./mail.js');
-    return async (key) => reportOf(await runMailTrial(key));
   },
   wechat: async () => {
     const { runWechatTrial } = await import('./wechat.js');

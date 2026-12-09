@@ -373,14 +373,6 @@ describe('body dual-name compatibility: kind (the spec 12 contract) and repoKind
     expect(r.status).toBe(400);
   });
 
-  test('legacy hosted unbroken: kind=hosted -> 201 + the bare repo created (repoName in place)', async () => {
-    const r = await postCreate({ name: 'p-hosted', kind: 'hosted' });
-    expect(r.status).toBe(201);
-    expect(r.body.repoKind).toBe('hosted');
-    expect(typeof r.body.repoName).toBe('string');
-    expect(String(r.body.cloneUrl)).toContain('/git/');
-  });
-
   test('the no-repo default surface unbroken: name alone -> 201, the record has no repoKind/localPath', async () => {
     const r = await postCreate({ name: 'p-plain' });
     expect(r.status).toBe(201);

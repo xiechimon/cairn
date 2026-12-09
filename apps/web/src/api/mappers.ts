@@ -61,7 +61,6 @@ import {
   STALL_TEXT_KEYS,
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
-  skillLearningNoticeContentSchema,
   stallNoticeSchema,
   subagentLabelOf,
   subagentLiveProgressSchema,
@@ -1359,20 +1358,6 @@ function collectChiefStream(
               : null;
       } catch {
         parsed = null;
-      }
-      const skillNotice = skillLearningNoticeContentSchema.safeParse(parsed);
-      if (skillNotice.success) {
-        items.push({
-          kind: 'skill-learning-notice',
-          id: m.id,
-          eventId: skillNotice.data.eventId,
-          action: skillNotice.data.action,
-          skillId: skillNotice.data.skillId,
-          skillName: skillNotice.data.skillName,
-          summary: skillNotice.data.summary,
-          undoneAt: skillNotice.data.undoneAt ?? null,
-        });
-        continue;
       }
       const stall = stallNoticeSchema.safeParse(parsed);
       if (stall.success) {

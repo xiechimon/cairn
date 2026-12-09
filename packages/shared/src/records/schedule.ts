@@ -54,6 +54,7 @@ const scheduleInputSchema = z.object({
   missedRunWindowMs: z.number().int().positive().optional(),
   precheckCommand: z.string().trim().min(1).max(4000).nullable().optional(),
   precheckTimeoutMs: z.number().int().positive().max(120_000).optional(),
+  skipIfRunning: z.boolean().optional(),
 });
 
 export const createScheduleBodySchema = z
@@ -181,6 +182,7 @@ export const scheduleRecordSchema = z.object({
   pausedReason: z.string().nullable(),
   precheckCommand: z.string().nullable(),
   precheckTimeoutMs: z.number().int(),
+  skipIfRunning: z.boolean().optional(),
   consecutiveFailures: z.number().int().nonnegative(),
   retryCount: z.number().int().nonnegative(),
   lastTriggerKey: z.string().nullable(),

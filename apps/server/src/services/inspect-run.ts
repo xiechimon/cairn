@@ -21,9 +21,9 @@ import { otelConfigEnv, otlpTraceIdOfBuild, parseOtlpTarget } from '@cairn/share
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefThread, message, session, todo, todoTransition, tokenUsage } from '../db/schema.js';
+import { type BuildOutcome, classifyBuildCause } from '../lib/build-cause.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { type BuildOutcome, classifyBuildCause } from '../reliability-report.js';
 import { messageText } from './conversation-page.js';
 import { readOarStreamFileRecords } from './oar-stream-store.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';

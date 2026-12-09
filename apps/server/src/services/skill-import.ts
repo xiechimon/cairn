@@ -1,6 +1,16 @@
-import { type Dirent, readdirSync, readFileSync, type Stats, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { execFile } from 'node:child_process';
+import {
+  type Dirent,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  type Stats,
+  statSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { promisify } from 'node:util';
 import {
   type CreateSkillBody,
   type ImportSkillBody,
@@ -27,7 +37,6 @@ import {
   samePathOrInside,
 } from '../lib/local-source.js';
 import { NotFoundError } from './builds.js';
-import { copyComputerSkillToManaged } from './computer-skills.js';
 import { userTokenOrNull } from './github-connection.js';
 import {
   gitBlobSha,
@@ -46,7 +55,10 @@ import {
   type SkillAuditActor,
   scanLocalSkills,
   updateLocalSkill,
+  verifySkillIntegrity,
 } from './skills.js';
+
+const execFileAsync = promisify(execFile);
 
 export type SkillImportFetch = (
   input: string | URL,
@@ -704,16 +716,7 @@ export async function importSkill(
     body.localPath === undefined &&
     body.url === undefined
   ) {
-    return copyComputerSkillToManaged(
-      {
-        db: opts.db,
-        skillsDir: opts.skillsDir,
-        dataDir: opts.dataDir,
-        teamId: opts.teamId,
-        actor: opts.actor,
-      },
-      body.computerSkillId,
-    );
+    throw new NotFoundError(`skill ${body.computerSkillId}`);
   }
   let collected: Collected;
   let kind: 'localPath' | 'github';
@@ -806,7 +809,10 @@ function skillModifiedError(sid: string, source: SkillSourceRecord): HttpError {
 }
 
 export function isSkillModified(source: SkillSourceRecord, skillDir: string): boolean {
-  return source.installedHash !== undefined && hashSkillDir(skillDir) !== source.installedHash;
+  return (
+    source.installedHash !== undefined &&
+    !verifySkillIntegrity(skillDir, source.installedHash).intact
+  );
 }
 
 function mayOverwriteLocalChanges(source: SkillSourceRecord, skillDir: string): boolean {
@@ -1012,6 +1018,72 @@ export function skillSourceStatus(
     modified,
     localChangesUnknown,
   };
+}
+
+export async function importSkillFromGit(
+  opts: SkillImportOpts,
+  input: { repoUrl: string; skillPath?: string; ref?: string; name?: string },
+): Promise<SkillRecord> {
+  const stage = mkdtempSync(join(tmpdir(), 'cairn-skill-git-'));
+  try {
+    const cloneArgs = [
+      'clone',
+      '--depth',
+      '1',
+      '--single-branch',
+      ...(input.ref ? ['--branch', input.ref] : []),
+      input.repoUrl,
+      stage,
+    ];
+    await execFileAsync('git', cloneArgs, {
+      timeout: opts.timeoutMs ?? SKILL_IMPORT_FETCH_TIMEOUT_MS,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    const { stdout: headSha } = await execFileAsync('git', ['-C', stage, 'rev-parse', 'HEAD'], {
+      timeout: 5_000,
+    });
+    const commit = headSha.trim();
+    const skillDir = input.skillPath ? join(stage, input.skillPath) : stage;
+    const realStage = requireRealpath(stage);
+    const realSkillDir = requireRealpath(skillDir);
+    if (!samePathOrInside(realSkillDir, realStage)) {
+      throw new HttpError(400, 'invalid skillPath: escapes cloned repository');
+    }
+    const collected = collectFromLocalPath(realSkillDir, opts);
+    collected.commit = commit;
+    const entry = collected.files.find((f) => f.path === SKILL_ENTRY_FILE);
+    if (!entry) {
+      throw new HttpError(400, `cloned repository does not contain ${SKILL_ENTRY_FILE}`);
+    }
+    const fm = parseSkillFrontmatter(entry.content);
+    const skillName = input.name ?? fm.name;
+    if (!skillName || !SKILL_DIR_NAME_RE.test(skillName)) {
+      throw new HttpError(400, 'invalid or missing skill name in SKILL.md frontmatter');
+    }
+    const description = fm.description ?? skillName;
+    const created = createLocalSkill(opts, {
+      name: skillName,
+      description,
+      files: collected.files,
+    });
+    const resolved = resolveLocalSkill(opts.skillsDir, created.id);
+    const sourceHash = skillContentHash(collected.blobs);
+    await writeSkillSource(opts.skillSourcesPath, {
+      skillId: created.id,
+      kind: 'github',
+      ref: input.repoUrl,
+      importedAt: nowMs(),
+      refreshedAt: null,
+      teamId: opts.teamId,
+      commit,
+      sourceHash,
+      ...(resolved !== null ? { installedHash: hashSkillDir(resolved.dir) } : {}),
+      latest: { hash: sourceHash, commit, checkedAt: nowMs() },
+    });
+    return created;
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 export function skillImportOptsOf(ctx: AppContext, teamId: string): SkillImportOpts {

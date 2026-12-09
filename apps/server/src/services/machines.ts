@@ -43,7 +43,6 @@ import { NotFoundError } from './builds.js';
 import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
 import { turnFileSource } from './file-source.js';
-import { applyComputerPresence } from './machine-computer-presence.js';
 import {
   type MachineDeps,
   ownedStep,
@@ -773,7 +772,7 @@ export function markPresence(
       .run();
     return {
       retiredIds: retired,
-      computerChanged: applyComputerPresence(db, machineId, row.teamId, body.computers, nowMs()),
+      computerChanged: false,
     };
   });
   notifyRetiredMachines(deps, row.teamId, retiredIds);

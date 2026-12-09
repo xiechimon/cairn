@@ -11,7 +11,6 @@ import { openDbWithHandle } from '../src/db/client.js';
 import {
   antigravitySubscription,
   imConnection,
-  mailAccount,
   message,
   project,
   provider,
@@ -426,19 +425,6 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
         })
         .run();
       srcOpened.db
-        .insert(mailAccount)
-        .values({
-          id: 'mail1',
-          teamId: 't1',
-          userId: 'u1',
-          provider: 'imap',
-          mailbox: 'ops@example.com',
-          status: 'watching',
-          createdAt: 1000,
-          updatedAt: 1000,
-        })
-        .run();
-      srcOpened.db
         .insert(provider)
         .values({
           id: 'prov1',
@@ -520,7 +506,6 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
       expect(importRes.restarting).toBe(true);
       expect(importRes.pausedImConnections).toBe(1);
       expect(importRes.pausedSchedules).toBe(1);
-      expect(importRes.pausedMailAccounts).toBe(1);
       expect(importRes.clearedCredentials).toBe(3);
       expect(importRes.resealedCredentials).toBe(0);
       expect(importRes.counts).toEqual({ projects: 1, todos: 1, messages: 1 });
@@ -552,11 +537,6 @@ describe('createBackupService end-to-end backup, export, and restore', () => {
         'custom-llm',
       );
       expect(importedProv?.apiKey).toBeNull();
-      const importedMail = afterImportDb.sqlite
-        .prepare("SELECT status, lastError FROM mail_account WHERE id = 'mail1'")
-        .get() as { status: string; lastError: string | null };
-      expect(importedMail.status).toBe('disconnected');
-      expect(importedMail.lastError).toMatch(/paused/i);
       const importedProj = afterImportDb.sqlite
         .prepare("SELECT name FROM project WHERE id = 'p1'")
         .get() as { name: string } | undefined;

@@ -91,34 +91,19 @@ const RETAINED_MODULES: readonly RetainedModule[] = [
     symbols: ['MemoryHold', 'resolveMemoryHoldThresholds'],
   },
   {
-    rel: 'computer/provider.ts',
-    load: () => import('../src/computer/provider.js'),
+    rel: 'browser/refusal.ts',
+    load: () => import('../src/browser/refusal.js'),
     symbols: ['ComputerRefusal'],
   },
   {
-    rel: 'computer/dispatch.ts',
-    load: () => import('../src/computer/dispatch.js'),
-    symbols: ['createComputerDispatcher'],
+    rel: 'browser/agent-browser.ts',
+    load: () => import('../src/browser/agent-browser.js'),
+    symbols: ['runAgentBrowserTool', 'agentBrowserSessionName'],
   },
   {
-    rel: 'computer/presence.ts',
-    load: () => import('../src/computer/presence.js'),
-    symbols: ['ComputerPresenceReporter'],
-  },
-  {
-    rel: 'computer/staging.ts',
-    load: () => import('../src/computer/staging.js'),
-    symbols: ['ensureStepWorkspace'],
-  },
-  {
-    rel: 'computer/real-screen.ts',
-    load: () => import('../src/computer/real-screen.js'),
-    symbols: ['RealScreen'],
-  },
-  {
-    rel: 'computer/own-browser.ts',
-    load: () => import('../src/computer/own-browser.js'),
-    symbols: ['createOwnBrowser'],
+    rel: 'browser/agent-browser-stream.ts',
+    load: () => import('../src/browser/agent-browser-stream.js'),
+    symbols: ['connectAgentBrowserScreen'],
   },
 ];
 

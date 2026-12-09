@@ -10,14 +10,15 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { validator } from 'hono/validator';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { type agentMemory, project } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
-import { notFound } from './lib/errors.js';
+import { notFound, parseWith } from './lib/errors.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
 import { assertDeviceActive } from './services/paired-devices.js';
-import { isPersonalSpace } from './services/personal-space.js';
+import { isPersonalSpace } from './services/project-scope.js';
 
 export const SESSION_COOKIE = BRAND.sessionCookieName;
 
@@ -79,6 +80,17 @@ export async function jsonBody(c: Context): Promise<unknown> {
   const body = await c.req.json().catch(() => null);
   assertDeviceActive(c);
   return body;
+}
+
+export function zodJson<T extends z.ZodType>(schema: T) {
+  return validator('json', (value: z.input<T>, c): z.output<T> => {
+    assertDeviceActive(c);
+    return parseWith(schema, value, 'body');
+  });
+}
+
+export function zodQuery<T extends z.ZodType>(schema: T) {
+  return validator('query', (value): z.output<T> => parseWith(schema, value, 'query'));
 }
 
 export function requestOrigin(c: Context): string {

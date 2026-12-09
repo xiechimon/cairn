@@ -1,8 +1,5 @@
-import type { ComputerCall, ComputerFrame } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { type AgentBrowserExec, runAgentBrowserTool } from '../src/computer/agent-browser.js';
-import { createComputerDispatcher } from '../src/computer/dispatch.js';
-import type { OwnBrowser } from '../src/computer/own-browser.js';
+import { type AgentBrowserExec, runAgentBrowserTool } from '../src/browser/agent-browser.js';
 
 const install = {
   binary: '/tools/agent-browser',
@@ -103,44 +100,6 @@ describe('daemon browser argument repair and isolated secret fill', () => {
     expect(subcommands).toContainEqual(['wait', '--text', 'Saved']);
   });
 
-  test('user_computer_browser repairs command scripts before passing to Browser MCP', async () => {
-    const received: string[] = [];
-    const ownBrowser: OwnBrowser = {
-      async run(_session, commands) {
-        received.push(commands);
-        return { kind: 'done', text: '✓ ok', images: [] };
-      },
-      async killAll() {},
-    };
-    const frames: ComputerFrame[] = [];
-    const dispatcher = createComputerDispatcher({
-      client: {
-        computerFrames: async (_id, body) => {
-          frames.push(...body.frames);
-          return { ok: true, cancelled: false };
-        },
-      },
-      ownBrowser,
-      cairnOrigins: [],
-    });
-
-    const call: ComputerCall = {
-      callId: 'a'.repeat(64),
-      stepId: 'step-1',
-      tool: 'user_computer_browser',
-      params: {
-        name: 'user_computer_browser',
-        arguments: {
-          commands: ['open https://example.com --tab 4', 'click - link "Go" [ref=e8]'],
-        },
-      },
-      deadlineAt: Date.now() + 60_000,
-    };
-    await dispatcher.dispatch(call);
-    expect(received).toEqual(['goto https://example.com\nclick e8']);
-    expect(frames.at(-1)).toMatchObject({ kind: 'done', text: '✓ ok' });
-  });
-
   test('submit_secret redeems server secrets without plaintext in params, checks live origin, and redacts any echo', async () => {
     const SECRET_VALUE = 'super-vault-secret-9412';
     const { exec, calls } = fakeExec((args) => {
@@ -159,55 +118,33 @@ describe('daemon browser argument repair and isolated secret fill', () => {
       return { success: true, data: {}, error: null };
     });
 
-    const frames: ComputerFrame[] = [];
-    let fetchedCallId: string | null = null;
-    const dispatcher = createComputerDispatcher({
-      client: {
-        computerFrames: async (_id, body) => {
-          frames.push(...body.frames);
-          return { ok: true, cancelled: false };
-        },
-        downloadBrowserSecrets: async (callId) => {
-          fetchedCallId = callId;
-          return {
-            secrets: [
-              {
-                secretName: 'DEMO_LOGIN_PASS',
-                approvedOrigin: 'https://login.test',
-                value: SECRET_VALUE,
-              },
-            ],
-          };
-        },
-      },
-      agentBrowser: () => install,
-      agentBrowserExec: exec,
-      cairnOrigins: [],
-    });
-
-    const callId = 'b'.repeat(64);
-    await dispatcher.dispatch({
-      callId,
-      stepId: 'step-1',
-      tool: 'browser_act',
-      params: {
+    const result = await runAgentBrowserTool(
+      'browser_act',
+      {
         actions: [{ kind: 'submit_secret', ref: '@e2', secret: 'DEMO_LOGIN_PASS' }],
       },
-      deadlineAt: Date.now() + 60_000,
-      agentBrowser: 'agent-browser',
-      computerGrant: 'browser',
-    });
+      {
+        install,
+        signal: new AbortController().signal,
+        deadlineAt: Date.now() + 60_000,
+        session: 's-secret',
+        cairnOrigins: [],
+        exec,
+        browserSecrets: [
+          {
+            secretName: 'DEMO_LOGIN_PASS',
+            approvedOrigin: 'https://login.test',
+            value: SECRET_VALUE,
+          },
+        ],
+      },
+    );
 
-    expect(fetchedCallId).toBe(callId);
     expect(
       calls.some((c) => c.includes('fill') && c.includes('@e2') && c.includes(SECRET_VALUE)),
     ).toBe(true);
-    const done = frames.at(-1);
-    expect(done?.kind).toBe('done');
-    if (done?.kind === 'done') {
-      expect(done.text).not.toContain(SECRET_VALUE);
-      expect(done.text).toContain('[REDACTED]');
-    }
+    expect(result.text).not.toContain(SECRET_VALUE);
+    expect(result.text).toContain('[REDACTED]');
   });
 
   test('submit_secret refuses if live page origin does not match approvedOrigin or if plaintext text/value is provided', async () => {
@@ -217,42 +154,31 @@ describe('daemon browser argument repair and isolated secret fill', () => {
       return { success: true, data: {}, error: null };
     });
 
-    const frames: ComputerFrame[] = [];
-    const dispatcher = createComputerDispatcher({
-      client: {
-        computerFrames: async (_id, body) => {
-          frames.push(...body.frames);
-          return { ok: true, cancelled: false };
+    await expect(
+      runAgentBrowserTool(
+        'browser_act',
+        {
+          actions: [{ kind: 'submit_secret', ref: '@e2', secret: 'DEMO_LOGIN_PASS' }],
         },
-        downloadBrowserSecrets: async () => ({
-          secrets: [
+        {
+          install,
+          signal: new AbortController().signal,
+          deadlineAt: Date.now() + 60_000,
+          session: 's-evil',
+          cairnOrigins: [],
+          exec,
+          browserSecrets: [
             {
               secretName: 'DEMO_LOGIN_PASS',
               approvedOrigin: 'https://login.test',
               value: SECRET_VALUE,
             },
           ],
-        }),
-      },
-      agentBrowser: () => install,
-      agentBrowserExec: exec,
-      cairnOrigins: [],
-    });
-
-    await dispatcher.dispatch({
-      callId: 'c'.repeat(64),
-      stepId: 'step-1',
-      tool: 'browser_act',
-      params: {
-        actions: [{ kind: 'submit_secret', ref: '@e2', secret: 'DEMO_LOGIN_PASS' }],
-      },
-      deadlineAt: Date.now() + 60_000,
-      agentBrowser: 'agent-browser',
-      computerGrant: 'browser',
-    });
+        },
+      ),
+    ).rejects.toThrow(/approvedOrigin|origin/i);
 
     expect(calls.some((c) => c.includes('fill'))).toBe(false);
-    expect(frames.at(-1)).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
 
     await expect(
       runAgentBrowserTool(

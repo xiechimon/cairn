@@ -10,9 +10,9 @@ import { HttpError } from './lib/errors.js';
 import { limitApiRequestBody } from './lib/request-body-limit.js';
 import { runWithLocale } from './lib/request-locale.js';
 import { registerTokenAuth } from './lib/token-auth.js';
-import { registerRoutes } from './routes.js';
-import { registerMachineAuth, registerMachineRoutes } from './routes-machine.js';
-import { registerRemoteRoutes } from './routes-remote.js';
+import { createRoutes } from './routes.js';
+import { createMachineRoutes, registerMachineAuth } from './routes-machine.js';
+import { createRemoteRoutes } from './routes-remote.js';
 import { resolveBrowserSession } from './services/browser-session.js';
 import { NotFoundError } from './services/builds.js';
 import {
@@ -22,7 +22,6 @@ import {
   touchPairedDevice,
 } from './services/paired-devices.js';
 import { PhaseTransitionError } from './services/phase.js';
-import { webrtcSignalOf } from './services/webrtc-signal.js';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -44,7 +43,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.map': 'application/json',
 };
 
-const API_PREFIXES = ['/api/', '/git/', '/_mp/'];
+const API_PREFIXES = ['/api/', '/_mp/'];
 const HASHED_ASSET_PREFIX = 'assets/';
 const HASHED_ASSET_CACHE = 'public, max-age=31536000, immutable';
 const UNHASHED_FILE_CACHE = 'public, max-age=3600';
@@ -92,7 +91,16 @@ function registerStaticSpa(app: Hono, webDir: string): void {
   });
 }
 
-export function createApp(ctx: AppContext, logger?: Logger): Hono {
+export function createApiRoutes(ctx: AppContext) {
+  return new Hono()
+    .route('/', createRoutes(ctx))
+    .route('/', createMachineRoutes(ctx))
+    .route('/', createRemoteRoutes(ctx));
+}
+
+export type AppType = ReturnType<typeof createApiRoutes>;
+
+export function createApp(ctx: AppContext, logger?: Logger) {
   const app = new Hono();
   registerTokenAuth(app, ctx.authToken, {
     ownerChannel: ctx.ownerChannel,
@@ -101,7 +109,6 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
     webOrigin: ctx.webOrigin,
     trustedProxies: ctx.trustedProxies,
     loopbackOwner: ctx.loopbackOwner === true,
-    tailnetWhois: async (address) => (await ctx.remote?.tailscale?.whois(address)) ?? null,
     resolveDeviceId: (provided) => pairedDeviceIdOfToken(ctx.db, provided),
     resolveSession: (cookie) => {
       const resolved = resolveBrowserSession(ctx.db, cookie);
@@ -129,13 +136,6 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
       touchPairedDevice(ctx.db, session.deviceId);
       return session;
     },
-    resolveSignalTicket: (ticket) => {
-      const peer = webrtcSignalOf(ctx).resolveTicket(ticket);
-      if (peer === null) return null;
-      return peer.deviceId === null
-        ? { kind: 'owner', deviceId: null }
-        : { kind: 'device', deviceId: peer.deviceId };
-    },
   });
   const deviceStreams = deviceStreamsOf(ctx.db);
   app.use('/api/*', async (c, next) => {
@@ -145,9 +145,7 @@ export function createApp(ctx: AppContext, logger?: Logger): Hono {
   app.use('/api/*', compress());
   registerMachineAuth(app, ctx);
   app.use('/api/*', limitApiRequestBody);
-  registerRoutes(app, ctx);
-  registerMachineRoutes(app, ctx);
-  registerRemoteRoutes(app, ctx);
+  app.route('/', createApiRoutes(ctx));
   if (ctx.webDir) registerStaticSpa(app, ctx.webDir);
 
   app.notFound((c) => c.json({ error: 'Not found' }, 404));

@@ -1,8 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, lstatSync, unlinkSync } from 'node:fs';
-import { createServer, type Server, type Socket } from 'node:net';
+import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import type { McpServer } from '@botiverse/oar';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { ReadBuffer, serializeMessage } from '@modelcontextprotocol/sdk/shared/stdio.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  type JSONRPCMessage,
+  ListToolsRequestSchema,
+  McpError,
+  type ToolAnnotations,
+} from '@modelcontextprotocol/sdk/types.js';
 import { ensurePrivateDir } from './private-fs.js';
 
 export interface CredentialFreeMcpServerSpec {
@@ -56,7 +67,17 @@ export interface HostToolDefinition {
   readonly description?: string;
   /** JSON Schema object the bridge validates a call's arguments against. */
   readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly annotations?: ToolAnnotations;
   readonly invoke: (arguments_: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>;
+}
+
+export interface HostToolsSessionAcl {
+  /** When set, only tools whose names appear in this set are listed and callable. */
+  readonly allowedTools?: ReadonlySet<string>;
+  /** When true, only tools with `annotations.readOnlyHint === true` are listed and callable. */
+  readonly readOnly?: boolean;
+  /** When set, `get_secret` calls are restricted to secret names in this set. */
+  readonly allowedSecretNames?: ReadonlySet<string>;
 }
 
 export interface HostToolsBridge {
@@ -72,6 +93,7 @@ export interface StartHostToolsBridgeOptions {
   readonly sessionId: string;
   readonly tools: readonly HostToolDefinition[];
   readonly serverName?: string;
+  readonly acl?: HostToolsSessionAcl;
   readonly signal?: AbortSignal;
 }
 
@@ -87,21 +109,6 @@ export interface HostToolsBridgeMcpServerOptions {
 
 const HOST_TOOLS_BRIDGE_NAME = 'cairn-hosttools';
 const HOST_TOOLS_BRIDGE_VERSION = '0.1.0';
-const HOST_TOOLS_LATEST_PROTOCOL_VERSION = '2025-06-18';
-const HOST_TOOLS_PROTOCOL_VERSIONS = new Set([
-  '2024-11-05',
-  '2025-03-26',
-  HOST_TOOLS_LATEST_PROTOCOL_VERSION,
-]);
-
-type JsonRpcId = number | string;
-
-interface JsonRpcResponse {
-  readonly jsonrpc: '2.0';
-  readonly id: JsonRpcId | null;
-  readonly result?: unknown;
-  readonly error?: { readonly code: number; readonly message: string };
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -109,14 +116,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function messageOf(error: unknown): string {
   return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
-}
-
-function resultResponse(id: JsonRpcId, result: unknown): JsonRpcResponse {
-  return { jsonrpc: '2.0', id, result };
-}
-
-function errorResponse(id: JsonRpcId | null, code: number, message: string): JsonRpcResponse {
-  return { jsonrpc: '2.0', id, error: { code, message } };
 }
 
 function toolText(value: unknown): string {
@@ -157,65 +156,144 @@ function validateToolArguments(tool: HostToolDefinition, raw: unknown): Validati
   return { ok: true, arguments: raw };
 }
 
-async function handleHostToolsRequest(
-  request: Record<string, unknown>,
+function isToolPermitted(tool: HostToolDefinition, acl: HostToolsSessionAcl | undefined): boolean {
+  if (acl === undefined) return true;
+  if (acl.allowedTools !== undefined && !acl.allowedTools.has(tool.name)) return false;
+  if (acl.readOnly === true && tool.annotations?.readOnlyHint !== true) return false;
+  return true;
+}
+
+function assertSecretAcl(
+  toolName: string,
+  args: Readonly<Record<string, unknown>>,
+  acl: HostToolsSessionAcl | undefined,
+): void {
+  if (toolName !== 'get_secret' || acl?.allowedSecretNames === undefined) return;
+  const secretName =
+    typeof args.name === 'string'
+      ? args.name
+      : typeof args.secret === 'string'
+        ? args.secret
+        : typeof args.key === 'string'
+          ? args.key
+          : undefined;
+  if (secretName === undefined || !acl.allowedSecretNames.has(secretName)) {
+    throw new McpError(
+      ErrorCode.InvalidParams,
+      `secret ${secretName ?? '<unspecified>'} is not permitted for this session`,
+    );
+  }
+}
+
+/** Adapts an accepted Unix socket to the official MCP SDK `Transport` interface. */
+class UnixSocketServerTransport implements Transport {
+  private readonly readBuffer = new ReadBuffer();
+  private started = false;
+  private closed = false;
+  onclose?: () => void;
+  onerror?: (error: Error) => void;
+  onmessage?: (message: JSONRPCMessage) => void;
+
+  private readonly socket: Socket;
+
+  constructor(socket: Socket) {
+    this.socket = socket;
+  }
+
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    this.socket.on('data', (chunk: Buffer) => {
+      this.readBuffer.append(chunk);
+      for (;;) {
+        try {
+          const message = this.readBuffer.readMessage();
+          if (message === null) break;
+          this.onmessage?.(message);
+        } catch (error) {
+          this.onerror?.(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+    });
+    this.socket.on('error', (error) => {
+      this.onerror?.(error instanceof Error ? error : new Error(String(error)));
+    });
+    this.socket.on('close', () => {
+      if (this.closed) return;
+      this.closed = true;
+      this.onclose?.();
+    });
+  }
+
+  async send(message: JSONRPCMessage): Promise<void> {
+    if (this.socket.destroyed || !this.socket.writable) return;
+    await new Promise<void>((resolve, reject) => {
+      this.socket.write(serializeMessage(message), (error) => {
+        if (error !== undefined && error !== null) reject(error);
+        else resolve();
+      });
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    this.readBuffer.clear();
+    if (!this.socket.destroyed) this.socket.destroy();
+    this.onclose?.();
+  }
+}
+
+function createSessionMcpServer(
   serverName: string,
   tools: readonly HostToolDefinition[],
-): Promise<JsonRpcResponse | undefined> {
-  const id = request.id;
-  if (id === undefined) return undefined;
-  if (typeof id !== 'number' && typeof id !== 'string') {
-    return errorResponse(null, -32600, 'invalid request id');
-  }
-  if (request.jsonrpc !== '2.0' || typeof request.method !== 'string') {
-    return errorResponse(id, -32600, 'invalid JSON-RPC request');
-  }
-  const params = isRecord(request.params) ? request.params : {};
-  switch (request.method) {
-    case 'initialize': {
-      const requested =
-        typeof params.protocolVersion === 'string' ? params.protocolVersion : undefined;
-      const protocolVersion =
-        requested !== undefined && HOST_TOOLS_PROTOCOL_VERSIONS.has(requested)
-          ? requested
-          : HOST_TOOLS_LATEST_PROTOCOL_VERSION;
-      return resultResponse(id, {
-        protocolVersion,
-        capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
-      });
+  acl: HostToolsSessionAcl | undefined,
+): Server {
+  const permittedTools = tools.filter((tool) => isToolPermitted(tool, acl));
+  const server = new Server(
+    { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
+    { capabilities: { tools: { listChanged: false } } },
+  );
+
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: permittedTools.map((tool) => ({
+      name: tool.name,
+      ...(tool.description !== undefined ? { description: tool.description } : {}),
+      inputSchema: tool.inputSchema as { type: 'object'; [key: string]: unknown },
+      ...(tool.annotations !== undefined ? { annotations: tool.annotations } : {}),
+    })),
+  }));
+
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const name = request.params.name;
+    if (typeof name !== 'string' || name.trim() === '') {
+      throw new McpError(ErrorCode.InvalidParams, 'tools/call requires a tool name');
     }
-    case 'ping':
-      return resultResponse(id, {});
-    case 'tools/list':
-      return resultResponse(id, {
-        tools: tools.map((tool) => ({
-          name: tool.name,
-          ...(tool.description !== undefined ? { description: tool.description } : {}),
-          inputSchema: tool.inputSchema,
-        })),
-      });
-    case 'tools/call': {
-      if (typeof params.name !== 'string' || params.name.trim() === '') {
-        return errorResponse(id, -32602, 'tools/call requires a tool name');
-      }
-      const tool = tools.find((candidate) => candidate.name === params.name);
-      if (tool === undefined) return errorResponse(id, -32602, `unknown tool: ${params.name}`);
-      const validated = validateToolArguments(tool, params.arguments ?? {});
-      if (!validated.ok) return errorResponse(id, -32602, validated.message);
-      try {
-        const output = await tool.invoke(validated.arguments);
-        return resultResponse(id, { content: [{ type: 'text', text: toolText(output) }] });
-      } catch (error) {
-        return resultResponse(id, {
-          content: [{ type: 'text', text: messageOf(error) }],
-          isError: true,
-        });
-      }
+    const tool = tools.find((candidate) => candidate.name === name);
+    if (tool === undefined) {
+      throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
     }
-    default:
-      return errorResponse(id, -32601, `method not found: ${request.method}`);
-  }
+    if (!isToolPermitted(tool, acl)) {
+      throw new McpError(ErrorCode.InvalidParams, `tool ${name} is not permitted for this session`);
+    }
+    const validated = validateToolArguments(tool, request.params.arguments ?? {});
+    if (!validated.ok) {
+      throw new McpError(ErrorCode.InvalidParams, validated.message);
+    }
+    assertSecretAcl(tool.name, validated.arguments, acl);
+    try {
+      const output = await tool.invoke(validated.arguments);
+      return { content: [{ type: 'text', text: toolText(output) }] };
+    } catch (error) {
+      if (error instanceof McpError) throw error;
+      return {
+        content: [{ type: 'text', text: messageOf(error) }],
+        isError: true,
+      };
+    }
+  });
+
+  return server;
 }
 
 const MAX_UNIX_SOCKET_PATH_BYTES = process.platform === 'darwin' ? 103 : 107;
@@ -238,7 +316,7 @@ function resolveHostToolsSocketLocation(
   readonly socketDir: string | undefined;
   readonly socketPath: string;
 } {
-  const fileName = `ht-${randomBytes(6).toString('hex')}.sock`;
+  const fileName = `s-${randomBytes(6).toString('hex')}.sock`;
   const configuredPath = join(directory, fileName);
   if (Buffer.byteLength(configuredPath) <= CONFIGURED_SOCKET_PATH_LIMIT_BYTES) {
     return { socketDir: directory, socketPath: configuredPath };
@@ -279,11 +357,12 @@ function describeTools(tools: readonly HostToolDefinition[]): void {
 }
 
 /**
- * Opens the host-private host-tools channel. The normal path is a Unix socket
- * inside a 0700 directory; the mandated long-path fallback is a direct
- * `/tmp/cairn-mcp-<hash>.sock`. In both cases the socket is chmod 0600 and
- * filesystem permissions are the only authentication, so no bearer token ever
- * needs to reach MCP config, argv, or the runtime's inherited environment.
+ * Opens the host-private host-tools channel backed by the official MCP SDK `Server`.
+ * The normal path is a `s-<nonce>.sock` Unix socket inside a `0700` directory; the
+ * mandated long-path fallback is a direct `/tmp/cairn-mcp-<hash>.sock`. In both
+ * cases the socket is chmod `0600` and filesystem permissions + session ACLs are the
+ * only access-control boundary, so no bearer token ever reaches MCP config, argv, or
+ * the runtime's inherited environment.
  */
 export async function startHostToolsBridge(
   options: StartHostToolsBridgeOptions,
@@ -302,42 +381,25 @@ export async function startHostToolsBridge(
   if (socketDir !== undefined) ensurePrivateDir(socketDir);
   removeStaleSocket(socketPath);
 
+  const activeServers = new Set<Server>();
   const connections = new Set<Socket>();
-  const server: Server = createServer((socket) => {
+  const server: NetServer = createServer((socket) => {
     connections.add(socket);
-    socket.on('close', () => connections.delete(socket));
-    socket.on('error', () => socket.destroy());
-    socket.setEncoding('utf8');
-    let buffer = '';
-    socket.on('data', (chunk: string) => {
-      buffer += chunk;
-      for (;;) {
-        const newline = buffer.indexOf('\n');
-        if (newline < 0) break;
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        if (line === '') continue;
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(line);
-        } catch {
-          socket.write(`${JSON.stringify(errorResponse(null, -32700, 'parse error'))}\n`);
-          continue;
-        }
-        if (!isRecord(parsed)) {
-          socket.write(`${JSON.stringify(errorResponse(null, -32600, 'invalid request'))}\n`);
-          continue;
-        }
-        void handleHostToolsRequest(parsed, serverName, options.tools).then((response) => {
-          if (response !== undefined && !socket.destroyed && socket.writable) {
-            socket.write(`${JSON.stringify(response)}\n`);
-          }
-        });
-      }
+    const transport = new UnixSocketServerTransport(socket);
+    const mcpServer = createSessionMcpServer(serverName, options.tools, options.acl);
+    activeServers.add(mcpServer);
+    socket.on('close', () => {
+      connections.delete(socket);
+      activeServers.delete(mcpServer);
+      void mcpServer.close().catch(() => {});
     });
+    socket.on('error', () => socket.destroy());
+    void mcpServer.connect(transport).catch(() => socket.destroy());
   });
 
   const cleanupMidOpen = async (): Promise<void> => {
+    for (const mcpServer of activeServers) await mcpServer.close().catch(() => {});
+    activeServers.clear();
     for (const socket of connections) socket.destroy();
     if (server.listening) {
       await new Promise<void>((resolve) => server.close(() => resolve()));

@@ -3,15 +3,8 @@ import type {
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
-  AutomationRunRecord,
-  CapabilitiesResponse,
-  ChiefGetResponse,
-  ChiefMemoryUsageResponse,
   ChiefThread,
-  ClerkAuthConfigResponse,
   CodexDevicePollResponse,
-  CodexDeviceStartResponse,
-  ComputerRecord,
   ComputerStep,
   ConversationMessagesResponse,
   CreateMcpConnectorBody,
@@ -19,33 +12,11 @@ import type {
   CreateProviderBody,
   CreateScheduleBody,
   CreateSkillBody,
-  DesignCommentCreate,
-  DesignCommentPatch,
-  DesignCommentRecord,
   DesignPageRecord,
-  DesignShareRecord,
   DesignVersionRecord,
-  FeedbackSubmitResponse,
-  FsListResult,
-  FsPickResult,
-  GithubConnectionDevicePoll,
-  GithubConnectionDeviceStart,
-  GithubConnectionStatus,
-  GithubConnectorAvailability,
-  GithubConnectorDevicePoll,
   GithubConnectorDeviceStart,
-  GithubReposResponse,
-  ImConnectionRecord,
-  ImPairingRequestRecord,
   ImportSkillBody,
-  ImWechatLoginPoll,
-  ImWechatLoginStart,
-  LocalApiStatus,
   MachineRecord,
-  MailAccountCreateBody,
-  MailAccountRecord,
-  MailRuleCreateBody,
-  MailWakeMode,
   ManagedUpdateRuntime,
   McpConnectorRecord,
   McpOAuthRelayCancelBody,
@@ -53,21 +24,14 @@ import type {
   McpOAuthRelayResult,
   McpOAuthRelayStartResponse,
   McpServerRecord,
-  MemoryConsolidationRecord,
-  MemoryConsolidationsResponse,
   MemoryCorrectionsResponse,
   MemoryEditBody,
   MemoryEditRecord,
   MemoryImportBody,
   MemoryImportCandidate,
   MemoryRecord,
-  ModelSourcesEnvelope,
-  NotificationRecord,
   NotificationsResponse,
-  OAuthAuthorizeResponse,
   OwnerPasswordState,
-  PairedDevice,
-  PairingCodeResponse,
   PatchMachineBody,
   PatchMcpConnectorBody,
   PatchMemoryBody,
@@ -76,28 +40,16 @@ import type {
   PatchScheduleBody,
   PatchUserBody,
   ProbeProviderModelsRequest,
-  ProbeProviderModelsResult,
-  ProjectFilesResponse,
   ProjectRecord,
-  ProviderPreset,
-  ProviderRecord,
-  RemoteRoutesResponse,
   RouteOverride,
   RunnerBootstrapJob,
   ScheduleRecord,
-  SearchResponse,
-  SecretListEntry,
-  SecretRecord,
   SecretRequestAnswer,
-  SecretRequestAnswered,
-  ServerVersionResponse,
   SetSecretBody,
-  SkillGithubCandidatesResponse,
   SkillRecord,
   StartMcpConnectorOAuthBody,
   TailnetBootstrapRetryBody,
   TailnetBootstrapStartBody,
-  TailnetDiscovery,
   TailscaleAccess,
   TeamProviderTestResult,
   TeamRecord,
@@ -105,17 +57,12 @@ import type {
   TranscriptRow,
   UpdateScheduleBody,
   UpdateSkillBody,
-  UpstreamModelsResult,
-  UserRecord,
   WebRtcConfigResponse,
   XaiDevicePollResponse,
-  XaiDeviceStartResponse,
 } from '@cairn/shared';
 import {
   type BackupHealth,
   type BackupImportResult,
-  type BackupRestoreResult,
-  type BackupSnapshotSummary,
   backupHealthSchema,
   backupImportResultSchema,
   backupNotice,
@@ -137,6 +84,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import type { InferResponseType } from 'hono/client';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
@@ -147,6 +95,7 @@ import { computerQueryKeys } from './computer-query-scope.js';
 import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
+import { rpcClient, unwrapRpc } from './rpc.js';
 import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js';
 import { keepNewerTasks, keepNewerTodo, keepNewerTodos } from './todo-freshness.js';
 
@@ -156,12 +105,10 @@ const STREAM_KEPT_FRESH_MS = 60_000;
 export const PREFETCH_FRESH_MS = 10_000;
 const COMPUTER_STEPS_REFRESH_MS = 2_000;
 
-export interface ProvidersEnvelope {
-  presets: ProviderPreset[];
-  providers: ProviderRecord[];
-  order?: string[] | null;
-  canTestConnection?: boolean;
-}
+export type ProvidersEnvelope = InferResponseType<
+  (typeof rpcClient.api.teams)[':id']['providers']['$get'],
+  200
+>;
 
 function matchKeyPrefix(key: readonly unknown[], prefix: readonly unknown[]): boolean {
   if (prefix.length === 0 || key.length < prefix.length) return false;
@@ -181,7 +128,7 @@ function invalidateKeys(qc: QueryClient, keys: readonly (readonly unknown[])[]):
 
 export const sessionQuery = () => ({
   queryKey: ['session'] as const,
-  queryFn: () => api.get<UserRecord>('/api/user/me'),
+  queryFn: () => unwrapRpc(rpcClient.api.user.me.$get()),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -203,7 +150,7 @@ export const useTeams = (enabled: boolean) => {
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     queryKey: ['teams'],
-    queryFn: () => api.get<TeamRecord[]>('/api/teams'),
+    queryFn: () => unwrapRpc(rpcClient.api.teams.$get()),
     enabled: enabled && !waitingForBootstrap,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -219,7 +166,8 @@ export const useProjects = (
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     queryKey: projectsQueryKey(teamId),
-    queryFn: () => api.get<ProjectRecord[]>(`/api/projects?teamId=${teamId}&includeArchived=1`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.projects.$get({ query: { teamId, includeArchived: '1' } })),
     select: (records) =>
       options.includeArchived === true
         ? records
@@ -235,7 +183,7 @@ export function useSearchResults(query: string, enabled: boolean, teamId?: strin
   const result = useQuery({
     queryKey: ['search', teamId ?? null, trimmed],
     queryFn: ({ signal }) =>
-      api.get<SearchResponse>(`/api/search?q=${encodeURIComponent(trimmed)}`, signal),
+      unwrapRpc(rpcClient.api.search.$get({ query: { q: trimmed } }, { init: { signal } })),
     enabled: enabled && trimmed !== '',
   });
   return {
@@ -256,7 +204,7 @@ function useDebouncedValue(value: string, delayMs: number): string {
 export const todosQuery = (teamId: string | undefined) => ({
   queryKey: ['todos', teamId],
   queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api.get<TodoRecord[]>(`/api/todos?teamId=${teamId}`, signal),
+    unwrapRpc(rpcClient.api.todos.$get({ query: { teamId } }, { init: { signal } })),
   structuralSharing: keepNewerTodos,
 });
 
@@ -274,7 +222,9 @@ export const useArchivedTodos = (teamId: string | undefined, enabled: boolean) =
   return useQuery({
     queryKey: ['todos', teamId, 'archived'],
     queryFn: ({ signal }) =>
-      api.get<TodoRecord[]>(`/api/todos?teamId=${teamId}&archived=1`, signal),
+      unwrapRpc(
+        rpcClient.api.todos.$get({ query: { teamId, archived: '1' } }, { init: { signal } }),
+      ),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
@@ -285,7 +235,11 @@ export const tasksQueryKey = (teamId: string | undefined) => ['tasks', teamId] a
 export const tasksQuery = (teamId: string | undefined) => ({
   queryKey: tasksQueryKey(teamId),
   queryFn: async ({ signal }: { signal: AbortSignal }) =>
-    tasksQuerySchema.parse(await api.get(`/api/tasks?teamId=${teamId}&sectioned=1`, signal)),
+    tasksQuerySchema.parse(
+      await unwrapRpc(
+        rpcClient.api.tasks.$get({ query: { teamId, sectioned: '1' } }, { init: { signal } }),
+      ),
+    ),
   structuralSharing: keepNewerTasks,
 });
 
@@ -310,7 +264,8 @@ export function findCachedTodo(qc: QueryClient, id: string | undefined): TodoRec
 
 export const todoQuery = (id: string | undefined) => ({
   queryKey: ['todo', id],
-  queryFn: ({ signal }: { signal: AbortSignal }) => api.get<TodoRecord>(`/api/todos/${id}`, signal),
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    unwrapRpc(rpcClient.api.todos[':id'].$get({ param: { id: id ?? '' } }, { init: { signal } })),
   structuralSharing: keepNewerTodo,
 });
 
@@ -327,11 +282,14 @@ export const conversationMessagesQuery = (conversationId: string | null | undefi
   infiniteQueryOptions({
     queryKey: ['messages', conversationId, 'pages'],
     queryFn: ({ pageParam, signal }) =>
-      api.get<ConversationMessagesResponse>(
-        `/api/conversations/${conversationId}/messages${
-          pageParam !== null ? `?before=${encodeURIComponent(pageParam)}` : ''
-        }`,
-        signal,
+      unwrapRpc(
+        rpcClient.api.conversations[':id'].messages.$get(
+          {
+            param: { id: conversationId ?? '' },
+            query: pageParam !== null ? { before: pageParam } : {},
+          },
+          { init: { signal } },
+        ),
       ),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => (typeof last.nextCursor === 'string' ? last.nextCursor : null),
@@ -373,7 +331,10 @@ export function useConversationMessages(
     enabled: enabled && conversationId != null,
   });
   const messages = useMemo(
-    () => [...(query.data?.pages ?? [])].reverse().flatMap((page) => page.messages),
+    () =>
+      [...(query.data?.pages ?? [])]
+        .reverse()
+        .flatMap<ConversationMessagesResponse['messages'][number]>((page) => page.messages),
     [query.data],
   );
   return { query, messages, newest: query.data?.pages[0] };
@@ -398,7 +359,8 @@ export async function keepNewestMessagesPage(
 export const useSchedules = (enabled: boolean) =>
   useQuery({
     queryKey: SCHEDULES_KEY,
-    queryFn: ({ signal }) => api.get<ScheduleRecord[]>('/api/schedules', signal),
+    queryFn: ({ signal }) =>
+      unwrapRpc(rpcClient.api.schedules.$get({ query: {} }, { init: { signal } })),
     enabled,
   });
 
@@ -406,9 +368,11 @@ export const useAutomationRuns = (scheduleId: string | null, enabled: boolean) =
   useQuery({
     queryKey: ['automation-runs', scheduleId],
     queryFn: ({ signal }) =>
-      api.get<AutomationRunRecord[]>(
-        `/api/schedules/${encodeURIComponent(scheduleId ?? '')}/runs?limit=5`,
-        signal,
+      unwrapRpc(
+        rpcClient.api.schedules[':id'].runs.$get(
+          { param: { id: scheduleId ?? '' }, query: { limit: '5' } },
+          { init: { signal } },
+        ),
       ),
     enabled: enabled && scheduleId !== null,
   });
@@ -419,7 +383,8 @@ export function registeredMachines(machines: MachineRecord[]): MachineRecord[] {
 
 export const machinesQuery = (teamId: string | undefined) => ({
   queryKey: ['machines', teamId] as const,
-  queryFn: () => api.get<MachineRecord[]>(`/api/teams/${teamId}/machines`),
+  queryFn: () =>
+    unwrapRpc(rpcClient.api.teams[':id'].machines.$get({ param: { id: teamId ?? '' } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -450,8 +415,7 @@ export function useComputers(
   const auth = useAuth();
   return useQuery({
     queryKey: computerQueryKeys(teamId, auth.generation).computers,
-    queryFn: async () =>
-      (await api.get<{ computers: ComputerRecord[] }>('/api/computers')).computers,
+    queryFn: async () => (await unwrapRpc(rpcClient.api.computers.$get())).computers,
     enabled: enabled && teamId !== undefined && !auth.gateOpen,
     ...(refetchIntervalMs !== undefined ? { refetchInterval: refetchIntervalMs } : {}),
   });
@@ -460,7 +424,7 @@ export function useComputers(
 const serverBackupQuery = () => ({
   queryKey: ['server-backup'] as const,
   queryFn: async (): Promise<BackupHealth | null> =>
-    backupHealthSchema.safeParse(await api.get('/api/server/backup')).data ?? null,
+    backupHealthSchema.safeParse(await unwrapRpc(rpcClient.api.server.backup.$get())).data ?? null,
   staleTime: STREAM_KEPT_FRESH_MS,
   refetchInterval: BACKUP_HEALTH_POLL_MS,
 });
@@ -488,10 +452,7 @@ export function useBackupMutations() {
   return {
     runNow: useMutation({
       meta: { action: '立即备份' },
-      mutationFn: () =>
-        api.post<{ snapshot: BackupSnapshotSummary; health: BackupHealth }>(
-          '/api/server/backup/run',
-        ),
+      mutationFn: () => unwrapRpc(rpcClient.api.server.backup.run.$post()),
       onSuccess: (data) => {
         qc.setQueryData(['server-backup'], data.health);
       },
@@ -500,9 +461,7 @@ export function useBackupMutations() {
     restore: useMutation({
       meta: { action: '恢复备份' },
       mutationFn: (snapshotId: string) =>
-        api.post<BackupRestoreResult>(
-          `/api/server/backup/${encodeURIComponent(snapshotId)}/restore`,
-        ),
+        unwrapRpc(rpcClient.api.server.backup[':id'].restore.$post({ param: { id: snapshotId } })),
       onSettled: invalidate,
     }),
     importArchive: useMutation({
@@ -568,7 +527,7 @@ export function useBackupMutations() {
 
 export const serverVersionQuery = () => ({
   queryKey: ['server-version'] as const,
-  queryFn: () => api.get<ServerVersionResponse>('/api/server/version'),
+  queryFn: () => unwrapRpc(rpcClient.api.server.version.$get()),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -584,7 +543,7 @@ export function useServerVersion(enabled: boolean) {
 export function useLocalApi(enabled: boolean) {
   return useQuery({
     queryKey: ['local-api'],
-    queryFn: () => api.get<LocalApiStatus>('/api/local-api'),
+    queryFn: () => unwrapRpc(rpcClient.api['local-api'].$get()),
     enabled,
     retry: false,
   });
@@ -594,7 +553,8 @@ export function useSetLocalApiEnabled() {
   const qc = useQueryClient();
   return useMutation({
     meta: { action: '切换本地脚本接口' },
-    mutationFn: (enabled: boolean) => api.put<LocalApiStatus>('/api/local-api', { enabled }),
+    mutationFn: (enabled: boolean) =>
+      unwrapRpc(rpcClient.api['local-api'].$put({ json: { enabled } })),
     onSuccess: (next) => {
       qc.setQueryData(['local-api'], next);
     },
@@ -603,7 +563,8 @@ export function useSetLocalApiEnabled() {
 
 export const providersQuery = (teamId: string | undefined) => ({
   queryKey: ['providers', teamId] as const,
-  queryFn: () => api.get<ProvidersEnvelope>(`/api/teams/${teamId}/providers`),
+  queryFn: () =>
+    unwrapRpc(rpcClient.api.teams[':id'].providers.$get({ param: { id: teamId ?? '' } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -621,7 +582,12 @@ export function useSaveProviderOrder(teamId: string | undefined) {
   return useMutation({
     meta: { action: '保存服务商顺序' },
     mutationFn: (order: string[]) =>
-      api.put<{ order: string[] }>(`/api/teams/${teamId}/provider-order`, { order }),
+      unwrapRpc(
+        rpcClient.api.teams[':id']['provider-order'].$put({
+          param: { id: teamId ?? '' },
+          json: { order },
+        }),
+      ),
     onMutate: async (order) => {
       await qc.cancelQueries({ queryKey: ['providers', teamId] });
       const previous = qc.getQueryData<ProvidersEnvelope>(['providers', teamId]);
@@ -632,7 +598,9 @@ export function useSaveProviderOrder(teamId: string | undefined) {
     },
     onError: (_error, _order, context) => {
       qc.setQueryData<ProvidersEnvelope>(['providers', teamId], (envelope) =>
-        envelope === undefined ? envelope : { ...envelope, order: context?.previous?.order },
+        envelope === undefined
+          ? envelope
+          : { ...envelope, order: context?.previous?.order ?? null },
       );
     },
     onSettled: () => {
@@ -645,7 +613,13 @@ export function useSaveProviderOrder(teamId: string | undefined) {
 export const useMemories = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['memories', teamId],
-    queryFn: () => api.get<MemoryRecord[]>(`/api/teams/${teamId}/memories`),
+    queryFn: () =>
+      unwrapRpc(
+        rpcClient.api.teams[':id'].memories.$get({
+          param: { id: teamId ?? '' },
+          query: {},
+        }),
+      ),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -653,22 +627,10 @@ export const useMemoryCorrections = (teamId: string | undefined, enabled: boolea
   useQuery({
     queryKey: ['memory-corrections', teamId],
     queryFn: () =>
-      api.get<MemoryCorrectionsResponse>(`/api/teams/${teamId}/chief/memory-corrections`),
-    enabled: enabled && teamId !== undefined,
-  });
-
-export const useMemoryConsolidations = (
-  teamId: string | undefined,
-  projectId: string | null,
-  enabled: boolean,
-) =>
-  useQuery({
-    queryKey: ['memory-consolidation', teamId, projectId ?? 'team'],
-    queryFn: () =>
-      api.get<MemoryConsolidationsResponse>(
-        `/api/teams/${teamId}/memory-consolidation${
-          projectId === null ? '' : `?projectId=${encodeURIComponent(projectId)}`
-        }`,
+      unwrapRpc(
+        rpcClient.api.teams[':id'].chief['memory-corrections'].$get({
+          param: { id: teamId ?? '' },
+        }),
       ),
     enabled: enabled && teamId !== undefined,
   });
@@ -676,7 +638,12 @@ export const useMemoryConsolidations = (
 export const useCurrentMemoryEdit = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['memory-edit', teamId],
-    queryFn: () => api.get<MemoryEditRecord | null>(`/api/teams/${teamId}/memory-edits/current`),
+    queryFn: () =>
+      unwrapRpc(
+        rpcClient.api.teams[':id']['memory-edits'].current.$get({
+          param: { id: teamId ?? '' },
+        }),
+      ),
     enabled: enabled && teamId !== undefined,
     refetchInterval: (query) => (query.state.data?.status === 'working' ? 1000 : false),
   });
@@ -685,11 +652,11 @@ export const useMemoryImportCandidates = (teamId: string | undefined, enabled: b
   useQuery({
     queryKey: ['memory-import-candidates', teamId],
     queryFn: () =>
-      api
-        .get<{ candidates: MemoryImportCandidate[] }>(
-          `/api/teams/${teamId}/memory-imports/candidates`,
-        )
-        .then((r) => r.candidates),
+      unwrapRpc(
+        rpcClient.api.teams[':id']['memory-imports'].candidates.$get({
+          param: { id: teamId ?? '' },
+        }),
+      ).then((r) => r.candidates),
     enabled: enabled && teamId !== undefined,
     staleTime: 60_000,
   });
@@ -697,13 +664,19 @@ export const useMemoryImportCandidates = (teamId: string | undefined, enabled: b
 export const useChiefMemoryUsage = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['chief-memory-usage', teamId],
-    queryFn: () => api.get<ChiefMemoryUsageResponse>(`/api/teams/${teamId}/chief/memory-usage`),
+    queryFn: () =>
+      unwrapRpc(
+        rpcClient.api.teams[':id'].chief['memory-usage'].$get({
+          param: { id: teamId ?? '' },
+        }),
+      ),
     enabled: enabled && teamId !== undefined,
   });
 
 export const modelSourcesQuery = (teamId: string | undefined) => ({
   queryKey: ['model-sources', teamId] as const,
-  queryFn: () => api.get<ModelSourcesEnvelope>(`/api/teams/${teamId}/model-sources`),
+  queryFn: () =>
+    unwrapRpc(rpcClient.api.teams[':id']['model-sources'].$get({ param: { id: teamId ?? '' } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -720,8 +693,10 @@ export function useUpdateRuntime(teamId: string | undefined) {
   return useMutation({
     meta: { action: '更新运行时' },
     mutationFn: (runtime: ManagedUpdateRuntime) =>
-      api.post<{ ok: true; machines: string[] }>(
-        `/api/teams/${teamId}/providers/runtimes/${runtime}/update`,
+      unwrapRpc(
+        rpcClient.api.teams[':id'].providers.runtimes[':runtime'].update.$post({
+          param: { id: teamId ?? '', runtime },
+        }),
       ),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['model-sources', teamId] });
@@ -747,7 +722,7 @@ export function useCheckRuntimeUpdates(teamId: string | undefined) {
 export const useCapabilities = (enabled: boolean) =>
   useQuery({
     queryKey: ['capabilities'],
-    queryFn: () => api.get<CapabilitiesResponse>('/api/capabilities'),
+    queryFn: () => unwrapRpc(rpcClient.api.capabilities.$get()),
     enabled,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -755,14 +730,15 @@ export const useCapabilities = (enabled: boolean) =>
 export const useGithubConnection = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['github-connection', teamId],
-    queryFn: () => api.get<GithubConnectionStatus>(`/api/teams/${teamId}/github/connection`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.teams[':id'].github.connection.$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined,
   });
 
 export function useGithubRepos(enabled: boolean) {
   const query = useQuery({
     queryKey: ['github-repos'],
-    queryFn: () => api.get<GithubReposResponse>('/api/github/repos'),
+    queryFn: () => unwrapRpc(rpcClient.api.github.repos.$get()),
     enabled,
     refetchOnWindowFocus: 'always',
   });
@@ -779,10 +755,7 @@ export function useGithubRepos(enabled: boolean) {
 export const useFsList = (dir: string | null, enabled: boolean) =>
   useQuery({
     queryKey: ['fs-list', dir],
-    queryFn: () =>
-      api.get<FsListResult>(
-        dir === null ? '/api/fs/list' : `/api/fs/list?dir=${encodeURIComponent(dir)}`,
-      ),
+    queryFn: () => unwrapRpc(rpcClient.api.fs.list.$get({ query: dir === null ? {} : { dir } })),
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -791,7 +764,8 @@ export const useFsList = (dir: string | null, enabled: boolean) =>
 export const useSecrets = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['secrets', teamId],
-    queryFn: () => api.get<SecretListEntry[]>(`/api/teams/${teamId}/secrets`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.teams[':id'].secrets.$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -801,7 +775,7 @@ const DEVICES_POLL_MS = 3_000;
 export const useRemoteRoutes = (enabled: boolean) =>
   useQuery({
     queryKey: ['remoteRoutes'],
-    queryFn: () => api.get<RemoteRoutesResponse>('/api/remote/routes'),
+    queryFn: () => unwrapRpc(rpcClient.api.remote.routes.$get()),
     enabled,
     retry: false,
     refetchInterval: REMOTE_POLL_MS,
@@ -819,7 +793,7 @@ export const useWebRtcConfig = (enabled: boolean) =>
 export const useClerkAuthConfig = (enabled: boolean) =>
   useQuery({
     queryKey: ['clerkAuthConfig'],
-    queryFn: () => api.get<ClerkAuthConfigResponse>('/api/auth/clerk/config'),
+    queryFn: () => unwrapRpc(rpcClient.api.auth.clerk.config.$get()),
     enabled,
     staleTime: 60_000,
   });
@@ -828,14 +802,14 @@ export function useSubmitFeedback() {
   return useMutation({
     meta: { action: '发送反馈' },
     mutationFn: (input: { message: string; route?: string; errorSummary?: string }) =>
-      api.post<FeedbackSubmitResponse>('/api/feedback', input),
+      unwrapRpc(rpcClient.api.feedback.$post({ json: input })),
   });
 }
 
 export const useRemoteDevices = (enabled: boolean) =>
   useQuery({
     queryKey: ['remoteDevices'],
-    queryFn: () => api.get<PairedDevice[]>('/api/remote/devices'),
+    queryFn: () => unwrapRpc(rpcClient.api.remote.devices.$get()),
     enabled,
     retry: false,
     refetchInterval: DEVICES_POLL_MS,
@@ -858,7 +832,7 @@ export function useEnableTailscaleAccess() {
   const queryClient = useQueryClient();
   return useMutation({
     meta: { action: '开启 Tailscale 访问' },
-    mutationFn: () => api.post<TailscaleAccess>('/api/remote/tailscale', {}),
+    mutationFn: () => api.post<TailscaleAccess>('/api/remote/tailscale'),
     onSuccess: (access) => queryClient.setQueryData(['tailscaleAccess'], access),
   });
 }
@@ -866,7 +840,7 @@ export function useEnableTailscaleAccess() {
 export const useTailnetDiscovery = (enabled: boolean) =>
   useQuery({
     queryKey: ['tailnetDiscovery'],
-    queryFn: () => api.get<TailnetDiscovery>('/api/remote/tailnet/peers'),
+    queryFn: () => unwrapRpc(rpcClient.api.remote.tailnet.peers.$get()),
     enabled,
     retry: false,
     refetchInterval: (query) =>
@@ -887,7 +861,7 @@ export function useTailnetBootstrap() {
     start: useMutation({
       meta: { action: '开始安装执行机' },
       mutationFn: (body: TailnetBootstrapStartBody) =>
-        api.post<RunnerBootstrapJob>('/api/remote/tailnet/jobs', body),
+        unwrapRpc(rpcClient.api.remote.tailnet.jobs.$post({ json: body })),
       onSuccess: invalidate,
     }),
     retry: useMutation({
@@ -902,10 +876,7 @@ export function useTailnetBootstrap() {
     cancel: useMutation({
       meta: { action: '取消安装执行机' },
       mutationFn: (id: string) =>
-        api.post<RunnerBootstrapJob>(
-          `/api/remote/tailnet/jobs/${encodeURIComponent(id)}/cancel`,
-          {},
-        ),
+        unwrapRpc(rpcClient.api.remote.tailnet.jobs[':id'].cancel.$post({ param: { id } })),
       onSuccess: invalidate,
     }),
   };
@@ -915,7 +886,8 @@ export function useApproveMachineEnrollment(teamId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     meta: { action: '批准电脑接入' },
-    mutationFn: (code: string) => api.post('/api/machine/enroll/confirm', { code }),
+    mutationFn: (code: string) =>
+      unwrapRpc(rpcClient.api.machine.enroll.confirm.$post({ json: { code } })),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['machines', teamId] }),
   });
 }
@@ -925,17 +897,19 @@ export function useRemoteMutations() {
   return {
     createPairingCode: useMutation({
       meta: { action: '生成配对码' },
-      mutationFn: () => api.post<PairingCodeResponse>('/api/remote/pairing', {}),
+      mutationFn: () => unwrapRpc(rpcClient.api.remote.pairing.$post()),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: ['pairingGrants'] }),
     }),
     revokeDevice: useMutation({
       meta: { action: '移除设备' },
-      mutationFn: (id: string) => api.del<void>(`/api/remote/devices/${encodeURIComponent(id)}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(rpcClient.api.remote.devices[':id'].$delete({ param: { id } })),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: ['remoteDevices'] }),
     }),
     revokePairingCode: useMutation({
       meta: { action: '作废配对码' },
-      mutationFn: (id: string) => api.del<void>(`/api/remote/pairing/${encodeURIComponent(id)}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(rpcClient.api.remote.pairing[':id'].$delete({ param: { id } })),
       onSuccess: () => queryClient.invalidateQueries({ queryKey: ['pairingGrants'] }),
     }),
     setSignInPassword: useMutation({
@@ -956,8 +930,7 @@ export const useOwnerPasswordState = (enabled: boolean) =>
 export const usePairingGrants = (enabled: boolean) =>
   useQuery({
     queryKey: ['pairingGrants'],
-    queryFn: () =>
-      api.get<Array<{ id: string; expiresAt: number; createdAt: number }>>('/api/remote/pairing'),
+    queryFn: () => unwrapRpc(rpcClient.api.remote.pairing.$get()),
     enabled,
     refetchInterval: DEVICES_POLL_MS,
   });
@@ -968,7 +941,7 @@ export const useImConnections = (teamId: string | undefined, enabled: boolean) =
   useQuery({
     queryKey: ['imConnections', teamId],
     queryFn: () =>
-      api.get<{ connections: ImConnectionRecord[] }>(`/api/teams/${teamId}/im/connections`),
+      unwrapRpc(rpcClient.api.teams[':id'].im.connections.$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined,
     refetchInterval: IM_POLL_MS,
   });
@@ -978,7 +951,9 @@ export const useImPairingRequests = (teamId: string | undefined, enabled: boolea
   return useQuery({
     queryKey: ['imPairingRequests', teamId],
     queryFn: () =>
-      api.get<{ requests: ImPairingRequestRecord[] }>(`/api/teams/${teamId}/im/pairing-requests`),
+      unwrapRpc(
+        rpcClient.api.teams[':id'].im['pairing-requests'].$get({ param: { id: teamId ?? '' } }),
+      ),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: IM_POLL_MS,
     refetchInterval: IM_POLL_MS,
@@ -995,8 +970,10 @@ export const useImWechatLoginPoll = (
   useQuery({
     queryKey: ['imWechatLogin', teamId, loginId],
     queryFn: () =>
-      api.get<ImWechatLoginPoll>(
-        `/api/teams/${teamId}/im/wechat/login/${encodeURIComponent(loginId ?? '')}`,
+      unwrapRpc(
+        rpcClient.api.teams[':id'].im.wechat.login[':loginId'].$get({
+          param: { id: teamId ?? '', loginId: loginId ?? '' },
+        }),
       ),
     enabled: enabled && teamId !== undefined && loginId !== null,
     refetchInterval: IM_WECHAT_LOGIN_POLL_MS,
@@ -1013,94 +990,51 @@ export function useImMutations(teamId: string | undefined) {
     connectSlack: useMutation({
       meta: { action: '连接 Slack' },
       mutationFn: (fields: { appToken: string; botToken: string }) =>
-        api.post<{ connection: ImConnectionRecord }>(`/api/teams/${teamId}/im/slack`, fields),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].im.slack.$post({
+            param: { id: teamId ?? '' },
+            json: fields,
+          }),
+        ),
       onSuccess: invalidate,
     }),
     startWechatLogin: useMutation({
       meta: { action: '开始微信登录' },
-      mutationFn: () => api.post<ImWechatLoginStart>(`/api/teams/${teamId}/im/wechat/login`, {}),
+      mutationFn: () =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].im.wechat.login.$post({ param: { id: teamId ?? '' } }),
+        ),
     }),
     deleteConnection: useMutation({
       meta: { action: '移除连接' },
       mutationFn: (id: string) =>
-        api.del<void>(`/api/teams/${teamId}/im/connections/${encodeURIComponent(id)}`),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].im.connections[':connId'].$delete({
+            param: { id: teamId ?? '', connId: id },
+          }),
+        ),
       onSuccess: invalidate,
     }),
     reconnectConnection: useMutation({
       meta: { action: '重新连接' },
       mutationFn: (id: string) =>
-        api.post<{ connection: ImConnectionRecord }>(
-          `/api/teams/${teamId}/im/connections/${encodeURIComponent(id)}/reconnect`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].im.connections[':connId'].reconnect.$post({
+            param: { id: teamId ?? '', connId: id },
+          }),
         ),
       onSuccess: invalidate,
     }),
     decidePairing: useMutation({
       meta: { action: '处理配对请求' },
-      mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'rejected' }) =>
-        api.post<{ request: ImPairingRequestRecord }>(
-          `/api/teams/${teamId}/im/pairing-requests/${encodeURIComponent(id)}/${
-            decision === 'approved' ? 'approve' : 'reject'
-          }`,
-          {},
-        ),
-      onSuccess: invalidate,
-    }),
-  };
-}
-
-const MAIL_POLL_MS = 5_000;
-
-export const useMailAccounts = (teamId: string | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['mailAccounts', teamId],
-    queryFn: () => api.get<{ accounts: MailAccountRecord[] }>(`/api/teams/${teamId}/mail/accounts`),
-    enabled: enabled && teamId !== undefined,
-    refetchInterval: MAIL_POLL_MS,
-  });
-
-export function useMailMutations(teamId: string | undefined) {
-  const queryClient = useQueryClient();
-  const base = `/api/teams/${teamId}/mail/accounts`;
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ['mailAccounts', teamId] });
-  };
-  return {
-    connect: useMutation({
-      meta: { action: '连接邮箱' },
-      mutationFn: (body: MailAccountCreateBody) =>
-        api.post<{ account: MailAccountRecord }>(base, body),
-      onSuccess: invalidate,
-    }),
-    remove: useMutation({
-      meta: { action: '移除邮箱' },
-      mutationFn: (id: string) => api.del<void>(`${base}/${encodeURIComponent(id)}`),
-      onSuccess: invalidate,
-    }),
-    setWakeMode: useMutation({
-      meta: { action: '保存邮件唤醒方式' },
-      mutationFn: ({ id, wakeMode }: { id: string; wakeMode: MailWakeMode }) =>
-        api.patch<{ account: MailAccountRecord }>(`${base}/${encodeURIComponent(id)}`, {
-          wakeMode,
-        }),
-      onSuccess: invalidate,
-    }),
-    addRule: useMutation({
-      meta: { action: '添加邮件规则' },
-      mutationFn: ({ id, rule }: { id: string; rule: MailRuleCreateBody }) =>
-        api.post<{ account: MailAccountRecord }>(`${base}/${encodeURIComponent(id)}/rules`, rule),
-      onSuccess: invalidate,
-    }),
-    removeRule: useMutation({
-      meta: { action: '删除邮件规则' },
-      mutationFn: ({ id, ruleId }: { id: string; ruleId: string }) =>
-        api.del<void>(`${base}/${encodeURIComponent(id)}/rules/${encodeURIComponent(ruleId)}`),
-      onSuccess: invalidate,
-    }),
-    retry: useMutation({
-      meta: { action: '重试邮箱连接' },
-      mutationFn: (id: string) =>
-        api.post<{ ok: true }>(`${base}/${encodeURIComponent(id)}/retry`, {}),
+      mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'rejected' }) => {
+        const req = rpcClient.api.teams[':id'].im['pairing-requests'][':requestId'];
+        return unwrapRpc(
+          decision === 'approved'
+            ? req.approve.$post({ param: { id: teamId ?? '', requestId: id } })
+            : req.reject.$post({ param: { id: teamId ?? '', requestId: id } }),
+        );
+      },
       onSuccess: invalidate,
     }),
   };
@@ -1108,7 +1042,8 @@ export function useMailMutations(teamId: string | undefined) {
 
 export const mcpServersQuery = (teamId: string | undefined) => ({
   queryKey: ['mcpServers', teamId] as const,
-  queryFn: () => api.get<McpServerRecord[]>(`/api/teams/${teamId}/mcp-servers`),
+  queryFn: () =>
+    unwrapRpc(rpcClient.api.teams[':id']['mcp-servers'].$get({ param: { id: teamId ?? '' } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -1121,7 +1056,8 @@ export const useMcpServers = (teamId: string | undefined, enabled: boolean) =>
 export const useMcpConnectors = (teamId: string | undefined, enabled: boolean) =>
   useQuery({
     queryKey: ['mcpConnectors', teamId],
-    queryFn: () => api.get<McpConnectorRecord[]>(`/api/teams/${teamId}/mcp-connectors`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.teams[':id']['mcp-connectors'].$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined,
   });
 
@@ -1129,19 +1065,22 @@ export const useGithubConnector = (teamId: string | undefined, enabled: boolean)
   useQuery({
     queryKey: ['githubConnector', teamId],
     queryFn: () =>
-      api.get<GithubConnectorAvailability>(`/api/teams/${teamId}/mcp-connectors/github`),
+      unwrapRpc(
+        rpcClient.api.teams[':id']['mcp-connectors'].github.$get({ param: { id: teamId ?? '' } }),
+      ),
     enabled: enabled && teamId !== undefined,
   });
 
 export const skillsQuery = (teamId: string | undefined) => ({
   queryKey: ['skills', teamId] as const,
-  queryFn: () => api.get<SkillRecord[]>(`/api/skills?teamId=${teamId}`),
+  queryFn: () => unwrapRpc(rpcClient.api.skills.$get({ query: { teamId } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
 export const composerHistoryQuery = (teamId: string | undefined) => ({
   queryKey: ['composer-history', teamId] as const,
-  queryFn: () => api.get<{ entries: string[] }>(`/api/teams/${teamId}/composer-history`),
+  queryFn: () =>
+    unwrapRpc(rpcClient.api.teams[':id']['composer-history'].$get({ param: { id: teamId ?? '' } })),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -1157,7 +1096,10 @@ export const useArchivedSkills = (teamId: string | undefined, enabled: boolean) 
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     queryKey: ['skills', teamId, 'archived'] as const,
-    queryFn: () => api.get<ArchivedSkill[]>(`/api/teams/${teamId}/archived-skills`),
+    queryFn: () =>
+      unwrapRpc(
+        rpcClient.api.teams[':id']['archived-skills'].$get({ param: { id: teamId ?? '' } }),
+      ),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
@@ -1179,8 +1121,11 @@ export const useSkillGithubCandidates = (
   useQuery({
     queryKey: ['skillGithubCandidates', teamId, repo],
     queryFn: () =>
-      api.get<SkillGithubCandidatesResponse>(
-        `/api/teams/${teamId}/skills/github-candidates?repo=${encodeURIComponent(repo)}`,
+      unwrapRpc(
+        rpcClient.api.teams[':id'].skills['github-candidates'].$get({
+          param: { id: teamId ?? '' },
+          query: { repo },
+        }),
       ),
     enabled: enabled && teamId !== undefined && repo.trim() !== '',
     retry: false,
@@ -1194,8 +1139,10 @@ export const useSkillDetail = (
   useQuery({
     queryKey: ['skillDetail', teamId, skillId],
     queryFn: () =>
-      api.get<SkillRecord & { fileNames: string[] }>(
-        `/api/teams/${teamId}/skills/${encodeURIComponent(skillId ?? '')}`,
+      unwrapRpc(
+        rpcClient.api.teams[':id'].skills[':sid'].$get({
+          param: { id: teamId ?? '', sid: skillId ?? '' },
+        }),
       ),
     enabled: enabled && teamId !== undefined && skillId !== undefined,
     retry: false,
@@ -1219,11 +1166,13 @@ export const useSkillFile = (
 
 export const chiefQuery = (teamId: string | undefined, threadId?: string | null) => ({
   queryKey: ['chief', teamId, threadId ?? null] as const,
-  queryFn: () => {
-    const q =
-      threadId != null && threadId !== '' ? `?threadId=${encodeURIComponent(threadId)}` : '';
-    return api.get<ChiefGetResponse>(`/api/teams/${teamId}/chief${q}`);
-  },
+  queryFn: () =>
+    unwrapRpc(
+      rpcClient.api.teams[':id'].chief.$get({
+        param: { id: teamId ?? '' },
+        query: threadId != null && threadId !== '' ? { threadId } : {},
+      }),
+    ),
   staleTime: STREAM_KEPT_FRESH_MS,
 });
 
@@ -1250,7 +1199,8 @@ export const useChiefThreads = (teamId: string | undefined, enabled: boolean) =>
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     queryKey: ['chiefThreads', teamId],
-    queryFn: () => api.get<ChiefThread[]>(`/api/teams/${teamId}/chief/threads`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.teams[':id'].chief.threads.$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
     refetchInterval: (query) =>
@@ -1265,7 +1215,12 @@ export const useChiefThreadById = (
   const qc = useQueryClient();
   return useQuery({
     queryKey: ['chiefThread', teamId, threadId ?? null],
-    queryFn: () => api.get<ChiefThread>(`/api/teams/${teamId}/chief/threads/${threadId}`),
+    queryFn: async () =>
+      (await unwrapRpc(
+        rpcClient.api.teams[':id'].chief.threads[':tid'].$get({
+          param: { id: teamId ?? '', tid: threadId ?? '' },
+        }),
+      )) as ChiefThread,
     enabled: teamId !== undefined && threadId != null,
     retry: false,
     placeholderData: () =>
@@ -1288,7 +1243,8 @@ export const useNotifications = (teamId: string | undefined, enabled: boolean) =
   const waitingForBootstrap = useBootstrapWaiting();
   return useQuery({
     queryKey: ['notifications', teamId],
-    queryFn: () => api.get<NotificationsResponse>(`/api/teams/${teamId}/notifications`),
+    queryFn: () =>
+      unwrapRpc(rpcClient.api.teams[':id'].notifications.$get({ param: { id: teamId ?? '' } })),
     enabled: enabled && teamId !== undefined && !waitingForBootstrap,
     staleTime: STREAM_KEPT_FRESH_MS,
   });
@@ -1298,7 +1254,12 @@ export const useProjectFiles = (projectId: string | undefined, enabled: boolean)
   useQuery({
     queryKey: ['files', projectId],
     queryFn: () =>
-      api.get<ProjectFilesResponse>(`/api/projects/${projectId}/files`).catch(() => null),
+      unwrapRpc(
+        rpcClient.api.projects[':id'].files.$get({
+          param: { id: projectId ?? '' },
+          query: {},
+        }),
+      ).catch(() => null),
     enabled: projectId !== undefined && enabled,
     retry: false,
     staleTime: 5 * 60 * 1000,
@@ -1309,7 +1270,12 @@ export function usePatchProject(teamId: string | undefined) {
   return useMutation({
     meta: { action: '保存项目' },
     mutationFn: (input: { id: string; body: PatchProjectBody }) =>
-      api.patch<ProjectRecord>(`/api/projects/${input.id}`, input.body),
+      unwrapRpc(
+        rpcClient.api.projects[':id'].$patch({
+          param: { id: input.id },
+          json: input.body,
+        }),
+      ),
     onSuccess: (record) => {
       qc.setQueriesData<ProjectRecord[]>({ queryKey: ['projects', teamId] }, (records) =>
         records?.map((project) => (project.id === record.id ? record : project)),
@@ -1449,7 +1415,6 @@ export function useApiMutations(teamId: string | undefined) {
     invalidateKeys(qc, [
       ['memories', teamId],
       ['memory-corrections', teamId],
-      ['memory-consolidation', teamId],
       ['memory-edit', teamId],
       ['memory-import-candidates', teamId],
       ['chief-memory-usage', teamId],
@@ -1458,7 +1423,7 @@ export function useApiMutations(teamId: string | undefined) {
   return {
     patchUser: useMutation({
       meta: { action: '保存个人资料' },
-      mutationFn: (body: PatchUserBody) => api.patch<UserRecord>('/api/user/me', body),
+      mutationFn: (body: PatchUserBody) => unwrapRpc(rpcClient.api.user.me.$patch({ json: body })),
       onSuccess: () => {
         void qc.invalidateQueries({ queryKey: ['session'] });
       },
@@ -1471,12 +1436,17 @@ export function useApiMutations(teamId: string | undefined) {
         machineId?: string | null;
         start?: boolean;
       }) =>
-        api.post<TodoRecord>(`/api/projects/${input.projectId}/todos`, {
-          title: '',
-          spec: input.spec,
-          ...(input.machineId != null ? { machineId: input.machineId } : {}),
-          ...(input.start !== undefined ? { start: input.start } : {}),
-        }),
+        unwrapRpc(
+          rpcClient.api.projects[':id'].todos.$post({
+            param: { id: input.projectId },
+            json: {
+              title: '',
+              spec: input.spec,
+              ...(input.machineId != null ? { machineId: input.machineId } : {}),
+              ...(input.start !== undefined ? { start: input.start } : {}),
+            },
+          }),
+        ),
       onSuccess: (created, input) => {
         if (
           teamId !== undefined &&
@@ -1512,7 +1482,15 @@ export function useApiMutations(teamId: string | undefined) {
           blockedBy?: string[];
           routeOverride?: RouteOverride | null;
         };
-      }) => api.patch<TodoRecord>(`/api/todos/${input.id}`, input.body),
+      }) =>
+        unwrapRpc(
+          rpcClient.api.todos[':id'].$patch({
+            param: { id: input.id },
+            json: input.body as Parameters<
+              (typeof rpcClient.api.todos)[':id']['$patch']
+            >[0]['json'],
+          }),
+        ),
       onMutate: (input) =>
         optimisticTodo(qc, teamId ?? '', input.id, {
           ...(input.body.title === undefined ? {} : { title: input.body.title }),
@@ -1532,10 +1510,7 @@ export function useApiMutations(teamId: string | undefined) {
     stopAndDoneTodo: useMutation({
       meta: { action: '标记完成' },
       mutationFn: (id: string) =>
-        api.post<{ state: 'stopping' | 'done'; todo: TodoRecord }>(
-          `/api/todos/${id}/stop-and-done`,
-          {},
-        ),
+        unwrapRpc(rpcClient.api.todos[':id']['stop-and-done'].$post({ param: { id } })),
       onMutate: (id) => {
         const phase = cachedTodo(qc, teamId ?? '', id)?.phase;
         if (phase === undefined || (IN_PROGRESS_PHASES as readonly string[]).includes(phase))
@@ -1558,7 +1533,11 @@ export function useApiMutations(teamId: string | undefined) {
     setTodoArchived: useMutation({
       meta: { action: '归档任务' },
       mutationFn: (input: { id: string; archived: boolean }) =>
-        api.post<TodoRecord>(`/api/todos/${input.id}/${input.archived ? 'archive' : 'unarchive'}`),
+        unwrapRpc(
+          input.archived
+            ? rpcClient.api.todos[':id'].archive.$post({ param: { id: input.id } })
+            : rpcClient.api.todos[':id'].unarchive.$post({ param: { id: input.id } }),
+        ),
       onMutate: (input) =>
         optimisticTodo(qc, teamId ?? '', input.id, {
           archivedAt: input.archived ? Date.now() : null,
@@ -1578,22 +1557,24 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     deleteTodo: useMutation({
       meta: { action: '删除任务' },
-      mutationFn: (id: string) => api.del<void>(`/api/todos/${id}`),
+      mutationFn: (id: string) => unwrapRpc(rpcClient.api.todos[':id'].$delete({ param: { id } })),
       onSuccess: (_data, id) => {
         invalidateTodoScope(id);
       },
     }),
     setThreadRead: useMutation({
       meta: { action: '标记已读' },
-      mutationFn: (input: { id: string; read: boolean }) =>
-        api
-          .post<NotificationRecord>(
-            `/api/teams/${encodeURIComponent(teamId ?? '')}/notifications/${encodeURIComponent(input.id)}/${input.read ? 'read' : 'unread'}`,
-          )
-          .catch((error: unknown) => {
-            if (isServerUnreachable(error)) markErrorSurfaced(error);
-            throw error;
-          }),
+      mutationFn: (input: { id: string; read: boolean }) => {
+        const notif = rpcClient.api.teams[':id'].notifications[':entityId'];
+        return unwrapRpc(
+          input.read
+            ? notif.read.$post({ param: { id: teamId ?? '', entityId: input.id } })
+            : notif.unread.$post({ param: { id: teamId ?? '', entityId: input.id } }),
+        ).catch((error: unknown) => {
+          if (isServerUnreachable(error)) markErrorSurfaced(error);
+          throw error;
+        });
+      },
       onMutate: async (input) => {
         const queryKey = ['notifications', teamId];
         await qc.cancelQueries({ queryKey });
@@ -1616,10 +1597,7 @@ export function useApiMutations(teamId: string | undefined) {
     orchestrateTodo: useMutation({
       meta: { action: '交给 Coordinator' },
       mutationFn: (id: string) =>
-        api.post<{
-          thread: ChiefThread;
-          message: { id: string; role: 'user'; content: string; createdAt: number };
-        }>(`/api/todos/${id}/orchestrate`, {}),
+        unwrapRpc(rpcClient.api.todos[':id'].orchestrate.$post({ param: { id } })),
       onSuccess: (result, id) => {
         if (teamId !== undefined) {
           const cached = cachedTodo(qc, teamId, id);
@@ -1634,9 +1612,11 @@ export function useApiMutations(teamId: string | undefined) {
     quotaResume: useMutation({
       meta: { action: '到点继续' },
       mutationFn: (input: { todoId: string; resume: boolean }) =>
-        api.post<{ userResumeAt: number | null }>(
-          `/api/todos/${encodeURIComponent(input.todoId)}/resume`,
-          { resume: input.resume },
+        unwrapRpc(
+          rpcClient.api.todos[':id'].resume.$post({
+            param: { id: input.todoId },
+            json: { resume: input.resume },
+          }),
         ),
       onSuccess: (_data, input) => {
         invalidateTodoScope(input.todoId);
@@ -1648,10 +1628,7 @@ export function useApiMutations(teamId: string | undefined) {
     createSchedule: useMutation({
       meta: { action: '创建定时任务' },
       mutationFn: (body: CreateScheduleBody) =>
-        api.post<ScheduleRecord & { webhookToken?: string; webhookUrl?: string }>(
-          '/api/schedules',
-          body,
-        ),
+        unwrapRpc(rpcClient.api.schedules.$post({ json: body })),
       onSuccess: (saved) => {
         writeScheduleRow(qc, saved);
         invalidateScheduleScope();
@@ -1660,9 +1637,11 @@ export function useApiMutations(teamId: string | undefined) {
     updateSchedule: useMutation({
       meta: { action: '保存定时任务' },
       mutationFn: (input: { id: string; body: UpdateScheduleBody }) =>
-        api.put<ScheduleRecord & { webhookToken?: string; webhookUrl?: string }>(
-          `/api/schedules/${encodeURIComponent(input.id)}`,
-          input.body,
+        unwrapRpc(
+          rpcClient.api.schedules[':id'].$put({
+            param: { id: input.id },
+            json: input.body,
+          }),
         ),
       onSuccess: (saved) => {
         writeScheduleRow(qc, saved);
@@ -1672,7 +1651,12 @@ export function useApiMutations(teamId: string | undefined) {
     patchSchedule: useMutation({
       meta: { action: '保存定时任务' },
       mutationFn: (input: { id: string; body: PatchScheduleBody }) =>
-        api.patch<ScheduleRecord>(`/api/schedules/${input.id}`, input.body),
+        unwrapRpc(
+          rpcClient.api.schedules[':id'].$patch({
+            param: { id: input.id },
+            json: input.body,
+          }),
+        ),
       onMutate: (input) =>
         input.body.enabled
           ? undefined
@@ -1692,7 +1676,8 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     deleteSchedule: useMutation({
       meta: { action: '删除定时任务' },
-      mutationFn: (id: string) => api.del<void>(`/api/schedules/${id}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(rpcClient.api.schedules[':id'].$delete({ param: { id } })),
       onSuccess: (_deleted, id) => {
         editScheduleRows(qc, (rows) => rows.filter((row) => row.id !== id));
         invalidateScheduleScope();
@@ -1700,14 +1685,22 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     runSchedule: useMutation({
       meta: { action: '运行定时任务' },
-      mutationFn: (id: string) => api.post<ScheduleRecord>(`/api/schedules/${id}/run`, {}),
+      mutationFn: (id: string) =>
+        unwrapRpc(
+          rpcClient.api.schedules[':id'].run.$post({ param: { id } }, { init: { body: '{}' } }),
+        ),
       onSuccess: invalidateScheduleScope,
       onError: invalidateScheduleScope,
     }),
     patchMachine: useMutation({
       meta: { action: '保存电脑设置' },
       mutationFn: (input: { id: string; body: PatchMachineBody }) =>
-        api.patch<MachineRecord>(`/api/machines/${input.id}`, input.body),
+        unwrapRpc(
+          rpcClient.api.machines[':id'].$patch({
+            param: { id: input.id },
+            json: input.body,
+          }),
+        ),
       onMutate: (input) => {
         const previous = qc.getQueryData<MachineRecord[]>(['machines', teamId]);
         const previousTeams = qc.getQueryData<TeamRecord[]>(['teams']);
@@ -1745,7 +1738,8 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     deleteMachine: useMutation({
       meta: { action: '移除电脑' },
-      mutationFn: (id: string) => api.del<void>(`/api/machines/${encodeURIComponent(id)}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(rpcClient.api.machines[':id'].$delete({ param: { id: encodeURIComponent(id) } })),
       onSuccess: () => {
         void qc.invalidateQueries({ queryKey: ['machines', teamId] });
         void qc.invalidateQueries({ queryKey: ['routing-settings', teamId] });
@@ -1756,7 +1750,9 @@ export function useApiMutations(teamId: string | undefined) {
     createProject: useMutation({
       meta: { action: '创建项目' },
       mutationFn: (body: CreateProjectBody) =>
-        api.post<ProjectRecord>('/api/projects', { ...body, ...(teamId ? { teamId } : {}) }),
+        unwrapRpc(
+          rpcClient.api.projects.$post({ json: { ...body, ...(teamId ? { teamId } : {}) } }),
+        ),
       onSuccess: () => {
         invalidateKeys(qc, [
           ['projects', teamId],
@@ -1768,13 +1764,15 @@ export function useApiMutations(teamId: string | undefined) {
     patchProject: usePatchProject(teamId),
     pickLocalFolder: useMutation({
       meta: { action: '选择文件夹' },
-      mutationFn: () => api.post<FsPickResult>('/api/fs/pick'),
+      mutationFn: () => unwrapRpc(rpcClient.api.fs.pick.$post()),
     }),
     setProjectArchived: useMutation({
       meta: { action: '归档项目' },
       mutationFn: (input: { id: string; archived: boolean }) =>
-        api.post<ProjectRecord>(
-          `/api/projects/${input.id}/${input.archived ? 'archive' : 'unarchive'}`,
+        unwrapRpc(
+          input.archived
+            ? rpcClient.api.projects[':id'].archive.$post({ param: { id: input.id } })
+            : rpcClient.api.projects[':id'].unarchive.$post({ param: { id: input.id } }),
         ),
       onMutate: async (input) => {
         await qc.cancelQueries({ queryKey: ['projects', teamId] });
@@ -1862,9 +1860,13 @@ export function useApiMutations(teamId: string | undefined) {
     chiefRetryGreeting: useMutation({
       meta: { action: '重试问候' },
       mutationFn: (input: { threadId: string; stepId: string }) =>
-        api.post<ChiefThread>(
-          `/api/teams/${teamId}/chief/threads/${input.threadId}/retry-greeting/${input.stepId}`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].chief.threads[':tid']['retry-greeting'][':stepId'].$post(
+            {
+              param: { id: teamId ?? '', tid: input.threadId, stepId: input.stepId },
+            },
+            { init: { body: '{}' } },
+          ),
         ),
       onSuccess: (thread) => {
         void qc.cancelQueries({ queryKey: ['chiefThreads', teamId] });
@@ -1880,9 +1882,11 @@ export function useApiMutations(teamId: string | undefined) {
     chiefRewind: useMutation({
       meta: { action: '回到这条消息' },
       mutationFn: (input: { threadId: string; messageId: string }) =>
-        api.post<{ deletedCount: number; thread: ChiefThread }>(
-          `/api/teams/${teamId}/chief/threads/${input.threadId}/rewind`,
-          { messageId: input.messageId },
+        unwrapRpc(
+          rpcClient.api.teams[':id'].chief.threads[':tid'].rewind.$post({
+            param: { id: teamId ?? '', tid: input.threadId },
+            json: { messageId: input.messageId },
+          }),
         ),
       onSuccess: (_data, input) => {
         invalidateChiefScope(input.threadId);
@@ -1892,8 +1896,10 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '撤回消息' },
       mutationFn: (input: { threadId: string; messageId: string }) =>
         withoutServerText(
-          api.del<{ ok: boolean }>(
-            `/api/teams/${teamId}/chief/threads/${input.threadId}/messages/${input.messageId}`,
+          unwrapRpc(
+            rpcClient.api.teams[':id'].chief.threads[':tid'].messages[':mid'].$delete({
+              param: { id: teamId ?? '', tid: input.threadId, mid: input.messageId },
+            }),
           ),
         ),
       onSuccess: (_data, input) => {
@@ -1931,9 +1937,10 @@ export function useApiMutations(teamId: string | undefined) {
     chiefCancelQuestion: useMutation({
       meta: { action: '取消问题' },
       mutationFn: (input: { threadId: string; requestId: string }) =>
-        api.post<{ ok: boolean }>(
-          `/api/teams/${teamId}/chief/threads/${input.threadId}/questions/${input.requestId}/cancel`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].chief.threads[':tid'].questions[':requestId'].cancel.$post({
+            param: { id: teamId ?? '', tid: input.threadId, requestId: input.requestId },
+          }),
         ),
       onSuccess: (_data, input) => {
         invalidateChiefScope(input.threadId);
@@ -1942,26 +1949,41 @@ export function useApiMutations(teamId: string | undefined) {
     probeProviderModels: useMutation({
       meta: { action: '验证服务商密钥' },
       mutationFn: (body: ProbeProviderModelsRequest) =>
-        api.post<ProbeProviderModelsResult>(`/api/teams/${teamId}/providers/probe-models`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers['probe-models'].$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
     }),
     createProvider: useMutation({
       meta: { action: '添加服务商' },
       mutationFn: (body: CreateProviderBody) =>
-        api.post<ProviderRecord>(`/api/teams/${teamId}/providers`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers.$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateProviderScope,
     }),
     startProviderOAuth: useMutation({
       meta: { action: '发起登录' },
       mutationFn: (presetId: string) =>
-        api.post<OAuthAuthorizeResponse>(
-          `/api/teams/${teamId}/providers/oauth/${presetId}/authorize`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers.oauth[':preset'].authorize.$post({
+            param: { id: teamId ?? '', preset: presetId },
+          }),
         ),
     }),
     startXaiDevice: useMutation({
       meta: { action: '登录 xAI' },
       mutationFn: () =>
-        api.post<XaiDeviceStartResponse>(`/api/teams/${teamId}/providers/oauth/xai/device`, {}),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers.oauth.xai.device.$post({
+            param: { id: teamId ?? '' },
+          }),
+        ),
     }),
     pollXaiDevice: useMutation({
       meta: { action: '登录 xAI' },
@@ -1976,9 +1998,10 @@ export function useApiMutations(teamId: string | undefined) {
     startCodexDevice: useMutation({
       meta: { action: '登录 ChatGPT 订阅' },
       mutationFn: () =>
-        api.post<CodexDeviceStartResponse>(
-          `/api/teams/${teamId}/providers/oauth/openai-codex/device`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers.oauth['openai-codex'].device.$post({
+            param: { id: teamId ?? '' },
+          }),
         ),
     }),
     pollCodexDevice: useMutation({
@@ -1995,19 +2018,28 @@ export function useApiMutations(teamId: string | undefined) {
     startGithubOAuth: useMutation({
       meta: { action: '连接 GitHub' },
       mutationFn: () =>
-        api.post<OAuthAuthorizeResponse>(`/api/teams/${teamId}/github/oauth/authorize`, {}),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].github.oauth.authorize.$post({
+            param: { id: teamId ?? '' },
+          }),
+        ),
     }),
     startGithubConnectionDevice: useMutation({
       meta: { action: '连接 GitHub' },
       mutationFn: () =>
-        api.post<GithubConnectionDeviceStart>(`/api/teams/${teamId}/github/connection/device`, {}),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].github.connection.device.$post({
+            param: { id: teamId ?? '' },
+          }),
+        ),
     }),
     pollGithubConnectionDevice: useMutation({
       meta: { action: '连接 GitHub' },
       mutationFn: (attemptId: string) =>
-        api.post<GithubConnectionDevicePoll>(
-          `/api/teams/${teamId}/github/connection/device/${attemptId}`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id'].github.connection.device[':attempt'].$post({
+            param: { id: teamId ?? '', attempt: attemptId },
+          }),
         ),
       onSuccess: (result) => {
         if (result.status === 'complete') invalidateGithubScope();
@@ -2016,16 +2048,28 @@ export function useApiMutations(teamId: string | undefined) {
     cancelGithubConnectionDevice: useMutation({
       meta: { action: '取消连接 GitHub' },
       mutationFn: (attemptId: string) =>
-        api.del<void>(`/api/teams/${teamId}/github/connection/device/${attemptId}`),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].github.connection.device[':attempt'].$delete({
+            param: { id: teamId ?? '', attempt: attemptId },
+          }),
+        ),
     }),
     disconnectGithub: useMutation({
       meta: { action: '断开 GitHub' },
-      mutationFn: () => api.del<void>(`/api/teams/${teamId}/github/connection`),
+      mutationFn: () =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].github.connection.$delete({ param: { id: teamId ?? '' } }),
+        ),
       onSuccess: invalidateGithubScope,
     }),
     deleteProvider: useMutation({
       meta: { action: '移除服务商' },
-      mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/providers/${id}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers[':pid'].$delete({
+            param: { id: teamId ?? '', pid: id },
+          }),
+        ),
       onSuccess: invalidateProviderScope,
     }),
     testProvider: useMutation({
@@ -2038,12 +2082,21 @@ export function useApiMutations(teamId: string | undefined) {
     upstreamModels: useMutation({
       meta: { action: '读取模型列表' },
       mutationFn: (id: string) =>
-        api.get<UpstreamModelsResult>(`/api/teams/${teamId}/providers/${id}/upstream-models`),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers[':pid']['upstream-models'].$get({
+            param: { id: teamId ?? '', pid: id },
+          }),
+        ),
     }),
     patchProvider: useMutation({
       meta: { action: '保存服务商' },
       mutationFn: (input: { id: string; body: PatchProviderBody }) =>
-        api.patch<ProviderRecord>(`/api/teams/${teamId}/providers/${input.id}`, input.body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].providers[':pid'].$patch({
+            param: { id: teamId ?? '', pid: input.id },
+            json: input.body,
+          }),
+        ),
       onSuccess: (record) => {
         qc.setQueryData<ProvidersEnvelope>(['providers', teamId], (envelope) =>
           envelope === undefined
@@ -2061,15 +2114,22 @@ export function useApiMutations(teamId: string | undefined) {
     createMcpConnector: useMutation({
       meta: { action: '添加连接器' },
       mutationFn: (body: CreateMcpConnectorBody) =>
-        api.post<McpConnectorRecord>(`/api/teams/${teamId}/mcp-connectors`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'].$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateMcpScope,
     }),
     patchMcpConnector: useMutation({
       meta: { action: '保存连接器' },
       mutationFn: (input: { id: string; body: PatchMcpConnectorBody }) =>
-        api.patch<McpConnectorRecord>(
-          `/api/teams/${teamId}/mcp-connectors/${input.id}`,
-          input.body,
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'][':cid'].$patch({
+            param: { id: teamId ?? '', cid: input.id },
+            json: input.body,
+          }),
         ),
       onSuccess: invalidateMcpScope,
     }),
@@ -2125,9 +2185,10 @@ export function useApiMutations(teamId: string | undefined) {
     pollGithubDevice: useMutation({
       meta: { action: '连接 GitHub' },
       mutationFn: (attemptId: string) =>
-        api.post<GithubConnectorDevicePoll>(
-          `/api/teams/${teamId}/mcp-connectors/github/device/${attemptId}`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'].github.device[':attempt'].$post({
+            param: { id: teamId ?? '', attempt: attemptId },
+          }),
         ),
       onSuccess: (result) => {
         if (result.status === 'complete') invalidateMcpScope();
@@ -2136,31 +2197,50 @@ export function useApiMutations(teamId: string | undefined) {
     cancelGithubDevice: useMutation({
       meta: { action: '取消连接 GitHub' },
       mutationFn: (attemptId: string) =>
-        api.del<void>(`/api/teams/${teamId}/mcp-connectors/github/device/${attemptId}`),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'].github.device[':attempt'].$delete({
+            param: { id: teamId ?? '', attempt: attemptId },
+          }),
+        ),
     }),
     githubInstallations: useMutation({
       meta: { action: '检查 GitHub 仓库授权' },
       mutationFn: (connectorId: string) =>
-        api.post<{ installed: boolean }>(
-          `/api/teams/${teamId}/mcp-connectors/${connectorId}/github/installations`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'][':cid'].github.installations.$post({
+            param: { id: teamId ?? '', cid: connectorId },
+          }),
         ),
     }),
     checkMcpConnector: useMutation({
       meta: { action: '检查连接器' },
       mutationFn: (id: string) =>
-        api.post<McpConnectorRecord>(`/api/teams/${teamId}/mcp-connectors/${id}/check`, {}),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'][':cid'].check.$post({
+            param: { id: teamId ?? '', cid: id },
+          }),
+        ),
       onSuccess: invalidateMcpScope,
     }),
     deleteMcpConnector: useMutation({
       meta: { action: '移除连接器' },
-      mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/mcp-connectors/${id}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id']['mcp-connectors'][':cid'].$delete({
+            param: { id: teamId ?? '', cid: id },
+          }),
+        ),
       onSuccess: invalidateMcpScope,
     }),
     createSecret: useMutation({
       meta: { action: '保存密钥' },
       mutationFn: (body: SetSecretBody) =>
-        api.post<SecretRecord>(`/api/teams/${teamId}/secrets`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].secrets.$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateSecretScope,
     }),
     updateSecret: useMutation({
@@ -2173,32 +2253,55 @@ export function useApiMutations(teamId: string | undefined) {
           value?: string;
           kind?: 'secret';
         };
-      }) => api.patch<SecretRecord>(`/api/teams/${teamId}/secrets/${input.id}`, input.body),
+      }) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].secrets[':sid'].$patch({
+            param: { id: teamId ?? '', sid: input.id },
+            json: input.body,
+          }),
+        ),
       onSuccess: invalidateSecretScope,
     }),
     deleteSecret: useMutation({
       meta: { action: '删除密钥' },
-      mutationFn: (id: string) => api.del<void>(`/api/teams/${teamId}/secrets/${id}`),
+      mutationFn: (id: string) =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].secrets[':sid'].$delete({
+            param: { id: teamId ?? '', sid: id },
+          }),
+        ),
       onSuccess: invalidateSecretScope,
     }),
     answerSecretRequest: useMutation({
       meta: { action: '提交密钥' },
       mutationFn: (body: SecretRequestAnswer) =>
-        api.post<SecretRequestAnswered>(`/api/teams/${teamId}/secret-requests`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['secret-requests'].$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateSecretScope,
     }),
     createSkill: useMutation({
       meta: { action: '创建技能' },
       mutationFn: (body: CreateSkillBody) =>
-        api.post<SkillRecord>(`/api/skills?teamId=${teamId}`, body),
+        unwrapRpc(
+          rpcClient.api.skills.$post({
+            query: { teamId },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateSkillScope,
     }),
     updateSkill: useMutation({
       meta: { action: '保存技能' },
       mutationFn: (input: { id: string; body: UpdateSkillBody }) =>
-        api.put<SkillRecord>(
-          `/api/teams/${teamId}/skills/${encodeURIComponent(input.id)}`,
-          input.body,
+        unwrapRpc(
+          rpcClient.api.teams[':id'].skills[':sid'].$put({
+            param: { id: teamId ?? '', sid: input.id },
+            json: input.body,
+          }),
         ),
       onSuccess: invalidateSkillScope,
     }),
@@ -2233,9 +2336,10 @@ export function useApiMutations(teamId: string | undefined) {
     restoreSkill: useMutation({
       meta: { action: '恢复技能' },
       mutationFn: (id: string) =>
-        api.post<{ id: string }>(
-          `/api/teams/${teamId}/archived-skills/${encodeURIComponent(id)}/restore`,
-          {},
+        unwrapRpc(
+          rpcClient.api.teams[':id']['archived-skills'][':sid'].restore.$post({
+            param: { id: teamId ?? '', sid: id },
+          }),
         ),
       onMutate: async (id: string) => {
         await qc.cancelQueries({ queryKey: ['skills', teamId, 'archived'] });
@@ -2257,8 +2361,10 @@ export function useApiMutations(teamId: string | undefined) {
     deleteSkill: useMutation({
       meta: { action: '删除技能' },
       mutationFn: (id: string) =>
-        api.del<{ id: string; trashedTo: string; systemTrash: boolean }>(
-          `/api/teams/${teamId}/skills/${encodeURIComponent(id)}`,
+        unwrapRpc(
+          rpcClient.api.teams[':id'].skills[':sid'].$delete({
+            param: { id: teamId ?? '', sid: id },
+          }),
         ),
       onMutate: async (id: string) => {
         await qc.cancelQueries({ queryKey: ['skills'] });
@@ -2289,7 +2395,12 @@ export function useApiMutations(teamId: string | undefined) {
     }),
     checkSkillUpdates: useMutation({
       meta: { action: '检查技能更新' },
-      mutationFn: () => api.post<SkillRecord[]>(`/api/teams/${teamId}/skills/check-updates`, {}),
+      mutationFn: () =>
+        unwrapRpc(
+          rpcClient.api.teams[':id'].skills['check-updates'].$post({
+            param: { id: teamId ?? '' },
+          }),
+        ),
       onSuccess: (rows) => {
         qc.setQueryData<SkillRecord[]>(['skills', teamId], rows);
         void qc.invalidateQueries({ queryKey: ['skillDetail', teamId] });
@@ -2299,33 +2410,22 @@ export function useApiMutations(teamId: string | undefined) {
     importSkill: useMutation({
       meta: { action: '导入技能' },
       mutationFn: (body: ImportSkillBody) =>
-        api.post<SkillRecord>(`/api/teams/${teamId}/skills/import`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].skills.import.$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: invalidateSkillScope,
-    }),
-    undoSkillLearning: useMutation({
-      meta: { action: '撤销自动学习技能' },
-      mutationFn: (input: { eventId: string }) =>
-        api.post<{ id: string; status: 'undone'; undoneAt: number }>(
-          `/api/teams/${teamId}/skill-learning/${encodeURIComponent(input.eventId)}/undo`,
-        ),
-      onSuccess: () => {
-        invalidateSkillScope();
-        invalidateChiefScope();
-        void qc.invalidateQueries({ queryKey: ['messages'] });
-      },
-    }),
-    undoMemoryConsolidation: useMutation({
-      meta: { action: '撤销记忆整理' },
-      mutationFn: (input: { consolidationId: string }) =>
-        api.post<MemoryConsolidationRecord>(
-          `/api/teams/${teamId}/memory-consolidation/${input.consolidationId}/undo`,
-        ),
-      onSuccess: invalidateMemoryScope,
     }),
     deleteMemory: useMutation({
       meta: { action: '删除记忆' },
       mutationFn: (input: { memoryId: string }) =>
-        api.del<void>(`/api/teams/${teamId}/memories/${input.memoryId}`),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].memories[':mid'].$delete({
+            param: { id: teamId ?? '', mid: input.memoryId },
+          }),
+        ),
       onSuccess: (_data, input) => {
         qc.setQueryData<MemoryRecord[]>(['memories', teamId], (records) =>
           records?.filter((record) => record.id !== input.memoryId),
@@ -2336,7 +2436,12 @@ export function useApiMutations(teamId: string | undefined) {
     updateMemory: useMutation({
       meta: { action: '保存记忆' },
       mutationFn: (input: { memoryId: string; body: PatchMemoryBody }) =>
-        api.patch<MemoryRecord>(`/api/teams/${teamId}/memories/${input.memoryId}`, input.body),
+        unwrapRpc(
+          rpcClient.api.teams[':id'].memories[':mid'].$patch({
+            param: { id: teamId ?? '', mid: input.memoryId },
+            json: input.body,
+          }),
+        ),
       onSuccess: (record, input) => {
         qc.setQueryData<MemoryRecord[]>(['memories', teamId], (records) =>
           records?.map((existing) => (existing.id === input.memoryId ? record : existing)),
@@ -2347,7 +2452,12 @@ export function useApiMutations(teamId: string | undefined) {
     submitMemoryEdit: useMutation({
       meta: { action: '提交记忆修改' },
       mutationFn: (body: MemoryEditBody) =>
-        api.post<MemoryEditRecord>(`/api/teams/${teamId}/memory-edits`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['memory-edits'].$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: (record) => {
         qc.setQueryData<MemoryEditRecord | null>(['memory-edit', teamId], record);
         invalidateMemoryScope();
@@ -2357,9 +2467,11 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '停止记忆修改' },
       mutationFn: (input: { editId: string; attempt?: number }) =>
         stopIfRunning<MemoryEditRecord | null>(
-          api.post<MemoryEditRecord>(
-            `/api/teams/${teamId}/memory-edits/${input.editId}/stop`,
-            input.attempt === undefined ? {} : { attempt: input.attempt },
+          unwrapRpc(
+            rpcClient.api.teams[':id']['memory-edits'][':eid'].stop.$post({
+              param: { id: teamId ?? '', eid: input.editId },
+              json: input.attempt === undefined ? {} : { attempt: input.attempt },
+            }),
           ),
           null,
         ),
@@ -2372,7 +2484,12 @@ export function useApiMutations(teamId: string | undefined) {
     importMemoryFile: useMutation({
       meta: { action: '导入记忆文件' },
       mutationFn: (body: MemoryImportBody) =>
-        api.post<{ result: unknown }>(`/api/teams/${teamId}/memory-imports`, body),
+        unwrapRpc(
+          rpcClient.api.teams[':id']['memory-imports'].$post({
+            param: { id: teamId ?? '' },
+            json: body,
+          }),
+        ),
       onSuccess: (_data, body) => {
         qc.setQueryData<MemoryImportCandidate[]>(
           ['memory-import-candidates', teamId],
@@ -2389,24 +2506,23 @@ export function useApiMutations(teamId: string | undefined) {
 
 export type ApiMutations = ReturnType<typeof useApiMutations>;
 
-export interface DesignPagesResponse {
+export type DesignPagesResponse = {
   pages: DesignPageRecord[];
   shareOrigin: string | null;
-}
+};
 
 const designKey = (todoId: string) => ['design', todoId] as const;
-const designPath = (todoId: string) => `/api/todos/${encodeURIComponent(todoId)}/design`;
 
 export const designPagesQuery = (todoId: string) => ({
   queryKey: designKey(todoId),
-  queryFn: () => api.get<DesignPagesResponse>(designPath(todoId)),
+  queryFn: () => api.get<DesignPagesResponse>(`/api/todos/${encodeURIComponent(todoId)}/design`),
 });
 
 export const designVersionsQuery = (todoId: string, fileName: string | null) => ({
   queryKey: [...designKey(todoId), 'versions', fileName],
   queryFn: () =>
     api.get<DesignVersionRecord[]>(
-      `${designPath(todoId)}/${encodeURIComponent(fileName ?? '')}/versions`,
+      `/api/todos/${encodeURIComponent(todoId)}/design/${encodeURIComponent(fileName ?? '')}/versions`,
     ),
 });
 
@@ -2448,107 +2564,3 @@ export const useDesignPageHtml = (versionId: string | null) =>
       return res.text();
     },
   });
-
-const designCommentsKey = (todoId: string, fileName: string) =>
-  [...designKey(todoId), 'comments', fileName] as const;
-
-export const useDesignComments = (todoId: string, fileName: string | null, enabled: boolean) =>
-  useQuery({
-    queryKey: designCommentsKey(todoId, fileName ?? ''),
-    queryFn: () =>
-      api.get<DesignCommentRecord[]>(
-        `${designPath(todoId)}/${encodeURIComponent(fileName ?? '')}/comments`,
-      ),
-    enabled: enabled && fileName !== null,
-  });
-
-export function useDesignMutations(todoId: string, fileName: string) {
-  const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: designKey(todoId) });
-  const commentsKey = designCommentsKey(todoId, fileName);
-  const changeComments = async (change: (rows: DesignCommentRecord[]) => DesignCommentRecord[]) => {
-    await qc.cancelQueries({ queryKey: commentsKey });
-    const previous = qc.getQueryData<DesignCommentRecord[]>(commentsKey);
-    if (previous !== undefined) qc.setQueryData(commentsKey, change(previous));
-    return { previous };
-  };
-  const rollback = (
-    _error: unknown,
-    _input: unknown,
-    context: { previous: DesignCommentRecord[] | undefined } | undefined,
-  ) => {
-    if (context?.previous !== undefined) qc.setQueryData(commentsKey, context.previous);
-  };
-  const sharePath = `${designPath(todoId)}/${encodeURIComponent(fileName)}/share`;
-  const commentPath = (commentId: string) =>
-    `${designPath(todoId)}/comments/${encodeURIComponent(commentId)}`;
-  return {
-    restore: useMutation({
-      meta: { action: '恢复版本' },
-      mutationFn: (versionId: string) =>
-        api.post<DesignVersionRecord>(
-          `${designPath(todoId)}/versions/${encodeURIComponent(versionId)}/restore`,
-        ),
-      onSuccess: refresh,
-    }),
-    saveVersion: useMutation({
-      meta: { action: '保存版本' },
-      mutationFn: (content: string) =>
-        api.post<DesignVersionRecord>(
-          `${designPath(todoId)}/${encodeURIComponent(fileName)}/versions`,
-          { content },
-        ),
-      onSuccess: refresh,
-    }),
-    createComment: useMutation({
-      meta: { action: '添加评论' },
-      mutationFn: (input: DesignCommentCreate) =>
-        api.post<DesignCommentRecord>(`${designPath(todoId)}/comments`, input),
-      onSuccess: (row) => {
-        qc.setQueryData<DesignCommentRecord[]>(commentsKey, (rows) => [...(rows ?? []), row]);
-        void refresh();
-      },
-    }),
-    patchComment: useMutation({
-      meta: { action: '保存评论' },
-      mutationFn: ({ id, patch }: { id: string; patch: DesignCommentPatch }) =>
-        api.patch<DesignCommentRecord>(commentPath(id), patch),
-      onMutate: ({ id, patch }) =>
-        changeComments((rows) =>
-          rows.map((row) =>
-            row.id === id
-              ? {
-                  ...row,
-                  ...(patch.note !== undefined ? { note: patch.note } : {}),
-                  ...(patch.status !== undefined ? { status: patch.status } : {}),
-                }
-              : row,
-          ),
-        ),
-      onError: rollback,
-      onSettled: refresh,
-    }),
-    createShare: useMutation({
-      meta: { action: '创建分享链接' },
-      mutationFn: () => api.post<DesignShareRecord>(sharePath),
-      onSettled: refresh,
-    }),
-    stopShare: useMutation({
-      meta: { action: '停止分享' },
-      mutationFn: () => api.del<void>(sharePath),
-      onSettled: refresh,
-    }),
-    saveMark: useMutation({
-      meta: { action: '保存标注' },
-      mutationFn: (pngBase64: string) =>
-        api.post<{ attachmentId: string }>(`${designPath(todoId)}/marks`, { pngBase64 }),
-    }),
-    deleteComment: useMutation({
-      meta: { action: '删除评论' },
-      mutationFn: (id: string) => api.del<void>(commentPath(id)),
-      onMutate: (id) => changeComments((rows) => rows.filter((row) => row.id !== id)),
-      onError: rollback,
-      onSettled: refresh,
-    }),
-  };
-}

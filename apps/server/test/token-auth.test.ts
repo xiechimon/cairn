@@ -17,7 +17,6 @@ import { AUTH_COOKIE } from '../src/services/browser-session.js';
 import { assertDeviceActive } from '../src/services/paired-devices.js';
 import {
   bootServer,
-  insertGitApiKey,
   issueApiKey,
   ownBuildConversation,
   redeemTestPairing,
@@ -193,27 +192,6 @@ describe('token auth: the four exempt surfaces (failure modes 3/4/5/8)', () => {
       authorization: `Bearer ${body.token}`,
     });
     expect(me.status).toBe(200);
-  });
-
-  test('on + /git/* -> the new gate passes through to the git-own Basic surface (no credential = git 401; api_key = as usual)', async () => {
-    const s = bootServer({ authToken: TOKEN });
-    const created = await reqWith(s, 'POST', '/api/projects', authHeaders, {
-      name: 'git-exempt',
-      repoKind: 'hosted',
-    });
-    expect(created.status).toBe(201);
-    const record = (await created.json()) as { repoName: string };
-    const gitPath = `/git/${s.team.id}/${record.repoName}/info/refs?service=git-upload-pack`;
-
-    const anon = await req(s.app, 'GET', gitPath);
-    expect(anon.status).toBe(401);
-    expect(anon.headers.get('www-authenticate')?.startsWith('Basic')).toBe(true);
-
-    const GIT_KEY = 'cairn_e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0';
-    insertGitApiKey(s, GIT_KEY);
-    const basic = Buffer.from(`git:${GIT_KEY}`).toString('base64');
-    const authed = await reqWith(s, 'GET', gitPath, { authorization: `Basic ${basic}` });
-    expect(authed.status).toBe(200);
   });
 
   test('on + the OAuth callback without a token -> reachable (bad state still goes through the existing 302 error surface)', async () => {

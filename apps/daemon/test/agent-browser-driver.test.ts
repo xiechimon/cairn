@@ -8,8 +8,8 @@ import {
   clearInputValues,
   runAgentBrowserTool,
   secretField,
-} from '../src/computer/agent-browser.js';
-import { ComputerRefusal } from '../src/computer/provider.js';
+} from '../src/browser/agent-browser.js';
+import { ComputerRefusal } from '../src/browser/refusal.js';
 
 const install = {
   binary: '/tools/agent-browser',

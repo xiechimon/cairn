@@ -51,6 +51,11 @@ import {
   WorkspaceHookError,
   workspaceHookErrorMessage,
 } from './workspace-hooks.js';
+import {
+  archiveWorktreeMetadata,
+  copyWorktreeIncludes,
+  linkSharedDirectories,
+} from './workspace-include.js';
 
 const SETUP_DRIFT_FILE = 'cairn-setup-drift.json';
 
@@ -108,6 +113,7 @@ export interface ReclaimFinishedInput {
   workspacesRoot: string;
   conversationIds: readonly string[];
   activeConversationIds: readonly string[];
+  archiveMetadata?: Record<string, Record<string, unknown>>;
 }
 
 export interface WorkspaceManagerOpts {
@@ -319,12 +325,49 @@ export class WorkspaceManager implements WorktreeOps {
       }
       await gitPrim.worktreeAdd(baseRepoDir, branch, convDir, base);
       this.logger.workspace(`Worktree added (${branch} from ${base})`);
-      const hooks = await this.runHookStage(
-        convDir,
-        'setup',
-        input.hookCredentials === undefined ? input.credentials : input.hookCredentials,
-        input.env,
-      );
+      const sourceDir = input.repoKind === 'local' ? cloneUrl : baseRepoDir;
+      const includeFileDir = existsSync(join(convDir, '.worktreeinclude')) ? convDir : sourceDir;
+      const copiedIncludeFiles = copyWorktreeIncludes({
+        sourceDir,
+        targetDir: convDir,
+        includeFileDir,
+      });
+      if (copiedIncludeFiles.length > 0) {
+        this.logger.workspace(
+          `Copied ${copiedIncludeFiles.length} .worktreeinclude file(s) into worktree`,
+        );
+      }
+      const linkedSharedDirectories =
+        input.sharedDirectories && input.sharedDirectories.length > 0
+          ? linkSharedDirectories({
+              sourceDir,
+              targetDir: convDir,
+              directories: input.sharedDirectories,
+            })
+          : [];
+      if (linkedSharedDirectories.length > 0) {
+        this.logger.workspace(`Linked shared directories: ${linkedSharedDirectories.join(', ')}`);
+      }
+      const hookCredentials =
+        input.hookCredentials === undefined ? input.credentials : input.hookCredentials;
+      if (input.waitForSetup === false) {
+        const setupPending = this.runHookStage(convDir, 'setup', hookCredentials, input.env).then(
+          () => undefined,
+        );
+        return {
+          cwd: convDir,
+          baseRepoDir,
+          branch,
+          defaultBranch,
+          reused: false,
+          hooks: [],
+          credentialSource,
+          copiedIncludeFiles,
+          linkedSharedDirectories,
+          setupPending,
+        };
+      }
+      const hooks = await this.runHookStage(convDir, 'setup', hookCredentials, input.env);
       return {
         cwd: convDir,
         baseRepoDir,
@@ -333,6 +376,8 @@ export class WorkspaceManager implements WorktreeOps {
         reused: false,
         hooks,
         credentialSource,
+        copiedIncludeFiles,
+        linkedSharedDirectories,
       };
     });
   }
@@ -618,6 +663,19 @@ export class WorkspaceManager implements WorktreeOps {
           );
           continue;
         }
+        const branch = await gitPrim.currentBranch(dir);
+        const commonDir = await gitPrim.commonGitDir(dir);
+        archiveWorktreeMetadata({
+          workspacesRoot: input.workspacesRoot,
+          conversationId: name,
+          branch,
+          baseRepoDir: commonDir === null ? null : dirname(commonDir),
+          lastActivityMs: input.now - age,
+          reason: 'orphan',
+          ...(input.archiveMetadata?.[name] !== undefined
+            ? { metadata: input.archiveMetadata[name] }
+            : {}),
+        });
         await this.removeStale(dir);
         removed.push(name);
       } catch (err) {
@@ -690,6 +748,17 @@ export class WorkspaceManager implements WorktreeOps {
         const commonDir = await gitPrim.commonGitDir(dir);
         if (commonDir === null) continue;
         const baseRepoDir = dirname(commonDir);
+        archiveWorktreeMetadata({
+          workspacesRoot: input.workspacesRoot,
+          conversationId: name,
+          branch,
+          baseRepoDir,
+          lastActivityMs: candidate.activity,
+          reason: 'reclaim',
+          ...(input.archiveMetadata?.[name] !== undefined
+            ? { metadata: input.archiveMetadata[name] }
+            : {}),
+        });
         await gitPrim.worktreeRemoveForce(baseRepoDir, dir);
         await gitPrim.worktreePrune(baseRepoDir);
         this.logger.workspace(

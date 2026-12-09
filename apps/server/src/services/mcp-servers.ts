@@ -653,10 +653,26 @@ export async function checkMcpConnector(
     } else if (secrets.expiresAt !== null && secrets.expiresAt <= nowMs()) {
       return toConnectorRecord(deps, row);
     } else {
+      const usedGeneration = row.tokenGeneration;
       result = await probeMcpServer(deps, row.url, {
         ...openHeaders(deps, row),
         Authorization: `Bearer ${secrets.accessToken}`,
       });
+      if (result.statusReason === 'unauthorized' && row.authKind === 'oauth') {
+        await refreshMcpConnectorToken(deps, teamId, id, { expectedGeneration: usedGeneration });
+        row = connectorRow(deps, teamId, id);
+        const replayedSecrets = row.url === null ? null : await signInBearer(deps, row);
+        if (
+          row.url !== null &&
+          replayedSecrets !== null &&
+          (replayedSecrets.expiresAt === null || replayedSecrets.expiresAt > nowMs())
+        ) {
+          result = await probeMcpServer(deps, row.url, {
+            ...openHeaders(deps, row),
+            Authorization: `Bearer ${replayedSecrets.accessToken}`,
+          });
+        }
+      }
       if (row.authKind === 'github-app' && result.statusReason === 'forbidden')
         result = { ...result, status: 'error' };
     }
@@ -759,6 +775,7 @@ export type McpOAuthTarget =
 export interface McpOAuthPending {
   target: McpOAuthTarget;
   meta: McpConnectorOAuthMeta;
+  expectedIssuer: string;
   metadata: AuthorizationServerMetadata;
   client: OAuthClientInformationFull;
   codeVerifier: string;
@@ -988,6 +1005,7 @@ export async function prepareMcpConnectorOAuth(
         redirectUri,
         scope,
       },
+      expectedIssuer: metadata.issuer,
       metadata,
       client,
       codeVerifier,
@@ -1002,7 +1020,8 @@ export async function completeMcpConnectorOAuth(
   pending: McpOAuthPending,
   input: { code: string; iss: string | undefined },
 ): Promise<string> {
-  if (input.iss === undefined ? pending.issRequired : input.iss !== pending.meta.issuer)
+  const expectedIssuer = pending.expectedIssuer ?? pending.meta.issuer;
+  if (input.iss === undefined ? pending.issRequired : input.iss !== expectedIssuer)
     throw new McpOAuthError('issuer');
   let tokens: OAuthTokens;
   try {
@@ -1183,7 +1202,7 @@ export async function connectorEndpointBySlug(
   return row === undefined ? null : deliverableConnector(deps, teamId, row);
 }
 
-export async function callConnectorTool(
+async function callConnectorToolOnce(
   deps: McpConnectorDeps,
   endpoint: McpConnectorEndpoint,
   name: string,
@@ -1221,6 +1240,40 @@ export async function callConnectorTool(
       : JSON.stringify(result.structuredContent);
   } finally {
     await client.close().catch(() => {});
+  }
+}
+
+export async function callConnectorTool(
+  deps: McpConnectorDeps,
+  endpoint: McpConnectorEndpoint,
+  name: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal,
+  replay?: { teamId: string; slug: string },
+): Promise<string> {
+  const row =
+    replay === undefined
+      ? undefined
+      : deps.db
+          .select()
+          .from(mcpConnector)
+          .where(and(eq(mcpConnector.teamId, replay.teamId), eq(mcpConnector.slug, replay.slug)))
+          .get();
+  const usedGeneration = row?.tokenGeneration;
+  try {
+    return await callConnectorToolOnce(deps, endpoint, name, args, signal);
+  } catch (err) {
+    const isUnauthorized =
+      err instanceof UnauthorizedError || (err instanceof StreamableHTTPError && err.code === 401);
+    if (!isUnauthorized || replay === undefined || row === undefined || row.authKind !== 'oauth') {
+      throw err;
+    }
+    await refreshMcpConnectorToken(deps, replay.teamId, row.id, {
+      expectedGeneration: usedGeneration,
+    });
+    const freshEndpoint = await connectorEndpointBySlug(deps, replay.teamId, replay.slug);
+    if (freshEndpoint === null) throw err;
+    return await callConnectorToolOnce(deps, freshEndpoint, name, args, signal);
   }
 }
 
@@ -1391,16 +1444,40 @@ export function refreshMcpConnectorToken(
   deps: McpConnectorDeps,
   teamId: string,
   id: string,
+  options?: { expectedGeneration?: number },
 ): Promise<void> {
   const running = deps.oauthState.refreshes.get(id);
   if (running) return running;
-  const run = runRefresh(deps, teamId, id).finally(() => deps.oauthState.refreshes.delete(id));
+  const run = runRefresh(deps, teamId, id, options?.expectedGeneration).finally(() =>
+    deps.oauthState.refreshes.delete(id),
+  );
   deps.oauthState.refreshes.set(id, run);
   return run;
 }
 
-async function runRefresh(deps: McpConnectorDeps, teamId: string, id: string): Promise<void> {
-  const row = connectorRow(deps, teamId, id);
+async function runRefresh(
+  deps: McpConnectorDeps,
+  teamId: string,
+  id: string,
+  expectedGeneration?: number,
+): Promise<void> {
+  const initial = deps.db.transaction(
+    (tx) => {
+      const current = tx
+        .select()
+        .from(mcpConnector)
+        .where(and(eq(mcpConnector.id, id), eq(mcpConnector.teamId, teamId)))
+        .get();
+      if (current === undefined) throw notFound(`mcp connector ${id}`);
+      if (expectedGeneration !== undefined && current.tokenGeneration !== expectedGeneration) {
+        return { row: current, alreadyAdvanced: true };
+      }
+      return { row: current, alreadyAdvanced: false };
+    },
+    { behavior: 'immediate' },
+  );
+  if (initial.alreadyAdvanced) return;
+  const row = initial.row;
   if (row.authKind === 'github-app') return;
   const secrets = openOAuth(deps, row);
   const meta = row.oauthMeta;
@@ -1411,11 +1488,15 @@ async function runRefresh(deps: McpConnectorDeps, teamId: string, id: string): P
     eq(mcpConnector.tokenGeneration, row.tokenGeneration),
   );
   if (secrets.refreshToken === null) {
-    deps.db
-      .update(mcpConnector)
-      .set({ status: 'needs_auth', statusReason: 'expired', toolCount: null })
-      .where(unchanged)
-      .run();
+    deps.db.transaction(
+      (tx) => {
+        tx.update(mcpConnector)
+          .set({ status: 'needs_auth', statusReason: 'expired', toolCount: null })
+          .where(unchanged)
+          .run();
+      },
+      { behavior: 'immediate' },
+    );
     return;
   }
   let tokens: OAuthTokens;
@@ -1437,37 +1518,44 @@ async function runRefresh(deps: McpConnectorDeps, teamId: string, id: string): P
     const rejected = err instanceof InvalidGrantError || err instanceof InvalidClientError;
     if (err instanceof InvalidClientError)
       forgetClient(deps, registrationKey(meta.issuer, meta.redirectUri), secrets.client.client_id);
-    deps.db
-      .update(mcpConnector)
-      .set(
-        rejected
-          ? { status: 'needs_auth', statusReason: 'refresh_rejected', toolCount: null }
-          : { status: 'error', statusReason: 'refresh_failed', toolCount: null },
-      )
-      .where(unchanged)
-      .run();
+    deps.db.transaction(
+      (tx) => {
+        tx.update(mcpConnector)
+          .set(
+            rejected
+              ? { status: 'needs_auth', statusReason: 'refresh_rejected', toolCount: null }
+              : { status: 'error', statusReason: 'refresh_failed', toolCount: null },
+          )
+          .where(unchanged)
+          .run();
+      },
+      { behavior: 'immediate' },
+    );
     return;
   }
   const sealed = sealOAuth(deps, secrets.client, tokens, secrets.refreshToken);
-  deps.db.transaction((tx) => {
-    const current = tx.select().from(mcpConnector).where(unchanged).get();
-    if (current === undefined) return;
-    const recoverRefreshFailure =
-      current.status === 'error' && current.statusReason === 'refresh_failed';
-    const cachedTools =
-      !recoverRefreshFailure || current.toolsJson === null
-        ? null
-        : cachedConnectorToolsSchema.safeParse(current.toolsJson);
-    const restoredToolCount = cachedTools?.success ? cachedTools.data.length : null;
-    tx.update(mcpConnector)
-      .set({
-        oauthCipher: sealed,
-        tokenGeneration: row.tokenGeneration + 1,
-        ...(recoverRefreshFailure
-          ? { status: 'connected', statusReason: null, toolCount: restoredToolCount }
-          : {}),
-      })
-      .where(unchanged)
-      .run();
-  });
+  deps.db.transaction(
+    (tx) => {
+      const current = tx.select().from(mcpConnector).where(unchanged).get();
+      if (current === undefined) return;
+      const recoverRefreshFailure =
+        current.status === 'error' && current.statusReason === 'refresh_failed';
+      const cachedTools =
+        !recoverRefreshFailure || current.toolsJson === null
+          ? null
+          : cachedConnectorToolsSchema.safeParse(current.toolsJson);
+      const restoredToolCount = cachedTools?.success ? cachedTools.data.length : null;
+      tx.update(mcpConnector)
+        .set({
+          oauthCipher: sealed,
+          tokenGeneration: current.tokenGeneration + 1,
+          ...(recoverRefreshFailure
+            ? { status: 'connected', statusReason: null, toolCount: restoredToolCount }
+            : {}),
+        })
+        .where(unchanged)
+        .run();
+    },
+    { behavior: 'immediate' },
+  );
 }

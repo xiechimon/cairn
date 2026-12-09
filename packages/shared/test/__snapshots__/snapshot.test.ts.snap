@@ -974,10 +974,7 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "POST /api/machine/enroll/poll",
   "GET /api/machine/me",
   "POST /api/machine/presence",
-  "POST /api/machine/computer-skills",
-  "POST /api/machine/computer-skills/files",
   "GET /api/machine/stream",
-  "POST /api/machine/computer/{callId}",
 ]
 `;
 
@@ -3365,6 +3362,15 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
           "maxLength": 4096,
           "minLength": 1,
           "type": "string",
+        },
+        "env": {
+          "additionalProperties": {
+            "type": "string",
+          },
+          "propertyNames": {
+            "type": "string",
+          },
+          "type": "object",
         },
         "prompt": {
           "maxLength": 100000,
@@ -7269,6 +7275,9 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "prompt": {
           "type": "string",
         },
+        "skipIfRunning": {
+          "type": "boolean",
+        },
         "todoId": {
           "type": "string",
         },
@@ -7336,6 +7345,9 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "prompt": {
           "type": "string",
         },
+        "skipIfRunning": {
+          "type": "boolean",
+        },
         "todoId": {
           "type": "string",
         },
@@ -7401,6 +7413,9 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "skipIfRunning": {
+          "type": "boolean",
         },
         "todoId": {
           "type": "string",
@@ -7560,6 +7575,9 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         },
         "prompt": {
           "type": "string",
+        },
+        "skipIfRunning": {
+          "type": "boolean",
         },
         "todoId": {
           "type": "string",
@@ -10600,7 +10618,6 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
                               "schedule_failed_retry",
                               "schedule_failed_paused",
                               "local_merge_failed",
-                              "mail_rule_hit",
                               "stall_permission_wait_chief",
                               "stall_permission_wait_worker",
                               "stall_local_merge_stalled",
@@ -12265,20 +12282,8 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
     "path": "/api/machine/presence",
   },
   {
-    "note": "full list of the skills in this computer shared skills folders; the answer names the ones whose files the server still needs",
-    "path": "/api/machine/computer-skills",
-  },
-  {
-    "note": "the files of one reported skill, verified against the reported hashes before they are kept",
-    "path": "/api/machine/computer-skills/files",
-  },
-  {
     "note": "wake SSE 低延迟派发（02 §1.2/§5.4）",
     "path": "/api/machine/stream",
-  },
-  {
-    "note": "Computer call frames from the daemon (D75)",
-    "path": "/api/machine/computer/{callId}",
   },
 ]
 `;
@@ -12553,9 +12558,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "data_migration",
   "task_issue_close",
   "deploy_lease",
-  "mail_account",
-  "mail_event",
-  "mail_rule",
   "mcp_connector",
   "im_connection",
   "im_pairing_request",
@@ -12751,19 +12753,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
     "query": [
       "fileName",
     ],
-  },
-  {
-    "method": "GET",
-    "note": "recent skill-learning review events, newest first: applied, undone, empty and rejected reviews",
-    "path": "/api/teams/{id}/skill-learning",
-    "query": [
-      "limit",
-    ],
-  },
-  {
-    "method": "POST",
-    "note": "undo an automatically learned skill creation or update",
-    "path": "/api/teams/{id}/skill-learning/{eid}/undo",
   },
   {
     "method": "PUT",
@@ -15110,7 +15099,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > not
                       "schedule_failed_retry",
                       "schedule_failed_paused",
                       "local_merge_failed",
-                      "mail_rule_hit",
                       "stall_permission_wait_chief",
                       "stall_permission_wait_worker",
                       "stall_local_merge_stalled",
@@ -15849,6 +15837,9 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       "maximum": 9007199254740991,
       "minimum": 0,
       "type": "integer",
+    },
+    "skipIfRunning": {
+      "type": "boolean",
     },
     "teamId": {
       "type": "string",

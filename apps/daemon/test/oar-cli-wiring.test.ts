@@ -188,6 +188,7 @@ describe('daemon CLI OAR worker wiring', () => {
       'ask_user',
       'request_approval',
       'attach_file',
+      'get_secret',
     ]);
   });
 

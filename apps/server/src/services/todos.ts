@@ -46,8 +46,8 @@ import {
 import { retireTodoDeliverables } from './machine-deliverables.js';
 import { notifyTodo } from './notifications.js';
 import { reconcileOwners } from './owner.js';
-import { isPersonalSpace } from './personal-space.js';
 import { assertPhaseTransition, canManualMovePhase } from './phase.js';
+import { isPersonalSpace } from './project-scope.js';
 import { ARCHIVED_SCHEDULE_PAUSE_REASON, pauseTodoSchedule } from './schedules.js';
 import {
   abandonsQuestions,

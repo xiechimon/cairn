@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ComputerCall, MachineStreamEvent } from '@cairn/shared';
-import { CORE_COORDINATOR_TOOLS, OWN_COMPUTER_NO_MAC } from '@cairn/shared';
+import { CORE_COORDINATOR_TOOLS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
@@ -19,7 +19,6 @@ import {
   COORDINATOR_COMPUTER_TOOL_OFFERS,
   coordinatorToolDefs,
 } from '../src/services/coordinator-tool-defs.js';
-import { receiveComputerFrames, stageTurnAttachments } from '../src/services/machine-computer.js';
 import { isCoordinatorComputerTool } from '../src/services/machine-relay.js';
 import { bootServer, insertMachine, type TestServer } from './helpers.js';
 
@@ -104,7 +103,7 @@ function setup(opts: { online?: boolean; owner?: boolean } = {}) {
   return { s, deps, macId, calls, plainToken, stepRow, threadRow };
 }
 
-function seedPdfAttachment(s: TestServer, id = 'att-pdf-1', fileName = 'resume.pdf') {
+function _seedPdfAttachment(s: TestServer, id = 'att-pdf-1', fileName = 'resume.pdf') {
   const key = `${s.team.id}/${id}.pdf`;
   writeAttachmentFile(s.attachmentsDir, key, PDF_BYTES);
   s.db
@@ -140,79 +139,6 @@ describe('Coordinator attach_file and upload staging contract', () => {
     );
     expect(isCoordinatorComputerTool('attach_file')).toBe(true);
     expect(isCoordinatorComputerTool('stage_attachment')).toBe(false);
-  });
-
-  test('stageTurnAttachments stages uploaded files onto the Mac and injects their paths', async () => {
-    const { s, deps, macId, calls, stepRow, threadRow } = setup();
-    const key = seedPdfAttachment(s);
-    const prompt = `Export this PDF:\n[resume.pdf](attachment:${key})`;
-
-    const pending = stageTurnAttachments(deps, stepRow, threadRow, prompt);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(calls).toHaveLength(1);
-    const call = calls[0]!;
-    expect(call.tool).toBe('stage_attachment');
-    expect(call.params).toEqual({
-      threadId: 'chief-t1',
-      attachmentId: 'att-pdf-1',
-      fileName: 'resume.pdf',
-    });
-
-    receiveComputerFrames(s.db, s.svc.hub, macId, call.callId, [
-      {
-        kind: 'done',
-        seq: 1,
-        text: JSON.stringify({
-          path: '/var/folders/cairn-uploads/chief-t1/att-pdf-1-resume.pdf',
-          sizeBytes: PDF_BYTES.length,
-        }),
-      },
-    ]);
-
-    const note = await pending;
-    expect(note).toContain('<staged_uploads>');
-    expect(note).toContain('/var/folders/cairn-uploads/chief-t1/att-pdf-1-resume.pdf');
-    expect(note).toContain('resume.pdf (application/pdf');
-  });
-
-  test('stageTurnAttachments reports a plain failure line when the Mac is offline and skips non-owner threads', async () => {
-    const offline = setup({ online: false });
-    const offlineKey = seedPdfAttachment(offline.s);
-    const offlineNote = await stageTurnAttachments(
-      offline.deps,
-      offline.stepRow,
-      offline.threadRow,
-      `[resume.pdf](attachment:${offlineKey})`,
-    );
-    expect(offlineNote).toContain('could not be staged');
-    expect(offlineNote).toContain(OWN_COMPUTER_NO_MAC);
-    offline.s.dispose();
-    server = null;
-
-    const nonOwner = setup({ online: true, owner: false });
-    const nonOwnerKey = seedPdfAttachment(nonOwner.s);
-    const nonOwnerNote = await stageTurnAttachments(
-      nonOwner.deps,
-      nonOwner.stepRow,
-      nonOwner.threadRow,
-      `[resume.pdf](attachment:${nonOwnerKey})`,
-    );
-    expect(nonOwnerNote).toBeNull();
-    expect(nonOwner.calls).toEqual([]);
-  });
-
-  test('stageTurnAttachments skips untrusted mail turns', async () => {
-    const { s, deps, calls, stepRow, threadRow } = setup();
-    const key = seedPdfAttachment(s);
-
-    const mailNote = await stageTurnAttachments(
-      deps,
-      stepRow,
-      threadRow,
-      `[wake:wake] provenance=mail:m1\n![resume.pdf](attachment:${key})`,
-    );
-    expect(mailNote).toBeNull();
-    expect(calls).toEqual([]);
   });
 
   test('skills tool is core-loaded and lets the Coordinator read SKILL.md and reference files safely', async () => {

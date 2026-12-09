@@ -11,14 +11,13 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/skill-import.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
-  'apps/daemon/src/computer-skills.ts:IGNORED_ENTRIES': 'constant lookup table',
-  'apps/daemon/src/computer/agent-browser.ts:ACT_KINDS': 'constant lookup table',
-  'apps/daemon/src/computer/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
-  'apps/daemon/src/computer/agent-browser.ts:turns':
+  'apps/daemon/src/browser/agent-browser.ts:ACT_KINDS': 'constant lookup table',
+  'apps/daemon/src/browser/agent-browser.ts:SECRET_AUTOCOMPLETE': 'constant lookup table',
+  'apps/daemon/src/browser/agent-browser.ts:turns':
     'call order for each thread session of this runner process; entries leave when idle',
-  'apps/daemon/src/computer/agent-browser.ts:openedSessions':
+  'apps/daemon/src/browser/agent-browser.ts:openedSessions':
     'thread sessions this process opened, closed at shutdown',
-  'apps/daemon/src/computer/agent-browser.ts:sessionSecrets':
+  'apps/daemon/src/browser/agent-browser.ts:sessionSecrets':
     'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
   'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',
@@ -37,10 +36,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/browser-vault.ts:callRedactionValues':
     'in-flight call-scoped secret redaction buffers keyed on unique callIds; cleared via dropBrowserSecretGrants() in dropComputerWaiters',
   'apps/server/src/services/chief-tools.ts:PROJECT_WRITE_TOOLS': 'constant lookup table',
-  'apps/server/src/services/computer-call-store.ts:pendingCalls':
-    'in-flight computer calls keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',
-  'apps/server/src/services/computer-call-store.ts:runnerHeardAt':
-    'when this process last heard a runner frame for an in-flight call keyed on unique callIds; cleared on settle and by dropComputerWaiters',
   'apps/server/src/services/coordinator-steps.ts:ENGLISH_ONLY_WORDS': 'constant lookup table',
   'apps/server/src/services/coordinator-steps.ts:ENGLISH_SHARED_WORDS': 'constant lookup table',
   'apps/server/src/services/coordinator-turn-capture.ts:liveCaptures':
@@ -48,27 +43,20 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/im/slack.ts:AUTH_ERRORS': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:LINK_NODE_TYPES': 'constant lookup table',
   'apps/server/src/services/im/slack.ts:PERMANENT_ERRORS': 'constant lookup table',
-  'apps/server/src/services/machine-computer.ts:agentBrowserChains':
-    'in-flight owner-Chrome failover chains keyed on unique callIds; each entry is removed when its chain settles',
-  'apps/server/src/services/machine-computer.ts:pendingOutput':
-    'in-flight computer-call buffers keyed on unique callIds; dropComputerWaiters is the process-wide test cleanup seam',
   'apps/server/src/services/machine-deps.ts:DEFERRED_SIGNALS': 'constant lookup table',
-  'apps/server/src/services/mail.ts:ACTIVE_ACCOUNT': 'constant lookup table',
   'apps/server/src/services/memory-edit.ts:CONTINUABLE_STATUSES': 'constant lookup table',
+  'apps/server/src/services/memory-files.ts:fileMutexes':
+    'per-file async mutex queue keyed on resolved filesystem path; entries delete themselves on settle',
   'apps/server/src/services/memory-import.ts:IMPORT_BASENAMES': 'constant lookup table',
   'apps/server/src/services/merge-gate/readiness.ts:PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/model-liveness.ts:minProbeCache': 'same teamId-keyed probe cache',
-  'apps/server/src/services/personal-space.ts:INSTRUCTION_FILES': 'constant lookup table',
-  'apps/server/src/services/personal-space.ts:INSTRUCTION_DIRS': 'constant lookup table',
-  'apps/server/src/services/personal-space.ts:REGULAR_FILE_MODES': 'constant lookup table',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_OPEN_TOOLS': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_REF_TOOLS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
-  'apps/daemon/src/runtime/oar/mcp.ts:HOST_TOOLS_PROTOCOL_VERSIONS': 'constant lookup table',
   'apps/daemon/src/runtime/oar/record-pump.ts:TRANSIENT_HTTP_STATUSES': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/inspect-run.ts:OAR_PROVIDER_FAILURES': 'constant lookup table',
@@ -83,7 +71,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/services/scheduler.ts:LIVE_OAR_WORKER_STATUSES': 'constant lookup table',
-  'apps/server/src/vendor-open-design/document-preview.ts:TAG_NAME_END': 'constant lookup table',
 };
 
 function sources(dir: string): string[] {

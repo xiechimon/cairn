@@ -8,7 +8,6 @@ import {
 import { sql } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { chiefMessage, chiefThread, message, project, team, user } from '../src/db/schema.js';
-import { personalSpaceId } from '../src/services/personal-space.js';
 import { bootServer, postProject, req, type TestServer } from './helpers.js';
 
 const NOW = 1_750_000_000_000;
@@ -269,7 +268,7 @@ describe('GET /api/search chat messages', () => {
       createdAt: NOW + 600,
     });
 
-    const spaceId = personalSpaceId(s.team.id, s.user.id);
+    const spaceId = `space-${s.team.id}-${s.user.id}`;
     s.db
       .insert(project)
       .values({

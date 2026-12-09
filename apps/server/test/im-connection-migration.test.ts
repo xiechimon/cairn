@@ -123,5 +123,6 @@ test('the only migrations that drop a table other tables still reference', () =>
     '0202_retire_tag_tables drops tag',
     '0236_chubby_boom_boom drops im_connection',
     '0314_artifact_scope_threads drops design_version',
+    '0319_wave2_pruning_and_orca_gems drops mail_account',
   ]);
 });

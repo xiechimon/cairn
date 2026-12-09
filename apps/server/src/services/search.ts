@@ -17,7 +17,7 @@ import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, chiefThread, project, todo, tokenUsage, user } from '../db/schema.js';
 import { foldSearchText, snippetAround } from './chief-history.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 import { outsideArchivedProject } from './project-visibility.js';
 
 const SEARCH_THREAD_SCAN_CAP = 2000;

@@ -1,4 +1,5 @@
 // Node fetch ignores http_proxy/https_proxy unless the server starts with NODE_USE_ENV_PROXY=1 (Node >= 24.5).
+import { Octokit, RequestError } from 'octokit';
 import { HttpError } from './errors.js';
 import type { FetchLike } from './fetch-type.js';
 import { githubApiBaseUrl } from './github-api-base.js';
@@ -7,46 +8,258 @@ import { githubTokenFetch, type UserToken } from './github-token.js';
 export type { FetchLike } from './fetch-type.js';
 
 const FETCH_TIMEOUT_MS = 15_000;
-
+const USER_AGENT = 'cairn-server';
 const API_HEADERS = {
   accept: 'application/vnd.github+json',
   'x-github-api-version': '2022-11-28',
-  'user-agent': 'cairn-server',
 } as const;
 
-const USER_AGENT = 'cairn-server';
+type HeaderBag = Record<string, string | number | undefined>;
 
-async function readJsonFull(
-  fetchImpl: FetchLike,
-  url: string,
-  headers: Record<string, string> = API_HEADERS,
-): Promise<{ data: unknown; getHeader: (name: string) => string | null }> {
-  let res: Awaited<ReturnType<FetchLike>>;
+function headerValue(headers: HeaderBag | undefined, name: string): string | null {
+  if (!headers) return null;
+  const raw = headers[name.toLowerCase()] ?? headers[name];
+  if (raw === undefined || raw === null) return null;
+  return String(raw);
+}
+
+function parseMaybeJson(data: unknown): { ok: true; data: unknown } | { ok: false } {
+  if (typeof data !== 'string') return { ok: true, data };
   try {
-    res = await githubTokenFetch(fetchImpl, headers.authorization?.replace(/^Bearer /, '') ?? null)(
-      url,
-      {
-        headers,
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      },
-    );
-  } catch (err) {
-    throw mapFetchThrow(url, err);
-  }
-  if (!res.ok) throw mapUpstreamStatus(url, res);
-  try {
-    return { data: await res.json(), getHeader: (name) => res.headers.get(name) };
+    return { ok: true, data: JSON.parse(data) };
   } catch {
-    throw new HttpError(502, `github response not json: ${url}`);
+    return { ok: false };
   }
 }
 
-async function readJson(
+const KNOWN_RESPONSE_HEADERS = [
+  'content-type',
+  'etag',
+  'link',
+  'retry-after',
+  'x-github-sso',
+  'x-ratelimit-limit',
+  'x-ratelimit-remaining',
+  'x-ratelimit-reset',
+] as const;
+
+function adaptFetchResponse(
+  res: Awaited<ReturnType<FetchLike>>,
+  requestUrl: string,
+  onBodyError?: (err: unknown) => void,
+): Response {
+  const rawHeaders = res.headers as unknown as {
+    get(name: string): string | null;
+    entries?: () => IterableIterator<[string, string]>;
+  };
+  const wrapBody = <T>(fn: () => Promise<T>): Promise<T> =>
+    fn().catch((err) => {
+      onBodyError?.(err);
+      throw err;
+    });
+  if (typeof rawHeaders.entries === 'function') {
+    if (!onBodyError) return res as unknown as Response;
+    const headers = new Headers(res.headers as unknown as Record<string, string>);
+    if (res.ok && !headers.get('content-type')?.includes('json')) {
+      headers.set('content-type', 'application/json');
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      url: (res as { url?: string }).url ?? requestUrl,
+      headers,
+      json: () => wrapBody(() => res.json()),
+      text: () =>
+        res.ok
+          ? wrapBody(() => res.json()).then((d) => (d === undefined ? '' : JSON.stringify(d)))
+          : wrapBody(() => res.text()),
+    } as unknown as Response;
+  }
+  const collectEntries = (): Array<[string, string]> => {
+    const out: Array<[string, string]> = [];
+    for (const key of KNOWN_RESPONSE_HEADERS) {
+      const value = rawHeaders.get(key);
+      if (value !== null) out.push([key, value]);
+    }
+    return out;
+  };
+  const headers = {
+    get: (name: string) => rawHeaders.get(name),
+    has: (name: string) => rawHeaders.get(name) !== null,
+    entries: () => collectEntries()[Symbol.iterator](),
+    [Symbol.iterator]: () => collectEntries()[Symbol.iterator](),
+    forEach: (cb: (value: string, key: string) => void) => {
+      for (const [k, v] of collectEntries()) cb(v, k);
+    },
+  };
+  return {
+    ok: res.ok,
+    status: res.status,
+    url: (res as { url?: string }).url ?? requestUrl,
+    headers,
+    json: () => wrapBody(() => res.json()),
+    text: () =>
+      res.ok && onBodyError
+        ? wrapBody(() => res.json()).then((d) => (d === undefined ? '' : JSON.stringify(d)))
+        : wrapBody(() => res.text()),
+  } as unknown as Response;
+}
+
+function createOctokit(
   fetchImpl: FetchLike,
+  token: string | null,
+  timeoutMs: number = FETCH_TIMEOUT_MS,
+  onBodyError?: (err: unknown) => void,
+): Octokit {
+  const tokenFetch = githubTokenFetch(fetchImpl, token);
+  const wrappedFetch: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const headers = new Headers(
+      init?.headers ? (init.headers as Record<string, string>) : undefined,
+    );
+    headers.set('user-agent', USER_AGENT);
+    if (token !== null) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal;
+    const res = await tokenFetch(url, {
+      ...(init?.method !== undefined ? { method: init.method } : {}),
+      ...(typeof init?.body === 'string' ? { body: init.body } : {}),
+      headers: Object.fromEntries(headers.entries()),
+      signal,
+    });
+    return adaptFetchResponse(res, url, onBodyError);
+  };
+  return new Octokit({
+    baseUrl: githubApiBaseUrl(),
+    userAgent: USER_AGENT,
+    request: { fetch: wrappedFetch, timeout: timeoutMs },
+    retry: { enabled: false },
+    throttle: { enabled: false },
+    log: {
+      debug: () => {},
+      info: () => {},
+      warn: () => {},
+      error: () => {},
+    },
+  });
+}
+
+function isAbort(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+function transportCause(err: unknown): unknown {
+  if (err instanceof RequestError && 'cause' in err && err.cause !== undefined) {
+    return err.cause;
+  }
+  return err;
+}
+
+function isTransportError(err: unknown): boolean {
+  const cause = transportCause(err);
+  if (isAbort(cause) || cause instanceof TypeError) return true;
+  if (err instanceof RequestError && err.response === undefined && err.status === 500) {
+    return true;
+  }
+  return false;
+}
+
+function mapFetchThrow(url: string, err: unknown): HttpError {
+  const cause = transportCause(err);
+  if (isAbort(cause)) {
+    return new HttpError(502, `github fetch timeout after ${FETCH_TIMEOUT_MS}ms: ${url}`);
+  }
+  if (cause instanceof TypeError) {
+    const code = (cause as { cause?: { code?: string } }).cause?.code;
+    return new HttpError(
+      502,
+      `github fetch network error: ${cause.message}${code ? ` (${code})` : ''}: ${url}`,
+    );
+  }
+  return new HttpError(502, `github fetch failed: ${String(err)}: ${url}`);
+}
+
+function isRateLimitedStatus(status: number, headers: HeaderBag | undefined, text = ''): boolean {
+  return (
+    status === 429 ||
+    (status === 403 &&
+      (headerValue(headers, 'x-ratelimit-remaining') === '0' ||
+        headerValue(headers, 'retry-after') !== null ||
+        /rate limit/i.test(text)))
+  );
+}
+
+function headerSeconds(headers: HeaderBag | undefined, name: string): number | null {
+  const v = headerValue(headers, name)?.trim() ?? '';
+  return /^\d+$/.test(v) ? Number(v) : null;
+}
+
+export class GithubRateLimitedError extends Error {
+  constructor(
+    url: string,
+    readonly status: number,
+    readonly resetAt: number | null,
+    readonly retryAfterSeconds: number | null,
+  ) {
+    super(`github api rate limited (${status}): ${url}`);
+    this.name = 'GithubRateLimitedError';
+  }
+
+  retryAt(now: number): number | null {
+    if (this.retryAfterSeconds !== null) return now + this.retryAfterSeconds * 1000;
+    return this.resetAt;
+  }
+}
+
+function rateLimitOf(
   url: string,
-  headers: Record<string, string> = API_HEADERS,
-): Promise<unknown> {
-  return (await readJsonFull(fetchImpl, url, headers)).data;
+  status: number,
+  headers: HeaderBag | undefined,
+): GithubRateLimitedError {
+  const seconds = (name: string): number | null => {
+    const v = headerValue(headers, name)?.trim() ?? '';
+    return /^\d{1,10}$/.test(v) ? Number(v) : null;
+  };
+  const reset = seconds('x-ratelimit-reset');
+  return new GithubRateLimitedError(
+    url,
+    status,
+    reset === null ? null : reset * 1000,
+    seconds('retry-after'),
+  );
+}
+
+function mapOctokitError(url: string, err: unknown): HttpError {
+  if (err instanceof HttpError) return err;
+  if (!(err instanceof RequestError) || isTransportError(err)) {
+    return mapFetchThrow(url, err);
+  }
+  const status = err.status;
+  const headers = err.response?.headers as HeaderBag | undefined;
+  if (status === 404) {
+    return new HttpError(404, `github repo not found (or private without auth): ${url}`);
+  }
+  if (status === 410) {
+    return new HttpError(410, `github resource gone: ${url}`);
+  }
+  if (isRateLimitedStatus(status, headers)) {
+    const retryAt = rateLimitOf(url, status, headers).retryAt(Date.now());
+    const retryAfterMs = retryAt !== null ? Math.max(0, retryAt - Date.now()) : undefined;
+    return new HttpError(
+      429,
+      'github api rate limited (unauthenticated 60 req/h per IP); retry later',
+      undefined,
+      retryAfterMs !== undefined ? { retryAfterMs } : undefined,
+    );
+  }
+  if (status === 409) {
+    return new HttpError(502, `github repo is empty (no commits): ${url}`);
+  }
+  return new HttpError(502, `github api ${status}: ${url}`);
 }
 
 export interface GithubPullState {
@@ -113,44 +326,39 @@ export interface GithubPullPage {
   pull: GithubPull | null;
 }
 
-async function conditionalGetJson(
+async function conditionalGet(
   fetchImpl: FetchLike,
-  url: string,
   token: string | null,
   etag: string | null | undefined,
   timeoutMs: number,
-  absent: ((status: number, text: string) => boolean) | null = null,
+  requestFn: (
+    octokit: Octokit,
+    headers: Record<string, string>,
+  ) => Promise<{
+    data: unknown;
+    headers: HeaderBag;
+  }>,
 ): Promise<
   { notModified: true } | { notModified: false; etag: string | null; data: object } | null
 > {
-  let res: Awaited<ReturnType<FetchLike>>;
+  const octokit = createOctokit(fetchImpl, token, timeoutMs);
+  const headers: Record<string, string> = {
+    ...API_HEADERS,
+    ...(etag != null ? { 'if-none-match': etag } : {}),
+  };
   try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      headers: {
-        ...API_HEADERS,
-        ...(token !== null ? { authorization: `Bearer ${token}` } : {}),
-        ...(etag != null ? { 'if-none-match': etag } : {}),
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch {
+    const res = await requestFn(octokit, headers);
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok || typeof parsed.data !== 'object' || parsed.data === null) return null;
+    return {
+      notModified: false,
+      etag: headerValue(res.headers, 'etag'),
+      data: parsed.data,
+    };
+  } catch (err) {
+    if (err instanceof RequestError && err.status === 304) return { notModified: true };
     return null;
   }
-  if (res.status === 304) return { notModified: true };
-  if (!res.ok) {
-    if (absent === null || res.headers.get('x-github-sso') !== null) return null;
-    const text = await res.text().catch(() => '');
-    if (isRateLimitedText(res, text) || !absent(res.status, text)) return null;
-    return { notModified: false, etag: null, data: [] };
-  }
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch {
-    return null;
-  }
-  if (typeof data !== 'object' || data === null) return null;
-  return { notModified: false, etag: res.headers.get('etag'), data };
 }
 
 export async function githubPull(
@@ -161,13 +369,12 @@ export async function githubPull(
   prNumber: number,
   opts: { etag?: string | null; timeoutMs?: number } = {},
 ): Promise<GithubPullPage | null> {
-  const url = `${githubApiBaseUrl()}/${repoPath(owner, repo)}/pulls/${prNumber}`;
-  const got = await conditionalGetJson(
+  const got = await conditionalGet(
     fetchImpl,
-    url,
     token,
     opts.etag,
     opts.timeoutMs ?? FETCH_TIMEOUT_MS,
+    (octokit, headers) => octokit.rest.pulls.get({ owner, repo, pull_number: prNumber, headers }),
   );
   if (got === null) return null;
   if (got.notModified) return { notModified: true, etag: opts.etag ?? null, pull: null };
@@ -246,13 +453,17 @@ export async function githubBranchPulls(
   repo: string,
   opts: { head: string; base?: string; state?: 'open' | 'all' },
 ): Promise<GithubBranchPull[] | null> {
-  const url = listUrl(owner, repo, 'pulls', {
-    state: opts.state ?? 'all',
-    head: opts.head,
-    base: opts.base,
-    per_page: 10,
-  });
-  const got = await conditionalGetJson(fetchImpl, url, token, null, FETCH_TIMEOUT_MS);
+  const got = await conditionalGet(fetchImpl, token, null, FETCH_TIMEOUT_MS, (octokit, headers) =>
+    octokit.rest.pulls.list({
+      owner,
+      repo,
+      state: opts.state ?? 'all',
+      head: opts.head,
+      ...(opts.base !== undefined ? { base: opts.base } : {}),
+      per_page: 10,
+      headers,
+    }),
+  );
   if (got === null || got.notModified) return null;
   const page = projectArray<GithubBranchPull>(
     { ok: true, data: got.data, hasMore: false },
@@ -293,12 +504,13 @@ export async function githubRepoReachable(
   owner: string,
   repo: string,
 ): Promise<GithubRepoProbe> {
+  const octokit = createOctokit(fetchImpl, token);
   const url = `${githubApiBaseUrl()}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   try {
-    const data = (await readJson(fetchImpl, url, {
-      ...API_HEADERS,
-      ...(token !== null ? { authorization: `Bearer ${token}` } : {}),
-    })) as { full_name?: unknown; id?: unknown };
+    const res = await octokit.rest.repos.get({ owner, repo, headers: API_HEADERS });
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+    const data = parsed.data as { full_name?: unknown; id?: unknown };
     return {
       reachable: true,
       fullName: typeof data.full_name === 'string' ? data.full_name : null,
@@ -308,109 +520,11 @@ export async function githubRepoReachable(
           : null,
     };
   } catch (err) {
-    if (err instanceof HttpError && err.status === 404)
+    if (err instanceof RequestError && err.status === 404) {
       return { reachable: false, fullName: null, id: null };
-    throw err;
+    }
+    throw mapOctokitError(url, err);
   }
-}
-
-function mapFetchThrow(url: string, err: unknown): HttpError {
-  if (err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-    return new HttpError(502, `github fetch timeout after ${FETCH_TIMEOUT_MS}ms: ${url}`);
-  }
-  if (err instanceof TypeError) {
-    const cause = (err as { cause?: { code?: string } }).cause?.code;
-    return new HttpError(
-      502,
-      `github fetch network error: ${err.message}${cause ? ` (${cause})` : ''}: ${url}`,
-    );
-  }
-  return new HttpError(502, `github fetch failed: ${String(err)}: ${url}`);
-}
-
-function mapUpstreamStatus(
-  url: string,
-  res: { status: number; headers: { get(n: string): string | null } },
-): HttpError {
-  if (res.status === 404) {
-    return new HttpError(404, `github repo not found (or private without auth): ${url}`);
-  }
-  if (res.status === 410) {
-    return new HttpError(410, `github resource gone: ${url}`);
-  }
-  if (isRateLimited(res)) {
-    const retryAt = rateLimitOf(url, res).retryAt(Date.now());
-    const retryAfterMs = retryAt !== null ? Math.max(0, retryAt - Date.now()) : undefined;
-    return new HttpError(
-      429,
-      'github api rate limit exceeded (unauthenticated 60 req/h per IP); retry later',
-      undefined,
-      retryAfterMs !== undefined ? { retryAfterMs } : undefined,
-    );
-  }
-  if (res.status === 409) {
-    return new HttpError(502, `github repo is empty (no commits): ${url}`);
-  }
-  return new HttpError(502, `github api ${res.status}: ${url}`);
-}
-
-function isRateLimited(res: { status: number; headers: { get(n: string): string | null } }) {
-  return (
-    res.status === 429 ||
-    (res.status === 403 &&
-      (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.get('retry-after') !== null))
-  );
-}
-
-async function isRateLimitedResponse(res: Awaited<ReturnType<FetchLike>>): Promise<boolean> {
-  if (isRateLimited(res)) return true;
-  return res.status === 403 && isRateLimitedText(res, await res.text().catch(() => ''));
-}
-
-function isRateLimitedText(
-  res: { status: number; headers: { get(n: string): string | null } },
-  text: string,
-): boolean {
-  return isRateLimited(res) || (res.status === 403 && /rate limit/i.test(text));
-}
-
-function headerSeconds(headers: { get(name: string): string | null }, name: string): number | null {
-  const v = headers.get(name)?.trim() ?? '';
-  return /^\d+$/.test(v) ? Number(v) : null;
-}
-
-export class GithubRateLimitedError extends Error {
-  constructor(
-    url: string,
-    readonly status: number,
-    readonly resetAt: number | null,
-    readonly retryAfterSeconds: number | null,
-  ) {
-    super(`github api rate limited (${status}): ${url}`);
-    this.name = 'GithubRateLimitedError';
-  }
-
-  retryAt(now: number): number | null {
-    if (this.retryAfterSeconds !== null) return now + this.retryAfterSeconds * 1000;
-    return this.resetAt;
-  }
-}
-
-function rateLimitOf(
-  url: string,
-  res: { status: number; headers: { get(n: string): string | null } },
-): GithubRateLimitedError {
-  const seconds = (name: string): number | null => {
-    const v = res.headers.get(name)?.trim() ?? '';
-    return /^\d{1,10}$/.test(v) ? Number(v) : null;
-  };
-  const reset = seconds('x-ratelimit-reset');
-  return new GithubRateLimitedError(
-    url,
-    res.status,
-    reset === null ? null : reset * 1000,
-    seconds('retry-after'),
-  );
 }
 
 export interface GithubUserRepo {
@@ -456,11 +570,24 @@ export async function githubUserRepos(
   fetchImpl: FetchLike,
   token: string,
 ): Promise<GithubUserRepo[]> {
-  const headers = { ...API_HEADERS, authorization: `Bearer ${token}` };
+  const octokit = createOctokit(fetchImpl, token);
   const repos: GithubUserRepo[] = [];
   for (let page = 1; page <= MAX_REPO_PAGES; page++) {
     const url = `${githubApiBaseUrl()}/user/repos?per_page=${USER_REPOS_PER_PAGE}&sort=pushed&page=${page}`;
-    const data = await readJson(fetchImpl, url, headers);
+    let data: unknown;
+    try {
+      const res = await octokit.rest.repos.listForAuthenticatedUser({
+        per_page: USER_REPOS_PER_PAGE,
+        sort: 'pushed',
+        page,
+        headers: API_HEADERS,
+      });
+      const parsed = parseMaybeJson(res.data);
+      if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+      data = parsed.data;
+    } catch (err) {
+      throw mapOctokitError(url, err);
+    }
     if (!Array.isArray(data)) {
       throw new HttpError(502, 'github user repos response not an array');
     }
@@ -483,12 +610,24 @@ export async function githubAppUserRepos(
   fetchImpl: FetchLike,
   token: string,
 ): Promise<GithubAppRepoList> {
-  const headers = { ...API_HEADERS, authorization: `Bearer ${token}` };
+  const octokit = createOctokit(fetchImpl, token);
   const installations: number[] = [];
   let selectionLimited = false;
   for (let page = 1; page <= MAX_REPO_PAGES; page++) {
     const url = `${githubApiBaseUrl()}/user/installations?per_page=${USER_REPOS_PER_PAGE}&page=${page}`;
-    const data = (await readJson(fetchImpl, url, headers)) as { installations?: unknown };
+    let data: { installations?: unknown };
+    try {
+      const res = await octokit.rest.apps.listInstallationsForAuthenticatedUser({
+        per_page: USER_REPOS_PER_PAGE,
+        page,
+        headers: API_HEADERS,
+      });
+      const parsed = parseMaybeJson(res.data);
+      if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+      data = parsed.data as { installations?: unknown };
+    } catch (err) {
+      throw mapOctokitError(url, err);
+    }
     const list = Array.isArray(data.installations) ? data.installations : [];
     for (const raw of list as Array<Record<string, unknown>>) {
       if (typeof raw.id === 'number') {
@@ -502,7 +641,20 @@ export async function githubAppUserRepos(
   for (const installation of installations) {
     for (let page = 1; page <= MAX_REPO_PAGES; page++) {
       const url = `${githubApiBaseUrl()}/user/installations/${installation}/repositories?per_page=${USER_REPOS_PER_PAGE}&page=${page}`;
-      const data = (await readJson(fetchImpl, url, headers)) as { repositories?: unknown };
+      let data: { repositories?: unknown };
+      try {
+        const res = await octokit.rest.apps.listInstallationReposForAuthenticatedUser({
+          installation_id: installation,
+          per_page: USER_REPOS_PER_PAGE,
+          page,
+          headers: API_HEADERS,
+        });
+        const parsed = parseMaybeJson(res.data);
+        if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+        data = parsed.data as { repositories?: unknown };
+      } catch (err) {
+        throw mapOctokitError(url, err);
+      }
       const list = Array.isArray(data.repositories) ? data.repositories : [];
       for (const raw of list as Array<Record<string, unknown>>) {
         const repo = toUserRepo(raw);
@@ -526,10 +678,17 @@ export async function githubUserIdentity(
   fetchImpl: FetchLike,
   token: string,
 ): Promise<{ login: string; id: number; name: string | null }> {
-  const data = (await readJson(fetchImpl, `${githubApiBaseUrl()}/user`, {
-    ...API_HEADERS,
-    authorization: `Bearer ${token}`,
-  })) as { login?: unknown; id?: unknown; name?: unknown };
+  const octokit = createOctokit(fetchImpl, token);
+  const url = `${githubApiBaseUrl()}/user`;
+  let data: { login?: unknown; id?: unknown; name?: unknown };
+  try {
+    const res = await octokit.rest.users.getAuthenticated({ headers: API_HEADERS });
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+    data = parsed.data as { login?: unknown; id?: unknown; name?: unknown };
+  } catch (err) {
+    throw mapOctokitError(url, err);
+  }
   if (
     typeof data.login !== 'string' ||
     data.login === '' ||
@@ -546,11 +705,20 @@ export async function githubUserHasInstallation(
   fetchImpl: FetchLike,
   token: string,
 ): Promise<boolean> {
-  const data = (await readJson(fetchImpl, `${githubApiBaseUrl()}/user/installations?per_page=1`, {
-    ...API_HEADERS,
-    authorization: `Bearer ${token}`,
-  })) as { total_count?: unknown };
-  return typeof data.total_count === 'number' && data.total_count > 0;
+  const octokit = createOctokit(fetchImpl, token);
+  const url = `${githubApiBaseUrl()}/user/installations?per_page=1`;
+  try {
+    const res = await octokit.rest.apps.listInstallationsForAuthenticatedUser({
+      per_page: 1,
+      headers: API_HEADERS,
+    });
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) throw new HttpError(502, `github response not json: ${url}`);
+    const data = parsed.data as { total_count?: unknown };
+    return typeof data.total_count === 'number' && data.total_count > 0;
+  } catch (err) {
+    throw mapOctokitError(url, err);
+  }
 }
 
 export interface GithubLabel {
@@ -567,10 +735,6 @@ export interface GithubIssueSummary {
 
 function repoPath(owner: string, repo: string): string {
   return `repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-}
-
-function authHeaders(token: string): Record<string, string> {
-  return { ...API_HEADERS, authorization: `Bearer ${token}` };
 }
 
 function parseLabels(raw: unknown): GithubLabel[] {
@@ -639,43 +803,50 @@ export interface GithubWorkflowRunEntry {
   createdAt: string | null;
 }
 
-function isAbort(err: unknown): boolean {
-  const name = (err as { name?: unknown } | null)?.name;
-  return name === 'TimeoutError' || name === 'AbortError';
-}
-
 async function getListPage(
   fetchImpl: FetchLike,
-  url: string,
   token: string,
   timeoutMs: number,
+  requestFn: (octokit: Octokit) => Promise<{ data: unknown; headers: HeaderBag }>,
 ): Promise<
   { ok: true; data: unknown; hasMore: boolean } | { ok: false; failure: GithubListFailure }
 > {
-  let res: Awaited<ReturnType<FetchLike>>;
+  let bodyError: unknown;
+  const octokit = createOctokit(fetchImpl, token, timeoutMs, (err) => {
+    bodyError = err;
+  });
   try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      headers: authHeaders(token),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    return { ok: false, failure: { kind: isAbort(err) ? 'timeout' : 'network' } };
-  }
-  if (!res.ok) {
+    const res = await requestFn(octokit);
+    if (isAbort(bodyError)) {
+      return { ok: false, failure: { kind: 'timeout' } };
+    }
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) return { ok: false, failure: { kind: 'malformed' } };
     return {
-      ok: false,
-      failure: (await isRateLimitedResponse(res))
-        ? { kind: 'rate-limited', status: res.status }
-        : { kind: 'status', status: res.status },
+      ok: true,
+      data: parsed.data,
+      hasMore: (headerValue(res.headers, 'link') ?? '').includes('rel="next"'),
     };
-  }
-  let data: unknown;
-  try {
-    data = await res.json();
   } catch (err) {
-    return { ok: false, failure: { kind: isAbort(err) ? 'timeout' : 'malformed' } };
+    if (isAbort(bodyError)) {
+      return { ok: false, failure: { kind: 'timeout' } };
+    }
+    if (bodyError instanceof SyntaxError) {
+      return { ok: false, failure: { kind: 'malformed' } };
+    }
+    if (!(err instanceof RequestError) || isTransportError(err)) {
+      return { ok: false, failure: { kind: isAbort(transportCause(err)) ? 'timeout' : 'network' } };
+    }
+    const headers = err.response?.headers as HeaderBag | undefined;
+    const bodyText =
+      typeof err.response?.data === 'string'
+        ? err.response.data
+        : JSON.stringify(err.response?.data ?? '');
+    if (isRateLimitedStatus(err.status, headers, bodyText)) {
+      return { ok: false, failure: { kind: 'rate-limited', status: err.status } };
+    }
+    return { ok: false, failure: { kind: 'status', status: err.status } };
   }
-  return { ok: true, data, hasMore: (res.headers.get('link') ?? '').includes('rel="next"') };
 }
 
 function optString(value: unknown): string | null {
@@ -684,19 +855,6 @@ function optString(value: unknown): string | null {
 
 function loginOf(user: unknown): string | null {
   return optString((user as { login?: unknown } | null | undefined)?.login);
-}
-
-function listUrl(
-  owner: string,
-  repo: string,
-  path: string,
-  params: Record<string, string | number | undefined>,
-): string {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined) query.set(key, String(value));
-  }
-  return `${githubApiBaseUrl()}/${repoPath(owner, repo)}/${path}?${query}`;
 }
 
 function projectArray<T>(
@@ -729,12 +887,17 @@ export async function githubListIssues(
   repo: string,
   opts: { state: 'open' | 'closed' | 'all'; page: number; perPage: number; timeoutMs: number },
 ): Promise<GithubListResult<GithubIssueListEntry>> {
-  const url = listUrl(owner, repo, 'issues', {
-    state: opts.state,
-    page: opts.page,
-    per_page: opts.perPage,
-  });
-  return projectArray(await getListPage(fetchImpl, url, token, opts.timeoutMs), (raw) => {
+  const page = await getListPage(fetchImpl, token, opts.timeoutMs, (octokit) =>
+    octokit.rest.issues.listForRepo({
+      owner,
+      repo,
+      state: opts.state,
+      page: opts.page,
+      per_page: opts.perPage,
+      headers: API_HEADERS,
+    }),
+  );
+  return projectArray(page, (raw) => {
     const issue = projectIssue(raw);
     if (issue === null) return null;
     return {
@@ -755,12 +918,17 @@ export async function githubListPulls(
   repo: string,
   opts: { state: 'open' | 'closed' | 'all'; page: number; perPage: number; timeoutMs: number },
 ): Promise<GithubListResult<GithubPullListEntry>> {
-  const url = listUrl(owner, repo, 'pulls', {
-    state: opts.state,
-    page: opts.page,
-    per_page: opts.perPage,
-  });
-  return projectArray(await getListPage(fetchImpl, url, token, opts.timeoutMs), (raw) => {
+  const page = await getListPage(fetchImpl, token, opts.timeoutMs, (octokit) =>
+    octokit.rest.pulls.list({
+      owner,
+      repo,
+      state: opts.state,
+      page: opts.page,
+      per_page: opts.perPage,
+      headers: API_HEADERS,
+    }),
+  );
+  return projectArray(page, (raw) => {
     if (typeof raw.number !== 'number' || typeof raw.title !== 'string') return null;
     if (raw.state !== 'open' && raw.state !== 'closed') return null;
     return {
@@ -783,15 +951,20 @@ export async function githubListWorkflowRuns(
   repo: string,
   opts: { branch?: string; status?: string; page: number; perPage: number; timeoutMs: number },
 ): Promise<GithubListResult<GithubWorkflowRunEntry>> {
-  const url = listUrl(owner, repo, 'actions/runs', {
-    branch: opts.branch,
-    status: opts.status,
-    exclude_pull_requests: 'true',
-    page: opts.page,
-    per_page: opts.perPage,
-  });
+  const page = await getListPage(fetchImpl, token, opts.timeoutMs, (octokit) =>
+    octokit.rest.actions.listWorkflowRunsForRepo({
+      owner,
+      repo,
+      ...(opts.branch !== undefined ? { branch: opts.branch } : {}),
+      ...(opts.status !== undefined ? { status: opts.status as never } : {}),
+      exclude_pull_requests: true,
+      page: opts.page,
+      per_page: opts.perPage,
+      headers: API_HEADERS,
+    }),
+  );
   return projectArray(
-    await getListPage(fetchImpl, url, token, opts.timeoutMs),
+    page,
     (raw) => {
       if (typeof raw.id !== 'number') return null;
       return {
@@ -827,50 +1000,54 @@ export async function githubMergePull(
   prNumber: number,
   input: { sha: string; commitTitle: string; commitMessage: string },
 ): Promise<GithubMergeResult> {
+  const octokit = createOctokit(fetchImpl, token);
   const url = `${githubApiBaseUrl()}/${repoPath(owner, repo)}/pulls/${prNumber}/merge`;
-  let res: Awaited<ReturnType<FetchLike>>;
   try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      method: 'PUT',
-      headers: { ...authHeaders(token), 'content-type': 'application/json' },
-      body: JSON.stringify({
-        sha: input.sha,
-        merge_method: 'squash',
-        commit_title: input.commitTitle,
-        commit_message: input.commitMessage,
-      }),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    const res = await octokit.rest.pulls.merge({
+      owner,
+      repo,
+      pull_number: prNumber,
+      sha: input.sha,
+      merge_method: 'squash',
+      commit_title: input.commitTitle,
+      commit_message: input.commitMessage,
+      headers: API_HEADERS,
     });
-  } catch (err) {
-    return { kind: 'unknown', reason: isAbort(err) ? 'timeout' : 'network', status: null };
-  }
-  let text: string | null;
-  try {
-    text = await res.text();
-  } catch {
-    text = null;
-  }
-  let data: { merged?: unknown; sha?: unknown; message?: unknown } | null = null;
-  try {
-    const parsed: unknown = text === null ? null : JSON.parse(text);
-    if (typeof parsed === 'object' && parsed !== null) data = parsed;
-  } catch {
-    data = null;
-  }
-  const message = optString(data?.message) ?? '';
-  if (isRateLimitedText(res, text ?? '')) {
-    return { kind: 'rate-limited', message, limit: rateLimitOf(url, res) };
-  }
-  if (res.status >= 500) return { kind: 'unknown', reason: 'status', status: res.status };
-  if (res.ok) {
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) return { kind: 'unknown', reason: 'malformed', status: res.status };
+    const data = parsed.data as { merged?: unknown; sha?: unknown; message?: unknown } | null;
+    const message = optString(data?.message) ?? '';
     if (data?.merged === true && typeof data.sha === 'string') {
       return { kind: 'merged', sha: data.sha };
     }
     if (data?.merged === false) return { kind: 'refused', status: res.status, message };
     return { kind: 'unknown', reason: 'malformed', status: res.status };
+  } catch (err) {
+    if (!(err instanceof RequestError) || isTransportError(err)) {
+      return {
+        kind: 'unknown',
+        reason: isAbort(transportCause(err)) ? 'timeout' : 'network',
+        status: null,
+      };
+    }
+    const headers = err.response?.headers as HeaderBag | undefined;
+    const data =
+      typeof err.response?.data === 'object' && err.response.data !== null
+        ? (err.response.data as { message?: unknown })
+        : null;
+    const rawText = typeof err.response?.data === 'string' ? err.response.data : '';
+    const message = optString(data?.message) ?? '';
+    if (isRateLimitedStatus(err.status, headers, rawText || message)) {
+      return {
+        kind: 'rate-limited',
+        message,
+        limit: rateLimitOf(url, err.status, headers),
+      };
+    }
+    if (err.status >= 500) return { kind: 'unknown', reason: 'status', status: err.status };
+    if (err.status >= 400) return { kind: 'refused', status: err.status, message };
+    return { kind: 'unknown', reason: 'status', status: err.status };
   }
-  if (res.status >= 400) return { kind: 'refused', status: res.status, message };
-  return { kind: 'unknown', reason: 'status', status: res.status };
 }
 
 export interface GithubPullPanel {
@@ -904,8 +1081,13 @@ export async function githubPullPanel(
   prNumber: number,
   opts: { etag?: string | null } = {},
 ): Promise<GithubPullPanelPage | null> {
-  const url = `${githubApiBaseUrl()}/${repoPath(owner, repo)}/pulls/${prNumber}`;
-  const got = await conditionalGetJson(fetchImpl, url, token, opts.etag, FETCH_TIMEOUT_MS);
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) => octokit.rest.pulls.get({ owner, repo, pull_number: prNumber, headers }),
+  );
   if (got === null) return null;
   if (got.notModified) return { notModified: true, etag: opts.etag ?? null, pull: null };
   const raw = got.data as {
@@ -977,10 +1159,20 @@ export async function githubCommitCheckRuns(
   ref: string,
   opts: { etag?: string | null } = {},
 ): Promise<GithubCheckRunsPage | null> {
-  const url =
-    `${githubApiBaseUrl()}/${repoPath(owner, repo)}/commits/${encodeURIComponent(ref)}` +
-    `/check-runs?per_page=${CHECK_RUNS_PER_PAGE}`;
-  const got = await conditionalGetJson(fetchImpl, url, token, opts.etag, FETCH_TIMEOUT_MS);
+  const got = await conditionalGet(
+    fetchImpl,
+    token,
+    opts.etag,
+    FETCH_TIMEOUT_MS,
+    (octokit, headers) =>
+      octokit.rest.checks.listForRef({
+        owner,
+        repo,
+        ref,
+        per_page: CHECK_RUNS_PER_PAGE,
+        headers,
+      }),
+  );
   if (got === null) return null;
   if (got.notModified) {
     return { notModified: true, etag: opts.etag ?? null, checkRuns: [] };
@@ -1094,14 +1286,16 @@ function pageInvalid(opts: GithubPageOpts): string | null {
   return null;
 }
 
-function githubMessage(text: string): string | null {
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    return null;
+function githubMessage(data: unknown): string | null {
+  let parsed = data;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return null;
+    }
   }
-  const message = (data as { message?: unknown } | null)?.message;
+  const message = (parsed as { message?: unknown } | null)?.message;
   if (typeof message !== 'string') return null;
   const clean = Array.from(message.replace(UNSAFE_MESSAGE, ' ').trim())
     .slice(0, MESSAGE_MAX)
@@ -1112,67 +1306,73 @@ function githubMessage(text: string): string | null {
 async function gateGet(
   fetchImpl: FetchLike,
   token: string,
-  url: string,
   etag: string | null,
   timeoutMs: number,
+  requestFn: (
+    octokit: Octokit,
+    headers: Record<string, string>,
+  ) => Promise<{
+    status: number;
+    headers: HeaderBag;
+    data: unknown;
+  }>,
 ): Promise<GithubRawResult> {
-  let res: Awaited<ReturnType<FetchLike>>;
+  let bodyError: unknown;
+  const octokit = createOctokit(fetchImpl, token, timeoutMs, (err) => {
+    bodyError = err;
+  });
+  const headers: Record<string, string> = {
+    ...API_HEADERS,
+    ...(etag !== null ? { 'if-none-match': etag } : {}),
+  };
   try {
-    res = await githubTokenFetch(fetchImpl, token)(url, {
-      method: 'GET',
-      headers: {
-        ...authHeaders(token),
-        ...(etag !== null ? { 'if-none-match': etag } : {}),
-      },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    return failedResult({ kind: isAbort(err) ? 'timeout' : 'network' });
-  }
-  if (res.status === 304 && etag !== null) return { kind: 'not-modified' };
-  if (!res.ok) {
-    let text = '';
-    try {
-      text = await res.text();
-    } catch (err) {
-      if (isAbort(err) && !isRateLimited(res)) return failedResult({ kind: 'timeout' });
+    const res = await requestFn(octokit, headers);
+    if (isAbort(bodyError)) {
+      return failedResult({ kind: 'timeout' });
     }
-    if (isRateLimited(res) || (res.status === 403 && /rate limit/i.test(text))) {
-      const reset = headerSeconds(res.headers, 'x-ratelimit-reset');
+    const parsed = parseMaybeJson(res.data);
+    if (!parsed.ok) return failedResult({ kind: 'not-json' });
+    return {
+      kind: 'ok',
+      status: res.status,
+      etag: headerValue(res.headers, 'etag'),
+      link: headerValue(res.headers, 'link'),
+      body: parsed.data,
+    };
+  } catch (err) {
+    if (err instanceof RequestError && err.status === 304 && etag !== null) {
+      return { kind: 'not-modified' };
+    }
+    if (!(err instanceof RequestError) || isTransportError(err)) {
       return failedResult({
-        kind: 'rate-limited',
-        status: res.status,
-        resetAt: reset === null ? null : reset * 1000,
-        retryAfterSeconds: headerSeconds(res.headers, 'retry-after'),
+        kind: isAbort(bodyError) || isAbort(transportCause(err)) ? 'timeout' : 'network',
       });
     }
-    return failedResult({ kind: 'status', status: res.status, message: githubMessage(text) });
+    const resHeaders = err.response?.headers as HeaderBag | undefined;
+    const rawData = err.response?.data;
+    const text = typeof rawData === 'string' ? rawData : JSON.stringify(rawData ?? '');
+    if (isRateLimitedStatus(err.status, resHeaders, text)) {
+      const reset = headerSeconds(resHeaders, 'x-ratelimit-reset');
+      return failedResult({
+        kind: 'rate-limited',
+        status: err.status,
+        resetAt: reset === null ? null : reset * 1000,
+        retryAfterSeconds: headerSeconds(resHeaders, 'retry-after'),
+      });
+    }
+    if (isAbort(bodyError)) {
+      return failedResult({ kind: 'timeout' });
+    }
+    if (err.status >= 200 && err.status < 300) {
+      return failedResult({ kind: 'not-json' });
+    }
+    return failedResult({
+      kind: 'status',
+      status: err.status,
+      message: githubMessage(rawData),
+    });
   }
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch (err) {
-    return failedResult({ kind: isAbort(err) ? 'timeout' : 'not-json' });
-  }
-  return {
-    kind: 'ok',
-    status: res.status,
-    etag: res.headers.get('etag'),
-    link: res.headers.get('link'),
-    body,
-  };
 }
-
-const gateUrl = (
-  owner: string,
-  repo: string,
-  path: string,
-  query?: Record<string, string | number>,
-) =>
-  `${githubApiBaseUrl()}/${repoPath(owner, repo)}/${path}` +
-  (query === undefined
-    ? ''
-    : `?${new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)]))}`);
 
 export async function githubBranchRaw(
   fetchImpl: FetchLike,
@@ -1186,12 +1386,8 @@ export async function githubBranchRaw(
   if (bad !== null) return invalidResult(bad);
   const path = encodedPath(branch);
   if (path === null) return invalidResult('branch');
-  return gateGet(
-    fetchImpl,
-    token,
-    gateUrl(owner, repo, `branches/${path}`),
-    opts.etag,
-    opts.timeoutMs,
+  return gateGet(fetchImpl, token, opts.etag, opts.timeoutMs, (octokit, headers) =>
+    octokit.request(`GET /${repoPath(owner, repo)}/branches/${path}`, { headers }),
   );
 }
 
@@ -1207,11 +1403,13 @@ export async function githubBranchRulesRaw(
   if (bad !== null) return invalidResult(bad);
   const path = encodedPath(branch);
   if (path === null) return invalidResult('branch');
-  const url = gateUrl(owner, repo, `rules/branches/${path}`, {
-    per_page: opts.perPage,
-    page: opts.page,
-  });
-  return gateGet(fetchImpl, token, url, opts.etag, opts.timeoutMs);
+  return gateGet(fetchImpl, token, opts.etag, opts.timeoutMs, (octokit, headers) =>
+    octokit.request(`GET /${repoPath(owner, repo)}/rules/branches/${path}`, {
+      per_page: opts.perPage,
+      page: opts.page,
+      headers,
+    }),
+  );
 }
 
 export async function githubCheckRunsRaw(
@@ -1228,12 +1426,17 @@ export async function githubCheckRunsRaw(
     pageInvalid(opts) ??
     (opts.filter === 'latest' || opts.filter === 'all' ? null : 'filter');
   if (bad !== null) return invalidResult(bad);
-  const url = gateUrl(owner, repo, `commits/${sha}/check-runs`, {
-    filter: opts.filter,
-    per_page: opts.perPage,
-    page: opts.page,
-  });
-  return gateGet(fetchImpl, token, url, opts.etag, opts.timeoutMs);
+  return gateGet(fetchImpl, token, opts.etag, opts.timeoutMs, (octokit, headers) =>
+    octokit.rest.checks.listForRef({
+      owner,
+      repo,
+      ref: sha,
+      filter: opts.filter,
+      per_page: opts.perPage,
+      page: opts.page,
+      headers,
+    }),
+  );
 }
 
 export async function githubCombinedStatusRaw(
@@ -1247,11 +1450,16 @@ export async function githubCombinedStatusRaw(
   const bad =
     commonInvalid(token, owner, repo, opts) ?? (isFullSha(sha) ? null : 'sha') ?? pageInvalid(opts);
   if (bad !== null) return invalidResult(bad);
-  const url = gateUrl(owner, repo, `commits/${sha}/status`, {
-    per_page: opts.perPage,
-    page: opts.page,
-  });
-  return gateGet(fetchImpl, token, url, opts.etag, opts.timeoutMs);
+  return gateGet(fetchImpl, token, opts.etag, opts.timeoutMs, (octokit, headers) =>
+    octokit.rest.repos.getCombinedStatusForRef({
+      owner,
+      repo,
+      ref: sha,
+      per_page: opts.perPage,
+      page: opts.page,
+      headers,
+    }),
+  );
 }
 
 export interface OAuthExchangeInput {
@@ -1285,6 +1493,40 @@ function projectTokenPayload(payload: unknown, what: string): OAuthTokenExchange
   };
 }
 
+async function postOAuthForm(
+  fetchImpl: FetchLike,
+  url: string,
+  params: Record<string, string>,
+  what: string,
+): Promise<OAuthTokenExchange> {
+  let res: Awaited<ReturnType<FetchLike>>;
+  try {
+    res = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/x-www-form-urlencoded',
+        'user-agent': USER_AGENT,
+      },
+      body: new URLSearchParams(params).toString(),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    throw new HttpError(502, `${what} unreachable: ${why}`);
+  }
+  if (!res.ok) {
+    throw new HttpError(502, `${what} upstream ${res.status}`);
+  }
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new HttpError(502, `${what} returned non-json`);
+  }
+  return projectTokenPayload(payload, what);
+}
+
 export interface OAuthRefreshInput {
   tokenUrl: string;
   clientId: string;
@@ -1296,74 +1538,32 @@ export async function refreshOAuthAccessToken(
   fetchImpl: FetchLike,
   input: OAuthRefreshInput,
 ): Promise<OAuthTokenExchange> {
-  const body = new URLSearchParams({
-    client_id: input.clientId,
-    client_secret: input.clientSecret,
-    grant_type: 'refresh_token',
-    refresh_token: input.refreshToken,
-  }).toString();
-  let res: Awaited<ReturnType<FetchLike>>;
-  try {
-    res = await fetchImpl(input.tokenUrl, {
-      method: 'POST',
-      headers: {
-        accept: 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-        'user-agent': USER_AGENT,
-      },
-      body,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    throw new HttpError(502, `oauth token refresh unreachable: ${why}`);
-  }
-  if (!res.ok) {
-    throw new HttpError(502, `oauth token refresh upstream ${res.status}`);
-  }
-  let payload: unknown;
-  try {
-    payload = await res.json();
-  } catch {
-    throw new HttpError(502, 'oauth token refresh returned non-json');
-  }
-  return projectTokenPayload(payload, 'oauth token refresh');
+  return postOAuthForm(
+    fetchImpl,
+    input.tokenUrl,
+    {
+      client_id: input.clientId,
+      client_secret: input.clientSecret,
+      grant_type: 'refresh_token',
+      refresh_token: input.refreshToken,
+    },
+    'oauth token refresh',
+  );
 }
 
 export async function exchangeOAuthCode(
   fetchImpl: FetchLike,
   input: OAuthExchangeInput,
 ): Promise<OAuthTokenExchange> {
-  const body = new URLSearchParams({
-    client_id: input.clientId,
-    client_secret: input.clientSecret,
-    code: input.code,
-    redirect_uri: input.redirectUri,
-  }).toString();
-  let res: Awaited<ReturnType<FetchLike>>;
-  try {
-    res = await fetchImpl(input.tokenUrl, {
-      method: 'POST',
-      headers: {
-        accept: 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-        'user-agent': USER_AGENT,
-      },
-      body,
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    throw new HttpError(502, `oauth token exchange unreachable: ${why}`);
-  }
-  if (!res.ok) {
-    throw new HttpError(502, `oauth token exchange upstream ${res.status}`);
-  }
-  let payload: unknown;
-  try {
-    payload = await res.json();
-  } catch {
-    throw new HttpError(502, 'oauth token exchange returned non-json');
-  }
-  return projectTokenPayload(payload, 'oauth token exchange');
+  return postOAuthForm(
+    fetchImpl,
+    input.tokenUrl,
+    {
+      client_id: input.clientId,
+      client_secret: input.clientSecret,
+      code: input.code,
+      redirect_uri: input.redirectUri,
+    },
+    'oauth token exchange',
+  );
 }

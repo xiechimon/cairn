@@ -23,7 +23,7 @@ const ONE_BY_ONE_PNG = Buffer.from(
 );
 
 describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
-  test('mountCoordinatorMcpServers cleans up ht-*.sock when mid-open validation throws', async () => {
+  test('mountCoordinatorMcpServers cleans up s-*.sock when mid-open validation throws', async () => {
     const s = bootServer({ authToken: 'attach-hostile-token' });
     disposables.push(() => s.dispose());
     const socketDirectory = mkdtempSync(join(tmpdir(), 'oar-coord-mcp-abort-'));
@@ -57,7 +57,7 @@ describe('OAR attach_file & Coordinator MCP hostile-input regression', () => {
     ).rejects.toThrow(/credential-free MCP config cannot carry env/);
 
     expect(existsSync(socketDirectory)).toBe(true);
-    expect(readdirSync(socketDirectory).filter((entry) => entry.startsWith('ht-'))).toEqual([]);
+    expect(readdirSync(socketDirectory).filter((entry) => entry.startsWith('s-'))).toEqual([]);
   });
 
   test('attachOarCoordinatorFile & attachOarWorkerFile reject empty, oversized, invalid base64, path-traversal, and dedupe identical SHA-256 artifacts', async () => {

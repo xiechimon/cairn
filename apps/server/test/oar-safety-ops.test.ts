@@ -7,11 +7,6 @@ import {
   apiKey,
   build,
   buildFeedback,
-  chief,
-  chiefThread,
-  computer,
-  computerCall,
-  coordinatorInput,
   machine,
   project,
   session,
@@ -23,8 +18,6 @@ import { listAntigravitySubscriptionSteps } from '../src/services/antigravity-su
 import { sweepStepSessions } from '../src/services/attachment-gc.js';
 import { assertDeliveredBuild } from '../src/services/build-delivery.js';
 import { recordBuildFeedback } from '../src/services/build-provenance.js';
-import { computerCallOwnerUserId } from '../src/services/computer-access.js';
-import { userOfStep } from '../src/services/computer-activity.js';
 import { issueStepGitCredential, resolveGitAuth } from '../src/services/credentials.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { getSubscriptionQuota } from '../src/services/subscription-quota.js';
@@ -248,93 +241,5 @@ describe('OAR session safety guards', () => {
       githubRepo: 'octo/conv',
     });
     expect(allowed.status).toBe(200);
-  });
-});
-
-describe('OAR coordinator/worker identity lookups', () => {
-  test('computer calls resolve the canonical Coordinator owner through coordinator_input', () => {
-    const s = server();
-    const chiefId = `chief-${s.user.id}-${s.team.id}`;
-    const threadId = `chief-${newRecordId()}`;
-    s.db
-      .insert(chief)
-      .values({ id: chiefId, userId: s.user.id, teamId: s.team.id, createdAt: 1 })
-      .run();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: threadId,
-        chiefId,
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'owner',
-        sessionId: '',
-        sessionOpenedAt: 1,
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
-    s.db
-      .insert(computer)
-      .values({
-        id: 'computer-owner',
-        teamId: s.team.id,
-        scopeKey: `chief:${chiefId}`,
-        machineId: 'runner',
-        providerRef: 'owner',
-        createdAt: 1,
-        updatedAt: 1,
-      })
-      .run();
-    const stepId = newRecordId();
-    s.db
-      .insert(coordinatorInput)
-      .values({
-        id: newRecordId(),
-        threadId,
-        stepId,
-        kind: 'initial',
-        ownerMessageIds: [],
-        content: 'use the browser',
-        state: 'consumed',
-        entryId: 'entry-1',
-        createdAt: 1,
-      })
-      .run();
-    const call = s.db
-      .insert(computerCall)
-      .values({
-        id: 'a'.repeat(64),
-        teamId: s.team.id,
-        stepId,
-        toolCallId: 'tool-1',
-        machineId: 'runner',
-        computerId: 'computer-owner',
-        tool: 'shell',
-        replaySafe: false,
-        params: {},
-        deadlineAt: 100,
-        createdAt: 1,
-      })
-      .returning()
-      .get();
-    expect(computerCallOwnerUserId(s.db, call)).toBe(s.user.id);
-    expect(userOfStep(s.db, s.user.id, stepId, true, 2)).toMatchObject({ threadId, inUse: true });
-  });
-
-  test('worker computer activity resolves the linked OAR session back to its todo', () => {
-    const s = server();
-    s.db.insert(machine).values({ id: 'runner', teamId: s.team.id, name: 'runner' }).run();
-    const { todoId } = insertTodo(s);
-    const sessionId = newRecordId();
-    insertWorkerSession(s, { id: sessionId, status: 'active', todoId });
-    expect(userOfStep(s.db, s.user.id, sessionId, true, 10)).toEqual({
-      inUse: true,
-      title: 'worker task',
-      todoId,
-      threadId: null,
-      at: 10,
-    });
   });
 });

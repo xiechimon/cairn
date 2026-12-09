@@ -1,7 +1,6 @@
 import {
   type DeployRecord,
   isChiefSideThreadId,
-  OWN_COMPUTER_NO_MAC,
   type RemoteToolDef,
   redactSecrets,
   type StepFailureCode,
@@ -19,14 +18,7 @@ import { browserOfferFor, teamMachines } from './coordinator-browser.js';
 import { coordinatorCacheAuditSnapshot } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import { readDeployStatus } from './deploy-status.js';
-import { teamOffersDesktop } from './machine-computer.js';
 import type { MachineDeps } from './machine-deps.js';
-import {
-  ownBrowserOffered,
-  ownComputerOffered,
-  ownComputerTarget,
-  ownComputerWorkspaceOffered,
-} from './own-computer.js';
 import { readServerVersionInfo } from './server-version.js';
 
 const DIAGNOSTIC_CORE_TOOLS = [
@@ -118,16 +110,16 @@ export function resolveCoordinatorRemoteTools(
     deps.db,
     threadRow ?? { teamId: options.teamId, userId: '' },
   );
-  const desktop = teamOffersDesktop(deps.db, options.teamId);
-  const ownComputer = threadRow !== null && ownComputerOffered(deps.db, threadRow.id);
+  const desktop = false;
+  const ownComputer = false;
   const connectorTools = connectorToolDefsForTeam(deps.db, options.teamId);
   const tools = [
     ...coordinatorToolDefs({
       ...(options.routerTools === undefined ? {} : { routerTools: options.routerTools }),
-      desktopTools: desktop,
-      ownComputer,
-      ownComputerWorkspace: threadRow !== null && ownComputerWorkspaceOffered(deps, threadRow.id),
-      ownBrowser: threadRow !== null && ownBrowserOffered(deps, threadRow.id),
+      desktopTools: false,
+      ownComputer: false,
+      ownComputerWorkspace: false,
+      ownBrowser: false,
       ...browserOffer,
       ...(options.includeSubagent === undefined
         ? {}
@@ -135,19 +127,8 @@ export function resolveCoordinatorRemoteTools(
     }),
     ...connectorTools,
   ];
-  let ownComputerReady = false;
-  let ownComputerReason: string | null = 'no active Coordinator thread for team';
-  if (threadRow !== null) {
-    const shellTarget = ownComputerTarget(deps, threadRow, 'user_computer_shell');
-    const actTarget = ownComputerTarget(deps, threadRow, 'user_computer_act');
-    if (shellTarget.kind === 'ready' || actTarget.kind === 'ready') {
-      ownComputerReady = true;
-      ownComputerReason = null;
-    } else {
-      ownComputerReason =
-        actTarget.text !== OWN_COMPUTER_NO_MAC ? actTarget.text : shellTarget.text;
-    }
-  }
+  const ownComputerReady = false;
+  const ownComputerReason: string | null = null;
   return {
     tools,
     groups: {

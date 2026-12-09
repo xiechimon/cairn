@@ -11,8 +11,25 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project, secret } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { COMPUTER_HANDOFF_POLL_MS, pause } from './computer-handoff.js';
-import { listedProjects, projectNotFound } from './personal-space.js';
+
+const COMPUTER_HANDOFF_POLL_MS = 250;
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+import { listedProjects, projectNotFound } from './project-scope.js';
 import { createSecret, type SecretDeps, updateSecret } from './secrets.js';
 
 export const NO_WAITING_SECRET_REQUEST = 'no Coordinator request is waiting for this secret';

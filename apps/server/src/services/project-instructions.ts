@@ -7,7 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { project } from '../db/schema.js';
 import { injectMemoryDocuments } from './memory.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 
 export function projectTurnContext(
   db: Db,

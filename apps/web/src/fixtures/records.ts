@@ -48,7 +48,7 @@ import {
   type UsageCost,
 } from '@cairn/shared';
 import type { MachineProvider } from '../api/claude-accounts.js';
-import type { DocumentPreview } from '../vendor-open-design/viewers/document-preview-viewer.js';
+import type { DocumentPreview } from '../board/file-data.js';
 import type { AccountsContent } from './accounts.js';
 
 export type { Phase };
@@ -335,7 +335,6 @@ export interface ResourcesContent {
   accounts?: AccountsContent;
   routingSettings?: import('@cairn/shared').TeamRoutingSettings;
   topModels?: import('@cairn/shared').TopModel[] | null;
-  mailAccounts?: import('@cairn/shared').MailAccountRecord[];
 }
 
 export interface DocSegment {
@@ -728,16 +727,6 @@ export type ChiefStreamItem =
       summary: string;
       action: 'save' | 'update';
       previousContent?: string;
-    }
-  | {
-      kind: 'skill-learning-notice';
-      id: string;
-      eventId: string;
-      action: 'create' | 'update';
-      skillId: string;
-      skillName: string;
-      summary: string;
-      undoneAt: number | null;
     }
   | {
       kind: 'runner-offline';

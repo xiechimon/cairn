@@ -27,19 +27,26 @@ const RETIRED_TABLES = [
   'stop_pending',
   'queued_message',
   'step_route',
+  'computer_skill',
+  'design_comment',
+  'design_share',
+  'memory_consolidation',
+  'skill_learning_event',
+  'skill_learning_suppression',
 ];
+
+const RETIRED_TABLE_SET = new Set(RETIRED_TABLES);
 
 const SCHEMA_TABLES = [
   ...DB_TABLES,
   'tool_result',
   'runner_bootstrap_job',
   'automation_run',
-  'computer_skill',
   'memory_fts_meta',
   'provider_credential_state',
   'session',
   'stream_checkpoint',
-];
+].filter((name) => !RETIRED_TABLE_SET.has(name));
 
 describe('the schema and migration journal (the 01 §6 list)', () => {
   test('the drizzle schema table-name set includes DB_TABLES and live extra tables', () => {

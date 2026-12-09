@@ -10,7 +10,28 @@ import type {
   StreamAppendResponse,
 } from '@cairn/shared';
 import { computerCallSchema, sleep as defaultSleep } from '@cairn/shared';
-import { rejectComputerCall } from '../../computer/dispatch.js';
+
+async function rejectComputerCall(
+  client: {
+    computerFrames?: (
+      callId: string,
+      body: MachineComputerFramesBody,
+    ) => Promise<MachineComputerFramesResponse>;
+  },
+  call: ComputerCall,
+): Promise<void> {
+  await client.computerFrames?.(call.callId, {
+    frames: [
+      {
+        kind: 'error',
+        seq: 1,
+        message: 'this runner has no computer provider enabled',
+        delivery: 'not_delivered',
+      },
+    ],
+  });
+}
+
 import {
   type OarWorkerAdapterOptions,
   type OarWorkerRunResult,

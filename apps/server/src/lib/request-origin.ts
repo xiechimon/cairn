@@ -4,7 +4,14 @@ import type { Http2Bindings, HttpBindings } from '@hono/node-server';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import type { Context } from 'hono';
 import { forwardedOrigin } from './forwarded-origin.js';
-import { hasTailscaleIdentityHeaders } from './tailnet-listener.js';
+
+function hasTailscaleIdentityHeaders(c: Context): boolean {
+  return (
+    c.req.header('tailscale-user-login') !== undefined ||
+    c.req.header('tailscale-user-name') !== undefined ||
+    c.req.header('tailscale-funnel-request') !== undefined
+  );
+}
 
 type NodeBindings = HttpBindings | Http2Bindings;
 

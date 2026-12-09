@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { afterAll, describe, expect, test } from 'vitest';
 import { cleanupTestTempDirs, makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { agentBrowserSessionName } from '../src/computer/agent-browser.js';
+import { agentBrowserSessionName } from '../src/browser/agent-browser.js';
 import {
   type AgentBrowserSocket,
   agentBrowserSocketDir,
   connectAgentBrowserScreen,
-} from '../src/computer/agent-browser-stream.js';
+} from '../src/browser/agent-browser-stream.js';
 
 afterAll(() => cleanupTestTempDirs());
 

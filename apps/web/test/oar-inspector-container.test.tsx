@@ -5,6 +5,7 @@ import { createElement, lazy } from 'react';
 import type { ReactElement } from 'react';
 import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
+import { I18nProvider } from '../src/i18n/provider.js';
 import {
   OAR_INSPECTOR_TAB_ORDER,
   OarInspectorContainer,
@@ -17,7 +18,12 @@ const SRC = resolve(import.meta.dirname, '../src');
 const SOURCE_PATH = resolve(import.meta.dirname, '../src/oar/inspector-container.tsx');
 
 function render(props: Partial<OarInspectorContainerProps> = {}): string {
-  return renderToStaticMarkup(createElement(OarInspectorContainer, props));
+  return renderToStaticMarkup(
+    createElement(I18nProvider, {
+      initialLocale: 'en',
+      children: createElement(OarInspectorContainer, props),
+    }),
+  );
 }
 
 function renderStream(element: ReactElement): Promise<string> {
@@ -28,14 +34,17 @@ function renderStream(element: ReactElement): Promise<string> {
       html += chunk.toString();
     });
     sink.on('end', () => resolveHtml(html));
-    const stream = renderToPipeableStream(element, {
-      onAllReady() {
-        stream.pipe(sink);
+    const stream = renderToPipeableStream(
+      createElement(I18nProvider, { initialLocale: 'en', children: element }),
+      {
+        onAllReady() {
+          stream.pipe(sink);
+        },
+        onError(error) {
+          reject(error);
+        },
       },
-      onError(error) {
-        reject(error);
-      },
-    });
+    );
   });
 }
 

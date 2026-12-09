@@ -6,12 +6,12 @@ import { HttpError } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { newRecordId } from '../lib/ids.js';
 import {
-  createRefreshInflightMap,
   ownDeviceState,
   postDeviceForm,
   requiredDeviceString,
   sweepExpiredStates,
 } from './device-login-helpers.js';
+import { materializeProviderOAuthToken } from './oauth-refresher.js';
 import { nextProviderVersion, replaceProviderCredential } from './provider-configuration.js';
 import { createProvider } from './provider-store.js';
 
@@ -59,7 +59,6 @@ export interface XaiDeviceDeps {
 }
 
 const DEVICE_LABEL = 'xAI device login';
-const refreshInflightOf = createRefreshInflightMap<string>();
 const requiredString = (body: Record<string, unknown>, field: string) =>
   requiredDeviceString(body, field, DEVICE_LABEL);
 
@@ -288,87 +287,33 @@ export async function pollXaiDeviceLogin(
   throw new HttpError(502, 'xAI device login failed');
 }
 
-async function refreshAccess(
-  deps: XaiDeviceDeps,
-  teamId: string,
-  providerId: string,
-  secret: XaiOAuthSecret,
-): Promise<string> {
-  if (Date.now() < secret.expires) return secret.access;
-  const row = deps.db
-    .select({ id: provider.id, apiKeyCipher: provider.apiKeyCipher })
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .get();
-  if (!row?.apiKeyCipher) throw new HttpError(502, 'xAI subscription token refresh failed');
-  const response = await postForm(deps.fetch, XAI_TOKEN_URL, {
-    grant_type: 'refresh_token',
-    client_id: XAI_PI_PUBLIC_CLIENT_ID,
-    refresh_token: secret.refresh,
-  });
-  if (!response.ok) throw new HttpError(502, 'xAI subscription token refresh failed');
-  const tokens = tokensFromBody(response.body, secret.refresh);
-  const sealed = sealSecret(tokens);
-  const latest = deps.db
-    .select({ apiKeyCipher: provider.apiKeyCipher })
-    .from(provider)
-    .where(eq(provider.id, row.id))
-    .get();
-  const latestRaw = latest?.apiKeyCipher == null ? null : deps.box.open(latest.apiKeyCipher);
-  const latestSecret = latestRaw == null ? null : secretOf(latestRaw);
-  if (latestSecret?.refresh !== secret.refresh) {
-    if (latestRaw == null) throw new HttpError(502, 'xAI subscription token refresh failed');
-    if (latestSecret == null) return latestRaw;
-    if (Date.now() < latestSecret.expires) return latestSecret.access;
-    return refreshAccess(deps, teamId, providerId, latestSecret);
-  }
-  const written = deps.db
-    .update(provider)
-    .set({ apiKeyCipher: deps.box.seal(sealed), updatedAt: nextProviderVersion() })
-    .where(and(eq(provider.id, row.id), eq(provider.apiKeyCipher, row.apiKeyCipher)))
-    .run();
-  if (written.changes === 0) {
-    const again = deps.db
-      .select({ apiKeyCipher: provider.apiKeyCipher })
-      .from(provider)
-      .where(eq(provider.id, row.id))
-      .get();
-    const againRaw = again?.apiKeyCipher == null ? null : deps.box.open(again.apiKeyCipher);
-    if (againRaw == null) throw new HttpError(502, 'xAI subscription token refresh failed');
-    const againSecret = secretOf(againRaw);
-    if (againSecret == null) return againRaw;
-    if (Date.now() < againSecret.expires) return againSecret.access;
-    if (againSecret.refresh === secret.refresh) {
-      throw new HttpError(502, 'xAI subscription token refresh failed');
-    }
-    return refreshAccess(deps, teamId, providerId, againSecret);
-  }
-  return tokens.access;
-}
-
-export async function materializeXaiAccessToken(
+export function materializeXaiAccessToken(
   deps: XaiDeviceDeps,
   teamId: string,
   providerId: string,
 ): Promise<string> {
-  const stored = deps.db
-    .select({ apiKeyCipher: provider.apiKeyCipher })
-    .from(provider)
-    .where(and(eq(provider.teamId, teamId), eq(provider.providerId, providerId)))
-    .get();
-  if (stored?.apiKeyCipher == null) {
-    throw new HttpError(409, 'provider credential is no longer stored');
-  }
-  const raw = deps.box.open(stored.apiKeyCipher);
-  const secret = secretOf(raw);
-  if (!secret) return raw;
-  const lockKey = `${teamId}/${providerId}`;
-  const inflights = refreshInflightOf(deps.db);
-  const inflight = inflights.get(lockKey);
-  if (inflight) return inflight;
-  const pending = refreshAccess(deps, teamId, providerId, secret).finally(() => {
-    inflights.delete(lockKey);
+  return materializeProviderOAuthToken<XaiOAuthSecret>({
+    db: deps.db,
+    box: deps.box,
+    teamId,
+    providerId,
+    parseSecret: secretOf,
+    sealRecord: (record) => ({ sealed: JSON.stringify(record) }),
+    refreshRecord: async (current) => {
+      const response = await postForm(deps.fetch, XAI_TOKEN_URL, {
+        grant_type: 'refresh_token',
+        client_id: XAI_PI_PUBLIC_CLIENT_ID,
+        refresh_token: current.refresh,
+      });
+      if (!response.ok) throw new HttpError(502, 'xAI subscription token refresh failed');
+      const tokens = tokensFromBody(response.body, current.refresh);
+      return {
+        kind: XAI_OAUTH_KIND,
+        refresh: tokens.refresh,
+        access: tokens.access,
+        expires: Date.now() + tokens.expiresInSeconds * 1000 - REFRESH_SKEW_MS,
+      };
+    },
+    errorLabel: 'xAI subscription token refresh failed',
   });
-  inflights.set(lockKey, pending);
-  return pending;
 }

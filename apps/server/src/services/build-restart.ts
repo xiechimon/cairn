@@ -25,7 +25,6 @@ import { rewatchCreatingThread } from './chief.js';
 import { claimClientMessage, completeClientMessage } from './client-message.js';
 import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
 import { dispatchOarWorkerSession, externalClientMessageId } from './queued-send.js';
-import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import {
   assertPermanentRefusalCleared,
@@ -143,7 +142,7 @@ export async function restartFailedBuild(
       if (hasActiveStep(deps, reworkTarget.id))
         throw new HttpError(409, 'Wait for active steps to finish before restarting this build.');
       const now = nowMs();
-      const reuseLessons = feedbackText !== null ? retryLessonsOf(deps.db, buildId) : null;
+      const reuseLessons: string | null = null;
       recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
       if (feedbackText !== null) {
         insertMessageRow(
@@ -223,7 +222,7 @@ export async function restartFailedBuild(
       publishBuild(deps, reusedRow);
       return;
     }
-    const priorLessons = feedbackText !== null ? retryLessonsOf(deps.db, buildId) : null;
+    const priorLessons: string | null = null;
     recordBuildFeedback(deps.db, buildId, 'restart', 'build', body.feedback, actorName);
     const newId = newUuidv7();
     const createdAt = nowMs();

@@ -516,35 +516,38 @@ describe('im routes', () => {
   });
 
   test('slack adapter surfaces reactions.add failure instead of swallowing it', async () => {
-    const slack = createSlackAdapter();
+    const slack = createSlackAdapter(env, {
+      createApp: () => ({
+        app: {
+          client: {
+            auth: { test: async () => ({ ok: true, user_id: 'U1' }) },
+            users: { info: async () => ({}) },
+            chat: {
+              postMessage: async () => ({ ts: '1' }),
+              update: async () => ({}),
+              delete: async () => ({}),
+            },
+            reactions: {
+              add: async () => {
+                throw Object.assign(new Error('slack reactions.add: missing_scope'), {
+                  statusCode: 200,
+                  data: { error: 'missing_scope' },
+                });
+              },
+              remove: async () => ({}),
+            },
+          },
+          event: () => {},
+          action: () => {},
+          start: async () => {},
+          stop: async () => {},
+        },
+      }),
+    });
     const session = await slack.connect(
       { appToken: 'xapp-good', botToken: 'xoxb-good' },
       { onMessage: () => {}, onStatus: () => {} },
-      {
-        ...env,
-        fetch: (async (url) => {
-          const href = String(url);
-          if (href.endsWith('auth.test')) {
-            return new Response(JSON.stringify({ ok: true, user_id: 'U1' }));
-          }
-          if (href.endsWith('apps.connections.open')) {
-            return new Response(JSON.stringify({ ok: true, url: 'wss://slack.test/ws' }));
-          }
-          if (href.endsWith('reactions.add')) {
-            return new Response(JSON.stringify({ ok: false, error: 'missing_scope' }));
-          }
-          return new Response(JSON.stringify({ ok: true }));
-        }) as typeof fetch,
-        connectSocket: (_url, handlers) => {
-          queueMicrotask(() => handlers.onOpen?.());
-          return {
-            send: () => {},
-            close: () => {
-              handlers.onClose(1000, 'closed');
-            },
-          };
-        },
-      },
+      env,
       { connId: 'c1', locale: 'en' },
     );
     await expect(session.react?.('C1', '1.1', 'eyes', 'add')).rejects.toThrow(/missing_scope/);

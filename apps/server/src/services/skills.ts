@@ -33,7 +33,12 @@ import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { samePathOrInside } from '../lib/local-source.js';
 import { NotFoundError } from './builds.js';
-import { gitBlobSha, removeSkillSource, skillContentHash } from './skill-source-store.js';
+import {
+  gitBlobSha,
+  readSkillSource,
+  removeSkillSource,
+  skillContentHash,
+} from './skill-source-store.js';
 
 export interface LocalSkill {
   id: string;
@@ -119,6 +124,48 @@ export function sharedAgentSkillRoots(): [agents: string, claude: string] {
   return [join(homedir(), '.agents', 'skills'), join(homedir(), '.claude', 'skills')];
 }
 
+export type SkillOrigin = 'cairn' | 'project' | 'shared';
+
+export interface DiscoveredSkill extends LocalSkill {
+  origin: SkillOrigin;
+  writable: boolean;
+  root: string;
+}
+
+/**
+ * Discover skills in priority order: Cairn managed skillsDir, project `.agents/skills`,
+ * and shared `~/.agents/skills` + `~/.claude/skills` compatibility roots.
+ */
+export function discoverAgentSkills(opts: {
+  skillsDir?: string;
+  workspaceDir?: string;
+  sharedRoots?: readonly string[];
+  strict?: boolean;
+}): DiscoveredSkill[] {
+  const roots: { dir: string; origin: SkillOrigin; writable: boolean }[] = [];
+  if (opts.skillsDir) roots.push({ dir: opts.skillsDir, origin: 'cairn', writable: true });
+  if (opts.workspaceDir) {
+    roots.push({
+      dir: join(opts.workspaceDir, '.agents', 'skills'),
+      origin: 'project',
+      writable: false,
+    });
+  }
+  for (const dir of opts.sharedRoots ?? sharedAgentSkillRoots()) {
+    roots.push({ dir, origin: 'shared', writable: false });
+  }
+  const seen = new Set<string>();
+  const out: DiscoveredSkill[] = [];
+  for (const root of roots) {
+    for (const skill of scanSkillsRoot(root.dir, { within: root.dir, strict: opts.strict })) {
+      if (seen.has(skill.id)) continue;
+      seen.add(skill.id);
+      out.push({ ...skill, origin: root.origin, writable: root.writable, root: root.dir });
+    }
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export { realpathOfNearest };
 
 export function pathsOverlap(a: string, b: string): boolean {
@@ -150,7 +197,7 @@ function assertCairnOwnsEntry(path: string): void {
   if (shared) {
     throw new HttpError(
       409,
-      `refusing to delete ${path}: it lives in a skills directory that other agent tools share (~/.agents/skills or ~/.agents/skills), which Cairn only reads`,
+      `refusing to delete ${path}: it lives in a skills directory that other agent tools share (~/.agents/skills or ~/.claude/skills), which Cairn only reads`,
     );
   }
 }
@@ -159,7 +206,7 @@ export function assertCairnWritable(path: string): void {
   if (isInsideSharedSkillRoot(path)) {
     throw new HttpError(
       409,
-      `refusing to write ${path}: it is inside a skills directory that other agent tools share (~/.agents/skills or ~/.agents/skills), which Cairn only reads; point CAIRN_SKILLS_DIR at a Cairn-owned directory`,
+      `refusing to write ${path}: it is inside a skills directory that other agent tools share (~/.agents/skills or ~/.claude/skills), which Cairn only reads; point CAIRN_SKILLS_DIR at a Cairn-owned directory`,
     );
   }
 }
@@ -247,6 +294,35 @@ export function hashSkillDir(skillDir: string): string {
       blobSha: gitBlobSha(readSkillFileBytes(skillDir, path) ?? Buffer.alloc(0)),
     })),
   );
+}
+
+export interface SkillIntegrityResult {
+  intact: boolean;
+  currentSha256: string;
+  status: 'intact' | 'Left alone';
+}
+
+/**
+ * Verify a skill directory against a recorded SHA-256 content hash.
+ * User-edited skills (hash mismatch) are reported as "Left alone" so automated flows never overwrite them.
+ */
+export function verifySkillIntegrity(
+  skillDir: string,
+  expectedSha256: string,
+): SkillIntegrityResult {
+  const currentSha256 = hashSkillDir(skillDir);
+  const intact = currentSha256 === expectedSha256;
+  return {
+    intact,
+    currentSha256,
+    status: intact ? 'intact' : 'Left alone',
+  };
+}
+
+export const FOREGROUND_SKILL_CREATOR_ID = 'skill-creator';
+
+export function isForegroundSkillCreator(skillId: string): boolean {
+  return skillId === FOREGROUND_SKILL_CREATOR_ID;
 }
 
 export interface SkillAuditActor {
@@ -551,13 +627,33 @@ export function rollbackLocalSkillCreate(
 }
 
 export function updateLocalSkill(
-  opts: { db: Db; skillsDir: string; teamId: string; actor: SkillAuditActor },
+  opts: {
+    db: Db;
+    skillsDir: string;
+    teamId: string;
+    actor: SkillAuditActor;
+    skillSourcesPath?: string;
+  },
   skillId: string,
   body: CreateSkillBody,
 ): SkillRecord {
   const resolved = resolveLocalSkill(opts.skillsDir, skillId);
   if (!resolved) throw new NotFoundError(`skill ${skillId}`);
-  if (opts.actor.type === 'agent') assertAgentMayChangeSkill(opts.db, resolved.skill.id);
+  if (opts.actor.type === 'agent') {
+    assertAgentMayChangeSkill(opts.db, resolved.skill.id);
+    if (opts.skillSourcesPath !== undefined) {
+      const source = readSkillSource(opts.skillSourcesPath, resolved.skill.id);
+      if (source?.installedHash !== undefined) {
+        const integrity = verifySkillIntegrity(resolved.dir, source.installedHash);
+        if (!integrity.intact) {
+          throw new HttpError(
+            409,
+            `skill ${skillId} has local user edits (SHA-256 mismatch): ${integrity.status}`,
+          );
+        }
+      }
+    }
+  }
   if (lstatSync(resolved.dir).isSymbolicLink()) {
     throw new HttpError(409, `skill ${skillId} is a symlink; edit it at its source`);
   }
@@ -658,4 +754,62 @@ export async function deleteLocalSkill(
     trashedTo,
     systemTrash: !isCairnTrashPath(trashedTo, { cairnHome: opts.cairnHome }),
   };
+}
+
+export interface SkillsSource {
+  db: Db;
+  skillsDir: string;
+  dataDir?: string | undefined;
+}
+
+export interface TeamSkill extends LocalSkill {
+  computerName?: string;
+}
+
+export function scanTeamSkills(deps: SkillsSource, opts: { strict?: boolean } = {}): TeamSkill[] {
+  return scanLocalSkills(deps.skillsDir, opts);
+}
+
+export function resolveTeamSkill(
+  deps: SkillsSource,
+  id: string,
+): { skill: TeamSkill; dir: string } | null {
+  if (id === '' || id === '.' || id === '..' || id.includes('/') || id.includes('\\')) return null;
+  const skill = scanTeamSkills(deps).find((s) => s.id === id);
+  return skill === undefined ? null : { skill, dir: skill.dir };
+}
+
+export interface SkillDocument {
+  id: string;
+  name: string;
+  description: string | null;
+  path: string;
+  content: string;
+  files: string[];
+}
+
+export function readSkillDocument(
+  source: SkillsSource,
+  skillId: string,
+  filePath?: string,
+): SkillDocument {
+  const found = resolveTeamSkill(source, skillId);
+  if (found === null) throw new NotFoundError(`skill ${skillId}`);
+  const target =
+    filePath !== undefined && filePath.trim() !== '' ? filePath.trim() : SKILL_ENTRY_FILE;
+  const content = readSkillFile(found.dir, target);
+  if (content === null) throw new NotFoundError(`skill file ${skillId}/${target}`);
+  return {
+    id: found.skill.id,
+    name: found.skill.name,
+    description: found.skill.description,
+    path: target,
+    content,
+    files: listSkillFiles(found.dir),
+  };
+}
+
+export function filterKnownSkillIds(source: SkillsSource, ids: string[]): string[] {
+  const known = new Set(scanTeamSkills(source).map((s) => s.id));
+  return ids.filter((id) => known.has(id));
 }

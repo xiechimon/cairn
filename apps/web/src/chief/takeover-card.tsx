@@ -1,11 +1,10 @@
-import { COMPUTER_HANDOFF_TIMEOUT_MS, type ComputerRecord } from '@cairn/shared';
+import { COMPUTER_HANDOFF_TIMEOUT_MS } from '@cairn/shared';
 import { useEffect, useState } from 'react';
 import { useComputers } from '../api/hooks.js';
 import { clockTime } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { useCanTakeOverBrowser, useOpenBrowserPane } from '../board/browser-pane.js';
-import { ComputerScreenDialog } from '../board/computer-screen-dialog.js';
 import { takeoverComputer } from '../board/machine-screen-target.js';
 import { useScreenControl } from '../board/screen-control.js';
 import { MessageBubble } from '../components/chat/message-bubble.js';
@@ -96,7 +95,7 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
   const canTakeOverBrowser = useCanTakeOverBrowser();
   const control = useComputerControl({ teamId, computer: browser ? null : computer });
   const screen = useScreenControl(control);
-  const [open, setOpen] = useState(false);
+  const [_open, setOpen] = useState(false);
   const now = useIntervalNow(true, TICK_MS, false);
   const push = useDevicePushOff(teamId, true);
   const left = minutesLeft(item.startedAt, now);
@@ -192,17 +191,6 @@ function ActiveTakeoverCard({ item }: { item: TakeoverItem }) {
           </div>
         )}
       </MessageBubble>
-      {open && waiting && computer !== null && !browser && teamId !== undefined && (
-        <ComputerScreenDialog
-          onClose={() => setOpen(false)}
-          title={computer.machine.name}
-          teamId={teamId}
-          computer={computer}
-          control={control}
-          screen={screen}
-          note={timeLeft ?? undefined}
-        />
-      )}
     </MessageScrollerItem>
   );
 }

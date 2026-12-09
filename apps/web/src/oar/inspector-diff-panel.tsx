@@ -1,6 +1,20 @@
 import { cn } from 'cn';
+import { Check, Plus, Send, Sparkles, X } from 'lucide-react';
 import { type ReactNode, useMemo, useState } from 'react';
+import { Badge } from '../components/ui/badge.js';
+import { Button } from '../components/ui/button.js';
+import { Textarea } from '../components/ui/textarea.js';
+import { useI18n } from '../i18n/provider.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
+import {
+  formatDiffAnnotationsPrompt,
+  formatFixWithAiPrompt,
+  type OarDiffFailureContext,
+  type OarDiffLineAnnotation,
+} from './diff-annotations.js';
+
+export type { OarDiffFailureContext, OarDiffLineAnnotation } from './diff-annotations.js';
+export { formatDiffAnnotationsPrompt, formatFixWithAiPrompt } from './diff-annotations.js';
 
 export type OarDiffMode = 'unified' | 'split';
 
@@ -64,6 +78,13 @@ export interface OarInspectorDiffPanelProps {
   overscan?: number;
   /** Hard cap on rendered diff lines for one selected file. */
   maxHunkLines?: number;
+  /** Controlled line-level review annotations (pinned until resolved). */
+  annotations?: readonly OarDiffLineAnnotation[];
+  onAnnotationsChange?: (next: OarDiffLineAnnotation[]) => void;
+  onSendToAgent?: (prompt: string, annotations: readonly OarDiffLineAnnotation[]) => void;
+  /** Optional failed pre-commit hook or PR CI check banner with one-click Fix with AI. */
+  failureBanner?: OarDiffFailureContext | null;
+  onFixWithAi?: (prompt: string, failure: OarDiffFailureContext) => void;
 }
 
 const DEFAULT_LABELS: OarInspectorDiffPanelLabels = {
@@ -150,16 +171,156 @@ function glyphFor(kind: OarDiffLineKind): ReactNode {
   return '';
 }
 
-function UnifiedLine({ line }: { line: OarInspectorDiffLine }) {
+interface LineAnchorTarget {
+  path: string;
+  side: 'old' | 'new';
+  line: number;
+  lineText: string;
+}
+
+function lineAnchorFor(
+  path: string,
+  line: OarInspectorDiffLine,
+  preferredSide?: 'old' | 'new',
+): LineAnchorTarget | null {
+  if (preferredSide === 'old' && line.oldNumber != null) {
+    return { path, side: 'old', line: line.oldNumber, lineText: line.text };
+  }
+  if (preferredSide === 'new' && line.newNumber != null) {
+    return { path, side: 'new', line: line.newNumber, lineText: line.text };
+  }
+  if (line.newNumber != null) {
+    return { path, side: 'new', line: line.newNumber, lineText: line.text };
+  }
+  if (line.oldNumber != null) {
+    return { path, side: 'old', line: line.oldNumber, lineText: line.text };
+  }
+  return null;
+}
+
+function AnnotationCard({
+  annotation,
+  onResolve,
+}: {
+  annotation: OarDiffLineAnnotation;
+  onResolve: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      data-testid="oar-diff-annotation-card"
+      data-annotation-id={annotation.id}
+      className="mx-3 my-1 flex items-start gap-2 rounded-md border border-border bg-secondary/60 px-2.5 py-1.5 text-caption text-foreground"
+    >
+      <Badge variant="outline" className="mt-0.5 flex-none font-mono text-[11px] tabular-nums">
+        {`${annotation.side}:${annotation.line}`}
+      </Badge>
+      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{annotation.comment}</span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-xs"
+        aria-label={t('解决审阅批注')}
+        data-testid="oar-diff-resolve-annotation"
+        onClick={() => onResolve(annotation.id)}
+      >
+        <Check className="size-3.5" />
+      </Button>
+    </div>
+  );
+}
+
+function AnnotationComposer({
+  target,
+  draft,
+  onDraftChange,
+  onSubmit,
+  onCancel,
+}: {
+  target: LineAnchorTarget;
+  draft: string;
+  onDraftChange: (value: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div
+      data-testid="oar-diff-annotation-composer"
+      className="mx-3 my-1.5 flex flex-col gap-1.5 rounded-md border border-border bg-card p-2 shadow-(--e1)"
+    >
+      <div className="flex items-center justify-between text-caption text-content-tertiary">
+        <span className="font-mono">{`${target.path}:${target.line} (${target.side})`}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t('取消审阅批注')}
+          onClick={onCancel}
+        >
+          <X className="size-3.5" />
+        </Button>
+      </div>
+      <Textarea
+        value={draft}
+        onChange={(event) => onDraftChange(event.target.value)}
+        placeholder={t('为 Agent 添加一条审阅批注…')}
+        rows={2}
+        data-testid="oar-diff-annotation-input"
+        className="min-h-14 text-ui"
+      />
+      <div className="flex justify-end gap-1.5">
+        <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
+          {t('取消')}
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          data-testid="oar-diff-annotation-save"
+          disabled={draft.trim() === ''}
+          onClick={onSubmit}
+        >
+          {t('添加批注')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function UnifiedLine({
+  line,
+  anchor,
+  onStartAnnotation,
+}: {
+  line: OarInspectorDiffLine;
+  anchor: LineAnchorTarget | null;
+  onStartAnnotation?: (target: LineAnchorTarget) => void;
+}) {
+  const { t } = useI18n();
   return (
     <div
       data-testid="oar-diff-line"
       data-kind={line.kind}
       className={cn(
-        'flex items-start font-mono text-code leading-5 text-foreground',
+        'group flex items-start font-mono text-code leading-5 text-foreground',
         LINE_SKIN[line.kind],
       )}
     >
+      {anchor !== null && onStartAnnotation !== undefined ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t('批注第 {line} 行', { line: anchor.line })}
+          data-testid="oar-diff-add-annotation"
+          onClick={() => onStartAnnotation(anchor)}
+          className="ml-1 size-5 flex-none opacity-60 hover:opacity-100 focus-visible:opacity-100"
+        >
+          <Plus className="size-3" />
+        </Button>
+      ) : (
+        <span className="w-6 flex-none" />
+      )}
       <span data-no="old" className={GUTTER}>
         {line.oldNumber ?? ''}
       </span>
@@ -174,7 +335,17 @@ function UnifiedLine({ line }: { line: OarInspectorDiffLine }) {
   );
 }
 
-function SplitCell({ side, line }: { side: 'left' | 'right'; line: OarInspectorDiffLine | null }) {
+function SplitCell({
+  side,
+  line,
+  path,
+  onStartAnnotation,
+}: {
+  side: 'left' | 'right';
+  line: OarInspectorDiffLine | null;
+  path: string;
+  onStartAnnotation?: (target: LineAnchorTarget) => void;
+}) {
   if (line === null) {
     return (
       <div
@@ -185,16 +356,34 @@ function SplitCell({ side, line }: { side: 'left' | 'right'; line: OarInspectorD
     );
   }
   const number = side === 'left' ? line.oldNumber : line.newNumber;
+  const preferredSide = side === 'left' ? 'old' : 'new';
+  const anchor = lineAnchorFor(path, line, preferredSide);
+  const { t } = useI18n();
   return (
     <div
       data-testid="oar-diff-split-cell"
       data-side={side}
       data-kind={line.kind}
       className={cn(
-        'flex min-w-0 items-start font-mono text-code leading-5 text-foreground sm:border-r sm:border-border sm:last:border-r-0',
+        'group flex min-w-0 items-start font-mono text-code leading-5 text-foreground sm:border-r sm:border-border sm:last:border-r-0',
         LINE_SKIN[line.kind],
       )}
     >
+      {anchor !== null && onStartAnnotation !== undefined ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={t('批注 {side} 第 {line} 行', { side: preferredSide, line: anchor.line })}
+          data-testid="oar-diff-add-annotation"
+          onClick={() => onStartAnnotation(anchor)}
+          className="ml-1 size-5 flex-none opacity-60 hover:opacity-100 focus-visible:opacity-100"
+        >
+          <Plus className="size-3" />
+        </Button>
+      ) : (
+        <span className="w-6 flex-none" />
+      )}
       <span data-no={side === 'left' ? 'old' : 'new'} className={GUTTER}>
         {number ?? ''}
       </span>
@@ -245,7 +434,15 @@ function splitPairs(
   return rows;
 }
 
-function SplitHunk({ hunk }: { hunk: OarInspectorDiffHunk }) {
+function SplitHunk({
+  hunk,
+  path,
+  onStartAnnotation,
+}: {
+  hunk: OarInspectorDiffHunk;
+  path: string;
+  onStartAnnotation?: (target: LineAnchorTarget) => void;
+}) {
   const rows = splitPairs(hunk.lines);
   return (
     <div data-testid="oar-diff-split-hunk">
@@ -261,8 +458,18 @@ function SplitHunk({ hunk }: { hunk: OarInspectorDiffHunk }) {
             data-testid="oar-diff-split-row"
             className="grid grid-cols-2 sm:contents"
           >
-            <SplitCell side="left" line={row.left} />
-            <SplitCell side="right" line={row.right} />
+            <SplitCell
+              side="left"
+              line={row.left}
+              path={path}
+              onStartAnnotation={onStartAnnotation}
+            />
+            <SplitCell
+              side="right"
+              line={row.right}
+              path={path}
+              onStartAnnotation={onStartAnnotation}
+            />
           </div>
         ))}
       </div>
@@ -295,12 +502,68 @@ export function OarInspectorDiffPanel({
   rowHeight = 48,
   overscan = 6,
   maxHunkLines = 400,
+  annotations: controlledAnnotations,
+  onAnnotationsChange,
+  onSendToAgent,
+  failureBanner = null,
+  onFixWithAi,
 }: OarInspectorDiffPanelProps) {
   const labels = mergeLabels(labelOverrides);
   const [internalMode, setInternalMode] = useState<OarDiffMode>('unified');
   const [internalSelectedPath, setInternalSelectedPath] = useState<string | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
+  const [internalAnnotations, setInternalAnnotations] = useState<OarDiffLineAnnotation[]>([]);
+  const [composerTarget, setComposerTarget] = useState<LineAnchorTarget | null>(null);
+  const [draftComment, setDraftComment] = useState('');
 
+  const annotations = controlledAnnotations ?? internalAnnotations;
+  const unresolvedAnnotations = useMemo(
+    () => annotations.filter((item) => !item.resolved),
+    [annotations],
+  );
+
+  const updateAnnotations = (next: OarDiffLineAnnotation[]) => {
+    if (controlledAnnotations === undefined) {
+      setInternalAnnotations(next);
+    }
+    onAnnotationsChange?.(next);
+  };
+
+  const addAnnotation = () => {
+    if (composerTarget === null || draftComment.trim() === '') return;
+    const nextItem: OarDiffLineAnnotation = {
+      id: `ann-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      path: composerTarget.path,
+      side: composerTarget.side,
+      line: composerTarget.line,
+      lineText: composerTarget.lineText,
+      comment: draftComment.trim(),
+      resolved: false,
+      createdAt: Date.now(),
+    };
+    updateAnnotations([...annotations, nextItem]);
+    setComposerTarget(null);
+    setDraftComment('');
+  };
+
+  const resolveAnnotation = (id: string) => {
+    updateAnnotations(
+      annotations.map((item) => (item.id === id ? { ...item, resolved: true } : item)),
+    );
+  };
+
+  const handleSendToAgent = () => {
+    if (unresolvedAnnotations.length === 0 || onSendToAgent === undefined) return;
+    const prompt = formatDiffAnnotationsPrompt(unresolvedAnnotations);
+    onSendToAgent(prompt, unresolvedAnnotations);
+  };
+
+  const handleFixWithAi = () => {
+    if (failureBanner === null || onFixWithAi === undefined) return;
+    onFixWithAi(formatFixWithAiPrompt(failureBanner), failureBanner);
+  };
+
+  const { t } = useI18n();
   const mode = diffMode ?? internalMode;
   const activePath =
     selectedPath !== undefined ? selectedPath : (internalSelectedPath ?? files[0]?.path ?? null);
@@ -350,8 +613,25 @@ export function OarInspectorDiffPanel({
             {labels.fileCount.replace('{n}', changedLineCount(files))}
           </span>
         )}
+        {unresolvedAnnotations.length > 0 && onSendToAgent !== undefined && (
+          <Button
+            type="button"
+            size="xs"
+            data-testid="oar-diff-send-to-agent"
+            onClick={handleSendToAgent}
+            className="ml-auto"
+          >
+            <Send className="size-3" />
+            {t('发送给 Agent ({n})', { n: unresolvedAnnotations.length })}
+          </Button>
+        )}
         {showModeToggle && (
-          <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5">
+          <fieldset
+            className={cn(
+              'm-0 inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5',
+              unresolvedAnnotations.length === 0 || onSendToAgent === undefined ? 'ml-auto' : '',
+            )}
+          >
             <legend className="sr-only">{labels.toggleLabel}</legend>
             <button
               type="button"
@@ -374,6 +654,31 @@ export function OarInspectorDiffPanel({
           </fieldset>
         )}
       </div>
+
+      {failureBanner !== null && (
+        <div
+          data-testid="oar-diff-failure-banner"
+          className="flex flex-wrap items-center gap-2 border-b border-border bg-tint-fail-soft px-3 py-2 text-caption text-tint-fail-ink"
+        >
+          <span className="min-w-0 flex-1 truncate font-medium" title={failureBanner.title}>
+            {failureBanner.kind === 'pre-commit'
+              ? t('Pre-commit 钩子失败：{title}', { title: failureBanner.title })
+              : t('PR 检查失败：{title}', { title: failureBanner.title })}
+          </span>
+          {onFixWithAi !== undefined && (
+            <Button
+              type="button"
+              size="xs"
+              variant="secondary"
+              data-testid="oar-diff-fix-with-ai"
+              onClick={handleFixWithAi}
+            >
+              <Sparkles className="size-3" />
+              {t('用 AI 修复')}
+            </Button>
+          )}
+        </div>
+      )}
 
       {status === 'loading' && <StateLine testId="oar-diff-loading">{labels.loading}</StateLine>}
 
@@ -471,9 +776,55 @@ export function OarInspectorDiffPanel({
                         {hunk.header}
                       </div>
                     )}
-                    {hunk.lines.map((line, lineIndex) => (
-                      <UnifiedLine key={lineIndex} line={line} />
-                    ))}
+                    {hunk.lines.map((line, lineIndex) => {
+                      const anchor = lineAnchorFor(selected.path, line);
+                      const lineAnnotations =
+                        anchor === null
+                          ? []
+                          : unresolvedAnnotations.filter(
+                              (item) =>
+                                item.path === anchor.path &&
+                                item.side === anchor.side &&
+                                item.line === anchor.line,
+                            );
+                      const isComposing =
+                        composerTarget !== null &&
+                        anchor !== null &&
+                        composerTarget.path === anchor.path &&
+                        composerTarget.side === anchor.side &&
+                        composerTarget.line === anchor.line;
+                      return (
+                        <div key={lineIndex}>
+                          <UnifiedLine
+                            line={line}
+                            anchor={anchor}
+                            onStartAnnotation={(target) => {
+                              setComposerTarget(target);
+                              setDraftComment('');
+                            }}
+                          />
+                          {lineAnnotations.map((ann) => (
+                            <AnnotationCard
+                              key={ann.id}
+                              annotation={ann}
+                              onResolve={resolveAnnotation}
+                            />
+                          ))}
+                          {isComposing && (
+                            <AnnotationComposer
+                              target={composerTarget}
+                              draft={draftComment}
+                              onDraftChange={setDraftComment}
+                              onSubmit={addAnnotation}
+                              onCancel={() => {
+                                setComposerTarget(null);
+                                setDraftComment('');
+                              }}
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 ))}
                 {bounded.hidden > 0 && (
@@ -487,8 +838,33 @@ export function OarInspectorDiffPanel({
               </div>
             ) : (
               <div data-testid="oar-diff-file-diff" className="min-h-0 flex-1 overflow-auto">
+                {composerTarget !== null && (
+                  <AnnotationComposer
+                    target={composerTarget}
+                    draft={draftComment}
+                    onDraftChange={setDraftComment}
+                    onSubmit={addAnnotation}
+                    onCancel={() => {
+                      setComposerTarget(null);
+                      setDraftComment('');
+                    }}
+                  />
+                )}
+                {unresolvedAnnotations
+                  .filter((item) => item.path === selected.path)
+                  .map((ann) => (
+                    <AnnotationCard key={ann.id} annotation={ann} onResolve={resolveAnnotation} />
+                  ))}
                 {bounded.hunks.map((hunk, index) => (
-                  <SplitHunk key={index} hunk={hunk} />
+                  <SplitHunk
+                    key={index}
+                    hunk={hunk}
+                    path={selected.path}
+                    onStartAnnotation={(target) => {
+                      setComposerTarget(target);
+                      setDraftComment('');
+                    }}
+                  />
                 ))}
                 {bounded.hidden > 0 && (
                   <div

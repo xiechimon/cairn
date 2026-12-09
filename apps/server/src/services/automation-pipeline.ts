@@ -568,6 +568,7 @@ export async function admitAutomationTrigger(
     input.triggerKind === 'timeout' ? 'timed_out' : 'accepted';
   const run = insertRun(db, row, { ...input, status: initialStatus, now: at });
   if (
+    input.triggerKind === 'manual' ||
     input.runPrecheck === false ||
     row.precheckCommand === null ||
     row.precheckCommand.trim() === ''

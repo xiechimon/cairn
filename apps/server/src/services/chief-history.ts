@@ -12,7 +12,7 @@ import {
   historySearchText,
   readConversationPage,
 } from './conversation-page.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 import { formatVisualPageText } from './visual-page-text.js';
 
 const HISTORY_TRUST = 'untrusted-history';

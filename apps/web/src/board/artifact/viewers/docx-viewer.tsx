@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Skeleton } from '../../../components/ui/skeleton.js';
-import { RegionSurface } from '../file-comments.js';
 import { useFileBytes } from './use-file-bytes.js';
 
 const SAFE_LINK = /^(https?:|mailto:|#)/i;
@@ -55,7 +54,7 @@ export function DocxViewer({ src, fallback }: { src: string; fallback: ReactNode
       )}
       <div className="relative">
         <div ref={host} className="artifact-docx" />
-        {state === 'drawn' && <RegionSurface />}
+        {state === 'drawn' && null}
       </div>
     </div>
   );

@@ -1,26 +1,19 @@
 import { type Locale, redactPostText } from '@cairn/shared';
+import { App, LogLevel, SocketModeReceiver, webApi } from '@slack/bolt';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
+import { chunkMarkdownCodeFenceSafe } from './chunking.js';
 import { liveImEnv } from './env.js';
-import {
-  abortWithTimeout,
-  asSendError,
-  classifyHttpSendError,
-  ImSendError,
-  scrubSecrets,
-  sleepAbortable,
-} from './errors.js';
+import { asSendError, classifyHttpSendError, ImSendError, scrubSecrets } from './errors.js';
 import type {
   ImAdapter,
   ImCardMessageRef,
   ImConnectionHandlers,
   ImEnv,
   ImOutboundMessage,
-  ImSocket,
 } from './types.js';
 
-const SLACK_API = 'https://slack.com/api';
 const SECTION_TEXT_MAX_CHARS = 3000;
 const MESSAGE_MAX_BLOCKS = 50;
 const MESSAGE_MAX_BLOCK_CHARS = 12000;
@@ -29,10 +22,6 @@ const FILE_MAX_BYTES = 10 * 1024 * 1024;
 const APP_TOKEN_PREFIX = 'xapp-';
 const BOT_TOKEN_PREFIX = 'xoxb-';
 const BUTTON_TEXT_MAX_CHARS = 75;
-const RECONNECT_BASE_MS = 1_000;
-const RECONNECT_MAX_MS = 30_000;
-const REQUEST_TIMEOUT_MS = 15_000;
-const HELLO_TIMEOUT_MS = 15_000;
 const AUTH_ERRORS = new Set([
   'invalid_auth',
   'not_authed',
@@ -44,28 +33,11 @@ const FATAL_OPEN_ERRORS: readonly string[] = [
   'missing_scope',
   'not_allowed_token_type',
   'invalid_app_token',
+  'link_disabled',
 ];
 const PERMANENT_ERRORS = new Set(['channel_not_found', 'is_archived', 'msg_too_long', 'no_text']);
 
-interface SlackAuthTest {
-  ok: boolean;
-  url?: string;
-  team?: string;
-  user?: string;
-  team_id?: string;
-  user_id?: string;
-  bot_id?: string;
-}
-
-interface SlackUserInfo {
-  user?: {
-    name?: string;
-    real_name?: string;
-    profile?: { display_name?: string; real_name?: string };
-  };
-}
-
-interface SlackFile {
+export interface SlackFile {
   id?: string;
   name?: string;
   mimetype?: string;
@@ -73,7 +45,7 @@ interface SlackFile {
   url_private_download?: string;
 }
 
-interface SlackEvent {
+export interface SlackMessageEvent {
   type?: string;
   subtype?: string;
   channel?: string;
@@ -85,135 +57,135 @@ interface SlackEvent {
   files?: SlackFile[];
 }
 
-interface SlackAction {
-  action_id?: string;
-  type?: string;
-  value?: string;
+export interface SlackBlockActionPayload {
+  user?: { id?: string };
+  channel?: { id?: string };
+  container?: { channel_id?: string; message_ts?: string };
+  message?: { ts?: string; text?: string };
 }
 
-interface SlackFrame {
-  envelope_id?: string;
-  type?: string;
-  reason?: string;
-  payload?: {
-    event?: SlackEvent;
-    type?: string;
-    user?: { id?: string };
-    channel?: { id?: string };
-    container?: { channel_id?: string; message_ts?: string };
-    message?: { ts?: string; text?: string };
-    actions?: SlackAction[];
+export interface SlackWebClientLike {
+  auth: {
+    test(): Promise<{
+      ok?: boolean;
+      url?: string;
+      team?: string;
+      user?: string;
+      team_id?: string;
+      user_id?: string;
+    }>;
+  };
+  users: {
+    info(args: { user: string }): Promise<{
+      user?: {
+        name?: string;
+        real_name?: string;
+        profile?: { display_name?: string; real_name?: string };
+      };
+    }>;
+  };
+  chat: {
+    postMessage(args: Record<string, unknown>): Promise<{ ts?: string }>;
+    update(args: Record<string, unknown>): Promise<unknown>;
+    delete(args: { channel: string; ts: string }): Promise<unknown>;
+  };
+  reactions: {
+    add(args: { channel: string; timestamp: string; name: string }): Promise<unknown>;
+    remove(args: { channel: string; timestamp: string; name: string }): Promise<unknown>;
   };
 }
 
-type SocketEnd =
-  | { kind: 'closed'; reason: string; ready: boolean }
-  | { kind: 'disconnect'; reason: string; ready: boolean }
-  | { kind: 'fatal'; reason: string; ready: boolean };
-
-class SlackApiError extends Error {
-  readonly status: number;
-  readonly error: string | undefined;
-  readonly retryAfterMs: number | undefined;
-
-  constructor(status: number, message: string, error?: string, retryAfterMs?: number) {
-    super(message);
-    this.name = 'SlackApiError';
-    this.status = status;
-    this.error = error;
-    this.retryAfterMs = retryAfterMs;
-  }
+export interface SlackReceiverClientLike {
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
 }
 
-async function slackApi<T>(
-  env: ImEnv,
-  token: string,
-  method: string,
-  body: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<T> {
-  const timeout = abortWithTimeout(REQUEST_TIMEOUT_MS, signal);
-  let res: Response;
-  const query = method === 'users.info';
-  const params = new URLSearchParams(
-    Object.entries(body).map(([key, value]) => [key, String(value)]),
-  );
-  const url = query ? `${SLACK_API}/${method}?${params.toString()}` : `${SLACK_API}/${method}`;
-  try {
-    res = await env.fetch(url, {
-      method: query ? 'GET' : 'POST',
-      headers: {
-        ...(query ? {} : { 'content-type': 'application/json' }),
-        authorization: `Bearer ${token}`,
-      },
-      body: query ? undefined : JSON.stringify(body),
-      signal: timeout.signal,
-    });
-  } catch (err) {
-    if (timeout.timedOut()) {
-      throw new SlackApiError(0, `slack ${method}: request timed out`);
-    }
-    if (err instanceof Error && err.name === 'AbortError') throw err;
-    throw new SlackApiError(
-      0,
-      `slack ${method}: network error: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  } finally {
-    timeout.clear();
+export interface SlackBoltAppLike {
+  client: SlackWebClientLike;
+  event(eventName: 'message', handler: (args: { event: SlackMessageEvent }) => Promise<void>): void;
+  action(
+    actionId: RegExp,
+    handler: (args: {
+      ack: () => Promise<void>;
+      body: SlackBlockActionPayload;
+      action: { action_id?: string; value?: string };
+    }) => Promise<void>,
+  ): void;
+  start(): Promise<unknown>;
+  stop(): Promise<unknown>;
+}
+
+export interface SlackBoltDeps {
+  createClient?(botToken: string): SlackWebClientLike;
+  createApp?(opts: { appToken: string; botToken: string }): {
+    app: SlackBoltAppLike;
+    receiverClient?: SlackReceiverClientLike;
+  };
+}
+
+function slackErrorInfo(err: unknown): {
+  status: number;
+  code: string | undefined;
+  retryAfterMs: number | undefined;
+  message: string;
+} {
+  if (err !== null && typeof err === 'object') {
+    const rec = err as {
+      statusCode?: unknown;
+      code?: unknown;
+      retryAfter?: unknown;
+      data?: { error?: unknown };
+      message?: unknown;
+    };
+    const status = typeof rec.statusCode === 'number' ? rec.statusCode : 0;
+    const dataError = typeof rec.data?.error === 'string' ? rec.data.error : undefined;
+    const retryAfterMs =
+      typeof rec.retryAfter === 'number' && Number.isFinite(rec.retryAfter)
+        ? rec.retryAfter * 1000
+        : undefined;
+    const message =
+      typeof rec.message === 'string' && rec.message !== ''
+        ? rec.message
+        : (dataError ?? String(err));
+    return { status, code: dataError, retryAfterMs, message };
   }
-  if (res.status === 429) {
-    const retryAfter = Number(res.headers.get('retry-after'));
-    throw new SlackApiError(
-      429,
-      `slack ${method}: ratelimited`,
-      'ratelimited',
-      Number.isFinite(retryAfter) ? retryAfter * 1000 : undefined,
-    );
-  }
-  let data: { ok?: boolean; error?: string } & Record<string, unknown>;
-  try {
-    data = (await res.json()) as typeof data;
-  } catch {
-    throw new SlackApiError(res.status, `slack ${method}: HTTP ${res.status}`);
-  }
-  if (data.ok === true) return data as T;
-  throw new SlackApiError(
-    res.status,
-    `slack ${method}: ${data.error ?? `HTTP ${res.status}`}`,
-    data.error,
-  );
+  return { status: 0, code: undefined, retryAfterMs: undefined, message: String(err) };
 }
 
 function isAuthFailure(err: unknown): boolean {
+  const info = slackErrorInfo(err);
   return (
-    err instanceof SlackApiError &&
-    ((err.error !== undefined && AUTH_ERRORS.has(err.error)) ||
-      err.status === 401 ||
-      err.status === 403)
+    (info.code !== undefined && AUTH_ERRORS.has(info.code)) ||
+    info.status === 401 ||
+    info.status === 403 ||
+    AUTH_ERRORS.has(info.message)
   );
 }
 
 function isFatalOpenError(err: unknown): boolean {
+  const info = slackErrorInfo(err);
   return (
-    err instanceof SlackApiError && err.error !== undefined && FATAL_OPEN_ERRORS.includes(err.error)
+    (info.code !== undefined && FATAL_OPEN_ERRORS.includes(info.code)) ||
+    FATAL_OPEN_ERRORS.some((code) => info.message.includes(code))
   );
 }
 
 function toSendError(err: unknown, ...secrets: string[]): ImSendError {
-  if (err instanceof SlackApiError) {
+  if (err instanceof ImSendError) return err;
+  const info = slackErrorInfo(err);
+  if (info.status !== 0 || info.code !== undefined || info.retryAfterMs !== undefined) {
     return classifyHttpSendError({
-      status: err.status,
-      detail: scrubSecrets(err.message, ...secrets),
-      retryAfterMs: err.retryAfterMs,
+      status: info.status,
+      detail: scrubSecrets(info.message, ...secrets),
+      retryAfterMs: info.retryAfterMs,
       authExpired: isAuthFailure(err),
-      rateLimited: err.error === 'ratelimited',
-      permanent: err.error !== undefined && PERMANENT_ERRORS.has(err.error),
+      rateLimited: info.code === 'ratelimited' || info.status === 429,
+      permanent: info.code !== undefined && PERMANENT_ERRORS.has(info.code),
     });
   }
   return asSendError(err);
 }
 
-function workspaceLabel(auth: SlackAuthTest): string {
+function workspaceLabel(auth: { team?: string; url?: string }): string {
   if (typeof auth.team === 'string' && auth.team !== '') return auth.team;
   if (typeof auth.url === 'string') {
     try {
@@ -225,7 +197,13 @@ function workspaceLabel(auth: SlackAuthTest): string {
   return 'Slack workspace';
 }
 
-function displayName(info: SlackUserInfo): string | null {
+function displayName(info: {
+  user?: {
+    name?: string;
+    real_name?: string;
+    profile?: { display_name?: string; real_name?: string };
+  };
+}): string | null {
   const profile = info.user?.profile;
   const name = profile?.display_name ?? info.user?.real_name ?? profile?.real_name;
   if (typeof name === 'string' && name !== '') return name;
@@ -368,7 +346,129 @@ export function shortenedSlackCard({
   };
 }
 
-export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
+function createFetchSlackClient(
+  botToken: string,
+  fetchFn: typeof globalThis.fetch,
+): SlackWebClientLike {
+  const call = async <T>(method: string, args: Record<string, unknown> = {}): Promise<T> => {
+    const res = await fetchFn(`https://slack.com/api/${method}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${botToken}`,
+        'content-type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify(args),
+    });
+    const retryAfterHeader = res.headers.get('retry-after');
+    const retryAfter = retryAfterHeader !== null ? Number(retryAfterHeader) : undefined;
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string } & T;
+    if (!res.ok || data.ok === false) {
+      const err = new Error(data.error ?? `Slack API HTTP ${res.status}`) as Error & {
+        statusCode?: number;
+        retryAfter?: number;
+        data?: { error?: string };
+      };
+      err.statusCode = res.status;
+      if (retryAfter !== undefined && Number.isFinite(retryAfter)) err.retryAfter = retryAfter;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  };
+  return {
+    auth: { test: () => call('auth.test') },
+    users: { info: (args) => call('users.info', args) },
+    chat: {
+      postMessage: (args) => call('chat.postMessage', args),
+      update: (args) => call('chat.update', args),
+      delete: (args) => call('chat.delete', args),
+    },
+    reactions: {
+      add: (args) => call('reactions.add', args),
+      remove: (args) => call('reactions.remove', args),
+    },
+  };
+}
+
+function createFetchSlackApp(opts: { appToken: string; botToken: string; env: ImEnv }): {
+  app: SlackBoltAppLike;
+  receiverClient?: SlackReceiverClientLike;
+} {
+  let socket: ReturnType<ImEnv['connectSocket']> | null = null;
+  const app: SlackBoltAppLike = {
+    client: createFetchSlackClient(opts.botToken, opts.env.fetch),
+    event: () => {},
+    action: () => {},
+    start: async () => {
+      const res = await opts.env.fetch('https://slack.com/api/apps.connections.open', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${opts.appToken}`,
+          'content-type': 'application/x-www-form-urlencoded',
+        },
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string };
+      if (typeof data.url === 'string' && data.url !== '') {
+        socket = opts.env.connectSocket(data.url, {
+          onMessage: () => {},
+          onClose: () => {},
+        });
+      }
+    },
+    stop: async () => {
+      socket?.close();
+      socket = null;
+    },
+  };
+  return { app };
+}
+
+function defaultCreateClient(
+  botToken: string,
+  fetchFn?: typeof globalThis.fetch,
+): SlackWebClientLike {
+  if (fetchFn !== undefined && fetchFn !== liveImEnv.fetch) {
+    return createFetchSlackClient(botToken, fetchFn);
+  }
+  return new webApi.WebClient(botToken, {
+    logLevel: LogLevel.ERROR,
+    retryConfig: { retries: 0 },
+  }) as unknown as SlackWebClientLike;
+}
+
+function defaultCreateApp(opts: { appToken: string; botToken: string; env?: ImEnv }): {
+  app: SlackBoltAppLike;
+  receiverClient?: SlackReceiverClientLike;
+} {
+  if (opts.env !== undefined && opts.env.fetch !== liveImEnv.fetch) {
+    return createFetchSlackApp({ appToken: opts.appToken, botToken: opts.botToken, env: opts.env });
+  }
+  const receiver = new SocketModeReceiver({
+    appToken: opts.appToken,
+    logLevel: LogLevel.ERROR,
+  });
+  const app = new App({
+    token: opts.botToken,
+    receiver,
+    logLevel: LogLevel.ERROR,
+    clientOptions: { retryConfig: { retries: 0 } },
+  });
+  return {
+    app: app as unknown as SlackBoltAppLike,
+    receiverClient: receiver.client as unknown as SlackReceiverClientLike,
+  };
+}
+
+export function createSlackAdapter(
+  _checkEnv: ImEnv = liveImEnv,
+  boltDeps: SlackBoltDeps = {},
+): ImAdapter {
+  const createClient =
+    boltDeps.createClient ?? ((botToken: string) => defaultCreateClient(botToken, _checkEnv.fetch));
+  const createApp =
+    boltDeps.createApp ??
+    ((opts: { appToken: string; botToken: string; env?: ImEnv }) => defaultCreateApp(opts));
+
   return {
     platform: 'slack',
 
@@ -382,16 +482,13 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
         return { ok: false, reason: 'botToken does not look like a Slack bot token' };
       }
       try {
-        const auth = await slackApi<SlackAuthTest>(checkEnv, botToken, 'auth.test', {});
+        const client = createClient(botToken);
+        const auth = await client.auth.test();
         return { ok: true, accountLabel: workspaceLabel(auth) };
       } catch (err) {
         return {
           ok: false,
-          reason: scrubSecrets(
-            err instanceof Error ? err.message : String(err),
-            appToken,
-            botToken,
-          ),
+          reason: scrubSecrets(slackErrorInfo(err).message, appToken, botToken),
         };
       }
     },
@@ -406,23 +503,22 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
       const botToken = (fields.botToken ?? '').trim();
       if (appToken === '') throw new Error('slack connection missing appToken');
       if (botToken === '') throw new Error('slack connection missing botToken');
+
       let stopped = false;
       let readyOnce = false;
       let botUserId = '';
-      let socket: ImSocket | null = null;
       const stopping = new AbortController();
       const nameLookups = new Map<string, Promise<string | null>>();
+
+      const { app, receiverClient } = boltDeps.createApp
+        ? createApp({ appToken, botToken })
+        : defaultCreateApp({ appToken, botToken, env });
 
       const senderName = (user: string): Promise<string | null> => {
         const pending = nameLookups.get(user);
         if (pending !== undefined) return pending;
-        const lookup = slackApi<SlackUserInfo>(
-          env,
-          botToken,
-          'users.info',
-          { user },
-          stopping.signal,
-        )
+        const lookup = app.client.users
+          .info({ user })
           .then((info) => displayName(info))
           .catch(() => null);
         nameLookups.set(user, lookup);
@@ -448,15 +544,16 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
         return bytes.toString('base64');
       };
 
-      const deliver = async (event: SlackEvent): Promise<void> => {
-        if (event.type !== 'message' || event.channel_type !== 'im') return;
+      app.event('message', async ({ event }) => {
+        if (stopped) return;
+        if (event.channel_type !== 'im') return;
         if (event.user === undefined || event.bot_id !== undefined) return;
         if (event.subtype !== undefined && event.subtype !== 'file_share') return;
         const channel = event.channel ?? '';
         const ts = event.ts ?? '';
         const text = (event.text ?? '').trim();
         if (channel === '' || ts === '') return;
-        if (event.user === botUserId) return;
+        if (botUserId !== '' && event.user === botUserId) return;
         const rawFiles = event.files ?? [];
         const files =
           event.subtype === 'file_share' && rawFiles.length > 0
@@ -480,201 +577,97 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           messageId: ts,
           mentioned: false,
         });
+      });
+
+      app.action(/^cairn-/, async ({ ack, body, action }) => {
+        await ack().catch(() => undefined);
+        if (stopped) return;
+        const userId = body.user?.id;
+        const channelId = body.channel?.id ?? body.container?.channel_id;
+        const messageTs = body.message?.ts ?? body.container?.message_ts;
+        const messageText = body.message?.text;
+        if (userId === undefined || channelId === undefined) return;
+        if (botUserId !== '' && userId === botUserId) return;
+        if (typeof action.value !== 'string' || action.value === '') return;
+        const cardMessage =
+          typeof messageTs === 'string' && messageTs !== ''
+            ? {
+                chatKey: channelId,
+                messageRef: messageTs,
+                ...(typeof messageText === 'string' && messageText !== ''
+                  ? { text: messageText }
+                  : {}),
+              }
+            : undefined;
+        handlers.onAction?.({
+          chat: { key: channelId, kind: 'direct', title: null },
+          sender: { id: userId, name: null },
+          value: action.value,
+          messageId: `slack-ia:${messageTs ?? Date.now()}:${action.action_id ?? '0'}`,
+          ...(cardMessage !== undefined ? { cardMessage } : {}),
+        });
+      });
+
+      const handleSocketError = (err: unknown) => {
+        if (stopped) return;
+        const detail = scrubSecrets(slackErrorInfo(err).message, appToken, botToken);
+        if (isAuthFailure(err)) {
+          handlers.onStatus('expired', detail);
+          return;
+        }
+        if (isFatalOpenError(err)) {
+          handlers.onStatus('error', detail);
+          return;
+        }
+        handlers.onStatus(readyOnce ? 'degraded' : 'connecting', detail);
       };
 
-      const openSocket = (url: string) => {
-        let helloSeen = false;
-        let settled = false;
-        let settle: (end: Omit<SocketEnd, 'ready'>) => void = () => {};
-        let helloTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-          settle({ kind: 'closed', reason: 'hello timeout' });
-        }, HELLO_TIMEOUT_MS);
-        helloTimer.unref?.();
-        const clearHelloTimer = () => {
-          if (helloTimer !== null) {
-            clearTimeout(helloTimer);
-            helloTimer = null;
-          }
-        };
-        const done = new Promise<SocketEnd>((resolve) => {
-          settle = (end) => {
-            if (settled) return;
-            settled = true;
-            clearHelloTimer();
-            resolve({ ...end, ready: helloSeen });
-          };
-        });
-        let sock: ImSocket | undefined;
-        sock = env.connectSocket(url, {
-          onMessage: (text) => {
-            let frame: SlackFrame;
-            try {
-              frame = JSON.parse(text) as SlackFrame;
-            } catch {
-              return;
-            }
-            if (typeof frame.envelope_id === 'string' && frame.envelope_id !== '') {
-              sock?.send(JSON.stringify({ envelope_id: frame.envelope_id }));
-            }
-            switch (frame.type) {
-              case 'hello':
-                helloSeen = true;
-                readyOnce = true;
-                clearHelloTimer();
-                handlers.onStatus('ready');
-                break;
-              case 'events_api': {
-                const event = frame.payload?.event;
-                if (event !== undefined) void deliver(event).catch(() => undefined);
-                break;
-              }
-              case 'interactive': {
-                const payload = frame.payload;
-                if (payload?.type !== 'block_actions') break;
-                const userId = payload.user?.id;
-                const channelId = payload.channel?.id ?? payload.container?.channel_id;
-                const messageTs = payload.message?.ts ?? payload.container?.message_ts;
-                const messageText = payload.message?.text;
-                const envelope = frame.envelope_id ?? 'none';
-                if (userId === undefined || channelId === undefined) break;
-                if (userId === botUserId) break;
-                const cardMessage =
-                  typeof messageTs === 'string' && messageTs !== ''
-                    ? {
-                        chatKey: channelId,
-                        messageRef: messageTs,
-                        ...(typeof messageText === 'string' && messageText !== ''
-                          ? { text: messageText }
-                          : {}),
-                      }
-                    : undefined;
-                for (const [index, action] of (payload.actions ?? []).entries()) {
-                  if (typeof action.value !== 'string' || action.value === '') continue;
-                  const chatKey = channelId;
-                  handlers.onAction?.({
-                    chat: { key: chatKey, kind: 'direct', title: null },
-                    sender: { id: userId, name: null },
-                    value: action.value,
-                    messageId: `slack-ia:${envelope}:${action.action_id ?? index}`,
-                    ...(cardMessage !== undefined ? { cardMessage } : {}),
-                  });
-                }
-                break;
-              }
-              case 'disconnect':
-                settle(
-                  frame.reason === 'link_disabled'
-                    ? { kind: 'fatal', reason: 'slack disabled socket mode for this app' }
-                    : { kind: 'disconnect', reason: frame.reason ?? 'disconnect' },
-                );
-                break;
-              default:
-                break;
-            }
-          },
-          onClose: (code, reason) => {
-            settle({ kind: 'closed', reason: reason === '' ? `code ${code}` : reason });
-          },
-          onError: () => {
-            settle({ kind: 'closed', reason: 'socket error' });
-          },
-        });
-        return { sock, done };
-      };
-
-      const degraded = (reason: string, failures: number) =>
-        handlers.onStatus(readyOnce || failures >= 2 ? 'degraded' : 'connecting', reason);
-
-      const run = async () => {
-        let failures = 0;
-        while (!stopped) {
-          let url: string;
-          try {
-            if (botUserId === '') {
-              const auth = await slackApi<SlackAuthTest>(
-                env,
-                botToken,
-                'auth.test',
-                {},
-                stopping.signal,
-              );
-              botUserId = auth.user_id ?? '';
-            }
-            const opened = await slackApi<{ url: string }>(
-              env,
-              appToken,
-              'apps.connections.open',
-              {},
-              stopping.signal,
-            );
-            url = opened.url;
-          } catch (err) {
-            if (stopped || (err instanceof Error && err.name === 'AbortError')) return;
-            if (isAuthFailure(err)) {
-              handlers.onStatus(
-                'expired',
-                scrubSecrets(err instanceof Error ? err.message : String(err), appToken, botToken),
-              );
-              return;
-            }
-            if (isFatalOpenError(err)) {
-              handlers.onStatus(
-                'error',
-                scrubSecrets(err instanceof Error ? err.message : String(err), appToken, botToken),
-              );
-              return;
-            }
-            failures += 1;
-            degraded(
-              scrubSecrets(err instanceof Error ? err.message : String(err), appToken, botToken),
-              failures,
-            );
-            await sleepAbortable(
-              env.sleep,
-              Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS),
-              stopping.signal,
-            );
-            continue;
-          }
+      if (receiverClient !== undefined) {
+        receiverClient.on('connected', () => {
           if (stopped) return;
-          let session: ReturnType<typeof openSocket>;
-          try {
-            session = openSocket(url);
-          } catch (err) {
-            if (stopped) return;
-            failures += 1;
-            degraded(
-              scrubSecrets(err instanceof Error ? err.message : String(err), appToken, botToken),
-              failures,
-            );
-            await sleepAbortable(
-              env.sleep,
-              Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS),
-              stopping.signal,
-            );
-            continue;
-          }
-          socket = session.sock;
-          const end = await session.done;
-          socket = null;
-          session.sock.close();
+          readyOnce = true;
+          handlers.onStatus('ready');
+        });
+        receiverClient.on('reconnecting', () => {
           if (stopped) return;
-          if (end.kind === 'fatal') {
-            handlers.onStatus('error', end.reason);
+          handlers.onStatus(readyOnce ? 'degraded' : 'connecting', 'reconnecting');
+        });
+        receiverClient.on('disconnected', (err) => {
+          if (stopped) return;
+          if (isFatalOpenError(err)) {
+            handlers.onStatus(
+              'error',
+              scrubSecrets(slackErrorInfo(err).message, appToken, botToken),
+            );
             return;
           }
-          failures = end.ready ? 1 : failures + 1;
-          degraded(`slack socket ${end.kind}: ${end.reason}`, failures);
-          await sleepAbortable(
-            env.sleep,
-            Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS),
-            stopping.signal,
-          );
-        }
-      };
+          handlers.onStatus(readyOnce ? 'degraded' : 'connecting', 'disconnected');
+        });
+        receiverClient.on('unable_to_socket_mode_start', handleSocketError);
+        receiverClient.on('error', handleSocketError);
+      }
 
       handlers.onStatus('connecting');
-      const worker = run();
+
+      const startup = (async () => {
+        try {
+          const auth = await app.client.auth.test();
+          if (stopped) return;
+          botUserId = auth.user_id ?? '';
+          await app.start();
+          if (stopped) return;
+          if (receiverClient === undefined) {
+            readyOnce = true;
+            handlers.onStatus('ready');
+          }
+        } catch (err) {
+          if (stopped) return;
+          const detail = scrubSecrets(slackErrorInfo(err).message, appToken, botToken);
+          if (isAuthFailure(err)) handlers.onStatus('expired', detail);
+          else if (isFatalOpenError(err)) handlers.onStatus('error', detail);
+          else handlers.onStatus('degraded', detail);
+        }
+      })();
 
       const singleTextBody = (chatKey: string, text: string): Record<string, unknown> | null => {
         const escaped = escapeText(text);
@@ -724,7 +717,7 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           };
           const post = async (body: Record<string, unknown>): Promise<void> => {
             try {
-              await slackApi(env, botToken, 'chat.postMessage', body, stopping.signal);
+              await app.client.chat.postMessage(body);
             } catch (err) {
               throw toSendError(err, appToken, botToken);
             }
@@ -736,19 +729,25 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
               await post(single);
               return;
             }
-            const pieces = Array.from(plainPieces(text, SECTION_TEXT_MAX_CHARS));
-            for (let at = 0; at < pieces.length; at += MESSAGE_MAX_BLOCKS) {
-              const group = pieces.slice(at, at + MESSAGE_MAX_BLOCKS);
-              await post({
-                channel: msg.chatKey,
-                text: fallbackText(group.join('')),
-                parse: 'none',
-                link_names: false,
-                mrkdwn: false,
-                unfurl_links: false,
-                unfurl_media: false,
-                blocks: group.map(plainSection),
-              });
+            const chunks = chunkMarkdownCodeFenceSafe(
+              text,
+              SECTION_TEXT_MAX_CHARS * MESSAGE_MAX_BLOCKS,
+            );
+            for (const part of chunks) {
+              const pieces = Array.from(plainPieces(part, SECTION_TEXT_MAX_CHARS));
+              for (let at = 0; at < pieces.length; at += MESSAGE_MAX_BLOCKS) {
+                const group = pieces.slice(at, at + MESSAGE_MAX_BLOCKS);
+                await post({
+                  channel: msg.chatKey,
+                  text: fallbackText(group.join('')),
+                  parse: 'none',
+                  link_names: false,
+                  mrkdwn: false,
+                  unfurl_links: false,
+                  unfurl_media: false,
+                  blocks: group.map(plainSection),
+                });
+              }
             }
           };
           const carded = msg.buttons !== undefined && msg.buttons.length > 0;
@@ -791,33 +790,33 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           action: 'add' | 'remove',
         ): Promise<void> => {
           if (stopped || messageRef === '') return;
-          await slackApi(
-            env,
-            botToken,
-            action === 'add' ? 'reactions.add' : 'reactions.remove',
-            { channel: chatKey, timestamp: messageRef, name: emoji },
-            stopping.signal,
-          );
+          if (action === 'add') {
+            await app.client.reactions.add({
+              channel: chatKey,
+              timestamp: messageRef,
+              name: emoji,
+            });
+          } else {
+            await app.client.reactions.remove({
+              channel: chatKey,
+              timestamp: messageRef,
+              name: emoji,
+            });
+          }
         },
         postStatus: async (chatKey: string, rawText: string): Promise<ImCardMessageRef | null> => {
           const text = redactPostText(rawText);
           if (stopped || text.trim() === '') return null;
           try {
-            const res = await slackApi<{ ts?: string }>(
-              env,
-              botToken,
-              'chat.postMessage',
-              {
-                channel: chatKey,
-                text,
-                parse: 'none',
-                link_names: false,
-                mrkdwn: false,
-                unfurl_links: false,
-                unfurl_media: false,
-              },
-              stopping.signal,
-            );
+            const res = await app.client.chat.postMessage({
+              channel: chatKey,
+              text,
+              parse: 'none',
+              link_names: false,
+              mrkdwn: false,
+              unfurl_links: false,
+              unfurl_media: false,
+            });
             return typeof res.ts === 'string' && res.ts !== ''
               ? { chatKey, messageRef: res.ts, text }
               : null;
@@ -830,13 +829,7 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           const body = singleTextBody(ref.chatKey, redactPostText(msg.text));
           if (body === null) return false;
           try {
-            await slackApi(
-              env,
-              botToken,
-              'chat.update',
-              { ...body, ts: ref.messageRef },
-              stopping.signal,
-            );
+            await app.client.chat.update({ ...body, ts: ref.messageRef });
             return true;
           } catch {
             return false;
@@ -845,13 +838,7 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
         clearStatus: async (ref: ImCardMessageRef): Promise<void> => {
           if (stopped) return;
           try {
-            await slackApi(
-              env,
-              botToken,
-              'chat.delete',
-              { channel: ref.chatKey, ts: ref.messageRef },
-              stopping.signal,
-            );
+            await app.client.chat.delete({ channel: ref.chatKey, ts: ref.messageRef });
           } catch {}
         },
         settleCard: async (ref: ImCardMessageRef, rawSummary: string): Promise<void> => {
@@ -870,27 +857,20 @@ export function createSlackAdapter(checkEnv: ImEnv = liveImEnv): ImAdapter {
           ];
           const text = baseText === '' ? summary : `${baseText}\n\n${summary}`;
           try {
-            await slackApi(
-              env,
-              botToken,
-              'chat.update',
-              {
-                channel: ref.chatKey,
-                ts: ref.messageRef,
-                text: fallbackText(text),
-                blocks,
-              },
-              stopping.signal,
-            );
+            await app.client.chat.update({
+              channel: ref.chatKey,
+              ts: ref.messageRef,
+              text: fallbackText(text),
+              blocks,
+            });
           } catch {}
         },
         stop: async (): Promise<void> => {
           if (stopped) return;
           stopped = true;
           stopping.abort();
-          socket?.close();
-          socket = null;
-          await worker.catch(() => undefined);
+          await app.stop().catch(() => undefined);
+          void startup.catch(() => undefined);
         },
       };
     },

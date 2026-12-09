@@ -199,3 +199,95 @@ export async function uploadMessageAttachments(
   }
   return tokens;
 }
+
+export const REMOTE_PASTE_CHUNK_BYTES = 700 * 1024;
+export const REMOTE_PASTE_CHUNK_TIMEOUT_MS = 30_000;
+export const MAX_PASTE_THUMBNAIL_CHIPS = 4;
+
+export interface RemotePasteChunkPayload {
+  uploadId: string;
+  fileName: string;
+  mimeType: string;
+  totalBytes: number;
+  chunkIndex: number;
+  totalChunks: number;
+  data: Blob;
+}
+
+export interface RemotePasteUploadResult {
+  uploadId: string;
+  remotePath: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/**
+ * Upload a pasted or dropped image to a remote Runner temp path in ~700 KB
+ * chunks with a per-chunk 30s timeout.
+ */
+export async function uploadRemoteClipboardChunked(params: {
+  file: File;
+  uploadChunk: (
+    chunk: RemotePasteChunkPayload,
+    signal: AbortSignal,
+  ) => Promise<{ remotePath?: string }>;
+  chunkSizeBytes?: number;
+  timeoutMs?: number;
+}): Promise<RemotePasteUploadResult> {
+  const chunkSize = Math.max(1, params.chunkSizeBytes ?? REMOTE_PASTE_CHUNK_BYTES);
+  const timeoutMs = Math.max(1, params.timeoutMs ?? REMOTE_PASTE_CHUNK_TIMEOUT_MS);
+  const totalChunks = Math.max(1, Math.ceil(params.file.size / chunkSize));
+  const uploadId = `paste-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const mimeType = params.file.type || 'application/octet-stream';
+  let remotePath = '';
+
+  for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex += 1) {
+    const start = chunkIndex * chunkSize;
+    const end = Math.min(params.file.size, start + chunkSize);
+    const data = params.file.slice(start, end, mimeType);
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error('Chunk upload timed out')),
+      timeoutMs,
+    );
+    try {
+      const res = await params.uploadChunk(
+        {
+          uploadId,
+          fileName: params.file.name,
+          mimeType,
+          totalBytes: params.file.size,
+          chunkIndex,
+          totalChunks,
+          data,
+        },
+        controller.signal,
+      );
+      if (res.remotePath) remotePath = res.remotePath;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return {
+    uploadId,
+    remotePath,
+    fileName: params.file.name,
+    mimeType,
+    sizeBytes: params.file.size,
+  };
+}
+
+/** Keep at most the top 4 most recent image thumbnail chips. */
+export function topRecentImageChips<T extends { mime?: string; mimeType?: string }>(
+  items: readonly T[],
+  limit = MAX_PASTE_THUMBNAIL_CHIPS,
+): T[] {
+  return items
+    .filter((item) => {
+      const mime = (item.mime ?? item.mimeType ?? '').toLowerCase();
+      return mime.startsWith('image/');
+    })
+    .slice(-Math.max(0, limit));
+}

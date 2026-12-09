@@ -2,6 +2,7 @@ import { cn } from 'cn';
 import { ChevronRight } from 'lucide-react';
 import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../components/ui/button.js';
+import { useI18n } from '../i18n/provider.js';
 
 export type OarShellConnectionState = 'connecting' | 'connected' | 'closed' | 'error';
 
@@ -189,6 +190,8 @@ export interface OarInspectorShellPanelLabels {
   collapse?: string;
 }
 
+export type OarHandoffState = 'OAR_ACTIVE' | 'HANDOFF_DRAINING' | 'TUI_ACTIVE';
+
 export interface OarInspectorShellPanelProps {
   runners: readonly OarShellRunner[];
   selectedRunnerId?: string | null;
@@ -202,6 +205,10 @@ export interface OarInspectorShellPanelProps {
   /** Initial drawer open state when uncontrolled. Defaults to false (collapsed). */
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** §11 GUI ⇄ TUI exclusive handoff state. */
+  handoffState?: OarHandoffState;
+  onSwitchToTui?: () => void;
+  onReturnToGui?: () => void;
   labels?: Partial<OarInspectorShellPanelLabels>;
   className?: string;
 }
@@ -242,6 +249,9 @@ export function OarInspectorShellPanel({
   open: controlledOpen,
   defaultOpen = false,
   onOpenChange,
+  handoffState = 'OAR_ACTIVE',
+  onSwitchToTui,
+  onReturnToGui,
   labels: labelOverrides,
   className,
 }: OarInspectorShellPanelProps) {
@@ -269,6 +279,7 @@ export function OarInspectorShellPanel({
     onSelectRunner?.(id);
   };
 
+  const { t } = useI18n();
   const toggleOpen = () => {
     const next = !open;
     if (controlledOpen === undefined) setInternalOpen(next);
@@ -306,6 +317,26 @@ export function OarInspectorShellPanel({
         <span className="text-caption text-content-tertiary">
           {open ? labels.collapse : labels.expand}
         </span>
+        {(onSwitchToTui !== undefined || onReturnToGui !== undefined) && (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="oar-handoff-toggle"
+            disabled={handoffState === 'HANDOFF_DRAINING'}
+            onClick={() => {
+              if (handoffState === 'TUI_ACTIVE') onReturnToGui?.();
+              else if (handoffState === 'OAR_ACTIVE') onSwitchToTui?.();
+            }}
+            className="ml-auto"
+          >
+            {handoffState === 'TUI_ACTIVE'
+              ? t('回到对话')
+              : handoffState === 'HANDOFF_DRAINING'
+                ? t('正在排空回合…')
+                : t('切到终端')}
+          </Button>
+        )}
         {open && runners.length > 0 && (
           <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5">
             <legend className="sr-only">{labels.runnerLabel}</legend>
@@ -327,6 +358,15 @@ export function OarInspectorShellPanel({
           </fieldset>
         )}
       </div>
+
+      {handoffState !== 'OAR_ACTIVE' && (
+        <div
+          data-testid="oar-handoff-banner"
+          className="flex items-center justify-between gap-2 border-b border-border bg-tint-wait-soft px-3 py-1.5 text-caption text-tint-wait-ink"
+        >
+          <span>{t('此会话当前已在终端中打开')}</span>
+        </div>
+      )}
 
       {open && (
         <div id={drawerId} data-testid="oar-shell-drawer" className="flex min-h-0 flex-1 flex-col">

@@ -212,8 +212,7 @@ export function BackupSettingsSection() {
         onSuccess: (result) => {
           setPendingImportFile(null);
           setImportProgress(null);
-          const pausedTotal =
-            result.pausedImConnections + result.pausedSchedules + result.pausedMailAccounts;
+          const pausedTotal = result.pausedImConnections + result.pausedSchedules;
           const baseMessage = result.restarting
             ? t('已保存当前状态并开始导入，服务正在重启')
             : t('已保存当前状态并完成导入准备，重启服务后生效');

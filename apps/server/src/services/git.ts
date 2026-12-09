@@ -32,6 +32,13 @@ import {
   projectMergeConfigSchema,
   type SecretBox,
 } from '@cairn/shared';
+import {
+  isSafeRepoPath,
+  looksBinary,
+  lsFilesRecursive,
+  runGit,
+  systemGitOps,
+} from '@cairn/shared/git';
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { parsePatch } from 'diff';
@@ -45,7 +52,6 @@ import {
   todo as todoTable,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
-import { isSafeRepoPath, looksBinary, lsFilesRecursive, runGit, systemGitOps } from '../lib/git.js';
 import type { FetchLike } from '../lib/github.js';
 import { githubBranches } from '../lib/github-branches.js';
 import {

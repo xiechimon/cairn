@@ -6,7 +6,7 @@ import { HttpError } from '../lib/errors.js';
 import type { RepoReadCtx } from './git.js';
 import { readFile, readFiles } from './git.js';
 import { executeMemoryDocumentTool } from './memory-documents.js';
-import { listedProjects } from './personal-space.js';
+import { listedProjects } from './project-scope.js';
 import { coordinatorMemoryOwner } from './routing-rules.js';
 
 const IMPORT_BASENAMES = new Set(['CLAUDE.MD', 'AGENTS.MD']);

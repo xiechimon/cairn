@@ -11,47 +11,6 @@ export const MAX_COMPUTER_SKILL_FILES = 256;
 
 export const MAX_COMPUTER_SKILLS = 300;
 
-export const SKILL_LEARNING_MAX_TEAM_SKILLS = 100;
-export const SKILL_LEARNING_DESCRIPTION_MAX_CHARS = 500;
-export const SKILL_LEARNING_INSTRUCTIONS_MAX_CHARS = 12_000;
-export const SKILL_LEARNING_WORK_STEPS_MAX = 80;
-
-export const SKILL_LEARNING_NOTICE_KIND = 'skill_learning_notice';
-export const skillLearningNoticeContentSchema = z.object({
-  kind: z.literal(SKILL_LEARNING_NOTICE_KIND),
-  eventId: recordId,
-  action: z.enum(['create', 'update']),
-  skillId: z.string().min(1),
-  skillName: z.string().min(1),
-  summary: z.string().min(1),
-  undoneAt: epochMs.nullable().optional(),
-});
-export type SkillLearningNoticeContent = z.infer<typeof skillLearningNoticeContentSchema>;
-
-export const SKILL_LEARNING_EVENT_STATUSES = ['applied', 'empty', 'rejected', 'undone'] as const;
-export const SKILL_LEARNING_EVENTS_DEFAULT_LIMIT = 50;
-export const SKILL_LEARNING_EVENTS_MAX_LIMIT = 200;
-
-export const skillLearningEventRecordSchema = z.object({
-  id: recordId,
-  projectId: recordId.nullable(),
-  status: z.enum(SKILL_LEARNING_EVENT_STATUSES),
-  action: z.enum(['create', 'update']).nullable(),
-  skillId: z.string().nullable(),
-  summary: z.string().nullable(),
-  rejectionReason: z.string().nullable(),
-  threadId: recordId.nullable(),
-  reviewedMessageAt: epochMs,
-  createdAt: epochMs,
-  undoneAt: epochMs.nullable(),
-});
-export type SkillLearningEventRecord = z.infer<typeof skillLearningEventRecordSchema>;
-
-export const skillLearningEventsResponseSchema = z.object({
-  events: z.array(skillLearningEventRecordSchema),
-});
-export type SkillLearningEventsResponse = z.infer<typeof skillLearningEventsResponseSchema>;
-
 export const skillSourceStatusSchema = z.object({
   kind: z.enum(['github', 'localPath']),
   repo: z.string().optional(),

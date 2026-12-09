@@ -1,10 +1,6 @@
 import type { UiText } from './types.js';
 
 export const UI_MISC = {
-  'misc.mail_rule.sender_allow': { zh: '发件人 {pattern}', en: 'Sender {pattern}' },
-  'misc.mail_rule.subject_contains': { zh: '主题含 {pattern}', en: 'Subject contains {pattern}' },
-  'misc.mail.no_body': { zh: '(无正文)', en: '(no body)' },
-
   'misc.runner.authed_machines': {
     zh: '{count} 台已登录电脑',
     en: '{count} signed-in computers',

@@ -677,12 +677,10 @@ function reconcileStagedCredentials(
 function pauseStagedConnectors(stagedDbPath: string): {
   pausedImConnections: number;
   pausedSchedules: number;
-  pausedMailAccounts: number;
 } {
   const rw = new Database(stagedDbPath);
   let pausedImConnections = 0;
   let pausedSchedules = 0;
-  let pausedMailAccounts = 0;
   try {
     if (hasSqliteTable(rw, 'im_connection')) {
       pausedImConnections = rw
@@ -698,17 +696,10 @@ function pauseStagedConnectors(stagedDbPath: string): {
         )
         .run().changes;
     }
-    if (hasSqliteTable(rw, 'mail_account')) {
-      pausedMailAccounts = rw
-        .prepare(
-          "UPDATE mail_account SET status = 'disconnected', lastError = 'Paused after data import — reconnect to resume on this host.' WHERE status IN ('connecting', 'watching', 'degraded')",
-        )
-        .run().changes;
-    }
   } finally {
     checkpointAndVerifySqlite(rw, stagedDbPath);
   }
-  return { pausedImConnections, pausedSchedules, pausedMailAccounts };
+  return { pausedImConnections, pausedSchedules };
 }
 
 function sanitizeBackupErrorDetail(error: unknown): string {
@@ -1197,7 +1188,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       const stagedDbPath = join(stagedDir, 'server.db');
       const paused = pauseExternalConnectors
         ? pauseStagedConnectors(stagedDbPath)
-        : { pausedImConnections: 0, pausedSchedules: 0, pausedMailAccounts: 0 };
+        : { pausedImConnections: 0, pausedSchedules: 0 };
 
       const { resealedCredentials, clearedCredentials } = reconcileStagedCredentials(
         stagedDir,

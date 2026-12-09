@@ -25,8 +25,6 @@ const INFERRED_ROUTES = [
   'POST /api/oar/worker-sessions',
   'GET /api/local-api',
   'PUT /api/local-api',
-  'GET /api/teams/{id}/memory-consolidation',
-  'POST /api/teams/{id}/memory-consolidation/{cid}/undo',
   'POST /api/server/backup/run',
   'POST /api/server/backup/export',
   'POST /api/server/backup/import',
@@ -258,11 +256,7 @@ const INFERRED_ROUTES = [
   'POST /api/hc/report',
   'GET /api/machines/{id}/workspaces/reclaimable',
   'GET /api/schedules/{id}/runs',
-  'GET /api/threads/{threadId}/design',
-  'GET /api/threads/{threadId}/design/{fileName}/versions',
   'POST /api/oar/sessions/{id}/handoff',
-  'POST /api/threads/{threadId}/design/comments',
-  'POST /api/threads/{threadId}/design/comments/send',
 ];
 
 const CORE_ROUTES = [

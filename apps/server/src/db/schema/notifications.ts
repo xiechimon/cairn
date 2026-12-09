@@ -43,6 +43,7 @@ export const schedule = sqliteTable(
     pausedReason: text('pausedReason'),
     precheckCommand: text('precheckCommand'),
     precheckTimeoutMs: integer('precheckTimeoutMs').notNull().default(30_000),
+    skipIfRunning: bool('skipIfRunning').notNull().default(false),
     consecutiveFailures: integer('consecutiveFailures').notNull().default(0),
     retryCount: integer('retryCount').notNull().default(0),
     lastTriggerKey: text('lastTriggerKey'),

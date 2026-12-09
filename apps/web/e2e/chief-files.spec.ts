@@ -187,16 +187,18 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   const files = [
     ['att-shot', 'png', 'shot.png'],
     ['att-clip', 'mp4', 'clip.mp4'],
-    ['att-plan', 'docx', 'plan.docx'],
+    ['att-plan', 'md', 'plan.md'],
   ];
   const message = `${files.map(([id, ext, name]) => `![${name}](attachment:team-files/${id}.${ext})`).join('\n')}\n看看`;
   await mockLive(
     page,
     { threads: [THREAD], messages: [...HISTORY, { id: 'm9', role: 'user', content: message, createdAt: 40 }] },
     (path, route) =>
-      path === '/api/attachments/att-plan/document-preview'
+      path === '/api/attachments/att-plan'
         ? route.fulfill({
-            json: { kind: 'document', title: '第一阶段计划', sections: [{ title: '目标', lines: ['先做桌面端'] }] },
+            status: 200,
+            contentType: 'text/markdown; charset=utf-8',
+            body: '# 第一阶段计划\n\n## 目标\n\n先做桌面端\n',
           })
         : path.startsWith('/api/attachments/')
           ? route.fulfill({ status: 404, body: '' })
@@ -205,7 +207,7 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await page.goto('/app');
   const tiles = page.getByTestId('chief-sent-attachment');
   await expect(tiles).toHaveCount(3);
-  await expect(tiles.nth(2).locator('[data-file-icon="word"]').first()).toBeVisible();
+  await expect(tiles.nth(2).locator('[data-file-icon="markdown"]').first()).toBeVisible();
   await expect(tiles.nth(2).getByTestId('attachment-tile-preview')).toContainText('第一阶段计划');
   for (const [index, tag] of [
     [0, 'IMG'],
@@ -239,9 +241,9 @@ test('images, video and documents open as tabs in one artifact panel beside the 
   await tiles.nth(1).getByRole('button', { name: 'clip.mp4', exact: true }).click();
   await expect(selected).toHaveAttribute('data-name', 'clip.mp4');
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'video');
-  await tiles.nth(2).getByRole('button', { name: 'plan.docx', exact: true }).click();
-  await expect(selected).toHaveAttribute('data-name', 'plan.docx');
-  await expect(panel.getByTestId('file-preview-document')).toContainText('先做桌面端');
+  await tiles.nth(2).getByRole('button', { name: 'plan.md', exact: true }).click();
+  await expect(selected).toHaveAttribute('data-name', 'plan.md');
+  await expect(panel.getByTestId('file-preview-markdown')).toContainText('先做桌面端');
 
   await tiles.nth(0).getByRole('button', { name: 'shot.png', exact: true }).click();
   await expect(selected).toHaveAttribute('data-name', 'shot.png');
@@ -256,9 +258,9 @@ test('images, video and documents open as tabs in one artifact panel beside the 
 
   await selected.click();
   await expect(rows).toHaveCount(2);
-  await rows.filter({ hasText: 'plan.docx' }).click();
-  await expect(selected).toHaveAttribute('data-name', 'plan.docx');
-  await expect(panel.getByTestId('file-preview-document')).toContainText('先做桌面端');
+  await rows.filter({ hasText: 'plan.md' }).click();
+  await expect(selected).toHaveAttribute('data-name', 'plan.md');
+  await expect(panel.getByTestId('file-preview-markdown')).toContainText('先做桌面端');
 
   await selected.click();
   await page.getByTestId('artifact-close-file').click();
@@ -463,64 +465,4 @@ test('a live file downloads through the endpoint that names the file', async ({ 
   const download = page.getByTestId('artifact-download');
   await expect(download).toHaveAttribute('href', '/api/attachments/att-notes?download=1');
   await expect(download).toHaveAttribute('download', 'notes.log');
-});
-
-test('an office file shows its extracted text, and one the server cannot read offers the download', async ({
-  page,
-}) => {
-  await mockLive(page, { threads: [], messages: HISTORY }, (path, route) =>
-    path === '/api/attachments/att-plan/document-preview'
-      ? route.fulfill({
-          json: {
-            kind: 'document',
-            title: '第一阶段计划',
-            sections: [{ title: '目标', lines: ['三周内上线定价页', '先做桌面端'] }],
-          },
-        })
-      : path === '/api/attachments/att-broken/document-preview'
-        ? route.fulfill({ status: 422, json: { error: 'unreadable' } })
-        : undefined,
-  );
-  await page.goto('/app?artifact=team-files/att-plan.docx&artifactName=计划.docx');
-  const panel = page.getByTestId('artifact-panel');
-  await expect(panel.getByTestId('artifact-name')).toContainText('DOCX');
-  const document = panel.getByTestId('file-preview-document');
-  await expect(document.getByRole('heading', { name: '第一阶段计划', level: 2 })).toBeVisible();
-  await expect(document.getByRole('heading', { name: '目标', level: 3 })).toBeVisible();
-  await expect(document).toContainText('三周内上线定价页');
-
-  await page.goto('/app?artifact=team-files/att-broken.xlsx&artifactName=汇总.xlsx');
-  const fallback = page.getByTestId('file-preview-unsupported');
-  await expect(fallback).toContainText('无法预览，下载查看');
-  await expect(fallback.getByRole('button', { name: '下载' })).toBeVisible();
-});
-
-test('a workbook with several sheets shows one sheet at a time with a switcher at the bottom', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await mockLive(page, { threads: [], messages: HISTORY }, (path, route) =>
-    path === '/api/attachments/att-offers/document-preview'
-      ? route.fulfill({
-          json: {
-            kind: 'spreadsheet',
-            title: '三份 offer 对比',
-            sections: [
-              { title: '薪资', lines: ['公司 A | 45 万', '公司 B | 52 万'] },
-              { title: '福利', lines: ['公司 A | 六险一金', '公司 B | 补充医疗'] },
-            ],
-          },
-        })
-      : undefined,
-  );
-  await page.goto('/app?artifact=team-files/att-offers.xlsx&artifactName=offer对比.xlsx');
-  const panel = page.getByTestId('artifact-panel');
-  const document = panel.getByTestId('file-preview-document');
-  await expect(document).toContainText('公司 B | 52 万');
-  await expect(document).not.toContainText('补充医疗');
-  const switcher = panel.getByRole('tablist', { name: '工作表' });
-  await expect(switcher.getByRole('tab')).toHaveText(['薪资', '福利']);
-  const [switcherBox, bodyBox] = await Promise.all([switcher.boundingBox(), panel.getByTestId('artifact-body').boundingBox()]);
-  expect((switcherBox?.y ?? 0) + (switcherBox?.height ?? 0)).toBeGreaterThan((bodyBox?.y ?? 0) + (bodyBox?.height ?? 0) - 24);
-  await switcher.getByRole('tab', { name: '福利' }).click();
-  await expect(document).toContainText('补充医疗');
-  await expect(document).not.toContainText('52 万');
 });

@@ -30,9 +30,8 @@ import {
   renameAntigravitySubscriptionSchema,
   renameClaudeSubscriptionSchema,
   renameDevinSubscriptionSchema,
+  type SecretListEntry,
   SKILL_ENTRY_FILE,
-  SKILL_LEARNING_EVENTS_DEFAULT_LIMIT,
-  SKILL_LEARNING_EVENTS_MAX_LIMIT,
   secretRequestAnswerSchema,
   setSecretBodySchema,
   skillRecordSchema,
@@ -44,7 +43,7 @@ import {
   updateScheduleBodySchema,
 } from '@cairn/shared';
 import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
-import type { Context, Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
 import { machine, provider, routingRule, team, todo } from './db/schema.js';
@@ -67,6 +66,8 @@ import {
   requestOrigin,
   requireTeam,
   svcOf,
+  zodJson,
+  zodQuery,
 } from './routes-helpers.js';
 import { apiKeyProbeRunnerGrant } from './services/antigravity-model-probe-authorization.js';
 import {
@@ -103,7 +104,6 @@ import {
   verifySubscriptionConnection,
 } from './services/claude-subscriptions.js';
 import { pollCodexDeviceLogin, startCodexDeviceLogin } from './services/codex-device-login.js';
-import { refuseComputerSkill, resolveTeamSkill } from './services/computer-skills.js';
 import {
   createDevinSubscription,
   deleteDevinSubscription,
@@ -137,7 +137,7 @@ import {
   startMachineAntigravityLogin,
   submitMachineAntigravityLoginCode,
 } from './services/machine-antigravity-login.js';
-import { pendingComputerOutputRelease } from './services/machine-computer.js';
+import { receiveAntigravityVerify } from './services/machine-antigravity-verify.js';
 import { revokeMachineToken } from './services/machine-revoke.js';
 import { machineRunningCount, toMachineRecord } from './services/machines.js';
 import {
@@ -220,11 +220,6 @@ import {
   skillImportOptsOf,
 } from './services/skill-import.js';
 import {
-  listSkillLearningEvents,
-  type SkillLearningEventDeps,
-  undoSkillLearningEvent,
-} from './services/skill-learning.js';
-import {
   listArchivedSkills,
   restoreArchivedSkill,
   setSkillLocked,
@@ -234,12 +229,13 @@ import {
   deleteLocalSkill,
   listSkillFiles,
   readSkillFile,
+  resolveTeamSkill,
   updateLocalSkill,
 } from './services/skills.js';
 import { getSubscriptionQuota } from './services/subscription-quota.js';
 import { pollXaiDeviceLogin, startXaiDeviceLogin } from './services/xai-device-login.js';
 
-export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
+export function createResourceRoutes(ctx: AppContext) {
   const svc = svcOf(ctx);
 
   const isOwnerSession = (c: Context): boolean => ownerSessionOf(ctx, c);
@@ -252,418 +248,409 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
 
   const importOpts = (teamId: string): SkillImportOpts => skillImportOptsOf(ctx, teamId);
 
-  app.get('/api/teams/:id/mcp-servers', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
-  });
+  const sub1 = new Hono()
+    .get('/api/teams/:id/mcp-servers', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
+    })
 
-  app.get('/api/documents/:id/diff', (c) => {
-    const against = c.req.query('againstVersion');
-    const diff = planDocumentDiff(
-      ctx.db,
-      c.req.param('id'),
-      against !== undefined && against !== '' ? Number(against) : undefined,
-    );
-    return c.json(diff);
-  });
-
-  app.get('/api/schedules', (c) => {
-    const teamId = c.req.query('team') ?? ctx.team.id;
-    requireTeam(ctx, teamId);
-    return c.json(listSchedules(svc, teamId));
-  });
-
-  app.post('/api/schedules', async (c) => {
-    const body = parseWith(createScheduleBodySchema, await jsonBody(c), 'body');
-    const webhookToken = body.kind === 'webhook' ? newWebhookToken() : null;
-    const record = createSchedule(
-      svc,
-      {
-        ...body,
-        teamId: ctx.team.id,
-        createdBy: ctx.user.id,
-      },
-      webhookToken === null ? {} : { webhookToken: webhookToken.token },
-    );
-    if (webhookToken === null) return c.json(record, 201);
-    return c.json(
-      {
-        ...record,
-        webhookToken: webhookToken.token,
-        webhookUrl: `${requestOrigin(c)}/api/webhook/schedule/${webhookToken.token}`,
-      },
-      201,
-    );
-  });
-
-  app.put('/api/schedules/:id', async (c) => {
-    const id = c.req.param('id');
-    const body = parseWith(updateScheduleBodySchema, await jsonBody(c), 'body');
-    const updated = updateSchedule(svc, id, { ...body, teamId: ctx.team.id });
-    if (!updated) throw notFound(`schedule ${id}`);
-    if (updated.webhookToken === null) return c.json(updated.record);
-    return c.json({
-      ...updated.record,
-      webhookToken: updated.webhookToken,
-      webhookUrl: `${requestOrigin(c)}/api/webhook/schedule/${updated.webhookToken}`,
-    });
-  });
-
-  app.patch('/api/schedules/:id', async (c) => {
-    const id = c.req.param('id');
-    const body = parseWith(patchScheduleBodySchema, await jsonBody(c), 'body');
-    const record = setScheduleEnabled(svc, id, body, ctx.team.id);
-    if (!record) throw notFound(`schedule ${id}`);
-    return c.json(record);
-  });
-
-  app.delete('/api/schedules/:id', (c) => {
-    const id = c.req.param('id');
-    if (!deleteSchedule(svc, id, ctx.team.id)) throw notFound(`schedule ${id}`);
-    return c.body(null, 204);
-  });
-
-  app.post('/api/schedules/:id/run', (c) =>
-    c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
-  );
-
-  app.get('/api/schedules/:id/runs', (c) => {
-    const limit = Number(c.req.query('limit') ?? '20');
-    return c.json(
-      listAutomationRuns(ctx.db, c.req.param('id'), Number.isFinite(limit) ? limit : 20),
-    );
-  });
-
-  app.get('/api/search', (c) =>
-    c.json(search(svc, { teamId: ctx.team.id, userId: ctx.user.id, q: c.req.query('q') ?? null })),
-  );
-
-  app.get('/api/teams/:id/machines', conditionalGet(), (c) => {
-    const id = c.req.param('id');
-    requireTeam(ctx, id);
-    return c.json(listTeamMachines(ctx, id));
-  });
-
-  app.patch('/api/machines/:id', async (c) => {
-    const id = c.req.param('id');
-    const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-    if (!row) throw notFound(`machine ${id}`);
-    requireTeam(ctx, row.teamId);
-    const body = parseWith(patchMachineBodySchema, await jsonBody(c), 'body');
-    if (body.isDefault === true && !isOwnerSession(c)) {
-      throw new HttpError(403, 'owner session required');
-    }
-    if (body.isDefault === true && row.tokenHash === null) {
-      throw new HttpError(409, 'machine is not enrolled');
-    }
-    if (body.enabledRuntimes !== undefined) {
-      throw new HttpError(
-        409,
-        'runtimes follow what the Runner detects; there is no runtime switch to change',
+    .get('/api/documents/:id/diff', (c) => {
+      const against = c.req.query('againstVersion');
+      const diff = planDocumentDiff(
+        ctx.db,
+        c.req.param('id'),
+        against !== undefined && against !== '' ? Number(against) : undefined,
       );
-    }
-    const patch: Partial<typeof machine.$inferInsert> = {};
-    if (body.name !== undefined) patch.name = body.name;
-    ctx.db.transaction((tx) => {
-      if (Object.keys(patch).length > 0) {
-        tx.update(machine).set(patch).where(eq(machine.id, id)).run();
-      }
-      if (body.isDefault === true) {
-        tx.update(team).set({ defaultMachineId: id }).where(eq(team.id, row.teamId)).run();
-        clearTeamRuleMachinePins(tx, row.teamId);
-      }
-    });
-    if (body.isDefault === true) {
-      ctx.machineHub.wake(row.teamId);
-    }
-    const updated = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-    if (!updated) throw notFound(`machine ${id}`);
-    return c.json(toMachineRecord(updated, machineRunningCount(ctx.db, id)));
-  });
+      return c.json(diff);
+    })
 
-  app.delete('/api/machines/:id', (c) => {
-    const id = c.req.param('id');
-    const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-    if (!row) throw notFound(`machine ${id}`);
-    requireTeam(ctx, row.teamId);
-    ctx.db
-      .update(routingRule)
-      .set({ machineId: null, updatedAt: nowMs() })
-      .where(eq(routingRule.machineId, id))
-      .run();
-    const isCurrentDefault =
+    .get('/api/schedules', zodQuery(z.object({ team: z.string().optional() })), (c) => {
+      const teamId = c.req.valid('query').team ?? ctx.team.id;
+      requireTeam(ctx, teamId);
+      return c.json(listSchedules(svc, teamId));
+    })
+
+    .post('/api/schedules', zodJson(createScheduleBodySchema), (c) => {
+      const body = c.req.valid('json');
+      const webhookToken = body.kind === 'webhook' ? newWebhookToken() : null;
+      const record = createSchedule(
+        svc,
+        {
+          ...body,
+          teamId: ctx.team.id,
+          createdBy: ctx.user.id,
+        },
+        webhookToken === null ? {} : { webhookToken: webhookToken.token },
+      );
+      const response: typeof record & { webhookToken?: string; webhookUrl?: string } =
+        webhookToken === null
+          ? record
+          : {
+              ...record,
+              webhookToken: webhookToken.token,
+              webhookUrl: `${requestOrigin(c)}/api/webhook/schedule/${webhookToken.token}`,
+            };
+      return c.json(response, 201);
+    })
+
+    .put('/api/schedules/:id', zodJson(updateScheduleBodySchema), (c) => {
+      const id = c.req.param('id');
+      const body = c.req.valid('json');
+      const updated = updateSchedule(svc, id, { ...body, teamId: ctx.team.id });
+      if (!updated) throw notFound(`schedule ${id}`);
+      const response: typeof updated.record & { webhookToken?: string; webhookUrl?: string } =
+        updated.webhookToken === null
+          ? updated.record
+          : {
+              ...updated.record,
+              webhookToken: updated.webhookToken,
+              webhookUrl: `${requestOrigin(c)}/api/webhook/schedule/${updated.webhookToken}`,
+            };
+      return c.json(response);
+    })
+
+    .patch('/api/schedules/:id', zodJson(patchScheduleBodySchema), (c) => {
+      const id = c.req.param('id');
+      const body = c.req.valid('json');
+      const record = setScheduleEnabled(svc, id, body, ctx.team.id);
+      if (!record) throw notFound(`schedule ${id}`);
+      return c.json(record);
+    })
+
+    .delete('/api/schedules/:id', (c) => {
+      const id = c.req.param('id');
+      if (!deleteSchedule(svc, id, ctx.team.id)) throw notFound(`schedule ${id}`);
+      return c.body(null, 204);
+    })
+
+    .post('/api/schedules/:id/run', (c) =>
+      c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
+    )
+
+    .get('/api/schedules/:id/runs', zodQuery(z.object({ limit: z.string().optional() })), (c) => {
+      const limit = Number(c.req.valid('query').limit ?? '20');
+      return c.json(
+        listAutomationRuns(ctx.db, c.req.param('id'), Number.isFinite(limit) ? limit : 20),
+      );
+    })
+
+    .get('/api/search', zodQuery(z.object({ q: z.string().optional() })), (c) =>
+      c.json(
+        search(svc, {
+          teamId: ctx.team.id,
+          userId: ctx.user.id,
+          q: c.req.valid('query').q ?? null,
+        }),
+      ),
+    )
+
+    .get('/api/teams/:id/machines', conditionalGet(), (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      return c.json(listTeamMachines(ctx, id));
+    })
+
+    .patch('/api/machines/:id', zodJson(patchMachineBodySchema), (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      const body = c.req.valid('json');
+      if (body.isDefault === true && !isOwnerSession(c)) {
+        throw new HttpError(403, 'owner session required');
+      }
+      if (body.isDefault === true && row.tokenHash === null) {
+        throw new HttpError(409, 'machine is not enrolled');
+      }
+      if (body.enabledRuntimes !== undefined) {
+        throw new HttpError(
+          409,
+          'runtimes follow what the Runner detects; there is no runtime switch to change',
+        );
+      }
+      const patch: Partial<typeof machine.$inferInsert> = {};
+      if (body.name !== undefined) patch.name = body.name;
+      ctx.db.transaction((tx) => {
+        if (Object.keys(patch).length > 0) {
+          tx.update(machine).set(patch).where(eq(machine.id, id)).run();
+        }
+        if (body.isDefault === true) {
+          tx.update(team).set({ defaultMachineId: id }).where(eq(team.id, row.teamId)).run();
+          clearTeamRuleMachinePins(tx, row.teamId);
+        }
+      });
+      if (body.isDefault === true) {
+        ctx.machineHub.wake(row.teamId);
+      }
+      const updated = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!updated) throw notFound(`machine ${id}`);
+      return c.json(toMachineRecord(updated, machineRunningCount(ctx.db, id)));
+    })
+
+    .delete('/api/machines/:id', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
       ctx.db
-        .select({ defaultMachineId: team.defaultMachineId })
-        .from(team)
-        .where(eq(team.id, row.teamId))
-        .get()?.defaultMachineId === id;
-    let nextDefaultId: string | null = null;
-    if (isCurrentDefault) {
-      const remaining = ctx.db
-        .select({ id: machine.id, online: machine.online })
-        .from(machine)
+        .update(routingRule)
+        .set({ machineId: null, updatedAt: nowMs() })
+        .where(eq(routingRule.machineId, id))
+        .run();
+      const isCurrentDefault =
+        ctx.db
+          .select({ defaultMachineId: team.defaultMachineId })
+          .from(team)
+          .where(eq(team.id, row.teamId))
+          .get()?.defaultMachineId === id;
+      let nextDefaultId: string | null = null;
+      if (isCurrentDefault) {
+        const remaining = ctx.db
+          .select({ id: machine.id, online: machine.online })
+          .from(machine)
+          .where(
+            and(
+              eq(machine.teamId, row.teamId),
+              ne(machine.id, id),
+              isNull(machine.retiredAt),
+              isNotNull(machine.tokenHash),
+            ),
+          )
+          .all()
+          .sort(
+            (a, b) =>
+              Number(b.online) - Number(a.online) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+          );
+        nextDefaultId = remaining[0]?.id ?? null;
+        ctx.db
+          .update(team)
+          .set({ defaultMachineId: nextDefaultId })
+          .where(and(eq(team.id, row.teamId), eq(team.defaultMachineId, id)))
+          .run();
+      }
+      ctx.db.delete(machine).where(eq(machine.id, id)).run();
+      ctx.machineHub.revokeMachine(id);
+      if (isCurrentDefault && nextDefaultId !== null) {
+        ctx.machineHub.wake(row.teamId);
+      }
+      return c.body(null, 204);
+    })
+
+    .post('/api/machines/:id/revoke', (c) => {
+      const id = c.req.param('id');
+      const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
+      if (!row) throw notFound(`machine ${id}`);
+      requireTeam(ctx, row.teamId);
+      revokeMachineToken(ctx, id);
+      return c.body(null, 204);
+    })
+
+    .get('/api/capabilities', async (c) => {
+      return c.json(
+        capabilitiesResponseSchema.parse({
+          thinkingLevels: THINKING_LEVELS,
+          githubOAuth: ctx.oauthClient !== null,
+          githubDeviceInstallUrl: githubConnectionInstallUrl(
+            githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
+          ),
+          nativeFolderPicker: await probeGuiSession(),
+        }),
+      );
+    })
+
+    .get('/api/teams/:id/models', (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      const rows = ctx.db.select().from(provider).where(eq(provider.teamId, id)).all();
+      const models = rows.flatMap((r) =>
+        r.models
+          .filter((m) => !isDeprecatedPresetModel(r.providerId, m.id))
+          .map((m) => ({ ...m, providerId: r.providerId, providerLabel: r.label })),
+      );
+      return c.json(models);
+    });
+
+  const sub2 = new Hono()
+    .get('/api/teams/:id/progress', (c) => {
+      const id = c.req.param('id');
+      requireTeam(ctx, id);
+      const rows = ctx.db
+        .select({ phase: todo.phase })
+        .from(todo)
         .where(
           and(
-            eq(machine.teamId, row.teamId),
-            ne(machine.id, id),
-            isNull(machine.retiredAt),
-            isNotNull(machine.tokenHash),
+            eq(todo.teamId, id),
+            isNull(todo.archivedAt),
+            outsideArchivedProject(ctx.db, todo.projectId),
           ),
         )
-        .all()
-        .sort(
-          (a, b) => Number(b.online) - Number(a.online) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        .all();
+      const byPhase: Record<string, number> = Object.fromEntries(PHASE_VALUES.map((p) => [p, 0]));
+      for (const r of rows) byPhase[r.phase] = (byPhase[r.phase] ?? 0) + 1;
+      return c.json({ todos: { total: rows.length, byPhase } });
+    })
+
+    .get(
+      '/api/skills',
+      conditionalGet(),
+      zodQuery(z.object({ teamId: z.string().optional() })),
+      (c) => {
+        const teamId = c.req.valid('query').teamId ?? ctx.team.id;
+        requireTeam(ctx, teamId);
+        return c.json(listTeamSkills(ctx, teamId));
+      },
+    )
+
+    .get(
+      '/api/teams/:id/skills/github-candidates',
+      zodQuery(z.object({ repo: z.string().optional() })),
+      async (c) => {
+        const teamId = c.req.param('id');
+        requireTeam(ctx, teamId);
+        requireOwnerSession(c, 'discover skills in a GitHub repository');
+        const repo = c.req.valid('query').repo ?? '';
+        return c.json(await listGithubSkillCandidates(importOpts(teamId), repo));
+      },
+    )
+
+    .post(
+      '/api/skills',
+      zodQuery(z.object({ teamId: z.string().optional() })),
+      zodJson(createSkillBodySchema),
+      (c) => {
+        const teamId = c.req.valid('query').teamId ?? ctx.team.id;
+        requireTeam(ctx, teamId);
+        const body = c.req.valid('json');
+        const record = createLocalSkill(
+          {
+            db: ctx.db,
+            skillsDir: ctx.skillsDir,
+            teamId,
+            actor: { type: 'member', id: ctx.user.id },
+          },
+          body,
         );
-      nextDefaultId = remaining[0]?.id ?? null;
-      ctx.db
-        .update(team)
-        .set({ defaultMachineId: nextDefaultId })
-        .where(and(eq(team.id, row.teamId), eq(team.defaultMachineId, id)))
-        .run();
-    }
-    const releasePendingOutput = pendingComputerOutputRelease(ctx.db, id);
-    ctx.db.delete(machine).where(eq(machine.id, id)).run();
-    releasePendingOutput();
-    ctx.machineHub.revokeMachine(id);
-    if (isCurrentDefault && nextDefaultId !== null) {
-      ctx.machineHub.wake(row.teamId);
-    }
-    return c.body(null, 204);
-  });
-
-  app.post('/api/machines/:id/revoke', (c) => {
-    const id = c.req.param('id');
-    const row = ctx.db.select().from(machine).where(eq(machine.id, id)).get();
-    if (!row) throw notFound(`machine ${id}`);
-    requireTeam(ctx, row.teamId);
-    revokeMachineToken(ctx, id);
-    return c.body(null, 204);
-  });
-
-  app.get('/api/capabilities', async (c) => {
-    return c.json(
-      capabilitiesResponseSchema.parse({
-        thinkingLevels: THINKING_LEVELS,
-        githubOAuth: ctx.oauthClient !== null,
-        githubDeviceInstallUrl: githubConnectionInstallUrl(
-          githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
-        ),
-        nativeFolderPicker: await probeGuiSession(),
-      }),
-    );
-  });
-
-  app.get('/api/teams/:id/models', (c) => {
-    const id = c.req.param('id');
-    requireTeam(ctx, id);
-    const rows = ctx.db.select().from(provider).where(eq(provider.teamId, id)).all();
-    const models = rows.flatMap((r) =>
-      r.models
-        .filter((m) => !isDeprecatedPresetModel(r.providerId, m.id))
-        .map((m) => ({ ...m, providerId: r.providerId, providerLabel: r.label })),
-    );
-    return c.json(models);
-  });
-
-  app.get('/api/teams/:id/progress', (c) => {
-    const id = c.req.param('id');
-    requireTeam(ctx, id);
-    const rows = ctx.db
-      .select({ phase: todo.phase })
-      .from(todo)
-      .where(
-        and(
-          eq(todo.teamId, id),
-          isNull(todo.archivedAt),
-          outsideArchivedProject(ctx.db, todo.projectId),
-        ),
-      )
-      .all();
-    const byPhase: Record<string, number> = Object.fromEntries(PHASE_VALUES.map((p) => [p, 0]));
-    for (const r of rows) byPhase[r.phase] = (byPhase[r.phase] ?? 0) + 1;
-    return c.json({ todos: { total: rows.length, byPhase } });
-  });
-
-  app.get('/api/skills', conditionalGet(), (c) => {
-    const teamId = c.req.query('teamId') ?? ctx.team.id;
-    requireTeam(ctx, teamId);
-    return c.json(listTeamSkills(ctx, teamId));
-  });
-
-  app.get('/api/teams/:id/skills/github-candidates', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'discover skills in a GitHub repository');
-    const repo = c.req.query('repo') ?? '';
-    return c.json(await listGithubSkillCandidates(importOpts(teamId), repo));
-  });
-
-  app.post('/api/skills', async (c) => {
-    const teamId = c.req.query('teamId') ?? ctx.team.id;
-    requireTeam(ctx, teamId);
-    const body = parseWith(createSkillBodySchema, await jsonBody(c), 'body');
-    const record = createLocalSkill(
-      { db: ctx.db, skillsDir: ctx.skillsDir, teamId, actor: { type: 'member', id: ctx.user.id } },
-      body,
-    );
-    return c.json(record, 201);
-  });
-
-  app.put('/api/teams/:id/skills/:sid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    refuseComputerSkill(ctx, c.req.param('sid'));
-    const body = parseWith(createSkillBodySchema, await jsonBody(c), 'body');
-    const record = updateLocalSkill(
-      {
-        db: ctx.db,
-        skillsDir: ctx.skillsDir,
-        teamId,
-        actor: { type: 'member', id: ctx.user.id },
+        return c.json(record, 201);
       },
-      c.req.param('sid'),
-      body,
-    );
-    return c.json(record);
-  });
+    )
 
-  app.delete('/api/teams/:id/skills/:sid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'delete skills on this machine');
-    refuseComputerSkill(ctx, c.req.param('sid'));
-    const deleted = await deleteLocalSkill(
-      {
-        db: ctx.db,
-        skillsDir: ctx.skillsDir,
-        skillSourcesPath: ctx.skillSourcesPath,
-        teamId,
-        actor: { type: 'member', id: ctx.user.id },
-        cairnHome: ctx.homeDir,
-        trash: ctx.skillTrash,
-        logger: ctx.logger,
-      },
-      c.req.param('sid'),
-    );
-    return c.json(deleted);
-  });
+    .put('/api/teams/:id/skills/:sid', zodJson(createSkillBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      const record = updateLocalSkill(
+        {
+          db: ctx.db,
+          skillsDir: ctx.skillsDir,
+          teamId,
+          actor: { type: 'member', id: ctx.user.id },
+        },
+        c.req.param('sid'),
+        body,
+      );
+      return c.json(record);
+    })
 
-  app.put('/api/teams/:id/skills/:sid/lock', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'lock skills on this machine');
-    refuseComputerSkill(ctx, c.req.param('sid'));
-    const body = parseWith(lockSkillBodySchema, await jsonBody(c), 'body');
-    setSkillLocked(ctx.db, ctx.skillsDir, c.req.param('sid'), body.locked, nowMs());
-    return c.json({ id: c.req.param('sid'), locked: body.locked });
-  });
+    .delete('/api/teams/:id/skills/:sid', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'delete skills on this machine');
+      const deleted = await deleteLocalSkill(
+        {
+          db: ctx.db,
+          skillsDir: ctx.skillsDir,
+          skillSourcesPath: ctx.skillSourcesPath,
+          teamId,
+          actor: { type: 'member', id: ctx.user.id },
+          cairnHome: ctx.homeDir,
+          trash: ctx.skillTrash,
+          logger: ctx.logger,
+        },
+        c.req.param('sid'),
+      );
+      return c.json(deleted);
+    })
 
-  app.get('/api/teams/:id/archived-skills', (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    return c.json(listArchivedSkills(ctx.db, ctx.skillsDir));
-  });
+    .put('/api/teams/:id/skills/:sid/lock', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'lock skills on this machine');
+      const body = parseWith(lockSkillBodySchema, await jsonBody(c), 'body');
+      setSkillLocked(ctx.db, ctx.skillsDir, c.req.param('sid'), body.locked, nowMs());
+      return c.json({ id: c.req.param('sid'), locked: body.locked });
+    })
 
-  app.post('/api/teams/:id/archived-skills/:sid/restore', (c) => {
-    requireTeam(ctx, c.req.param('id'));
-    requireOwnerSession(c, 'restore skills on this machine');
-    restoreArchivedSkill(ctx.db, ctx.skillsDir, c.req.param('sid'), nowMs());
-    return c.json({ id: c.req.param('sid') });
-  });
+    .get('/api/teams/:id/archived-skills', (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      return c.json(listArchivedSkills(ctx.db, ctx.skillsDir));
+    })
 
-  app.get('/api/teams/:id/skills/:sid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
-    if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
-    return c.json({
-      ...skillRecordSchema.parse({
-        id: resolved.skill.id,
-        teamId,
-        name: resolved.skill.name,
-        description: resolved.skill.description,
-        ...(resolved.skill.computerName !== undefined
-          ? { computerName: resolved.skill.computerName }
-          : {}),
-        ...withSkillSource(ctx, teamId, resolved.skill),
-      }),
-      fileNames: listSkillFiles(resolved.dir),
+    .post('/api/teams/:id/archived-skills/:sid/restore', (c) => {
+      requireTeam(ctx, c.req.param('id'));
+      requireOwnerSession(c, 'restore skills on this machine');
+      restoreArchivedSkill(ctx.db, ctx.skillsDir, c.req.param('sid'), nowMs());
+      return c.json({ id: c.req.param('sid') });
+    })
+
+    .get('/api/teams/:id/skills/:sid', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
+      if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
+      return c.json({
+        ...skillRecordSchema.parse({
+          id: resolved.skill.id,
+          teamId,
+          name: resolved.skill.name,
+          description: resolved.skill.description,
+          ...(resolved.skill.computerName !== undefined
+            ? { computerName: resolved.skill.computerName }
+            : {}),
+          ...withSkillSource(ctx, teamId, resolved.skill),
+        }),
+        fileNames: listSkillFiles(resolved.dir),
+      });
+    })
+
+    .get('/api/teams/:id/skills/:sid/file', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
+      if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
+      const fileName = c.req.query('fileName') ?? SKILL_ENTRY_FILE;
+      const content = readSkillFile(resolved.dir, fileName);
+      if (content === null) throw notFound(`file ${fileName}`);
+      return c.json({ fileName, content });
+    })
+
+    .post('/api/teams/:id/skills/import', zodJson(importSkillBodySchema), async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'import skills into this machine');
+      const body = c.req.valid('json');
+      const record = await importSkill(importOpts(teamId), body);
+      return c.json(record, 201);
+    })
+
+    .post('/api/teams/:id/skills/:sid/refresh', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'refresh skills on this machine');
+      const body = parseWith(refreshSkillBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      const record = await refreshSkill(importOpts(teamId), c.req.param('sid'), body);
+      return c.json(record);
+    })
+
+    .post('/api/teams/:id/skills/check-updates', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'check skills for updates on this machine');
+      await checkSkillUpdates(importOpts(teamId), {
+        minIntervalMs: SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
+      });
+      return c.json(listTeamSkills(ctx, teamId));
     });
-  });
-
-  app.get('/api/teams/:id/skills/:sid/file', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const resolved = resolveTeamSkill(ctx, c.req.param('sid'));
-    if (!resolved) throw notFound(`skill ${c.req.param('sid')}`);
-    const fileName = c.req.query('fileName') ?? SKILL_ENTRY_FILE;
-    const content = readSkillFile(resolved.dir, fileName);
-    if (content === null) throw notFound(`file ${fileName}`);
-    return c.json({ fileName, content });
-  });
-
-  app.post('/api/teams/:id/skills/import', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'import skills into this machine');
-    const body = parseWith(importSkillBodySchema, await jsonBody(c), 'body');
-    const record = await importSkill(importOpts(teamId), body);
-    return c.json(record, 201);
-  });
-
-  app.post('/api/teams/:id/skills/:sid/refresh', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'refresh skills on this machine');
-    refuseComputerSkill(ctx, c.req.param('sid'));
-    const body = parseWith(refreshSkillBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    const record = await refreshSkill(importOpts(teamId), c.req.param('sid'), body);
-    return c.json(record);
-  });
-
-  app.post('/api/teams/:id/skills/check-updates', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'check skills for updates on this machine');
-    await checkSkillUpdates(importOpts(teamId), {
-      minIntervalMs: SKILL_UPDATE_CHECK_MIN_INTERVAL_MS,
-    });
-    return c.json(listTeamSkills(ctx, teamId));
-  });
-
-  const skillLearningDeps = (): SkillLearningEventDeps => ({
-    db: ctx.db,
-    skillsDir: ctx.skillsDir,
-    skillSourcesPath: ctx.skillSourcesPath,
-    cairnHome: ctx.homeDir,
-    ...(ctx.skillTrash !== undefined ? { trash: ctx.skillTrash } : {}),
-    hub: ctx.hub,
-    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
-    user: ctx.user,
-    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
-  });
-
-  app.get('/api/teams/:id/skill-learning', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const requested = Math.trunc(Number(c.req.query('limit')));
-    const limit =
-      Number.isFinite(requested) && requested >= 1
-        ? Math.min(requested, SKILL_LEARNING_EVENTS_MAX_LIMIT)
-        : SKILL_LEARNING_EVENTS_DEFAULT_LIMIT;
-    return c.json({ events: listSkillLearningEvents(ctx.db, teamId, limit) });
-  });
-
-  app.post('/api/teams/:id/skill-learning/:eid/undo', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await undoSkillLearningEvent(skillLearningDeps(), teamId, c.req.param('eid'), {
-        type: 'member',
-        id: ctx.user.id,
-      }),
-    );
-  });
 
   const keysvc = { db: ctx.db, box: ctx.secretBox };
   const antigravitySvc = {
@@ -808,16 +795,17 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
       return result;
     },
   });
-  app.get('/api/teams/:id/claude-subscriptions', conditionalGet(), claudeSub.list);
-  app.post('/api/teams/:id/claude-subscriptions/quota', claudeSub.quota);
-  app.post('/api/teams/:id/claude-subscriptions', claudeSub.create);
-  app.delete('/api/teams/:id/claude-subscriptions/:cid', claudeSub.remove);
-  app.patch('/api/teams/:id/claude-subscriptions/:cid', claudeSub.patch);
-  app.post('/api/teams/:id/claude-subscriptions/:cid/upstream-models', claudeSub.upstreamModels);
-  app.post('/api/teams/:id/claude-subscriptions/:cid/test', claudeSub.testModel);
-  app.post('/api/teams/:id/claude-subscriptions/:cid/enable', claudeSub.enable);
-  app.post('/api/teams/:id/claude-subscriptions/:cid/disable', claudeSub.disable);
-  app.post('/api/teams/:id/claude-subscriptions/:cid/verify', claudeSub.verify);
+  const sub4 = new Hono()
+    .get('/api/teams/:id/claude-subscriptions', conditionalGet(), claudeSub.list)
+    .post('/api/teams/:id/claude-subscriptions/quota', claudeSub.quota)
+    .post('/api/teams/:id/claude-subscriptions', claudeSub.create)
+    .delete('/api/teams/:id/claude-subscriptions/:cid', claudeSub.remove)
+    .patch('/api/teams/:id/claude-subscriptions/:cid', claudeSub.patch)
+    .post('/api/teams/:id/claude-subscriptions/:cid/upstream-models', claudeSub.upstreamModels)
+    .post('/api/teams/:id/claude-subscriptions/:cid/test', claudeSub.testModel)
+    .post('/api/teams/:id/claude-subscriptions/:cid/enable', claudeSub.enable)
+    .post('/api/teams/:id/claude-subscriptions/:cid/disable', claudeSub.disable)
+    .post('/api/teams/:id/claude-subscriptions/:cid/verify', claudeSub.verify);
 
   const devinSub = subscriptionHandlers({
     notFoundLabel: 'Devin subscription connection',
@@ -841,15 +829,17 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     disable: (teamId, cid) => disableDevinSubscription(keysvc, teamId, cid),
     verify: (_c, teamId, cid) => verifyDevinSubscriptionConnection(keysvc, teamId, cid),
   });
-  app.get('/api/teams/:id/devin-subscriptions', conditionalGet(), devinSub.list);
-  app.post('/api/teams/:id/devin-subscriptions', devinSub.create);
-  app.delete('/api/teams/:id/devin-subscriptions/:cid', devinSub.remove);
-  app.patch('/api/teams/:id/devin-subscriptions/:cid', devinSub.patch);
-  app.post('/api/teams/:id/devin-subscriptions/:cid/upstream-models', devinSub.upstreamModels);
-  app.post('/api/teams/:id/devin-subscriptions/:cid/test', devinSub.testModel);
-  app.post('/api/teams/:id/devin-subscriptions/:cid/enable', devinSub.enable);
-  app.post('/api/teams/:id/devin-subscriptions/:cid/disable', devinSub.disable);
-  app.post('/api/teams/:id/devin-subscriptions/:cid/verify', devinSub.verify);
+  const sub5 = new Hono()
+    .get('/api/teams/:id/devin-subscriptions', conditionalGet(), devinSub.list)
+    .post('/api/teams/:id/devin-subscriptions', devinSub.create)
+    .delete('/api/teams/:id/devin-subscriptions/:cid', devinSub.remove)
+    .patch('/api/teams/:id/devin-subscriptions/:cid', devinSub.patch)
+    .post('/api/teams/:id/devin-subscriptions/:cid/upstream-models', devinSub.upstreamModels)
+    .post('/api/teams/:id/devin-subscriptions/:cid/test', devinSub.testModel);
+  const sub6 = new Hono()
+    .post('/api/teams/:id/devin-subscriptions/:cid/enable', devinSub.enable)
+    .post('/api/teams/:id/devin-subscriptions/:cid/disable', devinSub.disable)
+    .post('/api/teams/:id/devin-subscriptions/:cid/verify', devinSub.verify);
 
   const antigravitySub = subscriptionHandlers({
     notFoundLabel: 'Antigravity subscription connection',
@@ -889,204 +879,213 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
         signal: c.req.raw.signal,
       }),
   });
-  app.get('/api/teams/:id/antigravity-subscriptions', conditionalGet(), antigravitySub.list);
-  app.post('/api/teams/:id/antigravity-subscriptions/quota', antigravitySub.quota);
-  app.post('/api/teams/:id/antigravity-subscriptions', antigravitySub.create);
-  app.delete('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.remove);
-  app.patch('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.patch);
-  app.post(
-    '/api/teams/:id/antigravity-subscriptions/:cid/upstream-models',
-    antigravitySub.upstreamModels,
-  );
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/test', antigravitySub.testModel);
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/enable', antigravitySub.enable);
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable);
-  app.post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify);
+  const sub7 = new Hono()
+    .get('/api/teams/:id/antigravity-subscriptions', conditionalGet(), antigravitySub.list)
+    .post('/api/teams/:id/antigravity-subscriptions/quota', antigravitySub.quota)
+    .post('/api/teams/:id/antigravity-subscriptions', antigravitySub.create)
+    .delete('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.remove)
+    .patch('/api/teams/:id/antigravity-subscriptions/:cid', antigravitySub.patch)
+    .post(
+      '/api/teams/:id/antigravity-subscriptions/:cid/upstream-models',
+      antigravitySub.upstreamModels,
+    )
+    .post('/api/teams/:id/antigravity-subscriptions/:cid/test', antigravitySub.testModel)
+    .post('/api/teams/:id/antigravity-subscriptions/:cid/enable', antigravitySub.enable)
+    .post('/api/teams/:id/antigravity-subscriptions/:cid/disable', antigravitySub.disable)
+    .post('/api/teams/:id/antigravity-subscriptions/:cid/verify', antigravitySub.verify)
 
-  app.post('/api/teams/:id/machines/:mid/antigravity/login/start', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerCaller(c, ctx.authToken);
-    requireOwnerSession(c, 'sign in to Antigravity on a Runner');
-    const result = await startMachineAntigravityLogin(
-      { db: ctx.db, machineHub: ctx.machineHub },
-      teamId,
-      c.req.param('mid'),
-      { signal: c.req.raw.signal },
-    );
-    return c.json(result.body, result.status);
-  });
-
-  app.post('/api/teams/:id/machines/:mid/antigravity/login/submit', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerCaller(c, ctx.authToken);
-    requireOwnerSession(c, 'submit an Antigravity sign-in code to a Runner');
-    const body = parseWith(submitAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
-    const result = await submitMachineAntigravityLoginCode(
-      { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
-      teamId,
-      c.req.param('mid'),
-      body.loginId,
-      body.code,
-      { signal: c.req.raw.signal },
-    );
-    return c.json(result.body, result.status);
-  });
-
-  app.post('/api/teams/:id/machines/:mid/antigravity/login/cancel', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerCaller(c, ctx.authToken);
-    requireOwnerSession(c, 'cancel Antigravity sign-in on a Runner');
-    const body = parseWith(cancelAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
-    return c.json(
-      cancelMachineAntigravityLogin(
+    .post('/api/teams/:id/machines/:mid/antigravity/login/start', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerCaller(c, ctx.authToken);
+      requireOwnerSession(c, 'sign in to Antigravity on a Runner');
+      const result = await startMachineAntigravityLogin(
         { db: ctx.db, machineHub: ctx.machineHub },
         teamId,
         c.req.param('mid'),
-        body.loginId,
-      ),
-    );
-  });
+        { signal: c.req.raw.signal },
+      );
+      return c.json(result.body, result.status);
+    })
 
-  app.get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit') ?? 20)) || 20, 1), 100);
-    return c.json(listAntigravitySubscriptionSteps(keysvc, teamId, c.req.param('cid'), limit));
-  });
-
-  app.get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      await getSubscriptionQuota(
-        { ...keysvc, fetch: ctx.oauthFetch ?? globalThis.fetch },
+    .post('/api/teams/:id/machines/:mid/antigravity/login/submit', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerCaller(c, ctx.authToken);
+      requireOwnerSession(c, 'submit an Antigravity sign-in code to a Runner');
+      const body = parseWith(submitAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
+      const result = await submitMachineAntigravityLoginCode(
+        { db: ctx.db, machineHub: ctx.machineHub, hub: ctx.hub },
         teamId,
-        c.req.param('kind'),
-        c.req.param('accountId'),
-        c.req.raw.signal,
-      ),
-    );
-  });
+        c.req.param('mid'),
+        body.loginId,
+        body.code,
+        { signal: c.req.raw.signal },
+      );
+      return c.json(result.body, result.status);
+    })
 
-  app.get('/api/teams/:id/providers', conditionalGet(), (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json({
-      ...getProvidersEnvelope(keysvc, teamId),
-      canTestConnection: isOwnerSession(c),
+    .post('/api/teams/:id/machines/:mid/antigravity/login/cancel', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerCaller(c, ctx.authToken);
+      requireOwnerSession(c, 'cancel Antigravity sign-in on a Runner');
+      const body = parseWith(cancelAntigravityMachineLoginBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        cancelMachineAntigravityLogin(
+          { db: ctx.db, machineHub: ctx.machineHub },
+          teamId,
+          c.req.param('mid'),
+          body.loginId,
+        ),
+      );
     });
-  });
 
-  app.put('/api/teams/:id/provider-order', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(providerOrderBodySchema, await jsonBody(c), 'body');
-    return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
-  });
+  const sub8 = new Hono()
+    .get('/api/teams/:id/antigravity-subscriptions/:cid/steps', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const limit = Math.min(
+        Math.max(Math.trunc(Number(c.req.query('limit') ?? 20)) || 20, 1),
+        100,
+      );
+      return c.json(listAntigravitySubscriptionSteps(keysvc, teamId, c.req.param('cid'), limit));
+    })
 
-  app.get('/api/teams/:id/model-sources', conditionalGet(), (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    refreshAllRelayCatalogs(keysvc, teamId).catch(() => {});
-    return c.json(getModelSources(keysvc, teamId));
-  });
+    .get('/api/teams/:id/subscription-quota/:kind/:accountId', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      c.header('Cache-Control', 'no-store');
+      return c.json(
+        await getSubscriptionQuota(
+          { ...keysvc, fetch: ctx.oauthFetch ?? globalThis.fetch },
+          teamId,
+          c.req.param('kind'),
+          c.req.param('accountId'),
+          c.req.raw.signal,
+        ),
+      );
+    })
 
-  app.post('/api/teams/:id/providers/runtimes/check-updates', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'check managed agent runtime updates');
-    const rawBody = await c.req.text();
-    let bodyValue: unknown = {};
-    if (rawBody.trim() !== '') {
-      try {
-        bodyValue = JSON.parse(rawBody);
-      } catch {
-        throw new HttpError(400, 'Invalid JSON body');
+    .get('/api/teams/:id/providers', conditionalGet(), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json({
+        ...getProvidersEnvelope(keysvc, teamId),
+        canTestConnection: isOwnerSession(c),
+      });
+    })
+
+    .put('/api/teams/:id/provider-order', zodJson(providerOrderBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      return c.json({ order: writeProviderOrder(ctx.db, teamId, body.order) });
+    })
+
+    .get('/api/teams/:id/model-sources', conditionalGet(), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      refreshAllRelayCatalogs(keysvc, teamId).catch(() => {});
+      return c.json(getModelSources(keysvc, teamId));
+    })
+
+    .post('/api/teams/:id/providers/runtimes/check-updates', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'check managed agent runtime updates');
+      const rawBody = await c.req.text();
+      let bodyValue: unknown = {};
+      if (rawBody.trim() !== '') {
+        try {
+          bodyValue = JSON.parse(rawBody);
+        } catch {
+          throw new HttpError(400, 'Invalid JSON body');
+        }
       }
-    }
-    const parsed = parseWith(
-      z
-        .object({
-          runtime: managedUpdateRuntimeSchema.optional(),
-          machineId: z.string().min(1).max(128).optional(),
-        })
-        .strict(),
-      bodyValue,
-      'body',
-    );
-    const onlineMachines =
-      parsed.machineId !== undefined
-        ? (() => {
-            const target = ctx.db
-              .select({ id: machine.id, online: machine.online })
+      const parsed = parseWith(
+        z
+          .object({
+            runtime: managedUpdateRuntimeSchema.optional(),
+            machineId: z.string().min(1).max(128).optional(),
+          })
+          .strict(),
+        bodyValue,
+        'body',
+      );
+      const onlineMachines =
+        parsed.machineId !== undefined
+          ? (() => {
+              const target = ctx.db
+                .select({ id: machine.id, online: machine.online })
+                .from(machine)
+                .where(
+                  and(
+                    eq(machine.id, parsed.machineId),
+                    eq(machine.teamId, teamId),
+                    isNull(machine.retiredAt),
+                  ),
+                )
+                .get();
+              if (!target) throw notFound(`machine ${parsed.machineId}`);
+              return target.online ? [{ id: target.id }] : [];
+            })()
+          : ctx.db
+              .select({ id: machine.id })
               .from(machine)
               .where(
                 and(
-                  eq(machine.id, parsed.machineId),
                   eq(machine.teamId, teamId),
+                  eq(machine.online, true),
                   isNull(machine.retiredAt),
                 ),
               )
-              .get();
-            if (!target) throw notFound(`machine ${parsed.machineId}`);
-            return target.online ? [{ id: target.id }] : [];
-          })()
-        : ctx.db
-            .select({ id: machine.id })
-            .from(machine)
-            .where(
-              and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)),
-            )
-            .all();
-    const pushed: string[] = [];
-    for (const row of onlineMachines) {
-      if (ctx.machineHub.pushRuntimeUpdateCheck(row.id, parsed.runtime)) pushed.push(row.id);
-    }
-    if (pushed.length === 0) {
-      throw new HttpError(409, 'No online machine is connected to check runtime updates');
-    }
-    return c.json({ ok: true, machines: pushed });
-  });
+              .all();
+      const pushed: string[] = [];
+      for (const row of onlineMachines) {
+        if (ctx.machineHub.pushRuntimeUpdateCheck(row.id, parsed.runtime)) pushed.push(row.id);
+      }
+      if (pushed.length === 0) {
+        throw new HttpError(409, 'No online machine is connected to check runtime updates');
+      }
+      return c.json({ ok: true, machines: pushed });
+    })
 
-  app.post('/api/teams/:id/providers/runtimes/:runtime/update', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    requireOwnerSession(c, 'update managed agent runtimes');
-    const parsed = managedUpdateRuntimeSchema.safeParse(c.req.param('runtime'));
-    if (!parsed.success) throw notFound(`runtime ${c.req.param('runtime')}`);
-    const onlineMachines = ctx.db
-      .select({ id: machine.id })
-      .from(machine)
-      .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
-      .all();
-    const pushed: string[] = [];
-    for (const row of onlineMachines) {
-      if (ctx.machineHub.pushRuntimeUpdate(row.id, parsed.data)) pushed.push(row.id);
-    }
-    if (pushed.length === 0) {
-      throw new HttpError(409, 'No online machine is connected to update this runtime');
-    }
-    return c.json({ ok: true, machines: pushed });
-  });
+    .post('/api/teams/:id/providers/runtimes/:runtime/update', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireOwnerSession(c, 'update managed agent runtimes');
+      const parsed = managedUpdateRuntimeSchema.safeParse(c.req.param('runtime'));
+      if (!parsed.success) throw notFound(`runtime ${c.req.param('runtime')}`);
+      const onlineMachines = ctx.db
+        .select({ id: machine.id })
+        .from(machine)
+        .where(and(eq(machine.teamId, teamId), eq(machine.online, true), isNull(machine.retiredAt)))
+        .all();
+      const pushed: string[] = [];
+      for (const row of onlineMachines) {
+        if (ctx.machineHub.pushRuntimeUpdate(row.id, parsed.data)) pushed.push(row.id);
+      }
+      if (pushed.length === 0) {
+        throw new HttpError(409, 'No online machine is connected to update this runtime');
+      }
+      return c.json({ ok: true, machines: pushed });
+    })
 
-  app.post('/api/teams/:id/providers', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(createProviderBodySchema, await jsonBody(c), 'body');
-    const record = createProvider(keysvc, { teamId, body, createdBy: ctx.user.id });
-    return c.json(record, 201);
-  });
+    .post('/api/teams/:id/providers', zodJson(createProviderBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      const record = createProvider(keysvc, { teamId, body, createdBy: ctx.user.id });
+      return c.json(record, 201);
+    })
 
-  app.patch('/api/teams/:id/providers/:pid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(patchProviderBodySchema, await jsonBody(c), 'body');
-    return c.json(updateProvider(keysvc, teamId, c.req.param('pid'), body));
-  });
+    .patch('/api/teams/:id/providers/:pid', zodJson(patchProviderBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      return c.json(updateProvider(keysvc, teamId, c.req.param('pid'), body));
+    });
 
   const providerTestLimiter = new ProviderTestLimiter();
   const providerTestDeps = () => ({
@@ -1095,59 +1094,66 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     tokenFetch: ctx.oauthFetch ?? globalThis.fetch,
     ...(ctx.providerTestTimeoutMs === undefined ? {} : { timeoutMs: ctx.providerTestTimeoutMs }),
   });
-  app.post('/api/teams/:id/providers/probe-models', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!isOwnerSession(c)) {
-      throw new HttpError(
-        403,
-        redactSecrets('Only the owner can read provider models.').value as string,
-      );
-    }
-    const body = parseWith(probeProviderModelsRequestSchema, await jsonBody(c), 'body');
-    c.header('Cache-Control', 'no-store');
-    return c.json(await probeProviderModels(providerTestDeps(), body));
-  });
+  const sub9 = new Hono()
+    .post(
+      '/api/teams/:id/providers/probe-models',
+      zodJson(probeProviderModelsRequestSchema),
+      async (c) => {
+        const teamId = c.req.param('id');
+        requireTeam(ctx, teamId);
+        if (!isOwnerSession(c)) {
+          throw new HttpError(
+            403,
+            redactSecrets('Only the owner can read provider models.').value as string,
+          );
+        }
+        const body = c.req.valid('json');
+        c.header('Cache-Control', 'no-store');
+        return c.json(await probeProviderModels(providerTestDeps(), body));
+      },
+    )
 
-  app.post('/api/teams/:id/providers/:pid/test', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!isOwnerSession(c)) {
-      throw new HttpError(
-        403,
-        redactSecrets('Only the owner can test a provider connection.').value as string,
+    .post('/api/teams/:id/providers/:pid/test', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!isOwnerSession(c)) {
+        throw new HttpError(
+          403,
+          redactSecrets('Only the owner can test a provider connection.').value as string,
+        );
+      }
+      const body = parseWith(testProviderBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      const id = c.req.param('pid');
+      return c.json(
+        await testProviderConnection(
+          { ...providerTestDeps(), limiter: providerTestLimiter },
+          { teamId, id, ...body },
+        ),
       );
-    }
-    const body = parseWith(testProviderBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    const id = c.req.param('pid');
-    return c.json(
-      await testProviderConnection(
-        { ...providerTestDeps(), limiter: providerTestLimiter },
-        { teamId, id, ...body },
-      ),
-    );
-  });
+    })
 
-  app.get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!isOwnerSession(c)) {
-      throw new HttpError(
-        403,
-        redactSecrets('Only the owner can list upstream models.').value as string,
+    .get('/api/teams/:id/providers/:pid/upstream-models', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!isOwnerSession(c)) {
+        throw new HttpError(
+          403,
+          redactSecrets('Only the owner can list upstream models.').value as string,
+        );
+      }
+      return c.json(
+        await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }),
       );
-    }
-    return c.json(await listUpstreamModels(providerTestDeps(), { teamId, id: c.req.param('pid') }));
-  });
+    })
 
-  app.delete('/api/teams/:id/providers/:pid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!deleteProvider(keysvc, teamId, c.req.param('pid'))) {
-      throw notFound(`provider ${c.req.param('pid')}`);
-    }
-    return c.body(null, 204);
-  });
+    .delete('/api/teams/:id/providers/:pid', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!deleteProvider(keysvc, teamId, c.req.param('pid'))) {
+        throw notFound(`provider ${c.req.param('pid')}`);
+      }
+      return c.body(null, 204);
+    });
 
   const mcpDeps = (): McpConnectorDeps => ({
     db: ctx.db,
@@ -1202,25 +1208,26 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     states: ctx.xaiDeviceStates,
   });
 
-  app.post('/api/teams/:id/providers/oauth/xai/device', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const started = await startXaiDeviceLogin(xaiDeviceDeps(), {
-      teamId,
-      createdBy: ctx.user.id,
-    });
-    return c.json(started);
-  });
+  const sub10 = new Hono()
+    .post('/api/teams/:id/providers/oauth/xai/device', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const started = await startXaiDeviceLogin(xaiDeviceDeps(), {
+        teamId,
+        createdBy: ctx.user.id,
+      });
+      return c.json(started);
+    })
 
-  app.post('/api/teams/:id/providers/oauth/xai/device/poll', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = (await jsonBody(c)) as { state?: unknown };
-    if (typeof body.state !== 'string' || body.state === '') {
-      throw new HttpError(400, 'state required');
-    }
-    return c.json(await pollXaiDeviceLogin(xaiDeviceDeps(), { teamId, state: body.state }));
-  });
+    .post('/api/teams/:id/providers/oauth/xai/device/poll', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = (await jsonBody(c)) as { state?: unknown };
+      if (typeof body.state !== 'string' || body.state === '') {
+        throw new HttpError(400, 'state required');
+      }
+      return c.json(await pollXaiDeviceLogin(xaiDeviceDeps(), { teamId, state: body.state }));
+    });
 
   const codexDeviceDeps = () => ({
     db: ctx.db,
@@ -1229,7 +1236,7 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     states: ctx.codexDeviceStates,
   });
 
-  app.post('/api/teams/:id/providers/oauth/openai-codex/device', async (c) => {
+  const sub11 = new Hono().post('/api/teams/:id/providers/oauth/openai-codex/device', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     const started = await startCodexDeviceLogin(codexDeviceDeps(), {
@@ -1239,126 +1246,127 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     return c.json(started);
   });
 
-  app.post('/api/teams/:id/providers/oauth/openai-codex/device/poll', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = (await jsonBody(c)) as { state?: unknown };
-    if (typeof body.state !== 'string' || body.state === '') {
-      throw new HttpError(400, 'state required');
-    }
-    return c.json(await pollCodexDeviceLogin(codexDeviceDeps(), { teamId, state: body.state }));
-  });
-
-  app.post('/api/teams/:id/providers/oauth/:preset/authorize', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const origin = c.req.header('origin') ?? requestOrigin(c);
-    try {
-      const { authorizationUrl } = startOAuthAuthorize(oauthDeps(), {
-        teamId,
-        presetId: c.req.param('preset'),
-        origin,
-      });
-      return c.json({ authorizationUrl });
-    } catch (err) {
-      if (err instanceof OAuthFlowError) {
-        if (err.reason === 'unknown-family') throw new HttpError(404, err.message);
-        if (err.reason === 'not-configured') throw new HttpError(400, err.message);
+  const sub12 = new Hono()
+    .post('/api/teams/:id/providers/oauth/openai-codex/device/poll', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = (await jsonBody(c)) as { state?: unknown };
+      if (typeof body.state !== 'string' || body.state === '') {
+        throw new HttpError(400, 'state required');
       }
-      throw err;
-    }
-  });
+      return c.json(await pollCodexDeviceLogin(codexDeviceDeps(), { teamId, state: body.state }));
+    })
 
-  app.get('/api/oauth/callback', async (c) => {
-    const code = c.req.query('code');
-    if (code !== undefined && code !== '') registerSecretValue(code);
-    const state = c.req.query('state') ?? '';
-    const landingFor = (kind: OAuthStateKind | undefined) =>
-      kind === 'github-connection'
-        ? { path: '/app/project/new', flag: '&github=connection' }
-        : kind === 'mcp-connector'
-          ? { path: '/app/resources/mcp-servers', flag: '' }
-          : { path: '/app/resources/providers', flag: '' };
-    const landing = (
-      origin: string | undefined,
-      kind: OAuthStateKind | undefined,
-      result: string,
-    ) => {
-      const target = landingFor(kind);
-      return c.redirect(`${origin ?? ''}${target.path}?${result}${target.flag}`, 302);
-    };
-    const badStateLanding = (err: OAuthFlowError) =>
-      landing(err.origin, err.kind, 'oauth=error&reason=state');
-    if (c.req.query('error') !== undefined || code === undefined || code === '') {
+    .post('/api/teams/:id/providers/oauth/:preset/authorize', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const origin = c.req.header('origin') ?? requestOrigin(c);
       try {
-        const { origin, kind } = abortOAuthCallback(oauthDeps(), state);
-        return landing(origin, kind, 'oauth=error&reason=denied');
+        const { authorizationUrl } = startOAuthAuthorize(oauthDeps(), {
+          teamId,
+          presetId: c.req.param('preset'),
+          origin,
+        });
+        return c.json({ authorizationUrl });
       } catch (err) {
-        if (err instanceof OAuthFlowError && err.reason === 'bad-state') {
-          return badStateLanding(err);
+        if (err instanceof OAuthFlowError) {
+          if (err.reason === 'unknown-family') throw new HttpError(404, err.message);
+          if (err.reason === 'not-configured') throw new HttpError(400, err.message);
         }
         throw err;
       }
-    }
-    try {
-      const outcome = await completeOAuthCallback(oauthDeps(), {
-        code,
-        state,
-        iss: c.req.query('iss'),
-        createdBy: ctx.user.id,
-      });
-      if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
-      const result =
-        outcome.kind === 'provider'
-          ? `oauth=connected&provider=${outcome.presetId}`
-          : outcome.kind === 'mcp-connector'
-            ? `oauth=connected&connector=${outcome.connectorId}`
-            : 'oauth=connected';
-      return landing(outcome.origin, outcome.kind, result);
-    } catch (err) {
-      if (err instanceof OAuthFlowError) {
-        if (err.reason === 'exchange-failed' && err.origin !== undefined) {
-          return landing(err.origin, err.kind, 'oauth=error&reason=exchange');
+    })
+
+    .get('/api/oauth/callback', async (c) => {
+      const code = c.req.query('code');
+      if (code !== undefined && code !== '') registerSecretValue(code);
+      const state = c.req.query('state') ?? '';
+      const landingFor = (kind: OAuthStateKind | undefined) =>
+        kind === 'github-connection'
+          ? { path: '/app/project/new', flag: '&github=connection' }
+          : kind === 'mcp-connector'
+            ? { path: '/app/resources/mcp-servers', flag: '' }
+            : { path: '/app/resources/providers', flag: '' };
+      const landing = (
+        origin: string | undefined,
+        kind: OAuthStateKind | undefined,
+        result: string,
+      ) => {
+        const target = landingFor(kind);
+        return c.redirect(`${origin ?? ''}${target.path}?${result}${target.flag}`, 302);
+      };
+      const badStateLanding = (err: OAuthFlowError) =>
+        landing(err.origin, err.kind, 'oauth=error&reason=state');
+      if (c.req.query('error') !== undefined || code === undefined || code === '') {
+        try {
+          const { origin, kind } = abortOAuthCallback(oauthDeps(), state);
+          return landing(origin, kind, 'oauth=error&reason=denied');
+        } catch (err) {
+          if (err instanceof OAuthFlowError && err.reason === 'bad-state') {
+            return badStateLanding(err);
+          }
+          throw err;
         }
-        if (err.reason === 'conflict' && err.origin !== undefined) {
-          return landing(err.origin, err.kind, 'oauth=error&reason=conflict');
+      }
+      try {
+        const outcome = await completeOAuthCallback(oauthDeps(), {
+          code,
+          state,
+          iss: c.req.query('iss'),
+          createdBy: ctx.user.id,
+        });
+        if (outcome.kind === 'github-connection') adoptGithubProfile(ctx, ctx.team.id);
+        const result =
+          outcome.kind === 'provider'
+            ? `oauth=connected&provider=${outcome.presetId}`
+            : outcome.kind === 'mcp-connector'
+              ? `oauth=connected&connector=${outcome.connectorId}`
+              : 'oauth=connected';
+        return landing(outcome.origin, outcome.kind, result);
+      } catch (err) {
+        if (err instanceof OAuthFlowError) {
+          if (err.reason === 'exchange-failed' && err.origin !== undefined) {
+            return landing(err.origin, err.kind, 'oauth=error&reason=exchange');
+          }
+          if (err.reason === 'conflict' && err.origin !== undefined) {
+            return landing(err.origin, err.kind, 'oauth=error&reason=conflict');
+          }
+          if (err.reason === 'bad-state') return badStateLanding(err);
         }
-        if (err.reason === 'bad-state') return badStateLanding(err);
+        throw err;
       }
-      throw err;
-    }
-  });
+    })
 
-  app.post('/api/teams/:id/github/oauth/authorize', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const origin = c.req.header('origin') ?? requestOrigin(c);
-    try {
-      const { authorizationUrl } = startGithubConnectionAuthorize(oauthDeps(), {
-        teamId,
-        origin,
-      });
-      return c.json({ authorizationUrl });
-    } catch (err) {
-      if (err instanceof OAuthFlowError && err.reason === 'not-configured') {
-        throw new HttpError(400, err.message);
+    .post('/api/teams/:id/github/oauth/authorize', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const origin = c.req.header('origin') ?? requestOrigin(c);
+      try {
+        const { authorizationUrl } = startGithubConnectionAuthorize(oauthDeps(), {
+          teamId,
+          origin,
+        });
+        return c.json({ authorizationUrl });
+      } catch (err) {
+        if (err instanceof OAuthFlowError && err.reason === 'not-configured') {
+          throw new HttpError(400, err.message);
+        }
+        throw err;
       }
-      throw err;
-    }
-  });
+    })
 
-  app.get('/api/teams/:id/github/connection', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
-  });
+    .get('/api/teams/:id/github/connection', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(readGithubConnectionStatus({ db: ctx.db, box: ctx.secretBox }, teamId));
+    })
 
-  app.delete('/api/teams/:id/github/connection', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    deleteGithubConnection({ db: ctx.db, box: ctx.secretBox }, teamId);
-    return c.body(null, 204);
-  });
+    .delete('/api/teams/:id/github/connection', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      deleteGithubConnection({ db: ctx.db, box: ctx.secretBox }, teamId);
+      return c.body(null, 204);
+    });
 
   const connectionDeviceDeps = (): GithubConnectionDeviceDeps => ({
     db: ctx.db,
@@ -1368,312 +1376,339 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
     attempts: ctx.githubConnectionDeviceStates,
   });
 
-  app.post('/api/teams/:id/github/connection/device', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      await startGithubConnectionDevice(connectionDeviceDeps(), { teamId, userId: ctx.user.id }),
-    );
-  });
+  const sub13 = new Hono()
+    .post('/api/teams/:id/github/connection/device', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(
+        await startGithubConnectionDevice(connectionDeviceDeps(), { teamId, userId: ctx.user.id }),
+      );
+    })
 
-  app.post('/api/teams/:id/github/connection/device/:attempt', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const result = await pollGithubConnectionDevice(connectionDeviceDeps(), {
-      teamId,
-      userId: ctx.user.id,
-      attemptId: c.req.param('attempt'),
-    });
-    if (result.status === 'complete') adoptGithubProfile(ctx, teamId);
-    return c.json(result);
-  });
+    .post('/api/teams/:id/github/connection/device/:attempt', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const result = await pollGithubConnectionDevice(connectionDeviceDeps(), {
+        teamId,
+        userId: ctx.user.id,
+        attemptId: c.req.param('attempt'),
+      });
+      if (result.status === 'complete') adoptGithubProfile(ctx, teamId);
+      return c.json(result);
+    })
 
-  app.delete('/api/teams/:id/github/connection/device/:attempt', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    cancelGithubConnectionDevice(connectionDeviceDeps(), {
-      teamId,
-      userId: ctx.user.id,
-      attemptId: c.req.param('attempt'),
-    });
-    return c.body(null, 204);
-  });
+    .delete('/api/teams/:id/github/connection/device/:attempt', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      cancelGithubConnectionDevice(connectionDeviceDeps(), {
+        teamId,
+        userId: ctx.user.id,
+        attemptId: c.req.param('attempt'),
+      });
+      return c.body(null, 204);
+    })
 
-  app.get('/api/github/repos', async (c) => {
-    const teamId = c.req.query('teamId') ?? ctx.team.id;
-    requireTeam(ctx, teamId);
-    const access = await teamGithubToken(
-      {
-        ...githubAppOf(ctx),
-        db: ctx.db,
-        box: ctx.secretBox,
-        githubFetch: ctx.githubFetch,
-        oauthClient: ctx.oauthClient,
-      },
-      teamId,
-    );
-    if (!('token' in access)) throw notFound('github connection');
-    const fetchImpl = refreshingGithubFetch(
-      {
-        ...githubAppOf(ctx),
-        db: ctx.db,
-        box: ctx.secretBox,
-        githubFetch: ctx.githubFetch,
-        oauthClient: ctx.oauthClient,
-      },
-      ctx.githubBaseFetch ?? ctx.githubFetch ?? fetch,
-      teamId,
-    );
-    let repos: GithubUserRepo[];
-    let grantReposUrl: string | null = null;
-    if (isGithubAppUserToken(access.token)) {
-      const listed = await githubAppUserRepos(fetchImpl, access.token);
-      repos = listed.repos;
-      if (listed.installations === 0 || listed.selectionLimited) {
-        grantReposUrl = githubConnectionInstallUrl(
-          githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
-        );
+    .get('/api/github/repos', async (c) => {
+      const teamId = c.req.query('teamId') ?? ctx.team.id;
+      requireTeam(ctx, teamId);
+      const access = await teamGithubToken(
+        {
+          ...githubAppOf(ctx),
+          db: ctx.db,
+          box: ctx.secretBox,
+          githubFetch: ctx.githubFetch,
+          oauthClient: ctx.oauthClient,
+        },
+        teamId,
+      );
+      if (!('token' in access)) throw notFound('github connection');
+      const fetchImpl = refreshingGithubFetch(
+        {
+          ...githubAppOf(ctx),
+          db: ctx.db,
+          box: ctx.secretBox,
+          githubFetch: ctx.githubFetch,
+          oauthClient: ctx.oauthClient,
+        },
+        ctx.githubBaseFetch ?? ctx.githubFetch ?? fetch,
+        teamId,
+      );
+      let repos: GithubUserRepo[];
+      let grantReposUrl: string | null = null;
+      if (isGithubAppUserToken(access.token)) {
+        const listed = await githubAppUserRepos(fetchImpl, access.token);
+        repos = listed.repos;
+        if (listed.installations === 0 || listed.selectionLimited) {
+          grantReposUrl = githubConnectionInstallUrl(
+            githubAppOfDeps(ctx.mcpGithubApp === undefined ? {} : { githubApp: ctx.mcpGithubApp }),
+          );
+        }
+      } else {
+        repos = await githubUserRepos(fetchImpl, access.token);
       }
-    } else {
-      repos = await githubUserRepos(fetchImpl, access.token);
-    }
-    const q = c.req.query('q')?.trim().toLowerCase() ?? '';
-    const hits = q === '' ? repos : repos.filter((r) => r.fullName.toLowerCase().includes(q));
-    return c.json(
-      githubReposResponseSchema.parse({
-        repos: hits.map((r) => ({
-          id: r.id,
-          owner: r.owner,
-          name: r.name,
-          full_name: r.fullName,
-          private: r.isPrivate,
-        })),
-        ...(grantReposUrl !== null ? { grantReposUrl } : {}),
-      }),
-    );
-  });
+      const q = c.req.query('q')?.trim().toLowerCase() ?? '';
+      const hits = q === '' ? repos : repos.filter((r) => r.fullName.toLowerCase().includes(q));
+      return c.json(
+        githubReposResponseSchema.parse({
+          repos: hits.map((r) => ({
+            id: r.id,
+            owner: r.owner,
+            name: r.name,
+            full_name: r.fullName,
+            private: r.isPrivate,
+          })),
+          ...(grantReposUrl !== null ? { grantReposUrl } : {}),
+        }),
+      );
+    })
 
-  app.get('/api/teams/:id/mcp-connectors', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(listMcpConnectors(mcpDeps(), teamId));
-  });
+    .get('/api/teams/:id/mcp-connectors', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(listMcpConnectors(mcpDeps(), teamId));
+    })
 
-  app.post('/api/teams/:id/mcp-connectors', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(createMcpConnectorBodySchema, await jsonBody(c), 'body');
-    const created = createMcpConnector(mcpDeps(), teamId, body);
-    return c.json(await checkMcpConnector(mcpDeps(), teamId, created.id), 201);
-  });
+    .post('/api/teams/:id/mcp-connectors', zodJson(createMcpConnectorBodySchema), async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      const created = createMcpConnector(mcpDeps(), teamId, body);
+      return c.json(await checkMcpConnector(mcpDeps(), teamId, created.id), 201);
+    })
 
-  app.patch('/api/teams/:id/mcp-connectors/:cid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(patchMcpConnectorBodySchema, await jsonBody(c), 'body');
-    const { record, targetChanged } = updateMcpConnector(
-      mcpDeps(),
-      teamId,
-      c.req.param('cid'),
-      body,
-    );
-    return c.json(targetChanged ? await checkMcpConnector(mcpDeps(), teamId, record.id) : record);
-  });
+    .patch(
+      '/api/teams/:id/mcp-connectors/:cid',
+      zodJson(patchMcpConnectorBodySchema),
+      async (c) => {
+        const teamId = c.req.param('id');
+        requireTeam(ctx, teamId);
+        const body = c.req.valid('json');
+        const { record, targetChanged } = updateMcpConnector(
+          mcpDeps(),
+          teamId,
+          c.req.param('cid'),
+          body,
+        );
+        return c.json(
+          targetChanged ? await checkMcpConnector(mcpDeps(), teamId, record.id) : record,
+        );
+      },
+    )
 
-  app.delete('/api/teams/:id/mcp-connectors/:cid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!deleteMcpConnector(mcpDeps(), teamId, c.req.param('cid')))
-      throw notFound(`mcp connector ${c.req.param('cid')}`);
-    return c.body(null, 204);
-  });
+    .delete('/api/teams/:id/mcp-connectors/:cid', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!deleteMcpConnector(mcpDeps(), teamId, c.req.param('cid')))
+        throw notFound(`mcp connector ${c.req.param('cid')}`);
+      return c.body(null, 204);
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/oauth/start', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
-    return c.json(
-      await startMcpConnectorAuthorize(oauthDeps(), {
-        teamId,
-        origin: c.req.header('origin') ?? requestOrigin(c),
-        body,
-      }),
-    );
-  });
+    .post('/api/teams/:id/mcp-connectors/oauth/start', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        await startMcpConnectorAuthorize(oauthDeps(), {
+          teamId,
+          origin: c.req.header('origin') ?? requestOrigin(c),
+          body,
+        }),
+      );
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/oauth/relay/start', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
-    return c.json(
-      await startMcpOAuthRelay(oauthDeps(), {
-        teamId,
-        callerKey: relayCallerKey(c),
-        body,
-      }),
-    );
-  });
+    .post('/api/teams/:id/mcp-connectors/oauth/relay/start', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(startMcpConnectorOAuthBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        await startMcpOAuthRelay(oauthDeps(), {
+          teamId,
+          callerKey: relayCallerKey(c),
+          body,
+        }),
+      );
+    });
 
-  app.get('/api/teams/:id/mcp-connectors/oauth/relay/:flowId', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(
-      getMcpOAuthRelayStatus(oauthDeps(), {
-        teamId,
-        callerKey: relayCallerKey(c),
-        flowId: c.req.param('flowId'),
-      }),
-    );
-  });
+  const sub14 = new Hono()
+    .get('/api/teams/:id/mcp-connectors/oauth/relay/:flowId', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(
+        getMcpOAuthRelayStatus(oauthDeps(), {
+          teamId,
+          callerKey: relayCallerKey(c),
+          flowId: c.req.param('flowId'),
+        }),
+      );
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/oauth/relay/complete', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(mcpOAuthRelayCompleteBodySchema, await jsonBody(c), 'body');
-    return c.json(
-      await completeMcpOAuthRelay(oauthDeps(), {
+    .post('/api/teams/:id/mcp-connectors/oauth/relay/complete', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(mcpOAuthRelayCompleteBodySchema, await jsonBody(c), 'body');
+      return c.json(
+        await completeMcpOAuthRelay(oauthDeps(), {
+          teamId,
+          callerKey: relayCallerKey(c),
+          flowId: body.flowId,
+          query: body.query,
+        }),
+      );
+    })
+
+    .post('/api/teams/:id/mcp-connectors/oauth/relay/cancel', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(mcpOAuthRelayCancelBodySchema, await jsonBody(c), 'body');
+      cancelMcpOAuthRelay(oauthDeps(), {
         teamId,
         callerKey: relayCallerKey(c),
         flowId: body.flowId,
-        query: body.query,
-      }),
-    );
-  });
+      });
+      return c.body(null, 204);
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/oauth/relay/cancel', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(mcpOAuthRelayCancelBodySchema, await jsonBody(c), 'body');
-    cancelMcpOAuthRelay(oauthDeps(), {
-      teamId,
-      callerKey: relayCallerKey(c),
-      flowId: body.flowId,
-    });
-    return c.body(null, 204);
-  });
+    .get('/api/teams/:id/mcp-connectors/github', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(githubConnectorAvailability(mcpDeps(), teamId));
+    })
 
-  app.get('/api/teams/:id/mcp-connectors/github', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(githubConnectorAvailability(mcpDeps(), teamId));
-  });
+    .post('/api/teams/:id/mcp-connectors/github/bind', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(bindGithubConnectorBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      if (!hasGithubConnection(ctx.db, teamId)) throw new HttpError(409, 'connect GitHub first');
+      const deps = mcpDeps();
+      const target = githubConnectorTarget(deps, teamId, body.connectorId);
+      const id = bindGithubConnector(deps, teamId, target);
+      try {
+        await checkMcpConnector(deps, teamId, id);
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+      }
+      return c.json(toConnectorRecord(deps, connectorRow(deps, teamId, id)), 201);
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/github/bind', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(bindGithubConnectorBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    if (!hasGithubConnection(ctx.db, teamId)) throw new HttpError(409, 'connect GitHub first');
-    const deps = mcpDeps();
-    const target = githubConnectorTarget(deps, teamId, body.connectorId);
-    const id = bindGithubConnector(deps, teamId, target);
-    try {
-      await checkMcpConnector(deps, teamId, id);
-    } catch (err) {
-      if (!(err instanceof HttpError)) throw err;
-    }
-    return c.json(toConnectorRecord(deps, connectorRow(deps, teamId, id)), 201);
-  });
+    .post('/api/teams/:id/mcp-connectors/github/device', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = parseWith(
+        startGithubConnectorDeviceBodySchema,
+        (await jsonBody(c)) ?? {},
+        'body',
+      );
+      return c.json(
+        await startGithubConnectorDevice(mcpDeps(), connectionDeviceDeps(), {
+          teamId,
+          userId: ctx.user.id,
+          connectorId: body.connectorId,
+        }),
+      );
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/github/device', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(startGithubConnectorDeviceBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    return c.json(
-      await startGithubConnectorDevice(mcpDeps(), connectionDeviceDeps(), {
+    .post('/api/teams/:id/mcp-connectors/github/device/:attempt', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const result = await pollGithubConnectorDevice(mcpDeps(), connectionDeviceDeps(), {
         teamId,
         userId: ctx.user.id,
-        connectorId: body.connectorId,
-      }),
-    );
-  });
+        attemptId: c.req.param('attempt'),
+      });
+      if (result.status === 'complete') adoptGithubProfile(ctx, teamId);
+      return c.json(result);
+    })
 
-  app.post('/api/teams/:id/mcp-connectors/github/device/:attempt', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const result = await pollGithubConnectorDevice(mcpDeps(), connectionDeviceDeps(), {
-      teamId,
-      userId: ctx.user.id,
-      attemptId: c.req.param('attempt'),
+    .delete('/api/teams/:id/mcp-connectors/github/device/:attempt', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      cancelGithubConnectorDevice(connectionDeviceDeps(), {
+        teamId,
+        userId: ctx.user.id,
+        attemptId: c.req.param('attempt'),
+      });
+      return c.body(null, 204);
+    })
+
+    .post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json({
+        installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
+      });
+    })
+
+    .post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
+    })
+
+    .get('/api/teams/:id/secrets', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const ownerCaller = isOwnerSession(c);
+      c.header('Cache-Control', 'no-store');
+      const secrets: SecretListEntry[] = ownerCaller
+        ? listSecretsWithEnvValues(keysvc, teamId)
+        : listSecrets(keysvc, teamId);
+      return c.json(secrets);
+    })
+
+    .post('/api/teams/:id/secrets', zodJson(setSecretBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      const record = createSecret(keysvc, {
+        teamId,
+        name: body.name,
+        description: body.description ?? null,
+        value: body.value,
+        projectId: body.projectId ?? null,
+        ...(body.kind !== undefined ? { kind: body.kind } : {}),
+        ...(body.delivery !== undefined ? { delivery: body.delivery } : {}),
+        ...(body.http !== undefined ? { http: body.http } : {}),
+      });
+      return c.json(record, 201);
+    })
+
+    .patch('/api/teams/:id/secrets/:sid', zodJson(patchSecretBodySchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      const body = c.req.valid('json');
+      return c.json(updateSecret(keysvc, teamId, c.req.param('sid'), body));
+    })
+
+    .delete('/api/teams/:id/secrets/:sid', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!deleteSecret(keysvc, teamId, c.req.param('sid'))) {
+        throw notFound(`secret ${c.req.param('sid')}`);
+      }
+      return c.body(null, 204);
+    })
+
+    .post('/api/teams/:id/secret-requests', zodJson(secretRequestAnswerSchema), (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      if (!isOwnerSession(c))
+        throw new HttpError(403, 'Only the instance owner can answer a secret request');
+      const body = c.req.valid('json');
+      c.header('Cache-Control', 'no-store');
+      return c.json(answerSecretRequest(keysvc, teamId, body));
     });
-    if (result.status === 'complete') adoptGithubProfile(ctx, teamId);
-    return c.json(result);
-  });
-
-  app.delete('/api/teams/:id/mcp-connectors/github/device/:attempt', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    cancelGithubConnectorDevice(connectionDeviceDeps(), {
-      teamId,
-      userId: ctx.user.id,
-      attemptId: c.req.param('attempt'),
-    });
-    return c.body(null, 204);
-  });
-
-  app.post('/api/teams/:id/mcp-connectors/:cid/github/installations', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json({
-      installed: await githubConnectorInstalled(mcpDeps(), teamId, c.req.param('cid')),
-    });
-  });
-
-  app.post('/api/teams/:id/mcp-connectors/:cid/check', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    return c.json(await checkMcpConnector(mcpDeps(), teamId, c.req.param('cid')));
-  });
-
-  app.get('/api/teams/:id/secrets', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const ownerCaller = isOwnerSession(c);
-    c.header('Cache-Control', 'no-store');
-    return c.json(
-      ownerCaller ? listSecretsWithEnvValues(keysvc, teamId) : listSecrets(keysvc, teamId),
-    );
-  });
-
-  app.post('/api/teams/:id/secrets', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(setSecretBodySchema, await jsonBody(c), 'body');
-    const record = createSecret(keysvc, {
-      teamId,
-      name: body.name,
-      description: body.description ?? null,
-      value: body.value,
-      projectId: body.projectId ?? null,
-      ...(body.kind !== undefined ? { kind: body.kind } : {}),
-      ...(body.delivery !== undefined ? { delivery: body.delivery } : {}),
-      ...(body.http !== undefined ? { http: body.http } : {}),
-    });
-    return c.json(record, 201);
-  });
-
-  app.patch('/api/teams/:id/secrets/:sid', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    const body = parseWith(patchSecretBodySchema, await jsonBody(c), 'body');
-    return c.json(updateSecret(keysvc, teamId, c.req.param('sid'), body));
-  });
-
-  app.delete('/api/teams/:id/secrets/:sid', (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!deleteSecret(keysvc, teamId, c.req.param('sid'))) {
-      throw notFound(`secret ${c.req.param('sid')}`);
-    }
-    return c.body(null, 204);
-  });
-
-  app.post('/api/teams/:id/secret-requests', async (c) => {
-    const teamId = c.req.param('id');
-    requireTeam(ctx, teamId);
-    if (!isOwnerSession(c))
-      throw new HttpError(403, 'Only the instance owner can answer a secret request');
-    const body = parseWith(secretRequestAnswerSchema, await jsonBody(c), 'body');
-    c.header('Cache-Control', 'no-store');
-    return c.json(answerSecretRequest(keysvc, teamId, body));
-  });
+  return new Hono()
+    .route('/', sub1)
+    .route('/', sub2)
+    .route('/', sub4)
+    .route('/', sub5)
+    .route('/', sub6)
+    .route('/', sub7)
+    .route('/', sub8)
+    .route('/', sub9)
+    .route('/', sub10)
+    .route('/', sub11)
+    .route('/', sub12)
+    .route('/', sub13)
+    .route('/', sub14);
 }

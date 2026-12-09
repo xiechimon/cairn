@@ -48,7 +48,6 @@ export const backupImportResultSchema = z.object({
   restarting: z.boolean(),
   pausedImConnections: z.number().int().nonnegative(),
   pausedSchedules: z.number().int().nonnegative(),
-  pausedMailAccounts: z.number().int().nonnegative(),
   resealedCredentials: z.number().int().nonnegative(),
   clearedCredentials: z.number().int().nonnegative(),
   counts: z.object({

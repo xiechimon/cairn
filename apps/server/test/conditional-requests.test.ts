@@ -21,7 +21,6 @@ import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js'
 import { createImService } from '../src/services/im/core.js';
 import type { ImEnv } from '../src/services/im/types.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { createMailAccount } from '../src/services/mail-accounts.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
 import {
   bootServer,
@@ -225,10 +224,25 @@ describe('conditional requests on hot list endpoints', () => {
 
   test('computers', async () => {
     const s = bootServer();
-    insertMachine(s, {
+    const machineId = insertMachine(s, {
       name: 'host',
       capabilities: { computer: true, mcpServers: [], skills: [] },
     });
+    const now = nowMs();
+    s.db
+      .insert(computer)
+      .values({
+        id: newRecordId(),
+        teamId: s.team.id,
+        machineId,
+        kind: 'browser',
+        providerRef: 'agent-browser',
+        scopeKey: 'default',
+        state: 'stopped',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
     await expectConditionalGet(
       s,
       '/api/computers',
@@ -371,42 +385,6 @@ describe('sensitive list endpoints stay uncacheable', () => {
     expect(deviceRes.status).toBe(200);
     expect(deviceRes.headers.get('cache-control')).toBe('no-store');
     expect(deviceRes.headers.get('etag')).toBeNull();
-  });
-
-  test('mail accounts stay uncacheable', async () => {
-    const s = bootServer({ authToken: 'owner-token' });
-    const owner = { authorization: 'Bearer owner-token' };
-    const first = await s.app.request(`/api/teams/${s.team.id}/mail/accounts`, {
-      headers: owner,
-    });
-    expect(first.status).toBe(200);
-    expect(first.headers.get('cache-control')).toBe('no-store');
-    expect(first.headers.get('etag')).toBeNull();
-    expect((await first.json()) as { accounts: unknown[] }).toEqual({ accounts: [] });
-
-    createMailAccount(
-      { db: s.db, box: s.secretBox },
-      {
-        teamId: s.team.id,
-        userId: s.user.id,
-        body: {
-          address: 'owner@example.com',
-          imapHost: 'imap.example.com',
-          imapPort: 993,
-          smtpHost: 'smtp.example.com',
-          smtpPort: 465,
-          password: 'secret',
-          wakeMode: 'all',
-        },
-      },
-    );
-    const res = await s.app.request(`/api/teams/${s.team.id}/mail/accounts`, {
-      headers: { ...owner, 'if-none-match': BOGUS_TAG },
-    });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('cache-control')).toBe('no-store');
-    expect(res.headers.get('etag')).toBeNull();
-    expect(JSON.stringify(await res.json())).toContain('owner@example.com');
   });
 });
 

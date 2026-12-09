@@ -5,13 +5,12 @@ import {
   type PairingCodeResponse,
   pairingLink,
   type RemoteRoute,
-  type WebRtcConfigResponse,
 } from '@cairn/shared';
 import { Smartphone } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { fetchWithSession, signOutSession } from '../api/auth.js';
+import { signOutSession } from '../api/auth.js';
 import {
   useClerkAuthConfig,
   useOwnerPasswordState,
@@ -19,7 +18,6 @@ import {
   useRemoteDevices,
   useRemoteMutations,
   useRemoteRoutes,
-  useWebRtcConfig,
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -51,8 +49,6 @@ import {
   pairingCandidateLabel,
   pairingCandidates,
 } from '../lib/pairing-origin.js';
-import type { WebRtcConnectionStatus } from '../lib/webrtc-recovery.js';
-import { startWebRtcSignalSession, type WebRtcSignalSession } from '../lib/webrtc-session.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { PageShell } from '../pages/shell.js';
 import {
@@ -63,7 +59,6 @@ import {
   RowText,
   RowTitle,
 } from '../resources/parts.js';
-import { WebRtcDirectSection } from '../resources/webrtc-remote-section.js';
 
 export const REMOTE_ACCESS_ROUTE = 'remote-access';
 
@@ -322,33 +317,14 @@ export function resolveRemoteAccessState(input: {
   live: boolean;
   routesData: { routes: RemoteRoute[]; environmentId: string } | undefined;
   origin: string;
-  webrtcConfig: WebRtcConfigResponse | undefined;
-  webrtcHostEnabled: boolean;
-  webrtcStatus: WebRtcConnectionStatus;
 }) {
-  const wsSignalEnabled = isWebSocketSignalUrl(input.webrtcConfig?.signalUrl);
   const routes = input.routesData?.routes ?? [];
-  const baseCandidates =
-    input.routesData === undefined ? [] : pairingCandidates(routes, input.origin);
-  const candidates =
-    input.routesData !== undefined && wsSignalEnabled && baseCandidates.length === 0
-      ? [{ origin: input.origin, source: 'page' as const }]
-      : baseCandidates;
+  const candidates = input.routesData === undefined ? [] : pairingCandidates(routes, input.origin);
   const pairingBlocked = input.live && input.routesData !== undefined && candidates.length === 0;
-  const serverHostOnline = !input.webrtcHostEnabled && input.webrtcConfig?.hostOnline === true;
-  const displayStatus: WebRtcConnectionStatus = input.webrtcHostEnabled
-    ? input.webrtcStatus
-    : serverHostOnline
-      ? 'online'
-      : 'offline';
-  const allowManualToggle = !(serverHostOnline && wsSignalEnabled);
   return {
-    wsSignalEnabled,
     routes,
     candidates,
     pairingBlocked,
-    displayStatus,
-    allowManualToggle,
   };
 }
 
@@ -358,7 +334,6 @@ export function RemoteAccessPage() {
   const fixture = resolveScenario(searchParams);
   const { live } = useLiveData();
   const routesQ = useRemoteRoutes(live);
-  const webrtcQ = useWebRtcConfig(live);
   const clerkConfigQ = useClerkAuthConfig(live);
   const devicesQ = useRemoteDevices(live);
   const grantsQ = usePairingGrants(live);
@@ -367,75 +342,14 @@ export function RemoteAccessPage() {
   const mutations = useRemoteMutations();
   const [pairing, setPairing] = useState<PairingCodeResponse | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const [webrtcHostEnabled, setWebrtcHostEnabled] = useState(false);
-  const [webrtcStatus, setWebrtcStatus] = useState<WebRtcConnectionStatus>('offline');
-  const [webrtcErrorDetail, setWebrtcErrorDetail] = useState<string | undefined>(undefined);
-  const webrtcSessionRef = useRef<WebRtcSignalSession | null>(null);
-  const webrtcConfig = webrtcQ.data;
   const routesSnapshotRef = useRef(routesQ.data?.routes ?? []);
   routesSnapshotRef.current = routesQ.data?.routes ?? [];
-
-  useEffect(() => {
-    if (!live || !webrtcHostEnabled || webrtcConfig === undefined) {
-      webrtcSessionRef.current?.close();
-      webrtcSessionRef.current = null;
-      if (!webrtcHostEnabled) {
-        setWebrtcStatus('offline');
-        setWebrtcErrorDetail(undefined);
-      }
-      return;
-    }
-    setWebrtcErrorDetail(undefined);
-    const session = startWebRtcSignalSession({
-      role: 'host',
-      environmentId: webrtcConfig.environmentId,
-      signalUrl: webrtcConfig.signalUrl,
-      signalToken: webrtcConfig.signalToken,
-      fetchFn: fetchWithSession,
-      routeMode: webrtcConfig.routeMode,
-      iceServers: webrtcConfig.iceServers,
-      onStatusChange: (next, detail) => {
-        setWebrtcStatus(next);
-        setWebrtcErrorDetail(detail?.message);
-      },
-      onRpc: async (method, params) => {
-        if (method === 'ping') return { ok: true, ts: Date.now() };
-        if (method === 'remote.routes') return { routes: routesSnapshotRef.current };
-        if (method === 'echo') return params ?? null;
-        throw new Error(`unknown method: ${method}`);
-      },
-    });
-    webrtcSessionRef.current = session;
-    return () => {
-      session.close();
-      if (webrtcSessionRef.current === session) webrtcSessionRef.current = null;
-    };
-  }, [
-    live,
-    webrtcHostEnabled,
-    webrtcConfig?.environmentId,
-    webrtcConfig?.routeMode,
-    webrtcConfig?.signalToken,
-    webrtcConfig?.signalUrl,
-  ]);
-
-  const handleToggleWebRtcHost = () => {
-    if (webrtcHostEnabled && webrtcStatus === 'error') {
-      void webrtcSessionRef.current?.retry();
-      return;
-    }
-    setWebrtcHostEnabled((prev) => !prev);
-  };
   const routesFailed = live && routesQ.isError && routesQ.data === undefined;
-  const { wsSignalEnabled, routes, candidates, pairingBlocked, displayStatus, allowManualToggle } =
-    resolveRemoteAccessState({
-      live,
-      routesData: routesQ.data,
-      origin: window.location.origin,
-      webrtcConfig,
-      webrtcHostEnabled,
-      webrtcStatus,
-    });
+  const { routes, candidates, pairingBlocked } = resolveRemoteAccessState({
+    live,
+    routesData: routesQ.data,
+    origin: window.location.origin,
+  });
   const devices = devicesQ.data ?? [];
   const grants = grantsQ.data ?? [];
   const [revokingDevice, setRevokingDevice] = useState<{ id: string; name: string } | null>(null);
@@ -484,18 +398,13 @@ export function RemoteAccessPage() {
     </Button>
   ) : null;
   const routesLoaded = !live || routesQ.data !== undefined;
-  const webrtcLoaded = !live || !webrtcQ.isPending;
   const pairInRoutes = routesLoaded && !pairingBlocked && routes.length > 0;
-  const pairInWebrtc = !pairInRoutes && live && webrtcConfig !== undefined;
 
   return (
     <PageShell route={REMOTE_ACCESS_ROUTE} fixture={fixture} selected="none" title={t('远程访问')}>
-      {pairButton !== null &&
-        routesLoaded &&
-        webrtcLoaded &&
-        !pairInRoutes &&
-        !pairInWebrtc &&
-        candidates.length > 0 && <div className="mt-2 flex justify-end">{pairButton}</div>}
+      {pairButton !== null && routesLoaded && !pairInRoutes && candidates.length > 0 && (
+        <div className="mt-2 flex justify-end">{pairButton}</div>
+      )}
       {passwordQ.data?.available === true && (
         <SettingsCard className="mt-3">
           <SettingsRow label={t('登录密码')} testId="sign-in-password-row">
@@ -565,24 +474,14 @@ export function RemoteAccessPage() {
           </Empty>
         )
       ) : routes.length === 0 ? (
-        wsSignalEnabled ? null : (
-          <EmptyState
-            testId="remote-routes-empty"
-            className="mt-6"
-            icon={Smartphone}
-            title={t('手机尚无法连接这台电脑')}
-          />
-        )
+        <EmptyState
+          testId="remote-routes-empty"
+          className="mt-6"
+          icon={Smartphone}
+          title={t('手机尚无法连接这台电脑')}
+        />
       ) : (
         <RemoteRoutesSection routes={routes} action={pairInRoutes ? pairButton : undefined} />
-      )}
-      {live && webrtcConfig !== undefined && (
-        <WebRtcDirectSection
-          status={displayStatus}
-          statusDetail={webrtcErrorDetail}
-          action={pairInWebrtc ? pairButton : undefined}
-          onToggleHost={allowManualToggle ? handleToggleWebRtcHost : undefined}
-        />
       )}
       {grants.length > 0 && (
         <ResourceList>
@@ -627,8 +526,6 @@ export function RemoteAccessPage() {
           pairing={pairing}
           candidates={candidates}
           environmentId={routesQ.data.environmentId}
-          signalUrl={webrtcConfig?.signalUrl}
-          signalToken={webrtcConfig?.signalToken}
           onClose={() => setPairing(null)}
         />
       )}

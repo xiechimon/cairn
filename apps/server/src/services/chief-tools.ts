@@ -18,7 +18,6 @@ import {
   fenceReportText,
   formatAttachmentToken,
   IN_PROGRESS_PHASES,
-  isMailSecretName,
   isRegisteredMachine,
   isWaitingPhase,
   oarWorkerDispatchRequestSchema,
@@ -77,7 +76,6 @@ import { suggestQuickReplies } from './chief-quick-replies.js';
 import { assertToolNotRemoved, executeRouterTool, isRouterTool } from './chief-router-tools.js';
 import { showChart, showDiff } from './chief-show.js';
 import { isOwnerTurn } from './chief-store.js';
-import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
 import {
   citedRequestText,
@@ -107,7 +105,7 @@ import {
   relayOarWorkerInput,
 } from './oar-worker-dispatch.js';
 import type { OAuthClientConfig } from './oauth.js';
-import { listedProjects, projectNotFound, teamProjectsListing } from './personal-space.js';
+import { listedProjects, projectNotFound, teamProjectsListing } from './project-scope.js';
 import {
   assertGithubRepoReachable,
   createProject,
@@ -130,7 +128,13 @@ import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js
 import { recordScheduledDelivery } from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
 import { recordLocalSkillUses } from './skill-lifecycle.js';
-import { assertAgentMayChangeSkill, createLocalSkill, updateLocalSkill } from './skills.js';
+import {
+  assertAgentMayChangeSkill,
+  createLocalSkill,
+  readSkillDocument,
+  scanTeamSkills,
+  updateLocalSkill,
+} from './skills.js';
 import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
 import { namesProject } from './team-memory.js';
@@ -1415,7 +1419,6 @@ export async function executeChiefTool(
     case 'set_secret': {
       const keysvc = { db, box: deps.box };
       const name = str(params, 'name');
-      if (isMailSecretName(name)) throw new HttpError(400, SECRET_NAME_RULE);
       const projectId = optStr(params, 'projectId') ?? null;
       const existing = listSecrets(keysvc, ctx.teamId).find(
         (s) => s.name === name && s.projectId === projectId,

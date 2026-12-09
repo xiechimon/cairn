@@ -35,7 +35,7 @@ import type { ConversationStreamHub, TeamStreamHub } from './services/events.js'
 import { toProjectRecord } from './services/git.js';
 import { listLocalApiPending } from './services/local-api-pending.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
-import { listedProjects } from './services/personal-space.js';
+import { listedProjects } from './services/project-scope.js';
 import type { VapidKeys } from './services/push.js';
 import { runScheduleNow } from './services/schedule-run.js';
 import { listSchedules } from './services/schedules.js';

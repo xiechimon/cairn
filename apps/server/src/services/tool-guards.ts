@@ -3,7 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefThread, project, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { listedProjects, projectNotFound } from './personal-space.js';
+import { listedProjects, projectNotFound } from './project-scope.js';
 
 export type ToolParams = Record<string, unknown>;
 

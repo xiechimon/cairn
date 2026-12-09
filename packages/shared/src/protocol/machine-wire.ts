@@ -444,6 +444,7 @@ export const machineOarWorkerEventSchema = z.object({
   runEpoch: z.number().int().positive(),
   clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
   appendSystemPrompt: z.string().min(1).optional(),
+  env: z.record(z.string(), z.string()).optional(),
 });
 export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
 
@@ -870,6 +871,11 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'POST',
+    path: '/api/machine/oar/secrets',
+    reason: '[design] OAR runner host-tool secret request relay for its owned session',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/oar/attachments',
     reason: '[design] OAR runner host-tool attach_file upload for its owned session',
   },
@@ -946,18 +952,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'GET',
-    path: '/api/machine/computer/{callId}/attachment',
-    reason:
-      '[design] Stage an uploaded chat attachment onto the owner computer for a live stage_attachment computer call (docs/design/coordinator-inline-files.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/computer/{callId}/attachment',
-    reason:
-      '[design] Single-use binary upload of a host file produced for a live Coordinator attach_file computer call (docs/design/coordinator-inline-files.md)',
-  },
-  {
-    method: 'GET',
     path: '/api/machine/computer/{callId}/secrets',
     reason:
       '[design] Single-use short-lived secret grant fetch for a live browser_act submit_secret computer call (docs/design/p0-1-browser-repair-vault.md)',
@@ -1008,23 +1002,5 @@ export const MACHINE_WIRE = [
     request: machinePresenceBodySchema,
     response: machinePresenceResponseSchema,
   },
-  {
-    method: 'POST',
-    path: '/api/machine/computer-skills',
-    request: machineComputerSkillsReportBodySchema,
-    response: machineComputerSkillsReportResponseSchema,
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/computer-skills/files',
-    request: machineComputerSkillUploadBodySchema,
-    response: machineOkResponseSchema,
-  },
   { method: 'GET', path: '/api/machine/stream', response: machineStreamEventSchema },
-  {
-    method: 'POST',
-    path: '/api/machine/computer/{callId}',
-    request: machineComputerFramesBodySchema,
-    response: machineComputerFramesResponseSchema,
-  },
 ] as const;

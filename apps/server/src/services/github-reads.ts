@@ -21,7 +21,7 @@ import { githubAppRegistration } from './github-app-registration.js';
 import { githubReadToken } from './github-autonomous-token.js';
 import { refreshingGithubFetch, teamUserToken } from './github-connection.js';
 import { githubConnectionInstallUrl } from './github-connection-device.js';
-import { listedProjects, projectNotFound } from './personal-space.js';
+import { listedProjects, projectNotFound } from './project-scope.js';
 
 export const GITHUB_READ_TIMEOUT_MS = 6_000;
 

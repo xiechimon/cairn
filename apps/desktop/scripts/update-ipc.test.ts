@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type DesktopUpdateState, HOST_UPDATE_STATUS_FILE } from '@cairn/shared';
@@ -9,12 +9,6 @@ import {
   readHostRollbackNotice,
 } from '../src/host-update.js';
 import { resolveWindowLocale } from '../src/locale.js';
-import {
-  markPermissionsStepDone,
-  permissionsStepDone,
-  registerOwnComputerIpc,
-  seedPermissionsStep,
-} from '../src/own-computer.js';
 import { installDesktopUpdate, type UpdateInstallMessages } from '../src/update-ipc.js';
 import { emptyUpdateState, parseUpdateState } from '../src/update-state.js';
 
@@ -118,66 +112,6 @@ describe('desktop update install IPC', () => {
       ok: false,
       reason: 'the staged update is not signed by the Cairn certificate',
     });
-  });
-
-  test('own-computer IPC stays registered in remote mode and returns null cleanly', async () => {
-    const handlers = new Map<string, (event: unknown) => unknown>();
-    registerOwnComputerIpc(
-      {
-        handle: (channel, handler) => {
-          handlers.set(channel, handler);
-        },
-      },
-      () => true,
-      null,
-    );
-    expect(await handlers.get('own-computer:permissions')?.({})).toBeNull();
-    expect(await handlers.get('own-computer:guide')?.({})).toBeNull();
-  });
-
-  test('a Mac connected to a remote host serves its own permissions, machine id and step record', async () => {
-    const handlers = new Map<string, (event: unknown) => unknown>();
-    let done = false;
-    registerOwnComputerIpc(
-      { handle: (channel, handler) => void handlers.set(channel, handler) },
-      () => true,
-      {
-        guide: async () => {},
-        permissions: async () => ({
-          accessibility: 'denied',
-          automation: 'granted',
-          screenRecording: 'denied',
-        }),
-        machineId: () => 'm-laptop',
-        stepDone: () => done,
-        markStepDone: () => {
-          done = true;
-        },
-      },
-    );
-    expect(await handlers.get('own-computer:machine-id')?.({})).toBe('m-laptop');
-    expect(await handlers.get('own-computer:step-done')?.({})).toBe(false);
-    await handlers.get('own-computer:mark-step-done')?.({});
-    expect(await handlers.get('own-computer:step-done')?.({})).toBe(true);
-  });
-
-  test('the permissions step is recorded per Mac and an updated install never gets it', () => {
-    const fresh = mkdtempSync(join(tmpdir(), 'cairn-step-'));
-    const updated = mkdtempSync(join(tmpdir(), 'cairn-step-'));
-    try {
-      mkdirSync(join(updated, 'runner-home'));
-      seedPermissionsStep(fresh);
-      seedPermissionsStep(updated);
-      expect(permissionsStepDone(fresh)).toBe(false);
-      expect(permissionsStepDone(updated)).toBe(true);
-      markPermissionsStepDone(fresh);
-      mkdirSync(join(fresh, 'runner-home'));
-      seedPermissionsStep(fresh);
-      expect(permissionsStepDone(fresh)).toBe(true);
-    } finally {
-      rmSync(fresh, { recursive: true, force: true });
-      rmSync(updated, { recursive: true, force: true });
-    }
   });
 
   test('resolveWindowLocale skips unloaded hidden tray windows and caps stalled renderers', async () => {

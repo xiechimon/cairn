@@ -70,7 +70,6 @@ import {
 import { channelHref, useChannelOf } from './report-route.js';
 import { SecretRequestCard } from './secret-request-card.js';
 import { SentAttachments } from './sent-attachments.js';
-import { SkillLearningNoticeRow } from './skill-learning-cards.js';
 import { TakeoverCard } from './takeover-card.js';
 import type { ChannelMirror, GroupedRow } from './thread-activity.js';
 import { CardFailureContext, turnErrorDetail } from './turn-failure.js';
@@ -287,7 +286,6 @@ export function chiefStreamRowKey(item: GroupedRow['item'], index: number): stri
     case 'stopped':
     case 'error':
     case 'note':
-    case 'skill-learning-notice':
     case 'thread-report':
     case 'thread-message':
     case 'channel-mirror':
@@ -596,7 +594,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   if (item.kind === 'task-card') return <TaskStartedRow todoId={item.todoId} title={item.title} />;
   if (item.kind === 'runner-offline') return <RunnerOfflineRow notice={item.notice} />;
   if (item.kind === 'memory-receipt') return <MemoryReceiptRow item={item} />;
-  if (item.kind === 'skill-learning-notice') return <SkillLearningNoticeRow item={item} />;
   if (item.kind === 'note')
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE} className={EVENT_ROW_CLS}>

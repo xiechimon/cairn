@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { ComputerRelayResult, MachineAskBody, MachineAskResponse } from '@cairn/shared';
 import {
   AGENT_SKILL_CREATE_WORD,
@@ -7,7 +6,6 @@ import {
   AGENT_TOOL_SKILL_UPDATE,
   agentSkillNotPermitted,
   CONNECTOR_TOOL_PREFIX,
-  computerToolSchema,
   createSkillBodySchema,
   derivePlaceholderTitle,
   isComputerBrowserTool,
@@ -49,7 +47,6 @@ import {
 } from './coordinator-turn-capture.js';
 import { projectOfTodo } from './git.js';
 import { resolveProjectGithubLabelIds } from './github-labels.js';
-import { forwardComputerCall } from './machine-computer.js';
 import { isChiefConversation, type MachineDeps, ownedStepRow, type StepRow } from './machines.js';
 import { mcpConnectorDepsOf } from './mcp-servers.js';
 import { stepScopeProjectId } from './picked-project.js';
@@ -155,9 +152,9 @@ export async function relayComputerTool(
   stepId: string,
   name: string,
   params: Record<string, unknown>,
-  toolCallId?: string,
-  signal?: AbortSignal,
-  detachSignal?: AbortSignal,
+  _toolCallId?: string,
+  _signal?: AbortSignal,
+  _detachSignal?: AbortSignal,
 ): Promise<ComputerRelayResult> {
   const row = ownedStepRow(deps, machineId, stepId);
   refuseRestrictedTurnTool(deps.db, row.prompt, name, params, row.ownerMessageIds ?? []);
@@ -170,20 +167,9 @@ export async function relayComputerTool(
   if (row.status !== 'claimed') {
     throw new HttpError(409, 'Coordinator tools require a currently claimed turn');
   }
-  return forwardComputerCall(
-    deps,
-    machineId,
-    stepId,
-    {
-      computer: true,
-      name: computerToolSchema.parse(name),
-      toolCallId: toolCallId ?? randomUUID(),
-      params,
-    },
-    {
-      ...(signal !== undefined ? { signal } : {}),
-      ...(detachSignal !== undefined ? { detachSignal } : {}),
-    },
+  throw new HttpError(
+    410,
+    'full-desktop computer forwarding has been retired; use agent-browser tools instead',
   );
 }
 
@@ -323,8 +309,6 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
           user: deps.user,
           vapidKeys: deps.vapidKeys,
           reposDir: deps.reposDir,
-          ...(deps.mailSend !== undefined ? { sendMail: deps.mailSend } : {}),
-          ...(deps.mailRead !== undefined ? { readMail: deps.mailRead } : {}),
           ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
         },
         {

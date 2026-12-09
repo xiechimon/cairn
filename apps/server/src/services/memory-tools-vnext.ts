@@ -62,7 +62,7 @@ export const memoryWriteParamsSchema = z.object({
   oldText: z.string().optional(),
   newText: z.string().optional(),
   destination: z.string().optional(),
-  actor: z.enum(['coordinator', 'worker', 'owner', 'memory-edit', 'migration', 'consolidation']),
+  actor: z.enum(['coordinator', 'worker', 'owner', 'memory-edit', 'migration']),
   protectOwnerRule: z.boolean().optional(),
   projectId: z.string().nullable().optional(),
   version: z.string().optional(),

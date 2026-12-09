@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { mailAccount, secret } from '../src/db/schema.js';
-import { newRecordId } from '../src/lib/ids.js';
+import { secret } from '../src/db/schema.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
 import { issuePairingGrant, pairFromGrant } from '../src/services/paired-devices.js';
 import {
@@ -29,24 +28,6 @@ type Entry = { id: string; name: string; kind?: string; value?: string };
 
 async function list(): Promise<Entry[]> {
   return (await (await req(s.app, 'GET', path())).json()) as Entry[];
-}
-
-function linkMail(secretId: string): void {
-  s.db
-    .insert(mailAccount)
-    .values({
-      id: newRecordId(),
-      teamId: s.team.id,
-      userId: s.user.id,
-      provider: 'imap',
-      mailbox: 'INBOX',
-      status: 'watching',
-      generation: 1,
-      secretId,
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    .run();
 }
 
 function simulateOldBinaryValueWrite(id: string, value: string): void {
@@ -181,42 +162,6 @@ describe('environment variables next to secrets', () => {
     expect(JSON.stringify(await list())).not.toContain(SENTINEL);
     updateSecret(deps(), s.team.id, env.id, { delivery: 'plaintext', value: 'fresh' });
     expect((await list())[0]).toMatchObject({ kind: 'secret' });
-  });
-
-  test('a mail-linked row is never listed with its value or delivered, project overrides included', async () => {
-    const linked = createSecret(deps(), {
-      teamId: s.team.id,
-      name: 'GMAIL_APP_PASSWORD',
-      value: SENTINEL,
-      kind: 'env',
-    });
-    linkMail(linked.id);
-    expect(await list()).toEqual([]);
-    expect(JSON.stringify(await list())).not.toContain(SENTINEL);
-    expect(openSecretGrants(deps(), s.team.id, [linked.id], null).values).toEqual({});
-
-    const projectId = await createProject();
-    const team = createSecret(deps(), { teamId: s.team.id, name: 'TOKEN', value: 'team' });
-    for (const delivery of ['plaintext', 'http'] as const) {
-      const project = createSecret(deps(), {
-        teamId: s.team.id,
-        name: 'TOKEN',
-        value: 'project',
-        projectId,
-        delivery,
-        ...(delivery === 'http' ? { http: policy } : {}),
-      });
-      linkMail(project.id);
-      const grants = openSecretGrants(deps(), s.team.id, [team.id], projectId);
-      expect(grants.values).toEqual({ TOKEN: 'team' });
-      expect(grants.http).toEqual([]);
-      s.db
-        .update(mailAccount)
-        .set({ secretId: null })
-        .where(eq(mailAccount.secretId, project.id))
-        .run();
-      s.db.delete(secret).where(eq(secret.id, project.id)).run();
-    }
   });
 
   test('a project env overrides a team secret at runtime without revealing it', async () => {
