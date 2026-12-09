@@ -647,7 +647,11 @@ export function selectSpecs({
   const rendersPixels = productPaths.some(
     (path) => path.startsWith('apps/web/src/') && !path.endsWith('.md'),
   );
-  if (rendersPixels && !selection.includes('visual-baseline.spec.ts')) {
+  if (
+    rendersPixels &&
+    allSpecs.includes('visual-baseline.spec.ts') &&
+    !selection.includes('visual-baseline.spec.ts')
+  ) {
     selection.push('visual-baseline.spec.ts');
     selection.sort();
     reasons.push('  visual pixels → visual-baseline.spec.ts (every rendered web change)');

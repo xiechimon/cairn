@@ -412,6 +412,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const active = activeWorkerForRunner(runner.id);
     const forwarded = forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
       teamId: runner.teamId,
+      ...(active !== undefined ? { sessionId: active.id } : {}),
       ...(active?.parentChiefThreadId !== undefined
         ? { parentChiefThreadId: active.parentChiefThreadId }
         : {}),
@@ -432,7 +433,7 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
     const active = activeWorkerForRunner(runner.id);
     const forwarded = forwardOarApproval(oarControlPlaneDepsOf(ctx), {
       teamId: runner.teamId,
-      sessionId: `host-tools:${runner.id}`,
+      sessionId: active?.id ?? `host-tools:${runner.id}`,
       ...(active?.parentChiefThreadId !== undefined
         ? { parentChiefThreadId: active.parentChiefThreadId }
         : {}),

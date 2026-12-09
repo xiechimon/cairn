@@ -290,13 +290,11 @@ export function buildWorkerHostTools(
         properties: {
           path: { type: 'string', minLength: 1 },
           caption: { type: 'string', maxLength: 2000 },
-          cwd: { type: 'string', minLength: 1 },
         },
         required: ['path'],
       },
       invoke: async (args) => {
-        const cwd = typeof args.cwd === 'string' && args.cwd !== '' ? args.cwd : process.cwd();
-        const prepared = prepareFileAttachment(cwd, args);
+        const prepared = prepareFileAttachment(process.cwd(), args);
         const result = await transport.post<{
           id: string;
           key: string;
