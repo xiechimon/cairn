@@ -236,6 +236,21 @@ export function ScheduleFields({
           className="max-h-40 min-h-20 text-ui md:text-ui pointer-coarse:min-h-14"
         />
       </FormField>
+      <FormField
+        label={t('预检命令')}
+        htmlFor={`${id}-precheck`}
+        disabled={disabled}
+        help={t('退出码为 0 才会唤醒模型；失败会记录为跳过，不消耗模型额度。')}
+      >
+        <Input
+          id={`${id}-precheck`}
+          className={`${FORM_CONTROL_CLS} bg-transparent font-mono pointer-coarse:h-11`}
+          value={value.precheckCommand}
+          disabled={disabled}
+          placeholder={t('可选，例如 test -f report-needed')}
+          onChange={(event) => onChange({ ...value, precheckCommand: event.target.value })}
+        />
+      </FormField>
     </div>
   );
 }

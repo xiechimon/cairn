@@ -1,6 +1,5 @@
 import type { TodoDeliverables } from '@cairn/shared';
 import { useSyncExternalStore } from 'react';
-import type { ThreadUpdates } from '../thread-panel-model.js';
 
 export const INLINE_ARTIFACT_PREFIX = 'inline:';
 const MAX_INLINE_ENTRIES = 64;
@@ -13,7 +12,6 @@ export interface InlineArtifactMeta {
   markdown: string;
   deliverables?: TodoDeliverables;
   todoId?: string;
-  updates?: ThreadUpdates | null;
   readOnly?: boolean;
 }
 

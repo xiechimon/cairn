@@ -9,7 +9,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24.0.0"
   },
   "bin": {
     "cairn": "dist/index.mjs"
@@ -34,6 +34,8 @@
     "db:check": "node scripts/db-check.mjs"
   },
   "dependencies": {
+    "@botiverse/oar": "0.145.0",
+    "@cairn/oar-runtime": "workspace:*",
     "better-sqlite3": "13.0.3",
     "jose": "6.2.12",
     "mdast-util-from-markdown": "2.1.0",
@@ -44,10 +46,9 @@
   },
   "devDependencies": {
     "@cairn/shared": "workspace:*",
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-durable": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0",
+    "@earendil-works/chord": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-schema": "1.8.0",
     "@hono/node-server": "2.1.11",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@silvia-odwyer/photon": "0.3.3",

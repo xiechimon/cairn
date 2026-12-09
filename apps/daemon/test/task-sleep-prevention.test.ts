@@ -3,7 +3,6 @@ import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { StepJournal } from '../src/journal.js';
 import { createTaskSleepPrevention } from '../src/task-sleep-prevention.js';
 
 const roots: string[] = [];
@@ -51,22 +50,6 @@ function harness(opts: { modeFile?: string; platform?: NodeJS.Platform; enabled?
   };
 }
 
-function journal(dir: string): StepJournal {
-  return new StepJournal(join(dir, 'outbox'));
-}
-
-function claim(journal: StepJournal, stepId: string): void {
-  journal.claim({
-    stepId,
-    buildId: 'build',
-    kind: 'plan',
-    conversationId: 'conversation',
-    sessionAction: 'new',
-    prompt: null,
-    claimed: null,
-  });
-}
-
 describe('task-scoped caffeinate', () => {
   test('starts at claim and releases only after the last pending step', () => {
     const { prevention, children, events, setPending } = harness();
@@ -94,34 +77,6 @@ describe('task-scoped caffeinate', () => {
     prevention.stop();
   });
 
-  test('unknown journal state fails closed and a readable pending row re-acquires', () => {
-    const dir = tempDir();
-    const steps = journal(dir);
-    writeFileSync(join(dir, 'outbox', 'step-broken.json'), '{broken');
-    let useJournal = false;
-    const { prevention, children } = harness();
-    const withJournal = createTaskSleepPrevention({
-      enabled: true,
-      platform: 'darwin',
-      pid: 123,
-      hasPending: () => useJournal && steps.pending().length > 0,
-      spawn: preventionSpawn(children),
-    });
-    prevention.stop();
-    withJournal.sync();
-    expect(children).toHaveLength(0);
-    useJournal = true;
-    withJournal.sync();
-    expect(children).toHaveLength(0);
-    claim(steps, 's1');
-    withJournal.sync();
-    expect(children).toHaveLength(1);
-    steps.remove('s1');
-    withJournal.sync();
-    expect(children[0]?.kill).toHaveBeenCalledTimes(1);
-    withJournal.stop();
-  });
-
   test('a throwing journal read fails closed and a later readable pending row re-acquires', () => {
     const children: FakeCaffeinate[] = [];
     const events: string[] = [];
@@ -147,28 +102,6 @@ describe('task-scoped caffeinate', () => {
     prevention.sync();
     expect(children).toHaveLength(1);
     prevention.stop();
-  });
-
-  test('awaiting-upload holds and terminal removal releases', () => {
-    const dir = tempDir();
-    const steps = journal(dir);
-    claim(steps, 's1');
-    const { prevention, children } = harness();
-    const scoped = createTaskSleepPrevention({
-      enabled: true,
-      platform: 'darwin',
-      pid: 123,
-      hasPending: () => steps.pending().length > 0,
-      spawn: preventionSpawn(children),
-    });
-    prevention.stop();
-    steps.update('s1', { state: 'awaiting-upload' });
-    scoped.sync();
-    expect(children).toHaveLength(1);
-    steps.remove('s1');
-    scoped.sync();
-    expect(children[0]?.kill).toHaveBeenCalledTimes(1);
-    scoped.stop();
   });
 
   test('replaces the child once per mode change', () => {

@@ -91,17 +91,12 @@ function topMessageThreadIds(queryClient: QueryClient): Set<string> {
 function sanitizePersistedMessagesPage(page: unknown): unknown {
   if (page === null || typeof page !== 'object' || Array.isArray(page)) return page;
   const record = page as Record<string, unknown>;
-  if (
-    record.queuedMessages === undefined &&
-    record.steerPending === undefined &&
-    record.activeRun === undefined
-  ) {
+  if (record.queuedMessages === undefined && record.activeRun === undefined) {
     return page;
   }
   return {
     ...record,
     ...(record.queuedMessages !== undefined ? { queuedMessages: [] } : {}),
-    ...(record.steerPending !== undefined ? { steerPending: [] } : {}),
     ...(record.activeRun !== undefined ? { activeRun: null } : {}),
   };
 }

@@ -5,7 +5,6 @@ import { describe, expect, test } from 'vitest';
 import { pendingQuestions } from '../src/board/needs-you.js';
 import { chiefDraftKeys } from '../src/chief/draft-keys.js';
 import { unavailableModelNote } from '../src/components/settings/model-picker.js';
-import { failFactsText } from '../src/detail/fail-facts.js';
 import { EN } from '../src/i18n/en.js';
 import { translate } from '../src/i18n/translate.js';
 
@@ -27,14 +26,6 @@ describe('delete confirm, failed facts, and model picker labels', () => {
     expect(summaryClass).not.toBe('');
     expect(summaryClass).not.toContain('whitespace-nowrap');
     expect(summaryClass).not.toContain('overflow-hidden');
-  });
-
-  test('an info-card step that never opens a PR does not announce the missing PR', () => {
-    const t = (key: string, vars?: Record<string, string | number>) =>
-      key.replace(/\{(\w+)\}/g, (_m, name: string) => String(vars?.[name]));
-    expect(failFactsText({ files: null, commits: [], pr: null }, t)).toBe('');
-    expect(failFactsText({ files: 2, commits: ['a1cfe71e8'], pr: null }, t)).not.toMatch(/PR/);
-    expect(failFactsText({ files: null, commits: [], pr: 7 }, t)).toBe('PR #7');
   });
 
   test('an unavailable model pick names its provider (C20)', () => {
@@ -61,12 +52,10 @@ describe('needs-you, project links, branch labels, and layout checks', () => {
     expect(translate('en', EN, '{branch}（默认）', { branch: 'main' })).toBe('main (default)');
   });
 
-  test('project files has no route or navigation entry, while thread mentions remain', () => {
+  test('project files has no route or navigation entry', () => {
     expect(readSrc('App.tsx')).not.toContain("path: '/app/project/:id/files'");
     expect(readSrc('board/home-c.tsx')).not.toMatch(/\/app\/project\/\$\{[^}]+\}\/files/);
     expect(readSrc('api/hooks.ts')).toContain('export const useProjectFiles');
-    expect(readSrc('api/hooks.ts')).toContain('export const useBuildChangeFile');
-    expect(readSrc('board/use-thread-mentions.ts')).toContain('useProjectFiles');
   });
 
   test('full-viewport overlays size from their fixed inset edges', () => {

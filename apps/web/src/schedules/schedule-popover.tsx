@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { useApiMutations } from '../api/hooks.js';
+import { useApiMutations, useAutomationRuns } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { joinMeta, relativeTime } from '../board/rel-time.js';
 import { useThreadHref } from '../board/thread-link.js';
@@ -40,11 +40,19 @@ export interface ScheduleCandidate {
 }
 
 const RUN_STATUS: Record<string, string> = {
+  accepted: '已接受',
   completed: '成功',
-  no_update: '无更新',
+  duplicate: '重复触发',
   failed: '失败',
+  no_update: '无更新',
+  paused_human_takeover: '已因人工接管暂停',
+  paused_retry_cap: '已因连续失败暂停',
   skipped: '已跳过',
+  skipped_filter: '过滤未命中',
+  skipped_precheck: '预检未通过',
+  started: '运行中',
   stopped: '已停止',
+  timed_out: '等待超时',
 };
 
 const SCHEDULE_VALIDATION_KEYS: Record<string, true> = {
@@ -215,6 +223,7 @@ function ScheduleEditor({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
+  const automationRuns = useAutomationRuns(schedule?.id ?? null, live && schedule !== null);
   const threadHref = useThreadHref();
   const taskId = useId();
   const tz = schedule?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -355,8 +364,13 @@ function ScheduleEditor({
           ? t('Cron 表达式有误')
           : null;
   const pausedNotice =
-    record?.pausedReason != null ? schedulePauseReason(record.pausedReason, t) : null;
-  const errorNotice = pausedNotice === null ? (record?.lastRunError ?? null) : null;
+    record?.pausedReason != null && record.pausedReason.trim() !== ''
+      ? schedulePauseReason(record.pausedReason, t)
+      : null;
+  const errorNotice =
+    pausedNotice === null && record?.lastRunError != null && record.lastRunError.trim() !== ''
+      ? record.lastRunError
+      : null;
   const problem = pausedNotice ?? errorNotice;
   const bodyRef = useRef<HTMLDivElement>(null);
   useScrollFade(bodyRef);
@@ -431,6 +445,41 @@ function ScheduleEditor({
               </dd>
             )}
           </dl>
+        )}
+        {schedule !== null && (live || (automationRuns.data?.length ?? 0) > 0) && (
+          <section className="flex flex-col gap-1" aria-label={t('最近运行记录')}>
+            <h3 className="m-0 text-meta font-medium text-content-tertiary">{t('最近运行记录')}</h3>
+            {automationRuns.isLoading ? (
+              <p className="m-0 text-meta text-content-tertiary">{t('正在加载运行记录…')}</p>
+            ) : automationRuns.isError ? (
+              <p role="status" className="m-0 text-meta text-destructive">
+                {t('运行记录加载失败')}
+              </p>
+            ) : (automationRuns.data?.length ?? 0) === 0 ? (
+              <p className="m-0 text-meta text-content-tertiary">{t('暂无运行记录')}</p>
+            ) : (
+              <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                {automationRuns.data?.map((run) => (
+                  <li key={run.id} className="flex items-baseline justify-between gap-2 text-meta">
+                    <span
+                      className="min-w-0 truncate text-foreground"
+                      title={run.error ?? undefined}
+                    >
+                      {t(RUN_STATUS[run.status] ?? run.status)}
+                    </span>
+                    <span className="flex-none text-content-tertiary tabular-nums">
+                      {joinMeta([
+                        relativeTime(run.createdAt, now, t),
+                        run.tokensUsed > 0
+                          ? t('{count} 个 token', { count: run.tokensUsed })
+                          : null,
+                      ])}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         )}
         {(schedule !== null || candidates.length > 0) && (
           <ScheduleFields

@@ -460,7 +460,7 @@ test('navigating to #route-coordinator opens flush at top without clipping Setti
   expect(layout?.topGap ?? 0).toBeGreaterThanOrEqual(3);
 });
 
-test('navigating to #route-compaction scrolls with scroll-mt-4 breathing room', async ({
+test('a legacy compaction rule from the API is not rendered as a routing slot', async ({
   page,
 }) => {
   await mockLive(page, { threads: [], messages: [] }, (path, route, json) => {
@@ -514,11 +514,11 @@ test('navigating to #route-compaction scrolls with scroll-mt-4 breathing room', 
     }
     return undefined;
   });
-  await page.goto('/app/settings/routing#route-compaction');
+  await page.goto('/app/settings/routing?tab=routing');
   const settings = page.getByRole('dialog', { name: '设置' });
-  const compaction = settings.getByTestId('routing-rule-compaction');
-  await expect(compaction).toBeVisible();
-  await expect(compaction).toHaveClass(/scroll-mt-4/);
+  await expect(settings.getByTestId('routing-rule-compaction')).toHaveCount(0);
+  await expect(settings.locator('#route-compaction')).toHaveCount(0);
+  await expect(settings.getByTestId('routing-rule-coordinator')).toBeVisible();
 });
 
 test('project override rows reset coordinator overrides via PATCH, disable while pending, and hide section when empty', async ({

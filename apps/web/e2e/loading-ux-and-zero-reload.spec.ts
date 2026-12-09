@@ -30,9 +30,8 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
       id: 'todo-nav',
       projectId: project.id,
       title: 'Instant thread open',
-      latestBuildId: 'b-nav',
+      latestBuildId: null,
     };
-    const build = { id: 'b-nav', todoId: todo.id, status: 'done', startedAt: 1, finishedAt: 2 };
     await mockLive(
       page,
       {
@@ -44,14 +43,6 @@ test.describe('Slice 4: zero forced reload, persisted repeat boot, and unified 2
       },
       (path, _route, json) => {
         if (path === `/api/todos/${todo.id}`) return json(todo);
-        if (path === `/api/builds/${build.id}`) return json(build);
-        if (path === `/api/builds/${build.id}/steps`) return json([]);
-        if (path === `/api/conversations/${build.id}/messages`) {
-          return json({
-            messages: [{ id: 'tm-1', role: 'assistant', content: 'Cached thread reply', createdAt: 5 }],
-            nextCursor: null,
-          });
-        }
         if (path === '/api/teams/t1/providers') {
           return json({
             presets: [],

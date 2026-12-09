@@ -9,7 +9,6 @@
     "coordinator-context",
     "coordinator-dispatch",
     "design-surface",
-    "engine-view",
     "first-run",
     "git-hosting",
     "github",
@@ -22,7 +21,6 @@
     "merge-gate",
     "mobile-web",
     "needs-you",
-    "plans-and-review",
     "projects",
     "push-notifications",
     "questions",
@@ -40,7 +38,6 @@
     "steer-queue-stop",
     "step-claim",
     "tailnet-login",
-    "thread-pr-panel",
     "token-usage"
   ]
 }

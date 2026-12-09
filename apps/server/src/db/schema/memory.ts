@@ -148,6 +148,25 @@ export const memoryEditReceipt = sqliteTable(
   ],
 );
 
+export const memoryFtsMeta = sqliteTable(
+  'memory_fts_meta',
+  {
+    docKey: text('docKey').primaryKey(),
+    teamId: text('teamId').notNull(),
+    projectId: text('projectId'),
+    scope: text('scope').notNull(),
+    relPath: text('relPath').notNull(),
+    sha256: text('sha256').notNull(),
+    mtimeMs: integer('mtimeMs').notNull(),
+    size: integer('size').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+  },
+  (t) => [
+    index('memory_fts_meta_scope_idx').on(t.teamId, t.projectId, t.scope),
+    uniqueIndex('memory_fts_meta_path_idx').on(t.teamId, t.projectId, t.scope, t.relPath),
+  ],
+);
+
 export const memoryWriteReceipt = sqliteTable(
   'memory_write_receipt',
   {

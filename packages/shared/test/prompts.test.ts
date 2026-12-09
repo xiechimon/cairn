@@ -198,7 +198,7 @@ describe('task decisions reach the agent through one renderer', () => {
   const ROOT = join(import.meta.dirname, '..', '..', '..');
   const SOURCE_DIRS = ['apps/server/src', 'apps/daemon/src', 'apps/web/src', 'packages/shared/src'];
   const RENDERER_HOME = 'packages/shared/src/records/prompts.ts';
-  const RENDERER_CALLERS = ['apps/daemon/src/step-prompt.ts'];
+  const RENDERER_CALLERS: string[] = [];
 
   function sourceFiles(dir: string): string[] {
     return readdirSync(dir).flatMap((name) => {

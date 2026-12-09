@@ -5,6 +5,11 @@ import { chiefThread, project, schedule, todo } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { webhookTokenMatches } from '../lib/webhook-token.js';
+import {
+  automationTriggerKey,
+  evaluateAutomationIngress,
+  recordAutomationDuplicate,
+} from './automation-pipeline.js';
 import type { TeamStreamHub } from './events.js';
 import { projectOfTodo } from './git.js';
 import { notifyScheduleClock } from './schedules.js';
@@ -20,10 +25,17 @@ export type ScheduleWebhookResult =
 
 const DELIVERY_HISTORY_LIMIT = 50;
 
+function objectValue(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
 export function fireScheduleWebhook(
   deps: ScheduleWebhookDeps,
   token: string,
   deliveryIdHeader: string | undefined,
+  input: { payload?: unknown; headers?: Record<string, string>; parseError?: boolean } = {},
 ): ScheduleWebhookResult {
   const row = deps.db
     .select()
@@ -73,20 +85,56 @@ export function fireScheduleWebhook(
   if (row.kind !== 'webhook' || !row.enabled || !targetActive) {
     return { result: 'ignored', deliveryId };
   }
+  const bodyObject = objectValue(input.payload);
+  const filterPayload = {
+    ...bodyObject,
+    payload: input.payload ?? null,
+    headers: input.headers ?? {},
+  };
+  const causedByAutomationId =
+    typeof bodyObject.causedByAutomationId === 'string'
+      ? bodyObject.causedByAutomationId
+      : (input.headers?.['x-cairn-automation-id'] ?? null);
+  const triggerKey = automationTriggerKey({
+    triggerKind: 'webhook',
+    deliveryId,
+    payload: input.payload ?? null,
+  });
+  const deliveries = row.webhookDeliveries ?? [];
+  if (deliveries.includes(deliveryId)) {
+    recordAutomationDuplicate(deps.db, row, {
+      triggerKind: 'webhook',
+      causedByAutomationId,
+      error: 'duplicate webhook delivery',
+    });
+    return { result: 'duplicate', deliveryId };
+  }
+  if (
+    (input.parseError === true && row.triggerSpec?.filter !== undefined) ||
+    evaluateAutomationIngress(deps.db, row, {
+      triggerKind: 'webhook',
+      triggerKey,
+      causedByAutomationId,
+      payload: filterPayload,
+    }) !== 'accept'
+  ) {
+    return { result: 'ignored', deliveryId };
+  }
   const result = deps.db.transaction(
     (tx) => {
       const fresh = tx.select().from(schedule).where(eq(schedule.id, row.id)).get();
       if (!fresh || fresh.kind !== 'webhook' || !fresh.enabled) {
         return 'ignored' as const;
       }
-      const deliveries = fresh.webhookDeliveries ?? [];
-      if (deliveries.includes(deliveryId)) return 'duplicate' as const;
+      const freshDeliveries = fresh.webhookDeliveries ?? [];
+      if (freshDeliveries.includes(deliveryId)) return 'duplicate' as const;
       const now = nowMs();
       tx.update(schedule)
         .set({
-          webhookDeliveries: [...deliveries, deliveryId].slice(-DELIVERY_HISTORY_LIMIT),
+          webhookDeliveries: [...freshDeliveries, deliveryId].slice(-DELIVERY_HISTORY_LIMIT),
           webhookLastUsedAt: now,
           nextRunAt: now,
+          lastTriggerKey: triggerKey,
         })
         .where(eq(schedule.id, row.id))
         .run();

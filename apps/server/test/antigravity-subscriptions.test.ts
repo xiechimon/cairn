@@ -3,10 +3,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   antigravitySubscription,
-  build as buildTable,
   machine as machineTable,
   pairedDevice,
-  step as stepTable,
   team,
 } from '../src/db/schema.js';
 import { sha256Hex } from '../src/lib/crypto.js';
@@ -24,12 +22,9 @@ import {
   bootServer,
   insertAntigravitySubscription,
   insertMachine,
-  postProject,
   req,
-  seedRoute,
   type TestServer,
 } from './helpers.js';
-import { insertStepFixture } from './step-groups-fixture.js';
 
 function attachLiveVerifier(
   s: TestServer,
@@ -1137,112 +1132,6 @@ describe('antigravity subscriptions REST & model sources', () => {
     expect(await (await req(s.app, 'GET', path)).json()).toMatchObject([
       { runnerId, runnerLogin: 'missing_local_login' },
     ]);
-  });
-
-  test('refuses disabling or deleting an account with running tasks and lists step history', async () => {
-    const s = bootServer({ githubFetch: async () => new Response('[]') });
-    disposables.push(() => s.dispose());
-    const machineId = insertMachine(s, {
-      name: 'agy-box',
-      capabilities: {
-        mcpServers: [],
-        skills: [],
-        antigravity: {
-          installed: true,
-          authenticated: false,
-          models: DEFAULT_ANTIGRAVITY_MODELS.map(({ id, name }) => ({ id, name })),
-        },
-      },
-    });
-    seedRoute(s, 'session', { provider: 'antigravity', modelId: 'gemini-4-carbon', machineId });
-    const created = await req(s.app, 'POST', `/api/teams/${s.team.id}/antigravity-subscriptions`, {
-      label: 'Token Key',
-      token: `AIzaSyA${'z'.repeat(28)}`,
-    });
-    const sub = (await created.json()) as { id: string };
-
-    const projectId = await postProject(s.app, 'ag-proj');
-    const todo = (await (
-      await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
-        title: 'Task',
-        spec: 'Spec',
-      })
-    ).json()) as { id: string };
-    s.db
-      .insert(buildTable)
-      .values({
-        id: 'b-ag',
-        todoId: todo.id,
-        withPlan: false,
-        planDocId: null,
-        triggerSource: 'user',
-        createdAt: 10,
-      })
-      .run();
-    insertStepFixture(s.db, {
-      id: 's-ag',
-      buildId: 'b-ag',
-      kind: 'build',
-      status: 'claimed',
-      claimedAt: 11,
-      antigravitySubscriptionId: sub.id,
-      createdAt: 11,
-    });
-
-    const conflictDisable = await req(
-      s.app,
-      'POST',
-      `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}/disable`,
-    );
-    expect(conflictDisable.status).toBe(409);
-
-    const path = `/api/teams/${s.team.id}/antigravity-subscriptions`;
-    s.db
-      .update(antigravitySubscription)
-      .set({ expiresAt: Date.now() - 1000 })
-      .where(eq(antigravitySubscription.id, sub.id))
-      .run();
-    const replacement = await req(s.app, 'POST', path, { label: 'Replacement' });
-    expect(replacement.status).toBe(201);
-    expect(await replacement.json()).toMatchObject({ enabled: false });
-    expect(await (await req(s.app, 'GET', path)).json()).toContainEqual(
-      expect.objectContaining({ id: sub.id, enabled: true }),
-    );
-
-    s.db
-      .update(antigravitySubscription)
-      .set({ enabledAt: null })
-      .where(eq(antigravitySubscription.id, sub.id))
-      .run();
-    expect((await req(s.app, 'DELETE', `${path}/${sub.id}`)).status).toBe(409);
-
-    const stepsRes = await req(
-      s.app,
-      'GET',
-      `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}/steps`,
-    );
-    expect(stepsRes.status).toBe(200);
-    expect(((await stepsRes.json()) as { steps: Array<{ stepId: string }> }).steps[0]?.stepId).toBe(
-      's-ag',
-    );
-
-    s.db
-      .update(stepTable)
-      .set({ status: 'done', finishedAt: 20 })
-      .where(eq(stepTable.id, 's-ag'))
-      .run();
-    const disabled = await req(
-      s.app,
-      'POST',
-      `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}/disable`,
-    );
-    expect(disabled.status).toBe(200);
-    const removed = await req(
-      s.app,
-      'DELETE',
-      `/api/teams/${s.team.id}/antigravity-subscriptions/${sub.id}`,
-    );
-    expect(removed.status).toBe(204);
   });
 });
 

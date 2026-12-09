@@ -6,11 +6,10 @@ import {
   type RetryFailureClass,
   type RetryReasonCode,
   runtimeUpdateRequired,
-  UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefMessage, message, step, todo } from '../db/schema.js';
+import { build, chiefMessage, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import type { BuildDeps } from './build-core.js';
@@ -207,11 +206,6 @@ export function parkFailedBuild(
         retryParkReason: reasonCode,
       })
       .where(eq(build.id, buildId))
-      .run();
-    deps.db
-      .update(step)
-      .set({ status: 'stopped', finishedAt: now })
-      .where(and(eq(step.buildId, buildId), inArray(step.status, [...UNSTARTED_STEP_STATUSES])))
       .run();
     const inserted = deps.db
       .insert(message)

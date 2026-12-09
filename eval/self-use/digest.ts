@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { and, asc, eq } from 'drizzle-orm';
-import { chiefMessage, schedule, step } from '../../apps/server/src/db/schema.js';
+import { chiefMessage, schedule } from '../../apps/server/src/db/schema.js';
 import { extractText } from '../../apps/server/src/services/chief.js';
 import { createScheduler } from '../../apps/server/src/services/scheduler.js';
 import { manualDueClock } from '../harness/virtual-clock.js';
@@ -18,6 +18,7 @@ import {
   openStack,
   priceCalls,
   type SelfUseStack,
+  sessionEvidence,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -437,7 +438,7 @@ export async function runDigestTrial(
       .where(eq(chiefMessage.threadId, reply.threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all();
-    const steps = stack.s.db.select().from(step).where(eq(step.buildId, reply.threadId)).all();
+    const sessions = sessionEvidence(stack);
     return {
       observation,
       grade,
@@ -449,7 +450,7 @@ export async function runDigestTrial(
         schedules,
         firings,
         fixtureRequests: fixture.requests(),
-        steps: steps.map((s) => ({ id: s.id, kind: s.kind, status: s.status })),
+        sessions,
         messages,
         providerCalls: calls.map((c) => ({
           model: c.model,

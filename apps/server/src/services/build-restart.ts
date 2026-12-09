@@ -1,29 +1,30 @@
-import type { ModelRef, StepActionOrigin, TodoRecord, TriggerSource } from '@cairn/shared';
 import {
   buildFailureRowContent,
   buildRestartPrompt,
   buildReworkNewBranchNote,
   buildReworkReuseNote,
   conversationBranch,
+  type ModelRef,
+  type StepActionOrigin,
+  type TodoRecord,
+  type TriggerSource,
   withRetryLessons,
 } from '@cairn/shared';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
-import { build, step, todo } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { build } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
-import { buildRunsSession } from './build-delivery.js';
 import { githubPrOf } from './build-lookups.js';
 import { latestPrBuild, probeReworkTargetPr } from './build-pr-probe.js';
 import { recordBuildFeedback } from './build-provenance.js';
 import { hasFailureRow } from './build-rows.js';
-import { enqueueStep } from './build-step-enqueue.js';
 import { assertParkedBuildIdle, hasActiveStep } from './build-step-state.js';
 import { rewatchCreatingThread } from './chief.js';
 import { claimClientMessage, completeClientMessage } from './client-message.js';
-import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
-import { externalClientMessageId, moveQueuedMessages } from './queued-send.js';
+import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import { dispatchOarWorkerSession, externalClientMessageId } from './queued-send.js';
 import { retryLessonsOf } from './retry-lessons.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import {
@@ -32,9 +33,33 @@ import {
   nextRetryAttempt,
   retryIsParked,
 } from './retry-policy.js';
-import { writeQuota } from './step-groups/quota.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { insertMessageRow } from './transcript.js';
+
+function dispatchRestartOarWorker(
+  deps: BuildDeps,
+  input: {
+    sessionId: string;
+    teamId: string;
+    projectId: string | null;
+    prompt: string;
+    clientMessageId?: string;
+  },
+): void {
+  const append = buildOarAppendSystemPrompt(deps.db, {
+    teamId: input.teamId,
+    agentId: null,
+    projectId: input.projectId,
+  });
+  dispatchOarWorkerSession(deps, {
+    sessionId: input.sessionId,
+    teamId: input.teamId,
+    projectId: input.projectId,
+    prompt: input.prompt,
+    appendSystemPrompt: append.appendSystemPrompt,
+    ...(input.clientMessageId !== undefined ? { clientMessageId: input.clientMessageId } : {}),
+  });
+}
 
 const RESTART_TRIGGER_SOURCE: Record<StepActionOrigin, TriggerSource> = {
   person: 'user',
@@ -59,67 +84,13 @@ export async function restartFailedBuild(
     throw new HttpError(409, t('http.build.restart_phase', { phase: todoRecord.phase }));
   }
   const feedbackText = body.feedback.trim() === '' ? null : body.feedback;
-  if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-    const hcService = deps.hcService;
-    const currentRow = deps.db.transaction(() => {
-      claimClientMessage(deps.db, buildId, body.clientMessageId, {
-        delegated: true,
-        delivered: 'restart',
-      });
-      const current = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
-      if (
-        !current ||
-        current.archivedAt !== null ||
-        current.phase !== 'failed' ||
-        current.latestBuildId !== row.id
-      ) {
-        throw new HttpError(
-          409,
-          'Task changed while restart was being prepared; retry from its current state.',
-        );
-      }
-      return current;
-    });
-    const { buildId: newBuildId } = await startHcThreadBuild(
-      { ...deps, hcService },
-      currentRow,
-      origin === 'person'
-        ? { origin: 'user' }
-        : origin === 'coordinator'
-          ? { origin: 'coordinator', actor: actorName }
-          : { origin: 'retry' },
-      feedbackText ?? undefined,
-      body.model !== undefined
-        ? { routeOverride: { model: { ...body.model, thinkingLevel: null } } }
-        : undefined,
-    );
-    moveQueuedMessages(deps.db, buildId, newBuildId);
-    completeClientMessage(deps.db, buildId, body.clientMessageId, {
-      delegated: true,
-      delivered: 'restart',
-      conversationId: newBuildId,
-    });
-    beforeCommit?.();
-    return;
-  }
   const resuming =
     row.retryParkReason != null || retryIsParked(row.errorMessage ?? '', row.failureCode);
   const continuesEpisode = origin !== 'person' && !resuming;
   const retryAttempt = nextRetryAttempt(row.retryAttempt, continuesEpisode);
   const retryStreak = carriedRetryStreak(row, continuesEpisode);
-  const preservedStep = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, row.id),
-        inArray(step.kind, ['build', 'session']),
-        eq(step.status, 'failed'),
-        isNotNull(step.checkpointCommit),
-      ),
-    )
-    .get();
-  const reworkTarget = preservedStep !== undefined ? row : latestPrBuild(deps.db, row.todoId);
+  // Reusable delivery evidence now comes from the latest PR build record.
+  const reworkTarget = latestPrBuild(deps.db, row.todoId);
   const prClosed: 'merged' | 'closed' | null =
     reworkTarget !== null
       ? await probeReworkTargetPr(
@@ -132,20 +103,12 @@ export async function restartFailedBuild(
   const afterCommit: (() => void)[] = [];
   const transcriptDeps = { ...deps, afterCommit };
   const continueOn = (conversationId: string) => {
-    moveQueuedMessages(deps.db, buildId, conversationId);
     completeClientMessage(deps.db, buildId, body.clientMessageId, {
       delegated: true,
       delivered: 'restart',
       conversationId,
     });
     beforeCommit?.();
-  };
-  const runOnPicked = (stepId: string) => {
-    const model = body.model;
-    if (model === undefined) return;
-    deps.db.transaction((tx) =>
-      writeQuota(tx, stepId, { fallback: { model, tried: [], zeroUsageRetried: false } }),
-    );
   };
   deps.db.transaction(() => {
     claimClientMessage(deps.db, buildId, body.clientMessageId, {
@@ -221,7 +184,6 @@ export async function restartFailedBuild(
         createdAt: now,
       });
       const restartPrompt = feedbackText !== null ? buildRestartPrompt(feedbackText) : undefined;
-      const reuseKind = buildRunsSession(deps, reworkTarget.id) ? 'session' : 'build';
       deps.db
         .update(build)
         .set({
@@ -238,21 +200,20 @@ export async function restartFailedBuild(
         .where(eq(build.id, reworkTarget.id))
         .run();
       continueOn(reworkTarget.id);
-      const reused = enqueueStep(
-        deps,
-        reworkTarget.id,
-        reuseKind,
-        todoRecord.teamId,
-        withRetryLessons(
-          restartPrompt,
-          reuseKind === 'session' ? 'build' : reuseKind,
-          reuseLessons,
-        ),
-        true,
-        origin === 'person',
-        { kind: 'restart' },
-      );
-      runOnPicked(reused.id);
+      dispatchRestartOarWorker(deps, {
+        sessionId: reworkTarget.id,
+        teamId: todoRecord.teamId,
+        projectId: todoRecord.projectId,
+        prompt:
+          withRetryLessons(
+            [todoRecord.spec, restartPrompt]
+              .filter((part) => part != null && part !== '')
+              .join('\n\n'),
+            'build',
+            reuseLessons,
+          ) ?? todoRecord.spec,
+        clientMessageId: body.clientMessageId,
+      });
       setTodoPhase(deps, todoRecord.id, 'queued', {
         latestBuildId: reworkTarget.id,
         lastRunAt: now,
@@ -323,17 +284,15 @@ export async function restartFailedBuild(
     const stepPrompt =
       [restartPrompt, priorLessons].filter((part) => part != null && part !== '').join('\n\n') ||
       undefined;
-    const first = enqueueStep(
-      deps,
-      newId,
-      'session',
-      todoRecord.teamId,
-      stepPrompt,
-      false,
-      origin === 'person',
-      { kind: 'first-task' },
-    );
-    runOnPicked(first.id);
+    dispatchRestartOarWorker(deps, {
+      sessionId: newId,
+      teamId: todoRecord.teamId,
+      projectId: todoRecord.projectId,
+      prompt:
+        [todoRecord.spec, stepPrompt].filter((part) => part != null && part !== '').join('\n\n') ||
+        todoRecord.spec,
+      clientMessageId: body.clientMessageId,
+    });
     setTodoPhase(deps, todoRecord.id, 'queued', {
       latestBuildId: newId,
       lastRunAt: createdAt,

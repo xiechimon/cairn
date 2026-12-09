@@ -1,3 +1,6 @@
+import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type {
   GithubRepoRef,
   GitIdentity,
@@ -10,23 +13,25 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import {
+  BRAND,
   DELIVERABLES_MESSAGE_PREFIX,
   deliverablesMessageSchema,
+  ENV_VARS,
   IN_PROGRESS_PHASES,
   missingSetupCommand,
+  type StreamFileRecord,
+  streamFileRecordSchema,
   systemRowOf,
   WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, isNull, like, sql } from 'drizzle-orm';
-import { cacheTtlMsFor, resolveCacheRetentionTier } from '../coordinator/runtime/cold-slim.js';
+import { and, asc, desc, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
 import {
   build,
+  machine,
   message,
-  step,
-  stepQuota,
-  stepUsage,
+  session,
   todo,
   todoGithubLabel,
   tokenUsage,
@@ -35,8 +40,6 @@ import type { FetchLike } from '../lib/github.js';
 import type { GithubWriteToken } from '../lib/github-token.js';
 import { nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
-import { BLOCKED_BY_HOLD } from './blockers.js';
-import { contextWindowOf } from './coordinator-mode.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import {
@@ -47,10 +50,6 @@ import {
 } from './owner-state.js';
 import type { VapidKeys } from './push.js';
 import { type RetryBuildSlice, todoRetryStateOf } from './retry-policy.js';
-import { profileForStep } from './routing-rules.js';
-import { stepQueueProjector, todoWaitOf } from './step-queue.js';
-
-type StepQueueProjector = ReturnType<typeof stepQueueProjector>;
 
 export type TodoRow = typeof todo.$inferSelect;
 
@@ -76,9 +75,185 @@ export interface TodoDeps extends CommitEffects {
   box?: SecretBox;
   githubFetch?: FetchLike;
   oauthClient?: OAuthClientConfig | null;
+  /** Cairn home directory; used to read OAR JSONL stream tails when no explicit streamsDir is supplied. */
+  homeDir?: string | null;
+  /** Test/direct injection point for the OAR stream directory. */
+  streamsDir?: string | null;
 }
 
-type QuotaWait = TodoRecord['quotaWait'];
+export type OarStatusDeps = Pick<TodoDeps, 'db' | 'homeDir' | 'streamsDir'>;
+
+type SessionRow = typeof session.$inferSelect;
+
+type Payload = Record<string, unknown>;
+
+function payloadOf(record: StreamFileRecord): Payload {
+  return typeof record.payload === 'object' &&
+    record.payload !== null &&
+    !Array.isArray(record.payload)
+    ? (record.payload as Payload)
+    : {};
+}
+
+function textOf(payload: Payload, key: string): string | null {
+  const value = payload[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+function epochOf(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+const STREAM_TAIL_BYTES = 256 * 1024;
+const STREAM_TAIL_RECORDS = 200;
+
+export function oarStreamsDirOf(deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>): string {
+  if (typeof deps.streamsDir === 'string' && deps.streamsDir !== '') return deps.streamsDir;
+  if (typeof deps.homeDir === 'string' && deps.homeDir !== '') return join(deps.homeDir, 'streams');
+  const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);
+  return join(home, 'streams');
+}
+
+/**
+ * Synchronously read the newest complete JSONL records in a bounded tail window.
+ * Status readers are sync serializers; keeping this local to the read path avoids
+ * turning todo/bootstrap APIs async while still using the same on-disk stream truth
+ * written by OarStreamStore. Corrupt or partial tail lines are ignored rather than
+ * breaking board/bootstrap reads.
+ */
+export function readOarStreamTail(
+  deps: Pick<TodoDeps, 'homeDir' | 'streamsDir'>,
+  sessionId: string,
+): StreamFileRecord[] {
+  if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return [];
+  const path = join(oarStreamsDirOf(deps), `${sessionId}.jsonl`);
+  if (!existsSync(path)) return [];
+  let fd: number | null = null;
+  try {
+    fd = openSync(path, 'r');
+    const size = fstatSync(fd).size;
+    const start = Math.max(0, size - STREAM_TAIL_BYTES);
+    const length = size - start;
+    if (length <= 0) return [];
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, start);
+    let text = buffer.toString('utf8');
+    if (start > 0) {
+      const newline = text.indexOf('\n');
+      text = newline === -1 ? '' : text.slice(newline + 1);
+    }
+    return text
+      .split('\n')
+      .flatMap((line): StreamFileRecord[] => {
+        if (line.trim() === '') return [];
+        try {
+          const parsed = streamFileRecordSchema.safeParse(JSON.parse(line));
+          return parsed.success && parsed.data.sessionId === sessionId ? [parsed.data] : [];
+        } catch {
+          return [];
+        }
+      })
+      .slice(-STREAM_TAIL_RECORDS);
+  } catch {
+    return [];
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Best-effort status read only.
+      }
+    }
+  }
+}
+
+export type OarWaitSignal =
+  | { kind: 'question' | 'approval'; requestId: string | null }
+  | { kind: 'rate-limited'; retryAt: number | null };
+
+function rateLimited(payload: Payload): boolean {
+  const haystack = [payload.failure, payload.outcome, payload.code, payload.reason, payload.message]
+    .filter((value): value is string => typeof value === 'string')
+    .join('\n')
+    .toLowerCase();
+  return (
+    haystack.includes('rate') ||
+    haystack.includes('quota') ||
+    haystack.includes('usage limit') ||
+    haystack.includes('too many requests')
+  );
+}
+
+function retryAtOf(payload: Payload): number | null {
+  return (
+    epochOf(payload.retryAt) ??
+    epochOf(payload.resumesAt) ??
+    epochOf(payload.resetAt) ??
+    epochOf(payload.retry_at)
+  );
+}
+
+/** Derive the newest unanswered wait signal from an OAR stream tail, newest record wins. */
+export function oarWaitSignalOf(records: readonly StreamFileRecord[]): OarWaitSignal | null {
+  const answered = new Set<string>();
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (record === undefined) continue;
+    const payload = payloadOf(record);
+    const requestId = textOf(payload, 'requestId');
+    if (record.kind === 'lifecycle' && payload.event === 'app_answered' && requestId !== null) {
+      answered.add(requestId);
+      continue;
+    }
+    if (
+      (record.kind === 'question' || record.kind === 'approval') &&
+      (requestId === null || !answered.has(requestId))
+    ) {
+      return { kind: record.kind, requestId };
+    }
+    if (record.kind === 'lifecycle') {
+      const outcome = textOf(payload, 'outcome') ?? textOf(payload, 'state');
+      if (outcome === 'waiting_approval') return { kind: 'approval', requestId };
+      if (outcome === 'rate_limited') return { kind: 'rate-limited', retryAt: retryAtOf(payload) };
+      if (outcome === 'completed' || outcome === 'failed' || outcome === 'aborted') return null;
+    }
+    if (record.kind === 'error' && rateLimited(payload)) {
+      return { kind: 'rate-limited', retryAt: retryAtOf(payload) };
+    }
+  }
+  return null;
+}
+
+export interface OarSessionActivity {
+  row: SessionRow;
+  tail: StreamFileRecord[];
+  wait: OarWaitSignal | null;
+  lastStreamAt: number | null;
+}
+
+export function oarSessionActivityOf(deps: OarStatusDeps, row: SessionRow): OarSessionActivity {
+  const tail = readOarStreamTail(deps, row.id);
+  const last = tail.at(-1);
+  return {
+    row,
+    tail,
+    wait: oarWaitSignalOf(tail),
+    lastStreamAt: last?.at ?? null,
+  };
+}
+
+export function workerSessionOf(db: Db, sessionId: string): SessionRow | undefined {
+  return db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.kind, 'worker')))
+    .get();
+}
 
 interface TodoUsage {
   rows: number;
@@ -187,33 +362,6 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
       if (cmd !== null) missingCommands.set(setupRow.conversationId, cmd);
     }
   }
-  const quotaWaits = new Map<string, QuotaWait>();
-  const waitingSteps =
-    latestBuildIds.length === 0
-      ? []
-      : db
-          .select({ buildId: step.buildId, block: stepQuota.quotaBlock, ran: stepQuota.ranModel })
-          .from(step)
-          .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-          .where(and(inArray(step.buildId, latestBuildIds), eq(step.status, 'waiting_quota')))
-          .all();
-  for (const waiting of waitingSteps) {
-    const block = waiting.block;
-    quotaWaits.set(
-      waiting.buildId,
-      block === null
-        ? null
-        : {
-            kind: block.kind,
-            providerId: block.providerId,
-            label: block.label,
-            modelId: waiting.ran?.modelId ?? null,
-            retryAfterMs: block.retryAfterMs,
-            probeAt: block.probeAt,
-            userResumeAt: block.userResumeAt ?? null,
-          },
-    );
-  }
   const usage = new Map<string, TodoUsage>(
     db
       .select({
@@ -233,45 +381,6 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
       .all()
       .map(({ todoId, ...sums }) => [todoId, sums]),
   );
-  const teamOf = new Map(rows.map((row) => [row.id, row.teamId]));
-  const contextByTodo = new Map<string, TodoRecord['context']>();
-  for (const row of db
-    .select({
-      todoId: build.todoId,
-      model: stepUsage.model,
-      contextTokens: stepUsage.contextTokens,
-      contextWindow: stepUsage.contextWindow,
-      compactAt: stepUsage.compactAt,
-      cacheRead: stepUsage.cacheRead,
-      cacheWrite: stepUsage.cacheWrite,
-      cacheWrite1h: stepUsage.cacheWrite1h,
-      input: stepUsage.input,
-      createdAt: stepUsage.createdAt,
-      finishedAt: step.finishedAt,
-    })
-    .from(stepUsage)
-    .innerJoin(build, eq(build.id, stepUsage.buildId))
-    .leftJoin(step, eq(step.id, stepUsage.stepId))
-    .where(and(inArray(build.todoId, ids), gt(stepUsage.contextTokens, 0)))
-    .orderBy(desc(stepUsage.createdAt))
-    .all()) {
-    if (contextByTodo.has(row.todoId) || row.contextTokens === null) continue;
-    const teamId = teamOf.get(row.todoId);
-    if (teamId === undefined) continue;
-    const contextWindow = row.contextWindow ?? contextWindowOf(db, teamId, row.model);
-    const compactAt = row.compactAt ?? undefined;
-    const ttl = cacheTtlMsFor(resolveCacheRetentionTier(), row.model, {
-      total: row.cacheWrite,
-      oneHour: row.cacheWrite1h,
-    });
-    contextByTodo.set(row.todoId, {
-      tokens: row.contextTokens,
-      contextWindow,
-      ...(compactAt !== undefined ? { compactAt } : {}),
-      ...(ttl !== null ? { resumeExpiresAt: (row.finishedAt ?? row.createdAt) + ttl } : {}),
-      cache: { read: row.cacheRead, write: row.cacheWrite, input: row.input },
-    });
-  }
   const deliverables = new Map(
     latestBuildIds.length === 0
       ? []
@@ -309,78 +418,104 @@ function todoRelations(db: Db, rows: readonly TodoRow[]) {
           .all()
           .map((row) => [row.id, row]),
   );
+  const oarSessionIds = new Set(
+    latestBuildIds.length === 0
+      ? []
+      : db
+          .select({ id: session.id })
+          .from(session)
+          .where(
+            and(
+              inArray(session.id, latestBuildIds),
+              eq(session.kind, 'worker'),
+              inArray(
+                session.teamId,
+                rows.map((row) => row.teamId),
+              ),
+            ),
+          )
+          .all()
+          .map((row) => row.id),
+  );
   const teamIds = new Set(rows.map((row) => row.teamId));
   const orchestratingIds = rows.some((row) => row.phase === 'todo')
     ? activeOrchestrationTodoIds(db, teamIds.size === 1 ? rows[0]?.teamId : undefined)
     : new Set<string>();
-  const projectors = new Map<string, StepQueueProjector>();
-  const projectorOf = (teamId: string): StepQueueProjector => {
-    const cached = projectors.get(teamId);
-    if (cached !== undefined) return cached;
-    const created = stepQueueProjector(db, teamId);
-    projectors.set(teamId, created);
-    return created;
-  };
   return (row: TodoRow) => ({
-    projectorOf,
     deliverables: row.latestBuildId === null ? undefined : deliverables.get(row.latestBuildId),
     githubLabelIds: (labels.get(row.id) ?? []).map((r) => r.labelId),
     history: (history.get(row.id) ?? []).map(({ buildId, createdAt }) => ({ buildId, createdAt })),
-    quotaWait: row.latestBuildId === null ? null : (quotaWaits.get(row.latestBuildId) ?? null),
+    oarSessionId:
+      row.latestBuildId !== null && oarSessionIds.has(row.latestBuildId)
+        ? row.latestBuildId
+        : undefined,
+    quotaWait: null,
     latestBuild: row.latestBuildId === null ? undefined : latestBuilds.get(row.latestBuildId),
     missingCommand: row.latestBuildId === null ? undefined : missingCommands.get(row.latestBuildId),
     usage: usage.get(row.id),
-    context: contextByTodo.get(row.id),
     orchestrating: orchestratingIds.has(row.id),
   });
 }
 
-function lastProgressOf(deps: Pick<TodoDeps, 'db'>, row: TodoRow): number | undefined {
-  if (row.latestBuildId === null) return undefined;
-  const claimed = deps.db
-    .select({ lastProgressAt: step.lastProgressAt, claimedAt: step.claimedAt })
-    .from(step)
-    .where(and(eq(step.buildId, row.latestBuildId), eq(step.status, 'claimed')))
-    .all();
-  const times = claimed.flatMap((s) => {
-    const at = s.lastProgressAt ?? s.claimedAt;
-    return at === null ? [] : [at];
-  });
-  return times.length === 0 ? undefined : Math.max(...times);
+function lastProgressOf(deps: OarStatusDeps, row: TodoRow): number | undefined {
+  if (
+    !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
+    row.latestBuildId === null
+  ) {
+    return undefined;
+  }
+  const sessionRow = workerSessionOf(deps.db, row.latestBuildId);
+  if (sessionRow === undefined) return undefined;
+  if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') return undefined;
+  const activity = oarSessionActivityOf(deps, sessionRow);
+  return Math.max(sessionRow.updatedAt, activity.lastStreamAt ?? 0);
 }
 
-function waitingOnOf(
-  deps: Pick<TodoDeps, 'db'>,
-  row: TodoRow,
-  projectorOf: (teamId: string) => StepQueueProjector,
-): TodoWaitingOn | undefined {
-  if (!(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) || row.latestBuildId === null)
+function waitingOnOf(deps: OarStatusDeps, row: TodoRow): TodoWaitingOn | undefined {
+  if (
+    !(IN_PROGRESS_PHASES as readonly string[]).includes(row.phase) ||
+    row.latestBuildId === null
+  ) {
     return undefined;
-  const pendingSteps = deps.db
-    .select({
-      id: step.id,
-      kind: step.kind,
-      createdAt: step.createdAt,
-      holdReason: step.holdReason,
-      holdUntil: step.holdUntil,
-    })
-    .from(step)
-    .where(and(eq(step.buildId, row.latestBuildId), eq(step.status, 'pending')))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .filter((s) => s.holdReason !== BLOCKED_BY_HOLD);
-  for (const s of pendingSteps) {
-    const wait = todoWaitOf(
-      projectorOf(row.teamId).project({
-        id: s.id,
-        createdAt: s.createdAt,
-        homeMachineId: profileForStep(deps.db, row, s.kind)?.machineId ?? null,
-        holdReason: s.holdReason,
-        holdUntil: s.holdUntil,
-      }),
-    );
-    if (wait !== undefined) return wait;
   }
+  const sessionRow = workerSessionOf(deps.db, row.latestBuildId);
+  if (sessionRow === undefined) return undefined;
+  const machineRow =
+    sessionRow.machineId === null
+      ? undefined
+      : deps.db.select().from(machine).where(eq(machine.id, sessionRow.machineId)).get();
+  const runnerOffline =
+    machineRow === undefined || machineRow.retiredAt !== null || machineRow.online !== true;
+  const machineWait = (): TodoWaitingOn => ({
+    on: 'machine',
+    retryAt: null,
+    ...(machineRow !== undefined
+      ? { waitingFor: { machineId: machineRow.id, name: machineRow.name } }
+      : {}),
+  });
+  // OAR control-plane statuses are authoritative: a quota error parks the session
+  // as `rate_limited`, a runner disconnect parks it as `parked_offline`. Derive the
+  // wait from those statuses first so stalled work is surfaced even when the stream
+  // tail has already scrolled past the originating frame.
+  if (sessionRow.status === 'rate_limited') {
+    const activity = oarSessionActivityOf(deps, sessionRow);
+    return {
+      on: 'quota',
+      retryAt: activity.wait?.kind === 'rate-limited' ? activity.wait.retryAt : null,
+    };
+  }
+  if (sessionRow.status === 'parked_offline') return machineWait();
+  if ((sessionRow.status === 'opening' || sessionRow.status === 'active') && runnerOffline) {
+    return machineWait();
+  }
+  if (sessionRow.status !== 'opening' && sessionRow.status !== 'active') return undefined;
+  const activity = oarSessionActivityOf(deps, sessionRow);
+  if (activity.wait?.kind === 'rate-limited') {
+    return { on: 'quota', retryAt: activity.wait.retryAt };
+  }
+  // Question and approval waits are surfaced through owner/needs-input state; the
+  // shared TodoWaitingOn union has no question/approval variant, so they are not
+  // misreported as machine or quota waits here.
   return undefined;
 }
 
@@ -388,20 +523,19 @@ function todoRecordOf(
   deps: Pick<TodoDeps, 'db'>,
   row: TodoRow,
   {
-    projectorOf,
     deliverables,
     githubLabelIds,
     history,
+    oarSessionId,
     quotaWait,
     latestBuild,
     missingCommand,
     usage,
-    context,
     orchestrating,
   }: ReturnType<ReturnType<typeof todoRelations>>,
   now: number,
 ): TodoRecord & { section: TodoSection | null } {
-  const waitingOn = waitingOnOf(deps, row, projectorOf);
+  const waitingOn = waitingOnOf(deps, row);
   const lastProgressAt = lastProgressOf(deps, row);
   const ownership = ownershipOf(deps.db, row);
   const retry = todoRetryStateOf(deps.db, row, latestBuild, now);
@@ -419,6 +553,7 @@ function todoRecordOf(
     orderIndex: row.orderIndex,
     githubLabelIds,
     latestBuildId: row.latestBuildId,
+    ...(oarSessionId !== undefined ? { oarSessionId } : {}),
     lastRunAt: row.lastRunAt,
     hasChanges: row.hasChanges,
     hasPlan: row.hasPlan,
@@ -458,7 +593,6 @@ function todoRecordOf(
           },
         }
       : {}),
-    ...(context !== undefined ? { context } : {}),
     ...(deliverables !== undefined ? { deliverables } : {}),
     ...(row.routeOverride != null ? { routeOverride: row.routeOverride } : {}),
     ...(row.request != null ? { request: row.request } : {}),

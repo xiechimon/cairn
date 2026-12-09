@@ -1,24 +1,7 @@
 import { CONNECTOR_TOOL_PREFIX, REQUEST_SECRET_TOOL } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { step } from '../src/db/schema.js';
-import type { MachineDeps } from '../src/services/machine-deps.js';
-import { executeRelayToolCall, relayToolRegistry } from '../src/services/machine-relay.js';
+import { relayToolRegistry } from '../src/services/machine-relay.js';
 import { createRelayToolRegistry } from '../src/services/relay-tool-registry.js';
-import { bootServer } from './helpers.js';
-
-function depsOf(s: ReturnType<typeof bootServer>): MachineDeps {
-  return {
-    db: s.db,
-    hub: s.hub,
-    convHub: s.convHub,
-    machineHub: s.machineHub,
-    box: s.secretBox,
-    user: s.user,
-    reposDir: s.reposDir,
-    attachmentsDir: s.attachmentsDir,
-    skillsDir: s.skillsDir,
-  };
-}
 
 describe('createRelayToolRegistry', () => {
   test('routes by first matching namespace and exposes namespace list', async () => {
@@ -103,51 +86,5 @@ describe('relayToolRegistry routes every tool namespace', () => {
     expect(relayToolRegistry.resolve('create_skill', 'build')?.id).toBe('worker-skills');
     expect(relayToolRegistry.resolve('update_skill', 'review')?.id).toBe('worker-skills');
     expect(relayToolRegistry.resolve('remember', 'build')?.id).toBe('worker-memory');
-  });
-
-  test('preserves HTTP error contracts via registry dispatch', async () => {
-    const s = bootServer();
-    s.db
-      .insert(step)
-      .values([
-        {
-          id: 'step-chief-pending',
-          buildId: 'missing-thread',
-          kind: 'chief',
-          status: 'pending',
-          createdAt: 1,
-          machineId: 'machine-1',
-        },
-        {
-          id: 'step-session-orphan',
-          buildId: 'missing-build',
-          kind: 'session',
-          status: 'pending',
-          createdAt: 1,
-          machineId: 'machine-1',
-        },
-      ])
-      .run();
-
-    const deps = depsOf(s);
-    await expect(
-      executeRelayToolCall(deps, 'machine-1', 'step-chief-pending', 'user_computer_nope', {}),
-    ).rejects.toMatchObject({ status: 400 });
-
-    await expect(
-      executeRelayToolCall(deps, 'machine-1', 'step-chief-pending', 'get_schedule', {}),
-    ).rejects.toMatchObject({
-      status: 400,
-      message: 'step step-chief-pending is not a chief step',
-    });
-
-    await expect(
-      executeRelayToolCall(deps, 'machine-1', 'step-session-orphan', 'thread_report', {
-        line: 'hi',
-      }),
-    ).rejects.toMatchObject({
-      name: 'NotFoundError',
-      message: 'build missing-build not found',
-    });
   });
 });

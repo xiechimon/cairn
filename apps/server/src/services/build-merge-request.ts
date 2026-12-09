@@ -1,12 +1,6 @@
-import {
-  ACTIVE_STEP_STATUSES,
-  isInfoOutput,
-  localFolderActionCommandSchema,
-  MERGE_ANNOUNCEMENT,
-  parseLocalFolderActionInstruction,
-} from '@cairn/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { build, step, todo } from '../db/schema.js';
+import { isInfoOutput, localFolderActionCommandSchema, MERGE_ANNOUNCEMENT } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { build, todo } from '../db/schema.js';
 import { conflict, HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import { systemGitOps } from '../lib/git.js';
 import { t } from '../lib/ui.js';
@@ -47,18 +41,6 @@ export function enqueueLocalFolderAction(
     buildId,
   });
   return deps.db.transaction(() => {
-    const active = deps.db
-      .select()
-      .from(step)
-      .where(and(eq(step.buildId, buildId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-      .all();
-    for (const existing of active) {
-      const parsed = parseLocalFolderActionInstruction(existing.prompt);
-      if (parsed?.action === action) {
-        return { enqueued: true as const, stepId: existing.id };
-      }
-      throw conflict('Task has an active step running; wait for it to finish first');
-    }
     const enqueued = enqueueStep(
       deps,
       buildId,
@@ -70,17 +52,6 @@ export function enqueueLocalFolderAction(
     );
     return { enqueued: true as const, stepId: enqueued.id };
   });
-}
-
-function newestMergeStepId(deps: BuildDeps, buildId: string): string | null {
-  return (
-    deps.db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, buildId), eq(step.kind, 'merge')))
-      .orderBy(desc(step.createdAt), desc(sql`rowid`))
-      .get()?.id ?? null
-  );
 }
 
 export async function requestMerge(
@@ -135,7 +106,7 @@ export async function requestMerge(
     }
     await enqueueLocalMerge(deps, buildId, projectRow.baseBranch ?? listing.defaultBranch);
     insertGateAnnouncement(deps, buildId, MERGE_ANNOUNCEMENT, actor ?? deps.user.displayName);
-    return { state: 'requested', stepId: newestMergeStepId(deps, buildId) };
+    return { state: 'requested', stepId: null };
   }
   restoreFailedReview(deps, row);
   if (todoRow.phase === 'failed') {

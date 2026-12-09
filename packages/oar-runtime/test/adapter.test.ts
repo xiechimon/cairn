@@ -1,0 +1,178 @@
+import type {
+  AvailableInstallation,
+  ControlOutcome,
+  DeliverOptions,
+  DeliverResult,
+  Frame,
+  RawEvent,
+  RequestBody,
+  RequestRecord,
+  ResponseRecord,
+  SessionOptions,
+} from '@botiverse/oar';
+import type {
+  MachineOarSessionStatusBody,
+  StreamAppendRequest,
+  StreamAppendResponse,
+} from '@cairn/shared';
+import { describe, expect, test, vi } from 'vitest';
+import { type OarRuntimeClient, type OarRuntimeSession, runOarSession } from '../src/adapter.js';
+
+const INSTALLATION: AvailableInstallation = {
+  kind: 'available',
+  via: 'executable',
+  command: '/usr/local/bin/agy',
+  version: 'test',
+};
+
+class FakeOarSession implements OarRuntimeSession {
+  readonly id = 'native-1';
+  readonly promptCalls: string[] = [];
+  private observer: ((record: RawEvent) => void) | undefined;
+  private nextSeq = 0;
+
+  rawEvents(observer: (record: RawEvent) => void): () => void {
+    this.observer = observer;
+    return () => {
+      if (this.observer === observer) this.observer = undefined;
+    };
+  }
+
+  async prompt(input: string): Promise<ControlOutcome> {
+    this.promptCalls.push(input);
+    const request = this.request('prompt-1', 'toRuntime', { kind: 'prompt', input });
+    const response = this.respond(request.id, { kind: 'accepted' });
+    this.frame([
+      { kind: 'text_delta', text: 'done', messageId: 'message-1' },
+      { kind: 'turn_ended', outcome: { kind: 'completed' } },
+    ]);
+    return { kind: 'accepted', seq: request.seq, requestId: request.id, request, response };
+  }
+
+  async deliver(input: string, options?: DeliverOptions): Promise<DeliverResult> {
+    const outcome = await this.prompt(input);
+    if (outcome.kind === 'rejected') {
+      return {
+        landed: 'rejected',
+        inputId: options?.inputId ?? 'deliver-1',
+        code: outcome.code,
+        reason: outcome.reason,
+        result: outcome,
+      };
+    }
+    return { landed: 'prompted', inputId: options?.inputId ?? 'deliver-1', result: outcome };
+  }
+
+  async dispose(): Promise<void> {}
+
+  private request(id: string, direction: 'toRuntime' | 'toApp', body: RequestBody): RequestRecord {
+    const seq = this.nextSeq++;
+    return this.emit({
+      sessionId: this.id,
+      agentPath: [],
+      seq,
+      receivedAt: 1_000 + seq,
+      kind: 'request',
+      id,
+      direction,
+      body,
+    });
+  }
+
+  private respond(requestId: string, body: ResponseRecord['body']): ResponseRecord {
+    const seq = this.nextSeq++;
+    return this.emit({
+      sessionId: this.id,
+      agentPath: [],
+      seq,
+      receivedAt: 1_000 + seq,
+      kind: 'response',
+      requestId,
+      body,
+    });
+  }
+
+  private frame(events: Frame['body']['events']): Frame {
+    const seq = this.nextSeq++;
+    return this.emit({
+      sessionId: this.id,
+      agentPath: [],
+      seq,
+      receivedAt: 1_000 + seq,
+      kind: 'frame',
+      body: { type: 'fake/frame', native: { fake: true }, events },
+    });
+  }
+
+  private emit<T extends RawEvent>(record: T): T {
+    this.observer?.(record);
+    return record;
+  }
+}
+
+describe('shared OAR session adapter', () => {
+  test('opens, prompts, maps, appends, reports, and disposes a completed session', async () => {
+    const session = new FakeOarSession();
+    const openedOptions: SessionOptions[] = [];
+    const client: OarRuntimeClient = {
+      probeInstallation: async () => INSTALLATION,
+      openSession: async (_installation, options) => {
+        openedOptions.push(options);
+        return session;
+      },
+    };
+    const appends: StreamAppendRequest[] = [];
+    let lastGlobalSeq = 0;
+    const append = vi.fn((input: StreamAppendRequest): Promise<StreamAppendResponse> => {
+      appends.push(input);
+      lastGlobalSeq += input.records.length;
+      return Promise.resolve({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq,
+      });
+    });
+    const statuses: MachineOarSessionStatusBody[] = [];
+    const reportStatus = vi.fn((input: MachineOarSessionStatusBody) => {
+      statuses.push(input);
+      return Promise.resolve();
+    });
+
+    const result = await runOarSession(
+      {
+        sessionId: 'session-1',
+        runEpoch: 1,
+        prompt: 'Inspect the repository',
+        cwd: '/tmp/project',
+      },
+      {
+        createClient: () => client,
+        append,
+        reportStatus,
+        retryBaseMs: 0,
+        retryMaxMs: 0,
+        sleep: async () => {},
+      },
+    );
+
+    expect(result).toMatchObject({
+      status: 'completed',
+      runtimeSessionId: 'native-1',
+      unackedRecords: [],
+    });
+    expect(session.promptCalls).toEqual(['Inspect the repository']);
+    expect(openedOptions).toEqual([{ cwd: '/tmp/project' }]);
+    expect(statuses).toEqual([
+      { sessionId: 'session-1', status: 'active', runtimeSessionId: 'native-1' },
+      { sessionId: 'session-1', status: 'completed' },
+    ]);
+    const records = appends.flatMap((input) => input.records);
+    expect(records.some((record) => record.kind === 'assistant')).toBe(true);
+    expect(records.at(-1)).toMatchObject({
+      kind: 'lifecycle',
+      payload: { event: 'turn_ended', outcome: 'completed' },
+    });
+  });
+});

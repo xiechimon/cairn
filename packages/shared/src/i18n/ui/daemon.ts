@@ -91,8 +91,8 @@ export const UI_DAEMON = {
   },
 
   'daemon.workspace.local_repo_unreachable': {
-    zh: 'local 形态项目无法在 Runner「{machineName}」上执行步骤：仓库路径 {repoPath} 在本机不可达（{reason}）。local 形态的仓库真值在登记机的文件系统上（ADR 0016），其它 Runner 看不到该路径——本项目只能在仓库所在 Runner 上运行。补法（任选其一）：① 把任务的钉选 Runner 改回仓库所在 Runner（或取消钉选，由该 Runner 认领）；② 跨机开发请用 GitHub 形态建项目（githubRepo 为真值）。',
-    en: 'local projects cannot run steps on Runner "{machineName}": the repository path {repoPath} is unreachable on this computer ({reason}). The source of truth for a local repository is the file system of the computer that registered it (ADR 0016), so other Runners cannot see that path—this project can only run on the Runner that holds the repository. To fix (choose one): 1) point the task\'s pinned Runner back to the Runner that holds the repository (or unpin it and let that Runner claim the task); 2) to work across computers, create a GitHub project instead (githubRepo as the source of truth).',
+    zh: 'local 形态项目无法在 Runner「{machineName}」上执行步骤：仓库路径 {repoPath} 在本机不可达（{reason}）。local 形态的仓库真值在登记机的文件系统上，其它 Runner 看不到该路径——本项目只能在仓库所在 Runner 上运行。补法（任选其一）：① 把任务的钉选 Runner 改回仓库所在 Runner（或取消钉选，由该 Runner 认领）；② 跨机开发请用 GitHub 形态建项目（githubRepo 为真值）。',
+    en: 'local projects cannot run steps on Runner "{machineName}": the repository path {repoPath} is unreachable on this computer ({reason}). The source of truth for a local repository is the file system of the computer that registered it, so other Runners cannot see that path—this project can only run on the Runner that holds the repository. To fix (choose one): 1) point the task\'s pinned Runner back to the Runner that holds the repository (or unpin it and let that Runner claim the task); 2) to work across computers, create a GitHub project instead (githubRepo as the source of truth).',
   },
   'daemon.workspace.local_reason.not_found': { zh: '路径不存在', en: 'the path does not exist' },
   'daemon.workspace.local_reason.not_git': {

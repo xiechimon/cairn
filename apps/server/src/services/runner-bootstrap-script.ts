@@ -51,7 +51,7 @@ export function buildRunnerBootstrapScript(input: {
   const serverUrl = shellQuote(input.serverUrl);
   const enrollId = shellQuote(input.enrollId);
   const pollSecret = shellQuote(input.pollSecret);
-  const peerName = shellQuote(input.peerName);
+  const _peerName = shellQuote(input.peerName);
   const wrapper = shellQuote(
     `#!/bin/sh\nPATH="$HOME/.cairn/runtime/current/bin:$PATH"\nexec node "$HOME/.cairn/current/dist/cli.mjs" start --foreground --server ${shellQuote(input.serverUrl)} --name ${shellQuote(input.peerName)}\n`,
   );

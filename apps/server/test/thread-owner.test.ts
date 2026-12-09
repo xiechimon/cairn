@@ -1,37 +1,22 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Phase, TodoOwner } from '@cairn/shared';
-import { and, eq, isNull, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import {
   build as buildTable,
-  chief,
-  chiefMessage,
-  chiefThread,
-  dueEvent,
-  gateState,
-  notification,
   project as projectTable,
-  step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import type { BuildDeps } from '../src/services/builds.js';
-import { recoverGateWake } from '../src/services/chief.js';
-import { executeChiefTool, transitionTodos } from '../src/services/chief-tools.js';
 import { listNeedsYou } from '../src/services/needs-you.js';
-import {
-  COORDINATOR_TURN_DEADLINE_MS,
-  handoffUnclaimedOwnershipWake,
-  ownershipHandoffEventId,
-  ownershipOf,
-  reconcileOwners,
-  seedOwnerCheckpoints,
-} from '../src/services/owner.js';
-import { parkFailedBuild } from '../src/services/retry-parking.js';
-import { getTodo, setTodoArchived, setTodoPhase } from '../src/services/todos.js';
+import { getTodo, setTodoArchived } from '../src/services/todos.js';
 import { askWorkerQuestion } from '../src/services/worker-questions.js';
+import { registerChiefHarness } from './chief-harness.js';
 import { bootServer, seedSessionRoute, type TestServer } from './helpers.js';
+
+registerChiefHarness();
 
 const disposables: (() => void)[] = [];
 afterAll(() => {
@@ -46,8 +31,7 @@ interface World {
   projectId: string;
   todoId: string;
   buildId: string;
-  stepId: string;
-  notified: () => number;
+  stepRow: { id: string; buildId: string; status: 'claimed' };
 }
 
 function openWorld(
@@ -67,7 +51,6 @@ function openWorld(
   const projectId = `proj-${suffix}`;
   const todoId = `todo-${suffix}`;
   const buildId = newUuidv7();
-  const stepId = newRecordId();
   s.db
     .insert(projectTable)
     .values({
@@ -122,37 +105,21 @@ function openWorld(
       prNumber: opts.prNumber ?? null,
     })
     .run();
-  s.db
-    .insert(stepTable)
-    .values({ id: stepId, buildId, kind: 'session', status: 'claimed', createdAt: nowMs() - 1 })
-    .run();
   const deps: BuildDeps = { ...s.svc, reposDir: s.reposDir, box: s.secretBox };
-  const spy = vi.spyOn(s.svc.hub, 'publishNotification');
-  return { s, deps, projectId, todoId, buildId, stepId, notified: () => spy.mock.calls.length };
-}
-
-function handoffEvent(w: World, stepId: string) {
-  return w.s.db
-    .select()
-    .from(dueEvent)
-    .where(eq(dueEvent.id, ownershipHandoffEventId(stepId)))
-    .get();
-}
-
-function wakes(w: World): string[] {
-  return w.s.db
-    .select({ prompt: stepTable.prompt })
-    .from(stepTable)
-    .where(and(eq(stepTable.kind, 'chief'), like(stepTable.prompt, `%watch:${w.todoId}%`)))
-    .all()
-    .map((row) => row.prompt ?? '');
+  return {
+    s,
+    deps,
+    projectId,
+    todoId,
+    buildId,
+    stepRow: { id: newRecordId(), buildId, status: 'claimed' },
+  };
 }
 
 async function ask(w: World, requestId: string): Promise<void> {
-  const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, w.stepId)).get()!;
   await askWorkerQuestion(
     w.deps,
-    row,
+    w.stepRow,
     {
       requestId,
       questions: [
@@ -178,7 +145,6 @@ describe('ownerOf (#3512)', () => {
     output?: 'code' | 'info';
     failure?: Failure;
     question?: boolean;
-    gate?: 'transient' | 'human' | 'ready' | 'stale';
     prNumber?: number;
     repo?: 'github' | 'local' | 'hosted';
     hasChanges?: boolean;
@@ -219,20 +185,6 @@ describe('ownerOf (#3512)', () => {
         w.s.db.update(todoTable).set({ phase: c.phase }).where(eq(todoTable.id, w.todoId)).run();
       }
     }
-    if (c.gate !== undefined) {
-      w.s.db
-        .insert(gateState)
-        .values({
-          buildId: w.buildId,
-          ready: c.gate === 'ready' || c.gate === 'stale',
-          blockers:
-            c.gate === 'ready' || c.gate === 'stale'
-              ? []
-              : [{ code: c.gate === 'human' ? 'conflict' : 'checks-pending', class: c.gate }],
-          evaluatedAt: c.gate === 'stale' ? 0 : nowMs(),
-        } as typeof gateState.$inferInsert)
-        .run();
-    }
     if (c.archived) setTodoArchived(w.deps, w.todoId, true);
     const record = getTodo(w.deps, w.todoId);
     expect(record?.owner).toBe(c.owner);
@@ -242,10 +194,9 @@ describe('ownerOf (#3512)', () => {
 describe('pending questions and the inbox read ownerOf (#3512)', () => {
   test('a question the worker is still long-polling is owner-owned before the phase flips', async () => {
     const w = openWorld({ phase: 'building' });
-    const row = w.s.db.select().from(stepTable).where(eq(stepTable.id, w.stepId)).get()!;
     const polling = askWorkerQuestion(
       w.deps,
-      row,
+      w.stepRow,
       {
         requestId: 'ask-0000000e',
         questions: [{ header: 'Scope', question: 'Which scope?', options: [{ label: 'Small' }] }],
@@ -254,7 +205,6 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
     );
     await vi.waitFor(() => expect(ownerNow(w)).toBe('owner'));
     expect(getTodo(w.deps, w.todoId)?.phase).toBe('building');
-    expect(wakes(w)).toEqual([]);
     await polling;
   });
 
@@ -271,458 +221,6 @@ describe('pending questions and the inbox read ownerOf (#3512)', () => {
       listNeedsYou(w.deps, w.s.team.id).current.map((entry) => [entry.todo.owner, entry.reason]),
     );
     expect(reasons).toEqual([[['owner', 'confirm']], [['owner', 'question']]]);
-  });
-});
-
-describe('reconcileOwners (#3512)', () => {
-  test('a failure enqueues exactly one Coordinator wake and no owner notification', () => {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'boom' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    const before = w.notified();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps);
-    reconcileOwners(w.deps, [w.todoId]);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(wakes(w)).toHaveLength(1);
-    expect(wakes(w)[0]).toMatch(/^\[wake:failed\]/);
-    expect(w.notified()).toBe(before);
-    const turn = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get();
-    const queued = w.s.db
-      .select()
-      .from(stepTable)
-      .where(eq(stepTable.id, turn?.coordinatorTurn?.stepId ?? ''))
-      .get();
-    expect(handoffEvent(w, queued?.id ?? '')?.dueAt).toBe(
-      (queued?.createdAt ?? 0) + COORDINATOR_TURN_DEADLINE_MS,
-    );
-  });
-
-  test('an unclaimed Coordinator wake hands the task back when its deadline event fires', () => {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps, [w.todoId]);
-    const turn = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get();
-    const stepId = turn?.coordinatorTurn?.stepId ?? '';
-    const queued = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
-    const before = w.notified();
-    handoffUnclaimedOwnershipWake(w.deps, stepId, (queued?.createdAt ?? 0) + 60_000);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(w.notified()).toBe(before);
-    const due = (queued?.createdAt ?? 0) + COORDINATOR_TURN_DEADLINE_MS;
-    handoffUnclaimedOwnershipWake(w.deps, stepId, due);
-    const fresh = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get();
-    expect(ownershipOf(w.s.db, fresh!, due)).toMatchObject({ owner: 'owner', reason: 'handoff' });
-    expect(w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()?.status).toBe(
-      'stopped',
-    );
-    expect(w.notified() - before).toBe(1);
-  });
-
-  test('a claimed Coordinator wake is not handed back when its deadline event fires', () => {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps, [w.todoId]);
-    const turn = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get();
-    const stepId = turn?.coordinatorTurn?.stepId ?? '';
-    const queued = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
-    w.s.db
-      .update(stepTable)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(stepTable.id, stepId))
-      .run();
-    const before = w.notified();
-    handoffUnclaimedOwnershipWake(
-      w.deps,
-      stepId,
-      (queued?.createdAt ?? 0) + COORDINATOR_TURN_DEADLINE_MS,
-    );
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(w.notified()).toBe(before);
-  });
-
-  test('a parked failure with no watch still enqueues exactly one wake', () => {
-    const w = openWorld({ phase: 'building' });
-    for (let i = 0; i < 4; i += 1) {
-      const id = newUuidv7();
-      w.s.db
-        .insert(buildTable)
-        .values({
-          id,
-          todoId: w.todoId,
-          withPlan: false,
-          prevPhase: 'todo',
-          triggerSource: 'user',
-          createdAt: nowMs() - 1000,
-          errorMessage: 'boom',
-        })
-        .run();
-      w.s.db
-        .insert(stepTable)
-        .values({
-          id: newRecordId(),
-          buildId: id,
-          kind: 'session',
-          status: 'failed',
-          createdAt: nowMs() - 1000,
-          finishedAt: nowMs() - 500,
-        })
-        .run();
-    }
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'invalid api key' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    w.s.db
-      .update(stepTable)
-      .set({ status: 'failed', finishedAt: nowMs() })
-      .where(eq(stepTable.id, w.stepId))
-      .run();
-    expect(parkFailedBuild(w.deps, w.buildId)).toBe(true);
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(wakes(w).filter((prompt) => prompt.startsWith('[wake:failed]'))).toHaveLength(1);
-  });
-
-  test('a change to owner sends one notification and no wake; an unchanged owner sends nothing', () => {
-    const w = openWorld({ phase: 'planning' });
-    const before = w.notified();
-    setTodoPhase(w.deps, w.todoId, 'confirm');
-    reconcileOwners(w.deps);
-    reconcileOwners(w.deps, [w.todoId]);
-    expect(ownerNow(w)).toBe('owner');
-    expect(w.notified() - before).toBe(1);
-    expect(wakes(w)).toHaveLength(0);
-  });
-
-  test('pending questions never wake the Coordinator and each gets its own card', async () => {
-    const w = openWorld({ phase: 'building' });
-    await ask(w, 'ask-0000000b');
-    reconcileOwners(w.deps);
-    await ask(w, 'ask-0000000c');
-    reconcileOwners(w.deps);
-    reconcileOwners(w.deps, [w.todoId]);
-    expect(ownerNow(w)).toBe('owner');
-    expect(wakes(w)).toEqual([]);
-    const cards = w.s.db
-      .select({ id: chiefMessage.id })
-      .from(chiefMessage)
-      .where(like(chiefMessage.id, 'forward-ask-%'))
-      .all()
-      .map((row) => row.id)
-      .sort();
-    expect(cards).toEqual(['forward-ask-0000000b', 'forward-ask-0000000c']);
-  });
-
-  test('a pending question that predates the change gets its card and a stale question wake is cancelled', async () => {
-    const w = openWorld({ phase: 'building' });
-    await ask(w, 'ask-0000000d');
-    w.s.db.delete(chiefMessage).where(like(chiefMessage.id, 'forward-%')).run();
-    reconcileOwners(w.deps);
-    expect(
-      w.s.db
-        .select({ id: chiefMessage.id })
-        .from(chiefMessage)
-        .where(eq(chiefMessage.id, 'forward-ask-0000000d'))
-        .all(),
-    ).toHaveLength(1);
-  });
-
-  test('a write that skips the reconciler is caught by the sweep', () => {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'boom' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    w.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, w.todoId)).run();
-    expect(wakes(w)).toHaveLength(0);
-    reconcileOwners(w.deps);
-    expect(wakes(w)).toHaveLength(1);
-    w.s.db.update(todoTable).set({ phase: 'confirm' }).where(eq(todoTable.id, w.todoId)).run();
-    const before = w.notified();
-    reconcileOwners(w.deps);
-    expect(w.notified() - before).toBe(1);
-  });
-
-  test('a migrated task that fails right after boot still wakes the Coordinator once', () => {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db.update(todoTable).set({ lastNotifiedOwner: null, lastNotifiedWork: null }).run();
-    seedOwnerCheckpoints(w.s.db);
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'boom' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps);
-    expect(wakes(w).filter((prompt) => prompt.startsWith('[wake:failed]'))).toHaveLength(1);
-  });
-
-  test('the first sweep after the migration seeds checkpoints without notifying, and repairs a coordinator-owned row into a live turn', () => {
-    const w = openWorld({ phase: 'failed', failure: 'parked' });
-    const other = newRecordId(8);
-    w.s.db
-      .insert(todoTable)
-      .values({
-        id: other,
-        teamId: w.s.team.id,
-        projectId: w.projectId,
-        title: 'Existing confirm',
-        phase: 'confirm',
-        phaseAt: nowMs(),
-        seqNum: 2,
-      })
-      .run();
-    w.s.db.update(todoTable).set({ lastNotifiedOwner: null, lastNotifiedWork: null }).run();
-    const before = w.notified();
-    seedOwnerCheckpoints(w.s.db);
-    reconcileOwners(w.deps);
-    reconcileOwners(w.deps);
-    expect(wakes(w).filter((prompt) => prompt.startsWith('[wake:failed]'))).toHaveLength(1);
-    expect(w.notified()).toBe(before);
-    const seeded = w.s.db.select().from(todoTable).all();
-    expect(seeded.every((row) => row.lastNotifiedOwner !== null)).toBe(true);
-  });
-});
-
-describe('a Coordinator turn that changes nothing hands the task to the owner (task stall class 4)', () => {
-  const coordinatorActor = {
-    kind: 'agent' as const,
-    name: 'Coordinator',
-    stopActor: 'coordinator' as const,
-  };
-
-  function failedWorld(): World {
-    const w = openWorld({ phase: 'building', failure: 'parked' });
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'PR Auto-fix needs you: review round cap (3) reached' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps);
-    return w;
-  }
-
-  function wakeStep(w: World) {
-    return w.s.db
-      .select()
-      .from(stepTable)
-      .where(and(eq(stepTable.kind, 'chief'), like(stepTable.prompt, `%watch:${w.todoId}%`)))
-      .all();
-  }
-
-  function endTurn(w: World, status: 'done' | 'failed' | 'stopped' = 'done'): void {
-    for (const row of wakeStep(w)) {
-      w.s.db
-        .update(stepTable)
-        .set({ status, finishedAt: nowMs() })
-        .where(eq(stepTable.id, row.id))
-        .run();
-    }
-  }
-
-  test.each(['done', 'failed', 'stopped'] as const)(
-    'a wake turn that ends %s with the failure unchanged hands it to the owner once',
-    (status) => {
-      const w = failedWorld();
-      expect(ownerNow(w)).toBe('coordinator');
-      expect(wakes(w)).toHaveLength(1);
-      const before = w.notified();
-      endTurn(w, status);
-      reconcileOwners(w.deps);
-      reconcileOwners(w.deps);
-      expect(ownerNow(w)).toBe('owner');
-      expect(w.notified()).toBe(before + 1);
-      expect(
-        w.s.db.select().from(notification).where(eq(notification.entityId, w.todoId)).get()?.type,
-      ).toBe('coordinator_handoff');
-      expect(wakes(w)).toHaveLength(1);
-      const inbox = listNeedsYou(w.deps, w.s.team.id).current;
-      expect(inbox.map((entry) => [entry.todo.id, entry.reason])).toEqual([[w.todoId, 'handoff']]);
-    },
-  );
-
-  test('a wake turn still running stays with the Coordinator', () => {
-    const w = failedWorld();
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('coordinator');
-  });
-
-  test('a wake never claimed after 30 minutes hands the task to the owner and cancels the wake', () => {
-    const w = failedWorld();
-    for (const row of wakeStep(w)) {
-      w.s.db
-        .update(stepTable)
-        .set({ createdAt: nowMs() - 31 * 60_000 })
-        .where(eq(stepTable.id, row.id))
-        .run();
-    }
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('owner');
-    expect(wakeStep(w).map((row) => row.status)).toEqual(['stopped']);
-  });
-
-  test.each(['pending', 'waiting_quota'] as const)(
-    'cancelling the last %s wake clears busy state and publishes the stopped step',
-    (status) => {
-      const w = failedWorld();
-      const wake = wakeStep(w)[0]!;
-      w.s.db
-        .update(stepTable)
-        .set({ status, createdAt: nowMs() - 31 * 60_000 })
-        .where(eq(stepTable.id, wake.id))
-        .run();
-      const publish = vi.spyOn(w.s.convHub, 'publishStep');
-      reconcileOwners(w.deps);
-      expect(
-        w.s.db.select().from(chiefThread).where(eq(chiefThread.id, wake.buildId)).get()?.activeRun,
-      ).toBeNull();
-      expect(publish).toHaveBeenCalledWith(
-        wake.buildId,
-        expect.objectContaining({ id: wake.id, status: 'stopped' }),
-      );
-    },
-  );
-
-  test('cancelling a stale wake keeps an active sibling busy', () => {
-    const w = failedWorld();
-    const wake = wakeStep(w)[0]!;
-    w.s.db
-      .update(stepTable)
-      .set({ createdAt: nowMs() - 31 * 60_000 })
-      .where(eq(stepTable.id, wake.id))
-      .run();
-    w.s.db
-      .insert(stepTable)
-      .values({
-        id: newRecordId(),
-        buildId: wake.buildId,
-        kind: 'chief',
-        status: 'claimed',
-        createdAt: nowMs(),
-        claimedAt: nowMs(),
-      })
-      .run();
-    reconcileOwners(w.deps);
-    expect(
-      w.s.db.select().from(chiefThread).where(eq(chiefThread.id, wake.buildId)).get()?.activeRun,
-    ).not.toBeNull();
-    expect(wakeStep(w)[0]?.status).toBe('stopped');
-  });
-
-  test('needs_you lists a pending worker question as the owner own, and answer_question still takes the owner chat answer', async () => {
-    const w = openWorld({ phase: 'building' });
-    const requestId = 'ask-owner-question';
-    await ask(w, requestId);
-    reconcileOwners(w.deps);
-    const thread = w.s.db.select().from(chiefThread).where(isNull(chiefThread.projectId)).get()!;
-    const deps = {
-      ...w.deps,
-      box: w.s.secretBox,
-      reposDir: w.s.reposDir,
-      attachmentsDir: w.s.attachmentsDir,
-      skillsDir: w.s.skillsDir,
-    };
-    const ctx = {
-      teamId: w.s.team.id,
-      userId: w.s.user.id,
-      chiefId: thread.chiefId,
-      threadId: thread.id,
-      chiefAgentId: null,
-      conversationId: thread.id,
-    };
-    const out = JSON.parse(await executeChiefTool(deps, ctx, 'needs_you', {}));
-    expect(out.items).toEqual([
-      expect.objectContaining({
-        todoId: w.todoId,
-        owner: 'owner',
-        kind: 'question',
-        questions: [
-          expect.objectContaining({
-            requestId,
-            items: [expect.objectContaining({ question: `Which scope for ${requestId}?` })],
-          }),
-        ],
-      }),
-    ]);
-    const answered = JSON.parse(
-      await executeChiefTool(deps, ctx, 'answer_question', {
-        todoId: w.todoId,
-        requestId,
-        answer: 'Small',
-      }),
-    );
-    expect(answered).toMatchObject({ todoId: w.todoId, requestId });
-  });
-
-  test('a wake the Coordinator is still running keeps the task, however long it runs', () => {
-    const w = failedWorld();
-    for (const row of wakeStep(w)) {
-      w.s.db
-        .update(stepTable)
-        .set({
-          status: 'claimed',
-          createdAt: nowMs() - 60 * 60_000,
-          claimedAt: nowMs() - 45 * 60_000,
-        })
-        .where(eq(stepTable.id, row.id))
-        .run();
-    }
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('coordinator');
-  });
-
-  test('a turn that acts on the failure changes the work and hands nothing over', () => {
-    const w = failedWorld();
-    setTodoPhase(w.deps, w.todoId, 'queued');
-    endTurn(w);
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe(null);
-  });
-
-  test('new work after a handoff wakes the Coordinator again', () => {
-    const w = failedWorld();
-    endTurn(w);
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('owner');
-    setTodoPhase(w.deps, w.todoId, 'queued');
-    setTodoPhase(w.deps, w.todoId, 'building');
-    w.s.db
-      .update(buildTable)
-      .set({ errorMessage: 'second failure' })
-      .where(eq(buildTable.id, w.buildId))
-      .run();
-    setTodoPhase(w.deps, w.todoId, 'failed');
-    reconcileOwners(w.deps);
-    expect(ownerNow(w)).toBe('coordinator');
-    expect(wakes(w)).toHaveLength(2);
-  });
-
-  test('the failed wake names the settling actions and no longer allows a silent end', () => {
-    const w = failedWorld();
-    const [prompt] = wakes(w);
-    for (const tool of ['message_thread', 'archive_todos', 'update_todo', 'blockedBy']) {
-      expect(prompt).toContain(tool);
-    }
-    expect(prompt).toMatch(/update_todo.*blockedBy.*message_thread/);
-    expect(prompt).not.toContain('否则不发消息');
   });
 });
 

@@ -52,9 +52,10 @@ const QUEUED_PREFIX = '排队中';
 const RUN_TOOL = /bash|shell|exec|command|terminal/i;
 const TASK_TOOLS = new Set([
   'create_todo',
+  'dispatch_task',
   'open_thread',
   'message_thread',
-  'schedule_todo',
+  'automations',
   'schedule_create',
 ]);
 const TASK_TOOL = /dispatch|todowrite|create_task|^task$/i;

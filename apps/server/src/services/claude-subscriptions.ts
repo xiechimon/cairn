@@ -24,7 +24,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { claudeSubscription, machine, stepSubscription } from '../db/schema.js';
+import { claudeSubscription, machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import {
@@ -91,7 +91,6 @@ async function persistClaudeAccountName(
 
 const subscriptions = new CliSubscriptionService<Row, ClaudeSubscription>({
   table: claudeSubscription,
-  stepColumn: stepSubscription.claudeSubscriptionId,
   notFoundLabel: 'Claude subscription connection',
   toRecord,
 });

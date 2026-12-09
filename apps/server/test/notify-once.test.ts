@@ -3,26 +3,22 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
 import {
+  build,
   chief,
-  chiefMessage,
   chiefThread,
+  coordinatorInput,
   dueEvent,
   externalEffect,
   imConnection,
   imTurnOrigin,
-  message,
   notification,
   pushSubscription,
   schedule,
-  step,
-  todo,
   user,
 } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import * as builds from '../src/services/builds.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
 import { announceQuestion, createOrGetQuestion } from '../src/services/chief-questions.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
 import {
   drainEffects,
   effectRegistry,
@@ -41,7 +37,6 @@ import {
 } from '../src/services/notifications.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { createSchedule } from '../src/services/schedules.js';
-import { writeSchedule } from '../src/services/step-groups/schedule.js';
 import { isDesktopActive } from '../src/services/thread-presence.js';
 import { createTodo, setTodoPhase } from '../src/services/todos.js';
 import {
@@ -51,9 +46,7 @@ import {
   postProject,
   req,
   seedSessionRoute,
-  startLegacyBuild,
 } from './helpers.js';
-import { insertStepFixture } from './step-groups-fixture.js';
 
 const cleanups: Array<() => void> = [];
 
@@ -77,7 +70,19 @@ async function setupWorld() {
   });
   const machineId = insertMachine(s);
   seedSessionRoute(s, { provider: 'p', modelId: 'm', machineId });
-  const buildId = startLegacyBuild(s, created.id, { withPlan: false });
+  const buildId = newUuidv7();
+  s.db
+    .insert(build)
+    .values({
+      id: buildId,
+      todoId: created.id,
+      withPlan: false,
+      prevPhase: created.phase,
+      triggerSource: 'user',
+      createdAt: Date.now(),
+    })
+    .run();
+  setTodoPhase(s.svc, created.id, 'queued', { latestBuildId: buildId });
   return { ...s, projectId, todoId: created.id, buildId, machineId };
 }
 
@@ -421,7 +426,19 @@ describe('notify-once presence routing', () => {
       createdBy: s.user.id,
       ownerId: s.user.id,
     });
-    startLegacyBuild(s, secondTodo.id, { withPlan: false });
+    const secondBuildId = newUuidv7();
+    s.db
+      .insert(build)
+      .values({
+        id: secondBuildId,
+        todoId: secondTodo.id,
+        withPlan: false,
+        prevPhase: secondTodo.phase,
+        triggerSource: 'user',
+        createdAt: Date.now(),
+      })
+      .run();
+    setTodoPhase(s.svc, secondTodo.id, 'queued', { latestBuildId: secondBuildId });
     moveToReview(s.svc, secondTodo.id);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(pushSpy).not.toHaveBeenCalled();
@@ -449,157 +466,6 @@ describe('notify-once presence routing', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     const row = s.db.select().from(notification).where(eq(notification.entityId, s.todoId)).get();
     expect(row?.readAt).toBeNull();
-  });
-
-  test('Chief schedule run notifies ONCE with summary or failure reason (no duplicate notifyChiefTurn) and todo_done preserves schedule_run', async () => {
-    const s = await setupWorld();
-    expect(
-      (
-        await postPresence(s, {
-          clientId: 'macbook',
-          kind: 'desktop',
-          focused: false,
-          activeThreadId: null,
-          screenLocked: false,
-          systemIdleSec: 1,
-          canNotify: true,
-          seq: 1,
-        })
-      ).status,
-    ).toBe(200);
-
-    const threadId = `chief-${newUuidv7()}`;
-    const chiefId = `chief-${s.user.id}-${s.team.id}`;
-    const now = nowMs();
-    s.db
-      .insert(chief)
-      .values({ id: chiefId, teamId: s.team.id, userId: s.user.id, createdAt: now })
-      .onConflictDoNothing()
-      .run();
-    s.db
-      .insert(chiefThread)
-      .values({
-        id: threadId,
-        chiefId,
-        userId: s.user.id,
-        teamId: s.team.id,
-        title: 'Morning check',
-        createdAt: now,
-        updatedAt: now,
-        sessionId: newUuidv7(),
-        sessionOpenedAt: now,
-      })
-      .run();
-    const sched = createSchedule(s.svc, {
-      teamId: s.team.id,
-      createdBy: s.user.id,
-      chiefThreadId: threadId,
-      kind: 'once',
-      at: now + 900_000,
-      prompt: 'Check CI status',
-      tz: 'UTC',
-    });
-    const stepId = newRecordId();
-    insertStepFixture(s.db, {
-      id: stepId,
-      buildId: threadId,
-      kind: 'chief',
-      status: 'claimed',
-      prompt: '<cairn_trigger>user</cairn_trigger>\nCheck CI status',
-      scheduleId: sched.id,
-      scheduledBy: s.user.id,
-      claimedAt: now,
-      createdAt: now,
-    });
-    s.db
-      .update(schedule)
-      .set({ lastRunStepId: stepId, lastRunStatus: 'started' })
-      .where(eq(schedule.id, sched.id))
-      .run();
-    s.db
-      .insert(chiefMessage)
-      .values({
-        id: newRecordId(),
-        threadId,
-        role: 'assistant',
-        content: 'CI is green across all 3 jobs.',
-        createdAt: now + 10,
-      })
-      .run();
-
-    const frames: Array<{
-      notification: { type: string; entityId: string; snippet: string | null };
-      delivery?: { targetClientId: string | null };
-    }> = [];
-    const stream = await openStream(s.app, s.team.id);
-    try {
-      const stepRow = s.db.select().from(step).where(eq(step.id, stepId)).get()!;
-      finishCoordinatorTurn(
-        {
-          db: s.db,
-          hub: s.hub,
-          machineHub: s.machineHub,
-          convHub: s.convHub,
-          user: s.user,
-          vapidKeys: s.vapidKeys,
-          box: s.secretBox,
-          reposDir: s.reposDir,
-          attachmentsDir: s.attachmentsDir,
-          skillsDir: s.skillsDir,
-        },
-        stepRow,
-        { status: 'success' },
-      );
-      const first = (await stream.next(
-        (ev) => ev.type === 'notification',
-        3000,
-      )) as (typeof frames)[number];
-      frames.push(first);
-      // Confirm no duplicate chief_message notification follows on the stream.
-      const maybeSecond = await stream
-        .next((ev) => ev.type === 'notification', 200)
-        .catch(() => null);
-      expect(maybeSecond).toBeNull();
-      expect(first.notification.type).toBe('schedule_run');
-      expect(first.notification.entityId).toBe(threadId);
-      expect(first.notification.snippet).toContain('CI is green');
-      expect(first.delivery?.targetClientId).toBe('macbook');
-    } finally {
-      stream.close();
-    }
-
-    // Todo schedule completion followed by todo_done must preserve schedule_run and delivery target.
-    const todoStep = s.db.select().from(step).where(eq(step.buildId, s.buildId)).get()!;
-    const todoSched = createSchedule(s.svc, {
-      teamId: s.team.id,
-      createdBy: s.user.id,
-      todoId: s.todoId,
-      kind: 'once',
-      at: now + 900_000,
-      prompt: 'Check build',
-      tz: 'UTC',
-    });
-    s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, s.todoId)).run();
-    s.db
-      .update(schedule)
-      .set({ lastRunStepId: todoStep.id, lastRunStatus: 'started' })
-      .where(eq(schedule.id, todoSched.id))
-      .run();
-    s.db.transaction((tx) => writeSchedule(tx, todoStep.id, { scheduleId: todoSched.id }));
-    s.db
-      .insert(message)
-      .values({
-        id: newRecordId(),
-        conversationId: s.buildId,
-        role: 'assistant',
-        content: 'Build finished cleanly.',
-        createdAt: now + 20,
-      })
-      .run();
-    builds.completeStep(s.svc, todoStep.id);
-    const notif = s.db.select().from(notification).where(eq(notification.entityId, s.todoId)).get();
-    expect(notif?.type).toBe('schedule_run');
-    expect(notif?.snippet).toContain('Build finished cleanly');
   });
 
   test('Chief question creates 1 notification and 0 duplicate push while desktop is active', async () => {
@@ -822,13 +688,19 @@ describe('notify-once presence routing', () => {
       .run();
     const stepId = newRecordId();
     s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
         id: stepId,
-        buildId: threadId,
-        kind: 'chief',
-        status: 'claimed',
+        threadId,
+        stepId,
+        kind: 'initial',
         ownerMessageIds: [],
+        content: 'incoming IM',
+        conversationId: null,
+        state: 'consumed',
+        attempt: 1,
+        entryId: 'entry-im-1',
+        successorStepId: null,
         createdAt: now,
       })
       .run();
@@ -1348,13 +1220,19 @@ describe('one WeChat message per task state change', () => {
     const threadId = seedChiefThread(s, 'IM thread');
     const stepId = newRecordId();
     s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
         id: stepId,
-        buildId: threadId,
-        kind: 'chief',
-        status: 'claimed',
+        threadId,
+        stepId,
+        kind: 'initial',
         ownerMessageIds: [],
+        content: 'incoming IM',
+        conversationId: null,
+        state: 'consumed',
+        attempt: 1,
+        entryId: 'entry-im-2',
+        successorStepId: null,
         createdAt: nowMs(),
       })
       .run();

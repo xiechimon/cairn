@@ -350,10 +350,10 @@ export function SidePanel({
         hidden={hidden}
         style={expanded ? undefined : ({ '--side-panel-w': `${width}px` } as CSSProperties)}
         className={cn(
-          'side-panel relative flex min-h-0 min-w-0 flex-col bg-background',
+          'side-panel flex min-h-0 min-w-0 flex-col bg-background',
           expanded
-            ? 'flex-1 border-l-0'
-            : 'w-(--side-panel-w) flex-none border-l border-border max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:border-l-0 max-[1100px]:shadow-(--floating-shadow) max-[640px]:w-full',
+            ? 'absolute inset-0 z-20 border-l-0'
+            : 'relative w-(--side-panel-w) flex-none border-l border-border max-[1100px]:absolute max-[1100px]:inset-y-0 max-[1100px]:right-0 max-[1100px]:z-(--z-panel-low) max-[1100px]:w-[min(420px,100%)] max-[1100px]:border-l-0 max-[1100px]:shadow-(--floating-shadow) max-[640px]:w-full',
           hidden && 'hidden',
         )}
       >

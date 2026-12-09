@@ -3,11 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capabilitiesResponseSchema } from '@cairn/shared';
-import { eq, like } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import * as schema from '../src/db/schema.js';
-import { chiefMessage, machine, step as stepTable, user } from '../src/db/schema.js';
+import { chiefMessage, machine, user } from '../src/db/schema.js';
 import { runGit } from '../src/lib/git.js';
 import { githubBranches } from '../src/lib/github-branches.js';
 import {
@@ -19,7 +19,6 @@ import {
 import { newRecordId } from '../src/lib/ids.js';
 import { isOwner } from '../src/services/instance-owner.js';
 import { searchMemoryEntries } from '../src/services/memory.js';
-import { createScheduler } from '../src/services/scheduler.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, insertMachine, issueApiKey, req, type TestServer } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
@@ -195,28 +194,6 @@ describe('seedOwnerMessage timestamps and no rolling summary', () => {
     ]);
     vi.setSystemTime(start + 10);
     expect(seededAt('after the clock moved')).toBe(start + 10);
-  });
-
-  test('a scheduler tick over a long idle thread queues no digest step', async () => {
-    const base = 1_700_000_000_000;
-    H.s.db
-      .insert(chiefMessage)
-      .values(
-        Array.from({ length: 600 }, (_, i) => ({
-          id: `m${String(i).padStart(4, '0')}`,
-          threadId: H.threadId,
-          role: i % 2 === 0 ? ('user' as const) : ('assistant' as const),
-          content: `message ${i}`,
-          createdAt: base + i,
-        })),
-      )
-      .run();
-    const scheduler = createScheduler(H.s.svc, { tickMs: 60_000 });
-    for (let tick = 0; tick < 20; tick++) await scheduler.tick(base + 10_000_000 + tick * 150_000);
-    scheduler.stop();
-    expect(
-      H.s.db.select().from(stepTable).where(like(stepTable.buildId, 'chief-digest-%')).all(),
-    ).toEqual([]);
   });
 });
 

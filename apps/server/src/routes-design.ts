@@ -5,24 +5,30 @@ import {
   designCommentCreateSchema,
   designCommentPatchSchema,
 } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from './context.js';
+import { chiefThread } from './db/schema.js';
 import { HttpError, parseWith } from './lib/errors.js';
 import { jsonBody } from './routes-helpers.js';
 import { readAttachment } from './services/attachments.js';
 import {
   artifactOfAttachment,
   createDesignShare,
+  createThreadDesignComment,
   designPageResponse,
   listDesignPages,
   listDesignVersions,
+  listThreadDesignPages,
+  listThreadDesignVersions,
   readDesignVersionHtml,
   relayOrigin,
   requireDesignVersion,
   restoreDesignVersion,
   revokeDesignShare,
   saveUserVersion,
+  sendThreadDesignFeedback,
 } from './services/design.js';
 import {
   createDesignComment,
@@ -44,6 +50,74 @@ const markBodySchema = z.object({
 });
 
 export function registerDesignRoutes(app: Hono, ctx: AppContext): void {
+  const requireThread = (threadId: string): void => {
+    const row = ctx.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, ctx.team.id)))
+      .get();
+    if (row === undefined) throw new HttpError(404, `thread ${threadId}`);
+  };
+
+  app.get('/api/threads/:threadId/design', (c) => {
+    const threadId = c.req.param('threadId');
+    requireThread(threadId);
+    return c.json({ pages: listThreadDesignPages(ctx.db, ctx.team.id, threadId) });
+  });
+
+  app.get('/api/threads/:threadId/design/:fileName/versions', (c) => {
+    const threadId = c.req.param('threadId');
+    requireThread(threadId);
+    return c.json(listThreadDesignVersions(ctx.db, ctx.team.id, threadId, c.req.param('fileName')));
+  });
+
+  const threadCommentSchema = z.object({
+    fileName: z.string().min(1).max(512),
+    versionId: z.string().min(1),
+    pin: z.number().int().positive(),
+    note: z.string().max(DESIGN_LIMITS.noteChars),
+    text: z.string().max(DESIGN_LIMITS.textChars),
+    elementId: z.string().max(DESIGN_LIMITS.elementIdChars).default(''),
+    selector: z.string().max(DESIGN_LIMITS.selectorChars).default(''),
+    label: z.string().max(DESIGN_LIMITS.labelChars).default(''),
+    htmlHint: z.string().max(DESIGN_LIMITS.htmlHintChars).default(''),
+  });
+
+  app.post('/api/threads/:threadId/design/comments', async (c) => {
+    const threadId = c.req.param('threadId');
+    requireThread(threadId);
+    const body = parseWith(threadCommentSchema, await jsonBody(c), 'body');
+    return c.json(
+      createThreadDesignComment(ctx.db, {
+        teamId: ctx.team.id,
+        threadId,
+        ...body,
+        userId: ctx.user.id,
+      }),
+      201,
+    );
+  });
+
+  const sendCommentsSchema = z.object({
+    content: z.string().max(8000).default(''),
+    designCommentIds: z.array(z.string().min(1)).min(1).max(100),
+  });
+
+  app.post('/api/threads/:threadId/design/comments/send', async (c) => {
+    const threadId = c.req.param('threadId');
+    requireThread(threadId);
+    const body = parseWith(sendCommentsSchema, await jsonBody(c), 'body');
+    return c.json(
+      sendThreadDesignFeedback(ctx.db, {
+        teamId: ctx.team.id,
+        threadId,
+        commentIds: body.designCommentIds,
+        content: body.content,
+        userId: ctx.user.id,
+      }),
+    );
+  });
+
   app.get('/api/todos/:id/design', (c) =>
     c.json({
       pages: listDesignPages(ctx.db, ctx.team.id, c.req.param('id')),

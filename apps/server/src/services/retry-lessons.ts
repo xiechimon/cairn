@@ -16,7 +16,7 @@ import {
   type VerifyVerdict,
   verifyVerdictSchema,
 } from '@cairn/shared';
-import { and, desc, eq, gte, inArray, like } from 'drizzle-orm';
+import { and, desc, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build,
@@ -26,7 +26,6 @@ import {
   gateVerdict,
   message,
   plan,
-  step,
 } from '../db/schema.js';
 
 export const CI_FIX_GREEN_EVENT = '[correction:ci-fix-green] CI 修复后转绿，待归因。';
@@ -105,44 +104,6 @@ export function retryLessonsOf(db: Db, buildId: string): string | null {
       .where(and(eq(buildFeedback.buildId, buildId), eq(buildFeedback.kind, 'restart')))
       .orderBy(desc(buildFeedback.createdAt))
       .get()?.at ?? 0;
-
-  const lastCiFix = db
-    .select({ prompt: step.prompt, at: step.createdAt })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, buildId),
-        inArray(step.kind, ['build', 'session']),
-        like(step.prompt, `${CI_FIX_PROMPT_HEAD}%`),
-        gte(step.createdAt, roundStart),
-      ),
-    )
-    .orderBy(desc(step.createdAt))
-    .get();
-  const promptText = lastCiFix?.prompt ?? '';
-  const failuresStart = promptText.indexOf(`\n${CI_FIX_FAILURES_HEAD}\n`);
-  const failuresEnd = promptText.lastIndexOf(`\n\n${CI_FIX_PUSH_RULE}`);
-  const failedChecks =
-    failuresStart === -1 || failuresEnd < failuresStart
-      ? ''
-      : promptText.slice(failuresStart + CI_FIX_FAILURES_HEAD.length + 2, failuresEnd).trim();
-  const turnedGreenAfter =
-    lastCiFix !== undefined &&
-    db
-      .select({ id: message.id })
-      .from(message)
-      .where(
-        and(
-          eq(message.conversationId, buildId),
-          eq(message.role, 'system'),
-          eq(message.content, CI_FIX_GREEN_EVENT),
-          gte(message.createdAt, lastCiFix.at),
-        ),
-      )
-      .get() !== undefined;
-  if (lastCiFix !== undefined && failedChecks !== '' && !turnedGreenAfter) {
-    dated.push({ at: lastCiFix.at, text: `最后一轮 CI 失败的检查：\n${failedChecks}` });
-  }
 
   for (const row of db
     .select()

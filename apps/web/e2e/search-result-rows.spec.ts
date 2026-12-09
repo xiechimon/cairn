@@ -43,8 +43,6 @@ test('clicking a result row → panel closes + jumps to the todo detail', async 
   await todoRows(page).first().click();
   await expect(page).toHaveURL('/app?scenario=01&thread=r3-legacy-1');
   await expect(panel(page)).toBeHidden();
-  // the detail route really rendered the clicked todo
-  await expect(page.getByTestId('side-chat')).toHaveAttribute('data-todo-id', 'r3-legacy-1');
 });
 
 test('clicking a go-to row → panel closes + jumps to the matching route', async ({ page }) => {

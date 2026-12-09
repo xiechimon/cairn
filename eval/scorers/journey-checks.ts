@@ -20,12 +20,9 @@ export function scoreJourney(task: JourneyTask, record: TurnRecord): CheckResult
     journey.routed
       ? ok('journey.routed', gate)
       : fail('journey.routed', 'coordinator placed no todo for the expected project', gate),
-    journey.claimed
-      ? ok('journey.claimed', gate)
-      : fail('journey.claimed', 'no machine claimed the step', gate),
     journey.delivered
       ? ok('journey.delivered', gate)
-      : fail('journey.delivered', 'no assistant message on a finished step', gate),
+      : fail('journey.delivered', 'the runner posted no assistant message on the build', gate),
     journey.acceptanceBlocked
       ? fail('journey.no_interruption', 'delivery raised an acceptance block', gate)
       : ok('journey.no_interruption', gate),

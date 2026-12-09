@@ -32,7 +32,6 @@ import {
 import { type UnsentActions, UnsentSendRetry } from '../components/chat/unsent-send-retry.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
 import { useTypingToReplyMorph } from '../components/continuity-motion.js';
-import { useArrivals } from '../components/growth.js';
 import { MachineName, machineDisplayName } from '../components/machine-label.js';
 import { ModelMark, resolveModelClientEntry } from '../components/model-identity.js';
 import { Button } from '../components/ui/button.js';
@@ -69,7 +68,6 @@ import {
   ReplySourceHighlightContext,
 } from './reply-source-highlight.js';
 import { channelHref, useChannelOf } from './report-route.js';
-import { ResearchReportLine, ResearchReportRow } from './research-report.js';
 import { SecretRequestCard } from './secret-request-card.js';
 import { SentAttachments } from './sent-attachments.js';
 import { SkillLearningNoticeRow } from './skill-learning-cards.js';
@@ -140,18 +138,6 @@ function TaskChip({ todoId, label }: { todoId: string; label: string }) {
       codeClassName="chat-code"
       segments={[{ text: label, style: 'mention', mentionKind: 'todo', mentionId: todoId }]}
     />
-  );
-}
-
-function BubbleReports({ todoIds }: { todoIds: readonly string[] }) {
-  const arrived = useArrivals(todoIds);
-  if (todoIds.length === 0) return null;
-  return (
-    <div data-slot="bubble-reports" className="mt-1 flex flex-col font-sans">
-      {todoIds.map((todoId) => (
-        <ResearchReportLine key={todoId} todoId={todoId} grow={arrived.has(todoId)} />
-      ))}
-    </div>
   );
 }
 
@@ -230,10 +216,7 @@ function TaskStartedRow({ todoId, title }: { todoId: string; title: string | nul
       className={EVENT_ROW_CLS}
     >
       {glance !== undefined ? (
-        <>
-          <TaskTrunk todoIds={[todoId]} rooted={false} />
-          <ResearchReportRow todoId={todoId} indent="mt-2" />
-        </>
+        <TaskTrunk todoIds={[todoId]} rooted={false} />
       ) : (
         <span className="text-ui text-foreground">
           <TaskChip todoId={todoId} label={title ?? t('任务')} />
@@ -323,12 +306,10 @@ interface ChiefStreamRowProps {
   joinsNext?: boolean;
   continuesChannel?: boolean;
   started?: readonly string[];
-  reports?: readonly string[];
   glancesReady?: boolean;
 }
 
 const NO_TASKS: readonly string[] = [];
-const NO_REPORTS: readonly string[] = [];
 
 function CompactionRow({ id }: { id: string }) {
   const { t } = useI18n();
@@ -563,7 +544,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   joinsNext = false,
   continuesChannel = false,
   started = NO_TASKS,
-  reports = NO_REPORTS,
   glancesReady = true,
 }: ChiefStreamRowProps) {
   const { t, locale } = useI18n();
@@ -749,7 +729,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         joinsPrev={joinsPrev}
         joinsNext={joinsNext}
         started={started}
-        reports={reports}
         glancesReady={glancesReady}
         entering={entering}
       />
@@ -834,14 +813,16 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
     highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
   const quoted = highlightedSource?.quote ?? '';
   const actions: MessageActions = { at: item.createdAt, text: whole };
-  const hasBody = whole.trim() !== '' || reports.length > 0;
+  const hasBody = whole.trim() !== '';
+  const pureHtmlAttachment =
+    markdown != null && /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(markdown.trim());
   const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
   const bubble =
     markdown != null ? (
       <div
         data-testid="chief-reply"
         data-run={replyRun}
-        className={`relative w-fit max-w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
+        className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
         {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
       >
         <ChatMarkdown
@@ -859,7 +840,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               {children}
             </MessageBubble>
           )}
-          bubbleFooter={<BubbleReports todoIds={reports} />}
           highlight={(group) =>
             sourceHighlighted && (group.source.includes(quoted) || quoted.includes(group.source))
           }
@@ -895,7 +875,6 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
               ))}
             </ul>
           )}
-          <BubbleReports todoIds={reports} />
         </div>
       </MessageBubble>
     );
@@ -906,21 +885,30 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         data-testid="chief-msg"
         data-run={runAttr(joinsPrev, joinsNext)}
       >
-        <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
+        <MessageContent
+          ref={morphRowRef}
+          className={
+            pureHtmlAttachment ? 'relative w-full max-w-full flex-none gap-0' : BUBBLE_COL_CLS
+          }
+          data-testid="chief-msg-col"
+        >
           <TaskTrunk todoIds={started} live={false} ready={glancesReady} />
-          {hasBody && (
-            <TurnMachines ids={item.machineIds}>
-              {(machine) => (
-                <MessageMeta
-                  side="coordinator"
-                  actions={machine === undefined ? actions : { ...actions, machine }}
-                  note={fallbackNote}
-                >
-                  {bubble}
-                </MessageMeta>
-              )}
-            </TurnMachines>
-          )}
+          {hasBody &&
+            (pureHtmlAttachment ? (
+              bubble
+            ) : (
+              <TurnMachines ids={item.machineIds}>
+                {(machine) => (
+                  <MessageMeta
+                    side="coordinator"
+                    actions={machine === undefined ? actions : { ...actions, machine }}
+                    note={fallbackNote}
+                  >
+                    {bubble}
+                  </MessageMeta>
+                )}
+              </TurnMachines>
+            ))}
         </MessageContent>
       </Message>
     </MessageScrollerItem>

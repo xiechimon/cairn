@@ -1,23 +1,12 @@
 import type { ConversationStepEvent, TranscriptRow } from '@cairn/shared';
 import { conversationStreamEventSchema } from '@cairn/shared';
-import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { rewindChiefThread } from '../src/services/chief.js';
 import {
   CONV_TEXT_BUFFER_MAX_BYTES,
   CONV_TEXT_BUFFER_MAX_CONVS,
   ConversationStreamHub,
   type TeamStreamConnection,
 } from '../src/services/events.js';
-import {
-  bootServer,
-  claimedGeneration,
-  issueApiKey,
-  machineIdByName,
-  openConvStream,
-  seedRoute,
-} from './helpers.js';
 
 class FakeConn implements TeamStreamConnection {
   readonly frames: object[] = [];
@@ -255,151 +244,6 @@ describe('hub buffer: boundaries (#740 failure modes 3/4/5)', () => {
     const hub = new ConversationStreamHub();
     hub.publishTextDelta('cA', 'A 的段');
     expect(textFrames(subscribeFresh(hub, 'cB'))).toEqual([]);
-  });
-});
-
-async function call(
-  app: Hono,
-  method: string,
-  path: string,
-  opts: { cred?: string; body?: unknown } = {},
-): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (opts.cred) headers.authorization = `Bearer ${opts.cred}`;
-  if (opts.body !== undefined) headers['content-type'] = 'application/json';
-  return Promise.resolve(
-    app.request(path, {
-      method,
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    }),
-  );
-}
-
-async function setupChief(opts: { pingIntervalMs?: number } = {}) {
-  const s = bootServer({ claimHoldMs: 200, pingIntervalMs: opts.pingIntervalMs ?? 3_600_000 });
-  const key = await issueApiKey(s);
-  const enrollRes = await call(s.app, 'POST', '/api/machine/enroll', {
-    cred: key,
-    body: readyMachine({ teamId: s.team.id, name: 'm740', cliVersion: '0.1.0' }),
-  });
-  const { token } = (await enrollRes.json()) as { token: string };
-  const machineId = machineIdByName(s, 'm740');
-  seedRoute(s, 'coordinator', { provider: 'stub-gw', modelId: 'stub-model', machineId });
-  const msgRes = await call(s.app, 'POST', `/api/teams/${s.team.id}/chief/threads`, {
-    body: { content: '写一份 catch-up 测试稿。' },
-  });
-  expect(msgRes.status).toBe(201);
-  const { thread, message } = (await msgRes.json()) as {
-    thread: { id: string };
-    message: { id: string };
-  };
-  const claimRes = await call(s.app, 'POST', '/api/machine/tasks/claim', {
-    cred: token,
-    body: {},
-  });
-  const claimBody = (await claimRes.json()) as { step: { step: { id: string } } | null };
-  expect(claimBody.step).not.toBeNull();
-  return {
-    s,
-    token,
-    threadId: thread.id,
-    anchorMessageId: message.id,
-    stepId: claimBody.step!.step.id,
-  };
-}
-
-async function delta(app: Hono, token: string, stepId: string, text: string): Promise<void> {
-  const res = await call(app, 'POST', `/api/machine/tool/${stepId}`, {
-    cred: token,
-    body: { kind: 'transcript_delta', text },
-  });
-  expect(res.status).toBe(200);
-}
-
-async function collectFrames(
-  stream: Awaited<ReturnType<typeof openConvStream>>,
-  ms: number,
-): Promise<Record<string, unknown>[]> {
-  const frames: Record<string, unknown>[] = [];
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    try {
-      frames.push(await stream.next(() => true, Math.max(1, end - Date.now())));
-    } catch {
-      break;
-    }
-  }
-  return frames;
-}
-
-describe('chief wire surface: mid-way entry catch-up (#740 ticket symptom path)', () => {
-  test('delta during zero-subscriber period -> one catch-up text_delta on stream open -> live as usual -> new stream after done has zero catch-up', async () => {
-    const { s, token, threadId, stepId } = await setupChief({ pingIntervalMs: 50 });
-    try {
-      await delta(s.app, token, stepId, '正在');
-      await delta(s.app, token, stepId, '梳理需求');
-      const stream = await openConvStream(s.app, threadId);
-      try {
-        const replay = await stream.next((ev) => ev.type === 'text_delta');
-        expect(conversationStreamEventSchema.parse(replay)).toBeTruthy();
-        expect((replay as { text: string }).text).toBe('正在梳理需求');
-        await delta(s.app, token, stepId, '，随后动笔');
-        const live = await stream.next(
-          (ev) => ev.type === 'text_delta' && (ev as { text: string }).text === '，随后动笔',
-        );
-        expect(conversationStreamEventSchema.parse(live)).toBeTruthy();
-      } finally {
-        stream.close();
-      }
-      const doneRes = await call(s.app, 'POST', `/api/machine/done/${stepId}`, {
-        cred: token,
-        body: { status: 'success', generation: claimedGeneration(s.db, stepId) },
-      });
-      expect(doneRes.status).toBe(200);
-      const after = await openConvStream(s.app, threadId);
-      try {
-        await after.next((ev) => ev.type === 'ping');
-        await after.next((ev) => ev.type === 'ping');
-        const leaked = (await collectFrames(after, 150)).filter((ev) => ev.type === 'text_delta');
-        expect(leaked).toEqual([]);
-      } finally {
-        after.close();
-      }
-    } finally {
-      s.dispose();
-    }
-  });
-
-  test('rewind clears the buffer (service-layer defensive clear point): explicit clear then new stream zero catch-up', async () => {
-    const { s, threadId, anchorMessageId, stepId, token } = await setupChief({
-      pingIntervalMs: 50,
-    });
-    try {
-      const doneRes = await call(s.app, 'POST', `/api/machine/done/${stepId}`, {
-        cred: token,
-        body: { status: 'success', generation: claimedGeneration(s.db, stepId) },
-      });
-      expect(doneRes.status).toBe(200);
-      s.convHub.publishTextDelta(threadId, '死回合残段');
-      const rewind = rewindChiefThread(
-        { db: s.db, hub: s.hub, machineHub: s.machineHub, user: s.user, convHub: s.convHub },
-        s.team.id,
-        threadId,
-        { messageId: anchorMessageId },
-      );
-      expect(rewind.thread).toBeDefined();
-      const after = await openConvStream(s.app, threadId);
-      try {
-        await after.next((ev) => ev.type === 'ping');
-        const leaked = (await collectFrames(after, 150)).filter((ev) => ev.type === 'text_delta');
-        expect(leaked).toEqual([]);
-      } finally {
-        after.close();
-      }
-    } finally {
-      s.dispose();
-    }
   });
 });
 

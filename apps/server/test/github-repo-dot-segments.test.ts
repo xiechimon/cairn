@@ -1,20 +1,11 @@
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import {
-  build as buildTable,
-  project as projectTable,
-  step as stepTable,
-  todo as todoTable,
-} from '../src/db/schema.js';
+import { project as projectTable } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { newUuidv7, nowMs } from '../src/lib/ids.js';
-import { requestMerge } from '../src/services/build-merge-request.js';
-import { completeStep } from '../src/services/builds.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
-import { createCiPoller } from '../src/services/ci-loop.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 
@@ -76,87 +67,6 @@ function insertGithubProject(s: TestServer, githubRepo: string): string {
     .values({ id, name: id, teamId: s.team.id, repoKind: 'github', githubRepo })
     .run();
   return id;
-}
-
-let seq = 0;
-function insertTodo(
-  s: TestServer,
-  projectId: string,
-  over: Partial<typeof todoTable.$inferInsert> = {},
-): string {
-  seq += 1;
-  const id = `todo-dot-${seq}`;
-  s.db
-    .insert(todoTable)
-    .values({
-      id,
-      teamId: s.team.id,
-      projectId,
-      title: '点段探针',
-      spec: '',
-      phase: 'todo',
-      phaseAt: nowMs(),
-      seqNum: seq,
-      ...over,
-    })
-    .run();
-  return id;
-}
-
-function insertPrBuild(
-  s: TestServer,
-  projectId: string,
-  over: Partial<typeof todoTable.$inferInsert> = {},
-): { todoId: string; buildId: string } {
-  const buildId = newUuidv7();
-  const todoId = insertTodo(s, projectId, { phase: 'building', latestBuildId: buildId, ...over });
-  s.db
-    .insert(buildTable)
-    .values({
-      id: buildId,
-      todoId,
-      withPlan: false,
-      triggerSource: 'user',
-      createdAt: nowMs(),
-      prUrl: 'https://github.com/octo/alpha/pull/101',
-      prNumber: 101,
-    })
-    .run();
-  return { todoId, buildId };
-}
-
-function insertDeliveringBuild(
-  s: TestServer,
-  projectId: string,
-  over: Partial<typeof todoTable.$inferInsert> = {},
-): { todoId: string; buildId: string; stepId: string } {
-  const { todoId, buildId } = insertPrBuild(s, projectId, over);
-  const stepId = `step-${buildId}`;
-  s.db
-    .insert(stepTable)
-    .values({
-      id: stepId,
-      buildId,
-      kind: 'build',
-      status: 'claimed',
-      machineId: 'machine-1466',
-      createdAt: nowMs(),
-    })
-    .run();
-  return { todoId, buildId, stepId };
-}
-
-function phaseOf(s: TestServer, todoId: string): string | undefined {
-  return s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase;
-}
-
-function stepsOf(s: TestServer, buildId: string): { kind: string; status: string }[] {
-  return s.db
-    .select({ kind: stepTable.kind, status: stepTable.status })
-    .from(stepTable)
-    .where(eq(stepTable.buildId, buildId))
-    .all()
-    .sort((x, y) => x.kind.localeCompare(y.kind));
 }
 
 function chiefDeps(s: TestServer) {
@@ -281,88 +191,5 @@ describe('#1466 read path: legacy rows treated as "not a valid GitHub repo", zer
     });
     expect(res.status).toBe(201);
     expect(rec.calls).toEqual([]);
-  });
-
-  test.each(STORED_BAD_REFS)(
-    'R7 PR delivery completes without outbound CI polling or repair steps (%s)',
-    async (bad) => {
-      const rec = recorder();
-      const s = boot(rec);
-      const projectId = insertGithubProject(s, bad);
-      const { todoId, buildId, stepId } = insertDeliveringBuild(s, projectId);
-      completeStep(s.svc, stepId, { hasChanges: true });
-      const poller = createCiPoller(
-        { ...s.svc, box: s.secretBox, reposDir: s.reposDir },
-        { githubFetch: rec.impl },
-      );
-      await poller.sweep();
-      expect(rec.calls).toEqual([]);
-      expect(phaseOf(s, todoId)).toBe('done');
-      expect(stepsOf(s, buildId)).toEqual([{ kind: 'build', status: 'done' }]);
-    },
-  );
-
-  test.each(STORED_BAD_REFS)(
-    'R8 PR 状态探测（第二张 PR 守卫）：不出站，fail-open 照常发起合并（%s）',
-    async (bad) => {
-      const rec = recorder();
-      const s = boot(rec);
-      const projectId = insertGithubProject(s, bad);
-      const b1 = newUuidv7();
-      const b2 = newUuidv7();
-      const todoId = insertTodo(s, projectId, { phase: 'done', latestBuildId: b2 });
-      const base = nowMs();
-      for (const [id, prNumber, at] of [
-        [b1, 888, base - 120_000],
-        [b2, 999, base - 60_000],
-      ] as const) {
-        s.db
-          .insert(buildTable)
-          .values({
-            id,
-            todoId,
-            withPlan: false,
-            triggerSource: 'user',
-            createdAt: at,
-            prUrl: `https://github.com/octo/alpha/pull/${prNumber}`,
-            prNumber,
-          })
-          .run();
-      }
-      s.db
-        .insert(stepTable)
-        .values({ id: `step-${b2}`, buildId: b2, kind: 'build', status: 'done', createdAt: base })
-        .run();
-      const result = await requestMerge(
-        { ...s.svc, reposDir: s.reposDir, box: s.secretBox, githubFetch: rec.impl },
-        b2,
-        'tester',
-      );
-      expect(result).toEqual({ state: 'requested', stepId: expect.any(String) });
-      expect(rec.calls).toEqual([]);
-    },
-  );
-});
-
-describe('#1466 builds.ts delivery gate: legacy invalid githubRepo treated as "no GitHub repo" (R9)', () => {
-  test.each(STORED_BAD_REFS)(
-    'R9 completeStep execution step delivering a PR -> done with no further step queued (%s)',
-    (bad) => {
-      const s = boot(recorder());
-      const projectId = insertGithubProject(s, bad);
-      const { todoId, buildId, stepId } = insertDeliveringBuild(s, projectId);
-      completeStep(s.svc, stepId, { hasChanges: true });
-      expect(phaseOf(s, todoId)).toBe('done');
-      expect(stepsOf(s, buildId)).toEqual([{ kind: 'build', status: 'done' }]);
-    },
-  );
-
-  test('R9 control: a legal githubRepo PR delivery completes with no further step enqueued', () => {
-    const s = boot(recorder());
-    const projectId = insertGithubProject(s, VALID_REPO);
-    const { todoId, buildId, stepId } = insertDeliveringBuild(s, projectId);
-    completeStep(s.svc, stepId, { hasChanges: true });
-    expect(phaseOf(s, todoId)).toBe('done');
-    expect(stepsOf(s, buildId)).toEqual([{ kind: 'build', status: 'done' }]);
   });
 });

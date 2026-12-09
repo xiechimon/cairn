@@ -64,7 +64,7 @@ const FileRow = ({
 
 
 export const TitleAndDescription = () => (
-  <FileRow title="spec-ADR-0021.md" description="Added by Planner · 6 KB" />
+  <FileRow title="spec-merge-gate.md" description="Added by Planner · 6 KB" />
 );
 
 export const TitleOnly = () => (

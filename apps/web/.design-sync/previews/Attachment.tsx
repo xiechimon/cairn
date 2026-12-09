@@ -69,7 +69,7 @@ export const Default = () => (
 
 export const States = () => (
   <div style={{ display: "flex", flexDirection: "column", gap: 8, width: 280 }}>
-    <FileRow state="uploading" title="spec-ADR-0021.md" description="Uploading · 42%" />
+    <FileRow state="uploading" title="spec-merge-gate.md" description="Uploading · 42%" />
     <FileRow state="error" title="trace-run-311.zip" description="Exceeds 25 MB limit" />
     <Attachment state="idle">
       <AttachmentMedia>

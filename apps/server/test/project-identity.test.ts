@@ -1,6 +1,4 @@
 import {
-  type ClaimedStep,
-  claimedStepSchema,
   projectConvertedNote,
   projectGithubRepoRetargetedNote,
   projectRenamedNote,
@@ -8,16 +6,15 @@ import {
 import { eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterAll, describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import type { AppContext } from '../src/context.js';
 import {
   message as messageTable,
   project as projectTable,
-  step as stepTable,
+  todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { bootServer, insertMachine, issueApiKey, req, seedSessionRoute } from './helpers.js';
+import { bootServer, insertMachine, req } from './helpers.js';
 
 interface GhRoute {
   status?: number;
@@ -195,35 +192,43 @@ describe('PATCH /api/projects/{id} -- the name/description write surface (#1242)
   });
 });
 
-async function createTodoWithBuild(
+let todoSeq = 0;
+
+function insertTodoWithConversation(
   srv: ReturnType<typeof bootServer>,
   projectId: string,
   title: string,
-): Promise<{ todoId: string; buildId: string }> {
-  seedSessionRoute(srv, { modelId: 'm' });
-  const todoRes = await req(srv.app, 'POST', `/api/projects/${projectId}/todos`, {
-    title,
-    spec: 'spec',
-  });
-  const todoId = String(((await todoRes.json()) as { id: string }).id);
-  const buildRes = await req(srv.app, 'POST', `/api/projects/${projectId}/builds`, {
-    todoIds: [todoId],
-  });
-  expect(buildRes.status).toBe(201);
-  const buildId = (((await buildRes.json()) as { builds: { id: string }[] }).builds ?? [])[0]?.id;
-  if (buildId === undefined) throw new Error('build not created');
-  return { todoId, buildId };
+  withConversation = true,
+): { todoId: string; conversationId: string } {
+  todoSeq += 1;
+  const todoId = `todo-ident-${todoSeq}`;
+  const conversationId = withConversation ? `conversation-${todoId}` : '';
+  srv.db
+    .insert(todoTable)
+    .values({
+      id: todoId,
+      teamId: srv.team.id,
+      projectId,
+      title,
+      spec: 'spec',
+      phase: 'todo',
+      phaseAt: Date.now(),
+      seqNum: todoSeq,
+      latestBuildId: withConversation ? conversationId : null,
+    })
+    .run();
+  return { todoId, conversationId };
 }
 
 describe('PATCH /api/projects/{id} -- the system-note surface (#1242)', () => {
   test('N1 a real rename -> one system note per conversation of the project todos (single text source)', async () => {
     const id = 'proj-ident-n1';
     insertPlainProject(id);
-    const t1 = await createTodoWithBuild(s, id, '注记探针一');
-    const t2 = await createTodoWithBuild(s, id, '注记探针二');
+    const t1 = await insertTodoWithConversation(s, id, '注记探针一');
+    const t2 = await insertTodoWithConversation(s, id, '注记探针二');
     const r = await patchProject(s.app, id, { name: '改后名' });
     expect(r.status).toBe(200);
-    const notes = noteRowsFor(s, [t1.buildId, t2.buildId]);
+    const notes = noteRowsFor(s, [t1.conversationId, t2.conversationId]);
     expect(notes).toHaveLength(2);
     for (const n of notes) {
       expect(n.role).toBe('system');
@@ -234,16 +239,16 @@ describe('PATCH /api/projects/{id} -- the system-note surface (#1242)', () => {
   test('N2 renaming to the same name -> 200 with zero notes', async () => {
     const id = 'proj-ident-n2';
     insertPlainProject(id);
-    const t = await createTodoWithBuild(s, id, '同名探针');
+    const t = await insertTodoWithConversation(s, id, '同名探针');
     const r = await patchProject(s.app, id, { name: `plain-${id}` });
     expect(r.status).toBe(200);
-    expect(noteRowsFor(s, [t.buildId])).toHaveLength(0);
+    expect(noteRowsFor(s, [t.conversationId])).toHaveLength(0);
   });
 
   test('N3 a todo without a build gets no note and no error', async () => {
     const id = 'proj-ident-n3';
     insertPlainProject(id);
-    await req(s.app, 'POST', `/api/projects/${id}/todos`, { title: '空卡', spec: '' });
+    insertTodoWithConversation(s, id, '空卡', false);
     const r = await patchProject(s.app, id, { name: '还是改名' });
     expect(r.status).toBe(200);
     const leaked = s.db
@@ -259,8 +264,7 @@ describe('PATCH /api/projects/{id} -- local->github conversion (#1242)', () => {
   test('K1 conversion drops the local folder + cloneUrl switched + a note', async () => {
     const id = 'proj-ident-k1';
     insertLocalProject(id, '/Users/who/code/cairn');
-    const t = await createTodoWithBuild(s, id, '转换探针');
-    s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, t.buildId)).run();
+    const t = await insertTodoWithConversation(s, id, '转换探针');
     const r = await patchProject(s.app, id, { repoKind: 'github', githubRepo: 'octo/conv' });
     expect(r.status).toBe(200);
     expect(r.body.repoKind).toBe('github');
@@ -270,7 +274,7 @@ describe('PATCH /api/projects/{id} -- local->github conversion (#1242)', () => {
     const row = projectRow(id);
     expect(row?.repoKind).toBe('github');
     expect(row?.localPath).toBeNull();
-    const notes = noteRowsFor(s, [t.buildId]);
+    const notes = noteRowsFor(s, [t.conversationId]);
     expect(notes).toHaveLength(1);
     expect(notes[0]?.content).toBe(projectConvertedNote({ githubRepo: 'octo/conv' }));
   });
@@ -346,19 +350,6 @@ describe('PATCH /api/projects/{id} -- local->github conversion (#1242)', () => {
     } finally {
       sAuth.dispose();
     }
-  });
-
-  test('K7 a build in flight (pending step) -> 409; after the step reaches a terminal state -> 200', async () => {
-    const id = 'proj-ident-k7';
-    insertLocalProject(id, '/Users/who/code/cairn');
-    const t = await createTodoWithBuild(s, id, '在飞闸探针');
-    const blocked = await patchProject(s.app, id, { repoKind: 'github', githubRepo: 'octo/conv' });
-    expect(blocked.status).toBe(409);
-    expect(String(blocked.body.error)).toContain('in-flight');
-    expect(projectRow(id)?.repoKind).toBe('local');
-    s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.buildId, t.buildId)).run();
-    const ok = await patchProject(s.app, id, { repoKind: 'github', githubRepo: 'octo/conv' });
-    expect(ok.status).toBe(200);
   });
 
   test('K8 converting a github project again -> 400 (already the target shape); github->local the other way -> 400', async () => {
@@ -453,14 +444,14 @@ describe('PATCH /api/projects/{id} -- githubRepo retarget on a github project (#
       '/repos/octo/retarget': { body: { id: 2, full_name: 'octo/retarget' } },
     });
     const id = await createGithubProjectOn(srv, 'octo/keep');
-    const t = await createTodoWithBuild(srv, id, '换仓探针');
+    const t = await insertTodoWithConversation(srv, id, '换仓探针');
     const r = await patchProject(srv.app, id, { githubRepo: 'octo/retarget' });
     expect(r.status).toBe(200);
     expect(r.body.githubRepo).toBe('octo/retarget');
     expect(r.body.cloneUrl).toBe('https://github.com/octo/retarget.git');
     const row = srv.db.select().from(projectTable).where(eq(projectTable.id, id)).get();
     expect(row?.githubRepo).toBe('octo/retarget');
-    const notes = noteRowsFor(srv, [t.buildId]);
+    const notes = noteRowsFor(srv, [t.conversationId]);
     expect(notes).toHaveLength(1);
     expect(notes[0]?.role).toBe('system');
     expect(notes[0]?.content).toBe(
@@ -471,25 +462,25 @@ describe('PATCH /api/projects/{id} -- githubRepo retarget on a github project (#
   test('G2 an unreadable repo (probe 404) -> 400 + the row unchanged + zero notes', async () => {
     const { srv } = bootRetargetServer({});
     const id = await createGithubProjectOn(srv, 'octo/keep');
-    const t = await createTodoWithBuild(srv, id, '不可读探针');
+    const t = await insertTodoWithConversation(srv, id, '不可读探针');
     const r = await patchProject(srv.app, id, { githubRepo: 'octo/ghost' });
     expect(r.status).toBe(400);
     expect(String(r.body.error)).toContain('octo/ghost');
     const row = srv.db.select().from(projectTable).where(eq(projectTable.id, id)).get();
     expect(row?.githubRepo).toBe('octo/keep');
-    expect(noteRowsFor(srv, [t.buildId])).toHaveLength(0);
+    expect(noteRowsFor(srv, [t.conversationId])).toHaveLength(0);
   });
 
   test('G3 the same owner/repo -> 200 no-op: zero probe calls and zero notes', async () => {
     const { srv, mock } = bootRetargetServer({});
     const id = await createGithubProjectOn(srv, 'octo/keep');
-    const t = await createTodoWithBuild(srv, id, '同值探针');
+    const t = await insertTodoWithConversation(srv, id, '同值探针');
     mock.calls.length = 0;
     const r = await patchProject(srv.app, id, { githubRepo: 'octo/keep' });
     expect(r.status).toBe(200);
     expect(r.body.githubRepo).toBe('octo/keep');
     expect(mock.calls).toHaveLength(0);
-    expect(noteRowsFor(srv, [t.buildId])).toHaveLength(0);
+    expect(noteRowsFor(srv, [t.conversationId])).toHaveLength(0);
   });
 
   test('G4 a malformed ref -> 400 + no probe call + the row unchanged', async () => {
@@ -563,85 +554,5 @@ describe('PATCH /api/projects/{id} -- githubRepo retarget on a github project (#
     expect(logs).toHaveLength(1);
     expect(logs[0]?.msg).toContain('octo/cairn');
     expect(logs[0]?.obj).toMatchObject({ from: 'octo/pacman', to: 'octo/cairn' });
-  });
-});
-
-const claimDisposables: (() => void)[] = [];
-afterAll(() => {
-  for (const d of claimDisposables) d();
-});
-
-async function call(
-  app: Hono,
-  method: string,
-  path: string,
-  opts: { cred?: string; body?: unknown } = {},
-): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (opts.cred) headers.authorization = `Bearer ${opts.cred}`;
-  if (opts.body !== undefined) headers['content-type'] = 'application/json';
-  return Promise.resolve(
-    app.request(path, {
-      method,
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    }),
-  );
-}
-
-describe('the claim payload repo shape after conversion (#1242)', () => {
-  test('C1 a new step claim after local conversion -> repo {kind:github, cloneUrl} with no local folder', async () => {
-    const mock = ghMock(REACHABLE);
-    const s2 = bootServer({ claimHoldMs: 200, githubFetch: mock.impl });
-    claimDisposables.push(() => s2.dispose());
-    upsertGithubConnection(
-      { db: s2.db, box: s2.secretBox },
-      { teamId: s2.team.id, login: 'octo', accessToken: 'ghp_ident_c1', scope: 'repo' },
-    );
-    const key = await issueApiKey(s2);
-    const enrollRes = await call(s2.app, 'POST', '/api/machine/enroll', {
-      cred: key,
-      body: readyMachine({ teamId: s2.team.id, name: 'ident-mea', cliVersion: '0.1.0' }),
-    });
-    const machineToken = ((await enrollRes.json()) as { token: string }).token;
-    seedSessionRoute(s2, { provider: 'p', modelId: 'm' });
-    const projectId = 'proj-ident-c1';
-    s2.db
-      .insert(projectTable)
-      .values({
-        id: projectId,
-        name: 'cairn',
-        teamId: s2.team.id,
-        repoKind: 'local',
-        repoName: null,
-        githubRepo: null,
-        localPath: '/Users/who/code/cairn',
-        description: null,
-      })
-      .run();
-    const conv = await patchProject(s2.app, projectId, {
-      repoKind: 'github',
-      githubRepo: 'octo/conv',
-    });
-    expect(conv.status).toBe(200);
-    const todoRes = await call(s2.app, 'POST', `/api/projects/${projectId}/todos`, {
-      body: { title: '转换后施工', spec: '改一行' },
-    });
-    const todoId = ((await todoRes.json()) as { id: string }).id;
-    const buildRes = await call(s2.app, 'POST', `/api/projects/${projectId}/builds`, {
-      body: { todoIds: [todoId] },
-    });
-    expect(buildRes.status).toBe(201);
-    const claimRes = await call(s2.app, 'POST', '/api/machine/tasks/claim', {
-      cred: machineToken,
-      body: {},
-    });
-    const body = (await claimRes.json()) as { step: ClaimedStep | null };
-    if (!body.step) throw new Error('claim returned no step');
-    const claimed = claimedStepSchema.parse(body.step);
-    expect(claimed.project?.repo).toEqual({
-      kind: 'github',
-      cloneUrl: 'https://github.com/octo/conv.git',
-    });
   });
 });

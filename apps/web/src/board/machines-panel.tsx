@@ -1,17 +1,20 @@
 import type { ComputerRecord, ComputerStep } from '@cairn/shared';
 import { cn } from 'cn';
-import { Laptop, Plus } from 'lucide-react';
+import { Laptop, Monitor, Plus } from 'lucide-react';
 import {
   type FormEvent,
+  Fragment,
   type ReactElement,
   type ReactNode,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../api/auth.js';
 import { useApiMutations, useComputerSteps, useComputers } from '../api/hooks.js';
+import { useAgyRuntimeInventory } from '../api/oar-runtimes.js';
 import { useLiveData } from '../api/provider.js';
 import { useComputerControl } from '../api/use-computer-control.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
@@ -26,20 +29,40 @@ import {
   DialogShell,
 } from '../components/ui/dialog-shell.js';
 import { Input } from '../components/ui/input.js';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 import { toastError } from '../components/ui/toaster.js';
 import type { MachineRow } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
+import { OarInspectorShellPanel } from '../oar/inspector-shell-panel.js';
+import { createMachineShellAdapter } from '../oar/machine-shell-adapter.js';
 import { settingsHref } from '../settings/settings-href.js';
+import { BrowserPane, useAgentBrowser } from './browser-pane.js';
 import { MachineMenu } from './computer-actions-menu.js';
 import { ComputerScreenDialog } from './computer-screen-dialog.js';
 import { fleetStatus, fleetStatusLine } from './fleet-status.js';
 import { desktopControlOnline } from './machine-capabilities.js';
+import { type AgyStatusTone, summarizeAgyRuntime } from './machine-runtime-status.js';
 import { machineScreenComputer } from './machine-screen-target.js';
 import { hasScreenTile, MachineScreenTile } from './machine-screen-tile.js';
 import { MachineStepPanel } from './machine-step-panel.js';
 import { joinMeta, relativeTime } from './rel-time.js';
 import { useScreenControl } from './screen-control.js';
 import { ThreadLink } from './thread-link.js';
+
+type MachineView = 'desktop' | 'browser' | 'terminal';
+
+const MACHINE_VIEW_TABS: readonly { value: MachineView; labelKey: string; testId: string }[] = [
+  { value: 'desktop', labelKey: '实况桌面', testId: 'machine-view-desktop' },
+  { value: 'browser', labelKey: '浏览器视口', testId: 'machine-view-browser' },
+  { value: 'terminal', labelKey: '手动终端', testId: 'machine-view-terminal' },
+];
+
+const STATUS_TONE_CLS: Record<AgyStatusTone, string> = {
+  normal: 'text-foreground',
+  quiet: 'text-content-tertiary',
+  wait: 'text-(--waiting-ink)',
+  fail: 'text-destructive',
+};
 
 export function coordinatorMachine(machines: readonly MachineRow[]): MachineRow | null {
   const online = machines.filter((machine) => machine.online === true);
@@ -285,6 +308,128 @@ const LINE_INK: Record<CardLine['kind'], string> = {
   quiet: 'text-content-tertiary',
 };
 
+/**
+ * One machine's interactive surface. Each tab owns its own component tree;
+ * leaving the terminal tab (or closing the surface) disposes that machine's
+ * ghostty instance through the shell panel lifecycle. No CUA decorations are
+ * layered over the existing screen or browser components.
+ */
+function MachineSurface({
+  machine,
+  name,
+  computer,
+  control,
+  screen,
+  teamId,
+  view,
+  onViewChange,
+  onClose,
+}: {
+  machine: MachineRow;
+  name: string;
+  computer: ComputerRecord | null;
+  control: ReturnType<typeof useComputerControl>;
+  screen: ReturnType<typeof useScreenControl>;
+  teamId: string | undefined;
+  view: MachineView;
+  onViewChange: (view: MachineView) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const agentBrowser = useAgentBrowser();
+  const loadShellAdapter = useMemo(
+    () =>
+      createMachineShellAdapter(t('手动终端已就绪；当前未连接执行机终端，按键不会发送到执行机。')),
+    [t],
+  );
+  const screenLive =
+    computer !== null && teamId !== undefined && desktopControlOnline(machine, computer);
+  const browserHere = agentBrowser !== null && agentBrowser.machine.id === machine.id;
+
+  return (
+    <Tabs
+      value={view}
+      onValueChange={(next) => onViewChange(next as MachineView)}
+      data-testid="machine-surface"
+      className="flex min-w-0 flex-col gap-2 border-t border-border px-3 py-3"
+    >
+      <TabsList
+        variant="line"
+        aria-label={t('执行机交互面板')}
+        data-testid="machine-surface-tabs"
+        className="flex w-full justify-start gap-1 overflow-x-auto border-b border-border"
+      >
+        {MACHINE_VIEW_TABS.map((tab) => (
+          <TabsTrigger
+            key={tab.value}
+            value={tab.value}
+            data-testid={tab.testId}
+            className="h-8 flex-none px-2.5 text-caption text-content-secondary data-active:text-foreground pointer-coarse:h-11"
+          >
+            {t(tab.labelKey)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value="desktop" data-testid="machine-surface-desktop" className="min-h-0">
+        {screenLive && computer !== null && teamId !== undefined ? (
+          <ComputerScreenDialog
+            docked
+            onClose={onClose}
+            title={name}
+            teamId={teamId}
+            computer={computer}
+            control={control}
+            screen={screen}
+          />
+        ) : (
+          <p
+            data-testid="machine-desktop-unavailable"
+            className="m-0 px-1 py-6 text-ui text-content-tertiary"
+          >
+            {t('这台执行机的桌面不可用')}
+          </p>
+        )}
+      </TabsContent>
+      <TabsContent value="browser" data-testid="machine-surface-browser" className="min-h-0">
+        {agentBrowser === null ? (
+          <p
+            data-testid="machine-browser-empty"
+            className="m-0 px-1 py-6 text-ui text-content-tertiary"
+          >
+            {t('Coordinator 尚未打开浏览器')}
+          </p>
+        ) : browserHere ? (
+          <BrowserPane hosted onClose={onClose} onShowChat={onClose} />
+        ) : (
+          <p
+            data-testid="machine-browser-empty"
+            className="m-0 px-1 py-6 text-ui text-content-tertiary"
+          >
+            {t('这台执行机没有浏览器会话')}
+          </p>
+        )}
+      </TabsContent>
+      <TabsContent value="terminal" data-testid="machine-surface-terminal" className="min-h-0">
+        <OarInspectorShellPanel
+          className="min-h-72"
+          runners={[{ id: machine.id ?? machine.name, label: name }]}
+          loadAdapter={loadShellAdapter}
+          labels={{
+            title: t('手动终端'),
+            runnerLabel: t('执行机'),
+            terminalTitle: t('手动终端'),
+            emptyRunners: t('暂无可用的终端'),
+            connecting: t('正在连接'),
+            connected: t('已连接'),
+            closed: t('已关闭'),
+            error: t('无法连接手动终端'),
+          }}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function MachineCard({
   machine,
   computer,
@@ -301,7 +446,8 @@ function MachineCard({
   openScreen: boolean;
 }) {
   const { t } = useI18n();
-  const [viewing, setViewing] = useState(false);
+  const [surfaceOpen, setSurfaceOpen] = useState(false);
+  const [view, setView] = useState<MachineView>('desktop');
   const [renaming, setRenaming] = useState(false);
   const [screenRequested, setScreenRequested] = useState(openScreen);
   const control = useComputerControl({ teamId, computer });
@@ -318,19 +464,26 @@ function MachineCard({
     computer,
     controlFailed: control.failed,
   });
-  const watch = screenLive ? () => setViewing(true) : null;
+  const openView = (next: MachineView) => {
+    setView(next);
+    setSurfaceOpen(true);
+  };
+  const watch = screenLive ? () => openView('desktop') : null;
   const takeOver = () => {
     screen.want(true);
-    setViewing(true);
+    openView('desktop');
   };
 
+  const wasScreenLive = useRef(screenLive);
   useEffect(() => {
-    if (!screenLive) setViewing(false);
-  }, [screenLive]);
+    if (wasScreenLive.current && !screenLive && view === 'desktop') setSurfaceOpen(false);
+    wasScreenLive.current = screenLive;
+  }, [screenLive, view]);
 
   useEffect(() => {
     if (!screenRequested || !screenLive) return;
-    setViewing(true);
+    setView('desktop');
+    setSurfaceOpen(true);
     setScreenRequested(false);
   }, [screenRequested, screenLive]);
 
@@ -367,7 +520,7 @@ function MachineCard({
             </span>
           )}
         </span>
-        {screenLive && !viewing && computer?.handoffReason != null && (
+        {screenLive && !surfaceOpen && computer?.handoffReason != null && (
           <Button
             variant="outline"
             size="sm"
@@ -378,6 +531,21 @@ function MachineCard({
             {t('接管')}
           </Button>
         )}
+        <IconTooltip
+          label={t('交互面板')}
+          trigger={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-pressed={surfaceOpen}
+              data-testid="machine-interact"
+              className="flex-none text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground pointer-coarse:size-11"
+              onClick={() => setSurfaceOpen((open) => !open)}
+            />
+          }
+        >
+          <Monitor aria-hidden="true" className="size-5" strokeWidth={1.75} />
+        </IconTooltip>
         <MachineMenu
           machineName={name}
           settingsHref={machineSettings}
@@ -395,15 +563,17 @@ function MachineCard({
           growOnMount={stepsSettled}
         />
       )}
-      {viewing && screenLive && (
-        <ComputerScreenDialog
-          docked
-          onClose={() => setViewing(false)}
-          title={name}
-          teamId={teamId}
+      {surfaceOpen && (
+        <MachineSurface
+          machine={machine}
+          name={name}
           computer={computer}
           control={control}
           screen={screen}
+          teamId={teamId}
+          view={view}
+          onViewChange={setView}
+          onClose={() => setSurfaceOpen(false)}
         />
       )}
       {renaming && machine.id !== undefined && (
@@ -434,6 +604,8 @@ export function MachinesPanel({
   const { search } = useLocation();
   const computersQ = useComputers(teamId, live && !auth.gateOpen, COMPUTERS_PANEL_REFRESH_MS);
   const stepsQ = useComputerSteps(teamId, live && !auth.gateOpen);
+  const runtimeQ = useAgyRuntimeInventory(live && !auth.gateOpen);
+  const runtime = summarizeAgyRuntime(runtimeQ.data);
   const stepsSettled = useRef(false);
   useEffect(() => {
     if (stepsQ.isFetched) stepsSettled.current = true;
@@ -465,6 +637,48 @@ export function MachinesPanel({
         hosted ? 'pt-3' : 'pt-1',
       )}
     >
+      {!auth.gateOpen && (
+        <ListCard outlined className="flex-none">
+          <div className="flex flex-col gap-2 px-4 py-3">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="text-ui font-medium">{t('AGY 运行时')}</span>
+              <span className="min-w-0 truncate text-meta text-content-tertiary">
+                {t('来自最近一次执行机上报，非本机实时探测')}
+              </span>
+            </div>
+            <QueryBoundary
+              query={runtimeQ}
+              isEmpty={false}
+              empty={null}
+              loadingLabel={t('正在加载运行时状态')}
+              errorTitle={t('运行时状态未能加载')}
+              skeletonRows={4}
+            >
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-meta">
+                {runtime.lines.map((line) => (
+                  <Fragment key={line.key}>
+                    <span className="text-content-tertiary">{t(line.labelKey)}</span>
+                    <span
+                      data-testid={`machine-agy-${line.key}`}
+                      title={line.detail}
+                      className={cn('truncate tabular-nums', STATUS_TONE_CLS[line.tone])}
+                    >
+                      {t(line.valueKey, line.vars)}
+                    </span>
+                  </Fragment>
+                ))}
+              </div>
+              <p
+                role="status"
+                data-testid="machine-agy-guidance"
+                className="m-0 min-h-5 text-meta text-(--waiting-ink)"
+              >
+                {t(runtime.guidanceKey)}
+              </p>
+            </QueryBoundary>
+          </div>
+        </ListCard>
+      )}
       <QueryBoundary
         query={query}
         isEmpty={machines.length === 0}

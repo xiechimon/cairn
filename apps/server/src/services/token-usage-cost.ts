@@ -1,8 +1,8 @@
 import type { ModelCostRates } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
-import { catalogModelCost } from '../coordinator/runtime/provider.js';
 import type { Db } from '../db/client.js';
 import { build, provider, todo, tokenUsage } from '../db/schema.js';
+import { catalogModelCost } from './provider-catalog.js';
 
 export interface TokenCounts {
   input: number;

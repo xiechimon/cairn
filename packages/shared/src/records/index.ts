@@ -12,7 +12,6 @@ import { projectRecordSchema } from './project.js';
 import { providerRecordSchema } from './provider.js';
 import { scheduleRecordSchema } from './schedule.js';
 import { secretRecordSchema } from './secret.js';
-import { stepRecordSchema } from './step.js';
 import { teamRecordSchema } from './team.js';
 import { todoRecordSchema } from './todo.js';
 import { tokenUsageSchema } from './token-usage.js';
@@ -91,7 +90,6 @@ export const RECORD_SCHEMAS = {
   todo: todoRecordSchema,
   github_label: githubLabelRecordSchema,
   build: buildRecordSchema,
-  step: stepRecordSchema,
   message: messageRecordSchema,
   plan: planRecordSchema,
   schedule: scheduleRecordSchema,
@@ -108,3 +106,4 @@ export const RECORD_SCHEMAS = {
 } as const satisfies Record<string, z.ZodType>;
 
 export type RecordTableName = keyof typeof RECORD_SCHEMAS;
+export * from './stream.js';

@@ -12,15 +12,11 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
-  build,
   chief,
   chiefMessage,
   chiefThread,
   computerCall,
   coordinatorInput,
-  project,
-  step,
-  todo,
 } from '../src/db/schema.js';
 import {
   isServerBusy,
@@ -96,7 +92,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(deviceRes.status).toBe(200);
   });
 
-  test('reports busy true when a chief turn or claimed build step is active', async () => {
+  test('reports busy true when a chief turn is active', async () => {
     vi.stubEnv('CAIRN_SERVER_VERSION', '0.1.720');
     const s = bootServer({ authToken: null });
     servers.push(s);
@@ -131,25 +127,6 @@ describe('GET /api/server/version and POST /api/server/update', () => {
       await (await req(s.app, 'GET', '/api/server/version')).json(),
     );
     expect(busyTurn.busy).toBe(true);
-
-    s.db.delete(chiefThread).run();
-
-    s.db
-      .insert(step)
-      .values({
-        id: 'step-claimed',
-        buildId: 'build-1',
-        kind: 'build',
-        status: 'claimed',
-        createdAt: now,
-        claimedAt: now,
-      })
-      .run();
-
-    const busyStep = serverVersionResponseSchema.parse(
-      await (await req(s.app, 'GET', '/api/server/version')).json(),
-    );
-    expect(busyStep.busy).toBe(true);
   });
 
   test('reads live host-update-status.json and ignores stale in-progress status from dead PID', async () => {
@@ -693,7 +670,7 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     });
   });
 
-  test('isServerBusy covers pending coordinator inputs, pending steps, active computer calls, and 5m conversation quiet buffer', async () => {
+  test('isServerBusy covers pending coordinator inputs, active computer calls, and the 5m conversation quiet buffer', async () => {
     const s = bootServer({ authToken: null });
     servers.push(s);
     const now = 1_700_000_000_000;
@@ -741,66 +718,6 @@ describe('GET /api/server/version and POST /api/server/update', () => {
     expect(isServerBusy(s.db, now)).toBe(false);
 
     s.db
-      .insert(step)
-      .values({
-        id: 'step-chief-pending',
-        buildId: 'thread-q',
-        kind: 'chief',
-        status: 'pending',
-        createdAt: oldAt,
-      })
-      .run();
-    expect(isServerBusy(s.db, now)).toBe(true);
-    s.db.delete(step).run();
-
-    s.db.insert(project).values({ id: 'proj-q', name: 'Quiet Project', teamId: s.team.id }).run();
-    s.db
-      .insert(todo)
-      .values({
-        id: 'todo-q',
-        teamId: s.team.id,
-        projectId: 'proj-q',
-        title: 'Task',
-        phase: 'todo',
-        phaseAt: oldAt,
-        seqNum: 1,
-      })
-      .run();
-    s.db
-      .insert(build)
-      .values({
-        id: 'build-q',
-        todoId: 'todo-q',
-        withPlan: false,
-        triggerSource: 'user',
-        createdAt: oldAt,
-      })
-      .run();
-    s.db
-      .insert(step)
-      .values({
-        id: 'step-build-pending',
-        buildId: 'build-q',
-        kind: 'build',
-        status: 'pending',
-        createdAt: oldAt,
-      })
-      .run();
-    expect(isServerBusy(s.db, now)).toBe(true);
-
-    s.db.update(todo).set({ archivedAt: oldAt }).where(eq(todo.id, 'todo-q')).run();
-    expect(isServerBusy(s.db, now)).toBe(false);
-
-    s.db.update(todo).set({ archivedAt: null }).where(eq(todo.id, 'todo-q')).run();
-    s.db.update(project).set({ archivedAt: oldAt }).where(eq(project.id, 'proj-q')).run();
-    expect(isServerBusy(s.db, now)).toBe(false);
-
-    s.db.delete(step).run();
-    s.db.delete(build).run();
-    s.db.delete(todo).run();
-    s.db.delete(project).run();
-
-    s.db
       .insert(chiefThread)
       .values({
         id: 'thread-archived',
@@ -830,19 +747,8 @@ describe('GET /api/server/version and POST /api/server/update', () => {
         createdAt: oldAt,
       })
       .run();
-    s.db
-      .insert(step)
-      .values({
-        id: 'step-arch-pending',
-        buildId: 'thread-archived',
-        kind: 'chief',
-        status: 'pending',
-        createdAt: oldAt,
-      })
-      .run();
     expect(isServerBusy(s.db, now)).toBe(false);
     s.db.delete(coordinatorInput).run();
-    s.db.delete(step).run();
     s.db.delete(chiefThread).where(eq(chiefThread.id, 'thread-archived')).run();
 
     const apiKey = await issueApiKey(s);

@@ -15,7 +15,6 @@ import type {
   ImWechatLoginStart,
 } from '@cairn/shared';
 import {
-  ACTIVE_STEP_STATUSES,
   chatBlockSchema,
   decisionOfOption,
   IM_PLATFORMS,
@@ -28,12 +27,13 @@ import {
   SHOW_DIFF_TOOL,
   serverText,
 } from '@cairn/shared';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../../db/commit-effects.js';
 import {
   attachment,
   chiefMessage,
+  chiefThread,
   coordinatorInput,
   externalEffect,
   imConnection,
@@ -41,11 +41,11 @@ import {
   imSeenInbound,
   imTurnOrigin,
   notification,
-  step,
   todo,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { isStrictNoop } from '../../lib/noop.js';
 import type { KeySecretBox } from '../../lib/secret-box.js';
 import { answerProposal, dispatchActionWakes, type ProposalStatus } from '../action-proposals.js';
 import { attachmentMime } from '../agent-attachments.js';
@@ -676,12 +676,6 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const turnOwners = (stepId: string): Set<string> => {
     const owners = new Set<string>();
-    const stepRow = deps.db
-      .select({ ownerMessageIds: step.ownerMessageIds })
-      .from(step)
-      .where(eq(step.id, stepId))
-      .get();
-    for (const id of stepRow?.ownerMessageIds ?? []) owners.add(id);
     const inputs = deps.db
       .select({ ownerMessageIds: coordinatorInput.ownerMessageIds })
       .from(coordinatorInput)
@@ -721,21 +715,7 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const turnRowsSince = (stepRow: ImStepRow) => {
     const since = stepRow.claimedAt ?? stepRow.createdAt;
-    const previousTurnEndedAtClaim =
-      deps.db
-        .select({ id: step.id })
-        .from(step)
-        .where(
-          and(
-            eq(step.buildId, stepRow.buildId),
-            ne(step.id, stepRow.id),
-            eq(step.finishedAt, since),
-          ),
-        )
-        .get() !== undefined;
-    return previousTurnEndedAtClaim
-      ? gt(chiefMessage.createdAt, since)
-      : gte(chiefMessage.createdAt, since);
+    return gte(chiefMessage.createdAt, since);
   };
 
   const lastAssistantText = (stepRow: ImStepRow): string | null => {
@@ -1102,16 +1082,15 @@ export function createImService(deps: ImServiceDeps): ImService {
       .select({
         stepId: imTurnOrigin.stepId,
         threadId: imTurnOrigin.threadId,
-        ownerMessageIds: step.ownerMessageIds,
       })
       .from(imTurnOrigin)
-      .innerJoin(step, eq(step.id, imTurnOrigin.stepId))
+      .innerJoin(chiefThread, eq(chiefThread.id, imTurnOrigin.threadId))
       .where(
         and(
           eq(imTurnOrigin.connId, connId),
           eq(imTurnOrigin.chatKey, msg.chat.key),
           eq(imTurnOrigin.senderId, msg.sender.id),
-          inArray(step.status, [...ACTIVE_STEP_STATUSES]),
+          isNotNull(chiefThread.activeRun),
         ),
       )
       .orderBy(desc(imTurnOrigin.createdAt))
@@ -1128,8 +1107,14 @@ export function createImService(deps: ImServiceDeps): ImService {
       );
       return;
     }
+    const owners = deps.db
+      .select({ ownerMessageIds: coordinatorInput.ownerMessageIds })
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.stepId, active.stepId))
+      .all()
+      .flatMap((input) => input.ownerMessageIds ?? []);
     try {
-      stopChiefTurn(deps, row.teamId, active.threadId, active.ownerMessageIds?.[0]);
+      stopChiefTurn(deps, row.teamId, active.threadId, owners[0]);
     } catch (err) {
       if (!(err instanceof HttpError && err.status === 409)) throw err;
     }
@@ -1265,39 +1250,30 @@ export function createImService(deps: ImServiceDeps): ImService {
     const coalescePending = () => {
       const pendingRows = deps.db
         .select()
-        .from(step)
+        .from(coordinatorInput)
         .where(
           and(
-            eq(step.buildId, threadRow.id),
-            eq(step.kind, 'chief'),
-            eq(step.status, 'pending'),
-            isNull(step.claimedAt),
-            isNull(step.holdReason),
+            eq(coordinatorInput.threadId, threadRow.id),
+            eq(coordinatorInput.state, 'pending'),
+            eq(coordinatorInput.kind, 'initial'),
           ),
         )
-        .orderBy(asc(step.createdAt), sql`rowid`)
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
         .all();
       for (const candidate of pendingRows) {
-        const origin = originOf(candidate.id);
+        const origin = originOf(candidate.stepId);
         if (
           origin === undefined ||
           origin.connId !== connId ||
           origin.chatKey !== msg.chat.key ||
-          (candidate.ownerSaid ?? '') !== '' ||
-          !(turnProvenance(candidate.prompt) ?? '').startsWith('im:') ||
+          !(turnProvenance(candidate.content) ?? '').startsWith('im:') ||
           !turnIsImOnly(candidate.id)
         ) {
           continue;
         }
-        const updatedPrompt = candidate.prompt
-          ? `${candidate.prompt}\n\n---\n\n${bodyText}`
+        const updatedPrompt = candidate.content
+          ? `${candidate.content}\n\n---\n\n${bodyText}`
           : bodyText;
-        const updatedSaid =
-          msg.text === ''
-            ? candidate.ownerSaid
-            : candidate.ownerSaid
-              ? `${candidate.ownerSaid}\n${msg.text}`
-              : msg.text;
         const written = writeUserRow(candidate.id, rowSeq(candidate.id) + 1);
         if (written === null && userText !== '') continue;
         const ownerMessageIds =
@@ -1305,16 +1281,9 @@ export function createImService(deps: ImServiceDeps): ImService {
             ? candidate.ownerMessageIds
             : [...(candidate.ownerMessageIds ?? []), written.id];
         const res = deps.db
-          .update(step)
-          .set({ prompt: updatedPrompt, ownerSaid: updatedSaid, ownerMessageIds })
-          .where(
-            and(
-              eq(step.id, candidate.id),
-              eq(step.status, 'pending'),
-              isNull(step.claimedAt),
-              isNull(step.holdReason),
-            ),
-          )
+          .update(coordinatorInput)
+          .set({ content: updatedPrompt, ownerMessageIds })
+          .where(and(eq(coordinatorInput.id, candidate.id), eq(coordinatorInput.state, 'pending')))
           .run();
         if (res.changes === 1) {
           coalescedRow = written;
@@ -1345,8 +1314,6 @@ export function createImService(deps: ImServiceDeps): ImService {
       });
       return written;
     });
-    if (msg.text !== '')
-      deps.db.update(step).set({ ownerSaid: msg.text }).where(eq(step.id, stepId)).run();
     if (userRow !== null) deps.convHub?.publishMessage(threadRow.id, userRow);
     deps.db
       .insert(imTurnOrigin)
@@ -1410,13 +1377,19 @@ export function createImService(deps: ImServiceDeps): ImService {
       .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.stepId, stepId)))
       .get() !== undefined;
 
-  const unsentFinalAssistantText = (stepRow: ImStepRow): string | null => {
+  const unsentFinalAssistantText = (
+    stepRow: ImStepRow,
+    opts?: { isDirectUserTurn?: boolean },
+  ): string | null => {
     const effects = deps.db
       .select({ createdAt: externalEffect.createdAt, payload: externalEffect.payload })
       .from(externalEffect)
       .where(and(eq(externalEffect.kind, 'im-send'), eq(externalEffect.stepId, stepRow.id)))
       .all();
-    if (effects.length === 0) return lastAssistantText(stepRow);
+    if (effects.length === 0) {
+      const text = lastAssistantText(stepRow);
+      return isStrictNoop(text, opts) ? null : text;
+    }
     const sentTexts = new Set<string>();
     let lastNoticeAt = 0;
     let lastEffectIsCard = false;
@@ -1513,6 +1486,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         return null;
       }
       if (sentTexts.has(trimmed)) return null;
+      if (isStrictNoop(trimmed, opts)) return null;
       if (/\bnotify_user\b|\bprovenance\s*[:=]/i.test(trimmed)) return null;
       return trimmed;
     }
@@ -1628,9 +1602,9 @@ export function createImService(deps: ImServiceDeps): ImService {
         dispatchActionWakes(deps);
       }
       const wake = deps.db
-        .select({ id: step.id })
-        .from(step)
-        .where(eq(step.id, `wake:${proposalId}:${card.threadId}`))
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.id, `wake:${proposalId}:${card.threadId}`))
         .get();
       if (wake !== undefined) attachOrigin(connId, action, card.threadId, wake.id);
       return;
@@ -1683,14 +1657,13 @@ export function createImService(deps: ImServiceDeps): ImService {
       throw error;
     }
     const resumed = deps.db
-      .select({ id: step.id })
-      .from(step)
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
       .where(
         and(
-          eq(step.buildId, card.threadId),
-          eq(step.kind, 'chief'),
-          eq(step.status, 'pending'),
-          sql`exists (select 1 from json_each(${step.ownerMessageIds}) where value = ${parsed.requestId})`,
+          eq(coordinatorInput.threadId, card.threadId),
+          eq(coordinatorInput.state, 'pending'),
+          sql`exists (select 1 from json_each(${coordinatorInput.ownerMessageIds}) where value = ${parsed.requestId})`,
         ),
       )
       .get();
@@ -1771,13 +1744,15 @@ export function createImService(deps: ImServiceDeps): ImService {
 
   const noticeOrigins = (threadId: string) =>
     deps.db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief'), eq(step.status, 'claimed')))
+      .select({ id: coordinatorInput.stepId, createdAt: coordinatorInput.createdAt })
+      .from(coordinatorInput)
+      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'consumed')))
       .all()
-      .flatMap((row) => {
-        const origin = originOf(row.id);
-        return origin !== undefined && turnIsImOnly(row.id) ? [{ row, origin }] : [];
+      .flatMap((input) => {
+        const origin = originOf(input.id);
+        return origin !== undefined && turnIsImOnly(input.id)
+          ? [{ row: { id: input.id, claimedAt: input.createdAt }, origin }]
+          : [];
       });
 
   const service: ImService = {
@@ -1786,8 +1761,10 @@ export function createImService(deps: ImServiceDeps): ImService {
         threadId: string,
         text: string,
         card?: { requestId: string },
-        opts?: { final?: boolean },
+        opts?: { final?: boolean; isDirectUserTurn?: boolean },
       ): void {
+        if (card === undefined && isStrictNoop(text, { isDirectUserTurn: opts?.isDirectUserTurn }))
+          return;
         const content = card === undefined ? null : readQuestion(deps.db, threadId, card.requestId);
         const outbound =
           card !== undefined && content?.status === 'pending'
@@ -1832,8 +1809,9 @@ export function createImService(deps: ImServiceDeps): ImService {
           });
         };
         if (origin === undefined) {
-          if (inboundRefs.length > 0) {
-            settleChatLifecycle(inboundRefs[0]!.connId, inboundRefs[0]!.chatKey);
+          const first = inboundRefs[0];
+          if (first !== undefined) {
+            settleChatLifecycle(first.connId, first.chatKey);
           }
           return;
         }
@@ -1848,7 +1826,7 @@ export function createImService(deps: ImServiceDeps): ImService {
         } else if (stepRow.status === 'stopped') {
           sendToOrigin(origin, serverText(imLocale(), 'im_turn_stopped'), stepRow);
         } else {
-          const text = unsentFinalAssistantText(stepRow);
+          const text = unsentFinalAssistantText(stepRow, { isDirectUserTurn: true });
           const reply = [...blockFallbacks(stepRow), ...(text === null ? [] : [text])];
           if (reply.length > 0) sendToOrigin(origin, reply.join('\n\n'), stepRow);
         }
@@ -1860,6 +1838,9 @@ export function createImService(deps: ImServiceDeps): ImService {
       },
 
       sendAwayNotice(input: ImAwayNoticeInput): { sent: boolean; connectionId?: string } {
+        if (input.question === undefined && isStrictNoop(input.body)) {
+          return { sent: false };
+        }
         const [target] = noticeTargets(input.teamId);
         if (target === undefined) return { sent: false };
         const subject =

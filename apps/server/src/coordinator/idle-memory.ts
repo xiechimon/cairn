@@ -1,23 +1,74 @@
-import { ACTIVE_STEP_STATUSES, type SecretBox } from '@cairn/shared';
+import { CHIEF_TURN_STOPPED_KIND, dropMailFence, type SecretBox, shortEvent } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
 import { runBackgroundTurn } from '../services/background-turn.js';
 import type { ChiefDeps } from '../services/chief.js';
 import { listStoredMemoryEntries, memoryDocumentVersion } from '../services/memory.js';
+import {
+  type NoToolsOarTurnOptions,
+  runNoToolsOarTurn,
+} from '../services/oar-coordinator-supervisor.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
 import { backgroundModelRoute } from './credentials.js';
 import { createMemoryFlush } from './memory-flush.js';
-import { providerBinding } from './provider-binding.js';
-import { flushTranscript, summarizerFor } from './runtime/compaction.js';
-import {
-  type FailureScope,
-  recordCompactionSuccess,
-  reportCompactionFailure,
-} from './runtime/failure-report.js';
-import { createCoordinatorModels } from './runtime/models.js';
-import { type SeedRow, seedMessageText } from './runtime/seed.js';
-import type { ServerRuntimeConfig } from './runtime/server-runtime.js';
+
+const SEED_ROW_MAX_CHARS = 8_000;
+const STOPPED_NOTE =
+  '[Stopped] My turn was stopped before I finished. The latest instructions above this note that I had not finished are cancelled: I will not answer them or act on them, now or in a later reply, unless the user asks for one again or it appears again below this note. Answers already finished and work already done stay done. Nothing older than the stopped turn is affected.';
+
+interface SeedRow {
+  id: string;
+  role: string;
+  content: string;
+  createdAt: number;
+}
+
+function blocksText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .flatMap((block) =>
+      block !== null &&
+      typeof block === 'object' &&
+      'text' in block &&
+      typeof block.text === 'string'
+        ? [block.text]
+        : [],
+    )
+    .join('\n');
+}
+
+function seedMessageText(row: SeedRow): { role: 'user' | 'assistant'; text: string } | null {
+  let content: unknown;
+  try {
+    content = JSON.parse(row.content);
+  } catch {
+    content = row.content;
+  }
+  if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+    return (content as { kind?: unknown }).kind === CHIEF_TURN_STOPPED_KIND
+      ? { role: 'assistant', text: STOPPED_NOTE }
+      : null;
+  }
+  let role: 'user' | 'assistant';
+  let text = blocksText(content).trim();
+  if (text === '' || text.startsWith('{')) return null;
+  if (row.role === 'assistant') role = 'assistant';
+  else if (row.role === 'user') {
+    role = 'user';
+    text = shortEvent(text, row.id) ?? text;
+  } else return null;
+  text = dropMailFence(text);
+  if (text.length > SEED_ROW_MAX_CHARS) {
+    text = `${text.slice(0, SEED_ROW_MAX_CHARS)}\n[cut: ${text.length} characters in all; read_history ids ["${row.id}"] offset ${SEED_ROW_MAX_CHARS} reads on]`;
+  }
+  return { role, text };
+}
+
+function flushTranscript(lines: readonly string[]): string {
+  return lines.join('\n');
+}
 
 export const IDLE_MEMORY_FLUSH_MS = 10 * 60_000;
 export const IDLE_MEMORY_FLUSH_RETRY_MS = 15 * 60_000;
@@ -35,7 +86,8 @@ export interface IdleMemoryOptions {
   retryMs?: number;
   timeoutMs?: number;
   turnTimeoutMs?: number;
-  fixedProviders?: ServerRuntimeConfig['fixedProviders'];
+  oarRegistry?: NoToolsOarTurnOptions['registry'];
+  oarRuntimeOverride?: NoToolsOarTurnOptions['runtimeOverride'];
   logger?: IdleMemoryLogger;
 }
 
@@ -67,13 +119,6 @@ class IdleFlushTimeout extends Error {
 
 export const THREAD_READY = sql`
   t.archivedAt is null
-  and not exists (
-    select 1 from step s where s.buildId = t.id and s.kind = 'chief'
-      and s.status in (${sql.join(
-        ACTIVE_STEP_STATUSES.map((s) => sql`${s}`),
-        sql`, `,
-      )})
-  )
   and not exists (
     select 1 from coordinator_input i where i.threadId = t.id and i.state = 'pending'
   )`;
@@ -137,7 +182,6 @@ export function createIdleMemorySweep(
     prepared: NonNullable<ReturnType<typeof prepareTranscript>>,
     controller: AbortController,
     now: number,
-    scope: FailureScope,
   ): Promise<void> {
     const { id, teamId, projectId } = candidate;
     const { rows, last, transcript } = prepared;
@@ -159,8 +203,13 @@ export function createIdleMemorySweep(
     };
     let summarize: (prompt: string) => Promise<string>;
     if (route.kind === 'turn') {
+      const chief = deps.chief;
+      if (chief === undefined) {
+        retryAt.set(id, now + retryMs);
+        return;
+      }
       summarize = (prompt) =>
-        runBackgroundTurn(deps.chief!, {
+        runBackgroundTurn(chief, {
           teamId,
           projectId,
           scope: id,
@@ -169,36 +218,28 @@ export function createIdleMemorySweep(
           signal: controller.signal,
         });
     } else {
-      const binding = providerBinding(deps, teamId, route.route);
-      const models = createCoordinatorModels(options.fixedProviders);
-      const keys = new Set<string>();
-      scope.scrub = (message) => {
-        let result = message;
-        for (const key of keys) result = result.split(key).join('[redacted]');
-        return result;
+      summarize = async (prompt) => {
+        const model =
+          route.route.provider && route.route.modelId
+            ? `${route.route.provider}/${route.route.modelId}`
+            : undefined;
+        const result = await runNoToolsOarTurn({
+          prompt,
+          ...(model !== undefined ? { model } : {}),
+          timeoutMs: turnTimeoutMs,
+          ...(options.oarRegistry !== undefined ? { registry: options.oarRegistry } : {}),
+          ...(options.oarRuntimeOverride !== undefined
+            ? { runtimeOverride: options.oarRuntimeOverride }
+            : {}),
+        });
+        if (result.status !== 'completed') {
+          throw new Error(result.error ?? `idle memory flush turn ${result.status}`);
+        }
+        return result.assistantText;
       };
-      models.useProvider(
-        binding.config,
-        async () => {
-          const key = await binding.resolveKey();
-          if (key) keys.add(key);
-          return key;
-        },
-        binding.observe,
-      );
-      summarize = summarizerFor(
-        models.models,
-        {
-          provider: binding.config.providerId,
-          modelId: binding.modelId,
-          thinkingLevel: binding.thinkingLevel ?? null,
-        },
-        { ...scope, stage: 'idle-memory-flush', timeoutMs, signal: controller.signal },
-      );
     }
     const signal = controller.signal;
     let capturedMemory: ReturnType<typeof memoryState>;
-    const startAt = nowMs();
     const flush = createMemoryFlush(
       deps.db,
       { teamId, threadId: id, projectId },
@@ -247,7 +288,6 @@ export function createIdleMemorySweep(
         signal.removeEventListener('abort', cancel);
       }
     });
-    recordCompactionSuccess({ threadId: id }, 'idle-memory-flush', startAt);
   }
 
   function sweep(now = nowMs()): void {
@@ -277,12 +317,11 @@ export function createIdleMemorySweep(
       const prepared = prepareTranscript(candidate);
       if (prepared === null) continue;
       const controller = new AbortController();
-      const scope: FailureScope = { threadId: candidate.id };
-      const task = flushCandidate(candidate, prepared, controller, now, scope)
+      const task = flushCandidate(candidate, prepared, controller, now)
         .catch((error) => {
           if (error instanceof IdleFlushStale) return;
           if (closing) return;
-          reportCompactionFailure(scope, 'idle-memory-flush', error, now);
+          logger.info({ threadId: candidate.id, error: String(error) }, 'idle memory flush failed');
           retryAt.set(candidate.id, nowMs() + retryMs);
         })
         .finally(() => {

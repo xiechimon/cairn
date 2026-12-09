@@ -3,6 +3,7 @@ import { cn } from 'cn';
 import { createContext, Fragment, type ReactNode, useContext, useRef } from 'react';
 import { Link } from 'react-router';
 import { OpenFileContext } from '../board/file-pane.js';
+import { useOpenTaskClick } from '../board/open-task-context.js';
 import { useThreadHref } from '../board/thread-link.js';
 import { hoverTaskRef, leaveTaskRef, useTaskRefSignal } from '../chief/task-ref-signal.js';
 import { CODE_PILL_CLS } from '../components/code-pill.js';
@@ -224,6 +225,7 @@ function TaskWord({ todoId, label, href }: { todoId: string; label: string; href
   const startsAfter = useStartsAfter(todoId, phase);
   const unread = useContext(ThreadUnreadContext)?.has(todoId) === true;
   const signal = useTaskRefSignal(todoId);
+  const openTaskClick = useOpenTaskClick(todoId);
   const lines = [
     label,
     phase === undefined ? null : t(PHASE_UI[phase].chip),
@@ -241,6 +243,7 @@ function TaskWord({ todoId, label, href }: { todoId: string; label: string; href
             data-hl={signal.hovered ? '' : undefined}
             aria-label={lines.join(t('，'))}
             className={TASK_WORD_CLS}
+            onClick={openTaskClick}
             onPointerEnter={() => hoverTaskRef(todoId)}
             onPointerLeave={() => leaveTaskRef(todoId)}
             onFocus={() => hoverTaskRef(todoId)}

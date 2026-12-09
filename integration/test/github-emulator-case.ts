@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { openDbWithHandle } from '../../apps/server/src/db/client.js';
-import { build, project, threadPr, todo } from '../../apps/server/src/db/schema.js';
+import { build, project, todo } from '../../apps/server/src/db/schema.js';
 import { seed } from '../../apps/server/src/db/seed.js';
 import {
   type FetchLike,
@@ -18,9 +18,7 @@ import {
 import { githubPrFeedback } from '../../apps/server/src/lib/github-feedback.js';
 import type { UserToken } from '../../apps/server/src/lib/github-token.js';
 import { createEphemeralSecretBox } from '../../apps/server/src/lib/secret-box.js';
-import { TeamStreamHub } from '../../apps/server/src/services/events.js';
 import { upsertGithubConnection } from '../../apps/server/src/services/github-connection.js';
-import { createPrWatch } from '../../apps/server/src/services/pr-watch.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 
 export async function runGithubEmulatorCase() {
@@ -192,17 +190,6 @@ export async function runGithubEmulatorCase() {
         prNumber: number,
       })
       .run();
-    const watch = createPrWatch(
-      { db, box, user: world.user, hub: new TeamStreamHub() },
-      { githubFetch: wire },
-    );
-    assert.equal(db.select().from(threadPr).all().length, 0);
-    assert.equal((await watch.sweep(1_000)).created, 1);
-    const open = db.select().from(threadPr).get();
-    assert(open);
-    assert.equal(open.head, sha);
-    assert.equal(open.checksPassed, 1);
-    assert.equal(open.checksFailed, 1);
     const feedback = await githubPrFeedback(wire, 'emulate-local-token', 'octo', 'demo', number);
     assert(
       feedback.comments.some((row) => row.kind === 'review' && row.body === 'Please add coverage.'),
@@ -225,30 +212,10 @@ export async function runGithubEmulatorCase() {
       },
     );
     assert.equal(merge.kind, 'merged');
-    await watch.sweep(70_000);
-    const merged = db.select().from(threadPr).get();
-    assert(merged);
-    assert.equal(merged.state, 'merged');
-    const before = requests.length;
-    await watch.sweep(140_000);
-    assert.equal(requests.length, before);
-    db.update(build)
-      .set({ prNumber: number + 999 })
-      .run();
-    const missing = createPrWatch(
-      { db, box, user: world.user, hub: new TeamStreamHub() },
-      { githubFetch: wire },
-    );
-    const { unreadable } = await missing.sweep(200_000);
-    assert.equal(unreadable, 1);
-    assert.equal(db.select().from(threadPr).get()?.state, 'merged');
     const result = {
       provider: 'GitHub emulator (emulate.dev)',
       version: '0.13.0',
-      open,
       feedback,
-      merged,
-      unreadable,
       requests,
     };
     const evidence = process.env.VERIFY_EVIDENCE_DIR;

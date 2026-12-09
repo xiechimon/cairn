@@ -1,6 +1,5 @@
 import {
   claudeRateBlock,
-  isBuildStepKind,
   isRegisteredMachine,
   MIN_SUPPORTED_RUNNER_PROTOCOL,
   machineStrain,
@@ -8,9 +7,9 @@ import {
   runnerOsOf,
   runnerOutOfWindow,
 } from '@cairn/shared';
-import { and, asc, desc, eq, isNotNull, notInArray, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { type build, machine, step, stepQuota, stepSubscription, team } from '../db/schema.js';
+import { type build, machine, team } from '../db/schema.js';
 import {
   activeAntigravitySource,
   antigravitySubscriptionAllowsRunner,
@@ -28,6 +27,7 @@ import {
   runnerCannotConnect,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
+import type { StepRow } from './machine-deps.js';
 import type { RouteProfile } from './routing-types.js';
 import type { StepQuota } from './step-groups/quota.js';
 
@@ -135,7 +135,7 @@ export function targetUnavailable(
 
 export function priorSessionOf(
   db: Pick<Db, 'select'>,
-  stepRow: Pick<typeof step.$inferSelect, 'buildId' | 'kind' | 'freshSession' | 'byPerson'> &
+  stepRow: Pick<StepRow, 'buildId' | 'kind' | 'freshSession' | 'byPerson'> &
     Pick<StepQuota, 'fallback'>,
   buildRow: Pick<typeof build.$inferSelect, 'prevPhase' | 'withPlan' | 'planDocId'>,
   enabledSubscriptionIds: {
@@ -152,66 +152,20 @@ export function priorSessionOf(
   priorStepAt: number | null;
   freshSession: boolean;
 } {
-  const prior = db
-    .select({
-      sessionId: step.sessionId,
-      machineId: step.machineId,
-      stallState: step.stallState,
-      fallback: stepQuota.fallback,
-      ranModel: stepQuota.ranModel,
-      createdAt: step.createdAt,
-      claimedAt: step.claimedAt,
-      subscriptionId: stepSubscription.claudeSubscriptionId,
-      devinSubscriptionId: stepSubscription.devinSubscriptionId,
-      antigravitySubscriptionId: stepSubscription.antigravitySubscriptionId,
-    })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-    .where(
-      and(
-        eq(step.buildId, stepRow.buildId),
-        sql`${step.sessionId} is not null`,
-        ...(isBuildStepKind(stepRow.kind) ? [notInArray(step.kind, ['review', 'verify'])] : []),
-      ),
-    )
-    .orderBy(asc(step.createdAt))
-    .all();
-  const latestPrior = prior[prior.length - 1] ?? null;
-  const priorProvider =
-    latestPrior?.ranModel?.provider ?? latestPrior?.fallback?.model?.provider ?? null;
-  const priorRow =
-    latestPrior !== null &&
-    (priorProvider === null
-      ? stepRow.fallback?.model == null
-      : priorProvider === (stepRow.fallback?.model?.provider ?? intentProvider))
-      ? latestPrior
-      : null;
+  // Legacy routing state is retired, so there is no prior session, machine or
+  // subscription to resume from.
+  void db;
+  void enabledSubscriptionIds;
+  void intentProvider;
   const planHandoffMissing =
     stepRow.kind === 'build' && buildRow.withPlan && buildRow.planDocId === null;
-  const priorMachineId =
-    priorRow?.machineId ?? priorRow?.stallState?.lastRecoveredFromMachineId ?? null;
-  const priorSubscriptionId = priorRow?.subscriptionId ?? null;
-  const priorDevinSubscriptionId = priorRow?.devinSubscriptionId ?? null;
-  const priorAntigravitySubscriptionId = priorRow?.antigravitySubscriptionId ?? null;
-  const startsNewRun =
-    (stepRow.byPerson || stepRow.kind === 'merge') &&
-    ((priorSubscriptionId !== null && priorSubscriptionId !== enabledSubscriptionIds.claude) ||
-      (priorDevinSubscriptionId !== null &&
-        priorDevinSubscriptionId !== enabledSubscriptionIds.devin) ||
-      (priorAntigravitySubscriptionId !== null &&
-        priorAntigravitySubscriptionId !== (enabledSubscriptionIds.antigravity ?? null)));
   return {
-    priorSessionId: startsNewRun ? null : (priorRow?.sessionId ?? null),
-    priorMachineId: startsNewRun ? null : priorMachineId,
-    priorMachineLiveId:
-      startsNewRun || priorMachineId === null || !machineCanReturn(db, priorMachineId)
-        ? null
-        : priorMachineId,
-    priorSubscriptionId,
-    priorStepAt: priorRow === null ? null : (priorRow.claimedAt ?? priorRow.createdAt),
+    priorSessionId: null,
+    priorMachineId: null,
+    priorMachineLiveId: null,
+    priorSubscriptionId: null,
+    priorStepAt: null,
     freshSession:
-      startsNewRun ||
       planHandoffMissing ||
       stepRow.kind === 'review' ||
       stepRow.kind === 'verify' ||
@@ -221,15 +175,6 @@ export function priorSessionOf(
 
 export interface RouteTarget {
   machineId: string;
-}
-
-export function routeTargets(
-  sessionMachineId: string | null,
-  preferredMachineId: string | null,
-  soleOnlineMachineId: string | null = null,
-): RouteTarget[] {
-  const machineId = sessionMachineId ?? preferredMachineId ?? soleOnlineMachineId;
-  return machineId === null ? [] : [{ machineId }];
 }
 
 export function soleOnlineMachineId(onlineIds: readonly string[]): string | null {
@@ -299,15 +244,10 @@ export function lastChiefMachine(
   db: Pick<Db, 'select'>,
   threadId: string,
 ): { machineId: string; at: number } | null {
-  const row = db
-    .select({ machineId: step.machineId, claimedAt: step.claimedAt, createdAt: step.createdAt })
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief'), isNotNull(step.machineId)))
-    .orderBy(desc(step.claimedAt), desc(step.createdAt), desc(sql`rowid`))
-    .limit(1)
-    .get();
-  if (row?.machineId == null) return null;
-  return { machineId: row.machineId, at: row.claimedAt ?? row.createdAt };
+  // The legacy `step` table is retired; there is no recorded last chief machine.
+  void db;
+  void threadId;
+  return null;
 }
 
 export type RouteLockReason =
@@ -562,8 +502,4 @@ export function routeVerdict(input: {
     return { claim: true };
   }
   return { claim: false, waitingFor: input.targets[0]?.machineId ?? null };
-}
-
-export function waitingSince(stepRow: { createdAt: number; holdUntil: number | null }): number {
-  return Math.max(stepRow.createdAt, stepRow.holdUntil ?? 0);
 }

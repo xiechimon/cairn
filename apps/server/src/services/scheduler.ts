@@ -1,8 +1,17 @@
-import { ACTIVE_STEP_STATUSES, type Scheduler, WAITING_PHASES } from '@cairn/shared';
+import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
-import { chief, dueEvent, project, schedule, step, todo } from '../db/schema.js';
-import type { FetchLike } from '../lib/github.js';
-import { newRecordId, nowMs } from '../lib/ids.js';
+import {
+  build,
+  chief,
+  chiefThread,
+  dueEvent,
+  project,
+  schedule,
+  session,
+  todo,
+} from '../db/schema.js';
+import { HttpError } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import { dispatchActionWakes, sweepExpiredActionProposals } from './action-proposals.js';
 import {
   ATTACHMENT_GC_INTERVAL_MS,
@@ -11,9 +20,13 @@ import {
   sweepStepSessions,
   sweepUploadParts,
 } from './attachment-gc.js';
+import {
+  admitAutomationTrigger,
+  latestAutomationRun,
+  markAutomationRunStarted,
+  markAutomationRunWakeFailed,
+} from './automation-pipeline.js';
 import { releaseBlockedSteps } from './blockers.js';
-import { sweepAbandonedBuildSteps } from './build-abandoned-sweep.js';
-import { sweepStalledRunningTodos } from './build-stalled-sweep.js';
 import {
   BuildContinuationPhaseError,
   type BuildDeps,
@@ -23,18 +36,10 @@ import {
 } from './builds.js';
 import { fireDueChiefWakes, scheduleChiefThreadTurn, sweepAbandonedChiefSteps } from './chief.js';
 import { sweepOverlongChiefTurns } from './chief-turns.js';
-import { CI_POLL_INTERVAL_MS, type CiPollLogger, createCiPoller } from './ci-loop.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
 import { projectOfTodo } from './git.js';
-import {
-  claimScheduleWake,
-  isHcDispatchEnabled,
-  isHcTerminalGoneError,
-  messageHcTask,
-  startHcThreadBuild,
-} from './hc-task-dispatch.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
@@ -47,9 +52,9 @@ import {
   setNotificationClockListener,
 } from './notification-router.js';
 import { sweepIdleChiefUnread } from './notifications.js';
+import { dispatchOarWorker } from './oar-worker-dispatch.js';
 import { handoffUnclaimedOwnershipWake, ownershipHandoffEventId } from './owner.js';
 import { PhaseTransitionError } from './phase.js';
-import { createPrWatch, PR_WATCH_INTERVAL_MS } from './pr-watch.js';
 import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from './push.js';
 import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
@@ -73,9 +78,6 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
-import { sweepStallMonitor } from './stall-monitor.js';
-import { sweepUnplaceableSteps } from './unplaceable-steps.js';
-
 export interface SchedulerOptions {
   tickMs: number;
   pushDigestTimes?: readonly string[];
@@ -84,11 +86,6 @@ export interface SchedulerOptions {
     info?: (obj: object, msg?: string) => void;
     warn?: (obj: object, msg?: string) => void;
   };
-}
-
-export interface CiPollRun {
-  githubFetch: FetchLike;
-  logger: CiPollLogger;
 }
 
 export interface AttachmentGcRun {
@@ -105,31 +102,12 @@ export function createScheduler(
   deps: BuildDeps,
   opts: SchedulerOptions,
   gc?: AttachmentGcRun | null,
-  ci?: CiPollRun | null,
 ): Scheduler {
   registerNotificationDelivery(deps.db, deps.vapidKeys ?? null);
   const lastDigestRun = new Map<string, number>();
   let digestSweeping = false;
   let alertsSweeping = false;
   let effectsSweeping = false;
-  const ciPoller =
-    ci !== undefined && ci !== null
-      ? createCiPoller(deps, {
-          githubFetch: ci.githubFetch,
-          logger: ci.logger,
-        })
-      : null;
-  const prWatch = ci ? createPrWatch(deps, ci) : null;
-  let prSweep: Promise<void> | null = null;
-  let prSweepAt = Number.NEGATIVE_INFINITY;
-  function watchPrs() {
-    const now = clock.now();
-    if (prSweep === null || now - prSweepAt >= PR_WATCH_INTERVAL_MS) {
-      prSweepAt = now;
-      prSweep = prWatch?.sweep(now).then(() => undefined) ?? Promise.resolve();
-    }
-    return prSweep;
-  }
   let lastGcAt = 0;
   let lastSweepWallAt: number | null = null;
   let hostWokeAt = Number.NEGATIVE_INFINITY;
@@ -177,8 +155,46 @@ export function createScheduler(
         return;
       }
     }
+    const triggerKind =
+      row.kind === 'event' || row.kind === 'webhook'
+        ? row.lastTriggerKey === null
+          ? 'timeout'
+          : row.kind
+        : row.lastTriggerKey?.startsWith('manual:') === true
+          ? 'manual'
+          : 'schedule';
+    const admission = await admitAutomationTrigger(deps.db, row, {
+      triggerKind,
+      triggerKey:
+        row.lastTriggerKey !== null && !row.lastTriggerKey.startsWith('manual:')
+          ? row.lastTriggerKey
+          : row.lastTriggerKey?.startsWith('manual:') === true
+            ? row.lastTriggerKey
+            : null,
+      filterAlreadyEvaluated:
+        row.kind === 'event' ||
+        row.kind === 'webhook' ||
+        triggerKind === 'manual' ||
+        triggerKind === 'timeout',
+      ...(typeof (deps as { dataDir?: unknown }).dataDir === 'string'
+        ? { dataDir: (deps as unknown as { dataDir: string }).dataDir }
+        : {}),
+      now,
+    });
+    if (admission.decision === 'skip') {
+      if (isRecurring(row.kind)) updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
+      else if (row.kind === 'once' || triggerKind === 'timeout') {
+        deps.db
+          .update(schedule)
+          .set({ nextRunAt: null, ...(triggerKind === 'timeout' ? { enabled: false } : {}) })
+          .where(eq(schedule.id, row.id))
+          .run();
+      }
+      notifyScheduleClock(deps.db);
+      return;
+    }
     if (row.chiefThreadId !== null) {
-      scheduleChiefThreadTurn(deps, {
+      const outcome = scheduleChiefThreadTurn(deps, {
         scheduleId: row.id,
         teamId: row.teamId,
         threadId: row.chiefThreadId,
@@ -189,6 +205,17 @@ export function createScheduler(
         nextRunAt: isRecurring(row.kind) ? nextRunAt : null,
         recurring: isRecurring(row.kind),
       });
+      if (outcome === 'fired') {
+        const stepped = deps.db.select().from(schedule).where(eq(schedule.id, row.id)).get();
+        markAutomationRunStarted(deps.db, admission.run.id, stepped?.lastRunStepId ?? null, now);
+      } else {
+        markAutomationRunWakeFailed(
+          deps.db,
+          admission.run.id,
+          `schedule target busy or unavailable (${outcome})`,
+          now,
+        );
+      }
       notifyScheduleClock(deps.db);
       return;
     }
@@ -256,83 +283,101 @@ export function createScheduler(
       next: isRecurring(row.kind) ? nextRunAt : null,
       triggered: isTriggerKind(row.kind),
     };
-    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-      const hcService = deps.hcService;
-      const binding = hcService.getTaskBinding(todoRow.teamId, todoRow.id);
-      if (binding && binding.oscStatus?.state === 'working') {
-        updateNextRunAtIfUnmoved(
-          deps,
-          row.id,
-          row.nextRunAt,
-          isRecurring(row.kind) ? nextRunAt : now,
-        );
-        return;
+    const oar = deps.oarWorkers?.();
+    const machineHub = deps.machineHub;
+    const worker =
+      buildId === null
+        ? undefined
+        : deps.db
+            .select()
+            .from(session)
+            .where(and(eq(session.id, buildId), eq(session.kind, 'worker')))
+            .get();
+    const workerLive =
+      worker !== undefined &&
+      worker.machineId !== null &&
+      machineHub !== undefined &&
+      ['opening', 'active', 'waiting_approval', 'waiting_question', 'needs_attention'].includes(
+        worker.status,
+      ) &&
+      machineHub.isConnected(worker.machineId);
+    if (buildId !== null && !freshAtConfirm && workerLive) {
+      if (worker === undefined || worker.machineId === null || machineHub === undefined) {
+        throw new HttpError(409, 'Runner is offline.');
       }
-      if (binding && !freshAtConfirm) {
-        let terminalGone = false;
-        try {
-          await messageHcTask(
-            { ...deps, hcService },
-            { teamId: todoRow.teamId, taskId: todoRow.id, text: prompt },
-          );
-          deps.db.transaction((tx) => {
-            claimScheduleWake({ db: tx }, wake, buildId ?? newRecordId());
-          });
-          notifyScheduleClock(deps.db);
-          return;
-        } catch (err: unknown) {
-          if (!isHcTerminalGoneError(err)) throw err;
-          terminalGone = true;
-        }
-        if (!terminalGone) return;
-      }
-      await startHcThreadBuild(
-        { ...deps, hcService },
-        todoRow,
-        { origin: 'schedule', scheduledBy: row.createdBy },
-        workerCreated ? prompt : row.prompt || undefined,
-        {
-          schedule: {
-            id: wake.id,
-            expected: wake.expected,
-            at: wake.at,
-            next: wake.next,
-            triggered: wake.triggered,
-            ...(freshAtConfirm && buildId !== null ? { cancelConfirmBuildId: buildId } : {}),
-          },
-        },
+      const sent = machineHub.sendToMachine(
+        worker.machineId,
+        machineOarWorkerInputEventSchema.parse({
+          type: 'oar.worker.input',
+          sessionId: worker.id,
+          runEpoch: worker.runEpoch,
+          text: prompt,
+          clientMessageId: `schedule-${row.id}-${now}`,
+        }),
       );
-      notifyScheduleClock(deps.db);
-      return;
-    }
-    if (todoRow.latestBuildId !== null) {
-      const active = deps.db
-        .select({ id: step.id })
-        .from(step)
-        .where(
-          and(
-            eq(step.buildId, todoRow.latestBuildId),
-            inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-          ),
-        )
-        .get();
-      if (active) {
-        updateNextRunAtIfUnmoved(
-          deps,
-          row.id,
-          row.nextRunAt,
-          isRecurring(row.kind) ? nextRunAt : now,
-        );
-        return;
-      }
-    }
-    if (buildId !== null && !freshAtConfirm) {
+      if (!sent) throw new HttpError(409, 'Runner is offline.');
+      deps.db
+        .update(schedule)
+        .set({
+          lastRunAt: now,
+          lastRunStatus: 'started',
+          lastRunError: null,
+          retryNotBefore: null,
+          lastRunStepId: worker.id,
+          nextRunAt: wake.next,
+        })
+        .where(eq(schedule.id, row.id))
+        .run();
+      markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
+    } else if (oar !== undefined) {
+      const dispatched = await dispatchOarWorker(oar, {
+        prompt,
+        cwd: projectRow.localPath ?? '/tmp',
+        clientMessageId: `schedule-${row.id}-${now}`,
+        projectId: row.projectId,
+      });
+      deps.db.transaction(() => {
+        deps.db
+          .update(todo)
+          .set({
+            latestBuildId: dispatched.workerSessionId,
+            phase: 'building',
+            phaseAt: now,
+            lastRunAt: now,
+            v: todoRow.v + 1,
+          })
+          .where(eq(todo.id, todoRow.id))
+          .run();
+        deps.db
+          .update(schedule)
+          .set({
+            lastRunAt: now,
+            lastRunStatus: 'started',
+            lastRunError: null,
+            retryNotBefore: null,
+            lastRunStepId: dispatched.workerSessionId,
+            nextRunAt: wake.next,
+          })
+          .where(eq(schedule.id, row.id))
+          .run();
+        if (freshAtConfirm && buildId !== null) {
+          deps.db
+            .update(build)
+            .set({ errorMessage: 'Cancelled' })
+            .where(eq(build.id, buildId))
+            .run();
+        }
+      });
+      markAutomationRunStarted(deps.db, admission.run.id, dispatched.workerSessionId, now);
+      buildId = dispatched.workerSessionId;
+    } else if (buildId !== null && !freshAtConfirm) {
       await sendBuildSteer(
         deps,
         buildId,
         { content: prompt },
         { afterTurn: true, human: false, schedule: wake },
       );
+      markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
     } else {
       const [started] = startBuilds(deps, {
         projectId: row.projectId,
@@ -350,52 +395,29 @@ export function createScheduler(
         },
       });
       buildId = started?.id ?? null;
+      markAutomationRunStarted(deps.db, admission.run.id, buildId, now);
+    }
+    if (row.kind === 'event' || row.kind === 'webhook' || triggerKind === 'timeout') {
+      deps.db
+        .update(schedule)
+        .set({ enabled: false, nextRunAt: null })
+        .where(eq(schedule.id, row.id))
+        .run();
     }
     notifyScheduleClock(deps.db);
   }
 
   function targetIsBusy(row: ReturnType<typeof dueSchedules>[number]): boolean {
     if (row.chiefThreadId !== null) {
-      return (
-        deps.db
-          .select({ id: step.id })
-          .from(step)
-          .where(
-            and(
-              eq(step.buildId, row.chiefThreadId),
-              eq(step.kind, 'chief'),
-              inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-            ),
-          )
-          .get() !== undefined
-      );
+      const thread = deps.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, row.chiefThreadId))
+        .get();
+      return thread?.activeRun != null;
     }
-    if (row.todoId === null) return false;
-    const targetTodo = deps.db
-      .select({ teamId: todo.teamId, latestBuildId: todo.latestBuildId })
-      .from(todo)
-      .where(eq(todo.id, row.todoId))
-      .get();
-    if (!targetTodo) return false;
-    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-      const binding = deps.hcService.getTaskBinding(targetTodo.teamId, row.todoId);
-      if (binding && binding.oscStatus?.state === 'working') {
-        return true;
-      }
-    }
-    if (!targetTodo.latestBuildId) return false;
-    return (
-      deps.db
-        .select({ id: step.id })
-        .from(step)
-        .where(
-          and(
-            eq(step.buildId, targetTodo.latestBuildId),
-            inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-          ),
-        )
-        .get() !== undefined
-    );
+    // The legacy `step` table is retired, so a task build cannot be probed.
+    return false;
   }
 
   function runSchedule(row: ReturnType<typeof dueSchedules>[number], now: number): Promise<void> {
@@ -451,6 +473,10 @@ export function createScheduler(
           return;
         }
         const reason = err instanceof Error ? err.message : String(err);
+        const latestRun = latestAutomationRun(deps.db, { scheduleId: row.id });
+        if (latestRun !== undefined && latestRun.finishedAt === null) {
+          markAutomationRunWakeFailed(deps.db, latestRun.id, reason, now);
+        }
         recordScheduleFailure(deps, row.id, reason, now);
         notifyScheduleTarget(deps, row, formatScheduleFailureNotice(reason));
         process.stderr.write(`Schedule ${row.id} failed: ${reason}\n`);
@@ -505,15 +531,11 @@ export function createScheduler(
     sweepAbandonedMemoryEditSteps(deps, now);
     sweepOverlongChiefTurns(deps, now, sleptSince);
     if (!hostSettling) {
-      sweepStallMonitor(deps, now);
       sweepAbandonedChiefSteps(deps, now);
-      sweepAbandonedBuildSteps(deps, now);
     }
     sweepZombieQueuedTodos(deps, now);
-    sweepStalledRunningTodos(deps, now);
     sweepQuotaWaitSteps(deps, now);
     if (!hostSettling) sweepOfflineRunners(deps, now);
-    sweepUnplaceableSteps(deps, now);
     void sweepFailedRetries(deps).catch(() => {});
     const digestTimes = opts.pushDigestTimes ?? [];
     if (digestTimes.length > 0 && !digestSweeping) {
@@ -685,16 +707,6 @@ export function createScheduler(
         fireDueChiefWakes(deps, now);
         return { rescheduleAt: null };
       },
-      ci: async () => {
-        await watchPrs();
-        await ciPoller?.sweep();
-      },
-      feedback: async () => {
-        await watchPrs();
-      },
-      'pr-watch': async () => {
-        await watchPrs();
-      },
     },
     syncDueSources,
   );
@@ -711,14 +723,16 @@ export function createScheduler(
       if (dueStarted) return;
       dueStarted = true;
       deps.db.delete(dueEvent).where(eq(dueEvent.id, 'gc:coordinator-snapshots')).run();
+      deps.db
+        .delete(dueEvent)
+        .where(inArray(dueEvent.id, ['poll:ci', 'poll:pr-watch']))
+        .run();
       sweepExpiredActionProposals(deps.db, nowMs(), deps.convHub);
       dispatchActionWakes(deps);
       if (deps.reposDir) dispatchHostedCleanup(deps.db, deps.reposDir);
       setScheduleClockListener(deps.db, () => dueRunner.arm());
       setNotificationClockListener(deps.db, () => dueRunner.arm());
       ensureDue('sweep:main', 'sweep', opts.tickMs);
-      if (ciPoller !== null) ensureDue('poll:ci', 'ci', CI_POLL_INTERVAL_MS);
-      if (prWatch !== null) ensureDue('poll:pr-watch', 'pr-watch', PR_WATCH_INTERVAL_MS);
       dueRunner.arm();
     },
     stop() {

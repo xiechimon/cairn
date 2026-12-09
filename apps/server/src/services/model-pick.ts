@@ -12,15 +12,12 @@ import {
   UNAVAILABLE_FAVORITES_MAX,
   type UsableFavorite,
 } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, step, todo } from '../db/schema.js';
+import { build } from '../db/schema.js';
 import { HttpError, notFound, taskArchived } from '../lib/errors.js';
-import { newRecordId } from '../lib/ids.js';
-import { applyBuildStepAction } from './build-step-action.js';
-import type { BuildDeps } from './builds.js';
 import { type ChiefDeps, getChiefThread, rewindChiefThread, turnErrorOf } from './chief.js';
-import { saveTaskModel, saveThreadModel } from './conversation-model-store.js';
+import { saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import { taskRunnableSources } from './providers.js';
 import { releaseParkedSteps } from './quota-wait.js';
@@ -29,7 +26,15 @@ import { readQuota, type StepQuota } from './step-groups/quota.js';
 import { getTodo } from './todos.js';
 import { readTopModels } from './top-models.js';
 
-type StepRow = typeof step.$inferSelect;
+/** Fields stop detection reads from a turn row; the dropped `step` table no longer supplies rows. */
+type StepRow = {
+  id: string;
+  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
+  holdReason: string | null;
+  holdUntil: number | null;
+  failureCode: StepFailureCode | null;
+  ownerMessageIds: string[] | null;
+};
 
 interface UnavailableModel {
   provider: string | null;
@@ -118,6 +123,11 @@ function isParked(row: Pick<StepRow, 'status' | 'holdReason'>): boolean {
   return row.status === 'waiting_quota' || (row.status === 'pending' && row.holdReason === 'quota');
 }
 
+/** No turn row is available because the backing table is dropped. */
+function noTurnRow(): StepRow | undefined {
+  return undefined;
+}
+
 function outOf(
   db: Db,
   row: StepRow,
@@ -162,12 +172,8 @@ function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
   if (!todoRecord) throw notFound(`todo ${row.todoId}`);
   if (todoRecord.archivedAt != null) throw taskArchived();
   if (todoRecord.latestBuildId !== buildId) return null;
-  const steps = deps.db
-    .select()
-    .from(step)
-    .where(eq(step.buildId, buildId))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
-    .all();
+  // Stop detection read the build's `step` rows; that table is dropped, so no turn is observable.
+  const steps: StepRow[] = [];
   const parked = steps.filter(isParked);
   const [newestParked] = parked;
   if (newestParked !== undefined) {
@@ -198,12 +204,7 @@ function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
 function stoppedChiefTurn(deps: { db: Db }, teamId: string, threadId: string): StoppedTurn | null {
   const thread = getChiefThread(deps, threadId);
   if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
-  const latest = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
-    .get();
+  const latest = noTurnRow();
   if (latest === undefined) return null;
   const parked = isParked(latest);
   const failureCode = parked
@@ -257,11 +258,6 @@ function chosenModel(body: PickModelBody): TopModel {
   return { provider: body.provider, modelId: body.modelId, thinkingLevel: body.thinkingLevel };
 }
 
-export function buildModelChoices(deps: BuildDeps, buildId: string): UsableFavorite[] {
-  const stopped = stoppedBuild(deps, buildId);
-  return stopped === null ? [] : usableFavorites(deps.db, stopped);
-}
-
 export function chiefModelChoices(
   deps: ChiefDeps,
   teamId: string,
@@ -271,51 +267,12 @@ export function chiefModelChoices(
   return stopped === null ? [] : usableFavorites(deps.db, stopped);
 }
 
-export async function pickBuildModel(
-  deps: BuildDeps,
-  buildId: string,
-  body: PickModelBody,
-): Promise<{ mode: 'released' | 'restarted' }> {
-  const stopped = stoppedBuild(deps, buildId);
-  if (stopped === null) {
-    throw new HttpError(409, 'This task is not stopped on its model', 'conflict');
-  }
-  const picked = requireUsableFavorite(deps.db, stopped, body);
-  const buildRow = deps.db
-    .select({ todoId: build.todoId })
-    .from(build)
-    .where(eq(build.id, buildId))
-    .get();
-  const todoRow =
-    buildRow === undefined
-      ? undefined
-      : deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (todoRow !== undefined) saveTaskModel(deps.db, todoRow, chosenModel(body));
-  if (stopped.parked) {
-    releaseParkedSteps(deps, stopped.teamId, stopped.stepIds, picked);
-    return { mode: 'released' };
-  }
-  await applyBuildStepAction(
-    deps,
-    buildId,
-    { action: 'restart', feedback: '', clientMessageId: newRecordId(), model: picked },
-    deps.user.displayName,
-    'person',
-  );
-  return { mode: 'restarted' };
-}
-
 export function rerunProviderFailedChiefTurn(
   deps: ChiefDeps,
   teamId: string,
   threadId: string,
 ): void {
-  const latest = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
-    .get();
+  const latest = noTurnRow();
   const ownerMessageId = latest?.ownerMessageIds?.at(-1);
   if (latest?.status !== 'failed' || ownerMessageId === undefined) return;
   const reason = classifyRetryFailureWithCode(

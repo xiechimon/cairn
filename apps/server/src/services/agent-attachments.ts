@@ -5,6 +5,7 @@ import {
   ATTACHMENT_MAX_BYTES,
   formatAttachmentToken,
   inlineImageMimeOfBytes,
+  isArtifactName,
   isImageAttachmentExt,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
@@ -13,7 +14,7 @@ import {
   chiefMessage,
   type chiefThread,
   message,
-  type step,
+  session,
   type todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -53,6 +54,18 @@ const BINARY_KIND_BY_EXT: Readonly<Record<string, string>> = {
   mp4: 'isobmff',
   mov: 'isobmff',
   webm: 'ebml',
+};
+
+/**
+ * The turn fields attachment writes need. The dropped `step` table no longer backs this row; callers
+ * pass the same-shaped row the coordinator runtime still exposes.
+ */
+type TurnRow = {
+  id: string;
+  buildId: string;
+  status: string;
+  scopeProjectId: string | null;
+  prompt: string | null;
 };
 
 function binaryKindOfBytes(bytes: Buffer): string | null {
@@ -125,7 +138,7 @@ export function attachmentMime(fileName: string, bytes: Buffer): string {
 
 export function attachWorkerFile(
   deps: MachineDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: TurnRow,
   todoRow: typeof todo.$inferSelect,
   params: Record<string, unknown>,
 ): string {
@@ -145,8 +158,8 @@ export function attachWorkerFile(
     throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
   }
   const bytes = Buffer.from(encoded, 'base64');
-  if (bytes.length > ATTACHMENT_MAX_BYTES)
-    throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
+  if (bytes.length <= 0 || bytes.length > ATTACHMENT_MAX_BYTES)
+    throw new HttpError(400, 'attach_file size must be 1 byte to the 10 MiB attachment cap');
   if (bytes.toString('base64') !== encoded)
     throw new HttpError(400, 'attach_file content must be valid base64');
   const mimeType = attachmentMime(fileName, bytes);
@@ -214,9 +227,215 @@ export function attachWorkerFile(
   return JSON.stringify({ id, key, token, sha256 });
 }
 
+/**
+ * OAR worker `attach_file`: writes the attachment against the OAR session (no legacy
+ * `step` table), records an Artifacts version for artifact names, and emits the token
+ * into the session's transcript so the model and the owner can both see the delivery.
+ */
+export function attachOarWorkerFile(
+  deps: Pick<MachineDeps, 'db' | 'attachmentsDir' | 'convHub'>,
+  input: {
+    sessionId: string;
+    todoId?: string | null;
+    threadId?: string | null;
+    fileName: string;
+    caption?: string;
+    contentBase64: string;
+  },
+): { id: string; key: string; token: string; sha256: string } {
+  const { sessionId, todoId = null, threadId = null, fileName, contentBase64 } = input;
+  if (sessionId.trim() === '') throw new HttpError(400, 'attach_file requires an OAR session');
+  if (typeof fileName !== 'string' || typeof contentBase64 !== 'string') {
+    throw new HttpError(400, 'attach_file requires a file prepared inside the worktree');
+  }
+  if (
+    input.caption !== undefined &&
+    (typeof input.caption !== 'string' || input.caption.length > 2000)
+  ) {
+    throw new HttpError(400, 'attach_file caption must be a string of at most 2000 characters');
+  }
+  if (contentBase64.length > 4 * Math.ceil(ATTACHMENT_MAX_BYTES / 3)) {
+    throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
+  }
+  const bytes = Buffer.from(contentBase64, 'base64');
+  if (bytes.length <= 0 || bytes.length > ATTACHMENT_MAX_BYTES)
+    throw new HttpError(400, 'attach_file size must be 1 byte to the 10 MiB attachment cap');
+  if (bytes.toString('base64') !== contentBase64)
+    throw new HttpError(400, 'attach_file content must be valid base64');
+  const teamId = oarWorkerTeamId(deps, sessionId);
+  const mimeType = attachmentMime(fileName, bytes);
+  validateAttachmentUpload(
+    { db: deps.db, teamId },
+    { fileName, mimeType, size: bytes.length, scope: 'message' },
+  );
+  const id = newRecordId();
+  const key = `${teamId}/${id}.${extOf(fileName)}`;
+  const caption = (input.caption && input.caption.trim() !== '' ? input.caption : fileName).replace(
+    /[[\]\r\n]/g,
+    ' ',
+  );
+  const token = formatAttachmentToken(caption, key);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const outputId = `attachment-output-${sessionId}`;
+  const prior = deps.db.select().from(message).where(eq(message.id, outputId)).get();
+  const now = nowMs();
+  writeAttachmentFile(deps.attachmentsDir, key, bytes);
+  try {
+    deps.db.transaction(() => {
+      deps.db
+        .insert(attachment)
+        .values({
+          id,
+          teamId,
+          todoId,
+          sha256,
+          createdBy: `oar-session:${sessionId}`,
+          fileName,
+          mimeType,
+          sizeBytes: bytes.length,
+          storageKey: key,
+          grantId: newRecordId(),
+          scope: 'message',
+          status: 'ready',
+          createdAt: now,
+        })
+        .run();
+      if (isArtifactName(fileName)) {
+        recordDesignVersion(deps.db, {
+          teamId,
+          todoId,
+          threadId,
+          fileName,
+          attachmentId: id,
+          sha256,
+          createdBy: `oar-session:${sessionId}`,
+          createdAt: now,
+        });
+      }
+      upsertMessage(deps, {
+        id: outputId,
+        conversationId: sessionId,
+        role: 'assistant',
+        content: typeof prior?.content === 'string' ? `${prior.content}\n${token}` : token,
+        createdAt: prior?.createdAt ?? now,
+      });
+    });
+  } catch (error) {
+    rmSync(join(deps.attachmentsDir, key), { force: true });
+    throw error;
+  }
+  return { id, key, token, sha256 };
+}
+
+/**
+ * OAR Coordinator `attach_file`: validates and stores an attachment for a Coordinator
+ * OAR session and records a thread-scoped Artifact version via `recordDesignVersion`
+ * with SHA-256 dedupe (no legacy `step` or `conversation` row required).
+ */
+export function attachOarCoordinatorFile(
+  deps: Pick<MachineDeps, 'db' | 'attachmentsDir'>,
+  input: {
+    sessionId: string;
+    threadId: string;
+    fileName: string;
+    caption?: string;
+    contentBase64: string;
+  },
+): { id: string; key: string; token: string; sha256: string; versionSeq: number | null } {
+  const { sessionId, threadId, fileName, contentBase64 } = input;
+  if (sessionId.trim() === '') throw new HttpError(400, 'attach_file requires an OAR session');
+  if (threadId.trim() === '') throw new HttpError(400, 'attach_file requires a threadId');
+  if (typeof fileName !== 'string' || typeof contentBase64 !== 'string') {
+    throw new HttpError(400, 'attach_file requires fileName and contentBase64');
+  }
+  if (
+    input.caption !== undefined &&
+    (typeof input.caption !== 'string' || input.caption.length > 2000)
+  ) {
+    throw new HttpError(400, 'attach_file caption must be a string of at most 2000 characters');
+  }
+  if (contentBase64.length > 4 * Math.ceil(ATTACHMENT_MAX_BYTES / 3)) {
+    throw new HttpError(400, 'attach_file exceeds the 10 MiB attachment cap');
+  }
+  const bytes = Buffer.from(contentBase64, 'base64');
+  if (bytes.length <= 0 || bytes.length > ATTACHMENT_MAX_BYTES) {
+    throw new HttpError(400, 'attach_file size must be 1 byte to the 10 MiB attachment cap');
+  }
+  if (bytes.toString('base64') !== contentBase64) {
+    throw new HttpError(400, 'attach_file content must be valid base64');
+  }
+  const teamId = oarWorkerTeamId(deps, sessionId);
+  const mimeType = attachmentMime(fileName, bytes);
+  validateAttachmentUpload(
+    { db: deps.db, teamId },
+    { fileName, mimeType, size: bytes.length, scope: 'message' },
+  );
+  const id = newRecordId();
+  const key = `${teamId}/${id}.${extOf(fileName)}`;
+  const caption = (input.caption && input.caption.trim() !== '' ? input.caption : fileName).replace(
+    /[[\]\r\n]/g,
+    ' ',
+  );
+  const token = formatAttachmentToken(caption, key);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const now = nowMs();
+  let versionSeq: number | null = null;
+  writeAttachmentFile(deps.attachmentsDir, key, bytes);
+  try {
+    deps.db.transaction(() => {
+      deps.db
+        .insert(attachment)
+        .values({
+          id,
+          teamId,
+          todoId: null,
+          sha256,
+          createdBy: `oar-session:${sessionId}`,
+          fileName,
+          mimeType,
+          sizeBytes: bytes.length,
+          storageKey: key,
+          grantId: newRecordId(),
+          scope: 'message',
+          status: 'ready',
+          createdAt: now,
+        })
+        .run();
+      if (isArtifactName(fileName)) {
+        const version = recordDesignVersion(deps.db, {
+          teamId,
+          todoId: null,
+          threadId,
+          fileName,
+          attachmentId: id,
+          sha256,
+          createdBy: `oar-session:${sessionId}`,
+          createdAt: now,
+        });
+        versionSeq = version?.seq ?? null;
+      }
+    });
+  } catch (error) {
+    rmSync(join(deps.attachmentsDir, key), { force: true });
+    throw error;
+  }
+  return { id, key, token, sha256, versionSeq };
+}
+
+/** Resolve the owning team from the OAR session row, never from client-supplied input. */
+function oarWorkerTeamId(deps: Pick<MachineDeps, 'db'>, sessionId: string): string {
+  const row = deps.db
+    .select({ teamId: session.teamId })
+    .from(session)
+    .where(eq(session.id, sessionId))
+    .get();
+  if (row === undefined) throw new HttpError(404, `OAR session ${sessionId}`);
+  return row.teamId;
+}
+
 export function attachCoordinatorFile(
   deps: MachineDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: TurnRow,
   threadRow: typeof chiefThread.$inferSelect,
   input: { fileName: string; caption?: string | undefined; bytes: Buffer },
 ): { id: string; key: string; token: string; sha256: string } {
@@ -271,6 +490,20 @@ export function attachCoordinatorFile(
           createdAt: now,
         })
         .run();
+      // Coordinator-delivered docs/pages/images join the same Artifacts version stream as
+      // worker deliverables, scoped to the thread that produced them.
+      if (isArtifactName(input.fileName)) {
+        recordDesignVersion(deps.db, {
+          teamId: threadRow.teamId,
+          todoId: null,
+          threadId: threadRow.id,
+          fileName: input.fileName,
+          attachmentId: id,
+          sha256,
+          createdBy: `step:${stepRow.id}`,
+          createdAt: now,
+        });
+      }
       upsertChiefRow(deps, {
         id: outputId,
         threadId: threadRow.id,

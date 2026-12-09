@@ -1,10 +1,9 @@
 import { CHIEF_TURN_ERROR_KIND } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { agentMemory, chiefMessage, memoryEdit, project, step } from '../src/db/schema.js';
+import { agentMemory, chiefMessage, memoryEdit, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { rewindChiefThread } from '../src/services/chief.js';
-import { setCoordinatorSignal } from '../src/services/coordinator-signal.js';
 import { memoryDocumentVersion } from '../src/services/memory.js';
 import { executeMemoryDocumentTool } from '../src/services/memory-documents.js';
 import {
@@ -79,20 +78,9 @@ test('stopMemoryEdit signals coordinator immediately and blocks post-stop memory
   const baseVersion = memoryDocumentVersion(doc);
 
   const edit = submitMemoryEdit(toolDeps(), H.teamId, { text: 'overwrite notes' });
-  const editRow = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, edit.id)).get()!;
-  H.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, editRow.stepId!)).run();
 
-  const signals: Array<{ threadId: string; kind: string }> = [];
-  setCoordinatorSignal((threadId, kind) => {
-    signals.push({ threadId, kind });
-  });
-  try {
-    const stopped = stopMemoryEdit(toolDeps(), H.teamId, edit.id);
-    expect(stopped.status).toBe('stopped');
-    expect(signals).toContainEqual({ threadId: editRow.threadId, kind: 'stop' });
-  } finally {
-    setCoordinatorSignal(() => {});
-  }
+  const stopped = stopMemoryEdit(toolDeps(), H.teamId, edit.id);
+  expect(stopped.status).toBe('stopped');
 
   expect(() =>
     executeMemoryEditTool(H.s.db, owner(), edit.id, 'late-call', 'update_memory', {

@@ -33,7 +33,6 @@ import { designSrcdoc, withPreviewCsp } from '../design/srcdoc.js';
 import { DocumentPreviewUnavailable, useAttachmentFiles } from '../file-data.js';
 import { downloadFile, type FileTarget, OpenFileContext } from '../file-pane.js';
 import { MadeFiles } from '../made-files.js';
-import { ThreadUpdatesBlock } from '../thread-updates-block.js';
 import { useArtifactEscape, useArtifactPanelControl } from './artifact-panel.js';
 import { artifactKey } from './artifact-route.js';
 import { ArtifactToolbar, OldVersionBar, TOOL_BUTTON, VersionHistory } from './artifact-toolbar.js';
@@ -263,7 +262,6 @@ function ReportDocumentHeader({ meta }: { meta: InlineArtifactMeta }) {
         )}
       </p>
       <h2 className="mt-3 m-0 voice-title text-page text-foreground">{meta.title}</h2>
-      {meta.updates != null && <ThreadUpdatesBlock updates={meta.updates} />}
       <MadeFiles
         deliverables={meta.deliverables}
         {...(openFile === undefined

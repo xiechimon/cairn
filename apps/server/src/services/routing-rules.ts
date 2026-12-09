@@ -33,11 +33,9 @@ import {
   type WorkPolicyRecord,
   withPlatform,
 } from '@cairn/shared';
-import { and, asc, desc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
-import { builtinModelIds } from '../coordinator/runtime/provider.js';
+import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
-  build,
   chief,
   chiefThread,
   devinSubscription,
@@ -45,7 +43,6 @@ import {
   project,
   provider,
   routingRule,
-  step,
   team,
   todo,
   workPolicy,
@@ -53,7 +50,6 @@ import {
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { t } from '../lib/ui.js';
-import { activeThreadScope } from './active-records.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { coordinatorRunsOnPi } from './coordinator-mode.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
@@ -64,6 +60,7 @@ import {
   machineRuntimeAvailable,
   stepRuntimeFor,
 } from './dispatch-eligibility.js';
+import { builtinModelIds } from './provider-catalog.js';
 import {
   DEFAULT_SESSION_MODEL,
   DEFAULT_SESSION_PROVIDER,
@@ -95,7 +92,6 @@ const USE_DISPLAY_NAMES: Record<RouteUse, string> = {
   coordinator: 'Coordinator',
   session: 'Session',
   review: 'Reviewer',
-  compaction: 'Compaction',
 };
 
 export function chiefRemoteTools(): readonly RemoteToolDef[] {
@@ -478,15 +474,9 @@ export function withOverride(
   return Object.keys(merged).length > 0 ? merged : rule;
 }
 
-export function assertPlatformUnlocked(db: Pick<Db, 'select'>, todoId: string): void {
-  const started = db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .where(and(eq(build.todoId, todoId), isNotNull(step.sessionId)))
-    .get();
-  if (started !== undefined) throw new HttpError(409, t('http.routing.platform_locked'));
-}
+// The `step` table was dropped with the worker-step surface, so no started
+// step can lock a todo's platform anymore.
+export function assertPlatformUnlocked(_db: Pick<Db, 'select'>, _todoId: string): void {}
 
 export function assertPlatformChangeAllowed(
   db: Pick<Db, 'select'>,
@@ -843,23 +833,10 @@ function taskRuleFollowsCoordinator(db: Db, coordinator: RoutingRuleRecord): voi
     .run();
 }
 
-function latestCoordinatorStepAt(db: Pick<Db, 'select'>, teamId: string): number {
-  const row = db
-    .select({ claimedAt: step.claimedAt, createdAt: step.createdAt })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(
-      and(
-        eq(chiefThread.teamId, teamId),
-        activeThreadScope(db),
-        eq(step.kind, 'chief'),
-        isNotNull(step.machineId),
-      ),
-    )
-    .orderBy(desc(step.claimedAt), desc(step.createdAt))
-    .limit(1)
-    .get();
-  return row === undefined ? -1 : (row.claimedAt ?? row.createdAt);
+function latestCoordinatorStepAt(_db: Pick<Db, 'select'>, _teamId: string): number {
+  // The `step` table was dropped with the worker-step surface, so there is no
+  // coordinator step timestamp to fence routing-rule updates against.
+  return -1;
 }
 
 function writeRoutingRule(

@@ -29,8 +29,6 @@ function windowDates(now: number, days: number, tz: string): { dates: Set<string
 const TYPES = ['input', 'output', 'cacheRead', 'cacheWrite'] as const;
 
 function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[] {
-  const total = (t: string) =>
-    sql.raw(`(${t}.input + ${t}.output + ${t}.cacheRead + ${t}.cacheWrite)`);
   const sums = (expr: (type: string) => string) =>
     sql.raw(TYPES.map((type) => `sum(${expr(type)}) AS ${type}`).join(', '));
   return db.all<SlotRow>(sql`
@@ -39,52 +37,32 @@ function usageSlots(db: Db, teamId: string, from: number, to: number): SlotRow[]
       SELECT ctu.threadId AS threadId, ct.projectId AS projectId, ctu.model AS model,
         ctu.firstReportAt AS at,
         ctu.input AS input, ctu.output AS output, ctu.cacheRead AS cacheRead,
-        ctu.cacheWrite AS cacheWrite,
-        CASE WHEN ${total('ctu')} = 0 THEN 0
-          ELSE 1.0 * max(0, ${total('ctu')} - coalesce(su.mirroredTokens, 0)) / ${total('ctu')}
-        END AS kept
+        ctu.cacheWrite AS cacheWrite
       FROM chief_turn_usage ctu
       JOIN chief_thread ct ON ct.id = ctu.threadId AND ct.teamId = ${teamId}
-      LEFT JOIN step_usage su ON su.stepId = ctu.stepId AND su.model = ctu.model
-    ),
-    new_by_key AS (
-      SELECT buildId, model, ${sums((type) => type)}
-      FROM step_usage WHERE teamId = ${teamId}
-      GROUP BY buildId, model
     ),
     chief_legacy_by_key AS (
-      SELECT threadId, model, ${sums((type) => `${type} * kept`)}
+      SELECT threadId, model, ${sums((type) => type)}
       FROM chief_legacy GROUP BY threadId, model
     )
-    SELECT su.kind = 'chief' AS coordinator, su.createdAt / ${SLOT_MS} AS slot, su.model AS model,
-      coalesce(td.projectId, ct.projectId) AS projectId, td.id AS todoId,
-      ${sums((type) => `su.${type}`)}
-    FROM step_usage su
-    LEFT JOIN build b ON b.id = su.buildId AND su.kind != 'chief'
-    LEFT JOIN todo td ON td.id = b.todoId AND td.teamId = ${teamId}
-    LEFT JOIN chief_thread ct ON ct.id = su.buildId AND su.kind = 'chief' AND ct.teamId = ${teamId}
-    WHERE su.teamId = ${teamId} AND su.createdAt >= ${from} AND su.createdAt <= ${to}
-    GROUP BY 1, 2, 3, 4, 5
-    UNION ALL
-    SELECT 1, at / ${SLOT_MS}, model, projectId, NULL, ${sums((type) => `${type} * kept`)}
+    SELECT 1 AS coordinator, at / ${SLOT_MS} AS slot, model AS model,
+      projectId AS projectId, NULL AS todoId, ${sums((type) => type)}
     FROM chief_legacy WHERE at >= ${from} AND at <= ${to}
     GROUP BY 2, 3, 4
     UNION ALL
     SELECT 1, ct.createdAt / ${SLOT_MS}, tu.model, ct.projectId, NULL,
-      ${sums((type) => `max(0, tu.${type} - coalesce(n.${type}, 0) - coalesce(l.${type}, 0))`)}
+      ${sums((type) => `max(0, tu.${type} - coalesce(l.${type}, 0))`)}
     FROM token_usage tu
     JOIN chief_thread ct ON ct.id = tu.buildId AND ct.teamId = ${teamId}
-    LEFT JOIN new_by_key n ON n.buildId = tu.buildId AND n.model = tu.model
     LEFT JOIN chief_legacy_by_key l ON l.threadId = tu.buildId AND l.model = tu.model
     WHERE ct.createdAt >= ${from} AND ct.createdAt <= ${to}
     GROUP BY 2, 3, 4
     UNION ALL
     SELECT 0, b.createdAt / ${SLOT_MS}, tu.model, td.projectId, td.id,
-      ${sums((type) => `max(0, tu.${type} - coalesce(n.${type}, 0))`)}
+      ${sums((type) => `tu.${type}`)}
     FROM token_usage tu
     JOIN build b ON b.id = tu.buildId
     JOIN todo td ON td.id = b.todoId AND td.teamId = ${teamId}
-    LEFT JOIN new_by_key n ON n.buildId = tu.buildId AND n.model = tu.model
     WHERE b.createdAt >= ${from} AND b.createdAt <= ${to}
     GROUP BY 2, 3, 4, 5
   `);

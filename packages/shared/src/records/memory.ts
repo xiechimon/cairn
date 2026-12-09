@@ -7,7 +7,14 @@ export type MemoryLayer = (typeof MEMORY_LAYERS)[number];
 export const MEMORY_INDEX_TITLE = 'MEMORY.md';
 export const MEMORY_INDEX_ID_PREFIX = 'memory-index:';
 
-export const MEMORY_TOOLS = ['save_memory', 'update_memory', 'delete_memory', 'memories'] as const;
+export const MEMORY_TOOLS = [
+  'save_memory',
+  'update_memory',
+  'delete_memory',
+  'memories',
+  'memory_search',
+  'memory_write',
+] as const;
 
 export const TEAM_MEMORY_MAX_CHARS = 2_000;
 export const TEAM_MEMORY_RETIRE_AFTER_DAYS = 90;
@@ -270,4 +277,43 @@ export const memoryToolParamsSchemas = {
         '"list" lists retained earlier versions; a retained version id reads its paged full text with the current baseVersion.',
       ),
   }),
+  memory_search: z
+    .object({
+      action: z.enum(['search', 'list', 'read', 'versions']),
+      query: z.string().optional(),
+      path: z.string().optional(),
+      scope: z
+        .object({
+          projectId: z.string().nullable().optional(),
+          includeJournal: z.boolean().optional(),
+        })
+        .strict()
+        .optional(),
+      cursor: z.string().optional(),
+      limit: z.number().int().positive().max(100).optional(),
+    })
+    .strict(),
+  memory_write: z
+    .object({
+      op: z.enum([
+        'append_index',
+        'create_file',
+        'replace',
+        'insert',
+        'append',
+        'delete',
+        'rename',
+        'move',
+        'restore',
+      ]),
+      path: z.string().optional(),
+      baseVersion: z.string().optional(),
+      text: z.string().optional(),
+      oldText: z.string().optional(),
+      newText: z.string().optional(),
+      destination: z.string().optional(),
+      projectId: z.string().nullable().optional(),
+      version: z.string().optional(),
+    })
+    .strict(),
 };

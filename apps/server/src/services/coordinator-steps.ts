@@ -6,7 +6,6 @@ import type {
   StepFailureDetail,
 } from '@cairn/shared';
 import {
-  ACTIVE_STEP_STATUSES,
   CHIEF_TURN_ERROR_KIND,
   DONE_ANNOUNCEMENT,
   formatSkillRouteSection,
@@ -20,19 +19,7 @@ import {
   TURN_STATE_OPEN,
   turnStateDelta,
 } from '@cairn/shared';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  notLike,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
 import {
@@ -45,10 +32,6 @@ import {
   type StepFallbackRow,
   type StepRanModel,
   schedule,
-  step,
-  stepMemoryTrace,
-  stepTurnState,
-  stepUsage,
   todo,
   tokenUsage,
 } from '../db/schema.js';
@@ -68,15 +51,16 @@ import {
   recoverGateWake,
 } from './chief.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
-import { chiefRowOf } from './chief-rows.js';
+import { chiefRowOf, stepScopeProject } from './chief-rows.js';
 import { isOwnerTurn } from './chief-store.js';
 import { recordChiefStop, steeredMessageScopes } from './chief-turns.js';
 import { scanTeamSkills } from './computer-skills.js';
-import { coordinatorRunsOnPi } from './coordinator-context.js';
+import { coordinatorInServerEnabled, coordinatorRunsOnPi } from './coordinator-context.js';
 import {
   clearRelayResponsiveness,
   trackRelayResponsivenessClaim,
 } from './coordinator-relay-responsiveness.js';
+import { coordinatorRoute } from './coordinator-route.js';
 import { openTurnCapture, sealCoordinatorTurnSnapshot } from './coordinator-turn-capture.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { imTurnFinished } from './im/runtime.js';
@@ -85,6 +69,7 @@ import {
   isChiefConversation,
   type MachineDeps,
   publishStepStatus,
+  type StepRow,
   stepTeamId,
   upsertChiefRow,
 } from './machine-deps.js';
@@ -99,9 +84,6 @@ import { convertProviderSchedules } from './provider-schedule-conversion.js';
 import { reportAnsweredIn, reportRefCurrent, reportRefOfPrompt } from './report-turn.js';
 import { coordinatorProfile } from './routing-rules.js';
 import { finishScheduledStep, isValidTimezone, serverTimezone } from './schedules.js';
-import { readMemoryTrace, writeMemoryTrace } from './step-groups/memory-trace.js';
-import { readQuota } from './step-groups/quota.js';
-import { readSchedule } from './step-groups/schedule.js';
 import { acquireChiefStepLease, nextClaimGeneration } from './step-lease.js';
 import { getTodo, setTodoPhase } from './todos.js';
 import { costFromRates, ratesForModel } from './token-usage-cost.js';
@@ -109,12 +91,29 @@ import { insertGateAnnouncement } from './transcript.js';
 import { turnProvenance } from './turn-provenance.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
-type StepRow = typeof step.$inferSelect;
 type ThreadRow = typeof chiefThread.$inferSelect;
 
 export interface ChiefSubscriptionBind {
   runtime: 'claude-code' | 'devin' | 'antigravity';
   teamId: string;
+}
+
+export function serverTurnModel(db: Db, teamId: string, stepRow: StepRow): StepRanModel | null {
+  if (!coordinatorInServerEnabled() || stepRow.kind !== 'chief') return null;
+  const route = coordinatorRoute(db, teamId, stepScopeProject(db, stepRow), stepRow.buildId);
+  const model = route;
+  if (
+    model === null ||
+    model.provider === null ||
+    model.modelId === null ||
+    stepRuntimeFor(model.provider) !== 'pi'
+  )
+    return null;
+  return {
+    provider: model.provider,
+    modelId: model.modelId,
+    thinkingLevel: route?.thinkingLevel ?? null,
+  };
 }
 
 export function claimPendingChiefStep(
@@ -151,6 +150,43 @@ export function claimPendingChiefStep(
     ) {
       return null;
     }
+    if (options.machineId === null) {
+      // In-server Chief Coordinator: the `coordinator_input` queue itself is the
+      // durable claim. The legacy `step` lease cannot be acquired any more, so
+      // verify the queued turn is still pending in the same transaction and use
+      // its existence as the claim.
+      const input = tx
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
+        .where(
+          and(
+            eq(coordinatorInput.stepId, stepRow.id),
+            eq(coordinatorInput.kind, 'initial'),
+            eq(coordinatorInput.state, 'pending'),
+          ),
+        )
+        .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+        .get();
+      if (input === undefined) return null;
+      // A renewed attempt must not inherit a stop row left by a previous attempt.
+      tx.delete(chiefMessage)
+        .where(eq(chiefMessage.id, `chief-stop-${stepRow.id}`))
+        .run();
+      tx.update(chiefThread)
+        .set({
+          activeRun: { phase: 'chief', stepId: stepRow.id, claimedAt },
+          updatedAt: claimedAt,
+        })
+        .where(eq(chiefThread.id, stepRow.buildId))
+        .run();
+      return {
+        ...stepRow,
+        status: 'claimed' as const,
+        machineId: null,
+        claimedAt,
+        mcpGrant: options.mcpGrant ?? null,
+      };
+    }
     const lease = acquireChiefStepLease(tx, stepRow, {
       machineId: options.machineId,
       claimedAt,
@@ -165,8 +201,7 @@ export function claimPendingChiefStep(
       ...(options.routedReason !== undefined ? { routedReason: options.routedReason } : {}),
     });
     if (lease === null) return null;
-    foldQueuedChiefSteps(db, stepRow, claimedAt);
-    return db.select().from(step).where(eq(step.id, stepRow.id)).get() ?? null;
+    return { ...stepRow, status: 'claimed' as const, machineId: options.machineId, claimedAt };
   });
   if (claimed !== null) {
     openTurnCapture(stepRow.id);
@@ -175,74 +210,13 @@ export function claimPendingChiefStep(
   return claimed;
 }
 
-function foldQueuedChiefSteps(db: MachineDeps['db'], head: StepRow, now: number): void {
-  const owners = head.ownerMessageIds ?? [];
-  if (owners.length === 0 || head.prompt === null) return;
-  const nativeInputs = new Set(
-    db
-      .select({ id: coordinatorInput.id })
-      .from(coordinatorInput)
-      .where(eq(coordinatorInput.threadId, head.buildId))
-      .all()
-      .map((input) => input.id),
-  );
-  const later = db
-    .select()
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, head.buildId),
-        eq(step.kind, 'chief'),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-      ),
-    )
-    .orderBy(asc(step.createdAt), sql`rowid`)
-    .all()
-    .filter((row) => row.id !== head.id && row.status !== 'claimed');
-  const folded: StepRow[] = [];
-  for (const row of later) {
-    const foldable =
-      row.status === 'pending' &&
-      row.prompt !== null &&
-      readSchedule(db, row.id).scheduleId === null &&
-      (row.ownerMessageIds ?? []).length > 0 &&
-      row.holdReason === null &&
-      (row.holdUntil === null || row.holdUntil <= now) &&
-      row.scopeProjectId === head.scopeProjectId &&
-      row.freshSession !== true &&
-      !nativeInputs.has(row.id);
-    if (!foldable) break;
-    folded.push(row);
-  }
-  if (folded.length === 0) return;
-  db.update(step)
-    .set({
-      prompt: [head.prompt, ...folded.map((row) => row.prompt)].join('\n\n'),
-      ownerMessageIds: [
-        ...new Set([...owners, ...folded.flatMap((row) => row.ownerMessageIds ?? [])]),
-      ],
-    })
-    .where(eq(step.id, head.id))
-    .run();
-  db.delete(step)
-    .where(
-      inArray(
-        step.id,
-        folded.map((row) => row.id),
-      ),
-    )
-    .run();
+function scheduleRowOfStep(db: Db, stepRow: StepRow): typeof schedule.$inferSelect | undefined {
+  return db.select().from(schedule).where(eq(schedule.lastRunStepId, stepRow.id)).get();
 }
 
 function scheduleZoneOfStep(deps: MachineDeps, stepRow: StepRow): string | null {
-  const scheduleId = readSchedule(deps.db, stepRow.id).scheduleId;
-  if (scheduleId === null) return null;
-  const tz = deps.db
-    .select({ tz: schedule.tz })
-    .from(schedule)
-    .where(eq(schedule.id, scheduleId))
-    .get()?.tz;
-  return tz !== undefined && isValidTimezone(tz) ? tz : null;
+  const tz = scheduleRowOfStep(deps.db, stepRow)?.tz ?? null;
+  return tz !== null && isValidTimezone(tz) ? tz : null;
 }
 
 function scheduleTimeZoneOfStep(deps: MachineDeps, stepRow: StepRow, teamId: string): string {
@@ -259,28 +233,9 @@ function nowNote(at: number, timeZone: string): string {
   return `Now: ${stamp}, ${weekday} (${timeZone})`;
 }
 
-function sessionTurnStateBaseline(db: Db, threadId: string, sessionId: string): string | null {
-  return (
-    db
-      .select({ body: stepTurnState.body })
-      .from(step)
-      .innerJoin(stepTurnState, eq(stepTurnState.stepId, step.id))
-      .where(and(eq(step.buildId, threadId), eq(step.sessionId, sessionId)))
-      .orderBy(desc(step.createdAt))
-      .limit(1)
-      .get()?.body ?? null
-  );
-}
-
-export function writeTurnStateGuarded(
-  tx: Parameters<Parameters<Db['transaction']>[0]>[0],
-  stepId: string,
-  body: string,
-  guard: SQL,
-): void {
-  tx.run(
-    sql`INSERT INTO ${stepTurnState} ("stepId", "body") SELECT ${step.id}, ${body} FROM ${step} WHERE ${and(eq(step.id, stepId), guard)} ON CONFLICT ("stepId") DO UPDATE SET "body" = excluded."body"`,
-  );
+function sessionTurnStateBaseline(_db: Db, _threadId: string, _sessionId: string): string | null {
+  // Per-session turn-state rows lived in the dropped step side tables.
+  return null;
 }
 
 function turnStateSection(
@@ -651,7 +606,7 @@ export function chiefTurnContext(
           ],
         )
       : null;
-  const scheduledStep = ctx !== null && readSchedule(deps.db, stepRow.id).scheduleId !== null;
+  const scheduledStep = scheduleRowOfStep(deps.db, stepRow) !== undefined;
   const scheduleZone = ctx ? scheduleZoneOfStep(deps, stepRow) : null;
   const teamState = ctx ? coordinatorTurnState(deps, threadRow.teamId, threadRow.projectId) : null;
   const extraNotes = [
@@ -704,37 +659,9 @@ export function chiefTurnContext(
   };
 }
 
-export function latestChiefMemoryUsage(db: Db, teamId: string) {
-  const row = db
-    .select({
-      stepId: step.id,
-      threadId: step.buildId,
-      createdAt: step.createdAt,
-      memoryTrace: stepMemoryTrace.memoryTrace,
-    })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .innerJoin(stepMemoryTrace, eq(stepMemoryTrace.stepId, step.id))
-    .where(
-      and(
-        eq(chiefThread.teamId, teamId),
-        eq(step.kind, 'chief'),
-        notLike(chiefThread.id, 'chief-memory-%'),
-        isNull(chiefThread.archivedAt),
-        isNotNull(stepMemoryTrace.memoryTrace),
-        or(isNull(step.holdReason), notLike(step.holdReason, 'steer%')),
-      ),
-    )
-    .orderBy(desc(step.createdAt))
-    .limit(1)
-    .get();
-  if (row === undefined || row.memoryTrace === null) return null;
-  return {
-    stepId: row.stepId,
-    threadId: row.threadId,
-    createdAt: row.createdAt,
-    ...row.memoryTrace,
-  };
+export function latestChiefMemoryUsage(_db: Db, _teamId: string) {
+  // Per-turn memory traces lived in the dropped step side tables.
+  return null;
 }
 
 function settleNotifiedReportTurn(deps: MachineDeps, stepRow: StepRow): void {
@@ -762,8 +689,8 @@ export function finishCoordinatorTurn(
   { endedToReadMessage = false }: { endedToReadMessage?: boolean } = {},
 ): void {
   const { db } = deps;
-  const { ranModel: claimedModel } = readQuota(db, stepRow.id);
-  const { scheduleId } = readSchedule(db, stepRow.id);
+  // `schedule.lastRunStepId` is the live link written when the scheduler enqueued this turn.
+  const scheduleId = scheduleRowOfStep(db, stepRow)?.id ?? null;
   try {
     const teamId = stepTeamId(deps, stepRow);
     if (teamId !== null)
@@ -779,25 +706,13 @@ export function finishCoordinatorTurn(
   const failureMessage = outcome.errorMessage?.trim()
     ? outcome.errorMessage
     : 'Coordinator turn failed without a reported reason';
-  db.update(step)
-    .set({
-      ...(reportedSessionId !== undefined ? { sessionId: reportedSessionId } : {}),
-      status:
-        outcome.status === 'success' ? 'done' : outcome.status === 'stopped' ? 'stopped' : 'failed',
-      ...(outcome.status === 'failed'
-        ? {
-            stallState: sql`json_set(coalesce(${step.stallState}, '{}'), '$.failureMessage', ${failureMessage})`,
-            ...(outcome.failureCode !== undefined ? { failureCode: outcome.failureCode } : {}),
-          }
-        : {}),
-      finishedAt: nowMs(),
-    })
-    .where(eq(step.id, stepRow.id))
-    .run();
+  // Turn status lived on the dropped step row; the live input/session seam owns
+  // turn completion now, so nothing is persisted here.
+  void failureMessage;
   clearRelayResponsiveness(db, stepRow.id);
   if (outcome.status === 'stopped' && !endedToReadMessage) recordChiefStop(deps, stepRow);
   publishStepStatus(deps, stepRow.id);
-  const runtime = stepRuntimeFor(claimedModel?.provider ?? null);
+  const runtime = stepRuntimeFor(null);
   if (outcome.status === 'success') convertProviderSchedules(deps, stepRow, runtime, nowMs());
   cancelPendingQuestions(deps, stepRow.buildId, CHIEF_TURN_END_REASON, {
     includeParked: outcome.status === 'stopped',
@@ -807,15 +722,8 @@ export function finishCoordinatorTurn(
     .from(chiefThread)
     .where(eq(chiefThread.id, stepRow.buildId))
     .get();
-  const nextProvider =
-    threadRow === undefined
-      ? null
-      : (coordinatorProfile(db, threadRow.teamId, threadRow.projectId, stepRow.buildId)?.provider ??
-        null);
-  const switchedProvider =
-    claimedModel?.provider != null &&
-    nextProvider !== null &&
-    nextProvider !== claimedModel.provider;
+  void threadRow;
+  const switchedProvider = false;
   finishChiefTurn(
     deps,
     stepRow.buildId,
@@ -875,9 +783,7 @@ export function finishCoordinatorTurn(
       createdAt: nowMs(),
     });
   }
-  const finished = db.select().from(step).where(eq(step.id, stepRow.id)).get();
-  if (finished !== undefined)
-    runAfterCommit(deps, 'imTurnFinished', () => imTurnFinished(finished, deps.db));
+  runAfterCommit(deps, 'imTurnFinished', () => imTurnFinished(stepRow, deps.db));
   runAfterCommit(deps, 'emitRuntimeStepSpan', () =>
     emitRuntimeStepSpan(db, stepRow.id, process.env, observation),
   );
@@ -906,7 +812,7 @@ function turnErrorFacts(
       .where(eq(chiefThread.id, stepRow.buildId))
       .get()?.projectId ?? null;
   const profile = coordinatorProfile(deps.db, teamId, projectId, stepRow.buildId);
-  const ran = ranModel(profile, readQuota(deps.db, stepRow.id));
+  const ran = ranModel(profile, { ranModel: null, fallback: null });
   if (ran.provider === null) return { ...elapsed, ...failureFacts };
   const row = deps.db
     .select({ id: provider.id, label: provider.label, models: provider.models })
@@ -1027,61 +933,12 @@ export function recordStepUsage(
           })
           .run();
       }
-      if (usageTeamId !== null) {
-        const mirrored = mirrorsTurnUsage ? u.input + u.output + u.cacheRead + u.cacheWrite : 0;
-        tx.insert(stepUsage)
-          .values({
-            stepId: stepRow.id,
-            model: u.model,
-            teamId: usageTeamId,
-            buildId: stepRow.buildId,
-            kind: stepRow.kind,
-            input: u.input,
-            output: u.output,
-            cacheRead: u.cacheRead,
-            cacheWrite: u.cacheWrite,
-            cacheWrite1h: u.cacheWrite1h ?? 0,
-            mirroredTokens: mirrored,
-            contextTokens: u.contextTokens ?? null,
-            contextWindow: u.contextWindow ?? null,
-            compactAt: u.compactAt ?? null,
-            createdAt: nowMs(),
-          })
-          .onConflictDoUpdate({
-            target: [stepUsage.stepId, stepUsage.model],
-            set: {
-              input: sql`${stepUsage.input} + ${u.input}`,
-              output: sql`${stepUsage.output} + ${u.output}`,
-              cacheRead: sql`${stepUsage.cacheRead} + ${u.cacheRead}`,
-              cacheWrite: sql`${stepUsage.cacheWrite} + ${u.cacheWrite}`,
-              cacheWrite1h: sql`${stepUsage.cacheWrite1h} + ${u.cacheWrite1h ?? 0}`,
-              mirroredTokens: sql`${stepUsage.mirroredTokens} + ${mirrored}`,
-              ...(u.contextTokens !== undefined
-                ? {
-                    contextTokens: u.contextTokens,
-                    contextWindow: u.contextWindow ?? null,
-                    compactAt: u.compactAt ?? null,
-                  }
-                : {}),
-            },
-          })
-          .run();
-      }
+      // Per-step usage rows lived in the dropped step side tables; live usage is
+      // recorded on `token_usage` and `chief_turn_usage` above.
     }
   });
 }
 
-export function recordReusedInstructions(db: Db, stepId: string, sentBy: string): void {
-  db.transaction((tx) => {
-    const current = readMemoryTrace(tx, stepId).memoryTrace;
-    const sent = readMemoryTrace(tx, sentBy).memoryTrace;
-    if (!current || !sent) return;
-    writeMemoryTrace(tx, stepId, {
-      memoryTrace: {
-        ...current,
-        teamMemoryIds: sent.teamMemoryIds,
-        teamMemoriesOmitted: sent.teamMemoriesOmitted,
-      },
-    });
-  });
+export function recordReusedInstructions(_db: Db, _stepId: string, _sentBy: string): void {
+  // Memory traces lived in the dropped step side tables.
 }

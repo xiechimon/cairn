@@ -1,21 +1,22 @@
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { registerBootstrapRoutes } from './routes-bootstrap.js';
-import { registerBuildRoutes } from './routes-builds.js';
 import { registerChiefRoutes } from './routes-chief.js';
 import { registerComputerScreenRoutes } from './routes-computer-screen.js';
 import { registerComputerRoutes } from './routes-computers.js';
+import { registerConversationRoutes } from './routes-conversations.js';
 import { registerCoreRoutes } from './routes-core.js';
 import { registerDeployRoutes } from './routes-deploy.js';
 import { registerDesignRoutes } from './routes-design.js';
 import { registerDesignShareRoutes } from './routes-design-share.js';
 import { registerDraftRoutes } from './routes-drafts.js';
 import { registerGitHostingRoutes } from './routes-git-hosting.js';
-import { registerHcRoutes } from './routes-hc.js';
 import { registerImRoutes } from './routes-im.js';
 import { registerMailRoutes } from './routes-mail.js';
 import { registerMemoryRoutes } from './routes-memories.js';
 import { registerMessageFileRoutes } from './routes-message-files.js';
+import { registerOarRuntimeRoutes } from './routes-oar-runtimes.js';
+import { registerOarStreamRoutes } from './routes-oar-streams.js';
 import { registerProjectRoutes } from './routes-projects.js';
 import { registerPushRoutes } from './routes-push.js';
 import { registerResourceRoutes } from './routes-resources.js';
@@ -32,7 +33,7 @@ export function registerRoutes(app: Hono, ctx: AppContext): void {
   registerComputerScreenRoutes(app, ctx);
   registerProjectRoutes(app, ctx);
   registerTodoRoutes(app, ctx);
-  registerBuildRoutes(app, ctx);
+  registerConversationRoutes(app, ctx);
   registerMessageFileRoutes(app, ctx);
   registerUploadRoutes(app, ctx);
   registerDesignRoutes(app, ctx);
@@ -43,9 +44,10 @@ export function registerRoutes(app: Hono, ctx: AppContext): void {
   registerMemoryRoutes(app, ctx);
   registerResourceRoutes(app, ctx);
   registerGitHostingRoutes(app, ctx);
-  registerHcRoutes(app, ctx);
   registerPushRoutes(app, ctx);
   registerImRoutes(app, ctx);
   registerMailRoutes(app, ctx);
+  registerOarStreamRoutes(app, ctx);
+  registerOarRuntimeRoutes(app, ctx);
   registerScheduleWebhookRoutes(app, ctx);
 }

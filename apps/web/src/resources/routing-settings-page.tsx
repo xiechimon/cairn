@@ -52,8 +52,6 @@ export function projectsWithModelOverride<T extends OverridableProject>(
   );
 }
 
-const STORED_ONLY_USES: readonly RouteUse[] = ['compaction'];
-
 const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
 
 export function canSaveFrequentModels(
@@ -343,7 +341,7 @@ export function ModelRulesSection() {
         { onError: (error) => toastError(t('保存失败，请重试。'), error) },
       );
     };
-  const agentUses = [...AGENT_USES, ...STORED_ONLY_USES.filter((use) => ruleOf(use) !== null)];
+  const agentUses = AGENT_USES;
   const fixing = mutations.fixRule.isPending ? (mutations.fixRule.variables?.use ?? null) : null;
   const fix = (use: RouteUse, body: RuleFix) => {
     if (!live) return;

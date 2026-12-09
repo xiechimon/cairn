@@ -9,7 +9,6 @@ import {
   upstreamModelsResultSchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { probeProvider } from '../coordinator/runtime/provider-probe.js';
 import { provider } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
@@ -20,6 +19,7 @@ import {
   providerCredentialId,
   publicProviderCompat,
 } from './provider-configuration.js';
+import { probeProvider } from './provider-probe.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
 import {
   failureForStatus,

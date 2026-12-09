@@ -974,19 +974,10 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
   "POST /api/machine/enroll/poll",
   "GET /api/machine/me",
   "POST /api/machine/presence",
-  "POST /api/machine/rate-limit",
-  "POST /api/machine/recover",
-  "POST /api/machine/tasks/claim",
-  "POST /api/machine/workspaces/reclaimable",
   "POST /api/machine/computer-skills",
   "POST /api/machine/computer-skills/files",
   "GET /api/machine/stream",
-  "POST /api/machine/heartbeat/{stepId}",
-  "POST /api/machine/tool/{stepId}",
-  "GET /api/machine/token/{stepId}",
-  "POST /api/machine/upload-urls/{stepId}",
   "POST /api/machine/computer/{callId}",
-  "POST /api/machine/done/{stepId}",
 ]
 `;
 
@@ -3355,6 +3346,96 @@ exports[`AgentBackend seam + machine-wire schema snapshot (01 §5 / 02 §5 canon
       },
       "required": [
         "type",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "appendSystemPrompt": {
+          "minLength": 1,
+          "type": "string",
+        },
+        "clientMessageId": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "cwd": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "prompt": {
+          "maxLength": 100000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "runtime": {
+          "enum": [
+            "claude",
+            "codex",
+            "antigravity",
+            "devin",
+            "pi",
+            "acp",
+          ],
+          "type": "string",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "runtime",
+        "prompt",
+        "cwd",
+        "runEpoch",
+      ],
+      "type": "object",
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "clientMessageId": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string",
+        },
+        "runEpoch": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "sessionId": {
+          "type": "string",
+        },
+        "text": {
+          "maxLength": 100000,
+          "minLength": 1,
+          "type": "string",
+        },
+        "type": {
+          "const": "oar.worker.input",
+          "type": "string",
+        },
+      },
+      "required": [
+        "type",
+        "sessionId",
+        "runEpoch",
+        "text",
       ],
       "type": "object",
     },
@@ -5985,16 +6066,11 @@ exports[`body/envelope schema snapshots > conversationMessagesResponse > convers
       },
       "type": "array",
     },
-    "steerPending": {
-      "items": {},
-      "type": "array",
-    },
   },
   "required": [
     "messages",
     "chips",
     "historyEpoch",
-    "steerPending",
     "activeRun",
     "nextCursor",
   ],
@@ -7167,6 +7243,23 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "precheckCommand": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "precheckTimeoutMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 120000,
+          "type": "integer",
+        },
         "projectId": {
           "type": [
             "string",
@@ -7215,6 +7308,23 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "missedRunWindowMs": {
           "exclusiveMinimum": 0,
           "maximum": 9007199254740991,
+          "type": "integer",
+        },
+        "precheckCommand": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "precheckTimeoutMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 120000,
           "type": "integer",
         },
         "projectId": {
@@ -7266,6 +7376,23 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "precheckCommand": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "precheckTimeoutMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 120000,
+          "type": "integer",
+        },
         "projectId": {
           "type": [
             "string",
@@ -7281,16 +7408,97 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
         "triggerSpec": {
           "additionalProperties": false,
           "properties": {
+            "filter": {
+              "additionalProperties": false,
+              "properties": {
+                "all": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "any": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
               ],
               "type": "string",
             },
+            "wait": {
+              "additionalProperties": false,
+              "properties": {
+                "timeoutMs": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2592000000,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "timeoutMs",
+              ],
+              "type": "object",
+            },
           },
-          "required": [
-            "topic",
-          ],
           "type": "object",
         },
         "tz": {
@@ -7327,6 +7535,23 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "maximum": 9007199254740991,
           "type": "integer",
         },
+        "precheckCommand": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "minLength": 1,
+              "type": "string",
+            },
+            {
+              "type": "null",
+            },
+          ],
+        },
+        "precheckTimeoutMs": {
+          "exclusiveMinimum": 0,
+          "maximum": 120000,
+          "type": "integer",
+        },
         "projectId": {
           "type": [
             "string",
@@ -7340,7 +7565,100 @@ exports[`body/envelope schema snapshots > createScheduleBody > createScheduleBod
           "type": "string",
         },
         "triggerSpec": {
-          "not": {},
+          "additionalProperties": false,
+          "properties": {
+            "filter": {
+              "additionalProperties": false,
+              "properties": {
+                "all": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "any": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
+            "topic": {
+              "enum": [
+                "todo.build.completed",
+              ],
+              "type": "string",
+            },
+            "wait": {
+              "additionalProperties": false,
+              "properties": {
+                "timeoutMs": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2592000000,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "timeoutMs",
+              ],
+              "type": "object",
+            },
+          },
+          "type": "object",
         },
         "tz": {
           "type": "string",
@@ -9084,6 +9402,12 @@ exports[`body/envelope schema snapshots > teamStreamEvent > teamStreamEvent.json
               ],
             },
             "missingCommand": {
+              "type": [
+                "string",
+                "null",
+              ],
+            },
+            "oarSessionId": {
               "type": [
                 "string",
                 "null",
@@ -11941,22 +12265,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
     "path": "/api/machine/presence",
   },
   {
-    "note": "Claude rate-limit report (per machine and subscription)",
-    "path": "/api/machine/rate-limit",
-  },
-  {
-    "note": "步 journal 恢复（细节 [推断]，02 §5.4/§11）",
-    "path": "/api/machine/recover",
-  },
-  {
-    "note": "长轮询领取（~75–76s 节奏，r3 §1.5）",
-    "path": "/api/machine/tasks/claim",
-  },
-  {
-    "note": "哪些本机工作区属于已结束或已归档的任务（可回收）",
-    "path": "/api/machine/workspaces/reclaimable",
-  },
-  {
     "note": "full list of the skills in this computer shared skills folders; the answer names the ones whose files the server still needs",
     "path": "/api/machine/computer-skills",
   },
@@ -11969,28 +12277,8 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > machine surface 1
     "path": "/api/machine/stream",
   },
   {
-    "note": "步骤 journal 续活（02 §5.4）",
-    "path": "/api/machine/heartbeat/{stepId}",
-  },
-  {
-    "note": "工具调用回传；remoteTools relay 同径（r5 §3.1）",
-    "path": "/api/machine/tool/{stepId}",
-  },
-  {
-    "note": "per-step 凭证下发（模型 key + 托管 repo git 凭证），不落盘常驻 [推断]（02 §5.4/§8）",
-    "path": "/api/machine/token/{stepId}",
-  },
-  {
-    "note": "预签名产物上传：transcript/产物（r3 §1.6）",
-    "path": "/api/machine/upload-urls/{stepId}",
-  },
-  {
     "note": "Computer call frames from the daemon (D75)",
     "path": "/api/machine/computer/{callId}",
-  },
-  {
-    "note": "步骤收尾",
-    "path": "/api/machine/done/{stepId}",
   },
 ]
 `;
@@ -12209,11 +12497,6 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "github_label",
   "todo_github_label",
   "build",
-  "step",
-  "steer_pending",
-  "step_route",
-  "stop_pending",
-  "queued_message",
   "message",
   "plan",
   "schedule",
@@ -12256,18 +12539,13 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > storage table lis
   "routing_rule",
   "work_policy",
   "chief_turn_usage",
-  "step_usage",
   "computer",
   "computer_call",
   "due_event",
   "client_message",
   "composer_draft",
   "thread_pr",
-  "coordinator_conversation",
-  "coordinator_entry",
   "coordinator_input",
-  "coordinator_run",
-  "coordinator_lease",
   "coordinator_turn_snapshot",
   "team_memory_entry",
   "memory_correction",
@@ -15413,6 +15691,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         "null",
       ],
     },
+    "consecutiveFailures": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer",
+    },
     "createdAt": {
       "anyOf": [
         {
@@ -15452,6 +15735,36 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       ],
       "type": "string",
     },
+    "lastPrecheckAt": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
+    "lastPrecheckError": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "lastPrecheckExitCode": {
+      "anyOf": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": -9007199254740991,
+          "type": "integer",
+        },
+        {
+          "type": "null",
+        },
+      ],
+    },
     "lastRunAt": {
       "anyOf": [
         {
@@ -15471,6 +15784,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
       ],
     },
     "lastRunStatus": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "lastTriggerKey": {
       "type": [
         "string",
         "null",
@@ -15506,6 +15825,17 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         "null",
       ],
     },
+    "precheckCommand": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "precheckTimeoutMs": {
+      "maximum": 9007199254740991,
+      "minimum": -9007199254740991,
+      "type": "integer",
+    },
     "projectId": {
       "type": [
         "string",
@@ -15514,6 +15844,11 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
     },
     "prompt": {
       "type": "string",
+    },
+    "retryCount": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer",
     },
     "teamId": {
       "type": "string",
@@ -15605,16 +15940,97 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
         {
           "additionalProperties": false,
           "properties": {
+            "filter": {
+              "additionalProperties": false,
+              "properties": {
+                "all": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+                "any": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "equals": {},
+                      "exists": {
+                        "type": "boolean",
+                      },
+                      "oneOf": {
+                        "items": {},
+                        "maxItems": 100,
+                        "type": "array",
+                      },
+                      "path": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "regex": {
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "path",
+                    ],
+                    "type": "object",
+                  },
+                  "maxItems": 50,
+                  "type": "array",
+                },
+              },
+              "type": "object",
+            },
             "topic": {
               "enum": [
                 "todo.build.completed",
               ],
               "type": "string",
             },
+            "wait": {
+              "additionalProperties": false,
+              "properties": {
+                "timeoutMs": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 2592000000,
+                  "type": "integer",
+                },
+              },
+              "required": [
+                "timeoutMs",
+              ],
+              "type": "object",
+            },
           },
-          "required": [
-            "topic",
-          ],
           "type": "object",
         },
         {
@@ -15660,6 +16076,14 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sch
     "lastRunAt",
     "lastRunStatus",
     "pausedReason",
+    "precheckCommand",
+    "precheckTimeoutMs",
+    "consecutiveFailures",
+    "retryCount",
+    "lastTriggerKey",
+    "lastPrecheckAt",
+    "lastPrecheckExitCode",
+    "lastPrecheckError",
     "triggerSpec",
     "webhookMasked",
     "webhookLastUsedAt",
@@ -15764,57 +16188,6 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > sec
     "projectId",
     "name",
     "description",
-  ],
-  "type": "object",
-}
-`;
-
-exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > step > step.json 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "properties": {
-    "buildId": {
-      "type": "string",
-    },
-    "createdAt": {
-      "maximum": 9007199254740991,
-      "minimum": -9007199254740991,
-      "type": "integer",
-    },
-    "generation": {
-      "maximum": 9007199254740991,
-      "minimum": -9007199254740991,
-      "type": "integer",
-    },
-    "id": {
-      "type": "string",
-    },
-    "kind": {
-      "enum": [
-        "plan",
-        "build",
-        "session",
-        "merge",
-        "chief",
-        "review",
-        "verify",
-      ],
-      "type": "string",
-    },
-    "machineId": {
-      "type": [
-        "string",
-        "null",
-      ],
-    },
-  },
-  "required": [
-    "id",
-    "buildId",
-    "kind",
-    "machineId",
-    "createdAt",
   ],
   "type": "object",
 }
@@ -16122,6 +16495,12 @@ exports[`record shapes, 24-table projection -- zod -> JSON Schema snapshot > tod
       ],
     },
     "missingCommand": {
+      "type": [
+        "string",
+        "null",
+      ],
+    },
+    "oarSessionId": {
       "type": [
         "string",
         "null",

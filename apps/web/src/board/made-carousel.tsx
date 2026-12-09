@@ -1,4 +1,3 @@
-import { isInfoOutput } from '@cairn/shared';
 import { cn } from 'cn';
 import {
   ChevronLeft,
@@ -20,11 +19,9 @@ import {
   type RefObject,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from 'react';
-import { reportSummaryOf, useBuildReport } from '../chief/research-report.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { Skeleton } from '../components/ui/skeleton.js';
@@ -81,21 +78,6 @@ function useSeen(ref: RefObject<Element | null>): boolean {
   return seen;
 }
 
-function useCardExcerpt(todo: TodoRecord, seen: boolean): { excerpt: string; loading: boolean } {
-  const thread = useMemo(
-    () =>
-      seen && isInfoOutput(todo.output) && todo.latestBuildId !== null
-        ? { buildId: todo.latestBuildId, title: todo.title, phase: todo.phase }
-        : null,
-    [seen, todo.output, todo.latestBuildId, todo.title, todo.phase],
-  );
-  const { report, settled } = useBuildReport(thread);
-  return {
-    excerpt: report === null ? '' : reportSummaryOf(report.content),
-    loading: thread !== null && !settled,
-  };
-}
-
 export function MadeCard({
   todo,
   meta,
@@ -110,7 +92,6 @@ export function MadeCard({
   const { t } = useI18n();
   const ref = useRef<HTMLLIElement | null>(null);
   const seen = useSeen(ref);
-  const { excerpt, loading } = useCardExcerpt(todo, seen);
   const candidate = todo.madeKind === 'page' ? primaryPage(todo.deliverables) : undefined;
   const page =
     candidate !== undefined && candidate.sizeBytes <= THUMB_MAX_BYTES ? candidate : undefined;
@@ -169,18 +150,6 @@ export function MadeCard({
               loading="lazy"
               className="size-full rounded-(--radius-tile) border border-border object-cover object-top"
             />
-          ) : excerpt !== '' ? (
-            <p
-              data-testid="made-card-excerpt"
-              className="m-0 line-clamp-3 text-meta leading-5 text-content-secondary"
-            >
-              {excerpt}
-            </p>
-          ) : loading ? (
-            <div data-testid="made-card-excerpt-loading" className="flex flex-col gap-2 pt-1">
-              <Skeleton className={`h-2.5 w-full ${BAR}`} />
-              <Skeleton className={`h-2.5 w-3/4 ${BAR}`} />
-            </div>
           ) : (
             <div
               data-testid="made-card-empty-icon"

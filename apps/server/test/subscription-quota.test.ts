@@ -1,14 +1,6 @@
-import { eq } from 'drizzle-orm';
 import { expect, test, vi } from 'vitest';
-import { build, chiefThread, provider } from '../src/db/schema.js';
-import {
-  bootServer,
-  insertDevinSubscription,
-  ownBuildConversation,
-  req,
-  type TestServer,
-} from './helpers.js';
-import { insertStepFixture } from './step-groups-fixture.js';
+import { chiefThread, chiefTurnUsage, provider } from '../src/db/schema.js';
+import { bootServer, insertDevinSubscription, req, type TestServer } from './helpers.js';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 28, 4);
@@ -99,33 +91,47 @@ test.each([null, { ...weekly, used_percent: 100, limit_window_seconds: 18000 }])
   },
 );
 
-test('devin recorded activity is scoped and uses rolling claim times', async () => {
+function insertTeamThread(s: TestServer, id: string, teamId: string, at: number): void {
+  s.db
+    .insert(chiefThread)
+    .values({
+      id,
+      teamId,
+      chiefId: id,
+      userId: s.user.id,
+      title: id,
+      createdAt: at,
+      updatedAt: at,
+      sessionId: id,
+      sessionOpenedAt: at,
+    })
+    .run();
+}
+
+test('devin recorded activity is scoped and uses rolling turn times', async () => {
   const fetch = vi.fn();
   const s = bootServer({ oauthFetch: fetch });
   const id = insertDevinSubscription(s);
   const now = Date.now();
-  const claimed = (key: string, hours: number, account = id) => ({
-    id: key,
-    buildId: key,
-    kind: 'build' as const,
-    createdAt: 1,
-    claimedAt: now - hours * HOUR,
-    devinSubscriptionId: account,
-  });
-  for (const row of [
-    {
-      ...claimed('recent', 1),
-      status: 'failed' as const,
-      failureCode: 'rate_limit' as const,
-      finishedAt: now - HOUR / 2,
-    },
-    { ...claimed('yesterday', 24), status: 'done' as const },
-    { ...claimed('old', 170), status: 'done' as const },
-    { ...claimed('other', 1, 'other'), status: 'done' as const },
-    { ...claimed('future', -1), status: 'done' as const },
-    { ...claimed('unclaimed', 1), status: 'pending' as const, claimedAt: null },
-  ]) {
-    insertStepFixture(s.db, row);
+  insertTeamThread(s, 'local-chief', s.team.id, now);
+  insertTeamThread(s, 'foreign-chief', 'foreign-team', now);
+  for (const [stepId, threadId, hoursAgo] of [
+    ['recent', 'local-chief', 1],
+    ['yesterday', 'local-chief', 24],
+    ['old', 'local-chief', 170],
+    ['other', 'foreign-chief', 1],
+    ['future', 'local-chief', -1],
+  ] as const) {
+    s.db
+      .insert(chiefTurnUsage)
+      .values({
+        stepId,
+        threadId,
+        model: 'devin/fixture',
+        createdAt: now - hoursAgo * HOUR,
+        firstReportAt: now - hoursAgo * HOUR,
+      })
+      .run();
   }
   const res = await req(s.app, 'GET', endpoint(s, 'devin', id));
   expect(res.status).toBe(200);
@@ -134,116 +140,31 @@ test('devin recorded activity is scoped and uses rolling claim times', async () 
     balances: [],
     windows: [],
     activity: {
-      fiveHour: { runs: 1, limited: 1 },
-      sevenDay: { runs: 2, limited: 1 },
+      fiveHour: { runs: 1, limited: 0 },
+      sevenDay: { runs: 2, limited: 0 },
       resetsAt: null,
     },
   });
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test('recorded activity shows an explicit reset from the attributable Devin failure', async () => {
-  const s = bootServer();
-  const id = insertDevinSubscription(s);
-  ownBuildConversation(s, 'quota-build');
-  const now = Date.now();
-  s.db
-    .update(build)
-    .set({
-      errorMessage: 'HTTP 429; retry in 60 seconds',
-      failureCode: 'rate_limit',
-    })
-    .where(eq(build.id, 'quota-build'))
-    .run();
-  insertStepFixture(s.db, {
-    id: 'quota-step',
-    buildId: 'quota-build',
-    kind: 'build',
-    status: 'failed',
-    createdAt: now - 2000,
-    claimedAt: now - 1500,
-    finishedAt: now - 1000,
-    failureCode: 'rate_limit',
-    devinSubscriptionId: id,
-  });
-  const res = await req(s.app, 'GET', endpoint(s, 'devin', id));
-  expect(res.status).toBe(200);
-  expect(await res.json()).toMatchObject({ activity: { resetsAt: now + 59_000 } });
-});
-
-test('recorded quota block supplies the latest limit and reset from the side table', async () => {
-  const s = bootServer();
-  const id = insertDevinSubscription(s);
-  const now = Date.now();
-  insertStepFixture(s.db, {
-    id: 'blocked-step',
-    buildId: 'blocked-build',
-    kind: 'build',
-    status: 'waiting_quota',
-    createdAt: now - 2000,
-    claimedAt: now - 1500,
-    devinSubscriptionId: id,
-    quotaBlock: {
-      kind: 'quota',
-      providerId: 'claude-subscription',
-      label: 'max',
-      reason: 'rejected',
-      retryAfterMs: 60_000,
-      firstSeenAt: now - 1000,
-      lastAt: now - 1000,
-      attempts: 1,
-      probeAt: now,
-      source: 'claude_rate_limit',
-    },
-  });
-  const res = await req(s.app, 'GET', endpoint(s, 'devin', id));
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({
-    source: 'cairn',
-    balances: [],
-    windows: [],
-    activity: {
-      fiveHour: { runs: 1, limited: 1 },
-      sevenDay: { runs: 1, limited: 1 },
-      resetsAt: now + 59_000,
-    },
-  });
-});
-
-test('ChatGPT counts both tasks and Coordinator turns from the selected team', async () => {
+test('ChatGPT counts Coordinator turns from the selected team', async () => {
   const s = bootServer();
   chatgpt(s, 1);
-  ownBuildConversation(s, 'quota-task');
   const now = Date.now();
-  for (const [id, teamId] of [
-    ['local-chief', s.team.id],
-    ['foreign-chief', 'foreign-team'],
-  ] as const) {
+  insertTeamThread(s, 'local-chief', s.team.id, now);
+  insertTeamThread(s, 'foreign-chief', 'foreign-team', now);
+  for (const threadId of ['local-chief', 'foreign-chief']) {
     s.db
-      .insert(chiefThread)
+      .insert(chiefTurnUsage)
       .values({
-        id,
-        teamId,
-        chiefId: id,
-        userId: s.user.id,
-        title: id,
+        stepId: `turn-${threadId}`,
+        threadId,
+        model: 'openai-codex/fixture',
         createdAt: now,
-        updatedAt: now,
-        sessionId: id,
-        sessionOpenedAt: now,
+        firstReportAt: now,
       })
       .run();
-  }
-  for (const buildId of ['quota-task', 'local-chief', 'foreign-chief']) {
-    insertStepFixture(s.db, {
-      id: buildId,
-      buildId,
-      kind: buildId === 'quota-task' ? 'build' : 'chief',
-      status: 'done',
-      claimedAt: now,
-      createdAt: now,
-      ranModel: { provider: 'openai-codex', modelId: 'fixture' },
-    });
   }
   const res = await req(s.app, 'GET', endpoint(s, 'codex', 'chatgpt'));
   expect(res.status).toBe(200);
@@ -252,8 +173,8 @@ test('ChatGPT counts both tasks and Coordinator turns from the selected team', a
     balances: [],
     windows: [],
     activity: {
-      fiveHour: { runs: 2, limited: 0 },
-      sevenDay: { runs: 2, limited: 0 },
+      fiveHour: { runs: 1, limited: 0 },
+      sevenDay: { runs: 1, limited: 0 },
       resetsAt: null,
     },
   });
@@ -353,17 +274,19 @@ function apiProvider(
     .run();
 }
 
-function countedStep(s: TestServer, providerId: string): void {
-  ownBuildConversation(s, 'quota-task');
-  insertStepFixture(s.db, {
-    id: 'quota-task',
-    buildId: 'quota-task',
-    kind: 'build',
-    status: 'done',
-    createdAt: Date.now(),
-    claimedAt: Date.now(),
-    ranModel: { provider: providerId, modelId: 'fixture' },
-  });
+function countedTurn(s: TestServer, providerId: string): void {
+  const now = Date.now();
+  insertTeamThread(s, 'counted-thread', s.team.id, now);
+  s.db
+    .insert(chiefTurnUsage)
+    .values({
+      stepId: 'counted-turn',
+      threadId: 'counted-thread',
+      model: `${providerId}/fixture`,
+      createdAt: now,
+      firstReportAt: now,
+    })
+    .run();
 }
 
 test('a provider with no vendor usage endpoint answers with Cairn counts, not a read failure', async () => {
@@ -374,7 +297,7 @@ test('a provider with no vendor usage endpoint answers with Cairn counts, not a 
     providerId: 'kimi-coding',
     baseUrl: 'https://api.kimi.com/coding/v1',
   });
-  countedStep(s, 'kimi-coding');
+  countedTurn(s, 'kimi-coding');
   const res = await req(s.app, 'GET', endpoint(s, 'kimi-coding', 'kimi'));
   expect(res.status).toBe(200);
   expect(await res.json()).toEqual({
@@ -406,7 +329,7 @@ test('OpenCode Go reads its official usage meters with the saved key', async () 
     providerId: 'opencode-go',
     baseUrl: 'https://opencode.ai/inference/go/openai/v1',
   });
-  countedStep(s, 'opencode-go');
+  countedTurn(s, 'opencode-go');
   const res = await req(s.app, 'GET', endpoint(s, 'opencode-go', 'go'));
   expect(res.status).toBe(200);
   expect(fetch).toHaveBeenCalledWith(
@@ -498,7 +421,7 @@ test('a failing vendor probe keeps the recorded counts instead of an error', asy
     providerId: 'opencode-go',
     baseUrl: 'https://opencode.ai/inference/go/openai/v1',
   });
-  countedStep(s, 'opencode-go');
+  countedTurn(s, 'opencode-go');
   const res = await req(s.app, 'GET', endpoint(s, 'opencode-go', 'go-down'));
   expect(res.status).toBe(200);
   expect(await res.json()).toMatchObject({

@@ -1,10 +1,8 @@
-import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { ENV_VARS, type ProjectRepoKind, type Scheduler } from '@cairn/shared';
+import type { ProjectRepoKind, Scheduler } from '@cairn/shared';
 import { serve } from '@hono/node-server';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -12,19 +10,11 @@ import { type Page, expect as pexpect } from '@playwright/test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, onTestFinished } from 'vitest';
 import { z } from 'zod';
-import {
-  type MachineHandle,
-  type MachineLoopOpts,
-  runMachine,
-} from '../../apps/daemon/src/machine-loop.js';
-import { SCRAPLING_VERSION, webToolsBin } from '../../apps/daemon/src/web-tools.js';
-import { offlineDaemonRuntimeOpts } from '../../apps/daemon/test/runtime-stubs.js';
 import { createApp } from '../../apps/server/src/app.js';
 import type { AppContext } from '../../apps/server/src/context.js';
 import { openDbWithHandle, openMemoryDb } from '../../apps/server/src/db/client.js';
 import {
   build as buildTable,
-  project as projectTable,
   provider as providerTable,
   routingRule as routingRuleTable,
   team as teamTable,
@@ -46,89 +36,6 @@ import { createTestApiKey, stampPersonSendBody } from '../../apps/server/test/he
 import { makeTestTempDir, releaseTestTempDirs } from '../../scripts/test-tmpdir.mjs';
 
 export const AGENT_ID = 'agent-it-1';
-
-export function runTestDaemon(opts: MachineLoopOpts): Promise<MachineHandle> {
-  return runMachine({ ...offlineDaemonRuntimeOpts(), ...opts });
-}
-
-const DAEMON_DIR = fileURLToPath(new URL('../../apps/daemon', import.meta.url));
-const daemonStderr = new WeakMap<ChildProcess, () => string>();
-
-export function spawnCliDaemon(opts: {
-  home: string;
-  serverUrl: string;
-  apiKey: string;
-  teamId: string;
-  name: string;
-}): ChildProcess {
-  const userHome = makeTestTempDir('cairn-it-user-home-');
-  const child = spawn(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      'src/cli.ts',
-      'start',
-      '--foreground',
-      '--server',
-      opts.serverUrl,
-      '--api-key',
-      opts.apiKey,
-      '--team',
-      opts.teamId,
-      '--name',
-      opts.name,
-    ],
-    {
-      cwd: DAEMON_DIR,
-      env: {
-        ...process.env,
-        HOME: userHome,
-        [ENV_VARS.agentImportHome]: userHome,
-        [ENV_VARS.skillsDir]: join(userHome, '.agents', 'skills'),
-        [ENV_VARS.home]: opts.home,
-        HTTP_PROXY: '',
-        HTTPS_PROXY: '',
-        http_proxy: '',
-        https_proxy: '',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
-  child.stdout?.resume();
-  let stderrTail = '';
-  child.stderr?.on('data', (chunk: Buffer) => {
-    stderrTail = `${stderrTail}${chunk.toString()}`.slice(-4_000);
-  });
-  daemonStderr.set(child, () => stderrTail);
-  return child;
-}
-
-export async function waitForLiveDaemon(
-  child: ChildProcess,
-  condition: () => boolean,
-  timeoutMs: number,
-): Promise<void> {
-  await waitFor(() => {
-    if (condition()) return true;
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error(
-        `daemon exited (${child.exitCode ?? child.signalCode}) while the test was waiting on it\n${daemonStderr.get(child)?.()}`,
-      );
-    }
-    return false;
-  }, timeoutMs);
-}
-
-export function makeDaemonHome(prefix: string): string {
-  const home = join(makeTestTempDir(prefix), 'state');
-  const bin = webToolsBin(home);
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'python'), `#!/bin/sh\nprintf '%s\\n' '${SCRAPLING_VERSION}'\n`, {
-    mode: 0o700,
-  });
-  return home;
-}
 
 const liveServers = new Set<() => Promise<void>>();
 
@@ -174,7 +81,6 @@ export interface RealServer {
   skillsDir: string;
   skillSourcesPath: string;
   mcpConfigPath: string;
-  claimCount: () => number;
   todoPhase(todoId: string): string;
   scheduler: Scheduler | null;
   close(): Promise<void>;
@@ -214,6 +120,7 @@ export async function bootRealServer(opts: {
   scheduler?: boolean;
   mcpConfigPath?: string;
   dbPath?: string;
+  homeDir?: string;
   port?: number;
   providerTestFetch?: typeof fetch;
 }): Promise<RealServer> {
@@ -223,7 +130,8 @@ export async function bootRealServer(opts: {
     ownedDirs.push(dir);
     return dir;
   };
-  const db = opts.dbPath !== undefined ? openDbWithHandle(opts.dbPath).db : openMemoryDb();
+  const openedDb = opts.dbPath !== undefined ? openDbWithHandle(opts.dbPath) : null;
+  const db = openedDb?.db ?? openMemoryDb();
   const { user, team } = seed(db);
   const hub = new TeamStreamHub();
   const machineHub = new MachineWakeHub();
@@ -234,7 +142,7 @@ export async function bootRealServer(opts: {
   const skillsDir = takeDir('it-skills-');
   const dataDir = takeDir('it-data-');
   const skillSourcesPath = join(takeDir('it-skill-sources-'), 'skill-sources.json');
-  const homeDir = takeDir('it-home-');
+  const homeDir = opts.homeDir ?? takeDir('it-home-');
   const ownMcpConfig = opts.mcpConfigPath === undefined;
   const mcpConfigPath = opts.mcpConfigPath ?? join(takeDir('it-mcp-'), 'mcp.json');
   if (ownMcpConfig) writeFileSync(mcpConfigPath, '{}\n');
@@ -255,7 +163,6 @@ export async function bootRealServer(opts: {
       team,
       pingIntervalMs: 15_000,
       claimHoldMs: opts.claimHoldMs ?? 1_000,
-      uploads: new Map(),
       streamTickets: createStreamTicketBook(),
       enrollments: new Map(),
       oauthStates: new Map(),
@@ -291,7 +198,6 @@ export async function bootRealServer(opts: {
       },
     );
 
-    let claims = 0;
     const fetchImpl: typeof app.fetch = async (input, init) => {
       const url =
         typeof input === 'string'
@@ -299,7 +205,6 @@ export async function bootRealServer(opts: {
           : input instanceof URL
             ? input.toString()
             : (input as Request).url;
-      if (url.includes('/api/machine/tasks/claim')) claims += 1;
       if (
         url.includes('/api/machine/enroll') &&
         ((init as RequestInit | undefined)?.method ?? 'POST') === 'POST'
@@ -398,7 +303,11 @@ export async function bootRealServer(opts: {
           server.close((err) => (err ? reject(err) : resolve()));
         });
       } finally {
-        releaseOwned();
+        try {
+          openedDb?.close();
+        } finally {
+          releaseOwned();
+        }
       }
     };
     liveServers.add(close);
@@ -421,7 +330,6 @@ export async function bootRealServer(opts: {
       skillsDir,
       skillSourcesPath,
       mcpConfigPath,
-      claimCount: () => claims,
       todoPhase(todoId: string) {
         return db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.phase ?? '';
       },
@@ -429,7 +337,11 @@ export async function bootRealServer(opts: {
       close,
     };
   } catch (error) {
-    releaseOwned();
+    try {
+      openedDb?.close();
+    } finally {
+      releaseOwned();
+    }
     throw error;
   }
 }

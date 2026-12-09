@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { ATTACHMENT_KEY_SOURCE } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { attachment, step } from '../db/schema.js';
+import { attachment, session } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 
 export const ATTACHMENT_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
@@ -85,7 +85,6 @@ export function* sweepAttachmentBatches(
       { table: 'todo', cursor: 'id', content: 'spec', json: false },
       { table: 'message', cursor: 'id', content: 'content', json: true },
       { table: 'chief_message', cursor: 'id', content: 'content', json: true },
-      { table: 'steer_pending', cursor: 'conversationId', content: 'content', json: false },
       { table: 'plan', cursor: 'id', content: 'content', json: false },
       { table: 'composer_draft', cursor: 'id', content: 'content', json: false },
       { table: 'design_version', cursor: 'id', content: 'attachmentId', json: false },
@@ -221,7 +220,13 @@ export function sweepStepSessions(
     if (!name.endsWith('.jsonl')) continue;
     const stepId = name.slice(0, -'.jsonl'.length);
     const live =
-      deps.db.select({ id: step.id }).from(step).where(eq(step.id, stepId)).get() !== undefined;
+      deps.db
+        .select({ id: session.id })
+        .from(session)
+        .where(
+          and(eq(session.id, stepId), sql`${session.status} in ('opening', 'active', 'warm_idle')`),
+        )
+        .get() !== undefined;
     if (live) continue;
     const abs = join(dir, name);
     let size = 0;

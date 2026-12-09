@@ -1,0 +1,152 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { buildWorkerHostTools } from '../src/cli.js';
+import type { DaemonConfig } from '../src/config.js';
+import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
+import { statePaths } from '../src/state.js';
+import { testTempDir } from './test-temp-dir.js';
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  vi.restoreAllMocks();
+});
+
+function fixture(): { config: DaemonConfig; home: string; paths: ReturnType<typeof statePaths> } {
+  const home = testTempDir('worker-host-tools-');
+  const paths = statePaths(home, join(home, 'workspaces'));
+  mkdirSync(paths.home, { recursive: true });
+  writeFileSync(
+    join(paths.home, 'machine.json'),
+    `${JSON.stringify({
+      machineId: 'machine-1',
+      token: 'a'.repeat(64),
+      teamId: 'team-1',
+      serverUrl: 'http://server',
+    })}\n`,
+  );
+  const config: DaemonConfig = {
+    serverUrl: 'http://server',
+    name: 'runner-test',
+    home,
+    workspacesDir: paths.workspacesDir,
+    foreground: true,
+    skillsDir: join(home, 'skills'),
+    mcpConfigPath: join(home, 'mcp.json'),
+    hookTimeoutMs: 1_000,
+  };
+  return { config, home, paths };
+}
+
+function capturePosts(): {
+  calls: Array<{ path: string; authorization: string | null; body: unknown }>;
+} {
+  const calls: Array<{ path: string; authorization: string | null; body: unknown }> = [];
+  globalThis.fetch = vi.fn(async (input, init) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    calls.push({
+      path: url.pathname,
+      authorization: headers.get('authorization'),
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    });
+    return Response.json({ ok: true, requestId: 'req-1', cardId: 'card-1' });
+  }) as unknown as typeof fetch;
+  return { calls };
+}
+
+function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDefinition {
+  const tool = tools.find((candidate) => candidate.name === name);
+  if (tool === undefined) throw new Error(`missing host tool ${name}`);
+  return tool;
+}
+
+describe('worker HostTools', () => {
+  test('mounts exactly ask_user, request_approval and attach_file', () => {
+    const { config, paths } = fixture();
+    expect(buildWorkerHostTools(config, paths).map((tool) => tool.name)).toEqual([
+      'ask_user',
+      'request_approval',
+      'attach_file',
+    ]);
+  });
+
+  test('ask_user posts a validated question card with machine auth', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tool = toolOf(buildWorkerHostTools(config, paths), 'ask_user');
+
+    const result = await tool.invoke({
+      requestId: 'req-1',
+      questions: [
+        {
+          header: 'Choice',
+          question: 'Which one?',
+          options: [{ label: 'A' }, { label: 'B' }],
+        },
+      ],
+    });
+
+    expect(JSON.parse(String(result))).toEqual({ ok: true, requestId: 'req-1', cardId: 'card-1' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      path: '/api/machine/oar/questions',
+      authorization: `Bearer ${'a'.repeat(64)}`,
+    });
+    expect(calls[0]?.body).toMatchObject({
+      questions: [
+        {
+          header: 'Choice',
+          question: 'Which one?',
+        },
+      ],
+    });
+  });
+
+  test('request_approval posts an approval card', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tool = toolOf(buildWorkerHostTools(config, paths), 'request_approval');
+
+    await tool.invoke({ requestId: 'req-2', text: 'Deploy to production?' });
+
+    expect(calls[0]).toMatchObject({
+      path: '/api/machine/oar/approvals',
+      authorization: `Bearer ${'a'.repeat(64)}`,
+    });
+    expect(calls[0]?.body).toMatchObject({ requestId: 'req-2', text: 'Deploy to production?' });
+  });
+
+  test('attach_file prepares the file inside the worktree and submits it', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    mkdirSync(paths.workspacesDir, { recursive: true });
+    writeFileSync(join(paths.workspacesDir, 'notes.md'), 'hello, cairn\n');
+    const tool = toolOf(buildWorkerHostTools(config, paths), 'attach_file');
+
+    const result = await tool.invoke({
+      cwd: paths.workspacesDir,
+      path: 'notes.md',
+      caption: 'notes',
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe('/api/machine/oar/attachments');
+    expect(calls[0]?.body).toMatchObject({ fileName: 'notes.md', caption: 'notes' });
+    expect(calls[0]?.body).toMatchObject({ contentBase64: expect.any(String) });
+    expect(JSON.parse(String(result))).toMatchObject({ ok: true });
+  });
+
+  test('attach_file rejects paths outside the worktree before posting', async () => {
+    const { config, paths } = fixture();
+    const { calls } = capturePosts();
+    const tool = toolOf(buildWorkerHostTools(config, paths), 'attach_file');
+
+    await expect(
+      tool.invoke({ cwd: paths.workspacesDir, path: '../secret.txt' }),
+    ).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+});

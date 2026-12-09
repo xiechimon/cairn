@@ -6,38 +6,24 @@ import {
   type StepKind,
   type TranscriptUserOrigin,
 } from '@cairn/shared';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
-import {
-  chiefMessage,
-  chiefThread,
-  type MessageFileSource,
-  message,
-  type StepFallbackRow,
-  step,
-  stopPending,
-} from '../db/schema.js';
-import { nowMs } from '../lib/ids.js';
+import { chiefMessage, chiefThread, type MessageFileSource, message } from '../db/schema.js';
 import { releaseUnconsumedSteer } from './chief-turns.js';
-import { wakeCoordinator } from './coordinator-context.js';
-import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { finishCoordinatorTurn, recordStepUsage } from './coordinator-steps.js';
 import { stopStepComputer } from './machine-computer.js';
 import {
   isChiefConversation,
   type MachineDeps,
-  publishStepStatus,
+  type StepRow,
   stepTeamId,
   upsertChiefRow,
   upsertMessage,
 } from './machine-deps.js';
 import { ranModel, recordProviderOutcome } from './model-fallback.js';
-import { markModelDead } from './model-liveness.js';
 import { stepScopeProjectId } from './picked-project.js';
 import { coordinatorProfile, type RouteProfile } from './routing-rules.js';
-import { readQuota, writeQuota } from './step-groups/quota.js';
-
-type StepRow = typeof step.$inferSelect;
+import { readQuota } from './step-groups/quota.js';
 
 export function agentTurnKind(stepRow: { kind: StepKind; buildId: string }): AgentTurnKind {
   return agentTurnKindOf(stepRow.kind, stepRow.buildId);
@@ -87,25 +73,6 @@ export function emitTurnTextDelta(deps: MachineDeps, stepRow: StepRow, text: str
   deps.convHub?.publishTextDelta(stepRow.buildId, text);
 }
 
-export function readTurnRowContent(
-  db: MachineDeps['db'],
-  stepRow: Pick<StepRow, 'buildId'>,
-  rowId: string,
-): unknown {
-  if (isChiefConversation(stepRow.buildId)) {
-    return db
-      .select({ content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(and(eq(chiefMessage.id, rowId), eq(chiefMessage.threadId, stepRow.buildId)))
-      .get()?.content;
-  }
-  return db
-    .select({ content: message.content })
-    .from(message)
-    .where(and(eq(message.id, rowId), eq(message.conversationId, stepRow.buildId)))
-    .get()?.content;
-}
-
 export function readTurnTranscriptContents(
   db: MachineDeps['db'],
   stepRow: Pick<StepRow, 'kind' | 'buildId'>,
@@ -127,8 +94,8 @@ export function readTurnTranscriptContents(
 }
 
 export function releaseStallRecoveryHold(
-  deps: MachineDeps,
-  opts: {
+  _deps: MachineDeps,
+  _opts: {
     stepId: string;
     machineId: string | null;
     expectedGeneration: number | undefined;
@@ -136,49 +103,8 @@ export function releaseStallRecoveryHold(
     requireMachineOwner?: boolean;
   },
 ): void {
-  if (opts.requireMachineOwner && opts.machineId === null) return;
-  const precheck = deps.db.select().from(step).where(eq(step.id, opts.stepId)).get();
-  if (
-    precheck === undefined ||
-    precheck.status !== 'pending' ||
-    precheck.holdReason !== 'stall_recovery' ||
-    opts.expectedGeneration === undefined ||
-    opts.expectedGeneration !== precheck.claimedAt ||
-    (opts.requireRecoveredTimestamp && precheck.stallState?.lastRecoveredAt == null) ||
-    precheck.stallState?.lastRecoveredFromMachineId !== opts.machineId
-  ) {
-    return;
-  }
-  const released = deps.db
-    .update(step)
-    .set({ holdReason: null, holdUntil: null })
-    .where(
-      and(
-        eq(step.id, opts.stepId),
-        eq(step.status, 'pending'),
-        eq(step.holdReason, 'stall_recovery'),
-      ),
-    )
-    .run();
-  if (released.changes === 0) return;
-  if (precheck.kind === 'chief') wakeCoordinator(precheck.buildId);
-  if (opts.machineId !== null) {
-    const teamId = stepTeamId(deps, precheck);
-    if (teamId !== null) deps.machineHub?.wake(teamId);
-  }
-}
-
-export function markTurnModelDead(
-  deps: MachineDeps,
-  stepRow: StepRow,
-  model: { provider: string; modelId: string },
-): void {
-  const teamId = stepTeamId(deps, stepRow);
-  if (teamId !== null) {
-    runAfterCommit(deps, 'markModelDead', () =>
-      markModelDead(teamId, model.provider, model.modelId),
-    );
-  }
+  // Stall-recovery holds lived on the `step` row; that table is dropped, so there is nothing to
+  // release.
 }
 
 export function recordTurnProviderOutcome(
@@ -198,39 +124,6 @@ export function recordTurnProviderOutcome(
     return;
   }
   recordProviderOutcome(teamId, provider, outcome, silent);
-}
-
-export function requeueTurnStep(
-  deps: MachineDeps,
-  stepRow: StepRow,
-  fallback: StepFallbackRow,
-  note: { id: string; content: string },
-): void {
-  deps.db.transaction((tx) => {
-    const updated = tx
-      .update(step)
-      .set({
-        status: 'pending',
-        machineId: null,
-        sessionId: null,
-        holdReason: null,
-        holdUntil: null,
-        mcpGrant: null,
-      })
-      .where(eq(step.id, stepRow.id))
-      .run();
-    if (updated.changes > 0) {
-      writeQuota(tx, stepRow.id, { fallback });
-      clearRelayResponsiveness(deps.db, stepRow.id);
-    }
-  });
-  emitTurnRow(deps, stepRow, {
-    id: note.id,
-    role: 'system',
-    content: note.content,
-    createdAt: nowMs(),
-  });
-  publishStepStatus(deps, stepRow.id);
 }
 
 export function chiefStepAgent(deps: MachineDeps, stepRow: StepRow): RouteProfile | null {
@@ -262,9 +155,7 @@ export function settleCoordinatorTurn(
   },
 ): { fellBack: boolean } {
   if (opts?.recordUsage) recordStepUsage(deps, stepRow, outcome.usage ?? []);
-  if (opts?.clearStopPending) {
-    deps.db.delete(stopPending).where(eq(stopPending.stepId, stepRow.id)).run();
-  }
+  // Clearing stop-pending wrote a dropped step table; there is no row to clear.
   if (!opts?.alreadyReleasedSteer) releaseUnconsumedSteer(deps.db, stepRow);
   const chiefAgent =
     opts?.chiefAgent !== undefined ? opts.chiefAgent : chiefStepAgent(deps, stepRow);

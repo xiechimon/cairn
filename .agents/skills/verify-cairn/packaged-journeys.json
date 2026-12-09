@@ -4,10 +4,6 @@
       "features": ["threads"],
       "modes": ["local-server", "remote-server", "browser"]
     },
-    "chat-and-thread": {
-      "features": ["coordinator-chat", "thread-transcript"],
-      "modes": ["local-server", "remote-server", "browser"]
-    },
     "providers-and-routing": {
       "features": [
         "coordinator-chat",
@@ -19,10 +15,6 @@
     "coordinator-chat": {
       "features": ["coordinator-chat"],
       "modes": ["local-server", "browser"]
-    },
-    "thread-transcript": {
-      "features": ["thread-transcript"],
-      "modes": ["local-server", "remote-server", "browser"]
     },
     "coordinator-turn-failure": {
       "features": ["coordinator-chat", "run-log"],

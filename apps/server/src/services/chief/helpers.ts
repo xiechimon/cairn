@@ -9,7 +9,7 @@ import {
 } from '@cairn/shared';
 import { and, asc, desc, eq, isNull, like, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { chief, chiefMessage, chiefThread, project, step } from '../../db/schema.js';
+import { chief, chiefMessage, chiefThread, coordinatorInput, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { tidyText } from '../../lib/tidy-text.js';
 import type { ChiefDeps, ChiefRow, ThreadRow } from '../chief-store.js';
@@ -152,14 +152,15 @@ export function turnErrorOf(db: Db, stepId: string): string | null {
 }
 
 export function dropUnstartedGreeting(db: Db, threadId: string): void {
-  db.delete(step)
+  // The greeting is queued as a coordinator input now; drop an unstarted one the same way the
+  // retired pending chief step used to be dropped.
+  db.delete(coordinatorInput)
     .where(
       and(
-        eq(step.buildId, threadId),
-        eq(step.kind, 'chief'),
-        eq(step.status, 'pending'),
-        or(isNull(step.ownerMessageIds), sql`${step.ownerMessageIds} = '[]'`),
-        like(step.prompt, `${PICKED_PROJECT_OPEN}%${CHANNEL_GREETING_OPEN}%`),
+        eq(coordinatorInput.threadId, threadId),
+        eq(coordinatorInput.state, 'pending'),
+        sql`json_array_length(${coordinatorInput.ownerMessageIds}) = 0`,
+        like(coordinatorInput.content, `${PICKED_PROJECT_OPEN}%${CHANNEL_GREETING_OPEN}%`),
       ),
     )
     .run();
@@ -169,7 +170,6 @@ export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): str
   const lastMsg = db
     .select({
       createdAt: chiefMessage.createdAt,
-      rowid: sql<number>`rowid`,
     })
     .from(chiefMessage)
     .where(
@@ -187,24 +187,9 @@ export function directThreadMessagesSinceLastTurn(db: Db, threadId: string): str
     )
     .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
     .get();
-  const lastStep = db
-    .select({ createdAt: step.createdAt })
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
-    .get();
-  const anchorCreatedAt = Math.max(lastMsg?.createdAt ?? -1, lastStep?.createdAt ?? -1);
+  const anchorCreatedAt = lastMsg?.createdAt ?? -1;
   const afterAnchor =
-    anchorCreatedAt < 0
-      ? undefined
-      : lastMsg !== undefined &&
-          lastMsg.createdAt === anchorCreatedAt &&
-          (lastStep === undefined || lastStep.createdAt <= lastMsg.createdAt)
-        ? or(
-            sql`${chiefMessage.createdAt} > ${anchorCreatedAt}`,
-            and(eq(chiefMessage.createdAt, anchorCreatedAt), sql`rowid > ${lastMsg.rowid}`),
-          )
-        : sql`${chiefMessage.createdAt} > ${anchorCreatedAt}`;
+    anchorCreatedAt < 0 ? undefined : sql`${chiefMessage.createdAt} > ${anchorCreatedAt}`;
   const lines = db
     .select({ content: chiefMessage.content })
     .from(chiefMessage)

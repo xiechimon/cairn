@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { agentMemory, chiefThread, step } from '../src/db/schema.js';
+import { agentMemory, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { enqueueChiefStep } from '../src/services/chief.js';
+import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
 import { chiefTurnContext } from '../src/services/coordinator-steps.js';
 import { foldMemoryIndexes } from '../src/services/memory.js';
 import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
@@ -21,9 +22,14 @@ function imTurnContext(words: string) {
     ownerMessageIds: [ownerMessageId],
     turnOrigin: 'woken',
   });
-  const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
+  const input = H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, id)).get()!;
   const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-  return chiefTurnContext(toolDeps(), row, thread, AGENT_ID);
+  return chiefTurnContext(
+    toolDeps(),
+    coordinatorTurnRow(input, thread, { status: 'claimed', claimedAt: input.createdAt }),
+    thread,
+    AGENT_ID,
+  );
 }
 
 test('an owner message from IM recalls the stored memory a typed message would', () => {

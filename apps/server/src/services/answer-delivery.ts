@@ -1,5 +1,4 @@
 import {
-  type AnswerDeliveryVia,
   type AskUserAnswer,
   isBuildStepKind,
   type SteerAnswer,
@@ -51,31 +50,6 @@ export function recordAnswer(
     row.createdAt,
   );
   return true;
-}
-
-export function markDelivered(
-  deps: StoreDeps,
-  buildId: string,
-  requestIds: readonly string[],
-  via: AnswerDeliveryVia,
-  stepId: string,
-): string[] {
-  const marked: string[] = [];
-  for (const requestId of new Set(requestIds)) {
-    const row = rowOf(deps.db, buildId, requestId);
-    if (row === null || row.content.status !== 'answered' || row.content.deliveredAt !== null) {
-      continue;
-    }
-    updateWorkerQuestion(
-      deps,
-      buildId,
-      requestId,
-      { ...row.content, deliveredAt: nowMs(), deliveredVia: via, deliveredStepId: stepId },
-      row.createdAt,
-    );
-    marked.push(requestId);
-  }
-  return marked;
 }
 
 function answerText(answers: readonly AskUserAnswer[] | null): string {

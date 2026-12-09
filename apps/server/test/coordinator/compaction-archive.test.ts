@@ -1,12 +1,7 @@
 import { COMPACTION_ROW_KIND } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import {
-  type CompactionEvidence,
-  recordCompactionEvidence,
-} from '../../src/coordinator/runtime/compaction.js';
-import { setFailureSink } from '../../src/coordinator/runtime/failure-report.js';
-import { chiefMessage, coordinatorEntry } from '../../src/db/schema.js';
+import { chiefMessage } from '../../src/db/schema.js';
 import { HttpError } from '../../src/lib/errors.js';
 import { rewindChiefThread } from '../../src/services/chief.js';
 import {
@@ -76,42 +71,6 @@ test('an empty segment writes no marker', () => {
     ),
   ).toBeNull();
   expect(markers()).toHaveLength(0);
-});
-
-test('a marker failure does not block the summary', () => {
-  const logs: { stage?: unknown }[] = [];
-  setFailureSink({
-    log: (fields) => {
-      logs.push(fields as { stage?: unknown });
-    },
-    stepOf: () => null,
-    scrub: (_threadId, message) => message,
-  });
-  try {
-    const evidence: CompactionEvidence = {
-      threadId: H.threadId,
-      firstKept: '42',
-      entries: 3,
-      reason: 'threshold',
-      summaryChars: 10,
-    };
-    expect(() =>
-      recordCompactionEvidence(
-        () => {
-          throw new Error('disk full');
-        },
-        { threadId: H.threadId },
-        evidence,
-      ),
-    ).not.toThrow();
-    expect(logs.map((line) => line.stage)).toEqual(['archive']);
-  } finally {
-    setFailureSink({
-      log: () => {},
-      stepOf: () => null,
-      scrub: (_threadId, message) => message,
-    });
-  }
 });
 
 test('history tools search and page a tool result that compaction removed', async () => {
@@ -247,23 +206,6 @@ test('a multi-row boundary entry is excluded as a whole', () => {
         createdAt: BASE,
       },
       markerRow('divider-3', BASE + 50),
-    ])
-    .run();
-  H.s.db
-    .insert(coordinatorEntry)
-    .values([
-      {
-        chiefMessageId: 'text-row',
-        threadId: H.threadId,
-        conversationId: 'conv-1',
-        entryId: '40',
-      },
-      {
-        chiefMessageId: 'tool-row',
-        threadId: H.threadId,
-        conversationId: 'conv-1',
-        entryId: '40',
-      },
     ])
     .run();
   const boundary = recordCompactionMarker(

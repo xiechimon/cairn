@@ -1,0 +1,782 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type {
+  ComputerCall,
+  MachineComputerFramesBody,
+  MachineComputerFramesResponse,
+  MachineOarSessionStatusBody,
+  MachineOarWorkerEvent,
+  MachineStreamEvent,
+  StreamAppendRequest,
+} from '@cairn/shared';
+import { describe, expect, test, vi } from 'vitest';
+import { MachineClient } from '../src/machine-client.js';
+import { connectOarMachineRunner } from '../src/machine-oar-runner.js';
+import type { OarWorkerRunResult } from '../src/runtime/oar/worker-adapter.js';
+import {
+  createOarWorkerStreamEventHandler,
+  normalizeOarComputerCall,
+  OarWorkerSessionDispatcher,
+  startOarWorkerMachineStream,
+} from '../src/runtime/oar/worker-stream.js';
+import { statePaths } from '../src/state.js';
+import { DAEMON_VERSION } from '../src/version.js';
+import { testTempDir } from './test-temp-dir.js';
+
+const DISPATCH: MachineOarWorkerEvent = {
+  type: 'oar.worker',
+  sessionId: 'session-1',
+  runtime: 'antigravity',
+  prompt: 'Inspect the repository',
+  cwd: '/tmp/project',
+  runEpoch: 1,
+  clientMessageId: 'client-1',
+};
+
+const COMPLETED: OarWorkerRunResult = {
+  status: 'completed',
+  runtimeSessionId: 'agy-native-1',
+  unackedRecords: [],
+};
+
+async function flushMicrotasks(turns = 5): Promise<void> {
+  for (let index = 0; index < turns; index += 1) await Promise.resolve();
+}
+
+function sseBody(events: readonly unknown[]): string {
+  return events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
+}
+
+describe('machine client OAR stream contracts', () => {
+  test('decodes an oar.worker dispatch frame from the machine SSE stream', async () => {
+    const seen: MachineStreamEvent[] = [];
+    const requests: { path: string; authorization: string | null; accept: string | null }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      requests.push({
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        accept: headers.get('accept'),
+      });
+      return new Response(sseBody([{ type: 'hello', connectionId: 'connection-1' }, DISPATCH]), {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    };
+    const client = new MachineClient({
+      serverUrl: 'http://server',
+      getToken: () => 'machine-token',
+      fetchImpl,
+    });
+
+    await client.stream(new AbortController().signal, (event) => seen.push(event));
+
+    expect(requests).toEqual([
+      {
+        path: '/api/machine/stream',
+        authorization: 'Bearer machine-token',
+        accept: 'text/event-stream',
+      },
+    ]);
+    expect(seen).toEqual([{ type: 'hello', connectionId: 'connection-1' }, DISPATCH]);
+  });
+
+  test('posts worker appends and status updates to the owning session endpoints with machine auth', async () => {
+    const posts: {
+      method: string | undefined;
+      path: string;
+      authorization: string | null;
+      body: unknown;
+    }[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      posts.push({
+        method: init?.method,
+        path: url.pathname,
+        authorization: headers.get('authorization'),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      if (url.pathname.endsWith('/append')) {
+        return Response.json({
+          sessionId: 'session-1',
+          runEpoch: 1,
+          accepted: 1,
+          duplicates: 0,
+          lastGlobalSeq: 1,
+        });
+      }
+      return Response.json({
+        session: {
+          id: 'session-1',
+          teamId: 'team-1',
+          kind: 'worker',
+          runtime: 'antigravity',
+          runtimeSessionId: 'agy-native-1',
+          machineId: 'machine-1',
+          status: 'active',
+          runEpoch: 1,
+          nextGlobalSeq: 2,
+          epochCursors: {},
+          checkpointEveryRecords: 100,
+          disposeAfterIdleMs: null,
+          createdAt: 1,
+          updatedAt: 2,
+          closedAt: null,
+        },
+      });
+    };
+    const client = new MachineClient({
+      serverUrl: 'http://server',
+      getToken: () => 'machine-token',
+      fetchImpl,
+    });
+    const append: StreamAppendRequest = {
+      sessionId: 'session-1',
+      runEpoch: 1,
+      records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
+    };
+    const status: MachineOarSessionStatusBody = {
+      sessionId: 'session-1',
+      status: 'active',
+      runtimeSessionId: 'agy-native-1',
+    };
+
+    await client.appendOarSessionRecords('session-1', append);
+    await client.reportOarSessionStatus('session-1', status);
+
+    expect(posts).toEqual([
+      {
+        method: 'POST',
+        path: '/api/machine/oar/sessions/session-1/append',
+        authorization: 'Bearer machine-token',
+        body: append,
+      },
+      {
+        method: 'POST',
+        path: '/api/machine/oar/sessions/session-1/status',
+        authorization: 'Bearer machine-token',
+        body: status,
+      },
+    ]);
+  });
+});
+
+describe('OAR worker computer events', () => {
+  const CALL: ComputerCall = {
+    callId: 'c'.repeat(64),
+    stepId: 'step-1',
+    tool: 'shell',
+    params: { command: 'ls' },
+    deadlineAt: 9_000_000_000_000,
+  };
+
+  test('normalizes a computer frame and forwards it to the receiver', async () => {
+    const seen: ComputerCall[] = [];
+    const dispatcher = {
+      enqueue: vi.fn(),
+      input: vi.fn(),
+    };
+    const handler = createOarWorkerStreamEventHandler({
+      dispatcher,
+      computer: {
+        dispatch: (call) => {
+          seen.push(call);
+        },
+      },
+    });
+
+    handler({ type: 'computer', call: { ...CALL, extra: 'stripped' } as ComputerCall });
+    await flushMicrotasks();
+
+    expect(seen).toEqual([CALL]);
+    expect(dispatcher.enqueue).not.toHaveBeenCalled();
+  });
+
+  test('a malformed computer frame is reported and never dispatched', async () => {
+    const seen: ComputerCall[] = [];
+    const errors: unknown[] = [];
+    const handler = createOarWorkerStreamEventHandler({
+      dispatcher: { enqueue: vi.fn(), input: vi.fn() },
+      computer: {
+        dispatch: (call) => {
+          seen.push(call);
+        },
+      },
+      onError: (error) => errors.push(error),
+    });
+
+    handler({ type: 'computer', call: { callId: 'bad' } as ComputerCall });
+    await flushMicrotasks();
+
+    expect(seen).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(normalizeOarComputerCall(CALL)).toEqual(CALL);
+  });
+
+  test('without a receiver the stream answers computer calls as not delivered', async () => {
+    const posts: MachineComputerFramesBody[] = [];
+    let emitted = false;
+    const client = {
+      async stream(signal: AbortSignal, onEvent: (event: MachineStreamEvent) => void) {
+        if (!emitted) {
+          emitted = true;
+          onEvent({ type: 'computer', call: CALL });
+        }
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          else signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      },
+      async appendOarSessionRecords() {
+        throw new Error('unused');
+      },
+      async reportOarSessionStatus() {
+        return {};
+      },
+      async computerFrames(
+        _callId: string,
+        body: MachineComputerFramesBody,
+      ): Promise<MachineComputerFramesResponse> {
+        posts.push(body);
+        return { ok: true, cancelled: false };
+      },
+    };
+    const handle = startOarWorkerMachineStream({
+      client,
+      signal: new AbortController().signal,
+      sleep: async () => {},
+      initialBackoffMs: 1,
+      maxBackoffMs: 1,
+      runSession: async () => ({ status: 'completed', runtimeSessionId: null, unackedRecords: [] }),
+    });
+    await vi.waitFor(() => {
+      expect(posts).toHaveLength(1);
+    });
+    expect(posts[0]?.frames[0]).toMatchObject({ kind: 'error', delivery: 'not_delivered' });
+
+    await handle.dispose();
+  });
+});
+
+describe('OAR worker stream dispatcher', () => {
+  test('calls the worker runner for oar.worker with append and reportStatus wired to the machine client boundary', async () => {
+    const append = vi.fn(async (input: StreamAppendRequest) => ({
+      sessionId: input.sessionId,
+      runEpoch: input.runEpoch,
+      accepted: input.records.length,
+      duplicates: 0,
+      lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+    }));
+    const reportStatus = vi.fn(async (_input: MachineOarSessionStatusBody) => ({}));
+    const runs: MachineOarWorkerEvent[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append,
+      reportStatus,
+      runSession: async (input, options) => {
+        runs.push(input);
+        await options.append({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
+        });
+        await options.reportStatus({ sessionId: input.sessionId, status: 'active' });
+        return COMPLETED;
+      },
+    });
+    const handler = createOarWorkerStreamEventHandler({ dispatcher });
+
+    handler(DISPATCH);
+    await dispatcher.dispose();
+
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      sessionId: DISPATCH.sessionId,
+      prompt: DISPATCH.prompt,
+      cwd: DISPATCH.cwd,
+      runEpoch: DISPATCH.runEpoch,
+      clientMessageId: DISPATCH.clientMessageId,
+    });
+    expect(append).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      runEpoch: 1,
+      records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
+    });
+    expect(reportStatus).toHaveBeenCalledWith({ sessionId: 'session-1', status: 'active' });
+  });
+
+  test('an unexpected runner failure is terminally reported as failed instead of disappearing', async () => {
+    const statuses: MachineOarSessionStatusBody[] = [];
+    const errors: unknown[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+      }),
+      reportStatus: async (input) => {
+        statuses.push(input);
+      },
+      onError: (error) => {
+        errors.push(error);
+      },
+      runSession: async (_input, options) => {
+        await options.reportStatus({ sessionId: 'session-1', status: 'active' });
+        throw new Error('adapter exploded');
+      },
+    });
+
+    dispatcher.enqueue(DISPATCH);
+    await dispatcher.dispose();
+
+    expect(statuses).toEqual([
+      { sessionId: 'session-1', status: 'active' },
+      { sessionId: 'session-1', status: 'failed' },
+    ]);
+    expect(errors).toHaveLength(1);
+    expect(String(errors[0])).toContain('adapter exploded');
+  });
+
+  test('reports a returned failed run result through onError instead of dropping result.error', async () => {
+    const errors: Array<{ error: unknown; sessionId: string }> = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async () => {
+        throw new Error('append should not run');
+      },
+      reportStatus: async () => ({}),
+      onError: (error, sessionId) => {
+        errors.push({ error, sessionId });
+      },
+      runSession: async () => ({
+        status: 'failed',
+        error: 'host-tools bridge EINVAL',
+        runtimeSessionId: null,
+        unackedRecords: [],
+      }),
+    });
+
+    dispatcher.enqueue(DISPATCH);
+    await dispatcher.dispose();
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.sessionId).toBe('session-1');
+    expect(errors[0]?.error).toBeInstanceOf(Error);
+    expect(String(errors[0]?.error)).toContain('host-tools bridge EINVAL');
+  });
+
+  test('serializes the same session while isolating concurrent sessions without dropping dispatches', async () => {
+    const starts: string[] = [];
+    const completions: string[] = [];
+    const gates = new Map<string, () => void>();
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+      }),
+      reportStatus: async () => ({}),
+      runSession: (input) =>
+        new Promise<OarWorkerRunResult>((resolve) => {
+          starts.push(`${input.sessionId}:${input.runEpoch}`);
+          gates.set(`${input.sessionId}:${input.runEpoch}`, () => {
+            completions.push(`${input.sessionId}:${input.runEpoch}`);
+            resolve(COMPLETED);
+          });
+        }),
+    });
+    const first = DISPATCH;
+    const concurrent: MachineOarWorkerEvent = {
+      ...DISPATCH,
+      sessionId: 'session-2',
+      clientMessageId: 'client-2',
+    };
+    const secondSameSession: MachineOarWorkerEvent = {
+      ...DISPATCH,
+      runEpoch: 2,
+      clientMessageId: 'client-3',
+    };
+
+    dispatcher.enqueue(first);
+    dispatcher.enqueue(concurrent);
+    dispatcher.enqueue(secondSameSession);
+    await flushMicrotasks();
+
+    expect(starts).toEqual(['session-1:1', 'session-2:1']);
+    gates.get('session-1:1')?.();
+    await flushMicrotasks();
+    expect(starts).toEqual(['session-1:1', 'session-2:1', 'session-1:2']);
+    expect(completions).toEqual(['session-1:1']);
+
+    gates.get('session-2:1')?.();
+    gates.get('session-1:2')?.();
+    await dispatcher.dispose();
+    expect(completions).toEqual(['session-1:1', 'session-2:1', 'session-1:2']);
+  });
+
+  test('dispose waits for the in-flight worker cleanup instead of orphaning its session task', async () => {
+    let releaseRun = () => {};
+    const gate = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    const cleaned: string[] = [];
+    const dispatcher = new OarWorkerSessionDispatcher({
+      append: async (input) => ({
+        sessionId: input.sessionId,
+        runEpoch: input.runEpoch,
+        accepted: input.records.length,
+        duplicates: 0,
+        lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+      }),
+      reportStatus: async () => ({}),
+      runSession: async (input) => {
+        try {
+          await gate;
+          return COMPLETED;
+        } finally {
+          cleaned.push(input.sessionId);
+        }
+      },
+    });
+
+    dispatcher.enqueue(DISPATCH);
+    await flushMicrotasks();
+    let disposeSettled = false;
+    const disposing = dispatcher.dispose().then(() => {
+      disposeSettled = true;
+    });
+    await flushMicrotasks();
+    expect(disposeSettled).toBe(false);
+    expect(cleaned).toEqual([]);
+
+    releaseRun();
+    await disposing;
+    expect(disposeSettled).toBe(true);
+    expect(cleaned).toEqual(['session-1']);
+  });
+});
+
+describe('foreground machine authentication', () => {
+  test('binds the stored pairing token to the device credential and opens the stream with a minted machine token', async () => {
+    const home = testTempDir('oar-machine-auth-');
+    const pairingToken = 'a'.repeat(64);
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: pairingToken, teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+    const calls: string[] = [];
+    const streamAuthorizations: Array<string | null> = [];
+    let boundKey: string | undefined;
+    let mintedToken = '';
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      calls.push(url.pathname);
+      const headers = new Headers(init?.headers);
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+      if (url.pathname === '/api/machine/credential/bind') {
+        expect(headers.get('authorization')).toBe(`Bearer ${pairingToken}`);
+        boundKey = body.devicePublicKey;
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/credential/challenge') {
+        return Response.json({ challenge: 'challenge-1' });
+      }
+      if (url.pathname === '/api/machine/credential/token') {
+        expect(body.machineId).toBe('machine-1');
+        expect(body.challenge).toBe('challenge-1');
+        expect(typeof body.signature).toBe('string');
+        mintedToken = 'cmt1.machine-1.1.sig';
+        return Response.json({ token: mintedToken, expiresInMs: 600_000 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        expect(headers.get('authorization')).toBe(`Bearer ${mintedToken}`);
+        expect(body.connectionId).toBe('connection-1');
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/stream') {
+        streamAuthorizations.push(headers.get('authorization'));
+        return new Response(
+          sseBody([{ type: 'hello', connectionId: 'connection-1' }, { type: 'shutdown' }]),
+          {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream' },
+          },
+        );
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    };
+    const logger = {
+      raw: () => {},
+      prefixed: () => {},
+      supervisor: () => {},
+      machine: () => {},
+      step: () => {},
+      workspace: () => {},
+      recover: () => {},
+      wake: () => {},
+      mcp: () => {},
+      skills: () => {},
+      gate: () => {},
+      trust: () => {},
+    };
+    const paths = statePaths(home, join(home, 'workspaces'));
+
+    const runner = await connectOarMachineRunner({
+      config: {
+        serverUrl: 'http://server',
+        name: 'runner-test',
+        home,
+        workspacesDir: paths.workspacesDir,
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 1_000,
+      },
+      paths,
+      logger,
+      signal: new AbortController().signal,
+      fetchImpl,
+      worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
+    });
+    await runner.done;
+    await runner.dispose();
+
+    expect(boundKey).toBeTruthy();
+    expect(mintedToken).toMatch(/^cmt1\./);
+    expect(streamAuthorizations).toEqual([`Bearer ${mintedToken}`]);
+    expect(calls.slice(0, 4)).toEqual([
+      '/api/machine/credential/bind',
+      '/api/machine/credential/challenge',
+      '/api/machine/credential/token',
+      '/api/machine/stream',
+    ]);
+    expect(calls.filter((path) => path !== '/api/machine/presence')).toEqual([
+      '/api/machine/credential/bind',
+      '/api/machine/credential/challenge',
+      '/api/machine/credential/token',
+      '/api/machine/stream',
+    ]);
+    expect(JSON.parse(readFileSync(join(home, 'machine.json'), 'utf8'))).not.toHaveProperty(
+      'token',
+    );
+  });
+});
+
+describe('foreground OAR machine stream', () => {
+  test('reconnects after a stream failure, handles hello/wake/shutdown, and runs the dispatched worker', async () => {
+    const helloIds: string[] = [];
+    let wakes = 0;
+    let shutdowns = 0;
+    let attempts = 0;
+    const runs: string[] = [];
+    const appendCalls: StreamAppendRequest[] = [];
+    const statusCalls: MachineOarSessionStatusBody[] = [];
+    const client = {
+      async stream(
+        signal: AbortSignal,
+        onEvent: (event: MachineStreamEvent) => void,
+        onConnected?: () => void,
+      ) {
+        attempts += 1;
+        if (attempts === 1) throw new TypeError('fetch failed');
+        onConnected?.();
+        onEvent({ type: 'hello', connectionId: 'connection-1' });
+        onEvent({ type: 'wake' });
+        onEvent(DISPATCH);
+        onEvent({ type: 'shutdown' });
+        expect(signal.aborted).toBe(true);
+      },
+      async appendOarSessionRecords(_sessionId: string, input: StreamAppendRequest) {
+        appendCalls.push(input);
+        return {
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          accepted: input.records.length,
+          duplicates: 0,
+          lastGlobalSeq: input.records.at(-1)?.oarSeq ?? 0,
+        };
+      },
+      async reportOarSessionStatus(_sessionId: string, input: MachineOarSessionStatusBody) {
+        statusCalls.push(input);
+        return {};
+      },
+    };
+
+    const handle = startOarWorkerMachineStream({
+      client,
+      signal: new AbortController().signal,
+      sleep: async () => {},
+      initialBackoffMs: 1,
+      maxBackoffMs: 1,
+      onHello: (connectionId) => {
+        helloIds.push(connectionId);
+      },
+      onWake: () => {
+        wakes += 1;
+      },
+      onShutdown: () => {
+        shutdowns += 1;
+      },
+      runSession: async (input, options) => {
+        runs.push(input.sessionId);
+        await options.append({
+          sessionId: input.sessionId,
+          runEpoch: input.runEpoch,
+          records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
+        });
+        await options.reportStatus({ sessionId: input.sessionId, status: 'active' });
+        return COMPLETED;
+      },
+    });
+
+    await handle.done;
+
+    expect(attempts).toBe(2);
+    expect(helloIds).toEqual(['connection-1']);
+    expect(wakes).toBe(1);
+    expect(shutdowns).toBe(1);
+    expect(runs).toEqual(['session-1']);
+    expect(appendCalls).toEqual([
+      {
+        sessionId: 'session-1',
+        runEpoch: 1,
+        records: [{ oarSeq: 0, at: 1, kind: 'lifecycle', payload: { event: 'opened' } }],
+      },
+    ]);
+    expect(statusCalls).toEqual([{ sessionId: 'session-1', status: 'active' }]);
+  });
+});
+
+describe('foreground OAR machine presence heartbeat', () => {
+  test('sends periodic presence heartbeats on hello and reports offline on dispose', async () => {
+    const home = testTempDir('oar-machine-presence-');
+    const pairingToken = 'b'.repeat(64);
+    writeFileSync(
+      join(home, 'machine.json'),
+      `${JSON.stringify({ machineId: 'machine-1', token: pairingToken, teamId: 'team-1', serverUrl: 'http://server' })}\n`,
+    );
+    const mintedToken = 'cmt1.machine-1.1.sig';
+    const presenceCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> =
+      [];
+    const offlineCalls: Array<{ authorization: string | null; body: Record<string, unknown> }> = [];
+
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      const body =
+        typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+      if (url.pathname === '/api/machine/credential/bind') {
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/credential/challenge') {
+        return Response.json({ challenge: 'challenge-1' });
+      }
+      if (url.pathname === '/api/machine/credential/token') {
+        return Response.json({ token: mintedToken, expiresInMs: 600_000 });
+      }
+      if (url.pathname === '/api/machine/presence') {
+        presenceCalls.push({ authorization: headers.get('authorization'), body });
+        return Response.json({ ok: true });
+      }
+      if (url.pathname === '/api/machine/offline') {
+        offlineCalls.push({ authorization: headers.get('authorization'), body });
+        return Response.json({ applied: true });
+      }
+      if (url.pathname === '/api/machine/stream') {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(sseBody([{ type: 'hello', connectionId: 'connection-live' }])),
+            );
+            if (init?.signal?.aborted) {
+              controller.close();
+              return;
+            }
+            init?.signal?.addEventListener(
+              'abort',
+              () => {
+                try {
+                  controller.close();
+                } catch {}
+              },
+              { once: true },
+            );
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      throw new Error(`unexpected request ${url.pathname}`);
+    };
+
+    const logger = {
+      raw: () => {},
+      prefixed: () => {},
+      supervisor: () => {},
+      machine: () => {},
+      step: () => {},
+      workspace: () => {},
+      recover: () => {},
+      wake: () => {},
+      mcp: () => {},
+      skills: () => {},
+      gate: () => {},
+      trust: () => {},
+    };
+    const paths = statePaths(home, join(home, 'workspaces'));
+
+    const runner = await connectOarMachineRunner({
+      config: {
+        serverUrl: 'http://server',
+        name: 'runner-test',
+        home,
+        workspacesDir: paths.workspacesDir,
+        foreground: true,
+        skillsDir: join(home, 'skills'),
+        mcpConfigPath: join(home, 'mcp.json'),
+        hookTimeoutMs: 1_000,
+      },
+      paths,
+      logger,
+      signal: new AbortController().signal,
+      fetchImpl,
+      presenceIntervalMs: 25,
+      worker: { sleep: async () => {}, initialBackoffMs: 1, maxBackoffMs: 1 },
+    });
+
+    await vi.waitFor(
+      () => {
+        expect(presenceCalls.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 2_000, interval: 10 },
+    );
+
+    expect(presenceCalls[0]).toMatchObject({
+      authorization: `Bearer ${mintedToken}`,
+      body: { connectionId: 'connection-live', cliVersion: DAEMON_VERSION },
+    });
+    expect(presenceCalls[1]).toMatchObject({
+      authorization: `Bearer ${mintedToken}`,
+      body: { connectionId: 'connection-live', cliVersion: DAEMON_VERSION },
+    });
+
+    await runner.dispose();
+    const countAtDispose = presenceCalls.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(presenceCalls.length).toBe(countAtDispose);
+    expect(offlineCalls).toEqual([
+      {
+        authorization: `Bearer ${mintedToken}`,
+        body: { connectionId: 'connection-live' },
+      },
+    ]);
+  });
+});

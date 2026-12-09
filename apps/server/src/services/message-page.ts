@@ -4,12 +4,11 @@ import {
   quickRepliesRowId,
   transcriptPromptRowId,
 } from '@cairn/shared';
-import { and, desc, eq, gt, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, message, step } from '../db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput, message } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { parseChiefTrigger } from './chief.js';
-import { stepScopeProjectId } from './picked-project.js';
 import { quietChiefMessageSql, quietScheduledTurns } from './schedules.js';
 
 export interface MessagePageQuery {
@@ -57,25 +56,29 @@ function chiefMessagesWithTurnBoundaries(
           .get()?.createdAt ?? last.createdAt);
   const turns = db
     .select({
-      id: step.id,
-      claimedAt: step.claimedAt,
-      prompt: step.prompt,
-      scopeProjectId: step.scopeProjectId,
+      id: coordinatorInput.stepId,
+      createdAt: coordinatorInput.createdAt,
+      content: coordinatorInput.content,
+      state: coordinatorInput.state,
     })
-    .from(step)
+    .from(coordinatorInput)
     .where(
       and(
-        eq(step.buildId, threadId),
-        eq(step.kind, 'chief'),
-        gt(step.claimedAt, first.createdAt),
+        eq(coordinatorInput.threadId, threadId),
+        eq(coordinatorInput.kind, 'initial'),
         or(
-          lte(step.claimedAt, ceiling),
-          query.before === undefined ? eq(step.status, 'claimed') : undefined,
+          lte(coordinatorInput.createdAt, ceiling),
+          query.before === undefined ? eq(coordinatorInput.state, 'pending') : undefined,
         ),
       ),
     )
     .all();
-  if (turns.length === 0) return messages;
+  const boundedTurns = turns.filter(
+    (turn) =>
+      turn.createdAt > first.createdAt ||
+      messages.some((row) => writtenDuringTurn(row.id, turn.id)),
+  );
+  if (boundedTurns.length === 0) return messages;
   const present = new Set(
     db
       .select({ id: chiefMessage.id })
@@ -85,27 +88,30 @@ function chiefMessagesWithTurnBoundaries(
           eq(chiefMessage.threadId, threadId),
           inArray(
             chiefMessage.id,
-            turns.flatMap((turn) => [turn.id, transcriptPromptRowId(turn.id)]),
+            boundedTurns.flatMap((turn) => [turn.id, transcriptPromptRowId(turn.id)]),
           ),
         ),
       )
       .all()
       .map((row) => row.id),
   );
-  const quiet = quietScheduledTurns(db, threadId);
+  const threadProjectId =
+    db
+      .select({ projectId: chiefThread.projectId })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get()?.projectId ?? null;
   const boundaryStepIds = new Map<string, string>();
-  const boundaries = turns.flatMap((turn) => {
+  const boundaries = boundedTurns.flatMap((turn) => {
     const id = transcriptPromptRowId(turn.id);
-    const scope = stepScopeProjectId(turn);
     if (
-      turn.claimedAt === null ||
-      quiet.stepIds.has(turn.id) ||
-      parseChiefTrigger(turn.prompt) !== 'user' ||
+      parseChiefTrigger(turn.content) !== 'user' ||
       present.has(id) ||
       present.has(turn.id) ||
-      (query.projectId !== undefined && scope !== query.projectId)
-    )
+      (query.projectId !== undefined && threadProjectId !== query.projectId)
+    ) {
       return [];
+    }
     boundaryStepIds.set(id, turn.id);
     return [
       {
@@ -113,8 +119,8 @@ function chiefMessagesWithTurnBoundaries(
         threadId,
         role: 'system' as const,
         content: '',
-        createdAt: turn.claimedAt,
-        projectId: scope,
+        createdAt: turn.createdAt,
+        projectId: threadProjectId,
         delivery: null,
         origin: null,
         typedAt: null,

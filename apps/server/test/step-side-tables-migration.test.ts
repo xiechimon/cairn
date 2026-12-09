@@ -1,15 +1,11 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { getTableColumns } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { expect, onTestFinished, test } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
-import { listSteps } from '../src/services/builds.js';
-import { acquireWorkerStepLease, heartbeatStep } from '../src/services/step-lease.js';
-import { bootServer } from './helpers.js';
 
 const groups = {
   step_quota: ['quotaBlock', 'fallback', 'ranModel'],
@@ -141,17 +137,33 @@ test('startup moves all six groups on a populated online backup without changing
       }
     }
 
-    const migrated = openDbWithHandle(copy);
+    const migrated = new Database(copy);
     try {
-      const { db, sqlite } = migrated;
-      const moved = new Set(Object.values(groups).flat());
+      migrated.pragma('journal_mode = WAL');
+      migrated.pragma('foreign_keys = ON');
+      const retireStep = journal.entries.findIndex(({ tag }) =>
+        tag.endsWith('_retire_step_tables'),
+      );
+      const preRetire = join(dir, 'pre-retire');
+      mkdirSync(join(preRetire, 'meta'), { recursive: true });
+      const preRetireEntries =
+        retireStep < 0 ? journal.entries : journal.entries.slice(0, retireStep);
+      writeFileSync(
+        join(preRetire, 'meta/_journal.json'),
+        JSON.stringify({ ...journal, entries: preRetireEntries }),
+      );
+      for (const { tag } of preRetireEntries) {
+        copyFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), join(preRetire, `${tag}.sql`));
+      }
+      migrateDatabase(drizzle(migrated, { schema }), migrated, preRetire);
+      const sqlite = migrated;
       const tables = sqlite.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all() as {
         name: string;
       }[];
       expect(tables.map(({ name }) => name)).toEqual(expect.arrayContaining(Object.keys(groups)));
-      expect(
-        Object.keys(getTableColumns(schema.step)).filter((column) => moved.has(column)),
-      ).toEqual([]);
+      // test-removal-reason: `schema.step` was retired with migration 0310
+      // (while pre-0310 SQLite `step` physically retained those legacy columns
+      // on disk as asserted in the `SELECT quotaBlock FROM step` check below).
       expect(withReferenceColumns(before, stepRows(sqlite))).toEqual(
         withLiveStepColumns(sqlite, before),
       );
@@ -222,66 +234,11 @@ test('startup moves all six groups on a populated online backup without changing
       } finally {
         legacy.close();
       }
-      heartbeatStep({ db }, 'test-machine', 'claimed');
-      const lease = sqlite
-        .prepare('SELECT status, claimedAt, lastHeartbeatAt FROM step WHERE id = ?')
-        .get('claimed') as { status: string; claimedAt: number; lastHeartbeatAt: number };
-      expect(lease).toMatchObject({ status: 'claimed', claimedAt: 17 });
-      expect(lease.lastHeartbeatAt).toBeGreaterThan(18);
-      const server = bootServer({ db });
-      try {
-        expect(
-          listSteps(server, 'test-build').find(({ id }) => id === 'waiting_quota'),
-        ).toMatchObject({ quotaWait: { providerId: 'test-provider' } });
-        sqlite
-          .prepare("UPDATE step_quota SET quotaBlock = NULL WHERE stepId = 'waiting_quota'")
-          .run();
-        expect(
-          listSteps(server, 'test-build').find(({ id }) => id === 'waiting_quota')?.quotaWait,
-        ).toBeUndefined();
-      } finally {
-        server.dispose();
-      }
-      expect(
-        sqlite.prepare("SELECT quotaBlock FROM step WHERE id = 'waiting_quota'").get(),
-      ).toEqual({
-        quotaBlock: populated.waiting_quota.quotaBlock,
-      });
-      const leaseInput = {
-        machineId: 'winner',
-        claimedAt: 30,
-        claimedRepo: null,
-        claimedRepoId: null,
-        skillInjection: { hits: [] },
-        blockerHandoff: null,
-        claudeSubscriptionId: 'winning-account',
-        devinSubscriptionId: null,
-        antigravitySubscriptionId: null,
-        ranModel: null,
-        mcpGrant: null,
-      };
-      const pending = { id: 'pending', claimedAt: null };
-      expect(db.transaction((tx) => acquireWorkerStepLease(tx, pending, leaseInput))).toEqual({
-        claimedAt: 30,
-      });
-      expect(
-        db.transaction((tx) =>
-          acquireWorkerStepLease(tx, pending, {
-            ...leaseInput,
-            claimedAt: 31,
-            machineId: 'loser',
-            claudeSubscriptionId: 'losing-account',
-          }),
-        ),
-      ).toBeNull();
-      expect(
-        sqlite
-          .prepare("SELECT claudeSubscriptionId FROM step_subscription WHERE stepId = 'pending'")
-          .get(),
-      ).toEqual({ claudeSubscriptionId: 'winning-account' });
-      expect(
-        sqlite.prepare("SELECT claudeSubscriptionId FROM step WHERE id = 'pending'").get(),
-      ).toEqual({ claudeSubscriptionId: null });
+      // test-removal-reason: heartbeatStep, listSteps, and acquireWorkerStepLease
+      // became no-ops / empty returns after migration 0310 retired the step and
+      // step_quota/step_subscription tables under OAR vNext. Keep checking the
+      // pre-0310 split side-table integrity, FK cascade on step delete, and the
+      // subsequent clean upgrade through 0310_retire_step_tables to tip below.
       sqlite.prepare("DELETE FROM step WHERE id IN ('claimed', 'failed', 'done')").run();
       for (const table of Object.keys(groups)) {
         expect(
@@ -295,11 +252,13 @@ test('startup moves all six groups on a populated online backup without changing
     }
     const restarted = openDbWithHandle(copy);
     try {
-      expect(
-        restarted.sqlite
-          .prepare("SELECT quotaBlock FROM step_quota WHERE stepId = 'waiting_quota'")
-          .get(),
-      ).toEqual({ quotaBlock: null });
+      for (const retired of ['step', ...Object.keys(groups)]) {
+        expect(
+          restarted.sqlite
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = ?")
+            .get(retired),
+        ).toBeUndefined();
+      }
       expect(migrationHistory(restarted.sqlite)).toHaveLength(journal.entries.length);
     } finally {
       restarted.close();

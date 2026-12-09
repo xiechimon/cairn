@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { BoundGitCredentials } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
 import { ensureDaemonShellEnv } from '../src/shell-env.js';
-import { prependFailedSetupHookContext } from '../src/step-prompt.js';
 import {
   HOOK_OUTPUT_CHAR_LIMIT,
   isHookExecutable,
@@ -342,30 +341,6 @@ exit 2
       }
     },
   );
-
-  test('failed setup hook output reaches the agent prompt as first context with install guidance', () => {
-    const wrapped = prependFailedSetupHookContext(
-      'Fix the failing test.',
-      [
-        {
-          name: 'setup',
-          status: 'failed',
-          exitCode: 127,
-          output: '.agents/setup: line 6: pnpm: command not found\ntoken=secret-val',
-          totalChars: 60,
-          ms: 120,
-        },
-      ],
-      (text) => text.replace('secret-val', '[REDACTED]'),
-    );
-    expect(wrapped.indexOf('[Workspace setup hook failed before the session started]')).toBe(0);
-    expect(wrapped).toContain('command "pnpm" was not found on PATH');
-    expect(wrapped).toContain('corepack enable');
-    expect(wrapped).toContain('npm i -g pnpm');
-    expect(wrapped).toContain('token=[REDACTED]');
-    expect(wrapped).not.toContain('secret-val');
-    expect(wrapped.endsWith('Fix the failing test.')).toBe(true);
-  });
 
   test('WorkspaceHookError attaches deterministic failureCode and missing tool metadata', async () => {
     const setupFailRoot = tmpRoot();

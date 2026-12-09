@@ -5,19 +5,11 @@ import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js'
 import {
   build as buildTable,
   machine as machineTable,
-  step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { resolveWorkerCandidates } from '../src/services/machine-routing.js';
-import { toTodoRecord } from '../src/services/todos.js';
-import {
-  bootServer,
-  issueApiKey,
-  postProject,
-  seedSessionRoute,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, issueApiKey, postProject, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
 afterEach(() => {
@@ -60,13 +52,7 @@ function setHardware(s: TestServer, machineId: string, hw: MachineHardware): voi
     .run();
 }
 
-function insertRunningStep(
-  s: TestServer,
-  projectId: string,
-  machineId: string | null,
-  tag: string,
-  status: 'claimed' | 'pending' = 'claimed',
-): void {
+function insertRunningTask(s: TestServer, projectId: string, tag: string): void {
   const now = Date.now();
   s.db
     .insert(todoTable)
@@ -92,19 +78,6 @@ function insertRunningStep(
       createdAt: now,
     })
     .run();
-  s.db
-    .insert(stepTable)
-    .values({
-      id: `step-${tag}`,
-      buildId: `build-${tag}`,
-      kind: 'build',
-      machineId,
-      status,
-      prompt: null,
-      freshSession: false,
-      createdAt: now,
-    })
-    .run();
 }
 
 describe('default Runner routing', () => {
@@ -119,8 +92,8 @@ describe('default Runner routing', () => {
     setHardware(s, preferred.id, hardware(0.96, 0.5));
     setHardware(s, calmer.id, hardware(0.12, 0.3));
     setHardware(s, busier.id, hardware(0.72, 0.4));
-    insertRunningStep(s, projectId, calmer.id, 'calmer-1');
-    insertRunningStep(s, projectId, calmer.id, 'calmer-2');
+    insertRunningTask(s, projectId, 'calmer-1');
+    insertRunningTask(s, projectId, 'calmer-2');
     s.db
       .update(teamTable)
       .set({ defaultMachineId: preferred.id })
@@ -200,34 +173,5 @@ describe('default Runner routing', () => {
     expect(resolution.failover).toBeUndefined();
     expect(resolution.claimableIds).toEqual([]);
     expect(resolution.waitingForId).toBe(preferred.id);
-  });
-
-  test('a task whose default Runner is offline reads as waiting even when a rule names another online Runner', async () => {
-    const s = bootServer({ claimHoldMs: 50 });
-    servers.push(s);
-    const projectId = await postProject(s.app, 'wait-proj');
-    const home = await enroll(s, 'home');
-    const ruled = await enroll(s, 'ruled');
-    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.id, home.id)).run();
-    s.db.update(machineTable).set({ online: true }).where(eq(machineTable.id, ruled.id)).run();
-    s.db
-      .update(teamTable)
-      .set({ defaultMachineId: home.id })
-      .where(eq(teamTable.id, s.team.id))
-      .run();
-    seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model', machineId: ruled.id });
-    insertRunningStep(s, projectId, null, 'wait-1', 'pending');
-    s.db
-      .update(todoTable)
-      .set({ latestBuildId: 'build-wait-1' })
-      .where(eq(todoTable.id, 'todo-wait-1'))
-      .run();
-    const row = s.db.select().from(todoTable).where(eq(todoTable.id, 'todo-wait-1')).get()!;
-    expect(toTodoRecord(s.svc, row).waitingOn).toEqual({
-      on: 'machine',
-      retryAt: null,
-      waitingFor: { machineId: home.id, name: 'home' },
-      blocked: { kind: 'machine-offline', missing: [] },
-    });
   });
 });

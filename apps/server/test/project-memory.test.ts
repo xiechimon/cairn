@@ -1,12 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { agentMemory, chiefMessage, project, step } from '../src/db/schema.js';
+import { chiefMessage, coordinatorInput, project } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt } from '../src/services/chief.js';
 import { steeredFromAnotherScope } from '../src/services/machine-relay.js';
 import { saveMemoryEntry } from '../src/services/memory.js';
 import { AGENT_ID, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
-import { postProject, req } from './helpers.js';
+import { postProject } from './helpers.js';
 
 registerChiefHarness();
 
@@ -99,24 +99,13 @@ describe('a turn that was steered into another project (D74 P2)', () => {
   test('only a message steered into the turn from another project marks it mixed, not a queued one', async () => {
     const other = await postProject(H.s.app, 'other');
     const claimedAt = nowMs() - 1000;
-    H.s.db
-      .insert(step)
-      .values({
-        id: 'turn-a',
-        buildId: H.threadId,
-        kind: 'chief',
-        status: 'claimed',
-        prompt: 'plan it',
-        scopeProjectId: H.projectId,
-        claimedAt,
-        createdAt: claimedAt - 10,
-      })
-      .run();
-    const turn = H.s.db
-      .select()
-      .from(step)
-      .all()
-      .find((row) => row.id === 'turn-a')!;
+    const turn = {
+      id: 'turn-a',
+      buildId: H.threadId,
+      prompt: 'plan it',
+      scopeProjectId: H.projectId,
+      ownerMessageIds: [],
+    } as never;
     const message = (id: string, projectId: string | null, createdAt: number) =>
       H.s.db
         .insert(chiefMessage)
@@ -127,19 +116,34 @@ describe('a turn that was steered into another project (D74 P2)', () => {
     expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(false);
     message('queued-other', other, claimedAt + 8);
     H.s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
-        id: 'queued-other',
-        buildId: H.threadId,
-        kind: 'chief',
-        status: 'pending',
-        prompt: 'queued-other',
-        scopeProjectId: other,
+        id: 'queued-other-input',
+        threadId: H.threadId,
+        stepId: 'turn-a',
+        kind: 'steer',
+        state: 'pending',
+        ownerMessageIds: ['queued-other'],
+        content: 'queued-other',
         createdAt: claimedAt + 8,
       })
       .run();
     expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(false);
     message('other-project', other, claimedAt + 10);
+    H.s.db
+      .insert(coordinatorInput)
+      .values({
+        id: 'other-project-input',
+        threadId: H.threadId,
+        stepId: 'turn-a',
+        kind: 'steer',
+        state: 'consumed',
+        entryId: 'other-project-entry',
+        ownerMessageIds: ['other-project'],
+        content: 'other-project',
+        createdAt: claimedAt + 10,
+      })
+      .run();
     expect(steeredFromAnotherScope(toolDeps() as never, turn)).toBe(true);
   });
 });

@@ -3,14 +3,6 @@ import type { Db } from '../db/client.js';
 import { githubLabel, todoGithubLabel } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 
-export function listProjectGithubLabelVocab(db: Db, projectId: string): { name: string }[] {
-  return db
-    .select({ name: githubLabel.name })
-    .from(githubLabel)
-    .where(eq(githubLabel.projectId, projectId))
-    .all();
-}
-
 export function resolveProjectGithubLabelIds(
   db: Db,
   projectId: string,

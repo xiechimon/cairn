@@ -1,10 +1,9 @@
 import { cn } from 'cn';
 import { type CSSProperties, useContext, useEffect, useRef, useState } from 'react';
-import { useMachines, useProjects, useSteps } from '../api/hooks.js';
+import { useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { ThreadLink } from '../board/thread-link.js';
 import { GrowText } from '../components/growth.js';
-import { POPUP_STILL, useWarmHoverCard } from '../components/thread/task-pr-line.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import {
   TaskTile,
@@ -24,6 +23,39 @@ import {
 } from './task-ref-signal.js';
 
 const TRUNK_X = 18.75;
+const POPUP_STILL = 'duration-0 data-open:animate-none data-closed:animate-none';
+const COLD_DELAY = 350;
+const WARM_WINDOW = 600;
+const hoverCards = { open: 0, lastClosedAt: 0 };
+
+function useWarmHoverCard() {
+  const [open, setOpen] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const shown = useRef(false);
+  const show = () => {
+    shown.current = true;
+    hoverCards.open += 1;
+    setOpen(true);
+  };
+  const hide = () => {
+    clearTimeout(timer.current);
+    if (!shown.current) return;
+    shown.current = false;
+    hoverCards.open -= 1;
+    hoverCards.lastClosedAt = Date.now();
+    setOpen(false);
+  };
+  useEffect(() => hide, []);
+  const onOpenChange = (next: boolean) => {
+    if (!next) return hide();
+    if (shown.current) return;
+    const warm = hoverCards.open > 0 || Date.now() - hoverCards.lastClosedAt < WARM_WINDOW;
+    clearTimeout(timer.current);
+    if (warm) show();
+    else timer.current = setTimeout(show, COLD_DELAY);
+  };
+  return { root: { open, onOpenChange }, onPointerLeave: () => clearTimeout(timer.current) };
+}
 const ROW_H = 28;
 const ROW_MID = 14;
 const BEND = 6;
@@ -161,17 +193,10 @@ function TaskPlace({ todoId }: { todoId: string }) {
   const project = useProjects(teamId, live, { includeArchived: true }).data?.find(
     (p) => p.id === glance?.projectId,
   );
-  const steps = useSteps(glance?.buildId, live).data ?? [];
-  const machineId = steps.findLast((step) => step.machineId != null)?.machineId;
-  const machine = useMachines(teamId, live).data?.find((m) => m.id === machineId)?.name;
   const startsAfter = useStartsAfter(todoId, glance?.phase);
   if (glance === undefined) return null;
-  const rows: [string, string, string][] = [
-    ...(project !== undefined
-      ? [['project', t('项目'), project.name] as [string, string, string]]
-      : []),
-    ['machine', t('所在执行机'), machine ?? t('尚未分配执行机')],
-  ];
+  const rows: [string, string, string][] =
+    project !== undefined ? [['project', t('项目'), project.name]] : [];
   return (
     <>
       <div className="flex items-center gap-2 text-meta text-content-tertiary">

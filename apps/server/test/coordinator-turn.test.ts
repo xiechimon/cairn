@@ -8,22 +8,15 @@ import { type Db, MIGRATIONS_FOLDER, openMemoryDb } from '../src/db/client.js';
 import {
   chiefMessage,
   chiefThread,
-  coordinatorConversation,
-  step as stepTable,
   team,
+  coordinatorInput as turnTable,
 } from '../src/db/schema.js';
-import {
-  answerChiefQuestion,
-  rewindChiefThread,
-  sendChiefMessage,
-  sendChiefMessageFromComposer,
-} from '../src/services/chief.js';
+import { answerChiefQuestion, rewindChiefThread, sendChiefMessage } from '../src/services/chief.js';
 import {
   ASK_PARK_MS,
   createOrGetQuestion,
   holdForQuestion,
 } from '../src/services/chief-questions.js';
-import { takeChiefSteer } from '../src/services/chief-turns.js';
 import {
   consumeCoordinatorInput,
   pullCoordinatorInput,
@@ -33,6 +26,7 @@ import { createTodo } from '../src/services/todos.js';
 import { H, registerChiefHarness } from './chief-harness.js';
 import { bootServer, req } from './helpers.js';
 import { migrateAll, migrateUpTo } from './migrate-helpers.js';
+import { seedOwnerMessage } from './owner-message.js';
 
 const DAY = 86_400_000;
 
@@ -67,10 +61,10 @@ describe('step.ownerMessageIds and static attribution', () => {
 
   const deps = () => ({ db: H.s.db, hub: H.s.hub, user: H.s.user, machineHub: H.s.machineHub });
   const steps = () =>
-    H.s.db.select().from(stepTable).where(eq(stepTable.buildId, H.threadId)).all();
-  const stepOf = (id: string) => H.s.db.select().from(stepTable).where(eq(stepTable.id, id)).get()!;
-  const owners = (id: string) =>
-    (stepOf(id) as { ownerMessageIds?: string[] | null }).ownerMessageIds;
+    H.s.db.select().from(turnTable).where(eq(turnTable.threadId, H.threadId)).all();
+  const stepOf = (id: string) =>
+    H.s.db.select().from(turnTable).where(eq(turnTable.stepId, id)).get()!;
+  const owners = (id: string) => stepOf(id).ownerMessageIds;
   const QUESTIONS = [{ header: 'scope', question: 'Which pages?', options: [] }];
 
   function send(content: string) {
@@ -79,17 +73,17 @@ describe('step.ownerMessageIds and static attribution', () => {
 
   function claim(id: string) {
     H.s.db
-      .update(stepTable)
-      .set({ status: 'claimed', claimedAt: Date.now() })
-      .where(eq(stepTable.id, id))
+      .update(turnTable)
+      .set({ state: 'consumed', entryId: '1' })
+      .where(eq(turnTable.stepId, id))
       .run();
   }
 
   function finish(id: string) {
     H.s.db
-      .update(stepTable)
-      .set({ status: 'done', finishedAt: Date.now() })
-      .where(eq(stepTable.id, id))
+      .update(turnTable)
+      .set({ state: 'released', entryId: null })
+      .where(eq(turnTable.stepId, id))
       .run();
     H.s.db.update(chiefThread).set({ activeRun: null }).where(eq(chiefThread.id, H.threadId)).run();
   }
@@ -110,22 +104,22 @@ describe('step.ownerMessageIds and static attribution', () => {
   test('T2 native steering attributes the owner only after its exact durable receipt', () => {
     const first = send('修登录页');
     claim(first);
-    const second = sendChiefMessageFromComposer(deps(), H.teamId, {
-      threadId: H.threadId,
-      content: '只改 Safari',
-    }).result.message.id;
-    takeChiefSteer(H.s.db, H.threadId);
-    expect(owners(first)).toEqual([first]);
+    const second = seedOwnerMessage(H.s.db, H.threadId, '只改 Safari');
     H.s.db
-      .insert(coordinatorConversation)
+      .insert(turnTable)
       .values({
+        id: second,
         threadId: H.threadId,
-        storeId: 'test',
-        conversationId: '2',
-        piVersion: '1.5.0',
-        updatedAt: 1,
+        stepId: first,
+        kind: 'steer',
+        ownerMessageIds: [second],
+        content: '只改 Safari',
+        state: 'pending',
+        attempt: 1,
+        createdAt: Date.now(),
       })
       .run();
+    expect(owners(first)).toEqual([first]);
     expect(pullCoordinatorInput(H.s.db, first, 'test:2')?.id).toBe(second);
     consumeCoordinatorInput(H.s.db, second, 'test:2', '4');
     expect(owners(first)).toEqual([first, second]);
@@ -142,8 +136,8 @@ describe('step.ownerMessageIds and static attribution', () => {
     const anchor = send('修登录页');
     finish(anchor);
     rewindChiefThread(deps(), H.teamId, H.threadId, { messageId: anchor });
-    const rerun = steps().find((row) => row.id !== anchor)!;
-    expect(owners(rerun.id)).toEqual([anchor]);
+    const rerun = steps().find((row) => row.stepId !== anchor)!;
+    expect(owners(rerun.stepId)).toEqual([anchor]);
   });
 
   test('T5 an owner answer given while the asking turn runs is added to that turn', () => {
@@ -176,8 +170,8 @@ describe('step.ownerMessageIds and static attribution', () => {
       requestId: 'ask-t6',
       answers: [{ header: 'scope', text: '只改看板页' }],
     });
-    const resumed = steps().find((row) => row.id !== asker)!;
-    expect(owners(resumed.id)).toEqual([asker, 'ask-t6']);
+    const resumed = steps().find((row) => row.stepId !== asker)!;
+    expect(owners(resumed.stepId)).toEqual([asker, 'ask-t6']);
   });
 
   test('T6 a question parked before askedFor existed resumes citing only the answer', async () => {
@@ -208,8 +202,8 @@ describe('step.ownerMessageIds and static attribution', () => {
       requestId: 'ask-old',
       answers: [{ header: 'scope', text: '只改看板页' }],
     });
-    const resumed = steps().find((s) => s.id !== asker)!;
-    expect(owners(resumed.id)).toEqual(['ask-old']);
+    const resumed = steps().find((s) => s.stepId !== asker)!;
+    expect(owners(resumed.stepId)).toEqual(['ask-old']);
   });
 
   test('T8 an orchestration request cites no owner message', async () => {
@@ -226,10 +220,10 @@ describe('step.ownerMessageIds and static attribution', () => {
     const body = (await res.json()) as { thread: { id: string }; message: { id: string } };
     const turn = H.s.db
       .select()
-      .from(stepTable)
-      .where(eq(stepTable.buildId, body.thread.id))
+      .from(turnTable)
+      .where(eq(turnTable.threadId, body.thread.id))
       .all()[0]!;
-    expect((turn as { ownerMessageIds?: string[] | null }).ownerMessageIds).toEqual([]);
+    expect(turn.ownerMessageIds).toEqual([]);
   });
 
   test('static: every enqueueChiefStep call passes ownerMessageIds and never infers owners', () => {

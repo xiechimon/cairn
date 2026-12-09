@@ -3,12 +3,10 @@ import { join } from 'node:path';
 import { READONLY_EXPORT_MARKER } from '@cairn/shared';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { afterEach, expect, test, vi } from 'vitest';
-import * as backfill from '../src/backend/repo-cache-backfill.js';
 import { backfillRepositoryCaches } from '../src/backend/repo-cache-backfill.js';
 import { commitEnv, gitPrim, runGitOk } from '../src/git.js';
 import { createDaemonLogger } from '../src/log.js';
 import { WorkspaceManager } from '../src/workspace.js';
-import { boot } from './machine-loop-harness.js';
 import { testTempDir } from './test-temp-dir.js';
 
 const identity = { name: 'Fixture', email: 'fixture@example.test' };
@@ -31,16 +29,6 @@ async function fixture() {
   await gitPrim.clone(a, cache, null);
   return { root, workspaces, a, b, cache };
 }
-
-test('daemon startup runs the backfill without claiming a repository task', async () => {
-  const prepare = vi.spyOn(backfill, 'backfillRepositoryCaches');
-  const machine = await boot({});
-  expect(prepare).toHaveBeenCalledExactlyOnceWith(
-    join(machine.home, 'workspaces'),
-    expect.any(Function),
-  );
-  expect(machine.api.doneBodies).toEqual([]);
-});
 
 test('backfill publishes proof once, preserving the checkout and skipping verified caches', async () => {
   const { workspaces, a, cache } = await fixture();

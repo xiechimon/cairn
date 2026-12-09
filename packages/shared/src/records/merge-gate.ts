@@ -18,8 +18,6 @@ export const GATE_LIMITS = {
   perspectiveRetries: 1,
 } as const;
 
-export const EVIDENCE_PREFIX = 'docs/verify/';
-
 export { MOTION_TOKEN_PATHS, RECORDING_EXTENSIONS, RECORDING_MAX_BYTES, recordingRequirements };
 
 export const EVIDENCE_EXECUTABLE_EXTENSIONS = [

@@ -157,8 +157,6 @@ describe('0263 retire info-card pipeline & schedule migration', () => {
 
   test('retired info-card runner/tools/protocol files stay removed', () => {
     for (const rel of [
-      'apps/server/src/coordinator/runtime/info-card-runner.ts',
-      'apps/server/src/coordinator/runtime/info-card-guard.ts',
       'apps/server/src/services/info-card.ts',
       'apps/server/src/services/info-card-tools.ts',
       'apps/server/src/services/info-repo-snapshot.ts',

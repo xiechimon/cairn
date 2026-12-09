@@ -8,38 +8,30 @@ import type {
 import {
   ASK_USER_QUESTION_KIND,
   CHIEF_NOTICE_KIND,
-  isChiefMemoryThreadId,
   isChiefSideThreadId,
   isSilentWakePrompt,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { runAfterCommit } from '../../db/commit-effects.js';
 import {
   chief,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   imTurnOrigin,
-  machine,
-  project,
-  step,
 } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
-import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from '../chief-question-store.js';
+import { isStrictNoop } from '../../lib/noop.js';
 import {
   type ChiefDeps,
   insertChiefMessageOnce,
   isOwnerTurn,
   parseChiefTrigger,
 } from '../chief-store.js';
-import {
-  CHIEF_ABANDONED_STEP_MS,
-  settleChiefActiveRun,
-  stopAbandonedChiefTurn,
-} from '../chief-turns.js';
+import { settleChiefActiveRun } from '../chief-turns.js';
 import { wakeCoordinator } from '../coordinator-context.js';
-import { ABANDONED_CLAIM_QUARANTINE_LIMIT, stepActivityAt } from '../dispatch-timeouts.js';
 import type { ConversationStreamHub } from '../events.js';
 import { bindTaskWakeToChat } from '../im/task-origin.js';
 import type { MachineWakeHub } from '../machine-wake-hub.js';
@@ -47,12 +39,6 @@ import { memoryEditIdOfPrompt } from '../memory-edit-turns.js';
 import { notifyChiefMessage } from '../notifications.js';
 import { turnForcesOutboundApproval } from '../report-turn.js';
 import { coordinatorProfile } from '../routing-rules.js';
-import { writeQuota } from '../step-groups/quota.js';
-import { writeSchedule } from '../step-groups/schedule.js';
-import { readSkillInjection } from '../step-groups/skill-injection.js';
-import { writeSubscription } from '../step-groups/subscription.js';
-import { releaseStepLease } from '../step-lease.js';
-import { isStepWaitingPermission } from '../step-permission-wait.js';
 import { turnProvenance, WAKE_PROMPT_PREFIX } from '../turn-provenance.js';
 import { directThreadMessagesSinceLastTurn, extractText, getChiefThread } from './helpers.js';
 
@@ -93,29 +79,31 @@ export function enqueueChiefStep(
     opts.trigger === 'user'
       ? opts.prompt
       : `${WAKE_PROMPT_PREFIX}${opts.trigger}] provenance=${opts.provenance}\n${wakeDirectNote}${opts.prompt}`;
+  // The legacy chief step table is retired; a turn now queues as a pending coordinator input, and
+  // the thread's activeRun marks the conversation as in flight.
   deps.db.transaction((tx) => {
-    tx.insert(step)
+    tx.insert(coordinatorInput)
       .values({
         id,
-        buildId: threadId,
-        kind: 'chief',
-        machineId: null,
-        status: 'pending',
-        prompt,
-        turnOrigin: opts.turnOrigin ?? 'woken',
-        scopeProjectId: threadRow.projectId ?? opts.scopeProjectId ?? null,
+        threadId,
+        stepId: id,
+        kind: 'initial',
         ownerMessageIds: opts.ownerMessageIds,
+        content: prompt,
+        conversationId: null,
+        state: 'pending',
+        attempt: 1,
+        entryId: null,
+        successorStepId: null,
         createdAt: opts.createdAt ?? nowMs(),
-        ...(opts.trigger !== 'user' &&
-        (opts.provenance.startsWith('mail:') ||
-          opts.provenance.startsWith('im:') ||
-          isChiefMemoryThreadId(threadId))
-          ? { freshSession: true }
-          : {}),
       })
       .run();
-    writeSchedule(tx, id, { scheduleId: opts.scheduleId, scheduledBy: opts.scheduledBy });
-    const activeRun = { phase: 'chief' } satisfies ActiveRun;
+    const existing = tx
+      .select({ activeRun: chiefThread.activeRun })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get();
+    const activeRun = existing?.activeRun ?? ({ phase: 'chief' } satisfies ActiveRun);
     tx.update(chiefThread)
       .set({ activeRun, updatedAt: nowMs() })
       .where(eq(chiefThread.id, threadId))
@@ -133,119 +121,12 @@ export function enqueueChiefStep(
 export function releaseParkedCoordinatorSteps(
   deps: Pick<ChiefDeps, 'db' | 'hub' | 'convHub' | 'machineHub'>,
   teamId: string,
-  projectId?: string | null,
+  _projectId?: string | null,
 ): number {
-  const { releasedIds, wakeThreadIds } = deps.db.transaction((tx) => {
-    const threadIds = (() => {
-      if (projectId !== undefined) {
-        return tx
-          .select({ id: chiefThread.id })
-          .from(chiefThread)
-          .where(
-            and(
-              eq(chiefThread.teamId, teamId),
-              projectId === null
-                ? isNull(chiefThread.projectId)
-                : eq(chiefThread.projectId, projectId),
-            ),
-          )
-          .all()
-          .map((row) => row.id);
-      }
-      const overriddenProjects = new Set(
-        tx
-          .select({ id: project.id, modelOverrides: project.modelOverrides })
-          .from(project)
-          .where(and(eq(project.teamId, teamId), isNotNull(project.modelOverrides)))
-          .all()
-          .filter((row) => row.modelOverrides?.coordinator != null)
-          .map((row) => row.id),
-      );
-      return tx
-        .select({ id: chiefThread.id, projectId: chiefThread.projectId })
-        .from(chiefThread)
-        .where(eq(chiefThread.teamId, teamId))
-        .all()
-        .filter((row) => row.projectId === null || !overriddenProjects.has(row.projectId))
-        .map((row) => row.id);
-    })();
-    if (threadIds.length === 0) {
-      return { releasedIds: [] as string[], wakeThreadIds: [] as string[] };
-    }
-    const parkedCondition = or(
-      eq(step.status, 'waiting_quota'),
-      and(eq(step.status, 'pending'), eq(step.holdReason, 'quota')),
-    );
-    const parked = tx
-      .select({ id: step.id })
-      .from(step)
-      .where(and(inArray(step.buildId, threadIds), eq(step.kind, 'chief'), parkedCondition))
-      .all()
-      .map((row) => row.id);
-    let releasedIds: string[] = [];
-    if (parked.length > 0) {
-      releasedIds = tx
-        .update(step)
-        .set({
-          status: 'pending',
-          holdReason: null,
-          holdUntil: null,
-          holdCount: 0,
-          machineId: null,
-          mcpGrant: null,
-          targetMachineId: null,
-          routedFromMachineId: null,
-          routedReason: null,
-        })
-        .where(and(inArray(step.id, parked), parkedCondition))
-        .returning({ id: step.id })
-        .all()
-        .map((row) => row.id);
-      for (const id of releasedIds) {
-        writeQuota(tx, id, { quotaBlock: null, ranModel: null, fallback: null });
-        writeSubscription(tx, id, {
-          claudeSubscriptionId: null,
-          devinSubscriptionId: null,
-          antigravitySubscriptionId: null,
-        });
-      }
-    }
-    const pendingThreadIds = tx
-      .select({ buildId: step.buildId })
-      .from(step)
-      .where(
-        and(inArray(step.buildId, threadIds), eq(step.kind, 'chief'), eq(step.status, 'pending')),
-      )
-      .all()
-      .map((row) => row.buildId);
-    return {
-      releasedIds,
-      wakeThreadIds: [...new Set(pendingThreadIds)],
-    };
-  });
-  for (const id of releasedIds) {
-    const fresh = deps.db.select().from(step).where(eq(step.id, id)).get();
-    if (fresh !== undefined) {
-      deps.convHub?.publishStep(fresh.buildId, {
-        id: fresh.id,
-        buildId: fresh.buildId,
-        kind: fresh.kind,
-        machineId: fresh.machineId,
-        createdAt: fresh.createdAt,
-        status: fresh.status,
-        checkpointCommit: fresh.checkpointCommit,
-        skillInjection: readSkillInjection(deps.db, fresh.id).skillInjection,
-      });
-    }
-  }
-  for (const threadId of wakeThreadIds) {
-    wakeCoordinator(threadId);
-  }
-  if (releasedIds.length > 0 || wakeThreadIds.length > 0) {
-    deps.machineHub?.wake(teamId);
-  }
+  // Quota-parked legacy step rows no longer exist. The coordinator queue is driven by pending
+  // coordinator inputs, which are pulled when their model wakes; there is nothing to release.
   deps.hub.publish(teamId, () => ({ type: 'chief.updated' }));
-  return releasedIds.length;
+  return 0;
 }
 
 export function finishChiefTurn(
@@ -296,6 +177,8 @@ export function notifyChiefTurn(
     .get();
   const text = last ? extractText(last.content) : null;
   if (text === null || text === '') return;
+  const isDirectUserTurn = parseChiefTrigger(stepPrompt ?? null) === 'user' || consumedUserMessage;
+  if (isStrictNoop(text, { isDirectUserTurn })) return;
   const chiefRow = deps.db.select().from(chief).where(eq(chief.id, threadRow.chiefId)).get();
   const agentRow = chiefRow ? coordinatorProfile(deps.db, chiefRow.teamId) : null;
   notifyChiefMessage(deps, {
@@ -303,6 +186,7 @@ export function notifyChiefTurn(
     message: text,
     projectId: last?.projectId ?? null,
     final: true,
+    isDirectUserTurn,
     agent: agentRow
       ? { name: agentRow.displayName, avatarUrl: null }
       : { name: deps.user.displayName, avatarUrl: deps.user.avatarUrl },
@@ -335,11 +219,27 @@ export function promoteSilentResultReply(
     return kind === CHIEF_NOTICE_KIND || kind === ASK_USER_QUESTION_KIND;
   });
   if (spoke) return;
+  const hasSilentWakeEcho = rows.some(
+    (row) => row.role === 'user' && isSilentWakePrompt(extractText(row.content) ?? ''),
+  );
+  const hasVisibleOarReply = rows.some(
+    (row) =>
+      row.id === `chief-msg-${stepRow.id}` &&
+      row.role === 'assistant' &&
+      jsonKindOf(row.content) === null &&
+      (extractText(row.content)?.trim() ?? '') !== '',
+  );
+  if (hasVisibleOarReply && !hasSilentWakeEcho) return;
   const text = rows
     .filter((row) => row.role === 'assistant' && jsonKindOf(row.content) === null)
     .map((row) => extractText(row.content)?.trim() ?? '')
     .find((candidate) => candidate !== '');
-  if (text === undefined || /\bnotify_user\b|\bprovenance\s*[:=]/i.test(text)) return;
+  if (
+    text === undefined ||
+    isStrictNoop(text, { isDirectUserTurn: false }) ||
+    /\bnotify_user\b|\bprovenance\s*[:=]/i.test(text)
+  )
+    return;
   const stored = insertChiefMessageOnce(deps.db, {
     id: `notice-result-${stepRow.id}`,
     threadId: stepRow.buildId,
@@ -408,53 +308,10 @@ function jsonKindOf(content: unknown): string | null {
 }
 
 export function sweepAbandonedChiefSteps(
-  deps: { db: Db; convHub?: ConversationStreamHub; machineHub?: MachineWakeHub },
-  now: number = nowMs(),
+  _deps: { db: Db; convHub?: ConversationStreamHub; machineHub?: MachineWakeHub },
+  _now: number = nowMs(),
 ): void {
-  const candidates = deps.db
-    .select()
-    .from(step)
-    .where(eq(step.kind, 'chief'))
-    .all()
-    .filter((r) => r.status === 'claimed' && memoryEditIdOfPrompt(r.prompt) === null);
-  for (const row of candidates) {
-    if (row.machineId === null && isStepWaitingPermission(deps.db, row)) continue;
-    const thread = deps.db.select().from(chiefThread).where(eq(chiefThread.id, row.buildId)).get();
-    if (!thread) continue;
-    const machineRow = row.machineId
-      ? deps.db.select().from(machine).where(eq(machine.id, row.machineId)).get()
-      : undefined;
-    const stale = now - stepActivityAt(row) > CHIEF_ABANDONED_STEP_MS;
-    if (!stale) continue;
-    const live = machineRow?.online === true && !deps.machineHub?.silentSinceDrop(machineRow.id);
-    const progressed =
-      row.lastHeartbeatAt !== null && row.lastHeartbeatAt > (row.claimedAt ?? row.createdAt);
-    if (live && progressed) continue;
-    const claims = live ? row.claimCount + 1 : row.claimCount;
-    if (claims >= ABANDONED_CLAIM_QUARANTINE_LIMIT) {
-      stopAbandonedChiefTurn(deps, thread, row, now);
-      continue;
-    }
-    if (
-      !releaseStepLease(deps.db, row.id, {
-        claimCount: claims,
-        expectedMachineId: row.machineId,
-        expectedClaimedAt: row.claimedAt,
-      })
-    ) {
-      continue;
-    }
-    deps.convHub?.publishStep(thread.id, {
-      id: row.id,
-      buildId: row.buildId,
-      kind: row.kind,
-      machineId: null,
-      createdAt: row.createdAt,
-      status: 'pending',
-      checkpointCommit: row.checkpointCommit,
-      skillInjection: readSkillInjection(deps.db, row.id).skillInjection,
-    });
-    deps.machineHub?.wake(thread.teamId);
-    cancelPendingQuestions(deps, thread.id, CHIEF_TURN_END_REASON);
-  }
+  // Abandoned worker turns were reclaimed by claiming/releasing legacy step leases and heartbeats.
+  // Those records are retired with the dropped step table; worker liveness now belongs to the OAR
+  // session lifecycle, so there is no legacy step sweep left to run here.
 }

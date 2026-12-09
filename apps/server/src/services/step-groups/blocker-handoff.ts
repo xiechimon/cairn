@@ -1,41 +1,22 @@
-import { eq } from 'drizzle-orm';
+import type { BlockerHandoffRecord } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
-import { stepBlockerHandoff } from '../../db/schema.js';
 
 export type StepBlockerHandoff = {
-  blockerHandoff: typeof stepBlockerHandoff.$inferSelect.blockerHandoff | null;
+  blockerHandoff: BlockerHandoffRecord | null;
 };
 export type StepBlockerHandoffPatch = Partial<StepBlockerHandoff>;
 type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Pick<Db, 'select'>;
 
-export const blockerHandoffColumns = { blockerHandoff: stepBlockerHandoff.blockerHandoff };
-
-export function readBlockerHandoff(db: Reader, stepId: string): StepBlockerHandoff {
-  return (
-    db
-      .select(blockerHandoffColumns)
-      .from(stepBlockerHandoff)
-      .where(eq(stepBlockerHandoff.stepId, stepId))
-      .get() ?? { blockerHandoff: null }
-  );
+export function readBlockerHandoff(_db: Reader, _stepId: string): StepBlockerHandoff {
+  // Legacy worker-step blocker tracking is retired; no step records a handoff.
+  return { blockerHandoff: null };
 }
 
 export function writeBlockerHandoff(
-  tx: Transaction,
-  stepId: string,
-  patch: StepBlockerHandoffPatch,
+  _tx: Transaction,
+  _stepId: string,
+  _patch: StepBlockerHandoffPatch,
 ): void {
-  if (patch.blockerHandoff === undefined) return;
-  if (patch.blockerHandoff === null) {
-    tx.delete(stepBlockerHandoff).where(eq(stepBlockerHandoff.stepId, stepId)).run();
-    return;
-  }
-  tx.insert(stepBlockerHandoff)
-    .values({ stepId, blockerHandoff: patch.blockerHandoff })
-    .onConflictDoUpdate({
-      target: stepBlockerHandoff.stepId,
-      set: { blockerHandoff: patch.blockerHandoff },
-    })
-    .run();
+  // Legacy worker-step blocker tracking is retired.
 }

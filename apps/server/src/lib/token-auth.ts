@@ -22,6 +22,7 @@ export { isOpenRemotePath } from '@cairn/shared';
 const STREAM_PATH_PATTERNS = [
   /^\/api\/teams\/[^/]+\/stream$/,
   /^\/api\/conversations\/[^/]+\/stream$/,
+  /^\/api\/oar\/sessions\/[^/]+\/events$/,
 ];
 
 const SIGNAL_TICKET_PATHS: readonly string[] = [
@@ -208,6 +209,9 @@ export function registerTokenAuth(
     if (authorization !== undefined) {
       const match = /^Bearer\s+(.+)$/i.exec(authorization);
       if (match !== null && verify(match[1] ?? '')) return admit();
+      if (match !== null && /^\/api\/machines\/[^/]+\/workspaces\/reclaimable$/.test(pathname)) {
+        return next();
+      }
     }
     if (STREAM_PATH_PATTERNS.some((pattern) => pattern.test(pathname))) {
       const ticket = url.searchParams.get('ticket');

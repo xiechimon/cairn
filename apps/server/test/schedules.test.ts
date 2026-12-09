@@ -1,5 +1,4 @@
 import {
-  type BuildRecord,
   type ScheduleRecord,
   scheduleRecordSchema,
   type TodoRecord,
@@ -7,11 +6,11 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { machine as machineTable, todo as todoTable } from '../src/db/schema.js';
-import { completeStep, listSteps } from '../src/services/builds.js';
+import { session as sessionTable, todo as todoTable } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { pauseSchedule, serverTimezone, wallClockParts } from '../src/services/schedules.js';
-import { setTodoPhase } from '../src/services/todos.js';
 import {
   bootServer,
   insertMachine,
@@ -26,9 +25,10 @@ const TZ = 'Asia/Shanghai';
 const servers: TestServer[] = [];
 function boot() {
   const s = bootServer();
-  insertMachine(s);
+  const machineId = insertMachine(s);
+  s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
   servers.push(s);
-  return s;
+  return { ...s, machineId };
 }
 afterEach(() => {
   vi.useRealTimers();
@@ -44,30 +44,38 @@ async function withTodo(title = '每天巡检 r3-lifecycle') {
     ).json(),
   );
   seedSessionRoute(s);
-  const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+  const scheduler = createScheduler(
+    { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+    { tickMs: 60_000 },
+  );
   return { ...s, projectId, todoDoc, scheduler };
 }
 
-async function buildsOf(s: TestServer, projectId: string): Promise<BuildRecord[]> {
-  return (await (
-    await req(s.app, 'GET', `/api/projects/${projectId}/builds`)
-  ).json()) as BuildRecord[];
+function workerSessionsOf(s: TestServer) {
+  return s.db.select().from(sessionTable).where(eq(sessionTable.kind, 'worker')).all();
 }
 
 async function todoOf(s: TestServer, todoId: string): Promise<TodoRecord> {
   return todoRecordSchema.parse(await (await req(s.app, 'GET', `/api/todos/${todoId}`)).json());
 }
 
-async function runToDone(s: TestServer, projectId: string, todoId: string): Promise<string> {
-  const started = (await (
-    await req(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-      todoIds: [todoId],
-    })
-  ).json()) as { builds: BuildRecord[] };
-  const buildId = started.builds[0]?.id as string;
-  setTodoPhase(s.svc, todoId, 'building');
-  completeStep(s.svc, listSteps(s.svc, buildId)[0]?.id as string);
-  return buildId;
+async function runToDone(s: TestServer & { projectId: string }, todoId: string): Promise<string> {
+  const dispatched = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+    prompt: 'initial run',
+    cwd: '/tmp',
+    projectId: s.projectId,
+  });
+  s.db
+    .update(sessionTable)
+    .set({ status: 'completed', updatedAt: Date.now() })
+    .where(eq(sessionTable.id, dispatched.workerSessionId))
+    .run();
+  s.db
+    .update(todoTable)
+    .set({ latestBuildId: dispatched.workerSessionId, phase: 'done' })
+    .where(eq(todoTable.id, todoId))
+    .run();
+  return dispatched.workerSessionId;
 }
 
 describe('schedule CRUD (record = the r3 §8.3 measured shape)', () => {
@@ -282,41 +290,30 @@ describe('scheduled thread continuation', () => {
       tz: TZ,
     });
     await s.scheduler.tick();
-    const builds = await buildsOf(s, s.projectId);
-    expect(builds).toHaveLength(1);
-    expect(builds[0]).toMatchObject({
-      todoId: s.todoDoc.id,
-      triggerSource: 'schedule',
-      withPlan: false,
-      prevPhase: 'todo',
-    });
+    const sessions = workerSessionsOf(s);
+    expect(sessions).toHaveLength(1);
     const t = await todoOf(s, s.todoDoc.id);
-    expect(t.phase).toBe('queued');
-    expect(t.latestBuildId).toBe(builds[0]?.id);
+    expect(t.phase).toBe('building');
+    expect(t.latestBuildId).toBe(sessions[0]?.id);
     const list = (await (await req(s.app, 'GET', '/api/schedules')).json()) as unknown[];
     expect(list).toHaveLength(1);
-    const steps = listSteps(s.svc, builds[0]?.id as string);
-    expect(steps).toHaveLength(1);
-    expect(steps[0]?.kind).toBe('session');
-    setTodoPhase(s.svc, s.todoDoc.id, 'building');
-    completeStep(s.svc, steps[0]!.id);
-    const completed = scheduleRecordSchema.parse(
+    const started = scheduleRecordSchema.parse(
       ((await (await req(s.app, 'GET', '/api/schedules')).json()) as ScheduleRecord[])[0],
     );
-    expect(completed).toMatchObject({
+    expect(started).toMatchObject({
       enabled: true,
       nextRunAt: null,
       lastRunAt: expect.any(Number),
-      lastRunStatus: 'completed',
+      lastRunStatus: 'started',
       lastRunError: null,
     });
     await s.scheduler.tick(Date.now() + 86_400_000);
-    expect(listSteps(s.svc, builds[0]!.id)).toHaveLength(1);
+    expect(workerSessionsOf(s)).toHaveLength(1);
   });
 
   test('a done task continues its existing build and history', async () => {
     const s = await withTodo();
-    await runToDone(s, s.projectId, s.todoDoc.id);
+    const firstSessionId = await runToDone(s, s.todoDoc.id);
     expect((await todoOf(s, s.todoDoc.id)).phase).toBe('done');
     await req(s.app, 'POST', '/api/schedules', {
       todoId: s.todoDoc.id,
@@ -325,18 +322,16 @@ describe('scheduled thread continuation', () => {
       tz: TZ,
     });
     await s.scheduler.tick();
-    const builds = await buildsOf(s, s.projectId);
-    expect(builds).toHaveLength(1);
-    expect(builds[0]?.prevPhase).toBe('done');
-    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('queued');
-    expect((await todoOf(s, s.todoDoc.id)).buildHistory).toHaveLength(1);
+    const sessions = workerSessionsOf(s);
+    expect(sessions).toHaveLength(2);
+    const t = await todoOf(s, s.todoDoc.id);
+    expect(t.phase).toBe('building');
+    expect(t.latestBuildId).not.toBe(firstSessionId);
   });
 
   test('an owner schedule continues a legacy review thread without cancelling its build', async () => {
     const s = await withTodo();
-    const oldBuildId = await runToDone(s, s.projectId, s.todoDoc.id);
-    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('done');
-    s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, s.todoDoc.id)).run();
+    const oldSessionId = await runToDone(s, s.todoDoc.id);
     expect((await todoOf(s, s.todoDoc.id)).phase).toBe('done');
     await req(s.app, 'POST', '/api/schedules', {
       todoId: s.todoDoc.id,
@@ -345,15 +340,15 @@ describe('scheduled thread continuation', () => {
       tz: TZ,
     });
     await s.scheduler.tick();
-    const oldBuild = (await (await req(s.app, 'GET', `/api/builds/${oldBuildId}`)).json()) as
-      | BuildRecord
-      | { error: string };
-    expect(oldBuild).toMatchObject({ id: oldBuildId, errorMessage: null });
+    const oldSession = s.db
+      .select()
+      .from(sessionTable)
+      .where(eq(sessionTable.id, oldSessionId))
+      .get();
+    expect(oldSession).toMatchObject({ id: oldSessionId, status: 'completed' });
     const t = await todoOf(s, s.todoDoc.id);
-    expect(t.phase).toBe('queued');
-    const builds = await buildsOf(s, s.projectId);
-    expect(builds).toHaveLength(1);
-    expect(builds[0]).toMatchObject({ id: oldBuildId, prevPhase: 'done' });
+    expect(t.phase).toBe('building');
+    expect(workerSessionsOf(s)).toHaveLength(2);
   });
 
   test('a periodic slot rolls nextRunAt after firing (the row kept, with a once-dequeued control group)', async () => {
@@ -377,22 +372,21 @@ describe('scheduled thread continuation', () => {
     expect(after.id).toBe(created.id);
     expect(after.nextRunAt as number).toBeGreaterThan(firstNext);
     expect(wallClockParts(after.nextRunAt as number, TZ).minute).toBe(0);
-    expect((await buildsOf(s, s.projectId))[0]?.triggerSource).toBe('schedule');
+    expect(after.lastRunStatus).toBe('started');
+    expect(workerSessionsOf(s)).toHaveLength(1);
   });
 
   test('an in-progress phase is not preempted: skipped this round, the periodic slot still rolls [design]', async () => {
     const s = await withTodo();
-    await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, {
-      todoIds: [s.todoDoc.id],
+    const active = await dispatchOarWorker(oarWorkerDispatchOf(s.ctx), {
+      prompt: 'in-progress run',
+      cwd: '/tmp',
+      projectId: s.projectId,
     });
     s.db
-      .insert(machineTable)
-      .values({
-        id: 'machine-schedule-no-preempt',
-        teamId: s.team.id,
-        name: 'sched-box',
-        online: true,
-      })
+      .update(todoTable)
+      .set({ latestBuildId: active.workerSessionId, phase: 'building' })
+      .where(eq(todoTable.id, s.todoDoc.id))
       .run();
     const anchor = new Date('2026-09-01T00:15:00+08:00').getTime();
     const created = scheduleRecordSchema.parse(
@@ -406,8 +400,8 @@ describe('scheduled thread continuation', () => {
       ).json(),
     );
     await s.scheduler.tick((created.nextRunAt as number) + 1_000);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(1);
-    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('queued');
+    expect(workerSessionsOf(s)).toHaveLength(1);
+    expect((await todoOf(s, s.todoDoc.id)).phase).toBe('building');
     const after = scheduleRecordSchema.parse(
       ((await (await req(s.app, 'GET', '/api/schedules')).json()) as ScheduleRecord[])[0],
     );
@@ -426,7 +420,7 @@ describe('scheduled thread continuation', () => {
     await s.scheduler.tick();
     const list = (await (await req(s.app, 'GET', '/api/schedules')).json()) as unknown[];
     expect(list).toEqual([]);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(0);
+    expect(workerSessionsOf(s)).toHaveLength(0);
   });
 });
 
@@ -459,7 +453,7 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     );
     expect(paused).toMatchObject({ enabled: false, nextRunAt: null });
     for (const k of [1, 2, 3]) await s.scheduler.tick(t0 + k * DAY);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(0);
+    expect(workerSessionsOf(s)).toHaveLength(0);
 
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(t0 + 3 * DAY + 60_000);
@@ -472,9 +466,9 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     expect((resumed.nextRunAt as number) - now).toBeLessThanOrEqual(DAY);
     expect(wallClockParts(resumed.nextRunAt as number, TZ)).toMatchObject({ hour: 14, minute: 30 });
     await s.scheduler.tick(now);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(0);
+    expect(workerSessionsOf(s)).toHaveLength(0);
     await s.scheduler.tick(resumed.nextRunAt as number);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(1);
+    expect(workerSessionsOf(s)).toHaveLength(1);
   });
 
   test('resuming a cron schedule recomputes the next run from now', async () => {
@@ -516,13 +510,13 @@ describe('PATCH /api/schedules/{id} enabled (pause and resume)', () => {
     );
     await patch(s, created.id, { enabled: false });
     await s.scheduler.tick(at + DAY);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(0);
+    expect(workerSessionsOf(s)).toHaveLength(0);
     const resumed = scheduleRecordSchema.parse(
       await (await patch(s, created.id, { enabled: true })).json(),
     );
     expect(resumed.nextRunAt).toBeGreaterThan(0);
     await s.scheduler.tick(resumed.nextRunAt as number);
-    expect(await buildsOf(s, s.projectId)).toHaveLength(1);
+    expect(workerSessionsOf(s)).toHaveLength(1);
   });
 
   test('resuming a once schedule still in the future keeps its anchor', async () => {

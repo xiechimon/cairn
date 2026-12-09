@@ -5,7 +5,7 @@ import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { Db } from './db/client.js';
 import * as schema from './db/schema.js';
-import { build, message, step, todo } from './db/schema.js';
+import { build, message, todo } from './db/schema.js';
 
 export const BUILD_CAUSES = [
   'provider-network',
@@ -343,33 +343,10 @@ export function buildReliabilityReport(
     )
     .orderBy(asc(build.createdAt), asc(build.id))
     .all();
-  const stepRows = buildRows.length
-    ? db
-        .select({ buildId: step.buildId, status: step.status, id: step.id })
-        .from(step)
-        .where(
-          inArray(
-            step.buildId,
-            buildRows.map((row) => row.id),
-          ),
-        )
-        .all()
-    : [];
-  const stepsByBuild = new Map<string, ReliabilityStepCounts>();
-  for (const row of stepRows) {
-    const counts = stepsByBuild.get(row.buildId) ?? { ...NO_STEPS };
-    if (row.status === 'waiting_quota') counts.waitingQuota += 1;
-    else counts[row.status] += 1;
-    stepsByBuild.set(row.buildId, counts);
-  }
-  const residualTextByBuild = failedStepResidualText(
-    db,
-    stepRows.filter((row) => row.status === 'failed').map((row) => row.id),
-  );
   const builds: ReliabilityBuildRow[] = [];
   for (const row of buildRows) {
     const ageMs = options.until - row.createdAt;
-    const classificationError = row.errorMessage ?? residualTextByBuild.get(row.id) ?? null;
+    const classificationError = row.errorMessage ?? null;
     const outcome = classifyBuildCause({
       errorMessage: classificationError,
       prNumber: row.prNumber,
@@ -386,7 +363,7 @@ export function buildReliabilityReport(
       prNumber: row.prNumber,
       outcome,
       message: messageText,
-      steps: stepsByBuild.get(row.id) ?? NO_STEPS,
+      steps: NO_STEPS,
     });
   }
   return aggregateReport(

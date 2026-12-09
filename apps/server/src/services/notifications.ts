@@ -14,12 +14,13 @@ import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import {
   chiefMessage,
   chiefThread,
-  noticeMark,
+  type noticeMark,
   notification,
   todo as todoTable,
 } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { isStrictNoop } from '../lib/noop.js';
 import { includingArchived } from './active-records.js';
 import type { TeamStreamHub } from './events.js';
 import { imNotice } from './im/runtime.js';
@@ -81,7 +82,7 @@ function noticeText(
 function upsertAndPublish(
   deps: NotificationDeps,
   input: NotificationInput,
-  options?: { skipAwayDispatch?: boolean },
+  options?: { skipAwayDispatch?: boolean; isDirectUserTurn?: boolean },
 ): NotificationRecord {
   const id = `${deps.user.id}:${input.entityId}`;
   const createdAt = nowMs();
@@ -380,6 +381,7 @@ export function notifyChiefMessage(
     projectId?: string | null;
     skipAwayDispatch?: boolean;
     final?: boolean;
+    isDirectUserTurn?: boolean;
   },
 ): NotificationRecord {
   const text =
@@ -413,9 +415,13 @@ export function notifyChiefMessage(
       snippet: text,
       notice: input.notice ?? null,
     },
-    { skipAwayDispatch: input.skipAwayDispatch },
+    { skipAwayDispatch: input.skipAwayDispatch, isDirectUserTurn: input.isDirectUserTurn },
   );
-  if (canDeliverNotification(deps.db, record.id)) {
+  const suppressNoop =
+    input.card === undefined &&
+    input.notice === undefined &&
+    isStrictNoop(text, { isDirectUserTurn: input.isDirectUserTurn });
+  if (!suppressNoop && canDeliverNotification(deps.db, record.id)) {
     runAfterCommit(deps, 'imNotice', () =>
       imNotice(
         input.threadId,
@@ -512,51 +518,4 @@ export interface ActiveCondition {
   subjectId: string;
   fingerprint: string;
   notify: () => void;
-}
-
-export function raiseConditionNotices(
-  deps: NotificationDeps,
-  condition: NoticeCondition,
-  active: readonly ActiveCondition[],
-  now: number,
-): number {
-  const marks = new Map(
-    deps.db
-      .select()
-      .from(noticeMark)
-      .where(and(eq(noticeMark.userId, deps.user.id), eq(noticeMark.condition, condition)))
-      .all()
-      .map((mark) => [mark.subjectId, mark]),
-  );
-  const activeSubjects = new Set<string>();
-  let raised = 0;
-  for (const entry of active) {
-    if (activeSubjects.has(entry.subjectId)) continue;
-    activeSubjects.add(entry.subjectId);
-    if (marks.get(entry.subjectId)?.fingerprint === entry.fingerprint) continue;
-    deps.db.transaction((tx) => {
-      entry.notify();
-      tx.insert(noticeMark)
-        .values({
-          id: `${deps.user.id}:${condition}:${entry.subjectId}`,
-          userId: deps.user.id,
-          condition,
-          subjectId: entry.subjectId,
-          fingerprint: entry.fingerprint,
-          notedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: noticeMark.id,
-          set: { fingerprint: entry.fingerprint, notedAt: now },
-        })
-        .run();
-    });
-    raised += 1;
-  }
-  for (const mark of marks.values()) {
-    if (!activeSubjects.has(mark.subjectId)) {
-      deps.db.delete(noticeMark).where(eq(noticeMark.id, mark.id)).run();
-    }
-  }
-  return raised;
 }

@@ -115,10 +115,9 @@ describe('cairn journey arm', () => {
     );
     expect(result.record.incomplete).toBeUndefined();
     expect(journeyPassed(caseFor(fixture), result.record)).toBe(true);
-    expect(result.record.journey?.claimedMachine).not.toBeNull();
   });
 
-  test('a perfect patch that is never claimed and delivered stays red', {
+  test('a perfect patch that is never delivered stays red', {
     timeout: 120_000,
   }, async () => {
     const result = await runJourneyTask(caseFor(fixture), {
@@ -177,7 +176,7 @@ describe('cairn journey arm', () => {
     expect(journeyPassed(task, result.record)).toBe(false);
   });
 
-  test('a coordinator that answers instead of dispatching never claims a step', {
+  test('a coordinator that answers instead of dispatching never routes', {
     timeout: 120_000,
   }, async () => {
     const task: JourneyTask = {
@@ -186,7 +185,7 @@ describe('cairn journey arm', () => {
     };
     const result = await runJourneyTask(task, { repoRoot: fixture.repoRoot });
     expect(result.record.journey?.routed).toBe(false);
-    expect(result.record.journey?.claimed).toBe(false);
+    expect(result.record.journey?.delivered).toBe(false);
     expect(journeyPassed(task, result.record)).toBe(false);
   });
 });

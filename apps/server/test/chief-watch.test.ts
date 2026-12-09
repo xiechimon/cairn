@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { step as stepTable, todo as todoTable } from '../src/db/schema.js';
+import { coordinatorInput, todo as todoTable } from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { addChiefWatch, getChiefEnvelope, triggerChiefWakes } from '../src/services/chief.js';
 import { getTodo } from '../src/services/todos.js';
@@ -50,8 +50,12 @@ describe('watch/wake active loop three triggers (r5 section 3.5)', () => {
       rec,
       'done',
     );
-    const steps = H.s.db.select().from(stepTable).where(eq(stepTable.buildId, H.threadId)).all();
-    expect(steps.at(-1)!.prompt).toContain('[wake:settle]');
+    const turns = H.s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, H.threadId))
+      .all();
+    expect(turns.at(-1)!.content).toContain('[wake:settle]');
     const env = getChiefEnvelope(
       { db: H.s.db, hub: H.s.hub, machineHub: H.s.machineHub, user: H.s.user },
       H.teamId,
@@ -71,8 +75,12 @@ describe('watch/wake active loop three triggers (r5 section 3.5)', () => {
       rec,
       'failed',
     );
-    const steps = H.s.db.select().from(stepTable).where(eq(stepTable.buildId, H.threadId)).all();
-    expect(steps.some((row) => row.prompt?.includes('[wake:failed]'))).toBe(false);
+    const turns = H.s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, H.threadId))
+      .all();
+    expect(turns.some((row) => row.content.includes('[wake:failed]'))).toBe(false);
     const env = getChiefEnvelope(
       { db: H.s.db, hub: H.s.hub, machineHub: H.s.machineHub, user: H.s.user },
       H.teamId,

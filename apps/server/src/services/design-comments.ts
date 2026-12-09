@@ -24,6 +24,7 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import { TEAM_ATTACHMENTS_QUOTA_BYTES, teamAttachmentBytes } from './attachment-gc.js';
 import { writeAttachmentFile } from './attachments.js';
 import { sendChiefMessageFromComposer } from './chief.js';
+import { artifactScopeKey } from './design.js';
 import { messageThreadAsUser } from './thread-message.js';
 
 type CommentRow = typeof designComment.$inferSelect;
@@ -50,7 +51,7 @@ function commentRecord(
 ): DesignCommentRecord {
   return {
     id: row.id,
-    todoId: row.todoId,
+    todoId: row.todoId ?? '',
     fileName: row.fileName,
     versionId: row.versionId,
     versionSeq,
@@ -83,7 +84,7 @@ function handledSeqOf(db: Db, row: CommentRow): number | null {
       .from(designVersion)
       .where(
         and(
-          eq(designVersion.todoId, row.todoId),
+          eq(designVersion.scopeKey, artifactScopeKey(row)),
           eq(designVersion.fileName, row.fileName),
           eq(designVersion.source, 'agent'),
           gte(designVersion.createdAt, row.sentAt),
@@ -229,6 +230,8 @@ export function createDesignComment(
       id: newRecordId(),
       teamId: input.teamId,
       todoId: input.todoId,
+      threadId: null,
+      scopeKey: input.todoId,
       fileName: version.fileName,
       versionId: version.id,
       pin: (last?.pin ?? 0) + 1,
@@ -280,7 +283,7 @@ function retargetFields(db: Db, row: CommentRow, body: DesignCommentRetarget) {
     .where(
       and(
         eq(designVersion.id, body.versionId),
-        eq(designVersion.todoId, row.todoId),
+        eq(designVersion.scopeKey, artifactScopeKey(row)),
         eq(designVersion.fileName, row.fileName),
       ),
     )

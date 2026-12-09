@@ -47,17 +47,6 @@ test('the removed surfaces are gone: thread switcher, task panel, digest and per
   await expect(page.locator('.chief-fab')).toHaveCount(0);
 });
 
-test('the Tasks panel lists running threads and a running row opens its thread', async ({
-  page,
-}) => {
-  await page.goto(home('home-c', '&pane=tasks'));
-  const rows = page.locator('.side-panel [data-section="working"] [data-slot="task-row"]');
-  await expect(rows).toHaveCount(4);
-  await rows.filter({ hasText: 'Push for finished threads' }).click();
-  await expect(page).toHaveURL(/\/app\?.*thread=home-c-working-a/);
-  await expect(page.getByTestId('side-chat')).toContainText('Push for finished threads');
-});
-
 test('the sidebar lists project names only, and the project chat filters the task references and the conversation', async ({
   page,
 }) => {

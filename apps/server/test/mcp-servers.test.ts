@@ -1,27 +1,14 @@
 import { utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  type ClaimedStep,
-  claimedStepSchema,
-  MCP_MIN_CLI_VERSION,
-  mcpServerRecordSchema,
-} from '@cairn/shared';
+import { mcpServerRecordSchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { openMemoryDb } from '../src/db/client.js';
 import { agentMemory, mcpConnector } from '../src/db/schema.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
-import { workerRemoteTools } from '../src/services/machine-claim.js';
 import { listMcpServers, readClaudeMcpServers } from '../src/services/mcp-servers.js';
-import {
-  bootServer,
-  issueApiKey,
-  postProject,
-  seedSessionRoute,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, type TestServer } from './helpers.js';
 
 async function call(
   app: Hono,
@@ -277,71 +264,6 @@ describe('work policies carry no MCP grant', () => {
     const settings = (await get.json()) as { policies: Record<string, unknown>[] };
     expect(settings.policies.length).toBeGreaterThan(0);
     for (const policy of settings.policies) expect(policy).not.toHaveProperty('mcpServers');
-    s.dispose();
-  });
-});
-
-describe('claim payload: mcpServers slug-ized (string[]) + version-wall bump (machine-wire contract break)', () => {
-  async function world(cliVersion: string, opts: { slugs?: string[] } = {}) {
-    const s = bootServer({ claimHoldMs: 250 });
-    const plain = await issueApiKey(s);
-    const enroll = await call(s.app, 'POST', '/api/machine/enroll', {
-      cred: plain,
-      body: readyMachine({
-        teamId: s.team.id,
-        name: 'm4b-mbp',
-        cliVersion,
-        capabilities: { mcpServers: opts.slugs ?? ['demo'], skills: [] },
-      }),
-    });
-    const { token } = (await enroll.json()) as { token: string };
-    seedSessionRoute(s, { provider: 'stub-gw', modelId: 'stub-model' });
-
-    const projectId = await postProject(s.app);
-    const todoRes = await call(s.app, 'POST', `/api/projects/${projectId}/todos`, {
-      body: { title: 't', spec: 's' },
-    });
-    const { id: todoId } = (await todoRes.json()) as { id: string };
-    await call(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-      body: { todoIds: [todoId] },
-    });
-    const claimRes = await call(s.app, 'POST', '/api/machine/tasks/claim', {
-      cred: token,
-      body: {},
-    });
-    const body = (await claimRes.json()) as { step: ClaimedStep | null };
-    return { s, step: body.step ? claimedStepSchema.parse(body.step) : null };
-  }
-
-  test('version gate met = carries the local servers the Runner reports (parsing stays with the daemon)', async () => {
-    const { s, step } = await world(MCP_MIN_CLI_VERSION, { slugs: ['demo', 'ghost'] });
-    expect(step).not.toBeNull();
-    expect(step!.mcpServers).toEqual(['demo', 'ghost']);
-    expect(step!.remoteTools?.map((t) => t.name)).toEqual(
-      workerRemoteTools('session', false, true).map((t) => t.name),
-    );
-    s.dispose();
-  });
-
-  test('version wall: legacy daemon version line (0.1.x) receives no mcpServers (contract-break bump landed)', async () => {
-    expect(MCP_MIN_CLI_VERSION).not.toBe('0.1.0');
-    const { s, step } = await world('0.1.1');
-    expect(step).not.toBeNull();
-    expect(step!.mcpServers).toBeUndefined();
-    s.dispose();
-  });
-
-  test('managed empty (checked empty) = carries [] (strict semantics consumed downstream, no collapse back to default)', async () => {
-    const { s, step } = await world(MCP_MIN_CLI_VERSION, { slugs: [] });
-    expect(step).not.toBeNull();
-    expect(step!.mcpServers).toEqual([]);
-    s.dispose();
-  });
-
-  test('version gate unmet = default not carried ([] also not sent -- legacy daemon has no three-state consumption surface)', async () => {
-    const { s, step } = await world('0.1.1', { slugs: [] });
-    expect(step).not.toBeNull();
-    expect(step!.mcpServers).toBeUndefined();
     s.dispose();
   });
 });

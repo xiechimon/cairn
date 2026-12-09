@@ -1,0 +1,974 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import {
+  buildCredentialFreeMcpServers,
+  buildHostToolsBridgeMcpServer,
+  type CredentialFreeMcpServerSpec,
+  type HostToolDefinition,
+  type HostToolsBridge,
+  type McpServer,
+  startHostToolsBridge,
+} from '@cairn/oar-runtime';
+import {
+  derivePlaceholderTitle,
+  machineOarWorkerEventSchema,
+  PLACEHOLDER_TITLE_FALLBACK,
+  type TodoRecord,
+  type UserRecord,
+} from '@cairn/shared';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import type { Db } from '../db/client.js';
+import { chiefThread, machine, project, session, todo, user } from '../db/schema.js';
+import { HttpError, notFound } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
+import { attachOarCoordinatorFile } from './agent-attachments.js';
+import { executeAutomationsTool } from './automations-tool.js';
+import { addChiefWatch } from './chief.js';
+import { upsertChiefMessage } from './chief-store.js';
+import type { ConversationStreamHub, TeamStreamHub } from './events.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
+import { readMemoryDocument } from './memory-files.js';
+import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import {
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+  resolveOarWorkerRunner,
+} from './oar-worker-dispatch.js';
+import { ensureResearchProject } from './projects.js';
+import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
+import { getTodo } from './todo-read.js';
+import { createAutonomousTodo } from './todos.js';
+
+const require = createRequire(import.meta.url);
+
+export function resolveCairnOarMcpBridgeScript(): string {
+  const entry = require.resolve('@cairn/oar-runtime');
+  return join(dirname(entry), '..', 'bin', 'cairn-oar-mcp-bridge.mjs');
+}
+
+export interface MemorySearchInput {
+  readonly teamId: string;
+  readonly query: string;
+  readonly projectId?: string | null;
+  readonly limit?: number;
+}
+
+export interface MemoryWriteInput {
+  readonly teamId: string;
+  readonly action: 'create' | 'update' | 'delete' | 'write';
+  readonly path?: string;
+  readonly title?: string;
+  readonly content?: string;
+  readonly projectId?: string | null;
+  readonly baseVersion?: number;
+}
+
+export interface AutomationsInput {
+  readonly teamId: string;
+  readonly action: 'list' | 'create' | 'update' | 'pause' | 'resume' | 'delete';
+  readonly id?: string;
+  readonly name?: string;
+  readonly cron?: string;
+  readonly prompt?: string;
+  readonly topic?: string;
+  readonly runAt?: number;
+  readonly precheck?: string;
+  readonly enabled?: boolean;
+}
+
+export type MemorySearchHandler = (input: MemorySearchInput) => Promise<unknown> | unknown;
+export type MemoryWriteHandler = (input: MemoryWriteInput) => Promise<unknown> | unknown;
+export type AutomationsHandler = (input: AutomationsInput) => Promise<unknown> | unknown;
+
+export type RemoteRunnerToolProxy = (args: {
+  readonly machineId: string;
+  readonly kind: 'cua-driver' | 'agent-browser';
+  readonly toolName: string;
+  readonly input: Readonly<Record<string, unknown>>;
+}) => Promise<unknown>;
+
+export interface CoordinatorMcpDeps {
+  readonly db: Db;
+  readonly store: OarStreamStore;
+  readonly machineHub: Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+  readonly convHub?: ConversationStreamHub;
+  readonly hub?: TeamStreamHub;
+  readonly user?: UserRecord;
+  readonly dataDir?: string;
+  readonly agentId?: string;
+  readonly teamId: string;
+  readonly sessionId: string;
+  readonly threadId?: string | null;
+  readonly projectId?: string | null;
+  readonly attachmentsDir: string;
+  readonly defaultCwd?: string;
+  readonly logger?: Pick<Logger, 'warn'>;
+  /** Injectable adapter ports (W28-A / W28-B wire into these on merge). */
+  readonly memorySearch?: MemorySearchHandler;
+  readonly memoryWrite?: MemoryWriteHandler;
+  readonly automations?: AutomationsHandler;
+  /** Optional remote Runner proxy for `cua-driver` / `agent-browser` when a Runner is online. */
+  readonly remoteRunnerProxy?: RemoteRunnerToolProxy;
+  /** Optional server-proxied external HTTP MCP servers (credential-free stdio/loopback entries). */
+  readonly externalMcpServers?: readonly CredentialFreeMcpServerSpec[];
+}
+
+export const COORDINATOR_CORE_TOOL_NAMES = [
+  'dispatch_task',
+  'steer_task',
+  'stop_task',
+  'inspect_task',
+  'memory_search',
+  'memory_write',
+  'automations',
+  'attach_file',
+] as const;
+
+export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
+
+function str(raw: Readonly<Record<string, unknown>>, key: string): string | undefined {
+  const value = raw[key];
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+function num(raw: Readonly<Record<string, unknown>>, key: string): number | undefined {
+  const value = raw[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function bool(raw: Readonly<Record<string, unknown>>, key: string): boolean | undefined {
+  const value = raw[key];
+  return typeof value === 'boolean' ? value : undefined;
+}
+
+function defaultMemorySearch(deps: CoordinatorMcpDeps): MemorySearchHandler {
+  return (input) => {
+    if (deps.dataDir === undefined) {
+      return { items: [], total: 0, deferred: true };
+    }
+    return executeMemorySearchTool(
+      {
+        db: deps.db,
+        dataDir: deps.dataDir,
+        teamId: input.teamId,
+        projectId: input.projectId === undefined ? (deps.projectId ?? null) : input.projectId,
+        ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
+      },
+      {
+        action: 'search',
+        query: input.query,
+        ...(input.limit !== undefined ? { limit: input.limit } : {}),
+        ...(input.projectId !== undefined ? { scope: { projectId: input.projectId } } : {}),
+      },
+    );
+  };
+}
+
+function defaultMemoryWrite(deps: CoordinatorMcpDeps): MemoryWriteHandler {
+  return (input) => {
+    if (deps.dataDir === undefined) {
+      return {
+        ok: false,
+        deferred: true,
+        message: `memory_write (${input.action}) requires the Markdown memory adapter`,
+      };
+    }
+    const projectId = input.projectId === undefined ? (deps.projectId ?? null) : input.projectId;
+    const toolDeps = {
+      db: deps.db,
+      dataDir: deps.dataDir,
+      teamId: input.teamId,
+      projectId,
+      ...(deps.agentId !== undefined ? { agentId: deps.agentId } : {}),
+    };
+    const relPath = input.path ?? 'MEMORY.md';
+    const scope = { teamId: input.teamId, projectId };
+    const current = readMemoryDocument(deps.dataDir, scope, relPath);
+    if (input.action === 'delete') {
+      return executeMemoryWriteTool(toolDeps, {
+        op: 'delete',
+        path: relPath,
+        actor: 'coordinator',
+        projectId,
+        ...(current !== null ? { baseVersion: current.sha256 } : {}),
+      });
+    }
+    if (input.action === 'create' || current === null) {
+      return executeMemoryWriteTool(toolDeps, {
+        op: 'create_file',
+        path: relPath,
+        text: input.content ?? '',
+        actor: 'coordinator',
+        projectId,
+      });
+    }
+    return executeMemoryWriteTool(toolDeps, {
+      op: 'replace',
+      path: relPath,
+      oldText: current.content,
+      newText: input.content ?? '',
+      baseVersion: current.sha256,
+      actor: 'coordinator',
+      projectId,
+    });
+  };
+}
+
+function resolveCoordinatorUser(deps: Pick<CoordinatorMcpDeps, 'db' | 'user'>): UserRecord {
+  return (
+    deps.user ??
+    deps.db.select().from(user).limit(1).get() ??
+    ({ id: 'system', name: 'Coordinator', email: 'coordinator@local' } as unknown as UserRecord)
+  );
+}
+
+function defaultAutomations(deps: CoordinatorMcpDeps): AutomationsHandler {
+  return (input) => {
+    const hub = deps.hub ?? ({ emit: () => {} } as unknown as TeamStreamHub);
+    const resolvedUser = resolveCoordinatorUser(deps);
+    const ctx = {
+      teamId: input.teamId,
+      createdBy: deps.threadId ? `coordinator:${deps.threadId}` : `coordinator:${deps.sessionId}`,
+      ...(deps.threadId ? { currentThreadId: deps.threadId } : {}),
+    };
+    const toolDeps = { db: deps.db, hub, user: resolvedUser };
+    if (input.action === 'list') {
+      return executeAutomationsTool(toolDeps, { action: 'list' }, ctx);
+    }
+    if (input.action === 'pause' || input.action === 'resume' || input.action === 'delete') {
+      return executeAutomationsTool(toolDeps, { action: input.action, id: input.id }, ctx);
+    }
+    const trigger = input.cron
+      ? { kind: 'cron', cron: input.cron }
+      : input.runAt !== undefined
+        ? { kind: 'once', at: input.runAt }
+        : { kind: 'event', ...(input.topic !== undefined ? { topic: input.topic } : {}) };
+    if (input.action === 'create') {
+      return executeAutomationsTool(
+        toolDeps,
+        {
+          action: 'create',
+          prompt: input.prompt ?? '',
+          target: deps.threadId ? { currentThread: true } : { threadId: deps.sessionId },
+          trigger,
+          ...(input.precheck !== undefined ? { precheck: { command: input.precheck } } : {}),
+        },
+        ctx,
+      );
+    }
+    return executeAutomationsTool(
+      toolDeps,
+      {
+        action: 'update',
+        id: input.id,
+        ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
+        ...(input.cron !== undefined || input.runAt !== undefined || input.topic !== undefined
+          ? { trigger }
+          : {}),
+        ...(input.precheck !== undefined ? { precheck: { command: input.precheck } } : {}),
+      },
+      ctx,
+    );
+  };
+}
+
+function onlineRunnerForTeam(deps: Pick<CoordinatorMcpDeps, 'db' | 'machineHub' | 'teamId'>) {
+  return deps.db
+    .select()
+    .from(machine)
+    .where(
+      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+    )
+    .orderBy(asc(machine.id))
+    .all()
+    .find((row) => deps.machineHub.isConnected(row.id));
+}
+
+function resolveDispatchProject(
+  db: Db,
+  teamId: string,
+  requestedProjectId: string | null | undefined,
+) {
+  if (requestedProjectId) {
+    const matched = db
+      .select()
+      .from(project)
+      .where(
+        and(
+          eq(project.id, requestedProjectId),
+          eq(project.teamId, teamId),
+          isNull(project.archivedAt),
+        ),
+      )
+      .get();
+    if (matched) return matched;
+  }
+  const existing = db
+    .select()
+    .from(project)
+    .where(and(eq(project.teamId, teamId), isNull(project.archivedAt)))
+    .orderBy(asc(project.id))
+    .get();
+  if (existing) return existing;
+  try {
+    return ensureResearchProject(db, teamId);
+  } catch {
+    return undefined;
+  }
+}
+
+function linkWorkerTodoAndWatch(
+  deps: CoordinatorMcpDeps,
+  args: {
+    readonly workerSessionId: string;
+    readonly prompt: string;
+    readonly title: string | undefined;
+    readonly projectId: string | null | undefined;
+  },
+): TodoRecord | null {
+  const existing = deps.db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(and(eq(todo.teamId, deps.teamId), eq(todo.latestBuildId, args.workerSessionId)))
+    .get();
+  if (existing) return getTodo({ db: deps.db }, existing.id);
+
+  const projectRow = resolveDispatchProject(deps.db, deps.teamId, args.projectId ?? deps.projectId);
+  if (!projectRow) return null;
+
+  const hub = deps.hub ?? ({ publishTodoDoc: () => {} } as unknown as TeamStreamHub);
+  const resolvedUser = resolveCoordinatorUser(deps);
+  const title = args.title ?? (derivePlaceholderTitle(args.prompt) || PLACEHOLDER_TITLE_FALLBACK);
+  const created = createAutonomousTodo(
+    { db: deps.db, hub, user: resolvedUser },
+    {
+      teamId: deps.teamId,
+      projectId: projectRow.id,
+      title,
+      spec: args.prompt,
+      createdBy: deps.user?.id ?? null,
+      ownerId: deps.user?.id ?? null,
+      turnOrigin: 'typed',
+      output: projectRow.repoKind === null ? 'info' : 'code',
+      publish: false,
+      ...(deps.threadId?.startsWith('chief-')
+        ? { orchestration: { threadId: deps.threadId } }
+        : {}),
+    },
+  );
+  const now = nowMs();
+  deps.db
+    .update(todo)
+    .set({
+      latestBuildId: args.workerSessionId,
+      phase: 'building',
+      phaseAt: now,
+      lastRunAt: now,
+      v: created.v + 1,
+    })
+    .where(eq(todo.id, created.id))
+    .run();
+  const linked = getTodo({ db: deps.db, user: resolvedUser }, created.id) ?? created;
+  deps.hub?.publishTodoDoc(deps.teamId, linked);
+
+  if (deps.threadId && deps.hub && deps.user) {
+    const threadRow = deps.db
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(
+        and(
+          eq(chiefThread.id, deps.threadId),
+          eq(chiefThread.teamId, deps.teamId),
+          isNull(chiefThread.archivedAt),
+        ),
+      )
+      .get();
+    if (threadRow) {
+      addChiefWatch(
+        { db: deps.db, hub: deps.hub, user: deps.user, convHub: deps.convHub },
+        {
+          teamId: deps.teamId,
+          todo: linked,
+          projectName: projectRow.name,
+          threadId: deps.threadId,
+        },
+      );
+    }
+  }
+  return linked;
+}
+
+/**
+ * Build the Coordinator core MCP tool definitions, plus conditional
+ * remote Runner (`cua-driver` / `agent-browser`) proxy tools when an enrolled Runner is online.
+ */
+export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefinition[] {
+  const dispatchDeps: OarWorkerDispatchDeps = {
+    db: deps.db,
+    machineHub: deps.machineHub,
+    store: deps.store,
+    teamId: deps.teamId,
+    ...(deps.hub !== undefined ? { hub: deps.hub } : {}),
+    ...(deps.logger !== undefined ? { logger: deps.logger } : {}),
+  };
+
+  const memorySearch = deps.memorySearch ?? defaultMemorySearch(deps);
+  const memoryWrite = deps.memoryWrite ?? defaultMemoryWrite(deps);
+  const automations = deps.automations ?? defaultAutomations(deps);
+
+  const coreTools: HostToolDefinition[] = [
+    {
+      name: 'dispatch_task',
+      description:
+        'Delegate a repository, coding, prototyping, or verification task asynchronously to an isolated Worker on an online Runner. Returns immediately once dispatched; end your turn so Cairn can wake you when the Worker completes.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          prompt: { type: 'string' },
+          cwd: { type: 'string' },
+          projectId: { type: 'string' },
+          machineId: {
+            type: 'string',
+            description:
+              'Optional Runner machine ID or name (e.g. "tw-dev-trial"). Omit to use the default online Runner.',
+          },
+          clientMessageId: { type: 'string' },
+        },
+        required: ['prompt'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const prompt = str(args, 'prompt');
+        if (!prompt) throw new HttpError(400, 'dispatch_task requires prompt');
+        const title = str(args, 'title');
+        const cwd = str(args, 'cwd') ?? deps.defaultCwd ?? process.cwd();
+        const projectId = str(args, 'projectId') ?? deps.projectId ?? undefined;
+        const machineId = str(args, 'machineId');
+        const clientMessageId = str(args, 'clientMessageId');
+        const startedAt = nowMs();
+        const dispatched = await dispatchOarWorker(dispatchDeps, {
+          prompt,
+          cwd,
+          parentChiefThreadId: deps.threadId ?? null,
+          ...(projectId !== undefined ? { projectId } : {}),
+          ...(machineId !== undefined ? { machineId } : {}),
+          ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+        });
+        const linkedTodo = linkWorkerTodoAndWatch(deps, {
+          workerSessionId: dispatched.workerSessionId,
+          prompt,
+          title,
+          projectId,
+        });
+        const todoResult =
+          linkedTodo !== null
+            ? {
+                id: linkedTodo.id,
+                todoId: linkedTodo.id,
+                seqNum: linkedTodo.seqNum,
+                title: linkedTodo.title,
+                projectId: linkedTodo.projectId,
+                record: { projectId: linkedTodo.projectId },
+              }
+            : {};
+        if (linkedTodo !== null && deps.threadId?.startsWith('chief-')) {
+          const threadRow = deps.db
+            .select({ id: chiefThread.id })
+            .from(chiefThread)
+            .where(and(eq(chiefThread.id, deps.threadId), eq(chiefThread.teamId, deps.teamId)))
+            .get();
+          if (threadRow) {
+            const storedCall = upsertChiefMessage(deps.db, {
+              id: `dispatch-call-${dispatched.workerSessionId}`,
+              threadId: deps.threadId,
+              projectId: linkedTodo.projectId,
+              role: 'assistant',
+              content: {
+                kind: 'toolcall',
+                call: {
+                  id: `dispatch-${dispatched.workerSessionId}`,
+                  name: 'dispatch_task',
+                  arguments: {
+                    title: linkedTodo.title,
+                    prompt,
+                    projectId: linkedTodo.projectId,
+                    ...(machineId !== undefined ? { machineId } : {}),
+                  },
+                  result: {
+                    ...todoResult,
+                    workerSessionId: dispatched.workerSessionId,
+                  },
+                  startedAt,
+                  endedAt: nowMs(),
+                },
+              },
+              createdAt: nowMs(),
+            });
+            deps.convHub?.publishMessage(deps.threadId, storedCall);
+          }
+        }
+        return {
+          ...dispatched,
+          ...todoResult,
+          asyncDispatch: true,
+          note: 'Worker dispatched asynchronously; briefly confirm dispatch to the user and end your turn now. Cairn will wake you automatically when the Worker finishes.',
+        };
+      },
+    },
+    {
+      name: 'steer_task',
+      description:
+        'Deliver live steer/queue input to a running OAR Worker or send a follow-up resume message to a finished Worker.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          text: { type: 'string' },
+          clientMessageId: { type: 'string' },
+          cwd: { type: 'string' },
+        },
+        required: ['sessionId', 'text'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const targetSessionId = str(args, 'sessionId');
+        const text = str(args, 'text');
+        if (!targetSessionId || !text) {
+          throw new HttpError(400, 'steer_task requires sessionId and text');
+        }
+        const row = deps.db
+          .select()
+          .from(session)
+          .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+          .get();
+        if (!row) throw notFound(`OAR session ${targetSessionId}`);
+        const clientMessageId = str(args, 'clientMessageId');
+
+        if (row.status === 'opening' || row.status === 'active') {
+          await relayOarWorkerInput(dispatchDeps, targetSessionId, {
+            text,
+            ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+          });
+          return { ok: true, mode: 'live_steer', sessionId: targetSessionId };
+        }
+
+        // Finished / warm_idle / disposed follow-up: advance runEpoch and resume on an online runner.
+        const runner = resolveOarWorkerRunner(dispatchDeps, row.machineId ?? undefined);
+        const nextEpoch = row.runEpoch + 1;
+        const meta = deps.store.readSessionMetadata(targetSessionId);
+        const cwd = str(args, 'cwd') ?? meta?.cwd ?? deps.defaultCwd ?? process.cwd();
+        const event = machineOarWorkerEventSchema.parse({
+          type: 'oar.worker',
+          sessionId: row.id,
+          runtime: row.runtime,
+          prompt: text,
+          cwd,
+          runEpoch: nextEpoch,
+          clientMessageId: clientMessageId ?? `steer-followup-${row.id}-${nextEpoch}`,
+        });
+        if (!deps.machineHub.sendToMachine(runner.id, event)) {
+          throw new HttpError(409, 'Runner is offline.');
+        }
+        deps.db
+          .update(session)
+          .set({
+            status: 'opening',
+            runEpoch: nextEpoch,
+            machineId: runner.id,
+            closedAt: null,
+            updatedAt: nowMs(),
+          })
+          .where(eq(session.id, row.id))
+          .run();
+        return {
+          ok: true,
+          mode: 'followup_resume',
+          sessionId: row.id,
+          runEpoch: nextEpoch,
+          machineId: runner.id,
+        };
+      },
+    },
+    {
+      name: 'stop_task',
+      description: 'Stop/cancel a running OAR Worker session cleanly.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          reason: { type: 'string' },
+        },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const targetSessionId = str(args, 'sessionId');
+        if (!targetSessionId) throw new HttpError(400, 'stop_task requires sessionId');
+        const row = deps.db
+          .select()
+          .from(session)
+          .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+          .get();
+        if (!row) throw notFound(`OAR session ${targetSessionId}`);
+        const reason = str(args, 'reason') ?? 'Stopped by Coordinator';
+        const delivered = sendOarWorkerControl({ machineHub: deps.machineHub }, row, 'abort', {
+          offlineTolerant: true,
+          reason,
+        });
+        settleOarSessionAfterControl(deps.db, row.id, 'abort');
+        return { ok: true, sessionId: row.id, delivered, status: 'disposed' };
+      },
+    },
+    {
+      name: 'inspect_task',
+      description: 'Read-only inspection of an OAR Worker status, stream tail, and trace metadata.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          limit: { type: 'number' },
+          afterSeq: { type: 'number' },
+        },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const targetSessionId = str(args, 'sessionId');
+        if (!targetSessionId) throw new HttpError(400, 'inspect_task requires sessionId');
+        const row = deps.db
+          .select()
+          .from(session)
+          .where(and(eq(session.id, targetSessionId), eq(session.teamId, deps.teamId)))
+          .get();
+        if (!row) throw notFound(`OAR session ${targetSessionId}`);
+        const limit = num(args, 'limit') ?? 50;
+        const afterSeq = num(args, 'afterSeq');
+        const stream = await deps.store.read({
+          sessionId: row.id,
+          viewKind: 'worker',
+          limit: Math.min(Math.max(1, Math.trunc(limit)), 500),
+          ...(afterSeq !== undefined ? { afterSeq: Math.trunc(afterSeq) } : {}),
+        });
+        const metadata = deps.store.readSessionMetadata(row.id);
+        return {
+          session: {
+            id: row.id,
+            kind: row.kind,
+            runtime: row.runtime,
+            status: row.status,
+            machineId: row.machineId,
+            runEpoch: row.runEpoch,
+            nextGlobalSeq: row.nextGlobalSeq,
+            updatedAt: row.updatedAt,
+          },
+          metadata,
+          records: stream.records,
+          latestGlobalSeq: stream.latestGlobalSeq,
+        };
+      },
+    },
+    {
+      name: 'memory_search',
+      description: 'Search team or project Markdown memory.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string' },
+          projectId: { type: 'string' },
+          limit: { type: 'number' },
+        },
+        required: ['query'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const query = typeof args.query === 'string' ? args.query : '';
+        const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+        const limit = num(args, 'limit');
+        return memorySearch({
+          teamId: deps.teamId,
+          query,
+          projectId,
+          ...(limit !== undefined ? { limit } : {}),
+        });
+      },
+    },
+    {
+      name: 'memory_write',
+      description: 'Atomically write, update, or delete team/project Markdown memory.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['create', 'update', 'delete', 'write'] },
+          path: { type: 'string' },
+          title: { type: 'string' },
+          content: { type: 'string' },
+          projectId: { type: 'string' },
+          baseVersion: { type: 'number' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const action = str(args, 'action') as MemoryWriteInput['action'] | undefined;
+        if (!action) throw new HttpError(400, 'memory_write requires action');
+        const path = str(args, 'path');
+        const title = str(args, 'title');
+        const content = typeof args.content === 'string' ? args.content : undefined;
+        const projectId = str(args, 'projectId') ?? deps.projectId ?? null;
+        const baseVersion = num(args, 'baseVersion');
+        return memoryWrite({
+          teamId: deps.teamId,
+          action,
+          projectId,
+          ...(path !== undefined ? { path } : {}),
+          ...(title !== undefined ? { title } : {}),
+          ...(content !== undefined ? { content } : {}),
+          ...(baseVersion !== undefined ? { baseVersion } : {}),
+        });
+      },
+    },
+    {
+      name: 'automations',
+      description: 'List, create, update, pause, resume, or delete team automations.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['list', 'create', 'update', 'pause', 'resume', 'delete'],
+          },
+          id: { type: 'string' },
+          name: { type: 'string' },
+          cron: { type: 'string' },
+          prompt: { type: 'string' },
+          topic: { type: 'string' },
+          runAt: { type: 'number' },
+          precheck: { type: 'string' },
+          enabled: { type: 'boolean' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const action = str(args, 'action') as AutomationsInput['action'] | undefined;
+        if (!action) throw new HttpError(400, 'automations requires action');
+        const id = str(args, 'id');
+        const name = str(args, 'name');
+        const cron = str(args, 'cron');
+        const prompt = str(args, 'prompt');
+        const topic = str(args, 'topic');
+        const runAt = num(args, 'runAt');
+        const precheck = str(args, 'precheck');
+        const enabled = bool(args, 'enabled');
+        return automations({
+          teamId: deps.teamId,
+          action,
+          ...(id !== undefined ? { id } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(cron !== undefined ? { cron } : {}),
+          ...(prompt !== undefined ? { prompt } : {}),
+          ...(topic !== undefined ? { topic } : {}),
+          ...(runAt !== undefined ? { runAt } : {}),
+          ...(precheck !== undefined ? { precheck } : {}),
+          ...(enabled !== undefined ? { enabled } : {}),
+        });
+      },
+    },
+    {
+      name: 'attach_file',
+      description:
+        'Attach a file to the Coordinator thread, recording a thread-scoped Artifact version with SHA-256 dedupe. Provide raw UTF-8 `content` (preferred for .html interactive prototypes, .md, .svg, .json, or text) or `contentBase64` (for binary files). `.html` files render inline in the conversation as sandboxed interactive cards.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          fileName: { type: 'string' },
+          content: {
+            type: 'string',
+            description:
+              'UTF-8 text content (preferred for .html prototypes, .md, .svg, .json, etc.). Provide either content or contentBase64.',
+          },
+          contentBase64: {
+            type: 'string',
+            description:
+              'Base64-encoded bytes (for binary files like PNG/PDF). Provide either content or contentBase64.',
+          },
+          caption: { type: 'string' },
+          threadId: { type: 'string' },
+        },
+        required: ['fileName'],
+        additionalProperties: false,
+      },
+      invoke: async (args) => {
+        const fileName = str(args, 'fileName');
+        const rawContent = typeof args.content === 'string' ? args.content : undefined;
+        const contentBase64 =
+          typeof args.contentBase64 === 'string'
+            ? args.contentBase64
+            : rawContent !== undefined
+              ? Buffer.from(rawContent, 'utf8').toString('base64')
+              : undefined;
+        if (!fileName || contentBase64 === undefined) {
+          throw new HttpError(400, 'attach_file requires fileName and content or contentBase64');
+        }
+        const caption = str(args, 'caption');
+        const requestedThreadId = str(args, 'threadId');
+        const threadId = requestedThreadId ?? deps.threadId ?? deps.sessionId;
+        const threadRow = threadId.startsWith('chief-')
+          ? deps.db
+              .select({ id: chiefThread.id, projectId: chiefThread.projectId })
+              .from(chiefThread)
+              .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, deps.teamId)))
+              .get()
+          : undefined;
+        if (requestedThreadId !== undefined) {
+          const anyThread = deps.db
+            .select({ id: chiefThread.id })
+            .from(chiefThread)
+            .where(eq(chiefThread.id, requestedThreadId))
+            .get();
+          if (anyThread !== undefined && threadRow === undefined) {
+            throw notFound(`thread ${requestedThreadId}`);
+          }
+          if (requestedThreadId.startsWith('chief-') && threadRow === undefined) {
+            throw notFound(`thread ${requestedThreadId}`);
+          }
+        }
+        const attached = attachOarCoordinatorFile(
+          {
+            db: deps.db,
+            attachmentsDir: deps.attachmentsDir,
+          },
+          {
+            sessionId: deps.sessionId,
+            threadId,
+            fileName,
+            contentBase64,
+            ...(caption !== undefined ? { caption } : {}),
+          },
+        );
+        if (threadRow !== undefined) {
+          const storedAttachment = upsertChiefMessage(deps.db, {
+            id: `attach-${attached.id}`,
+            threadId,
+            projectId: deps.projectId ?? threadRow.projectId ?? null,
+            role: 'assistant',
+            content: attached.token,
+            createdAt: nowMs(),
+          });
+          deps.convHub?.publishMessage(threadId, storedAttachment);
+        }
+        return {
+          ...attached,
+          shownInline: threadRow !== undefined,
+          note: 'Attached and rendered inline in the conversation. Do NOT paste raw HTML or repeat the attachment token in your reply text; briefly summarize the deliverable instead.',
+        };
+      },
+    },
+  ];
+
+  // Conditional dynamic mounting: mount remote Runner `cua-driver` / `agent-browser` proxies
+  // only when an enrolled Runner is online and a proxy handler is provided.
+  const onlineRunner = onlineRunnerForTeam(deps);
+  if (onlineRunner !== undefined && deps.remoteRunnerProxy !== undefined) {
+    const proxy = deps.remoteRunnerProxy;
+    coreTools.push(
+      {
+        name: 'cua_driver',
+        description: 'Proxy desktop observation/action to the online enrolled Runner.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            action: { type: 'string' },
+            params: { type: 'object' },
+          },
+          required: ['action'],
+          additionalProperties: true,
+        },
+        invoke: (args) =>
+          proxy({
+            machineId: onlineRunner.id,
+            kind: 'cua-driver',
+            toolName: 'cua_driver',
+            input: args,
+          }),
+      },
+      {
+        name: 'agent_browser',
+        description: 'Proxy browser navigation/observation/action to the online enrolled Runner.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            action: { type: 'string' },
+            url: { type: 'string' },
+            params: { type: 'object' },
+          },
+          required: ['action'],
+          additionalProperties: true,
+        },
+        invoke: (args) =>
+          proxy({
+            machineId: onlineRunner.id,
+            kind: 'agent-browser',
+            toolName: 'agent_browser',
+            input: args,
+          }),
+      },
+    );
+  }
+
+  return coreTools;
+}
+
+export interface CoordinatorMcpMount {
+  readonly bridge: HostToolsBridge;
+  readonly mcpServers: McpServer[];
+  readonly tools: readonly HostToolDefinition[];
+  close(): Promise<void>;
+}
+
+/**
+ * Start the `0600` Unix socket HostTools bridge via `@cairn/oar-runtime` and build
+ * the credential-free `cairn-oar-mcp-bridge` MCP server list for the Coordinator session.
+ */
+export async function mountCoordinatorMcpServers(
+  deps: CoordinatorMcpDeps & {
+    readonly socketDirectory: string;
+    readonly serverName?: string;
+    readonly runnerCommand?: string;
+    readonly runnerArgs?: readonly string[];
+  },
+): Promise<CoordinatorMcpMount> {
+  const tools = buildCoordinatorMcpTools(deps);
+  const serverName = deps.serverName ?? 'cairn-coordinator';
+  const bridge = await startHostToolsBridge({
+    directory: deps.socketDirectory,
+    sessionId: deps.sessionId,
+    tools,
+    serverName,
+  });
+
+  try {
+    const externalServers = buildCredentialFreeMcpServers(deps.externalMcpServers ?? []);
+    const bridgeScript = resolveCairnOarMcpBridgeScript();
+    const bridgeEntry = buildHostToolsBridgeMcpServer({
+      runnerCommand: deps.runnerCommand ?? process.execPath,
+      runnerArgs: deps.runnerArgs ?? [bridgeScript, 'mcp-bridge'],
+      socketPath: bridge.socketPath,
+      name: serverName,
+    });
+
+    return {
+      bridge,
+      tools,
+      mcpServers: [bridgeEntry, ...externalServers],
+      close: () => bridge.close(),
+    };
+  } catch (error) {
+    await bridge.close().catch(() => {});
+    throw error;
+  }
+}

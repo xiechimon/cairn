@@ -1,11 +1,10 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BoundGitCredentials, ClaimedStep, WorktreeOps } from '@cairn/shared';
+import type { BoundGitCredentials } from '@cairn/shared';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { gitPrim, runGit, withGitCredentialFallback } from '../src/git.js';
 import { probeGithubPr } from '../src/github-probe.js';
 import type { DaemonLogger } from '../src/log.js';
-import { prepareStepWorkspace, type StepRepo } from '../src/step-workspace.js';
 import { WorkspaceManager } from '../src/workspace.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -207,62 +206,4 @@ describe('daemon GitHub connection token precedence and refresh on every machine
     expect(prepared.credentialSource).toBe('integration');
     expect(seenPasswords).toEqual(['ghu_stale_clone', 'ghu_fresh_clone']);
   }, 30_000);
-
-  test('prepareStepWorkspace names the Cairn GitHub App install when a ghu_ token gets Repository not found, without leaking the token', async () => {
-    const claimed = {
-      conversationId: 'conv-offer',
-      project: { id: 'proj-offer' },
-    } as unknown as ClaimedStep;
-    const repo = {
-      kind: 'github',
-      cloneUrl: 'https://github.com/xiechimon/offer.git',
-      baseBranch: 'main',
-    } as StepRepo;
-    const token = 'ghu_secret_ungranted_clone_token';
-    const workspace = {
-      prepare: async () => {
-        throw new Error(
-          "remote: Repository not found.\nfatal: repository 'https://github.com/xiechimon/offer.git/' not found",
-        );
-      },
-      headCommit: async () => 'a'.repeat(40),
-    } as unknown as WorktreeOps;
-
-    const denied = await prepareStepWorkspace({
-      workspace,
-      claimed,
-      repo,
-      workspacesRoot: '/tmp/ws',
-      credentials: {
-        username: 'x-access-token',
-        password: token,
-        url: repo.cloneUrl,
-        kind: 'unattributed',
-      },
-      refresh: undefined,
-      machineName: 'Studio-Mac-mini',
-    });
-    expect('error' in denied && denied.error).toContain('Only repositories granted to Cairn');
-    expect('error' in denied && denied.error).toContain('xiechimon/offer');
-    expect('error' in denied && denied.error).not.toContain(token);
-
-    const noConn = await prepareStepWorkspace({
-      workspace: {
-        ...workspace,
-        prepare: async () => {
-          throw new Error(
-            "fatal: could not read Username for 'https://github.com': No such device or address",
-          );
-        },
-      } as unknown as WorktreeOps,
-      claimed,
-      repo,
-      workspacesRoot: '/tmp/ws',
-      credentials: null,
-      refresh: undefined,
-      machineName: 'Studio-Mac-mini',
-    });
-    expect('error' in noConn && noConn.error).toContain('Settings');
-    expect('error' in noConn && noConn.error).toContain('GitHub');
-  });
 });

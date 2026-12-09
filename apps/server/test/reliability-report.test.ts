@@ -5,7 +5,7 @@ import { redactSecrets, STOP_MESSAGE } from '@cairn/shared';
 import { afterEach, expect, test } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { type Db, openDbWithHandle, openMemoryDb } from '../src/db/client.js';
-import { build, message, project, step, team, todo } from '../src/db/schema.js';
+import { build, project, team, todo } from '../src/db/schema.js';
 import {
   BUILD_CAUSES,
   type BuildCause,
@@ -48,7 +48,6 @@ interface SeedBuildInput {
   createdAt: number;
   prNumber?: number | null;
   errorMessage?: string | null;
-  stepStatuses?: Array<'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota'>;
 }
 
 function seedBuild(db: Db, input: SeedBuildInput): void {
@@ -76,17 +75,6 @@ function seedBuild(db: Db, input: SeedBuildInput): void {
       ...(input.errorMessage !== undefined ? { errorMessage: input.errorMessage } : {}),
     })
     .run();
-  for (const [index, status] of (input.stepStatuses ?? ['done']).entries()) {
-    db.insert(step)
-      .values({
-        id: `step-${input.id}-${index}`,
-        buildId: input.id,
-        kind: 'build',
-        status,
-        createdAt: input.createdAt + index,
-      })
-      .run();
-  }
 }
 
 function report(db: Db) {
@@ -122,7 +110,6 @@ test('a build with prNumber counts as reached-PR even if its todo later failed',
     createdAt: WINDOW_SINCE + HOUR,
     prNumber: 12,
     errorMessage: 'merge conflict against refs/heads/main (aborted; manual rerun required)',
-    stepStatuses: ['done', 'failed'],
   });
   const result = report(db);
   expect(result.reachedPr).toBe(1);
@@ -167,7 +154,6 @@ test('rate and Wilson interval for 8 of 15 are 0.533 and the expected bounds', (
       id: `failed-${index}`,
       createdAt: WINDOW_SINCE + (index + 8) * HOUR,
       errorMessage: message,
-      stepStatuses: ['failed'],
     });
   }
   const result = report(db);
@@ -219,12 +205,10 @@ test('a build with no terminal state after 6h is stuck-waiting, not other', () =
   seedBuild(db, {
     id: 'stuck',
     createdAt: WINDOW_UNTIL - STUCK_THRESHOLD_MS - HOUR,
-    stepStatuses: ['pending'],
   });
   seedBuild(db, {
     id: 'fresh',
     createdAt: WINDOW_UNTIL - HOUR,
-    stepStatuses: ['claimed'],
   });
   const result = report(db);
   const outcomes = Object.fromEntries(result.builds.map((b) => [b.id, b.outcome]));
@@ -241,7 +225,6 @@ test('operator-cancelled builds are counted separately, not as causes', () => {
     id: 'cancelled',
     createdAt: WINDOW_SINCE + HOUR,
     errorMessage: STOP_MESSAGE,
-    stepStatuses: ['stopped'],
   });
   seedBuild(db, { id: 'reached', createdAt: WINDOW_SINCE + 2 * HOUR, prNumber: 3 });
   const result = report(db);
@@ -272,7 +255,6 @@ test('the report never contains a token-shaped string', () => {
     id: 'leaky',
     createdAt: WINDOW_SINCE + HOUR,
     errorMessage: 'push failed, credential was ghp_0123456789abcdefghijklmnopqrstuv',
-    stepStatuses: ['failed'],
   });
   const result = report(db);
   const row = result.builds.find((b) => b.id === 'leaky');
@@ -284,55 +266,6 @@ test('the report never contains a token-shaped string', () => {
   expect(json).not.toContain('ghp_0123456789');
   expect(json).toContain('[REDACTED]');
   expect(renderReliabilityMarkdown(result)).not.toContain('ghp_0123456789');
-});
-
-test('a failure recorded only on a failed step gets its cause, not active or stuck', () => {
-  const db = openMemoryDb();
-  seedWorld(db);
-  db.insert(todo)
-    .values({
-      id: 'todo-step-only',
-      teamId: 'team-1',
-      projectId: 'project-1',
-      title: 'Step-only failure',
-      phaseAt: WINDOW_SINCE + HOUR,
-      seqNum: 1,
-    })
-    .run();
-  db.insert(build)
-    .values({
-      id: 'step-only',
-      todoId: 'todo-step-only',
-      withPlan: false,
-      triggerSource: 'user',
-      createdAt: WINDOW_SINCE + HOUR,
-    })
-    .run();
-  db.insert(step)
-    .values({
-      id: 'step-1',
-      buildId: 'step-only',
-      kind: 'build',
-      status: 'failed',
-      createdAt: WINDOW_SINCE + HOUR,
-    })
-    .run();
-  db.insert(message)
-    .values({
-      id: 'plan-residual-step-1',
-      conversationId: 'step-only',
-      role: 'system',
-      content:
-        "Plan step step-1 reported a failure after the plan was delivered and the confirm gate was parked: git push failed (128): fatal: Authentication failed for 'https://example.com/repo'. The delivered plan and the confirm gate are unchanged.",
-      createdAt: WINDOW_SINCE + HOUR,
-    })
-    .run();
-  const result = report(db);
-  const row = result.builds.find((b) => b.id === 'step-only');
-  expect(row?.outcome).toBe('git');
-  expect(row?.steps.failed).toBe(1);
-  expect(result.causes.git).toBe(1);
-  expect(result.active).toBe(0);
 });
 
 test('opening the db is read-only: a write through the same handle throws', () => {

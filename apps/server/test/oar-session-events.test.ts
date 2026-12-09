@@ -1,0 +1,462 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarStreamStoreOf } from '../src/routes-oar-streams.js';
+import { createPairedDevice } from '../src/services/paired-devices.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
+
+const OWNER_TOKEN = 'owner-token-oar-session-events';
+const disposables: Array<() => void> = [];
+afterEach(() => {
+  for (const dispose of disposables.splice(0)) dispose();
+});
+
+type SseEvent = { data: Record<string, unknown>; id?: string };
+
+function ownerHeaders() {
+  return { authorization: `Bearer ${OWNER_TOKEN}` };
+}
+
+function machineHeaders(token: string) {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+async function createWorkerSession(s: TestServer, machineId: string, token: string) {
+  const res = await s.app.request('/api/machine/oar/sessions', {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      runtimeSessionId: `agy-${machineId}`,
+    }),
+  });
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as { session: { id: string } };
+  return body.session.id;
+}
+
+async function appendRecords(
+  s: TestServer,
+  sessionId: string,
+  token: string,
+  records: Array<{ oarSeq: number; at: number; kind: string; payload: unknown }>,
+) {
+  const res = await s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+  });
+  expect(res.status).toBe(200);
+}
+
+async function openEvents(
+  s: TestServer,
+  path: string,
+  headers: Record<string, string> = ownerHeaders(),
+) {
+  const ctrl = new AbortController();
+  const res = await s.app.request(path, { headers, signal: ctrl.signal });
+  if (!res.body) throw new Error('stream response has no body');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  const events: SseEvent[] = [];
+
+  async function pump(deadline: number): Promise<void> {
+    while (Date.now() < deadline) {
+      const read = await Promise.race([
+        reader.read(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), deadline - Date.now())),
+      ]);
+      if (read === null) return;
+      const { value, done } = read;
+      if (done) return;
+      buf += decoder.decode(value, { stream: true });
+      let idx = buf.indexOf('\n\n');
+      while (idx >= 0) {
+        const frame = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        let data = '';
+        let id: string | undefined;
+        for (const line of frame.split('\n')) {
+          if (line.startsWith('data:')) data += line.slice(5).trim();
+          if (line.startsWith('id:')) id = line.slice(3).trim();
+        }
+        if (data !== '') events.push({ data: JSON.parse(data) as Record<string, unknown>, id });
+        idx = buf.indexOf('\n\n');
+      }
+      if (events.length > 0) return;
+    }
+  }
+
+  return {
+    status: res.status,
+    headers: res.headers,
+    async next(
+      match: (data: Record<string, unknown>) => boolean,
+      timeoutMs = 3000,
+    ): Promise<SseEvent> {
+      const deadline = Date.now() + timeoutMs;
+      for (;;) {
+        const hit = events.findIndex((event) => match(event.data));
+        if (hit >= 0) return events.splice(hit, 1)[0] as SseEvent;
+        await pump(deadline);
+        if (!events.some((event) => match(event.data)) && Date.now() >= deadline) {
+          throw new Error(`stream timeout waiting for event (buffered ${events.length})`);
+        }
+      }
+    },
+    all(): SseEvent[] {
+      return events.slice();
+    },
+    close(): void {
+      ctrl.abort();
+      void reader.cancel().catch(() => {});
+    },
+  };
+}
+
+function recordSeqs(event: SseEvent): number[] {
+  const data = event.data as { type: string; records?: Array<{ globalSeq: number }> };
+  return data.type === 'records' ? (data.records ?? []).map((record) => record.globalSeq) : [];
+}
+
+async function ownerTicket(s: TestServer): Promise<string> {
+  const res = await s.app.request('/api/auth/stream-ticket', {
+    method: 'POST',
+    headers: ownerHeaders(),
+  });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { ticket: string }).ticket;
+}
+
+describe('GET /api/oar/sessions/:id/events (stream ticket admission)', () => {
+  test('an owner stream ticket opens the events stream without an authorization header', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'ticket' } },
+    ]);
+
+    const ticket = await ownerTicket(s);
+    const stream = await openEvents(
+      s,
+      `/api/oar/sessions/${sessionId}/events?afterSeq=0&ticket=${ticket}`,
+      {},
+    );
+    disposables.push(() => stream.close());
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get('content-type')).toContain('text/event-stream');
+    const event = await stream.next((data) => data.type === 'records');
+    expect(recordSeqs(event)).toEqual([1]);
+  });
+
+  test('a device stream ticket cannot open the events stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    const { device } = createPairedDevice(s.db, { teamId: s.team.id, name: 'Phone' });
+    const { ticket } = s.ctx.streamTickets.issue({ kind: 'device', deviceId: device.id });
+
+    const res = await s.app.request(`/api/oar/sessions/${sessionId}/events?ticket=${ticket}`);
+    expect(res.status).toBe(403);
+    void res.body?.cancel().catch(() => {});
+  });
+
+  test('the owner bearer still opens the stream with no ticket', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    expect(stream.status).toBe(200);
+  });
+
+  test('a foreign team session stays 404 for an owner ticket', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    s.db
+      .insert(teamTable)
+      .values({
+        id: 'foreign-team',
+        name: 'Foreign',
+        createdAt: 1,
+        plan: 'free',
+        avatarStyle: 'notionist',
+      })
+      .run();
+    const foreign = await oarStreamStoreOf(s.ctx).createSession({
+      teamId: 'foreign-team',
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    const ticket = await ownerTicket(s);
+    const res = await s.app.request(`/api/oar/sessions/${foreign.id}/events?ticket=${ticket}`);
+    expect(res.status).toBe(404);
+    void res.body?.cancel().catch(() => {});
+  });
+
+  test('a stream ticket does not admit the machine API', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+
+    const ticket = await ownerTicket(s);
+    const res = await s.app.request(
+      `/api/machine/oar/sessions/${sessionId}/append?ticket=${ticket}`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sessionId, runEpoch: 1, records: [] }),
+      },
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'unauthorized' });
+  });
+});
+
+describe('GET /api/oar/sessions/:id/events (owner OAR session SSE)', () => {
+  test('replays durable records in globalSeq order and sets the SSE id', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'a' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'b' } },
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'c' } },
+    ]);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    expect(stream.status).toBe(200);
+    expect(stream.headers.get('content-type')).toContain('text/event-stream');
+    expect(stream.headers.get('x-accel-buffering')).toBe('no');
+    const event = await stream.next((data) => data.type === 'records');
+    expect(recordSeqs(event)).toEqual([1, 2, 3]);
+    expect(event.id).toBe('3');
+  });
+
+  test('afterSeq skips earlier records', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'a' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'b' } },
+    ]);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=1`);
+    disposables.push(() => stream.close());
+    const event = await stream.next((data) => data.type === 'records');
+    expect(recordSeqs(event)).toEqual([2]);
+  });
+
+  test('a live append reaches an open stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'live' } },
+    ]);
+    const event = await stream.next((data) => data.type === 'records');
+    expect(recordSeqs(event)).toEqual([1]);
+  });
+
+  test('replay and live append do not duplicate a globalSeq', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'a' } },
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'b' } },
+    ]);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 2, at: 3, kind: 'assistant', payload: { text: 'c' } },
+    ]);
+    const seen = new Set<number>();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        const event = await stream.next((data) => data.type === 'records', 200);
+        for (const seq of recordSeqs(event)) {
+          expect(seen.has(seq)).toBe(false);
+          seen.add(seq);
+        }
+      } catch {
+        break;
+      }
+    }
+    expect([...seen].sort()).toEqual([1, 2, 3]);
+  });
+
+  test('foreign and unknown sessions return 404 without leaking existence', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    s.db
+      .insert(teamTable)
+      .values({
+        id: 'foreign-team',
+        name: 'Foreign',
+        createdAt: 1,
+        plan: 'free',
+        avatarStyle: 'notionist',
+      })
+      .run();
+    const foreign = await oarStreamStoreOf(s.ctx).createSession({
+      teamId: 'foreign-team',
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    expect(
+      (await s.app.request(`/api/oar/sessions/${foreign.id}/events`, { headers: ownerHeaders() }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await s.app.request('/api/oar/sessions/missing-session/events', { headers: ownerHeaders() }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await s.app.request('/api/oar/sessions/%21%21%21/events', { headers: ownerHeaders() }))
+        .status,
+    ).toBe(404);
+  });
+
+  test('another session append is not delivered on this stream', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const first = await createWorkerSession(s, machineId, token);
+    const second = await oarStreamStoreOf(s.ctx).createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+    });
+    await appendRecords(s, second.id, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'other' } },
+    ]);
+
+    const stream = await openEvents(s, `/api/oar/sessions/${first}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    await expect(stream.next(() => true, 300)).rejects.toThrow(/timeout/);
+  });
+
+  test('replay/live boundary never duplicates a globalSeq (deterministic replay gate)', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const token = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, token);
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'a' } },
+    ]);
+
+    const store = oarStreamStoreOf(s.ctx);
+    const originalRead = store.read.bind(store);
+    let entered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let firstRead = true;
+    const spy = vi.spyOn(store, 'read').mockImplementation(async (input) => {
+      if (firstRead) {
+        firstRead = false;
+        entered();
+        await gate;
+      }
+      return originalRead(input);
+    });
+    disposables.push(() => spy.mockRestore());
+
+    const stream = await openEvents(s, `/api/oar/sessions/${sessionId}/events?afterSeq=0`);
+    disposables.push(() => stream.close());
+    await enteredPromise;
+    await appendRecords(s, sessionId, token, [
+      { oarSeq: 1, at: 2, kind: 'assistant', payload: { text: 'b' } },
+    ]);
+    release();
+
+    const received: number[] = [];
+    const first = await stream.next((data) => data.type === 'records');
+    received.push(...recordSeqs(first));
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const event = await stream.next((data) => data.type === 'records', 150);
+        received.push(...recordSeqs(event));
+      } catch {
+        break;
+      }
+    }
+    expect(received).toEqual([1, 2]);
+  });
+
+  test('requires owner caller and rejects a malformed afterSeq', async () => {
+    const s = bootServer({ authToken: OWNER_TOKEN });
+    disposables.push(() => s.dispose());
+    expect((await s.app.request('/api/oar/sessions/session-1/events')).status).toBe(401);
+    const { token: deviceToken } = createPairedDevice(s.db, {
+      teamId: s.team.id,
+      name: 'Phone',
+    });
+    expect(
+      (
+        await s.app.request('/api/oar/sessions/session-1/events', {
+          headers: { authorization: `Bearer ${deviceToken}` },
+        })
+      ).status,
+    ).toBe(403);
+    const machineId = insertMachine(s, { name: 'tw-dev' });
+    const machineTokenValue = machineToken(s, machineId);
+    const sessionId = await createWorkerSession(s, machineId, machineTokenValue);
+    expect(
+      (
+        await s.app.request(`/api/oar/sessions/${sessionId}/events?afterSeq=-1`, {
+          headers: ownerHeaders(),
+        })
+      ).status,
+    ).toBe(400);
+  });
+});

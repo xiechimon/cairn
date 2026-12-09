@@ -8,7 +8,6 @@ import {
   PROTECTED_PATH_GLOBS,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { globToRegExp } from '../src/services/merge-gate/paths.js';
 
 const ROOT = join(import.meta.dirname, '../../..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8');
@@ -39,16 +38,6 @@ describe('merge-gate-paths.json is the single source', () => {
       maxQueueFiles: 3000,
       maxLinesEachWay: 8000,
     });
-  });
-
-  test('every human-queue path is protected', () => {
-    const protectedRe = [...gatePaths.protected, ...gatePaths.mergeGateSource].map((glob) =>
-      globToRegExp(glob, { protect: true }),
-    );
-    const unprotected = Object.values(gatePaths.humanQueue)
-      .flat()
-      .filter((path) => !protectedRe.some((re) => re.test(path)));
-    expect(unprotected).toEqual([]);
   });
 
   test('merge-gate.ts keeps no inline copy of the lists', () => {

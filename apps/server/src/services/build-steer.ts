@@ -1,5 +1,4 @@
 import {
-  ACTIVE_STEP_STATUSES,
   ANSWERS_CONTINUE_PROMPT,
   buildReworkNewBranchNote,
   conversationBranch,
@@ -7,16 +6,8 @@ import {
   prNumberFromUrl,
   TASK_ARCHIVED,
 } from '@cairn/shared';
-import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
-import {
-  autonomousMergeAdmission,
-  build,
-  queuedMessage,
-  schedule,
-  steerPending,
-  step,
-  todo,
-} from '../db/schema.js';
+import { and, eq, isNull } from 'drizzle-orm';
+import { autonomousMergeAdmission, build, schedule, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, newUuidv7, nowMs } from '../lib/ids.js';
 import { addUserMessageAttachmentGrants } from './attachment-authorization.js';
@@ -28,7 +19,6 @@ import {
 } from './build-core.js';
 import { githubPrOf } from './build-lookups.js';
 import { probeReworkTargetPr } from './build-pr-probe.js';
-import { enqueueStep } from './build-step-enqueue.js';
 import { assertParkedBuildIdle } from './build-step-state.js';
 import { endDeadBuildTurn } from './build-stop.js';
 import {
@@ -39,7 +29,16 @@ import {
 } from './client-message.js';
 import { projectOfTodo } from './git.js';
 import { withPublishFencedTransaction } from './machine-deps.js';
-import { externalClientMessageId, moveQueuedMessages, refuseRemovedSend } from './queued-send.js';
+import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import {
+  dispatchOarWorkerSession,
+  externalClientMessageId,
+  isLiveOarSessionStatus,
+  refuseRemovedSend,
+  relayOarWorkerInput,
+  workerSessionById,
+  workerSessionForBuild,
+} from './queued-send.js';
 import { assertAutomaticRetryAllowed } from './retry-parking.js';
 import { carriedRetryStreak, nextRetryAttempt } from './retry-policy.js';
 import { setTodoPhase } from './todos.js';
@@ -56,17 +55,6 @@ function continuationTodo(
   options: BuildSteerOptions,
 ): TodoRow {
   const row = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  const active = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, buildRow.id), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .get();
-  const stopped =
-    deps.db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, buildRow.id), eq(step.status, 'stopped')))
-      .get() !== undefined;
   const resumable =
     row?.phase === 'done' ||
     row?.phase === 'building' ||
@@ -77,16 +65,10 @@ function continuationTodo(
     row?.phase === 'needs_input' ||
     (options.afterTurn === true &&
       row !== undefined &&
-      (['planning', 'confirm', 'failed'].includes(row.phase) || (row.phase === 'todo' && stopped)));
-  if (row && row.archivedAt === null && row.latestBuildId === buildRow.id && (!resumable || active))
+      ['planning', 'confirm', 'failed'].includes(row.phase));
+  if (row && row.archivedAt === null && row.latestBuildId === buildRow.id && !resumable)
     throw new BuildContinuationPhaseError();
-  if (
-    !row ||
-    row.archivedAt !== null ||
-    !resumable ||
-    row.latestBuildId !== buildRow.id ||
-    active
-  ) {
+  if (!row || row.archivedAt !== null || !resumable || row.latestBuildId !== buildRow.id) {
     throw new HttpError(
       409,
       'conversation must have an active step or be the completed task thread',
@@ -112,6 +94,88 @@ export interface BuildSteerResult {
   delivered: 'steer' | 'new-turn';
 }
 
+type LiveOarSession = NonNullable<ReturnType<typeof workerSessionById>>;
+
+async function relayLiveOarSteer(
+  deps: BuildDeps,
+  conversationId: string,
+  body: { content: string; clientMessageId?: string },
+  task: TodoRow,
+  sessionRow: LiveOarSession,
+  continuationOptions: BuildSteerOptions,
+): Promise<BuildSteerResult> {
+  if (task.archivedAt !== null) throw new HttpError(409, 'Task is archived', TASK_ARCHIVED);
+  if (task.phase === 'closed') throw new HttpError(409, 'Task cannot accept a steer');
+  let sent: BuildSteerResult;
+  try {
+    sent = withPublishFencedTransaction(deps, (fencedDeps): BuildSteerResult => {
+      continuationOptions.replacing?.commit();
+      claimClientMessage(fencedDeps.db, conversationId, body.clientMessageId);
+      const now = nowMs();
+      const human = continuationOptions.human ?? deps.steerOptions?.human ?? false;
+      if (continuationOptions.answer !== undefined)
+        settleQuestionAnswers(fencedDeps, conversationId, [continuationOptions.answer]);
+      const messageRow = {
+        id: human ? `human-${newRecordId()}` : newRecordId(),
+        actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
+        role: 'user' as const,
+        content: body.content,
+        createdAt: now,
+        origin: continuationOptions.origin ?? (human ? 'user' : 'synthetic'),
+      };
+      insertMessageRow(
+        fencedDeps,
+        conversationId,
+        messageRow,
+        undefined,
+        externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
+      );
+      if ((continuationOptions.human ?? deps.steerOptions?.human) !== false)
+        addUserMessageAttachmentGrants(fencedDeps.db, task.id, task.teamId, body.content);
+      const liveInput = isLiveOarSessionStatus(sessionRow.status);
+      if (liveInput) {
+        relayOarWorkerInput(fencedDeps, sessionRow, body.content, body.clientMessageId);
+      } else {
+        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
+          teamId: task.teamId,
+          agentId: null,
+          projectId: task.projectId,
+        });
+        dispatchOarWorkerSession(fencedDeps, {
+          sessionId: sessionRow.id,
+          teamId: task.teamId,
+          projectId: task.projectId,
+          prompt: body.content,
+          appendSystemPrompt: append.appendSystemPrompt,
+          ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+        });
+        if (task.phase !== 'building' && task.phase !== 'planning' && task.phase !== 'queued') {
+          setTodoPhase(fencedDeps, task.id, 'queued', {
+            lastRunAt: now,
+            latestBuildId: sessionRow.id,
+          });
+        }
+      }
+      const result = {
+        conversationId,
+        message: messageRow,
+        delivered: liveInput ? ('steer' as const) : ('new-turn' as const),
+      };
+      completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
+      continuationOptions.beforeCommit?.();
+      return result;
+    });
+  } catch (error) {
+    return replayAfterConflict<BuildSteerResult>(
+      deps.db,
+      conversationId,
+      body.clientMessageId,
+      error,
+    );
+  }
+  return sent;
+}
+
 export async function sendBuildSteer(
   deps: BuildDeps,
   conversationId: string,
@@ -131,19 +195,23 @@ export async function sendBuildSteer(
   };
   const replay = settled();
   if (replay !== undefined) return replay;
-  if (!buildRow) throw new HttpError(404, `conversation ${conversationId}`);
+  if (!buildRow) {
+    const sessionRow = workerSessionById(db, conversationId);
+    const linkedTask =
+      sessionRow === undefined
+        ? undefined
+        : db.select().from(todo).where(eq(todo.latestBuildId, sessionRow.id)).get();
+    if (sessionRow !== undefined && linkedTask !== undefined) {
+      return relayLiveOarSteer(deps, conversationId, body, linkedTask, sessionRow, rawOptions);
+    }
+    throw new HttpError(404, `conversation ${conversationId}`);
+  }
   const automatic = (rawOptions.human ?? deps.steerOptions?.human) !== true;
   if (automatic) assertAutomaticRetryAllowed(deps, buildRow.todoId);
   else assertParkedBuildIdle(deps, buildRow);
   const deadTurnEnded =
     !automatic && !rawOptions.schedule ? endDeadBuildTurn(deps, conversationId) : false;
   const continuationOptions = deadTurnEnded ? { ...rawOptions, afterTurn: true } : rawOptions;
-  const running = db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, conversationId), eq(step.status, 'claimed')))
-    .all()
-    .at(-1);
   let todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
   if (todoRow?.phase === 'closed' && todoRow.archivedAt === null)
     throw new BuildContinuationPhaseError();
@@ -153,48 +221,36 @@ export async function sendBuildSteer(
       'Task cannot accept a message',
       todoRow?.archivedAt != null ? TASK_ARCHIVED : undefined,
     );
+  const oarSession = workerSessionForBuild(db, buildRow);
+  if (oarSession !== undefined && continuationOptions.schedule === undefined) {
+    return relayLiveOarSteer(deps, conversationId, body, todoRow, oarSession, continuationOptions);
+  }
   let targetBuildId = conversationId;
   let prClosed: 'closed' | null = null;
-  if (running && continuationOptions.schedule) {
-    throw new HttpError(409, 'Scheduled continuation requires an idle thread');
+  todoRow = continuationTodo(deps, buildRow, continuationOptions);
+  buildRow = ensureBuildPrNumber(deps, buildRow);
+  if (projectOfTodo(db, todoRow)?.repoKind === 'local') {
+    const admission = db
+      .select()
+      .from(autonomousMergeAdmission)
+      .where(eq(autonomousMergeAdmission.buildId, buildRow.id))
+      .get();
+    // Only the persisted admission can attest that a local delivery already landed.
+    if (admission?.state === 'merged') targetBuildId = newUuidv7();
   }
-  if (!running) {
+  if (githubPrOf(deps, todoRow, buildRow.prNumber) !== null) {
+    const outcome = await probeReworkTargetPr(deps, buildRow, todoRow, true);
+    const settledMeanwhile = settled();
+    if (settledMeanwhile !== undefined) return settledMeanwhile;
     todoRow = continuationTodo(deps, buildRow, continuationOptions);
-    buildRow = ensureBuildPrNumber(deps, buildRow);
-    if (projectOfTodo(db, todoRow)?.repoKind === 'local') {
-      const admission = db
-        .select()
-        .from(autonomousMergeAdmission)
-        .where(eq(autonomousMergeAdmission.buildId, buildRow.id))
-        .get();
-      const landedStep = db
-        .select({ id: step.id })
-        .from(step)
-        .where(
-          and(
-            eq(step.buildId, buildRow.id),
-            eq(step.kind, 'merge'),
-            eq(step.status, 'done'),
-            isNotNull(step.checkpointCommit),
-          ),
-        )
-        .get();
-      if (admission?.state === 'merged' || landedStep) targetBuildId = newUuidv7();
+    if (outcome === 'merged') {
+      throw new HttpError(
+        409,
+        `PR #${buildRow.prNumber} is already merged. Create a new task for further changes; this task cannot merge a second delivery.`,
+      );
     }
-    if (githubPrOf(deps, todoRow, buildRow.prNumber) !== null) {
-      const outcome = await probeReworkTargetPr(deps, buildRow, todoRow, true);
-      const settledMeanwhile = settled();
-      if (settledMeanwhile !== undefined) return settledMeanwhile;
-      todoRow = continuationTodo(deps, buildRow, continuationOptions);
-      if (outcome === 'merged') {
-        throw new HttpError(
-          409,
-          `PR #${buildRow.prNumber} is already merged. Create a new task for further changes; this task cannot merge a second delivery.`,
-        );
-      }
-      prClosed = outcome;
-      if (prClosed === 'closed') targetBuildId = newUuidv7();
-    }
+    prClosed = outcome;
+    if (prClosed === 'closed') targetBuildId = newUuidv7();
   }
   if (continuationOptions.schedule && targetBuildId !== conversationId) {
     throw new HttpError(
@@ -218,37 +274,20 @@ export async function sendBuildSteer(
           throw new HttpError(409, 'Worker schedule is waiting at a confirmation or review gate');
         }
       }
-      const queued =
-        body.queuedMessageId === undefined
-          ? undefined
-          : fencedDeps.db
-              .select()
-              .from(queuedMessage)
-              .where(
-                and(
-                  eq(queuedMessage.id, body.queuedMessageId),
-                  eq(queuedMessage.conversationId, conversationId),
-                ),
-              )
-              .get();
-      if (body.queuedMessageId !== undefined && queued === undefined)
+      if (body.queuedMessageId !== undefined) {
+        // Queue delivery is retired; a caller still holding a message id is
+        // replaying a send that no longer exists.
         throw new HttpError(409, 'Queued message was already delivered');
-      const now = running ? Math.max(nowMs(), running.createdAt + 1) : nowMs();
-      const human =
-        continuationOptions.human ?? deps.steerOptions?.human ?? body.queuedMessageId !== undefined;
+      }
+      const now = nowMs();
+      const human = continuationOptions.human ?? deps.steerOptions?.human ?? false;
       if (continuationOptions.answer !== undefined)
         settleQuestionAnswers(fencedDeps, conversationId, [continuationOptions.answer]);
       const answered =
         continuationOptions.answer !== undefined ||
         (human && settleWorkerReply(fencedDeps, conversationId, body.content) > 0);
       const messageRow = {
-        id: running
-          ? human
-            ? `human-steer-${newRecordId()}`
-            : `steer-${newRecordId()}`
-          : human
-            ? `human-${newRecordId()}`
-            : newRecordId(),
+        id: human ? `human-${newRecordId()}` : newRecordId(),
         actor: human ? fencedDeps.user.displayName : (continuationOptions.actor ?? null),
         role: 'user' as const,
         content: body.content,
@@ -296,40 +335,14 @@ export async function sendBuildSteer(
         insertMessageRow(
           fencedDeps,
           targetBuildId,
-          {
-            ...messageRow,
-            ...(queued === undefined
-              ? {}
-              : { typedAt: queued.createdAt, sentByAgent: queued.sentByAgent ?? false }),
-          },
-          body.queuedMessageId === undefined
-            ? undefined
-            : { conversationId, messageId: body.queuedMessageId },
+          messageRow,
+          undefined,
           externalClientMessageId(continuationOptions.sseClientMessageId, body.clientMessageId),
         );
-      if (running && !answered) {
-        const prior = fencedDeps.db
-          .select()
-          .from(steerPending)
-          .where(eq(steerPending.conversationId, conversationId))
-          .get();
-        const merged =
-          prior?.stepId === running.id && prior.sentAt === null
-            ? `${prior.content}\n\n${body.content}`
-            : body.content;
-        fencedDeps.db
-          .insert(steerPending)
-          .values({ conversationId, stepId: running.id, content: merged, createdAt: now })
-          .onConflictDoUpdate({
-            target: steerPending.conversationId,
-            set: { stepId: running.id, content: merged, createdAt: now, sentAt: null },
-          })
-          .run();
-      }
       const result = {
         conversationId: targetBuildId,
         message: messageRow,
-        delivered: running ? ('steer' as const) : ('new-turn' as const),
+        delivered: 'new-turn' as const,
       };
       completeClientMessage(fencedDeps.db, conversationId, body.clientMessageId, result);
       continuationOptions.beforeCommit?.();
@@ -339,46 +352,58 @@ export async function sendBuildSteer(
           (continuationOptions.human ?? deps.steerOptions?.human) !== false
         )
           addUserMessageAttachmentGrants(fencedDeps.db, todoRow.id, todoRow.teamId, body.content);
-        if (!running) {
-          fencedDeps.db
-            .update(build)
+        fencedDeps.db
+          .update(build)
+          .set({
+            errorMessage: null,
+            failureCode: null,
+            failureDetail: null,
+            prevPhase: todoRow?.phase ?? 'done',
+            retryAttempt,
+            ...retryStreak,
+            retryClass: null,
+            retryNextAt: null,
+            retryParkReason: null,
+          })
+          .where(eq(build.id, targetBuildId))
+          .run();
+        const nextPhase =
+          todoRow.phase === 'building' || todoRow.phase === 'planning' ? todoRow.phase : 'queued';
+        if (!continuationOptions.schedule) {
+          setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
+            lastRunAt: now,
+            latestBuildId: targetBuildId,
+          });
+        }
+        const scheduledStepId =
+          continuationOptions.schedule !== undefined ? newRecordId() : undefined;
+        if (continuationOptions.schedule && scheduledStepId !== undefined) {
+          const wake = continuationOptions.schedule;
+          const marked = fencedDeps.db
+            .update(schedule)
             .set({
-              errorMessage: null,
-              failureCode: null,
-              failureDetail: null,
-              prevPhase: todoRow?.phase ?? 'done',
-              retryAttempt,
-              ...retryStreak,
-              retryClass: null,
-              retryNextAt: null,
-              retryParkReason: null,
+              lastRunAt: wake.at,
+              lastRunStatus: 'started',
+              lastRunError: null,
+              retryNotBefore: null,
+              lastRunStepId: scheduledStepId,
+              nextRunAt: wake.next,
             })
-            .where(eq(build.id, targetBuildId))
-            .run();
-          const nextPhase =
-            todoRow.phase === 'building' || todoRow.phase === 'planning' ? todoRow.phase : 'queued';
-          if (!continuationOptions.schedule) {
-            setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
-              lastRunAt: now,
-              latestBuildId: targetBuildId,
-            });
-          }
-          const previousWork = fencedDeps.db
-            .select({ kind: step.kind })
-            .from(step)
             .where(
               and(
-                eq(step.buildId, conversationId),
-                inArray(step.kind, ['plan', 'build', 'session']),
+                eq(schedule.id, wake.id),
+                eq(schedule.enabled, true),
+                wake.expected === null
+                  ? isNull(schedule.nextRunAt)
+                  : eq(schedule.nextRunAt, wake.expected),
               ),
             )
-            .orderBy(desc(step.createdAt))
-            .get();
-          const scheduledStepId =
-            continuationOptions.schedule !== undefined ? newRecordId() : undefined;
-          if (continuationOptions.schedule && scheduledStepId !== undefined) {
-            const wake = continuationOptions.schedule;
-            const marked = fencedDeps.db
+            .run().changes;
+          if (marked === 0) {
+            if (!wake.triggered) {
+              throw new HttpError(409, 'Scheduled wake is no longer due');
+            }
+            const queued = fencedDeps.db
               .update(schedule)
               .set({
                 lastRunAt: wake.at,
@@ -386,94 +411,57 @@ export async function sendBuildSteer(
                 lastRunError: null,
                 retryNotBefore: null,
                 lastRunStepId: scheduledStepId,
-                nextRunAt: wake.next,
               })
-              .where(
-                and(
-                  eq(schedule.id, wake.id),
-                  eq(schedule.enabled, true),
-                  wake.expected === null
-                    ? isNull(schedule.nextRunAt)
-                    : eq(schedule.nextRunAt, wake.expected),
-                ),
-              )
+              .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
               .run().changes;
-            if (marked === 0) {
-              if (!wake.triggered) {
-                throw new HttpError(409, 'Scheduled wake is no longer due');
-              }
-              const queued = fencedDeps.db
-                .update(schedule)
-                .set({
-                  lastRunAt: wake.at,
-                  lastRunStatus: 'started',
-                  lastRunError: null,
-                  retryNotBefore: null,
-                  lastRunStepId: scheduledStepId,
-                })
-                .where(and(eq(schedule.id, wake.id), eq(schedule.enabled, true)))
-                .run().changes;
-              if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
-            }
+            if (queued === 0) throw new HttpError(409, 'Scheduled wake is no longer due');
           }
-          const continuedStep = enqueueStep(
-            fencedDeps,
-            targetBuildId,
-            continuationOptions.afterTurn && previousWork?.kind === 'plan'
-              ? 'plan'
-              : previousWork?.kind === 'session'
-                ? 'session'
-                : 'build',
-            todoRow.teamId,
-            answered ? ANSWERS_CONTINUE_PROMPT : body.content,
-            false,
-            human && !continuationOptions.schedule,
-            answered ? { kind: 'continue' } : undefined,
-            continuationOptions.schedule === undefined
-              ? undefined
-              : {
-                  scheduleId: continuationOptions.schedule.id,
-                  scheduledBy: continuationOptions.schedule.createdBy,
-                },
-            undefined,
-            scheduledStepId,
-          );
-          if (continuationOptions.schedule) {
-            const wake = continuationOptions.schedule;
-            insertMessageRow(fencedDeps, targetBuildId, {
-              id: `schedule-wake-${continuedStep.id}`,
-              role: 'system',
-              content: JSON.stringify({ kind: 'schedule-wake', stepId: continuedStep.id }),
-              createdAt: wake.at,
-            });
-            cancelPendingWorkerQuestions(
-              fencedDeps,
-              conversationId,
-              'A new scheduled run started before an answer.',
-            );
-            setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
-              lastRunAt: now,
-              latestBuildId: targetBuildId,
-            });
-          }
-          const continued = fencedDeps.db
-            .select()
-            .from(build)
-            .where(eq(build.id, targetBuildId))
-            .get();
-          if (continued) publishBuild(fencedDeps, continued);
         }
-      }
-      if (body.queuedMessageId !== undefined)
-        fencedDeps.db.delete(queuedMessage).where(eq(queuedMessage.id, body.queuedMessageId)).run();
-      moveQueuedMessages(fencedDeps.db, conversationId, targetBuildId);
-      if (todoRow && running) {
-        fencedDeps.machineHub?.steerSignal(todoRow.teamId, running.id);
+        const continuationStepId = scheduledStepId ?? targetBuildId;
+        const append = buildOarAppendSystemPrompt(fencedDeps.db, {
+          teamId: todoRow.teamId,
+          agentId: null,
+          projectId: todoRow.projectId,
+        });
+        dispatchOarWorkerSession(fencedDeps, {
+          sessionId: targetBuildId,
+          teamId: todoRow.teamId,
+          projectId: todoRow.projectId,
+          prompt: [todoRow.spec, body.content, answered ? ANSWERS_CONTINUE_PROMPT : null]
+            .filter((part) => part != null && part !== '')
+            .join('\n\n'),
+          appendSystemPrompt: append.appendSystemPrompt,
+          ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+        });
+        if (continuationOptions.schedule) {
+          const wake = continuationOptions.schedule;
+          insertMessageRow(fencedDeps, targetBuildId, {
+            id: `schedule-wake-${continuationStepId}`,
+            role: 'system',
+            content: JSON.stringify({ kind: 'schedule-wake', stepId: continuationStepId }),
+            createdAt: wake.at,
+          });
+          cancelPendingWorkerQuestions(
+            fencedDeps,
+            conversationId,
+            'A new scheduled run started before an answer.',
+          );
+          setTodoPhase(fencedDeps, todoRow.id, nextPhase, {
+            lastRunAt: now,
+            latestBuildId: targetBuildId,
+          });
+        }
+        const continued = fencedDeps.db
+          .select()
+          .from(build)
+          .where(eq(build.id, targetBuildId))
+          .get();
+        if (continued) publishBuild(fencedDeps, continued);
       }
       return {
         conversationId: targetBuildId,
         message: messageRow,
-        delivered: running ? ('steer' as const) : ('new-turn' as const),
+        delivered: 'new-turn' as const,
       };
     });
   } catch (error) {

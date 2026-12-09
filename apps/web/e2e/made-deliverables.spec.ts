@@ -16,7 +16,7 @@ const THUMB_PNG = Buffer.from(
   'base64',
 );
 
-const page0 = { chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null };
+const page0 = { chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
 
 function research(id: string, seqNum: number, title: string, deliverables?: unknown) {
   return {

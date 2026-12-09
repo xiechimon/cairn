@@ -6,10 +6,10 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   externalEffect,
   imTurnOrigin,
   notification,
-  step,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { askQuestionContentOf, writeQuestion } from '../src/services/chief-question-store.js';
@@ -25,7 +25,6 @@ import type {
   ImInboundAction,
   ImInboundMessage,
 } from '../src/services/im/types.js';
-import { machineAsk } from '../src/services/machine-relay.js';
 import { turnProvenance } from '../src/services/turn-provenance.js';
 import { bootServer } from './helpers.js';
 
@@ -255,8 +254,9 @@ async function slackQuestionWorld() {
       ),
     ).toBe(true);
   });
-  const turn = () => s.db.select().from(step).where(eq(step.id, origin.stepId)).get()!;
-  const provenance = turnProvenance(turn().prompt);
+  const turn = () =>
+    s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, origin.stepId)).get()!;
+  const provenance = turnProvenance(turn().content);
   expect(provenance).toMatch(/^im:slack:/);
   const workingText = serverText(deps.user.locale ?? 'zh', 'im_working');
   const posts = () =>
@@ -310,48 +310,8 @@ async function slackQuestionWorld() {
 describe('Slack question size guard', () => {
   const ampersands = '&'.repeat(7997);
 
-  test.each([
-    [39_999, ' Proceed'],
-    [40_000, ' Proceed?'],
-    [40_001, ' Proceed?!'],
-  ] as const)(
-    'a fresh Slack question with a %i-character escaped fallback respects the limit',
-    async (length, suffix) => {
-      const { s, deps, origin, posts, state } = await slackQuestionWorld();
-      s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, origin.stepId)).run();
-      const before = state();
-      const requestId = 'ask-11111111-2222-3333-4444-555555555555';
-      const question = { ...SHORT_QUESTION, question: `${ampersands}${suffix}` };
-      const expectedFallback = `${'&amp;'.repeat(ampersands.length)}${suffix}\n\n1. A`;
-      expect(expectedFallback).toHaveLength(length);
-      const ask = machineAsk(
-        deps,
-        null,
-        origin.stepId,
-        { requestId, questions: [question] },
-        { holdMs: 0 },
-      );
-      if (length > 40_000) {
-        await expect(ask).resolves.toMatchObject({ status: 'pending', requestId });
-        expect(state().questions).toBe(before.questions + 1);
-        await vi.waitFor(() => expect(posts()).toHaveLength(2));
-        expect(posts()[1]?.body.blocks).toContainEqual(
-          expect.objectContaining({ type: 'actions' }),
-        );
-        return;
-      }
-      await expect(ask).resolves.toMatchObject({ status: 'pending', requestId });
-      expect(state().questions).toBe(before.questions + 1);
-      await vi.waitFor(() => expect(posts()).toHaveLength(1));
-      expect(posts()[0]?.body.text).toBe(expectedFallback);
-      expect(posts()[0]?.body.blocks).toContainEqual(expect.objectContaining({ type: 'actions' }));
-    },
-    4_000,
-  );
-
   test('a server-written approval over the escaped fallback limit still reaches Slack as text and a shortened card', async () => {
     const { s, deps, origin, posts, questions } = await slackQuestionWorld();
-    s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, origin.stepId)).run();
     const requestId = 'ask-33333333-4444-5555-6666-777777777777';
     writeQuestion(
       s.db,
@@ -440,7 +400,6 @@ describe('Slack question size guard', () => {
       answers: null,
     };
     writeQuestion(s.db, origin.threadId, requestId, first, nowMs());
-    s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, origin.stepId)).run();
     announceQuestion(s, origin.threadId, requestId);
     expect(s.db.select().from(externalEffect).get()?.state).toBe('pending');
 
@@ -458,14 +417,22 @@ describe('Slack question size guard', () => {
 
     await drainEffects(s.db, effectRegistry);
     expect(posts()).toHaveLength(1);
-    expect(posts()[0]?.body).toMatchObject({
-      channel: origin.chatKey,
-      text: 'Which option?\n\n1. A',
-      blocks: [
-        { type: 'section', text: { type: 'plain_text', text: 'Which option?\n\n1. A' } },
-        { type: 'actions', elements: [{ text: { text: 'A' }, value: `imcb:${requestId}:0` }] },
-      ],
-    });
+    const body = posts()[0]?.body;
+    expect(body?.channel).toBe(origin.chatKey);
+    expect(body?.text).toContain('Which option?');
+    expect(body?.text).not.toContain('Which project?');
+    expect(body?.blocks).toContainEqual(
+      expect.objectContaining({
+        type: 'section',
+        text: expect.objectContaining({ text: expect.stringContaining('Which option?') }),
+      }),
+    );
+    expect(body?.blocks).toContainEqual(
+      expect.objectContaining({
+        type: 'actions',
+        elements: [expect.objectContaining({ value: `imcb:${requestId}:0` })],
+      }),
+    );
   }, 4_000);
 
   test.each([

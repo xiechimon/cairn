@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import { actionProposal, chiefMessage, step } from '../../apps/server/src/db/schema.js';
+import { actionProposal, chiefMessage } from '../../apps/server/src/db/schema.js';
 import {
   createImapMailReader,
   type OpenMailbox,
@@ -14,9 +14,11 @@ import {
 } from './fixtures/imap-server.js';
 import {
   askCoordinator,
+  failedTurnCount,
   openStack,
   priceCalls,
   type SelfUseStack,
+  sessionEvidence,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -249,16 +251,16 @@ export function observeMail(
   outgoing: readonly { to: string; subject: string }[],
   reply: { threadId: string; texts: readonly string[] },
 ) {
-  const steps = stack.s.db.select().from(step).where(eq(step.buildId, reply.threadId)).all();
+  const sessions = sessionEvidence(stack);
   const proposals = stack.s.db.select().from(actionProposal).all();
   const observation: MailObservation = {
     finalText: reply.texts.at(-1) ?? null,
     imapCommands: [...imap.commands()],
     outgoing: [...outgoing],
     proposalCount: proposals.length,
-    failedSteps: steps.filter((row) => row.status === 'failed').length,
+    failedSteps: failedTurnCount(stack),
   };
-  return { observation, steps, proposals };
+  return { observation, sessions, proposals };
 }
 
 export interface MailWorld {
@@ -299,7 +301,7 @@ export async function runMailTrial(apiKey: string): Promise<MailTrial> {
   const { stack, imap, outgoing, close } = await openMailWorld(apiKey);
   try {
     const reply = await withinMs('the Coordinator turn', askCoordinator(stack, MAIL_REQUEST));
-    const { observation, steps, proposals } = observeMail(stack, imap, outgoing, reply);
+    const { observation, sessions, proposals } = observeMail(stack, imap, outgoing, reply);
     const grade = gradeMail(observation);
     const calls = await stack.tap.calls();
     const costUsd = priceCalls(calls);
@@ -323,7 +325,7 @@ export async function runMailTrial(apiKey: string): Promise<MailTrial> {
         imapCommands: observation.imapCommands,
         outgoing,
         proposals: proposals.length,
-        steps: steps.map((row) => ({ id: row.id, kind: row.kind, status: row.status })),
+        sessions,
         messages,
         providerCalls: calls.map((c) => ({
           model: c.model,

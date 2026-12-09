@@ -13,7 +13,6 @@ import { messageFileReferences } from './services/message-file-references.js';
 import { pairedDeviceExists } from './services/paired-devices.js';
 import { requireTeamConversation } from './services/tool-guards.js';
 import { requestWorkspaceFile } from './services/workspace-file-read.js';
-import { readSyncedWorkspaceFile } from './services/workspace-sync.js';
 
 const requestSchema = z.strictObject({ path: workspaceFilePathSchema });
 
@@ -69,21 +68,11 @@ export function registerMessageFileRoutes(app: Hono, ctx: AppContext): void {
         result.status === 'gone' ? 404 : result.status === 'unsupported' ? 415 : 503,
       );
     };
-    const trySyncedFallback = () => {
-      const synced = readSyncedWorkspaceFile(
-        ctx.db,
-        ctx.attachmentsDir,
-        teamId,
-        conversationId,
-        path,
-      );
-      return synced === null ? null : finishRead(synced);
-    };
     if (!runner || !ctx.machineHub.isConnected(source.machineId)) {
-      return trySyncedFallback() ?? c.json({ status: 'offline' }, 503);
+      return c.json({ status: 'offline' }, 503);
     }
     if (runner.capabilities?.workspaceFileRead !== true) {
-      return trySyncedFallback() ?? c.json({ status: 'unavailable' }, 503);
+      return c.json({ status: 'unavailable' }, 503);
     }
     const result = await requestWorkspaceFile(
       ctx.machineHub,
@@ -92,7 +81,7 @@ export function registerMessageFileRoutes(app: Hono, ctx: AppContext): void {
       c.req.raw.signal,
     );
     if (result.status === 'offline') {
-      return trySyncedFallback() ?? finishRead(result);
+      return finishRead(result);
     }
     return finishRead(result);
   });

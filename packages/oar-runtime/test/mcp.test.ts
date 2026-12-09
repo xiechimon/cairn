@@ -1,0 +1,373 @@
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+import {
+  buildCredentialFreeMcpServers,
+  buildHostToolsBridgeMcpServer,
+  type CredentialFreeMcpServerSpec,
+  type HostToolDefinition,
+  hostToolsFallbackSocketPath,
+  startHostToolsBridge,
+} from '../src/mcp.js';
+import { runStdioMcpBridge, stripUndeclaredToolSummary } from '../src/mcp-bridge.js';
+
+interface JsonRpcMessage {
+  jsonrpc: '2.0';
+  id?: number | string | null;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function cleanupTempDir(path: string): void {
+  rmSync(path, { recursive: true, force: true });
+}
+
+function echoTool(seen: Array<Record<string, unknown>>): HostToolDefinition {
+  return {
+    name: 'probe_echo',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    invoke: (arguments_) => {
+      seen.push({ ...arguments_ });
+      return `echo:${String(arguments_.text)}`;
+    },
+  };
+}
+
+function createStdioPeer() {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const waiters = new Map<string, (message: JsonRpcMessage) => void>();
+  const early = new Map<string, JsonRpcMessage>();
+  let buffer = '';
+  output.setEncoding('utf8');
+  output.on('data', (chunk: string) => {
+    buffer += chunk;
+    for (;;) {
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) break;
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line === '') continue;
+      const message = JSON.parse(line) as JsonRpcMessage;
+      if (message.id === undefined || message.id === null) continue;
+      const key = String(message.id);
+      const waiter = waiters.get(key);
+      if (waiter === undefined) early.set(key, message);
+      else {
+        waiters.delete(key);
+        waiter(message);
+      }
+    }
+  });
+  return {
+    input,
+    output,
+    send(message: JsonRpcMessage): void {
+      input.write(`${JSON.stringify(message)}\n`);
+    },
+    async response(id: number | string): Promise<JsonRpcMessage> {
+      const key = String(id);
+      const ready = early.get(key);
+      if (ready !== undefined) {
+        early.delete(key);
+        return ready;
+      }
+      return await new Promise<JsonRpcMessage>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no response for ${key}`)), 5_000);
+        waiters.set(key, (message) => {
+          clearTimeout(timer);
+          resolve(message);
+        });
+      });
+    },
+    end(): void {
+      input.end();
+    },
+  };
+}
+
+async function binRoundTrip(socketPath: string): Promise<JsonRpcMessage> {
+  const binPath = fileURLToPath(new URL('../bin/cairn-oar-mcp-bridge.mjs', import.meta.url));
+  const child = spawn(process.execPath, [binPath, 'mcp-bridge', '--socket', socketPath], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let buffer = '';
+  let stderr = '';
+  const messages: JsonRpcMessage[] = [];
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => {
+    buffer += chunk;
+    for (;;) {
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) break;
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line !== '') messages.push(JSON.parse(line) as JsonRpcMessage);
+    }
+  });
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  child.stdin.write(
+    `${JSON.stringify({ jsonrpc: '2.0', id: 'bin-list', method: 'tools/list' })}\n`,
+  );
+  const response = await new Promise<JsonRpcMessage>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`bridge bin response timeout: ${stderr}`)),
+      5_000,
+    );
+    const poll = (): void => {
+      const found = messages.find((message) => message.id === 'bin-list');
+      if (found !== undefined) {
+        clearTimeout(timer);
+        resolve(found);
+      } else {
+        setTimeout(poll, 5);
+      }
+    };
+    poll();
+  });
+  child.stdin.end();
+  await new Promise<void>((resolve, reject) => {
+    child.once('exit', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`bridge bin exited ${code}: ${stderr}`));
+    });
+  });
+  return response;
+}
+
+async function leaveStaleSocket(socketPath: string): Promise<void> {
+  const script = `require('node:net').createServer().listen(${JSON.stringify(socketPath)},()=>console.log('ready'));setInterval(()=>{},1000)`;
+  const child = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise<void>((resolve, reject) => {
+    child.stdout.once('data', () => resolve());
+    child.once('error', reject);
+    child.once('exit', () => reject(new Error('stale socket child exited before readiness')));
+  });
+  child.kill('SIGKILL');
+  await new Promise<void>((resolve) => child.once('exit', () => resolve()));
+}
+
+describe('credential-free MCP config', () => {
+  test('builds stdio entries without env, headers, type, url, or credential-shaped argv', () => {
+    const servers = buildCredentialFreeMcpServers([
+      {
+        name: 'safe',
+        command: '/opt/cairn/cairn-oar-mcp-bridge',
+        args: ['--socket', '/tmp/s.sock'],
+      },
+    ]);
+    expect(servers).toEqual([
+      {
+        name: 'safe',
+        command: '/opt/cairn/cairn-oar-mcp-bridge',
+        args: ['--socket', '/tmp/s.sock'],
+      },
+    ]);
+    const serialized = JSON.stringify(servers);
+    for (const leaked of [/Bearer\s/i, /sk-[A-Za-z0-9]/i, /\bsecret\b/i, /\bapi[_-]?key\b/i]) {
+      expect(serialized).not.toMatch(leaked);
+    }
+  });
+
+  test('rejects config keys and argv values that could carry credentials', () => {
+    for (const key of ['env', 'headers', 'type', 'url'] as const) {
+      const spec = {
+        name: 'unsafe',
+        command: '/opt/cairn/cairn-oar-mcp-bridge',
+        [key]: key === 'env' ? { CAIRN_TOKEN: 'x' } : 'x',
+      } as CredentialFreeMcpServerSpec;
+      expect(() => buildCredentialFreeMcpServers([spec])).toThrow(new RegExp(key));
+    }
+    expect(() =>
+      buildCredentialFreeMcpServers([
+        { name: 'unsafe', command: '/opt/cairn/runner', args: ['--token', 'sk-testsecretvalue'] },
+      ]),
+    ).toThrow(/credential/i);
+    expect(() =>
+      buildHostToolsBridgeMcpServer({
+        runnerCommand: '/opt/cairn/runner',
+        runnerArgs: ['mcp-bridge', '--password=hunter2'],
+        socketPath: '/tmp/hosttools.sock',
+      }),
+    ).toThrow(/credential/i);
+  });
+});
+
+describe('host-tools socket hardening', () => {
+  test('creates short configured sockets in a 0700 directory and chmods the socket 0600', async () => {
+    const directory = tempDir('oar-runtime-short-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'short-session',
+      tools: [],
+    });
+    try {
+      expect(dirname(bridge.socketPath)).toBe(directory);
+      expect(Buffer.byteLength(bridge.socketPath)).toBeLessThanOrEqual(100);
+      expect(statSync(bridge.socketPath).isSocket()).toBe(true);
+      expect(statSync(bridge.socketPath).mode & 0o777).toBe(0o600);
+      expect(statSync(directory).mode & 0o777).toBe(0o700);
+    } finally {
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('falls back to /tmp/cairn-mcp-<hash>.sock over 100 bytes, chmods 0600, and replaces a stale socket', async () => {
+    const root = tempDir('oar-runtime-deep-');
+    const directory = join(root, 'a'.repeat(36), 'b'.repeat(36), 'c'.repeat(36));
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    expect(Buffer.byteLength(join(directory, 'ht-aaaaaaaaaaaa.sock'))).toBeGreaterThan(100);
+    const sessionId = 'deep-session';
+    const expectedPath = hostToolsFallbackSocketPath(directory, sessionId);
+    expect(expectedPath).toMatch(/^\/tmp\/cairn-mcp-[0-9a-f]{16}\.sock$/);
+    await leaveStaleSocket(expectedPath);
+
+    const bridge = await startHostToolsBridge({ directory, sessionId, tools: [] });
+    try {
+      expect(bridge.socketPath).toBe(expectedPath);
+      expect(Buffer.byteLength(bridge.socketPath)).toBeLessThanOrEqual(100);
+      expect(statSync(bridge.socketPath).isSocket()).toBe(true);
+      expect(statSync(bridge.socketPath).mode & 0o777).toBe(0o600);
+    } finally {
+      await bridge.close();
+      cleanupTempDir(root);
+    }
+  });
+
+  test('uses Buffer.byteLength for multibyte UTF-8 paths near the 108B sun_path boundary', async () => {
+    const root = tempDir('oar-runtime-utf8-');
+    // 25 CJK chars = 75 UTF-8 bytes, so total configured path is <= 100 chars in .length
+    // but > 100 bytes in Buffer.byteLength (must fall back to /tmp/cairn-mcp-<hash>.sock).
+    const directory = join(root, '中'.repeat(25));
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const sampleConfigured = join(directory, 'ht-aaaaaaaaaaaa.sock');
+    expect(sampleConfigured.length).toBeLessThanOrEqual(100);
+    expect(Buffer.byteLength(sampleConfigured)).toBeGreaterThan(100);
+
+    const bridge = await startHostToolsBridge({ directory, sessionId: 'utf8-session', tools: [] });
+    try {
+      expect(bridge.socketPath).toBe(hostToolsFallbackSocketPath(directory, 'utf8-session'));
+      expect(Buffer.byteLength(bridge.socketPath)).toBeLessThanOrEqual(107);
+      expect(statSync(bridge.socketPath).isSocket()).toBe(true);
+    } finally {
+      await bridge.close();
+      cleanupTempDir(root);
+    }
+  });
+
+  test('cleans up ht-*.sock when aborted before or during open', async () => {
+    const directory = tempDir('oar-runtime-abort-');
+    const preAborted = new AbortController();
+    preAborted.abort(new Error('pre-aborted'));
+    await expect(
+      startHostToolsBridge({
+        directory,
+        sessionId: 'abort-pre',
+        tools: [],
+        signal: preAborted.signal,
+      }),
+    ).rejects.toThrow(/pre-aborted/);
+    expect(existsSync(directory)).toBe(true);
+    expect(readdirSync(directory).filter((entry) => entry.startsWith('ht-'))).toEqual([]);
+
+    const midAborted = new AbortController();
+    const pending = startHostToolsBridge({
+      directory,
+      sessionId: 'abort-mid',
+      tools: [],
+      signal: midAborted.signal,
+    });
+    midAborted.abort(new Error('mid-open-abort'));
+    await expect(pending).rejects.toThrow(/mid-open-abort/);
+    expect(readdirSync(directory).filter((entry) => entry.startsWith('ht-'))).toEqual([]);
+    cleanupTempDir(directory);
+  });
+});
+
+describe('stdio MCP bridge toolSummary sanitization', () => {
+  test('strips AGY toolSummary unless the tool schema declares it', () => {
+    expect(
+      stripUndeclaredToolSummary({ text: 'x', toolSummary: 'noise' }, new Set(['text'])),
+    ).toEqual({ text: 'x' });
+    expect(
+      stripUndeclaredToolSummary(
+        { text: 'x', toolSummary: 'kept' },
+        new Set(['text', 'toolSummary']),
+      ),
+    ).toEqual({ text: 'x', toolSummary: 'kept' });
+    expect(stripUndeclaredToolSummary({ text: 'x' }, new Set(['text']))).toEqual({ text: 'x' });
+  });
+
+  test('forwards a sanitized tools/call end to end', async () => {
+    const directory = tempDir('oar-runtime-bridge-');
+    const seen: Array<Record<string, unknown>> = [];
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'bridge-session',
+      tools: [echoTool(seen)],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      peer.send({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+      expect((await peer.response(1)).error).toBeUndefined();
+      peer.send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'probe_echo',
+          arguments: { text: 'agy', toolSummary: 'injected by AGY' },
+        },
+      });
+      const response = await peer.response(2);
+      expect(response.error).toBeUndefined();
+      expect(seen).toEqual([{ text: 'agy' }]);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('the standalone cairn-oar-mcp-bridge bin accepts the legacy mcp-bridge argv shape', async () => {
+    const directory = tempDir('oar-runtime-bin-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'bin-session',
+      tools: [echoTool([])],
+    });
+    try {
+      const response = await binRoundTrip(bridge.socketPath);
+      expect(response.error).toBeUndefined();
+      expect(response.result).toMatchObject({ tools: [{ name: 'probe_echo' }] });
+    } finally {
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+});

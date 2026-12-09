@@ -6,3 +6,5 @@ export * from './schema/integrations.js';
 export * from './schema/machines.js';
 export * from './schema/memory.js';
 export * from './schema/notifications.js';
+export * from './schema/provider-state.js';
+export * from './schema/streams.js';

@@ -47,7 +47,6 @@ import {
   usePatchProject,
   useProjects,
   useProviders,
-  useStopBackgroundTask,
 } from '../src/api/hooks.js';
 import { usePickModel } from '../src/api/model-choices.js';
 import { LiveDataBridge, LiveDataContext, useLiveData } from '../src/api/provider.js';
@@ -260,13 +259,11 @@ test('mutations invalidate targeted queryKeys and never wipe the whole QueryClie
 
   let pick!: ReturnType<typeof usePickModel>;
   let patchProj!: ReturnType<typeof usePatchProject>;
-  let stopBg!: ReturnType<typeof useStopBackgroundTask>;
   let apiMuts!: ReturnType<typeof useApiMutations>;
 
   function Harness() {
-    pick = usePickModel({ kind: 'build', buildId: 'b1' });
+    pick = usePickModel({ kind: 'chief', teamId: 't1', threadId: 'chief-1' });
     patchProj = usePatchProject('t1');
-    stopBg = useStopBackgroundTask();
     apiMuts = useApiMutations('t1');
     return null;
   }
@@ -276,7 +273,6 @@ test('mutations invalidate targeted queryKeys and never wipe the whole QueryClie
   await act(async () => {
     await pick.mutateAsync({ provider: 'openai', modelId: 'gpt-5', label: 'GPT-5' } as never);
     await patchProj.mutateAsync({ id: 'p1', body: { name: 'Renamed' } });
-    await stopBg.mutateAsync({ buildId: 'b1', taskId: 'bg-1' });
     await apiMuts.createTodo.mutateAsync({ projectId: 'p1', spec: 'Hello' });
   });
 

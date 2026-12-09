@@ -3,8 +3,7 @@ import type {
   ArtifactOfAttachment,
   AskUserAnswer,
   AskUserQuestionContent,
-  BuildChangesPlainFolderState,
-  BuildRecord,
+  AutomationRunRecord,
   CapabilitiesResponse,
   ChiefGetResponse,
   ChiefMemoryUsageResponse,
@@ -15,7 +14,6 @@ import type {
   ComputerRecord,
   ComputerStep,
   ConversationMessagesResponse,
-  ConversationModel,
   CreateMcpConnectorBody,
   CreateProjectBody,
   CreateProviderBody,
@@ -27,8 +25,6 @@ import type {
   DesignPageRecord,
   DesignShareRecord,
   DesignVersionRecord,
-  DiffFileContent,
-  DocumentDiffFile,
   FeedbackSubmitResponse,
   FsListResult,
   FsPickResult,
@@ -79,14 +75,12 @@ import type {
   PatchProviderBody,
   PatchScheduleBody,
   PatchUserBody,
-  PlanResponse as PlanRow,
   ProbeProviderModelsRequest,
   ProbeProviderModelsResult,
   ProjectFilesResponse,
   ProjectRecord,
   ProviderPreset,
   ProviderRecord,
-  PrPanelRow,
   RemoteRoutesResponse,
   RouteOverride,
   RunnerBootstrapJob,
@@ -101,14 +95,12 @@ import type {
   SkillGithubCandidatesResponse,
   SkillRecord,
   StartMcpConnectorOAuthBody,
-  StepJournalRow,
   TailnetBootstrapRetryBody,
   TailnetBootstrapStartBody,
   TailnetDiscovery,
   TailscaleAccess,
   TeamProviderTestResult,
   TeamRecord,
-  ThreadMessageResult,
   TodoRecord,
   TranscriptRow,
   UpdateScheduleBody,
@@ -146,19 +138,13 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { acknowledgeTaskFailed } from '../board/task-outbox.js';
 import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
 import { isServerUnreachable } from '../lib/error-copy.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
-import { randomId } from '../lib/random-id.js';
 import { fetchWithSession, useAuth } from './auth.js';
 import { ApiError, api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
-import {
-  cacheMessage,
-  confirmQueuedMessageRemoval,
-  moveQueueToReplacement,
-} from './message-cache.js';
+import { cacheMessage } from './message-cache.js';
 import { keepNewerProvider, keepNewerProviders } from './provider-freshness.js';
 import { resumeRefreshDelayMs } from './resume-refresh-delay.js';
 import { applyTodoDoc, cachedTodo, optimisticTodo } from './team-stream-cache.js';
@@ -169,9 +155,6 @@ const BACKUP_HEALTH_POLL_MS = 5 * 60 * 1000;
 const STREAM_KEPT_FRESH_MS = 60_000;
 export const PREFETCH_FRESH_MS = 10_000;
 const COMPUTER_STEPS_REFRESH_MS = 2_000;
-
-export type { PlanRow };
-export type StepRow = StepJournalRow;
 
 export interface ProvidersEnvelope {
   presets: ProviderPreset[];
@@ -325,12 +308,6 @@ export function findCachedTodo(qc: QueryClient, id: string | undefined): TodoRec
   return undefined;
 }
 
-export const taskModelQuery = (todoId: string) => ({
-  queryKey: ['task-model', todoId] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api.get<ConversationModel>(`/api/todos/${todoId}/model`, signal),
-});
-
 export const todoQuery = (id: string | undefined) => ({
   queryKey: ['todo', id],
   queryFn: ({ signal }: { signal: AbortSignal }) => api.get<TodoRecord>(`/api/todos/${id}`, signal),
@@ -345,50 +322,6 @@ export const useTodo = (id: string | undefined, enabled: boolean) => {
     placeholderData: () => findCachedTodo(qc, id),
   });
 };
-
-export const buildQuery = (id: string | null | undefined) => ({
-  queryKey: ['build', id] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api.get<BuildRecord>(`/api/builds/${id}`, signal),
-});
-
-export const useBuild = (id: string | null | undefined, enabled: boolean) =>
-  useQuery({
-    ...buildQuery(id),
-    enabled: enabled && id != null,
-  });
-
-export const PR_POLL_MS = 30_000;
-
-export const usePrs = (
-  teamId: string | undefined,
-  threadId: string | undefined,
-  enabled: boolean,
-) => {
-  const waitingForBootstrap = useBootstrapWaiting();
-  return useQuery({
-    queryKey: ['prs', teamId, threadId ?? null],
-    queryFn: () =>
-      api.get<PrPanelRow[]>(
-        threadId !== undefined ? `/api/prs?threadId=${encodeURIComponent(threadId)}` : '/api/prs',
-      ),
-    enabled: enabled && teamId !== undefined && (threadId !== undefined || !waitingForBootstrap),
-    staleTime: PR_POLL_MS,
-    refetchInterval: PR_POLL_MS,
-  });
-};
-
-export const stepsQuery = (buildId: string | null | undefined) => ({
-  queryKey: ['steps', buildId] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api.get<StepRow[]>(`/api/builds/${buildId}/steps`, signal),
-});
-
-export const useSteps = (buildId: string | null | undefined, enabled: boolean) =>
-  useQuery({
-    ...stepsQuery(buildId),
-    enabled: enabled && buildId != null,
-  });
 
 export const conversationMessagesQuery = (conversationId: string | null | undefined) =>
   infiniteQueryOptions({
@@ -431,25 +364,6 @@ export function useWarmConversationMessages(
   }, [prefetchId, queryClient]);
 }
 
-export function prefetchThread(qc: QueryClient, teamId: string, todoId: string): void {
-  void qc.prefetchQuery({ ...todoQuery(todoId), staleTime: PREFETCH_FRESH_MS });
-  void qc.prefetchQuery({ ...taskModelQuery(todoId), staleTime: PREFETCH_FRESH_MS });
-  const todo =
-    qc.getQueryData<TodoRecord[]>(['todos', teamId])?.find((row) => row.id === todoId) ??
-    qc.getQueryData<TodoRecord[]>(['todos', teamId, 'archived'])?.find((row) => row.id === todoId);
-  const buildId = todo?.latestBuildId;
-  if (buildId == null) return;
-  void qc.prefetchQuery({ ...buildQuery(buildId), staleTime: PREFETCH_FRESH_MS });
-  void qc.prefetchQuery({ ...stepsQuery(buildId), staleTime: PREFETCH_FRESH_MS });
-  void qc.prefetchInfiniteQuery({
-    ...conversationMessagesQuery(buildId),
-    staleTime: PREFETCH_FRESH_MS,
-  });
-  if (todo?.hasPlan === true || todo?.phase === 'confirm') {
-    void qc.prefetchQuery({ ...plansQuery(buildId), staleTime: PREFETCH_FRESH_MS });
-  }
-}
-
 export function useConversationMessages(
   conversationId: string | null | undefined,
   enabled: boolean,
@@ -481,50 +395,22 @@ export async function keepNewestMessagesPage(
   );
 }
 
-export const plansQuery = (buildId: string | null | undefined) => ({
-  queryKey: ['plans', buildId] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api.get<PlanRow[]>(`/api/builds/${buildId}/plans`, signal),
-});
-
-export const usePlans = (buildId: string | null | undefined, enabled: boolean) =>
-  useQuery({
-    ...plansQuery(buildId),
-    enabled: enabled && buildId != null,
-  });
-
-export const useBuildChanges = (buildId: string | null | undefined, enabled: boolean) =>
-  useQuery({
-    queryKey: ['changes', buildId],
-    queryFn: ({ signal }) =>
-      api.get<{
-        files: DocumentDiffFile[];
-        reported?: boolean;
-        changed?: boolean;
-        plainFolder?: BuildChangesPlainFolderState;
-      }>(`/api/builds/${buildId}/changes`, signal),
-    enabled: enabled && buildId != null,
-  });
-
-export const useBuildChangeFile = (
-  buildId: string | null | undefined,
-  path: string | null,
-  enabled: boolean,
-) =>
-  useQuery({
-    queryKey: ['changeFile', buildId, path],
-    queryFn: () =>
-      api.get<DiffFileContent>(
-        `/api/builds/${buildId}/changes/file?path=${encodeURIComponent(path ?? '')}`,
-      ),
-    enabled: enabled && buildId != null && path != null,
-  });
-
 export const useSchedules = (enabled: boolean) =>
   useQuery({
     queryKey: SCHEDULES_KEY,
     queryFn: ({ signal }) => api.get<ScheduleRecord[]>('/api/schedules', signal),
     enabled,
+  });
+
+export const useAutomationRuns = (scheduleId: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: ['automation-runs', scheduleId],
+    queryFn: ({ signal }) =>
+      api.get<AutomationRunRecord[]>(
+        `/api/schedules/${encodeURIComponent(scheduleId ?? '')}/runs?limit=5`,
+        signal,
+      ),
+    enabled: enabled && scheduleId !== null,
   });
 
 export function registeredMachines(machines: MachineRecord[]): MachineRecord[] {
@@ -1437,24 +1323,6 @@ export function usePatchProject(teamId: string | undefined) {
   });
 }
 
-export function useStopBackgroundTask() {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: { action: '停止后台任务' },
-    mutationFn: (input: { buildId: string; taskId: string }) =>
-      stopIfRunning(
-        api.post<{ ok: true }>(
-          `/api/builds/${input.buildId}/tasks/${encodeURIComponent(input.taskId)}/stop`,
-          {},
-        ),
-        { ok: true as const },
-      ),
-    onSettled: (_data, _error, input) => {
-      invalidateKeys(qc, [['steps', input.buildId], ['build', input.buildId], ['todo'], ['todos']]);
-    },
-  });
-}
-
 async function withoutServerText<T>(request: Promise<T>): Promise<T> {
   try {
     return await request;
@@ -1515,30 +1383,12 @@ export function useApiMutations(teamId: string | undefined) {
   const qc = useQueryClient();
   const invalidateTodoScope = (todoId?: string) => {
     invalidateKeys(qc, [
-      ...(todoId === undefined
-        ? [['todo'], ['task-model']]
-        : [
-            ['todo', todoId],
-            ['task-model', todoId],
-          ]),
+      ...(todoId === undefined ? [['todo']] : [['todo', todoId]]),
       ['todos', teamId],
       ['todos', teamId, 'archived'],
       ['tasks', teamId],
       ['chief', teamId],
       ['chiefThreads', teamId],
-    ]);
-  };
-  const invalidateBuildScope = (buildId?: string) => {
-    invalidateKeys(qc, [
-      ...(buildId === undefined
-        ? [['build'], ['steps']]
-        : [
-            ['build', buildId],
-            ['steps', buildId],
-          ]),
-      ['todo'],
-      ['todos', teamId],
-      ['tasks', teamId],
     ]);
   };
   const invalidateScheduleScope = () => {
@@ -1730,7 +1580,6 @@ export function useApiMutations(teamId: string | undefined) {
       meta: { action: '删除任务' },
       mutationFn: (id: string) => api.del<void>(`/api/todos/${id}`),
       onSuccess: (_data, id) => {
-        acknowledgeTaskFailed(id);
         invalidateTodoScope(id);
       },
     }),
@@ -1782,46 +1631,6 @@ export function useApiMutations(teamId: string | undefined) {
         void qc.invalidateQueries({ queryKey: ['messages', result.thread.id] });
       },
     }),
-    stepAction: useMutation({
-      meta: { action: '提交步骤操作' },
-      mutationFn: (input: {
-        buildId: string;
-        body:
-          | { action: 'confirm' }
-          | { action: 'revision'; feedback: string; clientMessageId: string }
-          | { action: 'restart'; feedback: string; clientMessageId: string };
-      }) => api.post<{ delegated: true }>(`/api/builds/${input.buildId}/steps`, input.body),
-      onSuccess: (_data, input) => {
-        invalidateBuildScope(input.buildId);
-      },
-    }),
-    stopBuild: useMutation({
-      meta: { action: '停止运行' },
-      mutationFn: (input: { buildId: string; discard: boolean }) =>
-        stopIfRunning(
-          api.post<{ delegated: boolean }>(`/api/builds/${input.buildId}/stop`, {
-            discard: input.discard,
-          }),
-          { delegated: false },
-        ),
-      onSettled: (_data, _error, input) => {
-        invalidateBuildScope(input.buildId);
-      },
-    }),
-    retryBuildNow: useMutation({
-      meta: { action: '立即重试' },
-      mutationFn: (input: { buildId: string; clientMessageId?: string }) =>
-        api.post<{ delegated: true; mode: 'quota_resumed' | 'restarted' }>(
-          `/api/builds/${encodeURIComponent(input.buildId)}/retry-now`,
-          { clientMessageId: input.clientMessageId ?? randomId() },
-        ),
-      onSuccess: (_data, input) => {
-        invalidateBuildScope(input.buildId);
-      },
-      onError: (_error, input) => {
-        invalidateBuildScope(input.buildId);
-      },
-    }),
     quotaResume: useMutation({
       meta: { action: '到点继续' },
       mutationFn: (input: { todoId: string; resume: boolean }) =>
@@ -1831,7 +1640,6 @@ export function useApiMutations(teamId: string | undefined) {
         ),
       onSuccess: (_data, input) => {
         invalidateTodoScope(input.todoId);
-        invalidateBuildScope();
       },
       onError: (_error, input) => {
         invalidateTodoScope(input.todoId);
@@ -2574,83 +2382,6 @@ export function useApiMutations(teamId: string | undefined) {
             ),
         );
         invalidateMemoryScope();
-      },
-    }),
-    sendSteer: useMutation({
-      meta: { action: '发送消息' },
-      mutationFn: (input: {
-        conversationId: string;
-        content: string;
-        mode?: 'queue';
-        deliverAfterStop?: boolean;
-        cancelQueued?: boolean;
-        editQueued?: boolean;
-        queuedMessageId?: string;
-        clientMessageId?: string;
-        signal?: AbortSignal;
-      }) =>
-        api.post<{ conversationId?: string; message?: unknown }>(
-          `/api/conversations/${input.conversationId}/messages`,
-          {
-            content: input.content,
-            ...(input.deliverAfterStop ? { deliverAfterStop: true } : {}),
-            ...(input.cancelQueued ? { cancelQueued: true } : {}),
-            ...(input.editQueued ? { editQueued: true } : {}),
-            ...(input.mode ? { mode: input.mode } : {}),
-            ...(input.queuedMessageId ? { queuedMessageId: input.queuedMessageId } : {}),
-            ...(input.clientMessageId ? { clientMessageId: input.clientMessageId } : {}),
-          },
-          input.signal,
-        ),
-      onError: (_error, input) => {
-        void qc.invalidateQueries({ queryKey: ['messages', input.conversationId] });
-      },
-      onSuccess: (data, input) => {
-        if (input.cancelQueued === true && input.queuedMessageId !== undefined)
-          confirmQueuedMessageRemoval(qc, input.conversationId, input.queuedMessageId);
-        else
-          cacheMessage(qc, data.conversationId ?? input.conversationId, data.message, {
-            conversationId: input.conversationId,
-            messageId: input.queuedMessageId,
-          });
-        void qc.invalidateQueries({ queryKey: ['messages', input.conversationId] });
-        void qc.invalidateQueries({ queryKey: ['steps', input.conversationId] });
-        void qc.invalidateQueries({ queryKey: ['todo'] });
-        void qc.invalidateQueries({ queryKey: ['todos', teamId] });
-      },
-    }),
-    messageThread: useMutation({
-      meta: { action: '发送消息' },
-      mutationFn: (input: {
-        todoId: string;
-        content: string;
-        clientMessageId?: string;
-        conversationId?: string | null;
-        signal?: AbortSignal;
-      }) =>
-        api.post<ThreadMessageResult>(
-          `/api/todos/${input.todoId}/messages`,
-          { content: input.content, clientMessageId: input.clientMessageId ?? randomId() },
-          input.signal,
-        ),
-      onSuccess: (result, input) => {
-        if (input.conversationId != null && result.conversationId != null)
-          moveQueueToReplacement(qc, input.conversationId, result.conversationId);
-        void qc.invalidateQueries({ queryKey: ['messages'] });
-        void qc.invalidateQueries({ queryKey: ['steps', result.conversationId] });
-        void qc.invalidateQueries({ queryKey: ['todo'] });
-        void qc.invalidateQueries({ queryKey: ['todos', teamId] });
-      },
-    }),
-    undoBuildChanges: useMutation({
-      meta: { action: '撤销改动' },
-      mutationFn: (buildId: string) =>
-        api.post<{ delegated: true }>(`/api/builds/${encodeURIComponent(buildId)}/undo`, {}),
-      onSuccess: (_data, buildId) => {
-        void qc.invalidateQueries({ queryKey: ['changes', buildId] });
-        void qc.invalidateQueries({ queryKey: ['steps', buildId] });
-        void qc.invalidateQueries({ queryKey: ['todo'] });
-        void qc.invalidateQueries({ queryKey: ['todos', teamId] });
       },
     }),
   };

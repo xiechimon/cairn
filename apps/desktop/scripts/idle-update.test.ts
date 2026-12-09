@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { StepJournal } from '../../daemon/src/journal.js';
 import { LOCAL_CONNECTION_ID, runnerHomeForConnection } from '../src/connections.js';
 import {
   AWAY_FROM_CAIRN_MS,
@@ -178,17 +177,10 @@ describe('tasks running on this Mac are read from its Runner', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  function claimIn(home: string, stepId: string): StepJournal {
-    const journal = new StepJournal(join(home, 'outbox'));
-    journal.claim({
-      stepId,
-      buildId: 'build-1',
-      kind: 'build',
-      conversationId: 'conversation-1',
-      sessionAction: 'new',
-      prompt: null,
-    });
-    return journal;
+  function writeOutboxStep(home: string, stepId: string, state: string): void {
+    const outbox = join(home, 'outbox');
+    mkdirSync(outbox, { recursive: true });
+    writeFileSync(join(outbox, `${stepId}.json`), JSON.stringify({ stepId, state }));
   }
 
   for (const mode of ['local server', 'remote server'] as const) {
@@ -201,12 +193,11 @@ describe('tasks running on this Mac are read from its Runner', () => {
         mode === 'local server' ? LOCAL_CONNECTION_ID : 'remote-macmini',
       );
       expect(runnerStepsInFlight(home)).toBe(0);
-      const journal = claimIn(home, 'step-a');
-      journal.update('step-a', { state: 'running' });
+      writeOutboxStep(home, 'step-a', 'running');
       expect(runnerStepsInFlight(home)).toBe(1);
-      journal.update('step-a', { state: 'awaiting-upload' });
+      writeOutboxStep(home, 'step-a', 'awaiting-upload');
       expect(runnerStepsInFlight(home)).toBe(1);
-      journal.update('step-a', { state: 'done' });
+      writeOutboxStep(home, 'step-a', 'done');
       expect(runnerStepsInFlight(home)).toBe(0);
     });
   }

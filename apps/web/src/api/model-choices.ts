@@ -11,14 +11,10 @@ interface PickedEnvelope {
   mode: string;
 }
 
-export type ModelChoiceScope =
-  | { kind: 'build'; buildId: string }
-  | { kind: 'chief'; teamId: string; threadId: string };
+export type ModelChoiceScope = { kind: 'chief'; teamId: string; threadId: string };
 
 function scopePath(scope: ModelChoiceScope): string {
-  return scope.kind === 'build'
-    ? `/api/builds/${encodeURIComponent(scope.buildId)}`
-    : `/api/teams/${encodeURIComponent(scope.teamId)}/chief/threads/${encodeURIComponent(scope.threadId)}`;
+  return `/api/teams/${encodeURIComponent(scope.teamId)}/chief/threads/${encodeURIComponent(scope.threadId)}`;
 }
 
 export function useModelChoices(scope: ModelChoiceScope, stopKey: string) {
@@ -39,21 +35,12 @@ export function usePickModel(scope: ModelChoiceScope) {
     mutationFn: (body: PickModelBody) =>
       api.post<PickedEnvelope>(`${scopePath(scope)}/model`, body),
     onSettled: () => {
-      const prefixes: readonly (readonly unknown[])[] =
-        scope.kind === 'build'
-          ? [
-              ['model-choices', scopePath(scope)],
-              ['build', scope.buildId],
-              ['todo'],
-              ['todos'],
-              ['task-model'],
-            ]
-          : [
-              ['model-choices', scopePath(scope)],
-              ['chief', scope.teamId],
-              ['chiefThread', scope.teamId, scope.threadId],
-              ['chiefThreads', scope.teamId],
-            ];
+      const prefixes: readonly (readonly unknown[])[] = [
+        ['model-choices', scopePath(scope)],
+        ['chief', scope.teamId],
+        ['chiefThread', scope.teamId, scope.threadId],
+        ['chiefThreads', scope.teamId],
+      ];
       void qc.invalidateQueries({
         predicate: (query) =>
           prefixes.some(

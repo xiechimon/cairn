@@ -41,7 +41,12 @@ export class WorkspaceDiskGuard {
       this.state = { freeMb: free, floorMb: this.floorMb, blocked: false, reclaimed: 0 };
       return this.state;
     }
-    const reclaimed = await this.opts.reclaim();
+    let reclaimed = 0;
+    try {
+      reclaimed = await this.opts.reclaim();
+    } catch {
+      reclaimed = 0;
+    }
     const after = this.opts.freeMb() ?? free;
     this.state = {
       freeMb: after,

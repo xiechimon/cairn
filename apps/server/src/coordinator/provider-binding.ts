@@ -8,7 +8,14 @@ import {
 import { materializeCodexAccessToken } from '../services/codex-device-login.js';
 import { CODEX_PROVIDER_ID } from './codex-login.js';
 import { type CoordinatorModelRoute, coordinatorApiKey } from './credentials.js';
-import type { ProviderBinding } from './runtime/server-runtime.js';
+
+export interface ProviderBinding {
+  config: CoordinatorModelRoute['config'];
+  modelId: string;
+  thinkingLevel?: ReturnType<typeof thinkingLevelSchema.parse> | null;
+  resolveKey: () => Promise<string | null>;
+  observe?: (response: { status: number; headers: Record<string, string> }) => void;
+}
 
 function quotaObserver(
   deps: { db: Db; box: SecretBox },

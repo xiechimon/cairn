@@ -9,7 +9,7 @@ import {
   THREAD_REPORT_LINE_MAX,
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { build, message, type step, todo } from '../db/schema.js';
+import { build, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
@@ -34,7 +34,11 @@ const POLL_MS = 400;
 export const WORKER_ASK_PARKED_REASON =
   'No answer yet. The question is parked under its requestId; when it is answered, this same session resumes with the answer. Say briefly what you are waiting for, then end the turn; do not keep waiting.';
 
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  buildId: string;
+  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
+};
 
 function todoOfBuild(deps: TodoDeps, buildId: string): typeof todo.$inferSelect {
   const buildRow = deps.db.select().from(build).where(eq(build.id, buildId)).get();

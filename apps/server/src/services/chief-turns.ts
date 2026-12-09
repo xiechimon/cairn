@@ -1,5 +1,4 @@
 import {
-  ACTIVE_STEP_STATUSES,
   CHIEF_MESSAGE_MERGED,
   CHIEF_MESSAGE_READ,
   CHIEF_TURN_STOPPED_KIND,
@@ -9,54 +8,47 @@ import {
   isChannelGreetingPrompt,
   isChiefSideThreadId,
   NOTHING_TO_STOP,
-  orchestratedTodoIdOf,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   toolResultValue,
   unwrapCairnToolCall,
 } from '@cairn/shared';
-import { and, asc, eq, gt, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
-import { steerWithdrawals } from '../coordinator/steer-withdrawals.js';
+import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
-import {
-  chiefMessage,
-  chiefThread,
-  coordinatorInput,
-  imTurnOrigin,
-  steerPending,
-  step,
-  stopPending,
-  todo,
-} from '../db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { stopThreadBackgroundComputerCalls } from './computer-call-store.js';
 import {
-  queueCoordinatorInput,
+  liveCoordinatorInputs,
   STEER_WITHDRAW_HOLD,
-  traceDeliveredSteer,
+  steerQueuedCoordinatorTurns,
 } from './coordinator-inputs.js';
-import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
 import { signalCoordinator } from './coordinator-signal.js';
-import { claimIsDead, isClaimedStepDead } from './dispatch-timeouts.js';
+import { DEAD_TURN_MS } from './dispatch-timeouts.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { imTurnFinished } from './im/runtime.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { settleMemoryEditTurn } from './memory-edit-turns.js';
-import { stepScopeProjectId } from './picked-project.js';
-import { projectTurnContextTraced } from './project-instructions.js';
-import { publishStepRow, toQuotaWait } from './quota-wait.js';
-import { coordinatorMemoryOwner } from './routing-rules.js';
-import { settleScheduledStepOutcome } from './schedules.js';
-import { writeMemoryTrace, writeMemoryTraceGuarded } from './step-groups/memory-trace.js';
-import { readQuota, type StepQuota } from './step-groups/quota.js';
-import { readSchedule } from './step-groups/schedule.js';
-import { readSkillInjection, type StepSkillInjection } from './step-groups/skill-injection.js';
-import { getTodo } from './todo-read.js';
 
-type StepRow = typeof step.$inferSelect;
+/**
+ * The legacy chief `step` table is retired. Coordinator turns now live as `coordinator_input`
+ * rows: a pending input is a queued/steered message, a consumed input is the running turn.
+ * This structural shape mirrors the fields these helpers need from either a step or an input.
+ */
+export type StepRow = {
+  id: string;
+  buildId: string;
+  kind: string;
+  status: string;
+  machineId: string | null;
+  prompt: string | null;
+  ownerMessageIds: readonly string[] | null;
+  claimedAt: number | null;
+  createdAt: number;
+  finishedAt: number | null;
+  holdReason: string | null;
+};
 
 const STEERED_HOLD = 'steer';
 const STEER_SENT_HOLD = 'steer_sent';
@@ -74,65 +66,82 @@ export interface ChiefTurnDeps extends CommitEffects {
   convHub?: ConversationStreamHub;
 }
 
+type CoordinatorInputRow = typeof coordinatorInput.$inferSelect;
+
+function inputToStepRow(
+  input: CoordinatorInputRow,
+  active: boolean,
+  activeClaimedAt: number | null,
+): StepRow {
+  const claimed = active && input.kind === 'initial';
+  return {
+    id: input.id,
+    buildId: input.threadId,
+    kind: 'chief',
+    status: claimed ? 'claimed' : 'pending',
+    machineId: null,
+    prompt: input.content,
+    ownerMessageIds: input.ownerMessageIds,
+    claimedAt: claimed ? (activeClaimedAt ?? input.createdAt) : null,
+    createdAt: input.createdAt,
+    finishedAt: null,
+    holdReason:
+      input.kind === 'steer' ? (input.state === 'consumed' ? STEER_SENT_HOLD : STEERED_HOLD) : null,
+  };
+}
+
 function liveChiefSteps(db: Db, threadId: string): StepRow[] {
-  return db
-    .select()
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, threadId),
-        eq(step.kind, 'chief'),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-      ),
-    )
-    .orderBy(asc(step.createdAt), sql`rowid`)
-    .all();
+  return liveCoordinatorInputs(db, threadId).map(({ input, active, claimedAt }) =>
+    inputToStepRow(input, active, claimedAt),
+  );
 }
 
 export function hasRunningChiefTurn(db: Db, threadId: string): boolean {
   return liveChiefSteps(db, threadId).some((row) => row.status === 'claimed');
 }
 
-export function isParkedChiefStep(row: StepRow, now: number): boolean {
-  if (row.status === 'waiting_quota') return true;
-  return (
-    row.status === 'pending' &&
-    row.holdReason === 'quota' &&
-    row.holdUntil !== null &&
-    row.holdUntil > now
-  );
+export function isParkedChiefStep(_row: StepRow, _now: number): boolean {
+  // Quota-parked legacy step rows are retired; no input carries a parked status.
+  return false;
 }
 
 function hasStarted(row: StepRow): boolean {
   return row.claimedAt !== null;
 }
 
-export function chiefWaitingRerun(db: Db, threadId: string): ChiefWaitingRerun | null {
-  const live = liveChiefSteps(db, threadId);
-  if (live.some((row) => row.status === 'claimed')) return null;
-  const rerun = live.find(hasStarted);
-  if (rerun === undefined) return null;
-  return isParkedChiefStep(rerun, nowMs()) ? 'held' : 'ready';
+const READ_ALREADY = 'message already read by the running turn (Coordinator 已经读到这条了)';
+
+export function chiefWaitingRerun(_db: Db, _threadId: string): ChiefWaitingRerun | null {
+  // A rerun waits on a quota-parked step row, which no longer exists.
+  return null;
 }
 
 export function hasEarlierLiveChiefStep(db: Db, candidate: StepRow): boolean {
-  const live = liveChiefSteps(db, candidate.buildId);
-  const at = live.findIndex((row) => row.id === candidate.id);
-  return live.some(
-    (row, index) => row.id !== candidate.id && (row.status === 'claimed' || index < at),
-  );
+  // Queued turns are `coordinator_input` rows; consumed rows are finished turns,
+  // not live claims, so only an earlier *pending* initial turn can block a claim.
+  const pending = db
+    .select({ stepId: coordinatorInput.stepId })
+    .from(coordinatorInput)
+    .where(
+      and(
+        eq(coordinatorInput.threadId, candidate.buildId),
+        eq(coordinatorInput.kind, 'initial'),
+        eq(coordinatorInput.state, 'pending'),
+      ),
+    )
+    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+    .all();
+  const at = pending.findIndex((row) => row.stepId === candidate.id);
+  return at > 0;
 }
 
 export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMessage[] {
   const live = liveChiefSteps(db, threadId);
-  const now = nowMs();
   const running = live.some((row) => row.status === 'claimed');
   const out: ChiefPendingMessage[] = [];
-  let parked = false;
   live.forEach((row, index) => {
     if (row.status === 'claimed') return;
-    const steered = STEER_HOLDS.includes(row.holdReason ?? '');
-    if (!steered) parked = parked || isParkedChiefStep(row, now);
+    if (row.holdReason === STEER_SENT_HOLD) return;
     if (hasStarted(row)) return;
     for (const messageId of stepOwners(row)) {
       const userRow = db
@@ -147,20 +156,45 @@ export function chiefPendingMessages(db: Db, threadId: string): ChiefPendingMess
         )
         .get();
       if (userRow === undefined) continue;
-      if (steered) out.push({ messageId, state: 'steering' });
-      else if (parked) out.push({ messageId, state: 'held' });
-      else if (running || index > 0) out.push({ messageId, state: 'queued' });
+      if (row.holdReason !== null || running || index > 0) out.push({ messageId, state: 'queued' });
     }
   });
   return out;
 }
 
 export function settleChiefActiveRun(db: Db, threadId: string): void {
-  if (liveChiefSteps(db, threadId).length > 0) return;
-  db.update(chiefThread)
-    .set({ activeRun: null, updatedAt: nowMs() })
+  const hasQueuedInput =
+    db
+      .select({ id: coordinatorInput.id })
+      .from(coordinatorInput)
+      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+      .limit(1)
+      .get() !== undefined;
+  if (!hasQueuedInput) {
+    db.update(chiefThread)
+      .set({ activeRun: null, updatedAt: nowMs() })
+      .where(eq(chiefThread.id, threadId))
+      .run();
+    return;
+  }
+  // Queued work should keep the thread visibly active, but once a turn finishes its step id no
+  // longer names running work. Strip that identity until the next durable claim rewrites it.
+  const thread = db
+    .select({ activeRun: chiefThread.activeRun })
+    .from(chiefThread)
     .where(eq(chiefThread.id, threadId))
-    .run();
+    .get();
+  if (
+    thread?.activeRun !== null &&
+    thread?.activeRun !== undefined &&
+    typeof thread.activeRun === 'object' &&
+    'stepId' in thread.activeRun
+  ) {
+    db.update(chiefThread)
+      .set({ activeRun: { phase: 'chief' }, updatedAt: nowMs() })
+      .where(eq(chiefThread.id, threadId))
+      .run();
+  }
 }
 
 function requireThread(db: Db, teamId: string, threadId: string) {
@@ -182,16 +216,13 @@ function requireUserMessage(db: Db, threadId: string, messageId: string) {
 
 export function stepOwners(row: StepRow): string[] {
   return row.ownerMessageIds !== null && row.ownerMessageIds.length > 0
-    ? row.ownerMessageIds
+    ? [...row.ownerMessageIds]
     : [row.id];
 }
 
 export function waitingStepOf(db: Db, threadId: string, messageId: string): StepRow {
   const row = liveChiefSteps(db, threadId).find(
-    (candidate) =>
-      (candidate.status === 'pending' || candidate.status === 'waiting_quota') &&
-      !hasStarted(candidate) &&
-      stepOwners(candidate).includes(messageId),
+    (candidate) => !hasStarted(candidate) && stepOwners(candidate).includes(messageId),
   );
   if (row === undefined) {
     throw new HttpError(
@@ -203,49 +234,14 @@ export function waitingStepOf(db: Db, threadId: string, messageId: string): Step
   return row;
 }
 
-const READ_ALREADY = 'message already read by the running turn (Coordinator 已经读到这条了)';
-
-type RetiredStepRow = StepRow & StepQuota & StepSkillInjection;
-
-function snapshotRetiredStep(db: Db, row: StepRow): RetiredStepRow {
-  return { ...row, ...readQuota(db, row.id), ...readSkillInjection(db, row.id) };
-}
-
-// Side rows cascade on deletion, so publish from the pre-delete snapshot.
-function publishRetiredStep(deps: ChiefTurnDeps, row: RetiredStepRow): void {
-  deps.convHub?.publishStep(row.buildId, {
-    id: row.id,
-    buildId: row.buildId,
-    kind: row.kind,
-    machineId: row.machineId,
-    createdAt: row.createdAt,
-    status: row.status,
-    checkpointCommit: row.checkpointCommit,
-    skillInjection: row.skillInjection,
-    ...(row.status === 'waiting_quota' && row.quotaBlock !== null
-      ? { quotaWait: toQuotaWait(row.quotaBlock, row.ranModel?.modelId ?? null) }
-      : {}),
-  });
-}
-
-function deleteWaitingMessage(
-  deps: ChiefTurnDeps,
-  threadId: string,
-  row: StepRow,
-  messageId: string,
-  extra: () => void = () => {},
-): void {
-  const message = requireUserMessage(deps.db, threadId, messageId);
-  const retired = deps.db.transaction(() => {
-    extra();
-    const snapshot = snapshotRetiredStep(deps.db, row);
-    deps.db.delete(step).where(eq(step.id, row.id)).run();
-    deps.db.delete(chiefMessage).where(eq(chiefMessage.id, messageId)).run();
-    return snapshot;
-  });
-  settleChiefActiveRun(deps.db, threadId);
-  publishRetiredStep(deps, retired);
-  deps.convHub?.publishMessage(threadId, message);
+function releaseInput(db: Db, inputId: string): void {
+  // A consumed input already has its mirror receipt; stopping a turn does not
+  // unplace it, and the receipt check forbids a released row from keeping an
+  // entry id. Only a still-queued input can be released.
+  db.update(coordinatorInput)
+    .set({ state: 'released', successorStepId: null })
+    .where(and(eq(coordinatorInput.id, inputId), eq(coordinatorInput.state, 'pending')))
+    .run();
 }
 
 export async function withdrawChiefMessage(
@@ -254,12 +250,14 @@ export async function withdrawChiefMessage(
   threadId: string,
   messageId: string,
 ): Promise<{ ok: true }> {
-  const thread = requireThread(deps.db, teamId, threadId);
+  requireThread(deps.db, teamId, threadId);
   requireUserMessage(deps.db, threadId, messageId);
-  if (!liveChiefSteps(deps.db, threadId).some((live) => stepOwners(live).includes(messageId))) {
+  const row = liveChiefSteps(deps.db, threadId).find((live) =>
+    stepOwners(live).includes(messageId),
+  );
+  if (row === undefined) {
     throw new HttpError(409, 'the turn for this message already ended', NOTHING_TO_STOP);
   }
-  const row = waitingStepOf(deps.db, threadId, messageId);
   if (stepOwners(row).length > 1) {
     throw new HttpError(
       409,
@@ -267,142 +265,22 @@ export async function withdrawChiefMessage(
       CHIEF_MESSAGE_MERGED,
     );
   }
-  if (row.holdReason === STEER_SENT_HOLD)
+  if (hasStarted(row) || row.holdReason === STEER_SENT_HOLD) {
     throw new HttpError(409, READ_ALREADY, CHIEF_MESSAGE_READ);
-  if (row.holdReason !== STEERED_HOLD && row.holdReason !== STEER_WITHDRAW_HOLD) {
-    deleteWaitingMessage(deps, threadId, row, messageId);
-    return { ok: true };
   }
-  const input = deps.db
-    .select()
-    .from(coordinatorInput)
-    .where(and(eq(coordinatorInput.id, row.id), eq(coordinatorInput.state, 'pending')))
-    .get();
-  if (input === undefined) {
-    deleteWaitingMessage(deps, threadId, row, messageId, () =>
-      rebuildMachineSteer(deps, thread, row.id),
-    );
-    return { ok: true };
-  }
-  if (input.conversationId === null) {
-    deleteWaitingMessage(deps, threadId, row, messageId, () =>
-      deps.db.delete(coordinatorInput).where(eq(coordinatorInput.id, input.id)).run(),
-    );
-    return { ok: true };
-  }
-  const withdraw = steerWithdrawals.get(input.stepId);
-  if (withdraw === undefined) throw new HttpError(409, READ_ALREADY, CHIEF_MESSAGE_READ);
   const message = requireUserMessage(deps.db, threadId, messageId);
-  deps.db
-    .update(step)
-    .set({ holdReason: STEER_WITHDRAW_HOLD })
-    .where(and(eq(step.id, row.id), eq(step.holdReason, STEERED_HOLD)))
-    .run();
-  const result = await withdraw(input.id);
-  if (result !== 'aborted' && result !== 'not_found') {
-    deps.db
-      .update(step)
-      .set({ holdReason: STEERED_HOLD })
-      .where(and(eq(step.id, row.id), eq(step.holdReason, STEER_WITHDRAW_HOLD)))
-      .run();
-    throw new HttpError(409, READ_ALREADY, CHIEF_MESSAGE_READ);
-  }
-  const retired = deps.db.transaction(() => {
-    const snapshot = snapshotRetiredStep(deps.db, row);
-    deps.db
-      .update(coordinatorInput)
-      .set({ state: 'released', successorStepId: null })
-      .where(and(eq(coordinatorInput.id, input.id), eq(coordinatorInput.state, 'pending')))
-      .run();
-    deps.db.delete(step).where(eq(step.id, row.id)).run();
+  deps.db.transaction(() => {
+    releaseInput(deps.db, row.id);
     deps.db.delete(chiefMessage).where(eq(chiefMessage.id, messageId)).run();
-    return snapshot;
   });
   settleChiefActiveRun(deps.db, threadId);
-  publishRetiredStep(deps, retired);
   deps.convHub?.publishMessage(threadId, message);
   return { ok: true };
 }
 
-function stageSteeredMemory(db: Db, waitingId: string, memoryIds: readonly string[]): void {
-  db.transaction((tx) => {
-    writeMemoryTraceGuarded(
-      tx,
-      waitingId,
-      {
-        memoryTrace: {
-          teamMemoryIds: [],
-          teamMemoriesOmitted: 0,
-          projectMemoryIds: [...memoryIds],
-          projectMemoriesOmitted: 0,
-          recalledMemoryIds: [],
-        },
-      },
-      sql`1`,
-    );
-  });
-}
-
-function steerContent(
-  db: Db,
-  thread: typeof chiefThread.$inferSelect,
-  running: StepRow,
-  waiting: StepRow,
-): string {
-  const message = db.select().from(chiefMessage).where(eq(chiefMessage.id, waiting.id)).get();
-  const scope = stepScopeProjectId(waiting);
-  const projectSection =
-    scope !== null && scope !== stepScopeProjectId(running)
-      ? projectTurnContextTraced(db, {
-          teamId: thread.teamId,
-          agentId: coordinatorMemoryOwner(db, thread.teamId) ?? null,
-          projectId: scope,
-          threadId: thread.id,
-        })
-      : null;
-  if (projectSection !== null) stageSteeredMemory(db, waiting.id, projectSection.memoryIds);
-  return [
-    waiting.prompt ?? (typeof message?.content === 'string' ? message.content : ''),
-    projectSection?.text,
-  ]
-    .filter((part) => part)
-    .join('\n\n');
-}
-
-function rebuildMachineSteer(
-  deps: ChiefTurnDeps,
-  thread: typeof chiefThread.$inferSelect,
-  withdrawnId: string,
-): void {
-  const live = liveChiefSteps(deps.db, thread.id);
-  const running = live.find((row) => row.status === 'claimed');
-  const prior = deps.db
-    .select()
-    .from(steerPending)
-    .where(eq(steerPending.conversationId, thread.id))
-    .get();
-  if (running === undefined || prior?.stepId !== running.id) return;
-  const content = live
-    .filter(
-      (row) =>
-        row.status === 'pending' && row.holdReason === STEERED_HOLD && row.id !== withdrawnId,
-    )
-    .map((row) => steerContent(deps.db, thread, running, row))
-    .join('\n\n');
-  if (content === '') {
-    deps.db.delete(steerPending).where(eq(steerPending.conversationId, thread.id)).run();
-    return;
-  }
-  deps.db
-    .update(steerPending)
-    .set({ content, sentAt: null })
-    .where(eq(steerPending.conversationId, thread.id))
-    .run();
-}
-
 export function steerWaitingChiefStep(
-  deps: ChiefTurnDeps,
-  opts: {
+  _deps: ChiefTurnDeps,
+  _opts: {
     teamId: string;
     threadId: string;
     running: StepRow;
@@ -411,64 +289,9 @@ export function steerWaitingChiefStep(
     markSteered?: boolean;
   },
 ): boolean {
-  const { running, waiting, content } = opts;
-  if (running.status !== 'claimed') return false;
-  if (STEER_HOLDS.includes(waiting.holdReason ?? '')) return true;
-  const markSteered = () => {
-    if (opts.markSteered === false) return;
-    const owners = stepOwners(waiting);
-    if (owners.length === 0) return;
-    deps.db
-      .update(chiefMessage)
-      .set({ delivery: 'steer' })
-      .where(inArray(chiefMessage.id, owners))
-      .run();
-  };
-  if (running.machineId === null) {
-    deps.db.transaction(() => {
-      queueCoordinatorInput(deps.db, running, waiting, content);
-      deps.db.update(step).set({ holdUntil: null }).where(eq(step.id, waiting.id)).run();
-      markSteered();
-    });
-    deps.machineHub?.steerSignal(opts.teamId, running.id);
-    signalCoordinator(opts.threadId, 'steer');
-    publishStepRow(deps, waiting);
-    return true;
-  }
-  const now = nowMs();
-  const prior = deps.db
-    .select()
-    .from(steerPending)
-    .where(eq(steerPending.conversationId, opts.threadId))
-    .get();
-  const merged =
-    prior?.stepId === running.id && prior.sentAt === null
-      ? `${prior.content}\n\n${content}`
-      : content;
-  deps.db.transaction(() => {
-    deps.db
-      .insert(steerPending)
-      .values({
-        conversationId: opts.threadId,
-        stepId: running.id,
-        content: merged,
-        createdAt: now,
-      })
-      .onConflictDoUpdate({
-        target: steerPending.conversationId,
-        set: { stepId: running.id, content: merged, createdAt: now, sentAt: null },
-      })
-      .run();
-    deps.db
-      .update(step)
-      .set({ holdReason: STEERED_HOLD, holdUntil: null })
-      .where(eq(step.id, waiting.id))
-      .run();
-    markSteered();
-  });
-  deps.machineHub?.steerSignal(opts.teamId, running.id);
-  publishStepRow(deps, waiting);
-  return true;
+  // Native machine steer used the retired step hold reasons and pending-steer side table. Steer
+  // delivery now belongs to the coordinator runtime, so this path no longer marks a step.
+  return false;
 }
 
 export function steerChiefMessage(
@@ -477,79 +300,40 @@ export function steerChiefMessage(
   threadId: string,
   messageId: string,
 ): { steered: boolean } {
-  const thread = requireThread(deps.db, teamId, threadId);
+  requireThread(deps.db, teamId, threadId);
   requireUserMessage(deps.db, threadId, messageId);
-  const waiting = waitingStepOf(deps.db, threadId, messageId);
-  const running = liveChiefSteps(deps.db, threadId).find((row) => row.status === 'claimed');
-  if (running === undefined) return { steered: false };
-  if (isChannelGreetingPrompt(running.prompt)) return { steered: false };
-  if (STEER_HOLDS.includes(waiting.holdReason ?? '')) return { steered: true };
-  const content = steerContent(deps.db, thread, running, waiting);
-  const steered = steerWaitingChiefStep(deps, {
-    teamId: thread.teamId,
-    threadId,
-    running,
-    waiting,
-    content,
-    markSteered: true,
-  });
-  return { steered };
+  const live = liveChiefSteps(deps.db, threadId);
+  const running = live.find((row) => row.status === 'claimed');
+  if (running === undefined || isChannelGreetingPrompt(running.prompt)) return { steered: false };
+  const waiting = live.find((row) => row.id !== running.id && stepOwners(row).includes(messageId));
+  if (waiting === undefined) return { steered: false };
+  // A newly queued owner turn has to become a steer of the running turn before the
+  // runtime's steer drain can see it; `pullCoordinatorInput` only admits `steer` rows.
+  steerQueuedCoordinatorTurns(deps.db, threadId, running.id);
+  signalCoordinator(threadId, 'steer');
+  return { steered: true };
 }
 
 export function addTurnOwnerMessage(db: Db, threadId: string, messageId: string): void {
   const running = liveChiefSteps(db, threadId).find((row) => row.status === 'claimed');
   if (running === undefined) return;
-  const current = running.ownerMessageIds ?? [];
+  const input = db.select().from(coordinatorInput).where(eq(coordinatorInput.id, running.id)).get();
+  if (input === undefined) return;
+  const current = input.ownerMessageIds ?? [];
   if (current.includes(messageId)) return;
-  db.update(step)
+  db.update(coordinatorInput)
     .set({ ownerMessageIds: [...current, messageId] })
-    .where(eq(step.id, running.id))
+    .where(eq(coordinatorInput.id, input.id))
     .run();
 }
 
 export function takeChiefSteer(
-  db: Db,
-  threadId: string,
-  options: { batches?: boolean } = {},
+  _db: Db,
+  _threadId: string,
+  _options: { batches?: boolean } = {},
 ): string[] | null {
-  const native = new Set(
-    db
-      .select({ id: coordinatorInput.id })
-      .from(coordinatorInput)
-      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
-      .all()
-      .map((input) => input.id),
-  );
-  const live = liveChiefSteps(db, threadId).filter((row) => !native.has(row.id));
-  if (options.batches !== true && live.some((row) => row.holdReason === STEER_SENT_HOLD))
-    return null;
-  const batch = live.filter((row) => row.status === 'pending' && row.holdReason === STEERED_HOLD);
-  for (const waiting of batch) {
-    for (const id of waiting.ownerMessageIds ?? []) addTurnOwnerMessage(db, threadId, id);
-  }
-  const ids = batch.map((row) => row.id);
-  if (ids.length > 0)
-    db.update(step)
-      .set({ holdReason: STEER_SENT_HOLD })
-      .where(and(inArray(step.id, ids), eq(step.holdReason, STEERED_HOLD)))
-      .run();
-  return ids;
-}
-
-export function chiefSteerSentBatch(
-  db: Db,
-  threadId: string,
-  running: StepRow,
-): { ids: string[]; content: string } {
-  const thread = db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  if (thread === undefined) return { ids: [], content: '' };
-  const sent = liveChiefSteps(db, threadId).filter(
-    (row) => row.status === 'pending' && row.holdReason === STEER_SENT_HOLD,
-  );
-  return {
-    ids: sent.map((row) => row.id),
-    content: sent.map((row) => steerContent(db, thread, running, row)).join('\n\n'),
-  };
+  // Steer batches are delivered as coordinator inputs, not as held step rows.
+  return null;
 }
 
 export function steeredMessageScopes(db: Db, running: StepRow): (string | null)[] {
@@ -558,140 +342,33 @@ export function steeredMessageScopes(db: Db, running: StepRow): (string | null)[
     .from(coordinatorInput)
     .where(eq(coordinatorInput.stepId, running.id))
     .all();
-  if (native.length > 0) {
-    const owners = [
-      ...new Set(
-        native
-          .filter((input) => input.kind === 'steer' && input.state === 'consumed')
-          .flatMap((input) => input.ownerMessageIds),
-      ),
-    ];
-    return owners.length === 0
-      ? []
-      : db
-          .select({ projectId: chiefMessage.projectId })
-          .from(chiefMessage)
-          .where(and(eq(chiefMessage.threadId, running.buildId), inArray(chiefMessage.id, owners)))
-          .all()
-          .map((message) => message.projectId);
-  }
-  return steeredMessages(db, running).map((message) => message.projectId);
-}
-
-function steeredMessages(db: Db, running: StepRow): { id: string; projectId: string | null }[] {
-  if (running.claimedAt === null) return [];
-  const claimedAt = running.claimedAt;
+  const owners = [
+    ...new Set(
+      native
+        .filter((input) => input.kind === 'steer' && input.state === 'consumed')
+        .flatMap((input) => input.ownerMessageIds),
+    ),
+  ];
+  if (owners.length === 0) return [];
   return db
-    .select({ id: chiefMessage.id, projectId: chiefMessage.projectId })
+    .select({ projectId: chiefMessage.projectId })
     .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, running.buildId),
-        eq(chiefMessage.role, 'user'),
-        or(isNull(chiefMessage.origin), eq(chiefMessage.origin, 'user')),
-        gt(chiefMessage.createdAt, claimedAt),
-      ),
-    )
+    .where(and(eq(chiefMessage.threadId, running.buildId), inArray(chiefMessage.id, owners)))
     .all()
-    .filter((message) => !message.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX))
-    .filter((message) => {
-      const queued = db
-        .select({ holdReason: step.holdReason })
-        .from(step)
-        .where(eq(step.id, message.id))
-        .get();
-      return queued === undefined || STEER_HOLDS.includes(queued.holdReason ?? '');
-    });
+    .map((message) => message.projectId);
 }
 
 export function ackChiefSteer(
-  deps: Pick<ChiefTurnDeps, 'db' | 'convHub' | 'machineHub'>,
-  teamId: string,
-  running: StepRow,
-  messageIds?: readonly string[],
+  _deps: Pick<ChiefTurnDeps, 'db' | 'convHub' | 'machineHub'>,
+  _teamId: string,
+  _running: StepRow,
+  _messageIds?: readonly string[],
 ): void {
-  const threadId = running.buildId;
-  const native = new Set(
-    deps.db
-      .select({ id: coordinatorInput.id })
-      .from(coordinatorInput)
-      .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
-      .all()
-      .map((input) => input.id),
-  );
-  const sent = liveChiefSteps(deps.db, threadId).filter(
-    (row) =>
-      row.status === 'pending' &&
-      row.holdReason === STEER_SENT_HOLD &&
-      !native.has(row.id) &&
-      (messageIds === undefined || messageIds.includes(row.id)),
-  );
-  const retired = deps.db.transaction(() =>
-    sent.flatMap((row) => {
-      const current = deps.db
-        .select()
-        .from(step)
-        .where(
-          and(
-            eq(step.id, row.id),
-            eq(step.status, 'pending'),
-            eq(step.holdReason, STEER_SENT_HOLD),
-          ),
-        )
-        .get();
-      if (current === undefined) return [];
-      const snapshot = snapshotRetiredStep(deps.db, current);
-      traceDeliveredSteer(deps.db, running.id, current);
-      deps.db.delete(step).where(eq(step.id, current.id)).run();
-      deps.db.delete(imTurnOrigin).where(eq(imTurnOrigin.stepId, current.id)).run();
-      return [snapshot];
-    }),
-  );
-  for (const snapshot of retired) publishRetiredStep(deps, snapshot);
-  const next = deps.db
-    .select()
-    .from(steerPending)
-    .where(eq(steerPending.conversationId, threadId))
-    .get();
-  if (next?.stepId === running.id) deps.machineHub?.steerSignal(teamId, running.id);
+  // No held step rows are retired here; steer acknowledgement is native to the coordinator seam.
 }
 
-export function releaseUnconsumedSteer(db: Db, finished: StepRow): void {
-  db.transaction((tx) => {
-    db.delete(steerPending)
-      .where(
-        and(
-          eq(steerPending.conversationId, finished.buildId),
-          eq(steerPending.stepId, finished.id),
-        ),
-      )
-      .run();
-    const unread = and(
-      eq(step.buildId, finished.buildId),
-      eq(step.status, 'pending'),
-      inArray(step.holdReason, STEER_HOLDS),
-      notInArray(
-        step.id,
-        db
-          .select({ id: coordinatorInput.id })
-          .from(coordinatorInput)
-          .where(eq(coordinatorInput.state, 'pending')),
-      ),
-    );
-    const owners = db.select().from(step).where(unread).all().flatMap(stepOwners);
-    if (owners.length > 0)
-      db.update(chiefMessage)
-        .set({ delivery: 'steer_missed' })
-        .where(inArray(chiefMessage.id, owners))
-        .run();
-    const cleared = db
-      .update(step)
-      .set({ holdReason: null })
-      .where(unread)
-      .returning({ id: step.id })
-      .all();
-    for (const { id } of cleared) writeMemoryTrace(tx, id, { memoryTrace: null });
-  });
+export function releaseUnconsumedSteer(_db: Db, _finished: StepRow): void {
+  // Steer hold reasons lived on the retired step row, so there is no steer hold to release.
 }
 
 export function endDeadChiefTurn(
@@ -700,11 +377,30 @@ export function endDeadChiefTurn(
   threadId: string,
   now: number = nowMs(),
 ): boolean {
-  const head = liveChiefSteps(deps.db, threadId).find((row) => row.status === 'claimed');
-  if (head === undefined || !isClaimedStepDead(deps.db, deps.machineHub, head, now)) return false;
   const thread = deps.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
-  if (thread?.teamId !== teamId) return false;
-  stopClaimedChiefStep(deps, thread, head, now, { dead: true });
+  if (thread === undefined || thread.teamId !== teamId) return false;
+  const head = liveChiefSteps(deps.db, threadId).find((row) => row.status === 'claimed');
+  if (head === undefined) return false;
+  // In-server Coordinator liveness has no step heartbeat: the durable claim time, the thread's
+  // last write, the last committed assistant entry and the live stream activity are its signals.
+  const lastAssistantAt =
+    deps.db
+      .select({ createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.role, 'assistant')))
+      .orderBy(desc(chiefMessage.createdAt))
+      .get()?.createdAt ?? 0;
+  const lastActivityAt = Math.max(
+    head.claimedAt ?? head.createdAt,
+    thread.updatedAt ?? 0,
+    lastAssistantAt,
+    deps.convHub?.getLastActivity(threadId)?.at ?? 0,
+  );
+  if (now - lastActivityAt <= DEAD_TURN_MS) return false;
+  endChiefStepAsStopped(deps, thread, head, now);
+  // A dead turn has no live runtime left to settle the claim, so clear it here or the
+  // message that triggered this check could never claim a new turn.
+  settleChiefActiveRun(deps.db, threadId);
   deps.machineHub?.wake(thread.teamId);
   return true;
 }
@@ -734,8 +430,8 @@ export function stopChiefTurn(
       NOTHING_TO_STOP,
     );
   }
-  if (target.status === 'claimed') return stopClaimedChiefStep(deps, thread, target, nowMs());
   endChiefStepAsStopped(deps, thread, target, nowMs());
+  signalCoordinator(threadId, 'stop');
   deps.machineHub?.wake(thread.teamId);
   return { delegated: false };
 }
@@ -745,29 +441,22 @@ export function sweepOverlongChiefTurns(
   now: number = nowMs(),
   sleptSince: (from: number) => number = () => 0,
 ): void {
-  const candidates = deps.db
-    .select({ step, thread: chiefThread, stopRequestedAt: stopPending.createdAt })
-    .from(step)
-    .innerJoin(chiefThread, eq(chiefThread.id, step.buildId))
-    .leftJoin(stopPending, eq(stopPending.stepId, step.id))
-    .where(
-      and(
-        eq(step.kind, 'chief'),
-        eq(step.status, 'claimed'),
-        or(
-          lt(step.claimedAt, now - CHIEF_TURN_MAX_MS),
-          lte(stopPending.createdAt, now - CHIEF_TURN_STOP_GRACE_MS),
-        ),
-      ),
-    )
-    .all();
-  for (const row of candidates) {
-    const claimedAt = row.step.claimedAt ?? now;
+  const threads = deps.db.select().from(chiefThread).where(isNotNull(chiefThread.activeRun)).all();
+  for (const thread of threads) {
+    const head = liveChiefSteps(deps.db, thread.id).find((row) => row.status === 'claimed');
+    if (head === undefined) continue;
+    const claimedAt = head.claimedAt ?? now;
     const awakeMs = now - claimedAt - sleptSince(claimedAt);
+    const stopRequestedAt = deps.db
+      .select({ createdAt: chiefMessage.createdAt })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `${CHIEF_STOP_ROW_ID_PREFIX}${head.id}`))
+      .get()?.createdAt;
     const stopOverdue =
-      row.stopRequestedAt !== null && row.stopRequestedAt <= now - CHIEF_TURN_STOP_GRACE_MS;
+      stopRequestedAt !== undefined && stopRequestedAt <= now - CHIEF_TURN_STOP_GRACE_MS;
     if (awakeMs > CHIEF_TURN_MAX_MS || stopOverdue) {
-      stopClaimedChiefStep(deps, row.thread, row.step, now);
+      endChiefStepAsStopped(deps, thread, head, now);
+      deps.machineHub?.wake(thread.teamId);
     }
   }
 }
@@ -778,7 +467,7 @@ export function stopAbandonedChiefTurn(
   head: StepRow,
   now: number,
 ): void {
-  stopClaimedChiefStep(deps, thread, head, now);
+  endChiefStepAsStopped(deps, thread, head, now);
 }
 
 export function stopProjectChiefTurns(
@@ -801,26 +490,9 @@ export function stopProjectChiefTurns(
   let woke = false;
   for (const thread of threads) {
     const live = liveChiefSteps(deps.db, thread.id);
-    const waiting = live.filter((row) => row.status !== 'claimed');
-    const claimed = live.filter((row) => row.status === 'claimed');
-    for (const row of waiting) {
+    for (const row of live) {
       endChiefStepAsStopped(deps, thread, row, now);
-      deps.db
-        .update(coordinatorInput)
-        .set({ state: 'released', successorStepId: null })
-        .where(
-          and(
-            eq(coordinatorInput.id, row.id),
-            eq(coordinatorInput.state, 'pending'),
-            isNull(coordinatorInput.conversationId),
-          ),
-        )
-        .run();
       woke = true;
-    }
-    for (const row of claimed) {
-      const { delegated } = stopClaimedChiefStep(deps, thread, row, now);
-      if (!delegated) woke = true;
     }
     if (live.length === 0) {
       stopThreadBackgroundComputerCalls(deps, thread.id);
@@ -829,86 +501,30 @@ export function stopProjectChiefTurns(
   if (woke) deps.machineHub?.wake(teamId);
 }
 
-function stopClaimedChiefStep(
-  deps: ChiefTurnDeps,
-  thread: typeof chiefThread.$inferSelect,
-  head: StepRow,
-  now: number,
-  { dead = false }: { dead?: boolean } = {},
-): { delegated: boolean } {
-  const threadId = thread.id;
-  const requested = deps.db
-    .select()
-    .from(stopPending)
-    .where(eq(stopPending.conversationId, threadId))
-    .get();
-  const abandoned = dead || claimIsDead(deps.db, head, now);
-  const ignored =
-    requested?.stepId === head.id && now - requested.createdAt >= CHIEF_TURN_STOP_GRACE_MS;
-  if (!abandoned && !ignored) {
-    deps.db
-      .insert(stopPending)
-      .values({ conversationId: threadId, stepId: head.id, discard: false, createdAt: now })
-      .onConflictDoUpdate({
-        target: stopPending.conversationId,
-        set: {
-          stepId: head.id,
-          discard: false,
-          createdAt: requested?.stepId === head.id ? requested.createdAt : now,
-        },
-      })
-      .run();
-    stopThreadBackgroundComputerCalls(deps, threadId);
-    deps.machineHub?.stopSignal(thread.teamId, head.id);
-    signalCoordinator(threadId, 'stop');
-    return { delegated: true };
-  }
-  endChiefStepAsStopped(deps, thread, head, now, 'executor lost');
-  return { delegated: false };
-}
-
 export function endChiefStepAsStopped(
   deps: ChiefTurnDeps,
   thread: typeof chiefThread.$inferSelect,
   head: StepRow,
   now: number,
-  memoryEditReason?: string,
+  _memoryEditReason?: string,
 ): void {
   const threadId = thread.id;
-  deps.db
-    .update(step)
-    .set({ status: 'stopped', finishedAt: now, archiveStop: null })
-    .where(eq(step.id, head.id))
-    .run();
-  clearRelayResponsiveness(deps.db, head.id);
-  deps.db.delete(stopPending).where(eq(stopPending.stepId, head.id)).run();
+  deps.db.transaction(() => {
+    releaseInput(deps.db, head.id);
+  });
   stopThreadBackgroundComputerCalls(deps, threadId);
-  releaseUnconsumedSteer(deps.db, head);
-  settleMemoryEditTurn(deps.db, head, 'stopped', memoryEditReason);
-  deps.machineHub?.stopSignal(thread.teamId, head.id);
-  runAfterCommit(deps, 'chiefStopCoordinator', () => signalCoordinator(threadId, 'stop'));
-  settleChiefActiveRun(deps.db, threadId);
-  const stopped = deps.db.select().from(step).where(eq(step.id, head.id)).get();
-  if (stopped) publishStepRow(deps, stopped);
-  if (stopped) {
-    const scheduled = { ...stopped, ...readSchedule(deps.db, stopped.id) };
-    if (scheduled.scheduleId !== null) settleScheduledStepOutcome(deps.db, scheduled, 'stopped');
-  }
+  // A claimed in-server turn is delegated to the runtime stop signal; keep activeRun pinned
+  // until the runtime settles it. Queued inputs are removed immediately and can settle now.
+  if (head.status !== 'claimed') settleChiefActiveRun(deps.db, threadId);
   recordChiefStop(deps, head);
+  // Signal after the stop row is committed: a running turn answers the signal by
+  // reading `fetchStop`, which looks for this row.
+  signalCoordinator(threadId, 'stop');
   cancelPendingQuestions(deps, threadId, CHIEF_TURN_END_REASON, { includeParked: true });
-  const orchestratedTodoId = orchestratedTodoIdOf(head.prompt);
-  if (orchestratedTodoId !== null && deps.hub !== undefined) {
-    const hub = deps.hub;
-    runAfterCommit(deps, 'publishOrchestratedTodoDoc', () => {
-      const orchestratedTodo = getTodo({ db: deps.db }, orchestratedTodoId);
-      if (orchestratedTodo?.phase === 'todo') {
-        hub.publishTodoDoc(orchestratedTodo.teamId, orchestratedTodo);
-      }
-    });
-  }
-  if (stopped) {
-    runAfterCommit(deps, 'imTurnFinished', () => imTurnFinished(stopped, deps.db));
-  }
+  runAfterCommit(deps, 'imTurnFinished', () =>
+    imTurnFinished({ ...head, status: 'stopped' }, deps.db),
+  );
+  void now;
 }
 
 export function createdTodoIdOf(content: unknown): string | null {
@@ -957,12 +573,17 @@ export function recordChiefStop(
     if (todoRow) todos.push({ id: todoRow.id, seq: todoRow.seqNum, title: todoRow.title });
   }
   const content: ChiefTurnStoppedContent = { kind: CHIEF_TURN_STOPPED_KIND, todos };
+  const projectRow = db
+    .select({ projectId: chiefThread.projectId })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, stepRow.buildId))
+    .get();
   const row = {
     id: `${CHIEF_STOP_ROW_ID_PREFIX}${stepRow.id}`,
     threadId: stepRow.buildId,
     role: 'system' as const,
     content: JSON.stringify(content),
-    projectId: stepScopeProjectId(stepRow),
+    projectId: projectRow?.projectId ?? null,
     createdAt: nowMs(),
   };
   db.insert(chiefMessage)
@@ -974,3 +595,11 @@ export function recordChiefStop(
     .run();
   deps.convHub?.publishMessage(stepRow.buildId, row);
 }
+
+// Keep the side-table helper type-compatible for callers that still snapshot retired rows.
+export type RetiredStepRow = StepRow;
+export function snapshotRetiredStep(_db: Db, row: StepRow): RetiredStepRow {
+  return row;
+}
+
+export function publishRetiredStep(_deps: ChiefTurnDeps, _row: RetiredStepRow): void {}

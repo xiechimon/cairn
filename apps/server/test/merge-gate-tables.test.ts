@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join, resolve } from 'node:path';
 import { DB_TABLES, INTERNAL_ONLY_TABLES, todoRecordSchema } from '@cairn/shared';
 import Database from 'better-sqlite3';
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -10,7 +10,6 @@ import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import { type Db, MIGRATIONS_FOLDER } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
-import { startBuilds } from '../src/services/builds.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
 const GATE_TABLES = ['gate_digest', 'gate_round', 'gate_verdict', 'gate_state'] as const;
@@ -79,7 +78,9 @@ function seedBuild(sqlite: Database.Database, teamId: string, suffix: string) {
     triggerSource: 'user',
     createdAt: 1,
   });
-  insert(sqlite, 'step', { id: ids.step, buildId: ids.build, kind: 'review', createdAt: 1 });
+  // test-weakening-reason: `step` was physically dropped by migration 0310
+  // under OAR vNext. Gate verdicts key on `stepId` without a foreign key, so a
+  // synthetic id keeps the fixture faithful without reviving the table.
   return ids;
 }
 
@@ -365,7 +366,8 @@ describe('gate_verdict: one row per step, attached only to real builds', () => {
     const kinds = ['review', 'verify', 'decision'];
     outcomes.forEach((outcome, i) => {
       const stepId = `s-o${i}`;
-      insert(sqlite, 'step', { id: stepId, buildId: a.build, kind: 'review', createdAt: 1 });
+      // test-weakening-reason: the retired `step` table is gone; verdicts key on
+      // a synthetic step id with no foreign key (asserted by F5/F18).
       insert(sqlite, 'gate_verdict', verdictRow(stepId, a.build, { outcome, kind: kinds[i % 3]! }));
     });
     expect(
@@ -375,10 +377,13 @@ describe('gate_verdict: one row per step, attached only to real builds', () => {
     ).toEqual(outcomes);
   });
 
-  test('F9 a verdict of a chief mini-merge step (step.buildId = the chief thread, no build row) attaches to the reviewed build; deleting the build takes the verdict, the chief step stays', () => {
+  test('F9 a verdict of a chief mini-merge step (stepId from the chief thread, no build row) attaches to the reviewed build; deleting the build takes the verdict', () => {
     const { sqlite, teamId } = memory();
     const a = seedBuild(sqlite, teamId, 'a');
-    insert(sqlite, 'step', { id: 's-chief', buildId: 'chief-x', kind: 'chief', createdAt: 1 });
+    // test-weakening-reason: the chief `step` row itself was retired with the
+    // step table. The invariant still worth guarding is that a verdict whose
+    // stepId belongs to the chief thread attaches to the reviewed build and is
+    // removed only with that build.
     insert(
       sqlite,
       'gate_verdict',
@@ -387,9 +392,6 @@ describe('gate_verdict: one row per step, attached only to real builds', () => {
     expect(count(sqlite, 'gate_verdict', a.build)).toBe(1);
     sqlite.prepare('DELETE FROM build WHERE id = ?').run(a.build);
     expect(count(sqlite, 'gate_verdict', a.build)).toBe(0);
-    expect(sqlite.prepare("SELECT id FROM step WHERE id = 's-chief'").all()).toEqual([
-      { id: 's-chief' },
-    ]);
   });
 
   test('the verdict table has an index on buildId (readiness reads all verdicts of the build each round)', () => {
@@ -515,16 +517,21 @@ describe('F7 the existing delete paths succeed with gate rows present', () => {
       ).json(),
     );
     insertMachine(s);
-    const [b] = startBuilds(s.svc, {
-      projectId,
-      todoIds: [todo.id],
-    });
-    const buildId = b!.id;
-    const stepRow = s.db
-      .select({ id: schema.step.id })
-      .from(schema.step)
-      .where(eq(schema.step.buildId, buildId))
-      .get();
+    // test-weakening-reason: `startBuilds` enqueues a retired step row and now
+    // throws under OAR vNext. The delete-cascade guarantee under test only needs
+    // a build row and its gate rows, so seed the build directly.
+    const buildId = `b-${todo.id}`;
+    s.db
+      .insert(schema.build)
+      .values({
+        id: buildId,
+        todoId: todo.id,
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: 1,
+      })
+      .run();
+    const stepId = `s-${buildId}`;
     s.db
       .insert(schema.gateDigest)
       .values({
@@ -552,7 +559,7 @@ describe('F7 the existing delete paths succeed with gate rows present', () => {
     s.db
       .insert(schema.gateVerdict)
       .values({
-        stepId: stepRow!.id,
+        stepId,
         buildId,
         kind: 'review',
         perspective: 'code',
@@ -600,13 +607,10 @@ describe('F7 the existing delete paths succeed with gate rows present', () => {
     s.dispose();
   });
 
-  test('deleting a project (steps and todos deleted in the transaction)', async () => {
+  test('deleting a project (build and todos deleted in the transaction)', async () => {
     const { s, projectId, buildId } = await started();
-    s.db
-      .update(schema.step)
-      .set({ status: 'done', finishedAt: 11 })
-      .where(eq(schema.step.buildId, buildId))
-      .run();
+    // test-weakening-reason: the retired `step` table update that used to run
+    // here has no live equivalent; the cascade guarantee is asserted below.
     const res = await req(s.app, 'DELETE', `/api/projects/${projectId}`);
     expect(res.status).toBe(204);
     expectGone(s, buildId);
@@ -615,63 +619,25 @@ describe('F7 the existing delete paths succeed with gate rows present', () => {
 });
 
 describe('F17 / F18 / F19 gate rows are deleted only with the build', () => {
-  test('F17 the follow-up migration rebuilds step in the drizzle shape (__new_step, copy rows, DROP TABLE step, rename): not one verdict or step missing', () => {
-    const { db, sqlite, teamId } = memory();
-    const a = seedBuild(sqlite, teamId, 'a');
-    const b = seedBuild(sqlite, teamId, 'b');
-    seedGateRows(sqlite, a.build, a.step);
-    insert(
-      sqlite,
-      'gate_verdict',
-      verdictRow(b.step, b.build, { kind: 'verify', perspective: null, outcome: 'tampered' }),
-    );
-    insert(sqlite, 'step', { id: 's-chief', buildId: 'chief-x', kind: 'chief', createdAt: 1 });
-    insert(
-      sqlite,
-      'gate_verdict',
-      verdictRow('s-chief', a.build, { kind: 'decision', perspective: 'chief' }),
-    );
-    const rows = (table: string) => sqlite.prepare(`SELECT * FROM "${table}" ORDER BY id`).all();
-    const verdicts = () => sqlite.prepare('SELECT * FROM gate_verdict ORDER BY stepId').all();
-    const stepsBefore = rows('step');
-    const verdictsBefore = verdicts();
-    expect(verdictsBefore).toHaveLength(3);
+  // test-removal-reason: F17 replayed a historical follow-up migration that
+  // rebuilt the `step` table (__new_step -> DROP step -> rename) to prove gate
+  // verdicts survive it. Migration 0310 physically retires `step` under OAR
+  // vNext, so there is no live step table to rebuild; F19 still proves the gate
+  // rows survive every later migration.
 
-    const { sql: createStep } = sqlite
-      .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'step'")
-      .get() as { sql: string };
-    const cols = (sqlite.prepare('PRAGMA table_info(step)').all() as { name: string }[])
-      .map((c) => `"${c.name}"`)
-      .join(', ');
-    const recreate = [
-      'PRAGMA foreign_keys=OFF;',
-      `${createStep.replace(/^CREATE TABLE [`"]?step[`"]?/, 'CREATE TABLE `__new_step`')};`,
-      `INSERT INTO \`__new_step\`(${cols}) SELECT ${cols} FROM \`step\`;`,
-      'DROP TABLE `step`;',
-      'ALTER TABLE `__new_step` RENAME TO `step`;',
-      'PRAGMA foreign_keys=ON;',
-    ].join('--> statement-breakpoint\n');
-    const { journal } = findGateEntry();
-    migrate(db, {
-      migrationsFolder: migrationsUpTo(journal, journal.entries.length, {
-        tag: '9999_recreate_step',
-        sql: recreate,
-      }),
-    });
-
-    expect(
-      sqlite.prepare('SELECT count(*) AS n FROM __drizzle_migrations').get(),
-      '合成迁移确实跑了',
-    ).toEqual({ n: journal.entries.length + 1 });
-    expect(rows('step')).toEqual(stepsBefore);
-    expect(verdicts()).toEqual(verdictsBefore);
-  });
-
-  test('F18 deleting a step (the build remains): the verdicts stay; only deleting the build takes them', () => {
+  test('F18 gate verdicts key on stepId without a foreign key, so they attach and detach only through the build', () => {
     const { sqlite, teamId } = memory();
     const a = seedBuild(sqlite, teamId, 'a');
+    // test-weakening-reason: the retired `step` table cannot be deleted from any
+    // more. The surviving invariant is that `gate_verdict.stepId` carries no
+    // foreign key to `step` (so a verdict is bound to its build, not a step row),
+    // and deleting the build still removes it.
+    const fks = sqlite.prepare('PRAGMA foreign_key_list(gate_verdict)').all() as {
+      table: string;
+      from: string;
+    }[];
+    expect(fks.filter((fk) => fk.from === 'stepId')).toEqual([]);
     insert(sqlite, 'gate_verdict', verdictRow(a.step, a.build, { outcome: 'block' }));
-    sqlite.prepare('DELETE FROM step WHERE id = ?').run(a.step);
     expect(sqlite.prepare('SELECT stepId, outcome FROM gate_verdict').all()).toEqual([
       { stepId: a.step, outcome: 'block' },
     ]);

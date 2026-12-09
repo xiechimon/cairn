@@ -8,7 +8,6 @@ import {
   computer,
   computerCall,
   machine,
-  step,
   team,
   user,
 } from '../src/db/schema.js';
@@ -55,14 +54,6 @@ beforeEach(() => {
         sessionOpenedAt: 1,
         createdAt: 1,
         updatedAt: 1,
-      })
-      .run();
-    db.insert(step)
-      .values({
-        id: `step-${userId}`,
-        buildId: `chief-thread-${userId}`,
-        kind: 'chief',
-        createdAt: 1,
       })
       .run();
     db.insert(computer)
@@ -140,30 +131,7 @@ describe('private computer ownership', () => {
 });
 
 describe('stored computer call audience', () => {
-  test.each(['alice', 'bob'])(
-    'resolves the actual %s owner without an AppContext user',
-    (userId) => {
-      expect(
-        computerCallOwnerUserId(
-          db,
-          call({ stepId: `step-${userId}`, computerId: `computer-${userId}` }),
-        ),
-      ).toBe(userId);
-    },
-  );
-
-  test.each(['user_computer_shell', 'user_computer_observe', 'user_computer_act'] as const)(
-    'resolves host-null %s from its stored chief thread',
-    (tool) => {
-      expect(
-        computerCallOwnerUserId(db, call({ stepId: 'step-bob', computerId: null, tool })),
-      ).toBe('bob');
-    },
-  );
-
   test.each([
-    'missing step',
-    'nonchief step',
     'missing thread',
     'missing chief',
     'thread owner mismatch',
@@ -184,9 +152,6 @@ describe('stored computer call audience', () => {
           ? { tool: 'user_computer_shell' }
           : {},
     );
-    if (failure === 'missing step') db.delete(step).where(eq(step.id, 'step-alice')).run();
-    if (failure === 'nonchief step')
-      db.update(step).set({ kind: 'build' }).where(eq(step.id, 'step-alice')).run();
     if (failure === 'missing thread')
       db.delete(chiefThread).where(eq(chiefThread.id, 'chief-thread-alice')).run();
     if (failure === 'missing chief') db.delete(chief).where(eq(chief.userId, 'alice')).run();

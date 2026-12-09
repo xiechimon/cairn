@@ -25,7 +25,9 @@ import {
   syncTeamMemoryEntries,
   teamMemoryLines,
 } from '../services/team-memory.js';
-import type { MemoryFlush } from './runtime/compaction.js';
+export interface MemoryFlush {
+  run(transcript: string, summarize: (prompt: string) => Promise<string>): Promise<void>;
+}
 
 type FlushDb = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
 interface FlushScope {

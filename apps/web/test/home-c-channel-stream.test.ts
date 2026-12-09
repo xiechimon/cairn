@@ -54,4 +54,17 @@ describe('a project channel conversation', () => {
   it('a finished greeting whose message has not arrived yet shows nothing, not the fallback', () => {
     expect(channelStream([], FALLBACK, false)).toEqual([]);
   });
+
+  it('keeps the opening fallback greeting above the owner first message when no server greeting exists', () => {
+    const stream = mapChiefStream([{ id: 'u1', role: 'user', content: '你好', createdAt: 1 }]);
+    expect(channelStream(stream, FALLBACK, false, false, false)).toEqual([
+      { kind: 'robot', markdown: FALLBACK, seconds: '' },
+      ...stream,
+    ]);
+  });
+
+  it('does not prepend the fallback greeting when earlier messages exist above the page', () => {
+    const stream = mapChiefStream([{ id: 'u1', role: 'user', content: '你好', createdAt: 1 }]);
+    expect(channelStream(stream, FALLBACK, false, false, true)).toEqual(stream);
+  });
 });

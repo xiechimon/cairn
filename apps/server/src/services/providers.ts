@@ -18,16 +18,9 @@ import {
   PROVIDER_XAI_PRESET,
   type ProviderPreset,
   type ProviderRecord,
-  type SecretBox,
   topModelsSchema,
 } from '@cairn/shared';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import {
-  builtinModelIds,
-  inServerThinking,
-  piThinking,
-  type ThinkingChoice,
-} from '../coordinator/runtime/provider.js';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
@@ -40,10 +33,6 @@ import {
   project,
   provider,
   routingRule,
-  step,
-  stepQuota,
-  stepRoute,
-  stepUsage,
   team,
   teamTopModels,
   todo,
@@ -63,6 +52,12 @@ import {
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { getModelLiveness } from './model-liveness.js';
 import {
+  builtinModelIds,
+  inServerThinking,
+  piThinking,
+  type ThinkingChoice,
+} from './provider-catalog.js';
+import {
   nextProviderVersion,
   providerCredentialId,
   replaceProviderCredential,
@@ -71,10 +66,8 @@ import {
 import { providerHealth } from './provider-health.js';
 import {
   assertProviderIdFree,
-  createProvider,
   getProviderRow,
   normalizeProviderModels,
-  openProviderKey,
   type ProviderBody,
   type ProviderDeps,
   toProviderRecord,
@@ -481,60 +474,17 @@ function renameTokenUsageKeys(db: Db, scopeIds: readonly string[], from: string,
   }
 }
 
-function renameStepUsageKeys(db: Db, stepIds: readonly string[], from: string, to: string): void {
-  if (stepIds.length === 0) return;
-  const rows = db
-    .select()
-    .from(stepUsage)
-    .where(inArray(stepUsage.stepId, [...stepIds]))
-    .all()
-    .filter((row) => renamedModelKey(row.model, from, to) !== null);
-  for (const row of rows) {
-    const model = renamedModelKey(row.model, from, to);
-    if (model === null) continue;
-    const existing = db
-      .select()
-      .from(stepUsage)
-      .where(and(eq(stepUsage.stepId, row.stepId), eq(stepUsage.model, model)))
-      .get();
-    if (existing === undefined) {
-      db.update(stepUsage)
-        .set({ model })
-        .where(and(eq(stepUsage.stepId, row.stepId), eq(stepUsage.model, row.model)))
-        .run();
-      continue;
-    }
-    db.update(stepUsage)
-      .set({
-        input: existing.input + row.input,
-        output: existing.output + row.output,
-        cacheRead: existing.cacheRead + row.cacheRead,
-        cacheWrite: existing.cacheWrite + row.cacheWrite,
-        cacheWrite1h: existing.cacheWrite1h + row.cacheWrite1h,
-        mirroredTokens: existing.mirroredTokens + row.mirroredTokens,
-        contextTokens: existing.contextTokens ?? row.contextTokens,
-        contextWindow: existing.contextWindow ?? row.contextWindow,
-        compactAt: existing.compactAt ?? row.compactAt,
-      })
-      .where(and(eq(stepUsage.stepId, row.stepId), eq(stepUsage.model, model)))
-      .run();
-    db.delete(stepUsage)
-      .where(and(eq(stepUsage.stepId, row.stepId), eq(stepUsage.model, row.model)))
-      .run();
-  }
-}
-
 function renameChiefTurnUsageKeys(
   db: Db,
-  stepIds: readonly string[],
+  threadIds: readonly string[],
   from: string,
   to: string,
 ): void {
-  if (stepIds.length === 0) return;
+  if (threadIds.length === 0) return;
   const rows = db
     .select()
     .from(chiefTurnUsage)
-    .where(inArray(chiefTurnUsage.stepId, [...stepIds]))
+    .where(inArray(chiefTurnUsage.threadId, [...threadIds]))
     .all()
     .filter((row) => renamedModelKey(row.model, from, to) !== null);
   for (const row of rows) {
@@ -543,12 +493,12 @@ function renameChiefTurnUsageKeys(
     const existing = db
       .select()
       .from(chiefTurnUsage)
-      .where(and(eq(chiefTurnUsage.stepId, row.stepId), eq(chiefTurnUsage.model, model)))
+      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, model)))
       .get();
     if (existing === undefined) {
       db.update(chiefTurnUsage)
         .set({ model })
-        .where(and(eq(chiefTurnUsage.stepId, row.stepId), eq(chiefTurnUsage.model, row.model)))
+        .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, row.model)))
         .run();
       continue;
     }
@@ -564,10 +514,10 @@ function renameChiefTurnUsageKeys(
         contextWindow: existing.contextWindow ?? row.contextWindow,
         compactAt: existing.compactAt ?? row.compactAt,
       })
-      .where(and(eq(chiefTurnUsage.stepId, row.stepId), eq(chiefTurnUsage.model, model)))
+      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, model)))
       .run();
     db.delete(chiefTurnUsage)
-      .where(and(eq(chiefTurnUsage.stepId, row.stepId), eq(chiefTurnUsage.model, row.model)))
+      .where(and(eq(chiefTurnUsage.threadId, row.threadId), eq(chiefTurnUsage.model, row.model)))
       .run();
   }
 }
@@ -600,72 +550,23 @@ function renameProviderReferences(db: Db, teamId: string, from: string, to: stri
       .run();
   }
 
-  db.update(stepRoute)
-    .set({ provider: to })
-    .where(and(eq(stepRoute.teamId, teamId), eq(stepRoute.provider, from)))
-    .run();
-
-  const scopeIds = [
-    ...db
-      .select({ id: build.id })
-      .from(build)
-      .innerJoin(todo, eq(build.todoId, todo.id))
-      .where(eq(todo.teamId, teamId))
-      .all(),
-    ...db
-      .select({ id: chiefThread.id })
-      .from(chiefThread)
-      .where(eq(chiefThread.teamId, teamId))
-      .all(),
-  ].map((row) => row.id);
+  const buildIds = db
+    .select({ id: build.id })
+    .from(build)
+    .innerJoin(todo, eq(build.todoId, todo.id))
+    .where(eq(todo.teamId, teamId))
+    .all()
+    .map((row) => row.id);
+  const threadIds = db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(eq(chiefThread.teamId, teamId))
+    .all()
+    .map((row) => row.id);
+  const scopeIds = [...buildIds, ...threadIds];
   if (scopeIds.length > 0) {
-    const steps = db
-      .select({
-        id: step.id,
-        fallback: stepQuota.fallback,
-        quotaBlock: stepQuota.quotaBlock,
-        ranModel: stepQuota.ranModel,
-      })
-      .from(step)
-      .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-      .where(inArray(step.buildId, scopeIds))
-      .all();
-    for (const row of steps) {
-      const stored = row.fallback;
-      let fallback: typeof stored | undefined;
-      if (stored !== null && stored !== undefined) {
-        const model =
-          stored.model?.provider === from
-            ? { provider: to, modelId: stored.model.modelId }
-            : stored.model;
-        const tried = stored.tried.map((key) => renamedModelKey(key, from, to) ?? key);
-        if (model !== stored.model || tried.some((key, i) => key !== stored.tried[i])) {
-          fallback = { ...stored, model, tried };
-        }
-      }
-      const quotaBlock =
-        row.quotaBlock !== null && row.quotaBlock.providerId === from
-          ? { ...row.quotaBlock, providerId: to }
-          : undefined;
-      const ranModel =
-        row.ranModel !== null && row.ranModel.provider === from
-          ? { ...row.ranModel, provider: to }
-          : undefined;
-      if (fallback === undefined && quotaBlock === undefined && ranModel === undefined) continue;
-      db.update(stepQuota)
-        .set({
-          ...(fallback !== undefined ? { fallback } : {}),
-          ...(quotaBlock !== undefined ? { quotaBlock } : {}),
-          ...(ranModel !== undefined ? { ranModel } : {}),
-        })
-        .where(eq(stepQuota.stepId, row.id))
-        .run();
-    }
-
     renameTokenUsageKeys(db, scopeIds, from, to);
-    const stepIds = steps.map((row) => row.id);
-    renameStepUsageKeys(db, stepIds, from, to);
-    renameChiefTurnUsageKeys(db, stepIds, from, to);
+    renameChiefTurnUsageKeys(db, threadIds, from, to);
   }
 
   const topModelsRow = db

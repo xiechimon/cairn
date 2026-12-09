@@ -256,8 +256,7 @@ function makeRecord(over: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
-const DETAIL_HREF = '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=16';
-const DETAIL_LANDING = '/app?scenario=16&thread=7ve0iOkQ-JBpSL98zSiGc';
+const TASKS_HREF = '/app?scenario=16&pane=tasks';
 
 test.describe('push notification click loop (XMON-106)', () => {
   test('T1: click with an open window → client-side routing to href, no full reload, pending slot cleared', async ({
@@ -272,10 +271,10 @@ test.describe('push notification click loop (XMON-106)', () => {
       window.__stay = 'no-reload';
     });
 
-    await dispatchNotificationClick(worker, DETAIL_HREF);
+    await dispatchNotificationClick(worker, TASKS_HREF);
 
-    await expect.poll(() => page.url()).toContain(DETAIL_LANDING);
-    await expect(page.getByTestId('side-chat')).toBeVisible();
+    await expect.poll(() => page.url()).toContain('pane=tasks');
+    await expect(page.getByRole('complementary', { name: '任务' })).toBeVisible();
 
     expect(await page.evaluate(() => window.__stay)).toBe('no-reload');
 
@@ -303,16 +302,16 @@ test.describe('push notification click loop (XMON-106)', () => {
     await patchWindowPrimitives(worker);
 
     await page.goto('data:text/html,<p>gone</p>');
-    await dispatchNotificationClick(worker, DETAIL_HREF);
+    await dispatchNotificationClick(worker, TASKS_HREF);
 
     await expect
       .poll(() => worker.evaluate(() => (self as unknown as Record<string, unknown>).__opened))
-      .toEqual([DETAIL_HREF]);
+      .toEqual([TASKS_HREF]);
 
     const woken = await context.newPage();
     await woken.goto('/app?scenario=01');
-    await expect.poll(() => woken.url()).toContain(DETAIL_LANDING);
-    await expect(woken.getByTestId('side-chat')).toBeVisible();
+    await expect.poll(() => woken.url()).toContain('pane=tasks');
+    await expect(woken.getByRole('complementary', { name: '任务' })).toBeVisible();
     await expect
       .poll(() =>
         woken.evaluate(async () => {

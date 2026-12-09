@@ -159,8 +159,6 @@ test('every row leads with the same 28px box and no tile: a checkbox when it can
     'background-color',
     'rgba(0, 0, 0, 0)',
   );
-  await failed.locator('[data-slot="task-row-why"]').click();
-  await expect(page).toHaveURL(/thread=home-c-failed/);
 });
 
 test('Up next, Scheduled and Done tabs list their own entries', async ({ page }) => {
@@ -196,13 +194,6 @@ test('a schedule row opens a small editor next to it, not a dialog', async ({ pa
   await expect(editor).toHaveCSS('width', '320px');
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
-});
-
-test('a row opens its thread in the side chat', async ({ page }) => {
-  await page.goto(`${HOME}&pane=tasks`);
-  await panel(page).getByText('Orb canary round 7').click();
-  await expect(page).toHaveURL(/[?&]thread=home-c-working-c/);
-  await expect(page.getByTestId('side-chat')).toContainText('Orb canary round 7');
 });
 
 test('the plus button opens an inline add input; Escape closes it; without a server to save to, submit hands the text to the composer', async ({
@@ -875,7 +866,7 @@ test('Made lists finished documents with the opening line of each report and lea
         '## Export formats\n\nParquet halves the file size of CSV, see [the benchmark](https://example.com/bench).\n\n- Parquet keeps types',
     }),
   };
-  const page0 = { chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null };
+  const page0 = { chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
   await mockLive(page, { threads: [THREAD], messages: [], todos: [research, merged] }, (path, _route, json) =>
     path === '/api/conversations/build-research/messages' ? json({ messages: [report], ...page0 }) : undefined,
   );
@@ -1188,9 +1179,5 @@ test('related DAG tasks cluster below their parent and clicking a relation link 
     () => document.documentElement.scrollWidth <= window.innerWidth,
   );
   expect(overflow).toBe(true);
-
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await childLink.click();
-  await expect(page).toHaveURL(/[?&]thread=todo-schema/);
 });
 

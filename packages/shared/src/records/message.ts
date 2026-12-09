@@ -14,6 +14,7 @@ import { workspaceFilePathSchema } from '../protocol/workspace-file.js';
 import { activeRunSchema } from './chief.js';
 import { epochMs, recordId } from './common.js';
 import { stepActivitySchema } from './step.js';
+import { oarSessionStatusSchema } from './stream.js';
 
 export const messageRoleSchema = z.enum(['system', 'user', 'assistant']);
 export type MessageRole = z.infer<typeof messageRoleSchema>;
@@ -139,8 +140,6 @@ export const chiefDigestContentSchema = z.object({
   items: z.array(chiefDigestItemSchema),
 });
 export type ChiefDigestContent = z.infer<typeof chiefDigestContentSchema>;
-
-export const CHIEF_REPORT_ROW_ID_PREFIX = 'chief-report-';
 
 export const CHIEF_TURN_STOPPED_KIND = 'chief_turn_stopped';
 export const chiefTurnStoppedContentSchema = z.object({
@@ -311,6 +310,8 @@ export const runnerOfflineContentSchema = z.object({
       seqNum: z.number().int(),
       title: z.string(),
       state: z.enum(['waiting', 'started', 'moved', 'gone']),
+      // OAR sessions the server parked while the Runner is away.
+      oarStatus: oarSessionStatusSchema.nullable().optional(),
     }),
   ),
   backAt: z.number().nullable(),
@@ -488,12 +489,6 @@ export function buildReworkNewBranchNote(input: {
   });
 }
 
-export function buildMergedPrGuardNote(input: { prNumber: number; prUrl: string | null }): string {
-  const url =
-    input.prUrl !== null ? fill(UI_SHARED['message.pr_url'].zh, { url: input.prUrl }) : '';
-  return fill(UI_SHARED['message.merged_pr_guard_note'].zh, { n: input.prNumber, url });
-}
-
 export function buildSecondPrWarningNote(input: {
   prNumber: number;
   mergedPrNumber: number;
@@ -508,14 +503,6 @@ export function buildSecondPrWarningNote(input: {
     merged: input.mergedPrNumber,
     url,
   });
-}
-
-export function mergedPrGuardNoteRowId(buildId: string): string {
-  return `merged-pr-guard-${buildId}`;
-}
-
-export function secondPrWarningNoteRowId(buildId: string): string {
-  return `second-pr-warn-${buildId}`;
 }
 
 export function projectRenamedNote(input: { from: string; to: string }): string {
@@ -545,7 +532,6 @@ export const conversationMessagesResponseSchema = z.object({
   messages: z.array(transcriptRowSchema),
   chips: z.unknown(),
   historyEpoch: z.number().int(),
-  steerPending: z.array(z.unknown()),
   queuedMessages: z
     .array(
       z.object({

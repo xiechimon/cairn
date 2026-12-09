@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES, SESSION_FILE_NAME, SESSION_JSONL_MAX_BYTES } from '@cairn/shared';
+import { ATTACHMENT_MAX_BYTES } from '@cairn/shared';
 import type { Context, MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
@@ -9,30 +9,14 @@ const DEFAULT_BODY_BYTES = 2 * MIB;
 const MULTIPART_BODY_BYTES = ATTACHMENT_MAX_BYTES + 64 * KIB;
 
 function budgetOf(c: Context): number {
-  const upload = c.get('machineUpload');
-  if (upload !== undefined) {
-    switch (upload.name) {
-      case SESSION_FILE_NAME:
-        return SESSION_JSONL_MAX_BYTES;
-      default:
-        return 32 * MIB;
-    }
-  }
-
   switch (routePath(c, -1)) {
     case '/api/teams/:teamId/computers/:computerId/screen':
     case '/api/teams/:teamId/computers/:computerId/control':
       return 4 * KIB;
-    case '/api/machine/upload-urls/:stepId':
-      return 64 * KIB;
     case '/api/machine/computer-skills':
       return 16 * MIB;
     case '/api/machine/computer-skills/files':
       return 4 * MIB;
-    case '/api/machine/workspaces/:conversationId/blobs/:digest':
-      return 6 * MIB;
-    case '/api/machine/workspaces/:conversationId/wip-bundle':
-      return 26 * MIB;
     case '/api/machine/antigravity/verify':
       return 128 * KIB;
     case '/api/machine/antigravity/login/event':
@@ -40,9 +24,6 @@ function budgetOf(c: Context): number {
     case '/api/teams/:id/machines/:mid/antigravity/login/submit':
     case '/api/teams/:id/machines/:mid/antigravity/login/cancel':
       return 16 * KIB;
-    case '/api/machine/done/:stepId':
-    case '/api/machine/tool/:stepId':
-      return 16 * MIB;
     case '/api/machine/computer/:callId':
       return 24 * MIB;
     case '/api/machine/computer/:callId/attachment':

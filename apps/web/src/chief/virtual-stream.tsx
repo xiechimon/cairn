@@ -5,14 +5,15 @@ import {
   useVirtualizer,
   type VirtualItem,
 } from '@tanstack/react-virtual';
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { FOLLOW_THRESHOLD } from '../components/chat/jump-to-latest.js';
 import {
   useMessageScroller,
   useMessageScrollerScrollable,
 } from '../components/ui/message-scroller.js';
 import { safeSessionStorage } from '../safe-storage.js';
-import { useReaderLeft } from './reader-follow.js';
+import { useReaderLeft, useSetReaderLeft } from './reader-follow.js';
 
 const ESTIMATED_ROW_HEIGHT = 120;
 const OVERSCAN = 4;
@@ -31,6 +32,8 @@ interface StreamSnapshot {
   items: VirtualItem[];
   rect: Rect | null;
   scrollMargin: number;
+  scrollTop?: number;
+  atBottom?: boolean;
 }
 
 const snapshots = new Map<string, StreamSnapshot>();
@@ -83,6 +86,11 @@ export function VirtualStream({
   const { end } = useMessageScrollerScrollable();
   const { scrollToEnd } = useMessageScroller();
   const readerLeft = useReaderLeft();
+  const setReaderLeft = useSetReaderLeft();
+  const restoreScrollTop =
+    focusIndex === null && restored?.atBottom === false && typeof restored.scrollTop === 'number'
+      ? restored.scrollTop
+      : null;
   const virtualizer = useVirtualizer({
     count: keys.length,
     getScrollElement: () => scrollViewportOf(listRef.current),
@@ -92,17 +100,26 @@ export function VirtualStream({
     rangeExtractor: useCallback((range: Range) => keepMounted(range, pinned), [pinned]),
     anchorTo: 'end',
     initialOffset:
-      focusIndex !== null ? focusIndex * ESTIMATED_ROW_HEIGHT : Number.MAX_SAFE_INTEGER,
+      focusIndex !== null
+        ? focusIndex * ESTIMATED_ROW_HEIGHT
+        : (restoreScrollTop ?? Number.MAX_SAFE_INTEGER),
     initialMeasurementsCache: restored?.items ?? [],
     ...(restored?.rect != null ? { initialRect: restored.rect } : {}),
-    scrollEndThreshold: readerLeft ? -1 : FOLLOW_THRESHOLD,
+    scrollEndThreshold: readerLeft || restoreScrollTop !== null ? -1 : FOLLOW_THRESHOLD,
     scrollMargin,
   });
   const measureNewestRow = useCallback(
     (node: HTMLDivElement | null) => {
       virtualizer.measureElement(node);
-      if (node !== null)
-        virtualizer.resizeItem(virtualizer.indexFromElement(node), node.offsetHeight);
+      if (node === null) return;
+      const index = virtualizer.indexFromElement(node);
+      const height = node.offsetHeight;
+      // The virtualizer's resize callback calls React's flushSync. Running it
+      // from a commit-phase ref makes React warn, so resize in the following
+      // microtask: still before paint, but outside the render commit.
+      queueMicrotask(() => {
+        if (node.isConnected) virtualizer.resizeItem(index, height);
+      });
     },
     [virtualizer],
   );
@@ -119,6 +136,7 @@ export function VirtualStream({
     if (top !== scrollMargin) setScrollMargin(top);
   });
   const mountedRef = useRef(false);
+  const restoredScrollRef = useRef(restoreScrollTop);
   useLayoutEffect(() => {
     const first = !mountedRef.current;
     mountedRef.current = true;
@@ -128,18 +146,65 @@ export function VirtualStream({
     }
     if (!first) return;
     const viewport = scrollViewportOf(listRef.current);
-    if (viewport !== null) viewport.scrollTop = viewport.scrollHeight;
-  }, [focusIndex, virtualizer]);
-  useLayoutEffect(
-    () => () => {
+    if (viewport === null) return;
+    const targetTop = restoredScrollRef.current;
+    if (targetTop !== null) {
+      flushSync(() => setReaderLeft(true));
+      viewport.scrollTop = targetTop;
+      let cancelled = false;
+      let frames = 0;
+      const onUserInput = () => {
+        cancelled = true;
+      };
+      viewport.addEventListener('wheel', onUserInput, { once: true, passive: true });
+      viewport.addEventListener('pointerdown', onUserInput, { once: true, passive: true });
+      const settle = () => {
+        if (cancelled) return;
+        viewport.scrollTop = targetTop;
+        frames += 1;
+        if (frames < 3) requestAnimationFrame(settle);
+      };
+      requestAnimationFrame(settle);
+      return () => {
+        cancelled = true;
+        viewport.removeEventListener('wheel', onUserInput);
+        viewport.removeEventListener('pointerdown', onUserInput);
+      };
+    }
+    viewport.scrollTop = viewport.scrollHeight;
+  }, [focusIndex, setReaderLeft, virtualizer]);
+  useEffect(() => {
+    const viewport = scrollViewportOf(listRef.current);
+    const persist = () => {
+      const vp = scrollViewportOf(listRef.current);
+      const scrollTop = vp?.scrollTop;
+      const atBottom =
+        vp == null ? true : vp.scrollHeight - vp.scrollTop - vp.clientHeight <= FOLLOW_THRESHOLD;
       saveSnapshot(cacheKey, {
         items: virtualizer.takeSnapshot(),
         rect: virtualizer.scrollRect,
         scrollMargin: virtualizer.options.scrollMargin,
+        ...(scrollTop !== undefined ? { scrollTop } : {}),
+        atBottom,
       });
-    },
-    [cacheKey, virtualizer],
-  );
+    };
+    let timer = 0;
+    const onScroll = () => {
+      if (timer !== 0) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        persist();
+      }, 150);
+    };
+    viewport?.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('pagehide', persist);
+    return () => {
+      if (timer !== 0) window.clearTimeout(timer);
+      viewport?.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', persist);
+      persist();
+    };
+  }, [cacheKey, virtualizer]);
   return (
     <div
       ref={listRef}

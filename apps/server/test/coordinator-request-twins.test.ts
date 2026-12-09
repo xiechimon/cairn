@@ -5,17 +5,16 @@ import {
   build as buildTable,
   chiefMessage,
   project as projectTable,
-  step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
-import { applyStepFailure, type BuildDeps } from '../src/services/builds.js';
+import type { BuildDeps } from '../src/services/builds.js';
 import { createRequestTodo } from '../src/services/coordinator-request.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { sweepFailedRetries } from '../src/services/needs-you.js';
 import { ownershipOf } from '../src/services/owner.js';
-import { ctx, H, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
+import { ctx, H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { req } from './helpers.js';
 import { seedOwnerMessage } from './owner-message.js';
 
@@ -125,28 +124,6 @@ function twinNoticeOf(
 }
 
 describe('one live card per covered request (#5386)', () => {
-  test('re-quoting words a live sibling already covers is refused, nothing created', async () => {
-    const id = message(`${LONG_WORDS}。再调暗托盘图标。`);
-    await relay('create_todo', {
-      projectId: H.projectId,
-      messageIds: [id],
-      quotes: [`${LONG_WORDS}。`],
-    });
-    await relay('create_todo', {
-      projectId: H.projectId,
-      messageIds: [id],
-      quotes: ['再调暗托盘图标。'],
-    });
-    await expect(
-      relay('create_todo', {
-        projectId: H.projectId,
-        messageIds: [id],
-        quotes: [`${LONG_WORDS}。`],
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(H.s.db.select().from(todoTable).all()).toHaveLength(2);
-  });
-
   test('a second verbatim derive of a request the first copy still covers is refused', () => {
     const a = unstarted({ projectId: H.projectId, messageIds: [message(LONG_WORDS)] });
     unstarted({ projectId: H.projectId, sourceTodoId: a.id });
@@ -163,32 +140,6 @@ describe('one live card per covered request (#5386)', () => {
     const second = unstarted({ projectId: H.projectId, messageIds: [id] });
     expect(second.id).not.toBe(first.id);
     expect(row(second.id).request?.segments.map((segment) => segment.text)).toEqual([LONG_WORDS]);
-  });
-
-  test('a failed card continued by the same words is marked superseded, noticed, and blocks a third card', async () => {
-    const id = message(`${LONG_WORDS}。`);
-    const first = (await relay('create_todo', {
-      projectId: H.projectId,
-      messageIds: [id],
-      quotes: [`${LONG_WORDS}。`],
-    })) as { id: string };
-    H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, first.id)).run();
-    const continued = (await relay('create_todo', {
-      projectId: H.projectId,
-      messageIds: [id],
-      quotes: [`${LONG_WORDS}。`],
-    })) as { id: string; continued?: { predecessors: { id: string }[] } };
-    expect(row(first.id).supersededBy).toBe(continued.id);
-    expect(continued.continued?.predecessors.map((p) => p.id)).toEqual([first.id]);
-    expect(notices().some(twinNoticeOf(first.id, continued.id))).toBe(true);
-    await expect(
-      relay('create_todo', {
-        projectId: H.projectId,
-        messageIds: [id],
-        quotes: [`${LONG_WORDS}。`],
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(H.s.db.select().from(todoTable).all()).toHaveLength(2);
   });
 
   test('a verbatim re-issue of a failed card links old to new the same way', () => {
@@ -235,16 +186,11 @@ describe('a superseded failed card leaves the retry and needs-you paths', () => 
         createdAt: nowMs(),
       })
       .run();
-    const stepId = newRecordId();
     H.s.db
-      .insert(stepTable)
-      .values({ id: stepId, buildId, kind: 'session', status: 'claimed', createdAt: nowMs() })
+      .update(todoTable)
+      .set({ phase: 'failed', phaseAt: nowMs() })
+      .where(eq(todoTable.id, todoId))
       .run();
-    applyStepFailure(
-      { ...H.s.svc, reposDir: H.s.reposDir, box: H.s.secretBox } as BuildDeps,
-      H.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get()!,
-      'connection reset by peer',
-    );
     return { todoId };
   }
 

@@ -7,7 +7,6 @@ import {
   type TodoRecord,
 } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { composeWorkerSystemPrompt, WORKER_PLAIN_WORDS } from '../../daemon/src/step-prompt.js';
 import {
   build as buildTable,
   project as projectTable,
@@ -113,7 +112,7 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
       COORDINATOR_SYSTEM_PROMPT.indexOf('<work>'),
       COORDINATOR_SYSTEM_PROMPT.indexOf('</work>'),
     );
-    expect(work).toMatch(/places in a named project goes to create_todo there, even a lookup/);
+    expect(work).toMatch(/places in a named project goes to dispatch_task there, even a lookup/);
     const interjections = COORDINATOR_SYSTEM_PROMPT.slice(
       COORDINATOR_SYSTEM_PROMPT.indexOf('<interjections>'),
       COORDINATOR_SYSTEM_PROMPT.indexOf('</interjections>'),
@@ -137,18 +136,10 @@ describe('Coordinator core prompt, plain words, reply shape, and experiment poli
     expect(COORDINATOR_REMINDER_SILENCE).toContain('in the language they wrote in');
   });
 
-  test('forbids task numbers, tool names, and internal mechanics across coordinator and worker', () => {
+  test('forbids task numbers, tool names, and internal mechanics in coordinator prompt', () => {
     expect(COORDINATOR_SYSTEM_PROMPT).toMatch(/never write a task number such as #142/);
     for (const word of ['a tool name', 'helpers', 'sub-agents', 'checkpoints', 'sessions'])
       expect(COORDINATOR_SYSTEM_PROMPT).toContain(word);
-
-    expect(composeWorkerSystemPrompt(null, undefined)).toContain(WORKER_PLAIN_WORDS);
-    expect(
-      composeWorkerSystemPrompt('Build features.', undefined, {
-        project: { name: 'web', instructions: 'Use pnpm.' },
-      }),
-    ).toContain(WORKER_PLAIN_WORDS);
-    expect(WORKER_PLAIN_WORDS).toContain('#142');
   });
 
   test('talking block asks for a short spoken answer first while keeping structured forms available', () => {

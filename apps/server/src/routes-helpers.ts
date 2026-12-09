@@ -16,7 +16,6 @@ import { type agentMemory, project } from './db/schema.js';
 import { sha256Hex } from './lib/crypto.js';
 import { notFound } from './lib/errors.js';
 import { type ResolvedGitAuth, resolveGitAuth } from './services/credentials.js';
-import { hcServiceOf } from './services/hc-terminal-socket.js';
 import { assertDeviceActive } from './services/paired-devices.js';
 import { isPersonalSpace } from './services/personal-space.js';
 
@@ -114,7 +113,6 @@ export function svcOf(ctx: AppContext) {
     user: ctx.user,
     vapidKeys: ctx.vapidKeys,
     convHub: ctx.convHub,
-    hcService: hcServiceOf(ctx),
     reposDir: ctx.reposDir,
     attachmentsDir: ctx.attachmentsDir,
     skillsDir: ctx.skillsDir,

@@ -32,12 +32,12 @@ pnpm dev          # web on :5173, server on :8787, daemon, all with hot reload
    pnpm lint         # biome ci
    pnpm typecheck    # tsc across all packages
    pnpm test:changed # tests related to your change
-   pnpm prepush      # the pre-push gates (English-only, comments, UI drift and others)
+   pnpm prepush      # the pre-push gates (public-content, doc-refs, import-cycle and others)
    ```
 
 ## House rules
 
-- **English only.** Everything committed is English: code, docs, commit messages and pull request text. The exceptions are product UI strings, agent-facing prompt strings, fixtures that match the UI, and `README.zh.md`. `scripts/english-only-gate.mjs` enforces this in `pnpm prepush` and CI.
+- **English only.** Everything committed is English: code, docs, commit messages and pull request text. The exceptions are product UI strings, agent-facing prompt strings, fixtures that match the UI, and `README.zh.md`.
 - **No comments by default.** Write code that reads without them. A comment may only explain an external quirk (a browser, platform or third-party bug) or document a public API. A comment that promises a later fix is not accepted; fix the code now.
 - **No skipped tests or loosened assertions** to get a change through.
 - Third-party GitHub Actions are pinned to a full commit SHA.

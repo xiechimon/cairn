@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { chiefThread, step } from '../src/db/schema.js';
+import { chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { enqueueChiefStep } from '../src/services/chief.js';
+import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
 import { chiefTurnContext } from '../src/services/coordinator-steps.js';
 import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { seedOwnerMessage } from './owner-message.js';
@@ -21,9 +22,13 @@ function turnContext(prompt: string, trigger: 'user' | 'wake' = 'user') {
       : { trigger: 'wake' as const, provenance: 'test' }),
     ownerMessageIds: ownerMessageId === undefined ? [] : [ownerMessageId],
   });
-  const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
   const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-  return chiefTurnContext(toolDeps(), row, thread, AGENT_ID);
+  const input = H.s.db
+    .select()
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.stepId, id))
+    .get()!;
+  return chiefTurnContext(toolDeps(), coordinatorTurnRow(input, thread), thread, AGENT_ID);
 }
 
 const replyLanguageLine = (prompt: string, trigger: 'user' | 'wake' = 'user') =>
@@ -112,9 +117,13 @@ function wakeContext(provenance: string, prompt: string) {
     provenance,
     ownerMessageIds: [],
   });
-  const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
   const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-  return chiefTurnContext(toolDeps(), row, thread, AGENT_ID);
+  const input = H.s.db
+    .select()
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.stepId, id))
+    .get()!;
+  return chiefTurnContext(toolDeps(), coordinatorTurnRow(input, thread), thread, AGENT_ID);
 }
 
 const IM_ENVELOPE = '主人通过 slack 私聊收到 alice 的消息。请直接回复对方，回复会发回同一个聊天。';

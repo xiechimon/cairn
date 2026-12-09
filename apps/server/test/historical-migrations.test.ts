@@ -16,6 +16,7 @@ const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.j
   entries: { idx: number; tag: string; when: number }[];
 };
 
+// Before `0310_retire_step_tables` the database still carries the step triggers.
 const EXPECTED_TRIGGERS = [
   { name: 'agent_memory_require_writer_generation_layer' },
   { name: 'step_bg_task_orphan_on_release' },
@@ -25,6 +26,15 @@ const EXPECTED_TRIGGERS = [
   { name: 'step_require_writer_generation_insert' },
   { name: 'step_require_writer_generation_update' },
 ];
+
+// Once `0310_retire_step_tables` drops the step tables, only the memory trigger remains.
+const AFTER_STEP_RETIRE_TRIGGERS = [{ name: 'agent_memory_require_writer_generation_layer' }];
+
+const RETIRE_STEP_CUT = journal.entries.findIndex((entry) =>
+  entry.tag.endsWith('_retire_step_tables'),
+);
+const PRE_RETIRE_STEP_TAG =
+  RETIRE_STEP_CUT > 0 ? (journal.entries[RETIRE_STEP_CUT - 1]?.tag ?? '') : '';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -53,8 +63,8 @@ function withSqlite<T>(
   }
 }
 
-function priorDirBeforeCut(directory: string, cut: number): string {
-  const prior = join(directory, 'prior');
+function priorDirBeforeCut(directory: string, cut: number, name = 'prior'): string {
+  const prior = join(directory, name);
   mkdirSync(join(prior, 'meta'), { recursive: true });
   const entries = journal.entries.slice(0, cut);
   writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries }));
@@ -130,7 +140,7 @@ describe('historical migrations', () => {
             sqlite
               .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
               .all(),
-          ).toEqual(EXPECTED_TRIGGERS);
+          ).toEqual(AFTER_STEP_RETIRE_TRIGGERS);
         },
         { memory: true },
       );
@@ -162,14 +172,9 @@ describe('historical migrations', () => {
         });
         expect(
           sqlite
-            .prepare("SELECT name FROM pragma_table_info('step') WHERE name = 'archiveStop'")
-            .get(),
-        ).toEqual({ name: 'archiveStop' });
-        expect(
-          sqlite
             .prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
             .all(),
-        ).toEqual(EXPECTED_TRIGGERS);
+        ).toEqual(AFTER_STEP_RETIRE_TRIGGERS);
         sqlite.exec('UPDATE todo SET archivedAt = 123');
         migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
         expect(sqlite.prepare('SELECT phase, archivedAt FROM todo').get()).toEqual({
@@ -215,7 +220,7 @@ describe('historical migrations', () => {
         { id: 'quota-waiting', status: 'waiting_quota', holdReason: 'blocked-by', holdUntil: 200 },
         { id: 'unrelated', status: 'pending', holdReason: 'quota', holdUntil: 300 },
       ]);
-      migrateAll(sqlite);
+      migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG);
       expect(
         sqlite.prepare("SELECT count(*) AS count FROM step WHERE holdReason = 'blocked-by'").get(),
       ).toEqual({ count: 2 });
@@ -704,7 +709,10 @@ describe('historical migrations', () => {
           expect(cut).toBeGreaterThan(0);
           expect(journal.entries[cut]!.when).toBeGreaterThan(journal.entries[cut - 1]!.when);
           const prior = priorDirBeforeCut(directory, cut);
-          migrate(db, { migrationsFolder: mode === 'upgrade' ? prior : MIGRATIONS_FOLDER });
+          // `queued_message` is itself dropped by `0310_retire_step_tables`, so the
+          // cascade and column backfills are verified against the pre-retire tip.
+          const forward = priorDirBeforeCut(directory, RETIRE_STEP_CUT, 'forward');
+          migrate(db, { migrationsFolder: mode === 'upgrade' ? prior : forward });
           sqlite.exec("INSERT INTO team (id, name, createdAt) VALUES ('team', 'Team', 1)");
           sqlite.exec(
             "INSERT INTO project (id, teamId, name) VALUES ('project', 'team', 'Project')",
@@ -715,18 +723,18 @@ describe('historical migrations', () => {
           sqlite.exec(
             "INSERT INTO build (id, todoId, withPlan, triggerSource, createdAt) VALUES ('build', 'task', 0, 'user', 1)",
           );
-          migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+          migrate(db, { migrationsFolder: forward });
           sqlite.exec(
             "INSERT INTO queued_message (id, conversationId, content, createdAt) VALUES ('queued', 'build', 'Next turn', 2)",
           );
-          migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+          migrate(db, { migrationsFolder: forward });
           expect(
             sqlite.prepare('SELECT content, deliverAfterStop, error FROM queued_message').all(),
           ).toEqual([{ content: 'Next turn', deliverAfterStop: 0, error: null }]);
           sqlite.exec(
             "UPDATE queued_message SET deliverAfterStop = 1, error = 'Task cannot accept a message'",
           );
-          migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+          migrate(db, { migrationsFolder: forward });
           expect(
             sqlite.prepare('SELECT deliverAfterStop, error FROM queued_message').get(),
           ).toEqual({
@@ -788,7 +796,7 @@ describe('historical migrations', () => {
       insertKey.run('k-gone', 'git-step-deleted-long-ago', 'h4');
       insertKey.run('k-user', 'LAPTOP', 'h5');
       insertKey.run('k-unnamed', null, 'h6');
-      migrateAll(sqlite);
+      migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG);
       const ids = () =>
         sqlite
           .prepare('SELECT id FROM api_key ORDER BY id')
@@ -833,7 +841,7 @@ describe('historical migrations', () => {
       insert.run('rework', `${SESSION_REWORK_BRIEF}\n\n哪个分支`);
       insert.run('owner', '[ci-fix] 这一轮为什么失败');
       insert.run('none', null);
-      migrateAll(sqlite);
+      migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG);
       const origins = Object.fromEntries(
         (
           sqlite.prepare('SELECT id, promptOrigin FROM step ORDER BY id').all() as {

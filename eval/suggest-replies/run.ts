@@ -3,8 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProviderConfig } from '@cairn/shared';
-import { createCoordinatorModels } from '../../apps/server/src/coordinator/runtime/models.js';
-import { requestSuggestedReplies } from '../../apps/server/src/coordinator/runtime/suggest-replies.js';
+import { createLightweightModels } from '../../apps/server/src/services/lightweight-model.js';
 import {
   compareReports,
   gradeSuggestReplyTrial,
@@ -14,6 +13,7 @@ import {
   type SuggestReplyTrialResult,
   summarizeReport,
 } from './grader.js';
+import { requestSuggestedReplies } from './request.js';
 
 interface CliArgs {
   provider: string;
@@ -94,16 +94,18 @@ async function runSuite(cli: CliArgs): Promise<{ report: SuggestRepliesReport; e
   if (cli.provider !== 'openai-codex' && (api === undefined || baseUrl === undefined)) {
     throw new Error(`Provider "${cli.provider}" requires --api and --base-url when not built-in`);
   }
-  const coordinator = createCoordinatorModels();
-  coordinator.useStepProvider({
-    kind: 'http',
-    providerId: cli.provider,
-    ...(api !== undefined ? { api } : {}),
-    ...(baseUrl !== undefined ? { baseUrl } : {}),
-    models: [{ id: cli.model, name: cli.model }],
-  });
-  await coordinator.setApiKey(cli.provider, apiKey);
-  if (coordinator.models.getModel(cli.provider, cli.model) === undefined) {
+  const lightweight = createLightweightModels();
+  lightweight.useProvider(
+    {
+      kind: 'http',
+      providerId: cli.provider,
+      ...(api !== undefined ? { api } : {}),
+      ...(baseUrl !== undefined ? { baseUrl } : {}),
+      models: [{ id: cli.model, name: cli.model }],
+    },
+    () => apiKey,
+  );
+  if (lightweight.models.getModel(cli.provider, cli.model) === undefined) {
     throw new Error(`Model "${cli.provider}/${cli.model}" failed to register`);
   }
 
@@ -116,7 +118,7 @@ async function runSuite(cli: CliArgs): Promise<{ report: SuggestRepliesReport; e
       let errorMessage: string | undefined;
       try {
         const res = await requestSuggestedReplies(
-          coordinator.models,
+          lightweight.models,
           { provider: cli.provider, modelId: cli.model },
           messages,
         );

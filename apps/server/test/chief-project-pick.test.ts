@@ -4,9 +4,9 @@ import { describe, expect, test, vi } from 'vitest';
 import {
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   project as projectTable,
   schedule as scheduleTable,
-  step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
@@ -18,11 +18,10 @@ registerChiefHarness();
 function chiefPrompts(threadId: string): string[] {
   return H.s.db
     .select()
-    .from(stepTable)
-    .where(eq(stepTable.buildId, threadId))
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, threadId))
     .all()
-    .filter((s) => s.kind === 'chief')
-    .map((s) => s.prompt ?? '');
+    .map((row) => row.content);
 }
 
 async function postTodo(projectId: string, body: Record<string, unknown> = {}) {
@@ -146,13 +145,7 @@ describe('composer project chip reaches the chief (#2009)', () => {
       });
       expect(res.status).toBe(404);
     }
-    expect(
-      H.s.db
-        .select()
-        .from(stepTable)
-        .all()
-        .filter((s) => s.kind === 'chief'),
-    ).toHaveLength(0);
+    expect(H.s.db.select().from(coordinatorInput).all()).toHaveLength(0);
   });
 
   test('create_todo makes the chip win and offers none of these on a project question', () => {

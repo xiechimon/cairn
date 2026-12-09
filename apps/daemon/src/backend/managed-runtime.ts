@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -12,15 +13,22 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
 import {
   compareManagedVersions,
   isNewerManagedVersion,
   type ManagedUpdateRuntime,
   type RuntimeUpdateStatus,
 } from '@cairn/shared';
-import { sha256File, unsafeManagedVersion } from '@cairn/shared/managed-bin';
+import {
+  FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
+  sha256File,
+  unsafeManagedVersion,
+} from '@cairn/shared/managed-bin';
 import { z } from 'zod';
+import { childEnv } from '../child-env.js';
 import { ensurePrivateDir } from '../private-fs.js';
 import { contains } from './path-contains.js';
 
@@ -623,4 +631,173 @@ export function createManagedRuntime<TRelease extends ManagedRuntimeRelease>(
       (pendingAutoUpdate ??= autoUpdateImpl(opts).finally(() => (pendingAutoUpdate = null))),
     update: () => (pendingUpdate ??= updateImpl().finally(() => (pendingUpdate = null))),
   };
+}
+
+const exec = promisify(execFile);
+
+export const DOWNLOAD_TIMEOUT_MS = 120_000;
+const MAX_REDIRECTS = 5;
+export const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024;
+const VERSION_PATTERN = /(?<!\d)\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?/;
+
+function parseReportedVersion(stdout: string): string | null {
+  const match = VERSION_PATTERN.exec(stdout);
+  return match ? match[0] : null;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  return (
+    hostname === '127.0.0.1' ||
+    hostname === 'localhost' ||
+    hostname === '::1' ||
+    hostname === '[::1]'
+  );
+}
+
+function trustedHttpsUrl(url: string, host?: string, allowLoopbackHttp = false): boolean {
+  try {
+    const parsed = new URL(url);
+    const protocolAllowed =
+      parsed.protocol === 'https:' ||
+      (allowLoopbackHttp && parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname));
+    if (!protocolAllowed) return false;
+    return host === undefined || parsed.hostname === host;
+  } catch {
+    return false;
+  }
+}
+
+async function readBoundedBytes(response: Response, maxBytes: number): Promise<Buffer> {
+  const lengthHeader = response.headers.get('content-length');
+  if (lengthHeader !== null) {
+    const declared = Number(lengthHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new Error(`response exceeds ${maxBytes} byte limit`);
+    }
+  }
+  if (response.body === null) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) throw new Error(`response exceeds ${maxBytes} byte limit`);
+    return buf;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`response exceeds ${maxBytes} byte limit`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total);
+}
+
+export async function safeFetch(
+  fetchImpl: typeof fetch,
+  url: string,
+  opts: {
+    timeoutMs: number;
+    allowedHost?: string;
+    maxBytes: number;
+    allowLoopbackHttp?: boolean;
+  },
+): Promise<{ status: number; ok: boolean; bytes: Buffer }> {
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    if (!trustedHttpsUrl(current, opts.allowedHost, opts.allowLoopbackHttp)) {
+      throw new Error(`untrusted url: ${current}`);
+    }
+    const response = await fetchImpl(current, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(opts.timeoutMs),
+    });
+    if (
+      response.url !== '' &&
+      !trustedHttpsUrl(response.url, opts.allowedHost, opts.allowLoopbackHttp)
+    ) {
+      throw new Error(`untrusted redirect destination: ${response.url}`);
+    }
+    if (
+      response.status === 301 ||
+      response.status === 302 ||
+      response.status === 303 ||
+      response.status === 307 ||
+      response.status === 308
+    ) {
+      const location = response.headers.get('location');
+      if (location === null) throw new Error(`redirect without location: HTTP ${response.status}`);
+      current = new URL(location, current).toString();
+      continue;
+    }
+    if (!response.ok) {
+      return { status: response.status, ok: false, bytes: Buffer.alloc(0) };
+    }
+    const bytes = await readBoundedBytes(response, opts.maxBytes);
+    return { status: response.status, ok: true, bytes };
+  }
+  throw new Error('too many redirects');
+}
+
+export async function runVersionValidation(
+  command: string,
+  args: readonly string[],
+  expectedVersion: string,
+): Promise<ManagedRuntimeValidationResult> {
+  const scratch = mkdtempSync(join(tmpdir(), 'cairn-rt-validate-'));
+  try {
+    const env = childEnv({
+      HOME: scratch,
+      XDG_CONFIG_HOME: join(scratch, 'config'),
+      XDG_DATA_HOME: join(scratch, 'data'),
+      XDG_CACHE_HOME: join(scratch, 'cache'),
+      XDG_STATE_HOME: join(scratch, 'state'),
+      CLAUDE_CONFIG_DIR: join(scratch, 'claude'),
+      GEMINI_CLI_HOME: join(scratch, 'gemini'),
+      SSH_AUTH_SOCK: '',
+      SSH_AGENT_PID: '',
+      OTEL_SDK_DISABLED: 'true',
+      CLAUDE_CODE_ENABLE_TELEMETRY: '0',
+    });
+    const { stdout } = await exec(command, [...args], {
+      timeout: FIRST_RUN_VERSION_PROBE_TIMEOUT_MS,
+      encoding: 'utf8',
+      env,
+    });
+    const reported = parseReportedVersion(stdout);
+    if (reported === null) {
+      return { ok: false, reason: 'version check returned no version string' };
+    }
+    if (reported !== expectedVersion) {
+      return {
+        ok: false,
+        reason: `version check reported ${reported}, expected ${expectedVersion}`,
+      };
+    }
+    return { ok: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, reason: `version check failed: ${message}` };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+export function isMuslLinux(): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    const report = process.report?.getReport?.() as
+      | { header?: { glibcVersionRuntime?: string } }
+      | undefined;
+    return !report?.header?.glibcVersionRuntime;
+  } catch {
+    return false;
+  }
 }

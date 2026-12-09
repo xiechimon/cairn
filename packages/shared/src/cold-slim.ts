@@ -6,7 +6,6 @@ import { parseModelKey } from './records/model-display.js';
 export const TOOL_RESULT_KEEP_FULL = 3;
 export const TOOL_RESULT_MAX_CHARS = 1024;
 export const TOOL_OUTPUT_MAX_BYTES = 32_768;
-export const PUSH_HOOK_OUTPUT_MAX_CHARS = 4_000;
 export const ANTHROPIC_SHORT_TTL_MS = 5 * 60_000;
 export const ANTHROPIC_LONG_TTL_MS = 60 * 60_000;
 export const OPENAI_DEFAULT_TTL_MS = 30 * 60_000;
@@ -292,19 +291,6 @@ export function projectWarmMessages<T extends SlimMessage>(
       ? { includeCurrentTurn: options.includeCurrentTurn }
       : {}),
   });
-}
-
-export function trimHeadTail(text: string, maxChars: number): string {
-  if (maxChars <= 0) return '';
-  if (text.length <= maxChars) return text;
-  const marker = (omitted: number) => `\n...[truncated ${omitted} chars]...\n`;
-  const minMarkerLen = marker(text.length).length;
-  if (maxChars <= minMarkerLen + 2) return text.slice(0, maxChars);
-  const budget = maxChars - minMarkerLen;
-  const headChars = Math.ceil(budget * 0.6);
-  const tailChars = Math.max(0, budget - headChars);
-  const omitted = text.length - headChars - tailChars;
-  return `${text.slice(0, headChars)}${marker(omitted)}${tailChars > 0 ? text.slice(-tailChars) : ''}`;
 }
 
 export function boundUtf8HeadTail(text: string, maxBytes: number): string {

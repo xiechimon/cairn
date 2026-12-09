@@ -1,13 +1,11 @@
 import type { SubscriptionCheck } from '@cairn/shared';
-import { and, count, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
-import {
-  type antigravitySubscription,
-  type claudeSubscription,
-  type devinSubscription,
-  step,
-  stepSubscription,
+import type {
+  antigravitySubscription,
+  claudeSubscription,
+  devinSubscription,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
@@ -30,10 +28,10 @@ export interface CliSubscriptionRow {
   createdAt: number;
 }
 
-export type StepSubscriptionColumn =
-  | typeof stepSubscription.claudeSubscriptionId
-  | typeof stepSubscription.devinSubscriptionId
-  | typeof stepSubscription.antigravitySubscriptionId;
+// The legacy worker-step subscription table was dropped with the legacy
+// worker-step surface. Callers that still carry a column keep compiling, but
+// nothing reads it anymore.
+export type StepSubscriptionColumn = SQLiteColumn;
 
 export type CliSubscriptionTable =
   | typeof claudeSubscription
@@ -41,7 +39,7 @@ export type CliSubscriptionTable =
   | typeof antigravitySubscription;
 
 export interface CliSubscriptionTableAdapter<TRow extends CliSubscriptionRow> {
-  stepColumn: StepSubscriptionColumn;
+  stepColumn?: StepSubscriptionColumn;
   selectRow: (db: DbSelect, teamId: string, id: string) => TRow | undefined;
   selectEnabled: (db: DbSelect, teamId: string) => TRow | undefined;
   selectActive: (db: DbSelect, teamId: string, at: number) => TRow | undefined;
@@ -56,7 +54,7 @@ export interface CliSubscriptionTableAdapter<TRow extends CliSubscriptionRow> {
 export function createTableAdapter<
   TRow extends CliSubscriptionRow,
   TTable extends CliSubscriptionTable,
->(table: TTable, stepColumn: StepSubscriptionColumn): CliSubscriptionTableAdapter<TRow> {
+>(table: TTable, stepColumn?: StepSubscriptionColumn): CliSubscriptionTableAdapter<TRow> {
   const cols = table as unknown as {
     id: SQLiteColumn;
     teamId: SQLiteColumn;
@@ -175,7 +173,7 @@ export class CliSubscriptionService<
 
   constructor(options: {
     table: CliSubscriptionTable;
-    stepColumn: StepSubscriptionColumn;
+    stepColumn?: StepSubscriptionColumn;
     notFoundLabel: string;
     toRecord: (row: TRow) => TRecord;
   }) {
@@ -213,15 +211,10 @@ export class CliSubscriptionService<
     return this.activeRow(db, teamId) !== undefined;
   }
 
-  runningStepCount(db: DbSelect, subscriptionId: string): number {
-    return (
-      db
-        .select({ n: count() })
-        .from(step)
-        .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-        .where(and(eq(step.status, 'claimed'), eq(this.adapter.stepColumn, subscriptionId)))
-        .get()?.n ?? 0
-    );
+  // The legacy worker-step and subscription tables were dropped with the
+  // legacy worker-step surface, so no subscription can have a running step.
+  runningStepCount(_db: DbSelect, _subscriptionId: string): number {
+    return 0;
   }
 
   list<TEntry>(

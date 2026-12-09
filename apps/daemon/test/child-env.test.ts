@@ -1,15 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
-import type { BoundGitCredentials } from '@cairn/shared';
-import { StdioTransport } from '@earendil-works/pi-mcp';
+import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { buildClaudeSdkOptions } from '../src/backend/claude-code.js';
-import { redactingMcpTransports } from '../src/backend/mcp-log-redaction.js';
 import { runtimeChildEnv } from '../src/backend/otel.js';
-import { piBashEnv } from '../src/backend/pi.js';
 import { childEnv } from '../src/child-env.js';
-import { assembleStepEnv, type StepEnvInput } from '../src/step-env.js';
 import { runWorkspaceHook } from '../src/workspace-hooks.js';
 import { testTempDir } from './test-temp-dir.js';
 
@@ -156,96 +150,6 @@ describe('runtimeChildEnv', () => {
   });
 });
 
-describe('pi task shell', () => {
-  test('bash children keep session metadata and host git/gh env while dropping Cairn internal keys', () => {
-    const env = piBashEnv(
-      { ...PARENT, PI_SESSION_ID: 'sess-1', PI_MODEL: 'synthetic', PI_TELEMETRY: '0' },
-      { TMPDIR: '/step/tmp', CLAUDE_CONFIG_DIR: '/cairn/home' },
-      '/cairn/agent',
-    );
-    for (const key of Object.keys(CAIRN_INTERNAL_ENV)) expect(env[key]).toBeUndefined();
-    expect(env.PI_SESSION_ID).toBe('sess-1');
-    expect(env.PI_MODEL).toBe('synthetic');
-    expect(env.PI_TELEMETRY).toBeUndefined();
-    expect(env.PATH?.startsWith(`${join('/cairn/agent', 'bin')}${delimiter}`)).toBe(true);
-    expect(env.TMPDIR).toBe('/step/tmp');
-    expect(env.OTEL_SDK_DISABLED).toBe('true');
-  });
-});
-
-describe('step env per step kind', () => {
-  const git: BoundGitCredentials = {
-    username: 'x-access-token',
-    password: 'step-password',
-    url: 'http://127.0.0.1:3000/git/acme/widgets.git',
-  };
-  const base: StepEnvInput = {
-    inherited: { KEEP: '1' },
-    temporary: { TMPDIR: '/step/tmp' },
-    git,
-    readonlyGit: false,
-    runtimeId: null,
-    agentConfig: { cairnHome: '/cairn-home' },
-    claudeSubscriptionToken: undefined,
-  };
-
-  test('a hosted repo build step injects git credentials without overriding GH_TOKEN', () => {
-    const { env } = assembleStepEnv({ ...base, readonlyGit: false });
-    expect(env.GH_TOKEN).toBeUndefined();
-    expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.CAIRN_GIT_CRED_PASSWORD).toBe('step-password');
-    expect(Number(env.GIT_CONFIG_COUNT)).toBeGreaterThan(0);
-  });
-
-  test('an external repo build step injects no git or gh credential override', () => {
-    const { env } = assembleStepEnv({ ...base, git: null, readonlyGit: false });
-    expect(env.GH_TOKEN).toBeUndefined();
-    expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.CAIRN_GIT_CRED_PASSWORD).toBeUndefined();
-    expect(env.GIT_CONFIG_COUNT).toBeUndefined();
-  });
-
-  test('a verify step gets no push credential, only the push denial', () => {
-    const { env } = assembleStepEnv({ ...base, readonlyGit: true });
-    expect(env.GH_TOKEN).toBeUndefined();
-    expect(env.GITHUB_TOKEN).toBeUndefined();
-    expect(env.CAIRN_GIT_CRED_PASSWORD).toBeUndefined();
-    expect(env.CAIRN_GIT_CRED_FILE).toBeUndefined();
-    expect(env.GH_CONFIG_DIR).toBeUndefined();
-    expect(env.GIT_CONFIG_COUNT).toBe('1');
-    expect(env.GIT_CONFIG_KEY_0).toBe('url.cairn-readonly-workspace-denied://.pushInsteadOf');
-    expect(env.GIT_CONFIG_VALUE_0).toBe('');
-  });
-});
-
-describe('MCP subprocesses', () => {
-  test('a stdio MCP server inherits host env minus Cairn internal keys', () => {
-    vi.stubEnv('GH_TOKEN', 'host-gh-token');
-    vi.stubEnv('CAIRN_TOKEN', 'daemon-secret');
-    const transport = redactingMcpTransports((value) => value)(
-      {
-        name: 'probe',
-        source: 'extension',
-        config: {
-          type: 'stdio',
-          command: 'server',
-          args: ['--flag'],
-          env: { MCP_SERVER_KEY: 'declared' },
-        },
-      },
-      '/work',
-      undefined,
-    );
-    if (!(transport instanceof StdioTransport)) throw new Error('expected a stdio transport');
-    expect(transport.options.inheritEnv).toBe(false);
-    expect(transport.options.env?.MCP_SERVER_KEY).toBe('declared');
-    expect(transport.options.env?.GH_TOKEN).toBe('host-gh-token');
-    expect(transport.options.env?.CAIRN_TOKEN).toBeUndefined();
-    expect(transport.options.env?.PATH).toBe(process.env.PATH);
-    expect(transport.options.env?.HOME).toBe(process.env.HOME);
-  });
-});
-
 describe('spawn sites', () => {
   test('a workspace hook inherits host git/gh credentials and explicit hosted credentials', async () => {
     vi.stubEnv('GH_TOKEN', 'host-gh-token');
@@ -273,27 +177,6 @@ describe('spawn sites', () => {
     expect(seen.GIT_CONFIG_COUNT).toBe('2');
     expect(seen.PATH).toBe(process.env.PATH);
     expect(seen.HOME).toBe(process.env.HOME);
-  });
-
-  test('the Claude SDK env inherits host git/gh env while dropping Cairn internal tokens', () => {
-    vi.stubEnv('GH_TOKEN', 'host-gh-token');
-    vi.stubEnv('CAIRN_TOKEN', 'daemon-secret');
-    const options = buildClaudeSdkOptions({
-      cwd: '/tmp/ws',
-      modelId: 'sonnet',
-      resumeId: null,
-      sessionId: 'env-test',
-      disallowedTools: [],
-      mcpServers: {},
-      lockedDown: false,
-      abortController: new AbortController(),
-      env: { CLAUDE_CONFIG_DIR: '/cairn/home', FOO: 'step' },
-    });
-    expect(options.env?.GH_TOKEN).toBe('host-gh-token');
-    expect(options.env?.CAIRN_TOKEN).toBeUndefined();
-    expect(options.env?.FOO).toBe('step');
-    expect(options.env?.CLAUDE_CONFIG_DIR).toBe('/cairn/home');
-    expect(options.env?.PATH).toBe(process.env.PATH);
   });
 });
 

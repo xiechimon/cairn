@@ -21,15 +21,14 @@ import {
   isRegisteredMachine,
   sanitizeAccountName,
 } from '@cairn/shared';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, like, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, like, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
-  build,
   chiefThread,
+  chiefTurnUsage,
   machine,
-  step,
-  stepSubscription,
+  session,
   todo,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -123,7 +122,6 @@ function toRecord(row: Row): AntigravitySubscription {
 
 const subscriptions = new CliSubscriptionService<Row, AntigravitySubscription>({
   table: antigravitySubscription,
-  stepColumn: stepSubscription.antigravitySubscriptionId,
   notFoundLabel: 'Antigravity subscription connection',
   toRecord,
 });
@@ -511,47 +509,88 @@ export function disableAntigravitySubscription(
   return subscriptions.disable(deps.db, teamId, id);
 }
 
-const STEP_KINDS_SHOWN = ['build', 'plan', 'chief', 'review', 'merge'] as const;
-
 export function listAntigravitySubscriptionSteps(
   deps: { db: Db },
   teamId: string,
   id: string,
   limit: number,
 ): AntigravityAccountStepsPage {
-  subscriptions.requireRow(deps.db, teamId, id);
-  const rows = deps.db
-    .select({ stepRow: step, todoRow: todo, threadRow: chiefThread })
-    .from(step)
-    .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-    .leftJoin(build, eq(step.buildId, build.id))
-    .leftJoin(todo, eq(build.todoId, todo.id))
-    .leftJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(
-      and(
-        eq(stepSubscription.antigravitySubscriptionId, id),
-        isNotNull(step.claimedAt),
-        inArray(step.status, ['claimed', 'done', 'failed', 'stopped']),
-        isNull(todo.archivedAt),
-        isNull(chiefThread.archivedAt),
-      ),
-    )
-    .orderBy(desc(step.claimedAt), desc(step.id))
-    .limit(limit + 1)
-    .all();
-  return {
-    steps: rows.slice(0, limit).map(({ stepRow, todoRow, threadRow }) => ({
-      stepId: stepRow.id,
-      kind: STEP_KINDS_SHOWN.find((kind) => kind === stepRow.kind) ?? 'build',
-      threadId: stepRow.buildId,
-      todoId: todoRow?.id ?? '',
-      title: todoRow?.title ?? threadRow?.title ?? null,
-      startedAt: stepRow.claimedAt ?? stepRow.createdAt,
-      outcome:
-        stepRow.status === 'claimed' ? 'running' : stepRow.status === 'done' ? 'done' : 'failed',
-    })),
-    hasEarlier: rows.length > limit,
-  };
+  const account = subscriptions.requireRow(deps.db, teamId, id);
+  const chiefRows = deps.db
+    .select({
+      stepId: chiefTurnUsage.stepId,
+      threadId: chiefTurnUsage.threadId,
+      title: chiefThread.title,
+      archivedAt: chiefThread.archivedAt,
+      at: chiefTurnUsage.firstReportAt,
+      model: chiefTurnUsage.model,
+    })
+    .from(chiefTurnUsage)
+    .innerJoin(chiefThread, eq(chiefThread.id, chiefTurnUsage.threadId))
+    .where(eq(chiefThread.teamId, teamId))
+    .orderBy(desc(chiefTurnUsage.firstReportAt), desc(chiefTurnUsage.stepId))
+    .all()
+    .filter((row) => row.archivedAt === null && row.model.startsWith('antigravity/'));
+  const seenChiefSteps = new Set<string>();
+  const chiefSteps = chiefRows.flatMap((row) => {
+    if (seenChiefSteps.has(row.stepId)) return [];
+    seenChiefSteps.add(row.stepId);
+    return [
+      {
+        stepId: row.stepId,
+        kind: 'chief' as const,
+        threadId: row.threadId,
+        todoId: '',
+        title: row.title,
+        startedAt: row.at,
+        outcome: 'done' as const,
+      },
+    ];
+  });
+  const workerSteps =
+    account.runnerId === null
+      ? []
+      : deps.db
+          .select({
+            sessionId: session.id,
+            status: session.status,
+            createdAt: session.createdAt,
+            todoId: todo.id,
+            title: todo.title,
+            todoArchivedAt: todo.archivedAt,
+          })
+          .from(session)
+          .leftJoin(todo, eq(todo.latestBuildId, session.id))
+          .where(
+            and(
+              eq(session.teamId, teamId),
+              eq(session.kind, 'worker'),
+              sql`${session.machineId} = ${account.runnerId}`,
+              or(isNull(todo.archivedAt), isNull(todo.id)),
+            ),
+          )
+          .orderBy(desc(session.createdAt), desc(session.id))
+          .all()
+          .map((row) => ({
+            stepId: row.sessionId,
+            kind: 'build' as const,
+            threadId: row.sessionId,
+            todoId: row.todoId ?? '',
+            title: row.title,
+            startedAt: row.createdAt,
+            outcome:
+              row.status === 'completed'
+                ? ('done' as const)
+                : row.status === 'failed'
+                  ? ('failed' as const)
+                  : ('running' as const),
+          }));
+  const rows = [...chiefSteps, ...workerSteps].sort((left, right) =>
+    right.startedAt !== left.startedAt
+      ? right.startedAt - left.startedAt
+      : right.stepId.localeCompare(left.stepId),
+  );
+  return { steps: rows.slice(0, limit), hasEarlier: rows.length > limit };
 }
 
 function quotaWindowWire(

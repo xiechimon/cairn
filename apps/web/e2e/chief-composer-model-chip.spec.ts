@@ -110,19 +110,6 @@ test('without favourites the picker still follows the project default and points
   await expect(page).toHaveURL(/\/app\/settings\/routing#frequent-models$/);
 });
 
-test('a task that has not started already offers its model', async ({ page }) => {
-  await page.goto('/app?scenario=home-c-models&thread=home-c-idle');
-  const panel = page.locator('.side-panel');
-  await expect(panel.locator('[data-compose-target]')).toHaveAttribute(
-    'aria-placeholder',
-    '补充需求，发送后直接开始',
-  );
-  const chip = panel.getByTestId('composer-model-chip');
-  await expect(chip).toContainText('Claude Sonnet 5（R3 网关）');
-  await chip.click();
-  await expect(page.getByTestId('composer-model-picker').getByTestId('composer-model-follow')).toBeVisible();
-});
-
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -154,15 +141,6 @@ test.describe('phone', () => {
     await tabs.nth(1).click();
     await sheet.getByTestId('composer-model-option').first().click();
     await expect(sheet).toHaveCount(0);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
-  });
-
-  test('a task that has not started offers its model in the plus menu of its draft composer', async ({ page }) => {
-    await page.goto('/app?scenario=home-c-models&thread=home-c-idle');
-    await page.locator('.side-panel [data-testid="composer-plus"]:visible').click();
-    await expect(page.getByTestId('composer-model-row')).toContainText('Claude Sonnet 5（R3 网关）');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);

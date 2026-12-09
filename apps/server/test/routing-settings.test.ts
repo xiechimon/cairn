@@ -384,4 +384,22 @@ describe('routing rule issues and the one-click fix', () => {
     expect(edit.status).toBe(400);
     expect(s.db.select().from(routingRule).all()).toEqual(before);
   });
+
+  test('a legacy compaction slot is hidden and cannot be edited, while its stored row survives', async () => {
+    const s = bootServer();
+    insertMachine(s);
+    addProvider(s, 'relay-186');
+    s.db.run(sql`INSERT INTO routing_rule
+      (id, teamId, use, provider, modelId, createdAt, updatedAt)
+      VALUES ('legacy-compaction', ${s.team.id}, 'compaction', 'relay-186', 'glm-5.3', 1, 1)`);
+    const before = s.db.select().from(routingRule).all();
+    const result = await settings(s);
+    expect(result.rules).toEqual([]);
+    expect(result.ruleIssues).toEqual([]);
+    const edit = await req(s.app, 'PATCH', `/api/teams/${s.team.id}/routing-rules/compaction`, {
+      modelId: 'another-model',
+    });
+    expect(edit.status).toBe(400);
+    expect(s.db.select().from(routingRule).all()).toEqual(before);
+  });
 });

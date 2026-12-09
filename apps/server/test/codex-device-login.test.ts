@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { stepProvider } from '../src/coordinator/runtime/provider.js';
 import {
   CODEX_DEVICE_REDIRECT_URI,
   CODEX_DEVICE_TOKEN_URL,
@@ -8,6 +7,7 @@ import {
   CODEX_TOKEN_URL,
   materializeCodexAccessToken,
 } from '../src/services/codex-device-login.js';
+import { stepProvider } from '../src/services/provider-catalog.js';
 import { createProvider, openProviderKey, updateProvider } from '../src/services/providers.js';
 import { bootServer, req, type TestServer } from './helpers.js';
 

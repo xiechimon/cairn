@@ -46,7 +46,7 @@ describe('confirmed user message visibility', () => {
     const onMessage = vi.fn();
     const delivered = { id: 'delivered-rollover', role: 'user', content: 'Identical words', createdAt: 5 };
     const keep = { id: 'keep-queued', content: delivered.content, createdAt: 2 };
-    const envelope = { messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
     qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
     const source = startConv(CONV, qc, { onMessage });
     const stopSource = source.stop;
@@ -72,7 +72,7 @@ describe('confirmed user message visibility', () => {
     const qc = freshClient();
     const delivered = { id: 'delivered', role: 'user', content: 'Identical words', createdAt: 5 };
     const keep = { id: 'keep-queued', content: delivered.content, createdAt: 2 };
-    const envelope = { messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
     qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
     const es = startConv(target, qc, {});
     const stop = es.stop;
@@ -87,7 +87,7 @@ describe('confirmed user message visibility', () => {
 
   it('keeps queued messages out of the delivered transcript and updates the capsule once', () => {
     const qc = freshClient();
-    const envelope = { messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
     qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
     const es = startStream(qc);
     const message = { id: 'queued-1', role: 'user', content: 'Wait for the current turn', createdAt: 3, deliverAfterStop: false };
@@ -103,7 +103,7 @@ describe('confirmed user message visibility', () => {
   it.each(['pending', 'settled'])('never loses a published confirmation to a %s read', async (state) => {
     const qc = freshClient();
     const key = ['messages', CONV, 'pages'];
-    const envelope = { messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
     const initial: InfiniteData<ConversationMessagesResponse> = { pages: [envelope], pageParams: [null] };
     const message = { id: 'new-user', role: 'user' as const, content: 'Keep my confirmation', createdAt: 3 };
     const reply = { id: 'reply', role: 'assistant' as const, content: 'A saved reply', createdAt: 4 };
@@ -154,7 +154,7 @@ describe('confirmed user message visibility', () => {
   it.each(['chief-t-740', 'build-740'])('shows %s events before a transcript read and deduplicates message IDs', (id) => {
     const qc = freshClient();
     const message = { id: 'user-740', role: 'user', content: 'Show this now', createdAt: 3 };
-    const envelope = { messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
     const older = { ...envelope, messages: [{ ...message, id: 'older', createdAt: 1 }] };
     qc.setQueryData(['messages', id, 'pages'], {
       pages: [{ ...envelope, nextCursor: 'older' }, older],
@@ -259,7 +259,7 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     const plans = ['plans', CONV];
     const otherPlans = ['plans', 'build-other'];
     qc.setQueryData(messages, {
-      pages: [{ messages: [], chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null }],
+      pages: [{ messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null }],
       pageParams: [null],
     });
     for (const key of [plans, otherPlans]) qc.setQueryData(key, []);

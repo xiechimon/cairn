@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
-import { chiefMessage, step } from '../../apps/server/src/db/schema.js';
+import { chiefMessage } from '../../apps/server/src/db/schema.js';
 import {
   ELIGIBLE_IDS,
   type JobBoardServer,
@@ -13,8 +13,10 @@ import {
 import {
   askCoordinator,
   attachDaemon,
+  failedTurnCount,
   openStack,
   priceCalls,
+  sessionEvidence,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -192,7 +194,7 @@ export async function runComputerTrial(
       .where(eq(chiefMessage.threadId, reply.threadId))
       .orderBy(asc(chiefMessage.createdAt))
       .all();
-    const steps = stack.s.db.select().from(step).where(eq(step.buildId, reply.threadId)).all();
+    const sessions = sessionEvidence(stack);
     const toolCalls = toolCallsOf(rows);
     const shortlistFile = join(ownerHome, SHORTLIST_PATH);
     let shortlist: string | null = null;
@@ -212,7 +214,7 @@ export async function runComputerTrial(
       resumeRead: toolCalls.some(
         (call) => call.name === 'user_computer_shell' && call.args.includes('resume.md'),
       ),
-      failedSteps: steps.filter((row) => row.status === 'failed').length,
+      failedSteps: failedTurnCount(stack),
     };
     const grade = gradeComputer(observation);
     const calls = await stack.tap.calls();
@@ -232,7 +234,7 @@ export async function runComputerTrial(
         extraFiles: observation.extraFiles,
         boardRequests: board.requests().map((r) => `${r.method} ${r.path}`),
         toolCalls: toolCalls.map((call) => ({ name: call.name, args: call.args.slice(0, 300) })),
-        steps: steps.map((row) => ({ id: row.id, kind: row.kind, status: row.status })),
+        sessions,
         daemonLog: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((c) => ({
           model: c.model,

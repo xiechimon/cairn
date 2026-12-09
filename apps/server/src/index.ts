@@ -37,6 +37,7 @@ import { listenOwnerChannel, ownerChannelFromEnv } from './lib/owner-channel.js'
 import { createKeyfileSecretBox } from './lib/secret-box.js';
 import { closeUnclaimedUpgrades } from './lib/upgrade-claims.js';
 import { localWorkspaceRoot } from './lib/workspace-root.js';
+import { oarStreamStoreOf, oarWorkerDispatchOf } from './routes-oar-streams.js';
 import { sealRuntimeOtel, spansDroppedBySeal } from './runtime-otel.js';
 import { runAsyncServerCommand } from './server-command.js';
 import {
@@ -66,8 +67,6 @@ import { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './services/external-effects.js';
 import { killInFlightPick } from './services/fs-pick.js';
 import { refreshingGithubFetch } from './services/github-connection.js';
-import { startHcEventWatcher } from './services/hc-event-watcher.js';
-import { attachHcTerminalSockets, hcServiceOf } from './services/hc-terminal-socket.js';
 import { createImService } from './services/im/core.js';
 import { liveImEnv } from './services/im/env.js';
 import { setImRuntime } from './services/im/runtime.js';
@@ -85,6 +84,7 @@ import {
   newMcpOAuthState,
   publicOAuthFetch,
 } from './services/mcp-servers.js';
+import { migrateRowMemoryToFiles } from './services/memory-migrate-files.js';
 import { registerNotificationDelivery } from './services/notification-router.js';
 import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
@@ -172,7 +172,13 @@ const managedBackupSkillsDir = sharedAgentSkillRoots().some((root) =>
 
 const opened = (() => {
   try {
-    applyPendingRestoreIfAny(config.dataDir, config.dbPath, managedBackupSkillsDir, logger);
+    applyPendingRestoreIfAny(
+      config.dataDir,
+      config.dbPath,
+      managedBackupSkillsDir,
+      join(config.homeDir, 'streams'),
+      logger,
+    );
     return openDbWithHandle(config.dbPath);
   } catch (error) {
     logger.fatal(
@@ -212,6 +218,13 @@ const vapidKeys = loadOrCreateVapidKeys(
   config.webOrigin,
 );
 const seeded = seed(db);
+const memoryFileMigration = migrateRowMemoryToFiles({ db, dataDir: config.dataDir });
+if (memoryFileMigration.files > 0 || memoryFileMigration.conflicts > 0) {
+  logger.info(
+    { files: memoryFileMigration.files, conflicts: memoryFileMigration.conflicts },
+    'markdown memory migration complete',
+  );
+}
 await fillSystemAvatar(seeded.user);
 const demotedLocalMachines = demoteMigratedLocalMachines(db, {
   name: hostname(),
@@ -335,6 +348,7 @@ const backupService =
         dbPath: config.dbPath,
         statusPath: backupStatusPathOf(config),
         skillsDir: managedBackupSkillsDir,
+        streamsDir: join(config.homeDir, 'streams'),
         sqlite,
         encryptionKeyEnv: envStr('CAIRN_BACKUP_ENCRYPTION_KEY'),
         objectStore: backupS3Config === null ? null : createS3BackupStore(backupS3Config),
@@ -376,7 +390,6 @@ const ctx: AppContext = {
   mail,
   pingIntervalMs: config.pingIntervalMs,
   claimHoldMs: config.claimHoldMs,
-  uploads: new Map(),
   streamTickets: createStreamTicketBook(),
   enrollments: new Map(),
   oauthStates: new Map(),
@@ -427,7 +440,7 @@ const peerProbe = createPeerReachabilityCache(probeTcpPort);
 const runnerBootstrap = createRunnerBootstrap({
   db,
   box: secretBox,
-  machineDeps: { ...ctx, box: secretBox, hcService: hcServiceOf(ctx) },
+  machineDeps: { ...ctx, box: secretBox },
   enrollments: ctx.enrollments,
   teamId: seeded.team.id,
   serverUrl: async () => {
@@ -529,7 +542,6 @@ const scheduler = createScheduler(
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
-    hcService: hcServiceOf(ctx),
   },
   {
     tickMs: config.schedulerTickMs,
@@ -537,7 +549,6 @@ const scheduler = createScheduler(
     logger,
   },
   { attachmentsDir, logger },
-  { githubFetch, logger },
 );
 warnTeamsWithoutCoordinatorRule(db, logger);
 const coordinator = startCoordinator({
@@ -556,16 +567,18 @@ const coordinator = startCoordinator({
     mcpConfigPath: config.mcpConfigPath,
     mcpOAuthState,
     convHub,
-    hcService: hcServiceOf(ctx),
     githubFetch,
     githubBaseFetch: globalThis.fetch,
     oauthClient: config.githubOauth,
     githubAppTokenSocket: config.githubAppTokenSocket,
     githubAppIdentity: config.githubAppIdentity,
+    oarWorkers: () => oarWorkerDispatchOf(ctx),
   }),
   storageDir: coordinatorStoreDir(config.dataDir),
+  oarStreamStore: oarStreamStoreOf(ctx),
   logger,
 });
+ctx.oarCoordinatorSupervisor = coordinator.supervisor;
 setCoordinatorWake((threadId) => coordinator.wake(threadId));
 setCoordinatorCacheAudit((threadId) => coordinator.cacheAuditSnapshot(threadId));
 setCoordinatorSignal((threadId, kind) =>
@@ -604,7 +617,6 @@ const server = serve(
   },
   (info) => {
     if (ctx.remote !== undefined) ctx.remote.listenPort = info.port;
-    hcServiceOf(ctx).setReportUrl(`http://127.0.0.1:${info.port}/api/hc/report`);
     writeLaunchdServerOwner(config.homeDir, info.port);
     logger.info(
       { host: info.address, port: info.port, dataDir: config.dataDir, teamId: seeded.team.id },
@@ -632,8 +644,6 @@ void reconcileEffects(db, effectRegistry)
   });
 computerScreens.attach(server);
 const stopTeamStreams = attachTeamStreamSockets(server, ctx);
-const stopHcTerminals = attachHcTerminalSockets(server, ctx);
-const stopHcWatcher = startHcEventWatcher(ctx);
 const stopUnclaimedUpgrades = closeUnclaimedUpgrades(server);
 const webrtcHost = startWebRtcHostBridge({
   ctx,
@@ -687,8 +697,6 @@ async function shutdown(): Promise<void> {
     release: () => {
       computerScreens.close();
       stopTeamStreams();
-      stopHcTerminals();
-      void stopHcWatcher();
       stopUnclaimedUpgrades();
     },
   });

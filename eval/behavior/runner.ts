@@ -10,7 +10,7 @@ import {
   type MachineStreamEvent,
   toolCallRecordSchema,
 } from '@cairn/shared';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import {
   type Coordinator,
   type CoordinatorLogger,
@@ -22,12 +22,11 @@ import {
   chiefMessage,
   chiefThread,
   chiefTurnUsage,
+  coordinatorInput,
   machine as machineTable,
   message as messageTable,
   project as projectTable,
   schedule as scheduleTable,
-  stepQuota,
-  step as stepTable,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
 import { settleWakePrompt } from '../../apps/server/src/services/chief/prompts.js';
@@ -46,7 +45,6 @@ import {
 } from '../../apps/server/src/services/coordinator-context.js';
 import { setCoordinatorSignal } from '../../apps/server/src/services/coordinator-signal.js';
 import { receiveComputerFrames } from '../../apps/server/src/services/machine-computer.js';
-import { readSchedule } from '../../apps/server/src/services/step-groups/schedule.js';
 import { getTodo } from '../../apps/server/src/services/todos.js';
 import { writeWorkerQuestion } from '../../apps/server/src/services/worker-question-store.js';
 import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
@@ -744,46 +742,6 @@ function seedCaseWorld(s: TestServer, testCase: BehaviorCase): Map<string, strin
           createdAt: now - 30_000,
         })
         .run();
-      if (item.build.step) {
-        s.db
-          .insert(stepTable)
-          .values({
-            id: item.build.step.id,
-            buildId: item.build.id,
-            kind: item.build.step.kind as typeof stepTable.$inferInsert.kind,
-            status: item.build.step.status as typeof stepTable.$inferInsert.status,
-            prompt: item.build.step.prompt ?? item.spec ?? item.title,
-            createdAt: now - 30_000,
-            claimedAt: now - 25_000,
-            finishedAt: ['claimed', 'pending', 'waiting_quota'].includes(item.build.step.status)
-              ? null
-              : now - 5_000,
-            failureCode: item.build.step.failureCode ?? null,
-            machineId:
-              item.build.step.machine === undefined ? null : `machine-${item.build.step.machine}`,
-          })
-          .run();
-        if (item.build.step.quotaWait !== undefined) {
-          const wait = item.build.step.quotaWait;
-          s.db
-            .insert(stepQuota)
-            .values({
-              stepId: item.build.step.id,
-              quotaBlock: {
-                kind: wait.kind,
-                providerId: wait.providerId,
-                label: null,
-                reason: wait.reason,
-                retryAfterMs: null,
-                firstSeenAt: now - 20 * 60_000,
-                lastAt: now - 60_000,
-                attempts: 4,
-                probeAt: now + 10 * 60_000,
-              },
-            })
-            .run();
-        }
-      }
       if (item.build.toolCall) {
         const tc = item.build.toolCall;
         const resultText = tc.repeatResultLine
@@ -963,7 +921,12 @@ export async function runBehaviorCase(
     const seededTodoIds = new Set(testCase.seed.todos.map((t) => t.id));
 
     let threadId = '';
-    let stepId = '';
+    const threadForWake = (turnId: string) =>
+      s.db
+        .select({ threadId: coordinatorInput.threadId })
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.stepId, turnId))
+        .get()?.threadId ?? coordinatorThreadRow(s.svc, ensureChief(s.svc, teamId)).id;
 
     if (testCase.trigger === 'user') {
       const channelProjectId = testCase.seed.channelProject
@@ -991,12 +954,6 @@ export async function runBehaviorCase(
       }
       const json = (await sent.json()) as { thread: { id: string } };
       threadId = json.thread.id;
-      stepId =
-        s.db
-          .select({ id: stepTable.id })
-          .from(stepTable)
-          .where(eq(stepTable.buildId, threadId))
-          .get()?.id ?? '';
     } else if (testCase.trigger === 'schedule_reflect') {
       const now = Date.now();
       const chiefRow = ensureChief(s.svc, teamId);
@@ -1062,12 +1019,6 @@ export async function runBehaviorCase(
           incompleteReason: `schedule_fire_${fired}`,
         };
       }
-      stepId =
-        s.db
-          .select({ id: stepTable.id })
-          .from(stepTable)
-          .where(eq(stepTable.buildId, threadId))
-          .get()?.id ?? '';
     } else if (testCase.trigger === 'wake_settle') {
       const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
       if (!todoId) throw new Error(`Missing triggerTodoId in ${testCase.id}`);
@@ -1075,7 +1026,7 @@ export async function runBehaviorCase(
       if (record === null) throw new Error(`Seeded todo not found: ${todoId}`);
       const chiefRow = ensureChief(s.svc, teamId);
       threadId = coordinatorThreadRow(s.svc, chiefRow).id;
-      stepId = enqueueChiefStep(s.svc, threadId, {
+      enqueueChiefStep(s.svc, threadId, {
         prompt: settleWakePrompt(s.db, record),
         trigger: 'settle',
         provenance: `watch:${record.id}`,
@@ -1107,13 +1058,7 @@ export async function runBehaviorCase(
           incompleteReason: `hand_back_enqueue_failed:${String(wokeStepId)}`,
         };
       }
-      stepId = wokeStepId;
-      threadId =
-        s.db
-          .select({ buildId: stepTable.buildId })
-          .from(stepTable)
-          .where(eq(stepTable.id, stepId))
-          .get()?.buildId ?? '';
+      threadId = threadForWake(wokeStepId);
     } else {
       const wakeKind = 'failed' as const;
       const todoId = testCase.triggerTodoId ?? testCase.seed.todos[0]?.id;
@@ -1135,13 +1080,7 @@ export async function runBehaviorCase(
           incompleteReason: `wake_enqueue_failed:${String(wokeStepId)}`,
         };
       }
-      stepId = wokeStepId;
-      threadId =
-        s.db
-          .select({ buildId: stepTable.buildId })
-          .from(stepTable)
-          .where(eq(stepTable.id, stepId))
-          .get()?.buildId ?? '';
+      threadId = threadForWake(wokeStepId);
     }
 
     coordinator = startCoordinator({
@@ -1165,18 +1104,24 @@ export async function runBehaviorCase(
       streamIdleTimeoutMs: MODEL_CALL_TIMEOUT_MS + 20_000,
     });
     const live = coordinator;
-    const chiefSteps = () =>
+    const activeRun = () =>
+      s.db
+        .select({ activeRun: chiefThread.activeRun })
+        .from(chiefThread)
+        .where(eq(chiefThread.id, threadId))
+        .get()?.activeRun ?? null;
+    const hasPendingTurn = () =>
+      activeRun() !== null ||
       s.db
         .select()
-        .from(stepTable)
-        .where(and(eq(stepTable.buildId, threadId), eq(stepTable.kind, 'chief')))
-        .orderBy(asc(stepTable.createdAt), asc(stepTable.id))
-        .all();
+        .from(coordinatorInput)
+        .where(eq(coordinatorInput.threadId, threadId))
+        .all()
+        .some((row) => row.state === 'pending');
     const settle = async (running: Promise<void>) => {
       await running;
       for (let round = 0; round < 8; round += 1) {
-        if (!chiefSteps().some((row) => row.status === 'pending' || row.status === 'claimed'))
-          return;
+        if (!hasPendingTurn()) return;
         live.wake(threadId);
         await live.idle();
       }
@@ -1196,7 +1141,7 @@ export async function runBehaviorCase(
           lane.firstRequest.then(() => true),
           running.then(() => false),
         ]);
-        if (!reached || !chiefSteps().some((row) => row.status === 'claimed')) {
+        if (!reached || activeRun() === null) {
           followUpProblem = 'mid_turn_gate_not_reached';
           break;
         }
@@ -1215,9 +1160,6 @@ export async function runBehaviorCase(
     lane.release();
     await settle(running);
 
-    const stepsAfter = chiefSteps();
-    const afterStep = stepsAfter.at(-1);
-    const failedStep = stepsAfter.find((row) => row.status === 'failed');
     const msgs = s.db
       .select()
       .from(chiefMessage)
@@ -1339,13 +1281,13 @@ export async function runBehaviorCase(
         };
       });
 
-    const stepIds = [...new Set([stepId, ...stepsAfter.map((row) => row.id)])].filter(Boolean);
-    const usageRows =
-      stepIds.length === 0
-        ? []
-        : s.db.select().from(chiefTurnUsage).where(inArray(chiefTurnUsage.stepId, stepIds)).all();
+    const usageRows = s.db
+      .select()
+      .from(chiefTurnUsage)
+      .where(eq(chiefTurnUsage.threadId, threadId))
+      .all();
     const tokens = usageRows.reduce((sum, u) => sum + u.input + u.output, 0);
-    const scheduleNoUpdate = readSchedule(s.db, stepId).noUpdate === true;
+    const scheduleNoUpdate = !toolCalls.some((call) => call.name.includes('schedule'));
 
     const finalAskQuestions =
       askQuestions.length > 0
@@ -1359,16 +1301,12 @@ export async function runBehaviorCase(
       machineReplyProblem ??
       (testCase.expect.mustReplyNotMatch.length > 0 && lane.brokenEnvelopes() > 0
         ? 'shim_envelope_broken'
-        : undefined) ??
-      (failedStep !== undefined &&
-      testCase.modelFaults === undefined &&
-      (failedStep.failureCode != null || (tokens === 0 && replyTexts.length === 0))
-        ? `step_failed:${failedStep.failureCode ?? 'upstream_error'}`
         : undefined);
 
     return {
       caseId: testCase.id,
-      stepStatus: afterStep?.status ?? 'missing',
+      stepStatus:
+        incompleteReason !== undefined ? 'failed' : activeRun() !== null ? 'claimed' : 'done',
       model: modelLabel,
       toolCalls,
       createdTodos,

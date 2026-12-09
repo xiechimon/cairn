@@ -1,9 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { buildSkillsCatalog, collectVisibleSkillNames } from '../src/backend/skills.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildProgram } from '../src/cli.js';
-import { createMachineCapabilitiesProbe } from '../src/machine-capabilities.js';
 import {
   activateWebTools,
   agentReachEnabled,
@@ -16,7 +14,6 @@ import {
   WEB_TOOLS_REFRESH_MS,
   webToolsBin,
 } from '../src/web-tools.js';
-import { boot, waitFor } from './machine-loop-harness.js';
 import { testTempDir } from './test-temp-dir.js';
 
 afterEach(() => {
@@ -29,29 +26,6 @@ function executable(path: string, body: string): void {
 }
 
 describe('default web tools', () => {
-  it('reports HTTP readiness in machine presence without advertising Agent Reach by default', async () => {
-    const { api, home } = await boot({
-      presenceIntervalMs: 30,
-      capEnv: {},
-      otel: null,
-      seedJournal: (paths) => {
-        const bin = webToolsBin(paths.home);
-        mkdirSync(bin, { recursive: true });
-        executable(join(bin, 'python'), 'echo 0.5.1');
-      },
-    });
-    onTestFinished(() => rmSync(`${home}-web-tools`, { recursive: true, force: true }));
-    await waitFor(() =>
-      api.presenceBodies.some(
-        (body) =>
-          (body as { capabilities?: { scrapling?: { version: string } } }).capabilities?.scrapling
-            ?.version === '0.5.1',
-      ),
-    );
-    for (const body of [...api.enrollBodies, ...api.presenceBodies])
-      expect((body as { capabilities: unknown }).capabilities).not.toHaveProperty('agentReach');
-  });
-
   it('keeps the default disabled even with a preinstalled binary and skill, and preserves them through opt-in/out', async () => {
     const home = join(testTempDir('cairn-web-tools-'), 'state');
     vi.stubEnv('CAIRN_HOME', home);
@@ -66,22 +40,13 @@ describe('default web tools', () => {
       join(skillsDir, 'agent-reach', 'SKILL.md'),
       '---\nname: agent-reach\ndescription: platform channels\n---\nKeep this skill.\n',
     );
-    const sources = { skillsDir, mcpConfigPath: join(home, 'mcp.json') };
-    const capabilities = createMachineCapabilitiesProbe(sources);
-    const catalogOpts = { skillsDir, cwd: home };
     expect(agentReachEnabled(home)).toBe(false);
-    expect(buildSkillsCatalog(catalogOpts)).not.toContain('platform channels');
-    expect(capabilities().skills).toEqual([]);
     await expect(runAgentReach(home, ['doctor'])).rejects.toThrow('Enable Agent Reach first');
     await buildProgram().parseAsync(['node', 'cairn', 'web-tools', 'agent-reach', '--enable']);
     expect(agentReachEnabled(home)).toBe(true);
-    expect(collectVisibleSkillNames(catalogOpts).has('agent-reach')).toBe(true);
-    expect(capabilities().skills).toEqual(['agent-reach']);
     expect(await runAgentReach(home, ['doctor'])).toContain('"action":"doctor"');
     await setAgentReachEnabled(home, false);
     expect(agentReachEnabled(home)).toBe(false);
-    expect(collectVisibleSkillNames(catalogOpts).has('agent-reach')).toBe(false);
-    expect(capabilities().skills).toEqual([]);
     expect(readFileSync(binary, 'utf8')).toContain('printf');
     expect(existsSync(join(skillsDir, 'agent-reach', 'SKILL.md'))).toBe(true);
   });

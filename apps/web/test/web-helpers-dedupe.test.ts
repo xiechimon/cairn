@@ -21,7 +21,7 @@ describe('web helper deduplication guards', () => {
   });
 
   test('baseName and dirName live only in lib/path-name.ts', () => {
-    for (const rel of ['board/side-chat.tsx', 'pages/dir-browser.tsx']) {
+    for (const rel of ['pages/dir-browser.tsx']) {
       const source = readWeb(rel);
       expect(source, rel).not.toMatch(/function\s+baseName\s*\(/);
       expect(source, rel).toContain("from '../lib/path-name.js'");
@@ -32,7 +32,6 @@ describe('web helper deduplication guards', () => {
   test('clockTime formatters delegate to formatClockTime in lib/date-format.ts', () => {
     for (const rel of [
       'lib/message-time.ts',
-      'board/thread-panel-model.ts',
       'api/mappers.ts',
     ]) {
       const source = readWeb(rel);

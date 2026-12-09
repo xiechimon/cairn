@@ -1,7 +1,7 @@
 import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
-import { inServerThinking, piThinking } from '../../src/coordinator/runtime/provider.js';
+import { createLightweightModels } from '../../src/services/lightweight-model.js';
+import { inServerThinking, piThinking } from '../../src/services/provider-catalog.js';
 
 const config = {
   kind: 'http' as const,
@@ -22,9 +22,9 @@ afterEach(() => {
 
 describe('the provider of a claimed Coordinator step', () => {
   it('registers the team provider id with its models and window', () => {
-    const models = createCoordinatorModels();
+    const models = createLightweightModels();
     expect(models.models.getModel('anthropic-byok', 'claude-haiku-5-5')).toBeUndefined();
-    models.useStepProvider(config);
+    models.useProvider(config, () => null);
     expect(models.models.getModel('anthropic-byok', 'claude-haiku-5-5')).toMatchObject({
       api: 'anthropic-messages',
       baseUrl: 'https://api.anthropic.com',
@@ -45,20 +45,20 @@ describe('the provider of a claimed Coordinator step', () => {
   ])(
     'resolves image input from the saved model, else the preset catalog, else text-only: $id $input',
     ({ id, input, expected }) => {
-      const models = createCoordinatorModels();
-      models.useStepProvider({ ...config, models: [{ id, name: id, input }] });
+      const models = createLightweightModels();
+      models.useProvider({ ...config, models: [{ id, name: id, input }] }, () => null);
       expect(models.models.getModel(config.providerId, id)?.input).toEqual(expected);
     },
   );
 
   it('authenticates only with the key handed over for the step, never the process environment', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-from-env';
-    const models = createCoordinatorModels();
-    models.useStepProvider(config);
+    const models = createLightweightModels();
+    models.useProvider(config, () => null);
     expect(JSON.stringify(await models.models.getAuth('anthropic-byok'))).not.toContain(
       'sk-from-env',
     );
-    await models.setApiKey('anthropic-byok', 'sk-step');
+    models.useProvider(config, () => 'sk-step');
     expect(JSON.stringify(await models.models.getAuth('anthropic-byok'))).toContain('sk-step');
     expect(JSON.stringify(await models.models.getAuth('anthropic-byok'))).not.toContain(
       'sk-from-env',
@@ -66,18 +66,21 @@ describe('the provider of a claimed Coordinator step', () => {
   });
 
   it('skips a provider whose API it cannot speak', () => {
-    const models = createCoordinatorModels();
-    models.useStepProvider({ kind: 'api_key', providerId: 'claude-code' });
+    const models = createLightweightModels();
+    models.useProvider({ kind: 'api_key', providerId: 'claude-code' }, () => null);
     expect(models.models.getProviders()).toHaveLength(0);
   });
 
   it('registers catalog reasoning, level map and compat on a non-Codex builtin provider', () => {
-    const models = createCoordinatorModels();
-    models.useStepProvider({
-      ...config,
-      providerId: 'anthropic',
-      models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }],
-    });
+    const models = createLightweightModels();
+    models.useProvider(
+      {
+        ...config,
+        providerId: 'anthropic',
+        models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }],
+      },
+      () => null,
+    );
     expect(models.models.getModel('anthropic', 'claude-opus-5-5')).toMatchObject({
       reasoning: true,
       thinkingLevelMap: expect.objectContaining({ off: null, xhigh: 'xhigh', max: 'max' }),
@@ -89,13 +92,16 @@ describe('the provider of a claimed Coordinator step', () => {
   });
 
   it('does not borrow catalog flags when the row speaks another api', () => {
-    const models = createCoordinatorModels();
-    models.useStepProvider({
-      ...config,
-      api: 'openai-completions',
-      providerId: 'anthropic',
-      models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }],
-    });
+    const models = createLightweightModels();
+    models.useProvider(
+      {
+        ...config,
+        api: 'openai-completions',
+        providerId: 'anthropic',
+        models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }],
+      },
+      () => null,
+    );
     expect(models.models.getModel('anthropic', 'claude-opus-5-5')).toMatchObject({
       reasoning: false,
       thinkingLevelMap: undefined,
@@ -134,8 +140,8 @@ describe('the provider of a claimed Coordinator step', () => {
   ])(
     'sends the chosen thinking level on the wire for $provider.providerId/$modelId',
     async ({ provider, modelId, expectBody }) => {
-      const models = createCoordinatorModels();
-      models.useStepProvider(provider);
+      const models = createLightweightModels();
+      models.useProvider(provider, () => null);
       let requestBody: Record<string, unknown> | undefined;
       await models.models
         .streamSimple(
@@ -168,57 +174,23 @@ describe('the provider of a claimed Coordinator step', () => {
   );
 
   it('merges catalog compat under the server-declared compat', () => {
-    const models = createCoordinatorModels();
-    models.useStepProvider({
-      kind: 'http',
-      providerId: 'z-ai',
-      baseUrl: 'https://api.z.ai/api/coding/paas/v4',
-      api: 'openai-completions',
-      compat: { supportsStore: true },
-      models: [{ id: 'glm-5.3', name: 'GLM 5.3' }],
-    });
+    const models = createLightweightModels();
+    models.useProvider(
+      {
+        kind: 'http',
+        providerId: 'z-ai',
+        baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+        api: 'openai-completions',
+        compat: { supportsStore: true },
+        models: [{ id: 'glm-5.3', name: 'GLM 5.3' }],
+      },
+      () => null,
+    );
     expect(models.models.getModel('z-ai', 'glm-5.3')?.compat).toMatchObject({
       thinkingFormat: 'zai',
       supportsReasoningEffort: true,
       supportsStore: true,
     });
-  });
-
-  it('asks Anthropic for one-hour cache writes on session requests, unless the operator opts out', async () => {
-    const cacheControls: (string | null)[] = [];
-    const sendTurn = async (sessionId: string | undefined) => {
-      const models = createCoordinatorModels();
-      models.useStepProvider(config);
-      await models.setApiKey('anthropic-byok', 'sk-step');
-      const model = models.models.getModel('anthropic-byok', 'claude-haiku-5-5');
-      if (model === undefined) throw new Error('model missing');
-      const abort = new AbortController();
-      await models.models
-        .streamSimple(
-          model,
-          { messages: [{ role: 'user', content: 'hi', timestamp: 1 }] },
-          {
-            ...(sessionId !== undefined ? { sessionId } : {}),
-            signal: abort.signal,
-            onPayload: (payload) => {
-              cacheControls.push(
-                JSON.stringify(payload).match(/"cache_control":\{[^}]*\}/)?.[0] ?? null,
-              );
-              abort.abort();
-              return payload;
-            },
-          },
-        )
-        .result();
-    };
-    await sendTurn('session-a');
-    process.env.CAIRN_PI_CACHE_RETENTION = 'short';
-    await sendTurn('session-a');
-    delete process.env.CAIRN_PI_CACHE_RETENTION;
-    await sendTurn(undefined);
-    expect(cacheControls[0]).toContain('"ttl":"1h"');
-    expect(cacheControls[1]).not.toContain('"ttl"');
-    expect(cacheControls[2]).not.toContain('"ttl"');
   });
 });
 
@@ -348,7 +320,7 @@ describe('thinking levels offered on Coordinator rows', () => {
   });
 
   it('registers catalog reasoning, compat, contextWindow and cost on a custom anthropic-messages endpoint and sends effort on the wire', async () => {
-    const models = createCoordinatorModels();
+    const models = createLightweightModels();
     const anthropicUltra = {
       kind: 'http' as const,
       providerId: 'anthropic-ultra',
@@ -359,7 +331,7 @@ describe('thinking levels offered on Coordinator rows', () => {
         { id: 'foo-custom-model', name: 'Custom' },
       ],
     };
-    models.useStepProvider(anthropicUltra);
+    models.useProvider(anthropicUltra, () => null);
     const opus = models.models.getModel('anthropic-ultra', 'claude-opus-5-5');
     expect(opus).toMatchObject({
       reasoning: true,

@@ -1,7 +1,13 @@
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { actionJournal, actionProposal, chief, chiefThread, step } from '../src/db/schema.js';
+import {
+  actionJournal,
+  actionProposal,
+  chief,
+  chiefThread,
+  coordinatorInput,
+} from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { answerProposal, dispatchActionWakes } from '../src/services/action-proposals.js';
 import {
@@ -453,7 +459,7 @@ describe('executeConnectorToolCall dispatch', () => {
       },
     );
     dispatchActionWakes(s);
-    const prompt = s.db.select().from(step).get()?.prompt ?? '';
+    const prompt = s.db.select().from(coordinatorInput).get()?.content ?? '';
     const copied = /已批准的参数：(\{.*\})/.exec(prompt)?.[1];
     const retry =
       copied === undefined

@@ -1,13 +1,8 @@
-import { CORE_COORDINATOR_TOOLS } from '@cairn/shared';
-import {
-  createAssistantMessageEventStream,
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from '@earendil-works/pi-ai';
-import type { startCoordinator } from '../../apps/server/src/coordinator/index.js';
-import { SUGGEST_REPLIES_ASK } from '../../apps/server/src/coordinator/runtime/suggest-replies.js';
-import { routingRule } from '../../apps/server/src/db/schema.js';
+import { and, asc, eq } from 'drizzle-orm';
+import { chiefThread, coordinatorInput, routingRule } from '../../apps/server/src/db/schema.js';
+import { newRecordId } from '../../apps/server/src/lib/ids.js';
+import { insertChiefMessageOnce } from '../../apps/server/src/services/chief-store.js';
+import { executeChiefTool } from '../../apps/server/src/services/chief-tools.js';
 import { createProvider } from '../../apps/server/src/services/providers.js';
 import { postProject, type TestServer } from '../../apps/server/test/helpers.js';
 import type { ScriptStep } from './types.js';
@@ -137,73 +132,85 @@ function resolveArgs(value: unknown, projects: Map<string, string>): unknown {
   return value;
 }
 
-export interface ScriptedArm {
-  /** Fixed coordinator provider: replays the case's script, answers the reply-suggestion turn empty. */
-  fixedProviders: NonNullable<Parameters<typeof startCoordinator>[0]['fixedProviders']>;
-  /** Every prompt the coordinator sent, in order. */
-  prompts: string[];
+export interface ScriptedTurnResult {
+  /** Tool calls the product refused; the scripted Coordinator would have seen these as errors. */
+  errors: string[];
 }
 
 /**
- * One scripted arm for the Coordinator under test. The arm is a real
- * `startCoordinator` run: only the model behind it is scripted, so the
- * dispatch, claim and delivery code paths stay the product's own.
+ * Replays one scripted Coordinator turn against the live product: each tool call goes through
+ * `executeChiefTool`, and each text step lands in the thread as an assistant message. The
+ * in-server Coordinator turn queue is retired while OAR moves in, so the eval arm stands in for
+ * that turn here instead of waiting on a claim path that no longer exists.
  */
-export function createScriptedArm(
+export async function runScriptedTurn(
+  s: TestServer,
+  teamId: string,
+  threadId: string,
   script: readonly ScriptStep[],
   projects: Map<string, string>,
-): ScriptedArm {
-  const faux = fauxProvider({
-    provider: STUB_PROVIDER_ID,
-    models: [{ id: STUB_MODEL_ID, contextWindow: 200_000 }],
-    tokensPerSecond: 1e9,
-  });
-  const prompts: string[] = [];
-  let cursor = 0;
-  faux.setResponses(
-    Array(32).fill((c: unknown) => {
-      prompts.push(JSON.stringify(c));
-      const scripted = script[cursor] ?? script.at(-1);
-      cursor += 1;
-      if (scripted === undefined) return fauxAssistantMessage('Done.');
-      const blocks = (scripted.toolCalls ?? []).map((call) =>
-        CORE_COORDINATOR_TOOLS.has(call.name)
-          ? fauxToolCall(call.name, resolveArgs(call.args, projects) as never)
-          : fauxToolCall('call_tool', {
-              name: call.name,
-              arguments: resolveArgs(call.args, projects),
-            } as never),
-      );
-      if (blocks.length === 0) return fauxAssistantMessage(scripted.text ?? 'Done.');
-      const options = { stopReason: 'toolUse' as const };
-      if (scripted.text !== undefined) {
-        return fauxAssistantMessage(
-          [{ type: 'text', text: scripted.text } as never, ...blocks].flat(),
-          options,
-        );
-      }
-      return fauxAssistantMessage(blocks, options);
-    }),
-  );
-  const provider = {
-    ...faux.provider,
-    streamSimple(model: never, context: never, options: never) {
-      if (
-        (context as { messages: { content: unknown }[] }).messages[0]?.content !==
-        SUGGEST_REPLIES_ASK
-      )
-        return faux.provider.streamSimple(model, context, options);
-      const stream = createAssistantMessageEventStream();
-      const message = {
-        ...fauxAssistantMessage('{"replies":[]}'),
-        api: (model as { api: string }).api,
-        provider: (model as { provider: string }).provider,
-        model: (model as { id: string }).id,
-      };
-      stream.push({ type: 'done', reason: 'stop', message });
-      stream.end(message);
-      return stream;
-    },
+): Promise<ScriptedTurnResult> {
+  const threadRow = s.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  if (threadRow === undefined) return { errors: [`chief thread ${threadId} is missing`] };
+  const input = s.db
+    .select()
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.threadId, threadId), eq(coordinatorInput.state, 'pending')))
+    .orderBy(asc(coordinatorInput.createdAt))
+    .get();
+  const deps = {
+    db: s.db,
+    hub: s.hub,
+    machineHub: s.machineHub,
+    box: s.secretBox,
+    user: s.user,
+    vapidKeys: s.vapidKeys,
+    reposDir: s.reposDir,
+    workspacesDir: s.workspacesDir,
+    attachmentsDir: s.attachmentsDir,
+    skillsDir: s.skillsDir,
+    dataDir: s.dataDir,
+    convHub: s.convHub,
   };
-  return { fixedProviders: [provider], prompts };
+  const ctx = {
+    teamId,
+    userId: threadRow.userId,
+    chiefId: threadRow.chiefId,
+    threadId,
+    chiefAgentId: null,
+    conversationId: threadId,
+    stepId: input?.stepId ?? newRecordId(),
+    turnPrompt: input?.content ?? null,
+    turnMessageIds: input?.ownerMessageIds ?? [],
+    turnScopeProjectId: threadRow.projectId,
+  };
+  const errors: string[] = [];
+  for (const step of script) {
+    for (const call of step.toolCalls ?? []) {
+      const params = resolveArgs(call.args, projects) as Record<string, unknown>;
+      try {
+        // The build queue that create_todo used to start is retired with the step table. The
+        // scripted turn creates the todo here; the caller starts the build it hands the runner.
+        await executeChiefTool(
+          deps,
+          ctx,
+          call.name,
+          call.name === 'create_todo' ? { ...params, start: false } : params,
+        );
+      } catch (error) {
+        errors.push(`${call.name}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (step.text !== undefined) {
+      insertChiefMessageOnce(s.db, {
+        id: newRecordId(),
+        threadId,
+        role: 'assistant',
+        content: step.text,
+        createdAt: Date.now(),
+        projectId: threadRow.projectId,
+      });
+    }
+  }
+  return { errors };
 }

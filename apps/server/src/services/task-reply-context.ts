@@ -1,6 +1,5 @@
 import {
   orchestratedTodoIdOf,
-  parseCoordinatorConversationKey,
   parseCoordinatorTextSourceId,
   renderAttachmentTokensToLabels,
   replyQuoteSources,
@@ -10,7 +9,7 @@ import {
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, coordinatorEntry, coordinatorInput, step } from '../db/schema.js';
+import { chiefMessage, coordinatorInput } from '../db/schema.js';
 import { extractText } from './chief.js';
 
 export function resolveTaskReplyContext(
@@ -59,21 +58,17 @@ export function resolveTaskReplyContext(
         producerId === undefined
           ? undefined
           : db
-              .select()
-              .from(step)
+              .select({ id: coordinatorInput.stepId })
+              .from(coordinatorInput)
               .where(
-                and(eq(step.id, producerId), eq(step.buildId, threadId), eq(step.kind, 'chief')),
+                and(
+                  eq(coordinatorInput.stepId, producerId),
+                  eq(coordinatorInput.threadId, threadId),
+                ),
               )
               .get();
       if (producer === undefined) incomplete = true;
       else {
-        const sourceEntry = db
-          .select()
-          .from(coordinatorEntry)
-          .where(
-            and(eq(coordinatorEntry.chiefMessageId, id), eq(coordinatorEntry.threadId, threadId)),
-          )
-          .get();
         const nativeInputs = db
           .select()
           .from(coordinatorInput)
@@ -81,72 +76,22 @@ export function resolveTaskReplyContext(
             and(eq(coordinatorInput.stepId, producer.id), eq(coordinatorInput.threadId, threadId)),
           )
           .all();
-        if (nativeInputs.length > 0 || sourceIdentity?.storeId != null) {
-          if (
-            sourceEntry === undefined ||
-            !Number.isSafeInteger(Number(sourceEntry.entryId)) ||
-            (sourceIdentity?.storeId != null &&
-              parseCoordinatorConversationKey(sourceEntry.conversationId)?.storeId !==
-                sourceIdentity.storeId)
-          ) {
-            incomplete = true;
-          } else {
-            const eligible = nativeInputs
-              .filter(
-                (input) =>
-                  input.state === 'consumed' &&
-                  input.conversationId === sourceEntry.conversationId &&
-                  input.entryId !== null &&
-                  Number.isSafeInteger(Number(input.entryId)) &&
-                  Number(input.entryId) < Number(sourceEntry.entryId),
-              )
-              .sort((a, b) => Number(a.entryId) - Number(b.entryId));
-            if (eligible.length === 0) incomplete = true;
-            const ownerIds = new Set(eligible.flatMap((input) => input.ownerMessageIds));
-            if (ownerIds.size === 0) incomplete = true;
-            for (const ownerId of ownerIds) {
-              const owner = db
-                .select()
-                .from(chiefMessage)
-                .where(and(eq(chiefMessage.id, ownerId), eq(chiefMessage.threadId, threadId)))
-                .get();
-              if (owner?.role === 'user') visit(ownerId);
-              else incomplete = true;
-            }
-          }
-        } else {
-          const ownerIds = producer.ownerMessageIds ?? [producer.id];
-          if (ownerIds.length === 0) incomplete = true;
-          for (const ownerId of new Set(ownerIds)) {
+        if (nativeInputs.length > 0) {
+          const ownerIds = new Set(nativeInputs.flatMap((input) => input.ownerMessageIds));
+          if (ownerIds.size === 0) incomplete = true;
+          for (const ownerId of ownerIds) {
             const owner = db
               .select()
               .from(chiefMessage)
               .where(and(eq(chiefMessage.id, ownerId), eq(chiefMessage.threadId, threadId)))
               .get();
-            if (owner?.role !== 'user') {
-              incomplete = true;
-              continue;
-            }
-            const ownerEntry = db
-              .select()
-              .from(coordinatorEntry)
-              .where(
-                and(
-                  eq(coordinatorEntry.chiefMessageId, ownerId),
-                  eq(coordinatorEntry.threadId, threadId),
-                ),
-              )
-              .get();
-            if (
-              sourceEntry !== undefined &&
-              ownerEntry?.conversationId === sourceEntry.conversationId &&
-              Number.isSafeInteger(Number(ownerEntry.entryId)) &&
-              Number.isSafeInteger(Number(sourceEntry.entryId))
-            ) {
-              if (Number(ownerEntry.entryId) < Number(sourceEntry.entryId)) visit(ownerId);
-            } else if (ownerId === producer.id) visit(ownerId);
+            if (owner?.role === 'user') visit(ownerId);
             else incomplete = true;
           }
+        } else {
+          // Legacy step rows carried the owner ids for this fallback; with them retired there is
+          // no authentic owner record left to walk.
+          incomplete = true;
         }
       }
     }

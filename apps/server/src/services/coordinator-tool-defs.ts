@@ -7,6 +7,7 @@ import {
   COORDINATOR_WORKSPACE_TOOLS,
   type ComputerTool,
   computerRemoteTools,
+  DISPATCH_TASK_TOOL,
   isComputerBrowserTool,
   OWN_BROWSER_TOOL_DEF,
   ownComputerTools,
@@ -32,8 +33,6 @@ const AGENT_BROWSER_TOOLS: ReadonlySet<string> = new Set([
 
 const AGENT_BROWSER_NOTE = ` These calls run in the agent browser on any online enrolled computer (prefer this over search tools when browsing across machines), in a session of its own that never touches the owner's Chrome or interrupts them. Follow-up actions on a page stay on that computer or refuse, and every result says whether a browser ran, which machine ran it, or that nothing opened or acted. If a call answers that the agent browser is not ready or no online browser is available, tell the owner it is still being set up on that computer or explain why before falling back, and end the turn when waiting on setup.`;
 const AGENT_BROWSER_TAKEOVER_NOTE = ` Passwords and one-time codes are never typed by you: hand the sign-in to the owner with request_takeover.`;
-const CREATE_TODO_QUOTES_NOTE =
-  ' In quotes, include only the concrete work to perform — never include meta-instructions about which model or machine to use, or phrasing like "create a task" or "dispatch a task on <machine>".';
 
 export type CoordinatorComputerToolOffer =
   | { offered: 'when_a_machine_can_run_a_browser' }
@@ -137,11 +136,8 @@ export function coordinatorToolDefs(
         : def,
     );
   return [
-    ...CHIEF_REMOTE_TOOLS.map((def) =>
-      def.name === 'create_todo'
-        ? { ...def, description: `${def.description}${CREATE_TODO_QUOTES_NOTE}` }
-        : def,
-    ),
+    ...CHIEF_REMOTE_TOOLS.filter((def) => def.name !== 'create_todo'),
+    DISPATCH_TASK_TOOL,
     ...(options.routerTools === false ? [] : CHIEF_ROUTER_TOOLS),
     ...CHIEF_REPLY_TOOLS,
     REQUEST_SECRET_TOOL_DEF,

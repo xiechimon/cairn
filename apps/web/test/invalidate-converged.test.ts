@@ -1,6 +1,9 @@
+import { todoRecordSchema } from '@cairn/shared';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, test, vi } from 'vitest';
 import { invalidateEventQueries, STREAM_REFRESH_QUIET_MS } from '../src/api/invalidate.js';
+import { type StreamQueryEvent } from '../src/api/sse-team-events.js';
+import { todo } from './helpers.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -10,6 +13,25 @@ function deferred<T>() {
 
 const event = { type: 'step', teamId: 'team-1', conversationId: 'build-a', status: 'stopped', legacy: false } as const;
 
+// A pushed task row whose search membership the web cache cannot decide: the pull-request
+// filter needs a build the browser no longer has, so the hint stays uncertain.
+const searchHint = {
+  type: 'todo',
+  teamId: 'team-1',
+  doc: todoRecordSchema.parse({
+    ...todo(1, 'building'),
+    teamId: 'team-1',
+    projectId: 'project-a',
+    title: 'Ship the release',
+    latestBuildId: null,
+    createdBy: 'user-1',
+    ownerId: null,
+    sourceBuildId: null,
+    sourceKind: null,
+    sourceRef: null,
+  }),
+} satisfies StreamQueryEvent;
+
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 afterEach(() => {
@@ -18,7 +40,7 @@ afterEach(() => {
 });
 
 test('an empty mount read is cancelled and replaced rather than swallowing the event', async () => {
-  const queryKey = ['plans', 'build-a'];
+  const queryKey = ['messages', 'build-a', 'pages'];
   const first = deferred<string[]>();
   const cancelled = vi.fn();
   const queryFn = vi.fn<({ signal }: { signal: AbortSignal }) => Promise<string[]>>()
@@ -40,7 +62,7 @@ test('an empty mount read is cancelled and replaced rather than swallowing the e
 });
 
 test('a failed mount read gets a new attempt when a related event arrives', async () => {
-  const queryKey = ['plans', 'build-a'];
+  const queryKey = ['messages', 'build-a', 'pages'];
   const queryFn = vi.fn<() => Promise<string[]>>()
     .mockRejectedValueOnce(new Error('Unavailable'))
     .mockResolvedValue(['saved plan']);
@@ -67,14 +89,10 @@ test('uncertain search hints wait for a quiet period and the running read, then 
     .mockResolvedValue(['new result']);
   const observer = new QueryObserver(qc, { queryKey, queryFn, staleTime: Infinity });
   const stop = observer.subscribe(() => {});
-  const hint = {
-    type: 'build', teamId: 'team-1', projectId: 'project-a',
-    doc: { id: 'build-a', todoId: 'todo-a', withPlan: false, prevPhase: null, triggerSource: 'user', planDocId: null, errorMessage: null, prUrl: null, prNumber: null, diffHash: null, createdAt: 1 },
-  } as const;
-  await invalidateEventQueries(qc, hint);
+  await invalidateEventQueries(qc, searchHint);
   expect(qc.getQueryState(queryKey)?.isInvalidated).toBe(true);
   await vi.advanceTimersByTimeAsync(STREAM_REFRESH_QUIET_MS - 1);
-  await invalidateEventQueries(qc, hint);
+  await invalidateEventQueries(qc, searchHint);
   await vi.advanceTimersByTimeAsync(STREAM_REFRESH_QUIET_MS);
   expect(queryFn).toHaveBeenCalledTimes(1);
   expect(cancelled).not.toHaveBeenCalled();

@@ -267,32 +267,6 @@ test.describe('mac-desktop titlebar inset', () => {
     });
   });
 
-  test.describe('conversation and task panel in the desktop window', () => {
-    test.use({ userAgent: DESKTOP_UA });
-
-    for (const width of [1000, 1280]) {
-      test(`${width}px: nothing interactive sits under the traffic lights and the task panel has no Chat / Trace tabs`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 760 });
-        await page.goto('/app?scenario=run-trace&thread=r3-contributing');
-        await expect(page.locator('html')).toHaveAttribute('data-shell', 'mac-desktop');
-        await expect(page.getByTestId('side-chat-panel')).toBeVisible();
-        await expect(page.getByRole('tab', { name: /^(对话|轨迹|Chat|Trace)$/ })).toHaveCount(0);
-        const covered = await page.evaluate((zone) => {
-          const hits: string[] = [];
-          for (let x = zone.x + 4; x < zone.x + zone.width; x += 8)
-            for (let y = zone.y + 4; y < zone.y + zone.height; y += 8)
-              for (const el of document.elementsFromPoint(x, y))
-                if (el.closest('button, a, [role="tab"], [role="textbox"], input, textarea') !== null)
-                  hits.push(el.closest('button, a, [role="tab"], [role="textbox"], input, textarea')!.outerHTML.slice(0, 80));
-          return [...new Set(hits)];
-        }, TRAFFIC_LIGHT_ZONE);
-        expect(covered).toEqual([]);
-      });
-    }
-  });
-
   test.describe('web browser (!mac-desktop)', () => {
     test('760x850 web browser leaves Settings title flush at y=0', async ({ page }) => {
       await page.setViewportSize({ width: 760, height: 850 });

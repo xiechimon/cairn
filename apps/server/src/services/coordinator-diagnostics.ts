@@ -1,5 +1,4 @@
 import {
-  chiefTurnErrorContentSchema,
   type DeployRecord,
   isChiefSideThreadId,
   OWN_COMPUTER_NO_MAC,
@@ -8,13 +7,12 @@ import {
   type StepFailureCode,
   type StepKind,
 } from '@cairn/shared';
-import { otlpTraceIdOfStep } from '@cairn/shared/otel';
 import type {
   PromptCacheAuditEntry,
   PromptCacheAuditSummary,
 } from '@cairn/shared/prompt-cache-audit';
-import { and, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
-import { build, chiefMessage, chiefThread, step, todo } from '../db/schema.js';
+import { and, desc, eq, isNull, notLike, sql } from 'drizzle-orm';
+import { chiefThread } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { connectorToolDefsForTeam } from './connector-broker.js';
 import { browserOfferFor, teamMachines } from './coordinator-browser.js';
@@ -41,8 +39,6 @@ const DIAGNOSTIC_CORE_TOOLS = [
   'threads',
   'needs_you',
 ] as const;
-
-const RECENT_FAILURES_LIMIT = 5;
 
 export interface CoordinatorToolGroups {
   router: boolean;
@@ -213,20 +209,6 @@ function resolveDiagnosticsThread(
   );
 }
 
-function parseChiefTurnErrorMessage(content: unknown): string | null {
-  if (content === null || content === undefined) return null;
-  let parsedJson: unknown = content;
-  if (typeof content === 'string') {
-    try {
-      parsedJson = JSON.parse(content);
-    } catch {
-      return null;
-    }
-  }
-  const parsed = chiefTurnErrorContentSchema.safeParse(parsedJson);
-  return parsed.success ? parsed.data.message : null;
-}
-
 export function buildCoordinatorDiagnostics(
   deps: Pick<MachineDeps, 'db' | 'machineHub'> & {
     user?: { id: string };
@@ -264,54 +246,10 @@ export function buildCoordinatorDiagnostics(
       skills: row.capabilities?.skills ?? [],
     },
   }));
-  const recentFailures: CoordinatorDiagnosticsFailure[] = deps.db
-    .select({
-      stepId: step.id,
-      buildId: step.buildId,
-      kind: step.kind,
-      stepFailureCode: step.failureCode,
-      buildFailureCode: build.failureCode,
-      buildErrorMessage: build.errorMessage,
-      chiefErrorContent: chiefMessage.content,
-      createdAt: step.createdAt,
-      finishedAt: step.finishedAt,
-    })
-    .from(step)
-    .leftJoin(build, eq(step.buildId, build.id))
-    .leftJoin(todo, eq(build.todoId, todo.id))
-    .leftJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .leftJoin(chiefMessage, eq(chiefMessage.id, sql`'chief-err-' || ${step.id}`))
-    .where(
-      and(
-        eq(step.status, 'failed'),
-        or(eq(todo.teamId, teamId), eq(chiefThread.teamId, teamId)),
-        isNull(todo.archivedAt),
-        isNull(chiefThread.archivedAt),
-      ),
-    )
-    .orderBy(
-      desc(sql`coalesce(${step.finishedAt}, ${step.createdAt})`),
-      desc(step.createdAt),
-      desc(sql`"step"."rowid"`),
-    )
-    .limit(RECENT_FAILURES_LIMIT)
-    .all()
-    .map((row) => ({
-      stepId: row.stepId,
-      buildId: row.buildId,
-      kind: row.kind,
-      status: 'failed',
-      failureCode: row.stepFailureCode ?? row.buildFailureCode ?? null,
-      errorMessage:
-        row.buildErrorMessage ?? parseChiefTurnErrorMessage(row.chiefErrorContent) ?? null,
-      createdAt: row.createdAt,
-      finishedAt: row.finishedAt,
-      traceId: otlpTraceIdOfStep({
-        kind: row.kind,
-        buildId: row.buildId,
-        stepId: row.stepId,
-      }),
-    }));
+  // Coordinator turns no longer persist per-step failure rows once the legacy
+  // step queue was retired; diagnostics report no recent failures until the
+  // replacement runtime records them.
+  const recentFailures: CoordinatorDiagnosticsFailure[] = [];
   return redactSecrets({
     deploy: readDeployStatus(deps.deployRecordPath).deployed,
     serverVersion: readServerVersionInfo({ deployRecordPath: deps.deployRecordPath }),

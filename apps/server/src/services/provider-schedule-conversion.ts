@@ -3,18 +3,26 @@ import {
   type ProviderScheduleRequest,
   providerScheduleRequestOf,
   providerScheduleToolKind,
+  type StepKind,
   uiText,
   unwrapCairnToolCall,
 } from '@cairn/shared';
 import { and, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, schedule, type step } from '../db/schema.js';
+import { chiefMessage, chiefThread, schedule } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { type MachineDeps, upsertChiefRow } from './machine-deps.js';
 import { createSchedule, serverTimezone } from './schedules.js';
 import { localeOfTeam } from './user-locale.js';
 
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  claimedAt: number | null;
+  createdAt: number;
+  scopeProjectId: string | null;
+};
 
 const RUNTIME_LABEL: Record<string, string> = {
   'claude-code': 'Claude Code',
@@ -66,7 +74,7 @@ function toolCallsSince(db: Db, stepRow: StepRow): ToolCallRow[] {
 function isCairnScheduleCreation(call: ToolCallRow): boolean {
   if (call.isError === true) return false;
   const unwrapped = unwrapCairnToolCall(call);
-  return unwrapped.name === 'schedule_todo' || unwrapped.name === 'schedule_create';
+  return unwrapped.name === 'automations';
 }
 
 function noticeId(stepRow: StepRow, suffix: string): string {

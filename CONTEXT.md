@@ -24,7 +24,7 @@ Canonical Chinese UI, English UI, and internal names (`packages/shared/src/phase
 
 ## Status words
 
-One word per state across all surfaces; `apps/web/test/unslop-signs.test.ts` (T5) enforces the Avoid column.
+One word per state across all surfaces.
 
 | State | Chinese | English | Avoid |
 |---|---|---|---|
@@ -48,7 +48,7 @@ One word per state across all surfaces; `apps/web/test/unslop-signs.test.ts` (T5
 
 ## Copy register
 
-Neutral written Chinese without softeners; English may use common contractions (`apps/web/test/unslop-signs.test.ts`).
+Neutral written Chinese without softeners; English may use common contractions.
 
 | Write | Instead of (Avoid) |
 |---|---|

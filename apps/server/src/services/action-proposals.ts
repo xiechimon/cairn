@@ -26,10 +26,9 @@ import {
   actionProposal,
   actionSubscriber,
   actionWakeOutbox,
-  build,
   chiefMessage,
   project,
-  step,
+  session,
   todo,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -485,7 +484,12 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
     versions: Record<string, number>;
   };
   const present = tx
-    .select({ id: todo.id, v: todo.v, archivedAt: project.archivedAt })
+    .select({
+      id: todo.id,
+      v: todo.v,
+      latestBuildId: todo.latestBuildId,
+      archivedAt: project.archivedAt,
+    })
     .from(todo)
     .innerJoin(project, eq(project.id, todo.projectId))
     .where(and(inArray(todo.id, bound.todoIds), eq(todo.teamId, row.teamId)))
@@ -498,21 +502,24 @@ function runTodoDelete(deps: AnswerDeps, tx: ProjectTx, row: ProposalRow, now: n
       throw new HttpError(409, `todo ${current.id} is in an archived project`);
     }
   }
-  const running = tx
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(build.id, step.buildId))
-    .where(
-      and(
-        inArray(
-          build.todoId,
-          present.map((current) => current.id),
+  const sessionIds = present
+    .map((current) => current.latestBuildId)
+    .filter((id): id is string => id !== null);
+  if (sessionIds.length > 0) {
+    const running = tx
+      .select({ id: session.id })
+      .from(session)
+      .where(
+        and(
+          inArray(session.id, sessionIds),
+          inArray(session.status, ['opening', 'active', 'warm_idle', 'disposed']),
         ),
-        eq(step.status, 'claimed'),
-      ),
-    )
-    .get();
-  if (running !== undefined) throw new HttpError(409, 'cannot delete a todo while work is running');
+      )
+      .all();
+    if (running.length > 0) {
+      throw new HttpError(409, 'todo has an active OAR worker session');
+    }
+  }
   for (const current of present) deleteTodo(deps, current.id);
   journal(tx, row, 'run', now);
 }
@@ -733,12 +740,7 @@ export function dispatchActionWakes(deps: ChiefDeps & { registry?: readonly Acti
       markWake(deps.db, row.id, 'delivered');
       delivered += 1;
     } catch (error) {
-      const existing = deps.db
-        .select({ id: step.id })
-        .from(step)
-        .where(eq(step.id, subscriber.wakeStepId))
-        .get();
-      if (existing || (error instanceof Error && /UNIQUE|PRIMARY KEY/.test(error.message))) {
+      if (error instanceof Error && /UNIQUE|PRIMARY KEY/.test(error.message)) {
         markWake(deps.db, row.id, 'delivered');
         delivered += 1;
       } else if (error instanceof HttpError && error.status === 404) {

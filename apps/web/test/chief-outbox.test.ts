@@ -1,7 +1,6 @@
 import { QUEUED_MESSAGE_CANCELLED } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
 import { ApiError } from '../src/api/client.js';
-import { unlandedTaskBubbles } from '../src/board/task-outbox.js';
 import { chiefStreamRowKey } from '../src/chief/chief-message-rows.js';
 import {
   createOutbox,
@@ -689,17 +688,6 @@ describe('unlanded rows', () => {
         projectId: 'p1',
         delivery: 'failed',
       },
-    ]);
-  });
-
-  test('a failed task reply stays a bubble marked failed', () => {
-    const failed = entry({
-      state: 'failed',
-      threadId: 'build-1',
-      task: { todoId: 'todo-1', mode: 'reply' },
-    });
-    expect(unlandedTaskBubbles([failed], 'todo-1', new Set())).toEqual([
-      { id: 'k1', outboxKey: 'k1', text: 'hello', createdAt: 5, delivery: 'failed' },
     ]);
   });
 

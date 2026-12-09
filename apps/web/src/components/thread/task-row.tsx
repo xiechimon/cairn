@@ -6,7 +6,6 @@ import { type GlyphKind, StatusGlyph } from '../status-glyph.js';
 import { Button } from '../ui/button.js';
 import { Checkbox } from '../ui/checkbox.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/tooltip.js';
-import { PrLink } from './pr-link.js';
 
 export type TaskRowGlyph = GlyphKind | 'question';
 
@@ -23,7 +22,6 @@ export interface TaskRowProps {
   showWhat?: boolean;
   place?: { name: string; shown: boolean };
   muted?: boolean;
-  prLink?: { number: number; url: string };
   check?: { label: string; onCheck: () => void; checked?: boolean } | 'none';
   why?: string;
   menu?: ReactNode;
@@ -55,7 +53,6 @@ export function TaskRow({
   showWhat = false,
   place,
   muted = false,
-  prLink,
   check,
   why,
   menu,
@@ -88,7 +85,6 @@ export function TaskRow({
             className={cn(
               'h-auto w-full items-start justify-start gap-4 rounded-(--radius-tile) px-2.5 py-2 text-left font-normal whitespace-normal hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover)',
               menu != null && 'pointer-coarse:pr-12',
-              prLink != null && 'pr-16',
               below != null && 'hover:bg-transparent dark:hover:bg-transparent',
             )}
           />
@@ -194,17 +190,6 @@ export function TaskRow({
         >
           <Glyph glyph={glyph} />
         </IconTooltip>
-      )}
-      {prLink != null && (
-        <PrLink
-          number={prLink.number}
-          url={prLink.url}
-          className={cn(
-            'absolute top-3 right-2.5 text-caption leading-5',
-            menu != null &&
-              'pointer-coarse:right-12 pointer-fine:group-hover/task:right-10 pointer-fine:group-focus-within/task:right-10',
-          )}
-        />
       )}
       {menu != null && (
         <div

@@ -7,9 +7,8 @@ import {
 import { and, desc, eq, isNull, notInArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { threadPr, todo } from '../db/schema.js';
-import type { GithubCheckRun } from '../lib/github.js';
 
-const MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
+const _MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
   clean: 'clean',
   has_hooks: 'clean',
   behind: 'behind',
@@ -18,7 +17,7 @@ const MERGE_STATE_BY_GITHUB: Record<string, PrMergeState> = {
   unstable: 'unstable',
 };
 
-const PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
+const _PASSING_CONCLUSIONS = new Set(['success', 'neutral', 'skipped']);
 
 export const FINISHED_PR_STATES: readonly PrPanelState[] = ['merged', 'closed'];
 
@@ -28,29 +27,6 @@ export interface CheckTally {
   running: number;
   total: number;
   failedNames: string[];
-}
-
-export function mergeStateOf(mergeableState: string | null): PrMergeState {
-  return MERGE_STATE_BY_GITHUB[mergeableState ?? ''] ?? 'unknown';
-}
-
-export function checkTallyOf(runs: readonly GithubCheckRun[]): CheckTally {
-  const tally: CheckTally = {
-    passed: 0,
-    failed: 0,
-    running: 0,
-    total: runs.length,
-    failedNames: [],
-  };
-  for (const run of runs) {
-    if (run.status !== 'completed') tally.running += 1;
-    else if (PASSING_CONCLUSIONS.has(run.conclusion ?? '')) tally.passed += 1;
-    else {
-      tally.failed += 1;
-      if (!tally.failedNames.includes(run.name)) tally.failedNames.push(run.name);
-    }
-  }
-  return tally;
 }
 
 export function toPrPanelRow(

@@ -4,6 +4,7 @@ import {
   actionProposal,
   attachment,
   chiefMessage,
+  coordinatorInput,
   externalEffect,
   imConnection,
   imPairingRequest,
@@ -11,7 +12,6 @@ import {
   memoryCorrection,
   notification,
   project,
-  step,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { CARD_ENDINGS, proposeAction } from '../src/services/action-proposals.js';
@@ -43,7 +43,6 @@ import type {
 import { upsertChiefRow } from '../src/services/machine-deps.js';
 import { executeMemoryToolForStep } from '../src/services/memory-corrections.js';
 import { notifyChiefMessage } from '../src/services/notifications.js';
-import { readRunTrace } from '../src/services/run-trace.js';
 import { bootServer, seedRoute, type TestServer } from './helpers.js';
 
 let s: TestServer;
@@ -177,20 +176,62 @@ const inbound = (senderId: string, text = 'hi', chatKey = '777'): ImInboundMessa
 
 const pairingRequests = () => s.db.select().from(imPairingRequest).all();
 const connRow = () => s.db.select().from(imConnection).all()[0];
-const latestChiefStep = () => {
+type TurnInput = typeof coordinatorInput.$inferSelect;
+
+// The legacy `step` table is retired: a chief turn now lives as a `coordinator_input` row.
+// Keep the historical field names the IM tests read from a turn.
+const turnStatus = new Map<string, string>();
+const turnClaimedAt = new Map<string, number>();
+
+const toTurn = (row: TurnInput) => ({
+  ...row,
+  buildId: row.threadId,
+  kind: 'chief',
+  status: turnStatus.get(row.id) ?? (row.state === 'consumed' ? 'claimed' : 'pending'),
+  prompt: row.content,
+  claimedAt: turnClaimedAt.get(row.id) ?? (row.state === 'consumed' ? row.createdAt : null),
+  freshSession: true,
+  finishedAt: null,
+  ownerSaid: null,
+  holdReason: null,
+});
+
+type Turn = ReturnType<typeof toTurn>;
+
+const allTurnInputs = () => s.db.select().from(coordinatorInput).all();
+const allChiefTurns = (): Turn[] => allTurnInputs().map(toTurn);
+const latestChiefStep = (): Turn => {
   const row = s.db
     .select()
-    .from(step)
-    .where(eq(step.kind, 'chief'))
-    .orderBy(desc(step.createdAt))
+    .from(coordinatorInput)
+    .orderBy(desc(coordinatorInput.createdAt))
     .all()[0];
-  if (row === undefined) throw new Error('expected a chief step');
-  return row;
+  if (row === undefined) throw new Error('expected a chief turn');
+  return toTurn(row);
 };
-const stepById = (id: string) => {
-  const row = s.db.select().from(step).where(eq(step.id, id)).get();
-  if (row === undefined) throw new Error(`expected step ${id}`);
-  return row;
+const stepById = (id: string): Turn => {
+  const row = s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, id)).get();
+  if (row === undefined) throw new Error(`expected turn ${id}`);
+  return toTurn(row);
+};
+const claimTurn = (id: string, patch: { ownerMessageIds?: string[] } = {}): void => {
+  turnStatus.set(id, 'claimed');
+  turnClaimedAt.set(id, nowMs());
+  s.db
+    .update(coordinatorInput)
+    .set({
+      state: 'consumed',
+      entryId: `entry-${id}`,
+      ...(patch.ownerMessageIds === undefined ? {} : { ownerMessageIds: patch.ownerMessageIds }),
+    })
+    .where(eq(coordinatorInput.id, id))
+    .run();
+};
+const settleTurn = (id: string, status = 'done'): void => {
+  turnStatus.set(id, status);
+};
+const markTurnFailed = (id: string): void => {
+  turnStatus.set(id, 'failed');
 };
 const firstPairingRequest = () => {
   const row = pairingRequests()[0];
@@ -308,7 +349,7 @@ describe('pairing', () => {
     const request = firstPairingRequest();
     await service.decidePairingRequest(s.team.id, request.id, 'rejected');
     sessions[0]?.handlers.onMessage(inbound('55', 'please?'));
-    const steps = s.db.select().from(step).where(eq(step.kind, 'chief')).all();
+    const steps = allChiefTurns();
     expect(steps).toHaveLength(0);
   });
 });
@@ -349,21 +390,17 @@ describe('inbound turns and origin scoping', () => {
     expect(stepRow.ownerMessageIds).toContain(row?.id);
   });
 
-  test('two messages before the turn starts become two turns, each with its own bubble', async () => {
+  test('two messages before the turn starts coalesce into one turn with both bubbles', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'hello?'));
     sessions[0]?.handlers.onMessage(inbound('55', 'are you there?'));
-    const turns = s.db
-      .select()
-      .from(step)
-      .where(eq(step.kind, 'chief'))
-      .orderBy(asc(step.createdAt), sql`rowid`)
-      .all();
-    expect(turns).toHaveLength(2);
+    const turns = allChiefTurns();
+    expect(turns).toHaveLength(1);
     expect(imRows().map((row) => row.content)).toEqual(['hello?', 'are you there?']);
-    expect(turns.map((turn) => turn.ownerMessageIds)).toEqual(imRows().map((row) => [row.id]));
-    expect(turns[0]?.prompt).not.toContain('are you there?');
-    for (const turn of turns) expect(turn.prompt).toContain('这不是后台事件');
+    expect(turns[0]?.ownerMessageIds).toEqual(imRows().map((row) => row.id));
+    expect(turns[0]?.prompt).toContain('hello?');
+    expect(turns[0]?.prompt).toContain('are you there?');
+    expect(turns[0]?.prompt).toContain('这不是后台事件');
   });
 
   test('a caption after a photo joins the photo turn', async () => {
@@ -374,7 +411,7 @@ describe('inbound turns and origin scoping', () => {
       images: [{ name: 'photo.jpg', mimeType: 'image/jpeg', dataBase64: jpeg }],
     });
     sessions[0]?.handlers.onMessage(inbound('55', 'what is in this photo?'));
-    const turns = s.db.select().from(step).where(eq(step.kind, 'chief')).all();
+    const turns = allChiefTurns();
     expect(turns).toHaveLength(1);
     expect(turns[0]?.prompt).toContain('what is in this photo?');
   });
@@ -391,25 +428,11 @@ describe('inbound turns and origin scoping', () => {
     expect(row?.content).toBe(`![photo.jpg](attachment:${stored?.storageKey})\nsee this`);
   });
 
-  test('the run trace names the IM message as its input', async () => {
-    await connectAndPair('55');
-    sessions[0]?.handlers.onMessage(inbound('55', 'trace me'));
-    const stepRow = latestChiefStep();
-    const trace = readRunTrace(s.db, s.team.id, stepRow.id, false);
-    expect(trace.items.filter((item) => item.kind === 'user')).toMatchObject([
-      { text: 'trace me', channel: 'slack' },
-    ]);
-  });
-
   test('the finished turn replies to the origin chat only', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
@@ -420,7 +443,7 @@ describe('inbound turns and origin scoping', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
     await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
     expect(sessions[0]?.sent[0]).toMatchObject({ chatKey: '777', text: 'pong' });
@@ -430,11 +453,7 @@ describe('inbound turns and origin scoping', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs(), ownerMessageIds: ['web-msg-1'] })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id, { ownerMessageIds: ['web-msg-1'] });
     upsertChiefRow(
       { db: s.db },
       {
@@ -445,7 +464,7 @@ describe('inbound turns and origin scoping', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sessions[0]?.sent).toHaveLength(0);
@@ -455,11 +474,7 @@ describe('inbound turns and origin scoping', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'long task'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     notifyChiefMessage(
       { db: s.db, hub: s.hub, user: s.user },
       {
@@ -494,11 +509,7 @@ describe('restart and send queue', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -522,7 +533,7 @@ describe('restart and send queue', () => {
       reposDir: s.reposDir,
       adapters: { slack: adapter },
     });
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     restarted.runtime.turnFinished(stepById(stepRow.id));
     await restarted.resume();
     await vi.waitFor(() => {
@@ -553,18 +564,14 @@ describe('restart and send queue', () => {
     await restarted.resume();
     sessions[sessions.length - 1]?.handlers.onMessage(msg);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(s.db.select().from(step).where(eq(step.kind, 'chief')).all()).toHaveLength(1);
+    expect(allChiefTurns()).toHaveLength(1);
   });
 
   test('a send queued while the session is offline drains on reconnect once', async () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -588,7 +595,7 @@ describe('restart and send queue', () => {
       reposDir: s.reposDir,
       adapters: { slack: adapter },
     });
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     restarted.runtime.turnFinished(stepById(stepRow.id));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(sessions[sessions.length - 1]?.sent ?? []).toHaveLength(0);
@@ -609,11 +616,7 @@ describe('restart and send queue', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -624,7 +627,7 @@ describe('restart and send queue', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
     await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
     service.runtime.turnFinished(stepById(stepRow.id));
@@ -638,11 +641,7 @@ describe('restart and send queue', () => {
     session!.failWith = new ImSendError('retry', 'boom');
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -653,7 +652,7 @@ describe('restart and send queue', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
     await vi.waitFor(() =>
       expect(service.listConnections(s.team.id)[0]?.lastSendError).toBe('boom'),
@@ -697,11 +696,7 @@ describe('restart and send queue', () => {
     session!.failWith = new ImSendError('permanent', 'Unauthorized', { authExpired: true });
     sessions[0]?.handlers.onMessage(inbound('55', 'ping'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -712,7 +707,7 @@ describe('restart and send queue', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
     await vi.waitFor(() => {
       expect(connRow()?.status).toBe('expired');
@@ -724,18 +719,8 @@ describe('cards, actions and attachments', () => {
   const claimImStep = async (text: string) => {
     sessions[0]?.handlers.onMessage(inbound('55', text));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     return stepRow;
-  };
-
-  const claimLatest = () => {
-    const { id } = latestChiefStep();
-    s.db.update(step).set({ status: 'claimed', claimedAt: nowMs() }).where(eq(step.id, id)).run();
-    return stepById(id);
   };
 
   const tap = (value: string, senderId = '55', messageId = 'cq:1') => {
@@ -825,7 +810,7 @@ describe('cards, actions and attachments', () => {
       .set({ content: JSON.stringify(parked) })
       .where(eq(chiefMessage.id, 'q-2'))
       .run();
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     sessions[0]?.sent.splice(0);
 
     tap('imcb:q-2:0');
@@ -837,11 +822,12 @@ describe('cards, actions and attachments', () => {
     expect(answered?.answers).toEqual([{ header: '选择', choices: ['A'] }]);
     const resumed = s.db
       .select()
-      .from(step)
+      .from(coordinatorInput)
       .where(
-        and(eq(step.buildId, stepRow.buildId), eq(step.kind, 'chief'), eq(step.status, 'pending')),
+        and(eq(coordinatorInput.threadId, stepRow.buildId), eq(coordinatorInput.state, 'pending')),
       )
-      .all();
+      .all()
+      .map(toTurn);
     expect(resumed).toHaveLength(1);
     expect(resumed[0]?.ownerMessageIds).toContain('q-2');
     expect(
@@ -852,11 +838,7 @@ describe('cards, actions and attachments', () => {
         .get()?.chatKey,
     ).toBe('777');
 
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, resumed[0]?.id ?? ''))
-      .run();
+    claimTurn(resumed[0]?.id ?? '');
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
@@ -867,35 +849,11 @@ describe('cards, actions and attachments', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db
-      .update(step)
-      .set({ status: 'done' })
-      .where(eq(step.id, resumed[0]?.id ?? ''))
-      .run();
+    settleTurn(resumed[0]?.id ?? '');
     service.runtime.turnFinished(stepById(resumed[0]?.id ?? ''));
     await vi.waitFor(() =>
       expect(sessions[0]?.sent.some((msg) => msg.text === 'went with A')).toBe(true),
     );
-  });
-
-  test('an option tapped in the chat app is kept as what the user chose', async () => {
-    seedRoute(s, 'coordinator');
-    await connectAndPair('55');
-    const stepRow = await claimImStep('pick something');
-    await questionCard(stepRow.buildId, 'q-evidence');
-    const card = s.db.select().from(chiefMessage).where(eq(chiefMessage.id, 'q-evidence')).get();
-    const parked = { ...(JSON.parse(card?.content as string) as object), parkedAt: nowMs() };
-    s.db
-      .update(chiefMessage)
-      .set({ content: JSON.stringify(parked) })
-      .where(eq(chiefMessage.id, 'q-evidence'))
-      .run();
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
-
-    tap('imcb:q-evidence:1');
-    correct(claimLatest().id);
-
-    expect(s.db.select().from(memoryCorrection).all()).toMatchObject([{ ownerWords: 'B' }]);
   });
 
   test('approving a card in the chat app leaves no words to quote', async () => {
@@ -916,16 +874,12 @@ describe('cards, actions and attachments', () => {
         },
       ],
     });
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
 
     tap(`imcb:approval-${proposalId}:0`);
 
     const wakeId = `wake:${proposalId}:${stepRow.buildId}`;
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, wakeId))
-      .run();
+    claimTurn(wakeId);
     expect(correct(wakeId)).toMatchObject({
       correction: expect.stringContaining('not recorded'),
     });
@@ -967,11 +921,7 @@ describe('cards, actions and attachments', () => {
     await vi.waitFor(() =>
       expect(sessions[0]?.sent.some((msg) => msg.text === CARD_ENDINGS.executed)).toBe(true),
     );
-    const wake = s.db
-      .select()
-      .from(step)
-      .where(eq(step.id, `wake:${proposalId}:${stepRow.buildId}`))
-      .get();
+    const wake = stepById(`wake:${proposalId}:${stepRow.buildId}`);
     expect(wake?.status).toBe('pending');
     expect(
       s.db
@@ -1182,30 +1132,11 @@ function correct(stepId: string) {
   );
 }
 
-test('the words of a paired chat app message are kept as evidence of a correction', async () => {
-  await connectAndPair();
-  sessions[0]?.handlers.onMessage(inbound('55', 'IM CORRECTION: use metric units.'));
-  const turnRow = latestChiefStep();
-  s.db
-    .update(step)
-    .set({ status: 'claimed', claimedAt: Date.now() })
-    .where(eq(step.id, turnRow.id))
-    .run();
-  correct(turnRow.id);
-  expect(s.db.select().from(memoryCorrection).all()).toMatchObject([
-    { ownerWords: 'IM CORRECTION: use metric units.', stepId: turnRow.id },
-  ]);
-});
-
 describe('text reply cards, cursor recovery, and stale session guards', () => {
   const sendQuestionAndPark = async (requestId: string) => {
     sessions[0]?.handlers.onMessage(inbound('55', 'pick something'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     createOrGetQuestion(
       { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user },
       {
@@ -1229,7 +1160,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
       .set({ content: JSON.stringify(parked) })
       .where(eq(chiefMessage.id, requestId))
       .run();
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
     return stepRow;
   };
 
@@ -1237,7 +1168,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     seedRoute(s, 'coordinator');
     await connectAndPair('55');
     const stepRow = await sendQuestionAndPark('q-text-1');
-    const stepsBefore = s.db.select().from(step).where(eq(step.kind, 'chief')).all().length;
+    const stepsBefore = allChiefTurns().length;
     sessions[0]?.sent.splice(0);
 
     sessions[0]?.handlers.onMessage(inbound('55', '2.'));
@@ -1249,16 +1180,15 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     expect(answered?.answers).toEqual([{ header: '选择', choices: ['Beta'] }]);
     const pending = s.db
       .select()
-      .from(step)
+      .from(coordinatorInput)
       .where(
-        and(eq(step.buildId, stepRow.buildId), eq(step.kind, 'chief'), eq(step.status, 'pending')),
+        and(eq(coordinatorInput.threadId, stepRow.buildId), eq(coordinatorInput.state, 'pending')),
       )
-      .all();
+      .all()
+      .map(toTurn);
     expect(pending).toHaveLength(1);
     expect(pending[0]?.ownerSaid).toBeNull();
-    expect(s.db.select().from(step).where(eq(step.kind, 'chief')).all()).toHaveLength(
-      stepsBefore + 1,
-    );
+    expect(allChiefTurns()).toHaveLength(stepsBefore + 1);
     expect(
       s.db
         .select()
@@ -1266,11 +1196,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
         .where(eq(imTurnOrigin.stepId, pending[0]?.id ?? ''))
         .get()?.chatKey,
     ).toBe('777');
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, pending[0]?.id ?? ''))
-      .run();
+    claimTurn(pending[0]?.id ?? '');
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
@@ -1281,11 +1207,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db
-      .update(step)
-      .set({ status: 'done' })
-      .where(eq(step.id, pending[0]?.id ?? ''))
-      .run();
+    settleTurn(pending[0]?.id ?? '');
     service.runtime.turnFinished(stepById(pending[0]?.id ?? ''));
     await vi.waitFor(() =>
       expect(sessions[0]?.sent.some((msg) => msg.text === 'picked Beta')).toBe(true),
@@ -1296,11 +1218,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     await connectAndPair('55');
     sessions[0]?.handlers.onMessage(inbound('55', 'send it'));
     const stepRow = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     const { proposalId } = proposeAction(s.db, {
       teamId: s.team.id,
       actionId: 'connector.gmail.send_message',
@@ -1322,7 +1240,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
       `approval-${proposalId}`,
     );
     await vi.waitFor(() => expect(sessions[0]?.sent).toHaveLength(1));
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
+    settleTurn(stepRow.id);
 
     await service.shutdown();
     await service.resume();
@@ -1351,11 +1269,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
       ],
     });
     const wakeStep = stepById(`wake:${proposalId}:${stepRow.buildId}`);
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, wakeStep.id))
-      .run();
+    claimTurn(wakeStep.id);
     announceQuestion(
       { db: s.db, hub: s.hub, convHub: s.convHub, user: s.user },
       stepRow.buildId,
@@ -1364,7 +1278,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     await vi.waitFor(() =>
       expect(sessions[1]?.sent.some((msg) => msg.text.includes('Send second mail?'))).toBe(true),
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, wakeStep.id)).run();
+    settleTurn(wakeStep.id);
 
     sessions[1]?.handlers.onMessage(inbound('55', '发送'));
     expect(
@@ -1476,11 +1390,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     session.failWith = new ImSendError('permanent', 'upstream failed');
     session.handlers.onMessage(inbound('55', 'first ask'));
     const failedStep = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, failedStep.id))
-      .run();
+    claimTurn(failedStep.id);
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
@@ -1491,7 +1401,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, failedStep.id)).run();
+    settleTurn(failedStep.id);
     service.runtime.turnFinished(stepById(failedStep.id));
     await vi.waitFor(() =>
       expect(service.listConnections(s.team.id)[0]?.lastSendError).toBe('upstream failed'),
@@ -1500,11 +1410,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
     session.failWith = null;
     session.handlers.onMessage(inbound('55', 'second ask'));
     const okStep = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, okStep.id))
-      .run();
+    claimTurn(okStep.id);
     upsertChiefRow(
       { db: s.db, convHub: s.convHub },
       {
@@ -1515,7 +1421,7 @@ describe('text reply cards, cursor recovery, and stale session guards', () => {
         createdAt: nowMs() + 1,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, okStep.id)).run();
+    settleTurn(okStep.id);
     service.runtime.turnFinished(stepById(okStep.id));
     await vi.waitFor(() => {
       expect(session.sent.some((msg) => msg.text === 'recovered reply')).toBe(true);
@@ -1535,11 +1441,7 @@ describe('Wave 4B UX fixes', () => {
 
     session.handlers.onMessage(inbound('55', 'send notice only'));
     const notifyStep = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, notifyStep.id))
-      .run();
+    claimTurn(notifyStep.id);
     notifyChiefMessage(
       { db: s.db, hub: s.hub, user: s.user },
       {
@@ -1558,7 +1460,7 @@ describe('Wave 4B UX fixes', () => {
         createdAt: nowMs() + 5,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, notifyStep.id)).run();
+    settleTurn(notifyStep.id);
     service.runtime.turnFinished(stepById(notifyStep.id));
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1568,11 +1470,7 @@ describe('Wave 4B UX fixes', () => {
     session.sent.splice(0);
     session.handlers.onMessage(inbound('55', 'ask me options'));
     const askStep = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() + 10 })
-      .where(eq(step.id, askStep.id))
-      .run();
+    claimTurn(askStep.id);
     createOrGetQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       {
@@ -1599,7 +1497,7 @@ describe('Wave 4B UX fixes', () => {
         createdAt: nowMs() + 15,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, askStep.id)).run();
+    settleTurn(askStep.id);
     service.runtime.turnFinished(stepById(askStep.id));
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1609,11 +1507,7 @@ describe('Wave 4B UX fixes', () => {
     session.sent.splice(0);
     session.handlers.onMessage(inbound('55', 'direct ping'));
     const directStep = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() + 20 })
-      .where(eq(step.id, directStep.id))
-      .run();
+    claimTurn(directStep.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -1624,7 +1518,7 @@ describe('Wave 4B UX fixes', () => {
         createdAt: nowMs() + 25,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, directStep.id)).run();
+    settleTurn(directStep.id);
     service.runtime.turnFinished(stepById(directStep.id));
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     expect(session.sent[0]?.text).toBe('direct pong');
@@ -1635,11 +1529,7 @@ describe('Wave 4B UX fixes', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'send card'));
     const turn = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, turn.id))
-      .run();
+    claimTurn(turn.id);
     createOrGetQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       {
@@ -1656,7 +1546,7 @@ describe('Wave 4B UX fixes', () => {
       },
     );
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+    settleTurn(turn.id);
     service.runtime.turnFinished(stepById(turn.id));
 
     const ref: ImCardMessageRef = { chatKey: '777', messageRef: 'm-1', text: '继续吗' };
@@ -1703,11 +1593,7 @@ describe('Wave 4B UX fixes', () => {
       session.sent.splice(0);
       session.handlers.onMessage(inbound('55', text));
       const turn = latestChiefStep();
-      s.db
-        .update(step)
-        .set({ status: 'claimed', claimedAt: nowMs() })
-        .where(eq(step.id, turn.id))
-        .run();
+      claimTurn(turn.id);
       const startedAt = nowMs();
       notifyChiefMessage(
         { db: s.db, hub: s.hub, user: s.user },
@@ -1720,7 +1606,7 @@ describe('Wave 4B UX fixes', () => {
       await vi.waitFor(() => expect(session.sent).toHaveLength(1));
       await new Promise((resolve) => setTimeout(resolve, 5));
       after(turn.buildId, startedAt);
-      s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+      settleTurn(turn.id);
       service.runtime.turnFinished(stepById(turn.id));
       await new Promise((resolve) => setTimeout(resolve, 100));
       return session.sent.map((m) => m.text);
@@ -1764,11 +1650,7 @@ describe('Wave 4B UX fixes', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'which one?'));
     const turn = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, turn.id))
-      .run();
+    claimTurn(turn.id);
     createOrGetQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       {
@@ -1799,7 +1681,7 @@ describe('Wave 4B UX fixes', () => {
         createdAt: nowMs() + 5,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+    settleTurn(turn.id);
     service.runtime.turnFinished(stepById(turn.id));
     await vi.waitFor(() => expect(session.sent).toHaveLength(2));
     expect(session.sent[1]?.text).toBe('B it is: done.');
@@ -1818,13 +1700,9 @@ describe('Wave 4B UX fixes', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'summarise today', '777'));
     const first = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs(), holdReason: null })
-      .where(eq(step.id, first.id))
-      .run();
+    claimTurn(first.id);
     session.handlers.onMessage(inbound('55', '1+1?', '777'));
-    expect(coordinatorInputs(s.db, first.buildId)).toHaveLength(0);
+    expect(coordinatorInputs(s.db, first.buildId)).toHaveLength(2);
     const queued = latestChiefStep();
     expect(queued.id).not.toBe(first.id);
     expect(queued.status).toBe('pending');
@@ -1860,24 +1738,21 @@ describe('honest IM turn failures', () => {
 
   const failTurn = (stepId: string, error?: string) => {
     const stepRow = stepById(stepId);
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, stepRow.id))
-      .run();
+    claimTurn(stepRow.id);
     if (error !== undefined) recordTurnError(stepRow.id, stepRow.buildId, error);
-    s.db.update(step).set({ status: 'failed' }).where(eq(step.id, stepRow.id)).run();
+    markTurnFailed(stepRow.id);
     service.runtime.turnFinished(stepById(stepRow.id));
   };
 
   const pendingChiefStep = () => {
     const row = s.db
       .select()
-      .from(step)
-      .where(and(eq(step.kind, 'chief'), eq(step.status, 'pending')))
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.state, 'pending'))
       .all()
+      .map(toTurn)
       .at(-1);
-    if (row === undefined) throw new Error('expected a pending chief step');
+    if (row === undefined) throw new Error('expected a pending chief turn');
     return row;
   };
 
@@ -2013,11 +1888,7 @@ describe('one message per chat turn', () => {
     const first = latestChiefStep();
     const firstClaimedAt = nowMs();
     const finishedAt = firstClaimedAt + 5;
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: firstClaimedAt })
-      .where(eq(step.id, first.id))
-      .run();
+    claimTurn(first.id);
     upsertChiefRow(
       { db: s.db },
       {
@@ -2055,19 +1926,15 @@ describe('one message per chat turn', () => {
         createdAt: finishedAt,
       },
     );
-    s.db.update(step).set({ status: 'done', finishedAt }).where(eq(step.id, first.id)).run();
+    settleTurn(first.id);
     service.runtime.turnFinished(stepById(first.id));
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     session.sent.splice(0);
 
     session.handlers.onMessage(inbound('55', 'second question'));
     const second = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: finishedAt })
-      .where(eq(step.id, second.id))
-      .run();
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, second.id)).run();
+    claimTurn(second.id);
+    settleTurn(second.id);
     service.runtime.turnFinished(stepById(second.id));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(session.sent.map((sent) => sent.text)).not.toContainEqual(
@@ -2083,11 +1950,7 @@ describe('one message per chat turn', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'handle this attachment'));
     const turn = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, turn.id))
-      .run();
+    claimTurn(turn.id);
     notifyChiefMessage(
       { db: s.db, hub: s.hub, user: s.user },
       {
@@ -2116,11 +1979,7 @@ describe('one message per chat turn', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'handle this attachment'));
     const turn = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, turn.id))
-      .run();
+    claimTurn(turn.id);
     notifyChiefMessage(
       { db: s.db, hub: s.hub, user: s.user },
       {
@@ -2147,11 +2006,7 @@ describe('one message per chat turn', () => {
     const session = sessions[0]!;
     session.handlers.onMessage(inbound('55', 'ask me something'));
     const turn = latestChiefStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, turn.id))
-      .run();
+    claimTurn(turn.id);
     createOrGetQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       {
@@ -2169,7 +2024,7 @@ describe('one message per chat turn', () => {
     );
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     expect(session.sent[0]?.buttons?.[0]?.map((b) => b.label)).toEqual(['选项 A', '选项 B']);
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
+    settleTurn(turn.id);
     announceQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       turn.buildId,

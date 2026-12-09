@@ -57,7 +57,7 @@ Short, checkable rules for any change under `apps/web/`; name the ids you checke
 | P4 | Drafts and fixtures use real copy and real-looking data, never lorem ipsum or `Item 1`. | H |
 | P5 | Fixture screenshots (`?scenario=`) are labelled as fixture evidence and never stand in for the live stack. | H |
 | P6 | Before code, the brief answers the design-cairn craft questions: what grows, which states, which finishing rules, which spec measures each answer. | H |
-| P7 | Accept visual changes by real rendered pixels (before/after screenshots and `e2e/visual-baseline.spec.ts`), never by computed styles or source reading alone. | M `e2e/visual-baseline.spec.ts`; G `visual-baseline-gate`; H |
+| P7 | Accept visual changes by real rendered pixels (before/after screenshots and `test/anti-slop-foundations.test.ts`), never by computed styles or source reading alone. | M `test/anti-slop-foundations.test.ts`; G `visual-baseline-gate`; H |
 
 ## Which component to use
 
@@ -97,8 +97,8 @@ Prefer newcomer calm when standards conflict:
 
 | Standard | Surface scope | Enforcement |
 |---|---|---|
-| Vercel Web Interface Guidelines & Rauno `interfaces.rauno.me` | `foundation.md` (`C38`–`C42`, `C44`, `A7`, `T6`, `V31`) | `test/design-vocabulary-rules.test.ts`, `e2e/design-rules-measure.spec.ts` |
-| W3C WCAG 2.2 AA (`target-size`, `focus`, dragging, `error`, `labels`) | `foundation.md` (`A3`, `A8`–`A10`), `settings.md` | `e2e/a11y-axe.spec.ts`, `e2e/providers-order.spec.ts`, `e2e/design-rules-guidelines.spec.ts` |
+| Vercel Web Interface Guidelines & Rauno `interfaces.rauno.me` | `foundation.md` (`C38`–`C42`, `C44`, `A7`, `T6`, `V31`) | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
+| W3C WCAG 2.2 AA (`target-size`, `focus`, dragging, `error`, `labels`) | `foundation.md` (`A3`, `A8`–`A10`), `settings.md` | `e2e/a11y-axe.spec.ts`, `e2e/providers-order.spec.ts`, `test/anti-slop-foundations.test.ts` |
 | Apple macOS HIG (window, menu, tray, notifications, offline) | `computers.md` (`V26`, `C45`) | `test/design-vocabulary-rules.test.ts`, `apps/desktop/scripts/app-menu.test.mjs` |
-| W3C `clreq` & Chinese Copywriting Guidelines (`T1`, `T7`) | `foundation.md`, `apps/web/src/i18n/en.ts` | `test/design-vocabulary-rules.test.ts`, `test/unslop-signs.test.ts` |
-| Emil Kowalski & Jakub Krehel craft skills | `motion.md` (`V24`), `apps/web/src/` | `e2e/design-rules-measure.spec.ts` |
+| W3C `clreq` & Chinese Copywriting Guidelines (`T1`, `T7`) | `foundation.md`, `apps/web/src/i18n/en.ts` | `test/design-vocabulary-rules.test.ts`, `test/anti-slop-foundations.test.ts` |
+| Emil Kowalski & Jakub Krehel craft skills | `motion.md` (`V24`), `apps/web/src/` | `test/anti-slop-foundations.test.ts` |

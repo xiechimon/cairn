@@ -16,14 +16,6 @@ export function lastLineStart(text: string): number {
   return start;
 }
 
-export function cutTailOfLastLine(text: string, marker: RegExp): string {
-  const flags = marker.flags.includes('g') ? marker.flags : `${marker.flags}g`;
-  const finder = new RegExp(marker.source, flags);
-  finder.lastIndex = lastLineStart(text);
-  const found = finder.exec(text);
-  return found === null ? text : text.slice(0, found.index);
-}
-
 export interface DelimitedSpanRule {
   open: RegExp;
   close: (openMatch: RegExpExecArray) => string;

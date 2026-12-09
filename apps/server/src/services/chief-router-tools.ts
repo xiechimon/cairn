@@ -15,7 +15,6 @@ import { cancelBuild } from './builds.js';
 import { taskLink } from './chief.js';
 import type { ChiefToolCtx, ChiefToolDeps } from './chief-tools.js';
 import { effectDedupeKey } from './external-effects.js';
-import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
 import { OWNED_CANDIDATE, ownershipOf } from './owner.js';
 import { isPersonalSpace } from './personal-space.js';
 import { PhaseTransitionError } from './phase.js';
@@ -66,26 +65,6 @@ async function openThread(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params
     throw new HttpError(404, `project ${row.projectId}`);
   }
   try {
-    if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-      const startedHc = await startHcThreadBuild({ ...deps, hcService: deps.hcService }, row, {
-        origin: 'coordinator',
-        actor: 'Coordinator',
-      });
-      const opened = deps.db
-        .select({ phase: todo.phase })
-        .from(todo)
-        .where(eq(todo.id, row.id))
-        .get();
-      return json({
-        todoId: row.id,
-        seqNum: row.seqNum,
-        buildId: startedHc.buildId,
-        phase: opened?.phase ?? 'building',
-        terminalTarget: startedHc.terminalTarget,
-        harness: startedHc.harness,
-        note: 'Started directly in an hc terminal (phase: building). Check threads or needs_you for live OSC 7501 status, or use message_thread to steer.',
-      });
-    }
     const buildId = startThreadBuild(deps, row, { origin: 'coordinator', actor: 'Coordinator' });
     const opened = deps.db
       .select({ phase: todo.phase })
@@ -198,39 +177,17 @@ function threads(deps: ChiefToolDeps, ctx: ChiefToolCtx, params: Params): string
     .all();
   const page = rows.slice(offset, offset + CHIEF_ROUTER_THREADS_PAGE);
   return json({
-    threads: page.map(({ row, line, stop }) => {
-      const hcBinding = deps.hcService?.getTaskBinding(ctx.teamId, row.id) ?? null;
-      const effectiveLine =
-        line !== null && line !== undefined
-          ? line
-          : hcBinding
-            ? (hcBinding.latestReport?.summary ?? hcBinding.oscStatus?.msg ?? null)
-            : null;
-      return {
-        id: row.id,
-        seqNum: row.seqNum,
-        title: tidy(row.title, TITLE_MAX),
-        link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
-        projectId: row.projectId,
-        phase: row.phase,
-        line:
-          effectiveLine === null || effectiveLine === undefined
-            ? null
-            : tidy(effectiveLine, LINE_MAX),
-        stopped:
-          stop === null || stop === undefined ? null : { actor: stop.actor, reason: stop.reason },
-        ...(hcBinding !== null
-          ? {
-              hc: {
-                terminalTarget: hcBinding.terminalTarget,
-                harness: hcBinding.harness,
-                oscStatus: hcBinding.oscStatus,
-                humanIntervened: hcBinding.humanIntervened,
-              },
-            }
-          : {}),
-      };
-    }),
+    threads: page.map(({ row, line, stop }) => ({
+      id: row.id,
+      seqNum: row.seqNum,
+      title: tidy(row.title, TITLE_MAX),
+      link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
+      projectId: row.projectId,
+      phase: row.phase,
+      line: line === null || line === undefined ? null : tidy(line, LINE_MAX),
+      stopped:
+        stop === null || stop === undefined ? null : { actor: stop.actor, reason: stop.reason },
+    })),
     total: rows.length,
     nextOffset: offset + page.length < rows.length ? offset + page.length : null,
   });
@@ -296,39 +253,7 @@ function needsYou(deps: ChiefToolDeps, ctx: ChiefToolCtx): string {
         },
       ];
     });
-  const hcBlockedItems: Array<Record<string, unknown>> = [];
-  if (deps.hcService !== undefined) {
-    const existingTodoIds = new Set(items.map((item) => item.todoId));
-    for (const binding of deps.hcService.listTaskBindings(ctx.teamId)) {
-      if (binding.oscStatus?.state !== 'blocked') continue;
-      if (existingTodoIds.has(binding.taskId)) continue;
-      const row = db
-        .select()
-        .from(todo)
-        .where(
-          and(
-            eq(todo.id, binding.taskId),
-            eq(todo.teamId, ctx.teamId),
-            isNull(todo.archivedAt),
-            outsideArchivedProject(db, todo.projectId),
-            threadProjectId !== null ? eq(todo.projectId, threadProjectId) : undefined,
-          ),
-        )
-        .get();
-      if (!row) continue;
-      hcBlockedItems.push({
-        todoId: row.id,
-        seqNum: row.seqNum,
-        title: tidy(row.title, TITLE_MAX),
-        link: taskLink(row.id, tidy(row.title, TITLE_MAX)),
-        owner: 'owner',
-        kind: binding.oscStatus.kind === 'permission' ? 'permission' : 'question',
-        line: binding.oscStatus.msg ? tidy(binding.oscStatus.msg, LINE_MAX) : null,
-        terminalTarget: binding.terminalTarget,
-      });
-    }
-  }
-  return json({ items: [...items, ...hcBlockedItems] });
+  return json({ items });
 }
 
 export async function executeRouterTool(

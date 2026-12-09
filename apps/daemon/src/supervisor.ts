@@ -4,7 +4,6 @@ import { dirname } from 'node:path';
 import { sleep } from '@cairn/shared';
 import { runnerLockHeldByOther } from '@cairn/shared/runner-lock';
 import { createDaemonLogger } from './log.js';
-import { nextBackoffMs } from './machine-loop.js';
 import { ensurePrivateDir } from './private-fs.js';
 import { launchdManager } from './runner-launch-agent.js';
 import {
@@ -18,6 +17,10 @@ import {
   writeServiceEnv,
 } from './runner-service.js';
 import { clearDaemonJson, loadDaemonJson, statePaths, writeDaemonJson } from './state.js';
+
+function nextBackoffMs(currentMs: number): number {
+  return Math.min(currentMs * 2, 30_000);
+}
 
 function nodeCliArgv(cliPath: string, rest: string[]): string[] {
   return cliPath.endsWith('.ts') ? ['--import', 'tsx', cliPath, ...rest] : [cliPath, ...rest];

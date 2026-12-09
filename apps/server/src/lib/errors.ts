@@ -11,6 +11,8 @@ export class HttpError extends Error {
       running?: number;
       conflictJournalId?: string;
       retryAfterMs?: number;
+      expectedSeq?: number;
+      actualSeq?: number;
     },
   ) {
     super(message);

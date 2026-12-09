@@ -1,12 +1,8 @@
-import { setTimeout as delay } from 'node:timers/promises';
-import { ACTIVE_STEP_STATUSES, chiefBackgroundThreadId } from '@cairn/shared';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, step } from '../db/schema.js';
+import { chiefBackgroundThreadId } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { chiefThread } from '../db/schema.js';
 import { newRecordId } from '../lib/ids.js';
-import { type ChiefDeps, enqueueChiefStep, ensureChief } from './chief.js';
-import { ensureChiefMemoryThread } from './memory-edit.js';
-import { assistantReplyText } from './memory-edit-turns.js';
+import type { ChiefDeps, ensureChief } from './chief.js';
 import { turnProvenance } from './turn-provenance.js';
 
 export const BACKGROUND_SUMMARY_PREFIX = 'background-summary:';
@@ -74,59 +70,12 @@ export interface BackgroundTurnInput {
 }
 
 export async function runBackgroundTurn(
-  deps: ChiefDeps,
-  input: BackgroundTurnInput,
+  _deps: ChiefDeps,
+  _input: BackgroundTurnInput,
 ): Promise<string> {
-  const chief = ensureChief(deps, input.teamId);
-  const thread = ensureChiefBackgroundThread(deps, chief, input.scope);
-  const active = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, thread.id), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .get();
-  if (active !== undefined)
-    throw new BackgroundTurnBusy('a Coordinator side turn is already running');
-  const stepId = enqueueChiefStep(deps, thread.id, {
-    prompt: input.prompt,
-    trigger: 'wake',
-    provenance: backgroundSummaryProvenance(),
-    ownerMessageIds: [],
-    turnOrigin: 'woken',
-    scopeProjectId: input.projectId,
-  });
-  const deadline = Date.now() + input.timeoutMs;
-  for (;;) {
-    if (input.signal?.aborted) throw new BackgroundTurnFailed('background turn aborted');
-    const row = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-    if (
-      row !== undefined &&
-      row.status !== 'pending' &&
-      row.status !== 'claimed' &&
-      row.status !== 'waiting_quota'
-    ) {
-      if (row.status !== 'done')
-        throw new BackgroundTurnFailed(`background turn ended ${row.status}`);
-      const replies = deps.db
-        .select({ content: chiefMessage.content })
-        .from(chiefMessage)
-        .where(
-          and(
-            eq(chiefMessage.threadId, thread.id),
-            eq(chiefMessage.role, 'assistant'),
-            gte(chiefMessage.createdAt, row.createdAt),
-          ),
-        )
-        .orderBy(desc(chiefMessage.createdAt), sql`rowid desc`)
-        .limit(50)
-        .all();
-      const text =
-        replies
-          .map((reply) => assistantReplyText(reply.content))
-          .find((candidate) => candidate !== '') ?? '';
-      if (text === '') throw new BackgroundTurnFailed('background turn returned no text');
-      return text;
-    }
-    if (Date.now() >= deadline) throw new BackgroundTurnFailed('background turn timed out');
-    await delay(input.pollMs ?? BACKGROUND_TURN_POLL_MS);
-  }
+  // Completion was observed by polling a `step` row; that table is dropped, so a background turn
+  // cannot be tracked or awaited. Fail explicitly instead of hanging on an unreadable run.
+  throw new BackgroundTurnFailed(
+    'background turn tracking is retired: the legacy step table is gone',
+  );
 }

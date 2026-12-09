@@ -54,8 +54,6 @@
     "apps/server/src/coordinator/codex-login.ts",
     "apps/server/src/routes-machine.ts",
     "apps/server/src/services/machine*.ts",
-    "apps/daemon/src/credentials.ts",
-    "apps/daemon/src/secret-channel.ts",
     "apps/daemon/src/machine-client.ts",
     "apps/daemon/src/computer/host.ts",
     "apps/server/src/services/mcp-face.ts",
@@ -87,8 +85,6 @@
       "apps/server/src/services/github-device-core.ts",
       "apps/server/src/coordinator/credentials.ts",
       "apps/server/src/coordinator/codex-login.ts",
-      "apps/daemon/src/credentials.ts",
-      "apps/daemon/src/secret-channel.ts",
       "apps/daemon/src/machine-client.ts"
     ],
     "machineAndCommandBoundary": [

@@ -1,38 +1,32 @@
 import {
-  classifyRetryFailureWithCode,
   currentQuotaWindows,
   type SecretBox,
   type SubscriptionQuota,
   type SubscriptionQuotaBalance,
 } from '@cairn/shared';
-import { and, between, eq, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
-import { readCodexQuota } from '../coordinator/runtime/codex-quota.js';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
-  build,
   chiefThread,
+  chiefTurnUsage,
   claudeSubscription,
   devinSubscription,
   provider,
-  step,
-  stepQuota,
-  stepSubscription,
-  todo,
+  session,
 } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
-import { includingArchived } from './active-records.js';
 import { claudeQuotaWindow } from './claude-subscriptions.js';
 import { readCodexQuotaCredential } from './codex-device-login.js';
+import { readCodexQuota } from './codex-quota.js';
 import { hasProviderUsageEndpoint, readProviderUsage } from './provider-usage.js';
 
-const HOUR = 3_600_000;
 const subscriptions = {
-  claude: [claudeSubscription, stepSubscription.claudeSubscriptionId],
-  antigravity: [antigravitySubscription, stepSubscription.antigravitySubscriptionId],
-  devin: [devinSubscription, stepSubscription.devinSubscriptionId],
+  claude: claudeSubscription,
+  antigravity: antigravitySubscription,
+  devin: devinSubscription,
 } as const;
 
 const LEGACY_PROVIDER_KINDS: Readonly<Record<string, string>> = { codex: CODEX_PROVIDER_ID };
@@ -74,6 +68,82 @@ function localWindows(deps: { db: Db }, kind: string, id: string, now: number) {
   return [];
 }
 
+function quotaActivity(
+  db: Db,
+  teamId: string,
+  kind: string,
+  providerId: string | null,
+  subscriptionId: string,
+  now: number,
+): SubscriptionQuota['activity'] {
+  const hour = 3_600_000;
+  const prefixes =
+    kind === 'claude'
+      ? ['claude-code/']
+      : kind === 'devin'
+        ? ['devin/']
+        : kind === 'antigravity'
+          ? ['antigravity/']
+          : providerId === null
+            ? []
+            : [`${providerId}/`];
+  const turns = new Map<string, number>();
+  if (prefixes.length > 0) {
+    for (const row of db
+      .select({
+        stepId: chiefTurnUsage.stepId,
+        model: chiefTurnUsage.model,
+        at: chiefTurnUsage.firstReportAt,
+      })
+      .from(chiefTurnUsage)
+      .innerJoin(chiefThread, eq(chiefThread.id, chiefTurnUsage.threadId))
+      .where(eq(chiefThread.teamId, teamId))
+      .all()) {
+      if (!prefixes.some((prefix) => row.model.startsWith(prefix))) continue;
+      turns.set(row.stepId, Math.max(turns.get(row.stepId) ?? 0, row.at));
+    }
+  }
+  const workerTimes: number[] = [];
+  if (kind === 'antigravity') {
+    const runnerId = db
+      .select({ runnerId: antigravitySubscription.runnerId })
+      .from(antigravitySubscription)
+      .where(
+        and(
+          eq(antigravitySubscription.teamId, teamId),
+          eq(antigravitySubscription.id, subscriptionId),
+        ),
+      )
+      .get()?.runnerId;
+    if (runnerId !== undefined) {
+      for (const row of db
+        .select({ createdAt: session.createdAt })
+        .from(session)
+        .where(
+          and(
+            eq(session.teamId, teamId),
+            eq(session.kind, 'worker'),
+            sql`${session.machineId} = ${runnerId}`,
+          ),
+        )
+        .all()) {
+        workerTimes.push(row.createdAt);
+      }
+    }
+  }
+  const times = [...turns.values(), ...workerTimes].filter(
+    (at) => at <= now && at >= now - 7 * 24 * hour,
+  );
+  return {
+    fiveHour: {
+      runs: times.filter((at) => at >= now - 5 * hour).length,
+      limited: 0,
+    },
+    sevenDay: { runs: times.length, limited: 0 },
+    resetsAt: null,
+  };
+}
+
 export async function getSubscriptionQuota(
   deps: { db: Db; box: SecretBox; fetch: FetchLike },
   teamId: string,
@@ -87,7 +157,7 @@ export async function getSubscriptionQuota(
     ? subscriptions[kind as keyof typeof subscriptions]
     : undefined;
   if (local) {
-    const [table] = local;
+    const table = local;
     if (
       !db
         .select({ id: table.id })
@@ -100,69 +170,7 @@ export async function getSubscriptionQuota(
   }
   const account = local === undefined ? providerRow(deps, teamId, kind, id) : undefined;
   if (!local && account === undefined) throw notFound('subscription');
-  const limited = sql`coalesce(${step.failureCode} in ('rate_limit', 'quota') or json_extract(${stepQuota.quotaBlock}, '$.source') = 'claude_rate_limit', 0)`;
-  const providerScope = account === undefined ? null : account.providerId;
-  const scope = and(
-    local
-      ? eq(local[1], id)
-      : and(
-          or(eq(todo.teamId, teamId), eq(chiefThread.teamId, teamId)),
-          sql`json_extract(${stepQuota.ranModel}, '$.provider') = ${providerScope}`,
-        ),
-    between(step.claimedAt, now - 7 * 24 * HOUR, now),
-  );
-  const recent = sql`${step.claimedAt} >= ${now - 5 * HOUR}`;
-  const counts = db
-    .select({
-      runs5h: sql<number>`coalesce(sum(${recent}), 0)`,
-      limits5h: sql<number>`coalesce(sum(${recent} and ${limited}), 0)`,
-      runs7d: sql<number>`count(*)`,
-      limits7d: sql<number>`coalesce(sum(${limited}), 0)`,
-    })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-    .leftJoin(build, eq(step.buildId, build.id))
-    .leftJoin(todo, eq(build.todoId, todo.id))
-    .leftJoin(chiefThread, and(eq(step.kind, 'chief'), eq(chiefThread.id, step.buildId)))
-    .where(and(scope, includingArchived()))
-    .get();
-  const lastLimit = db
-    .select({
-      at: step.finishedAt,
-      code: step.failureCode,
-      block: stepQuota.quotaBlock,
-      error: sql<
-        string | null
-      >`case when ${build.failureCode} = ${step.failureCode} and not exists (
-      select 1 from step as other where other.buildId = ${step.buildId} and other.id <> ${step.id} and other.status = 'failed'
-    ) then ${build.errorMessage} end`,
-    })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .leftJoin(stepSubscription, eq(stepSubscription.stepId, step.id))
-    .leftJoin(build, eq(step.buildId, build.id))
-    .leftJoin(todo, eq(build.todoId, todo.id))
-    .leftJoin(chiefThread, and(eq(step.kind, 'chief'), eq(chiefThread.id, step.buildId)))
-    .where(and(scope, includingArchived(), limited))
-    .orderBy(
-      sql`coalesce(json_extract(${stepQuota.quotaBlock}, '$.lastAt'), ${step.finishedAt}, ${step.claimedAt}) desc`,
-      step.id,
-    )
-    .limit(1)
-    .get();
-  const block = lastLimit?.block;
-  const reset =
-    block?.source === 'claude_rate_limit' && block.retryAfterMs !== null
-      ? block.lastAt + block.retryAfterMs
-      : lastLimit?.error && lastLimit.at != null
-        ? classifyRetryFailureWithCode(lastLimit.error, lastLimit.code, lastLimit.at).resetAt
-        : null;
-  const activity = {
-    fiveHour: { runs: counts?.runs5h ?? 0, limited: counts?.limits5h ?? 0 },
-    sevenDay: { runs: counts?.runs7d ?? 0, limited: counts?.limits7d ?? 0 },
-    resetsAt: reset !== null && reset > now ? reset : null,
-  };
+  const activity = quotaActivity(db, teamId, kind, account?.providerId ?? null, id, now);
   if (local) {
     const windows = localWindows(deps, kind, id, now);
     return { source: windows.length ? 'vendor' : 'cairn', windows, balances: [], activity };

@@ -21,14 +21,7 @@ import {
   hydrateBootstrapCache,
   isBootstrapOnlyTodos,
 } from '../src/api/bootstrap.js';
-import {
-  buildQuery,
-  plansQuery,
-  prefetchThread,
-  stepsQuery,
-  taskModelQuery,
-  useChiefThreadById,
-} from '../src/api/hooks.js';
+import { useChiefThreadById } from '../src/api/hooks.js';
 import { LiveDataContext } from '../src/api/provider.js';
 import {
   clearPersistedQueryCache,
@@ -39,7 +32,6 @@ import {
   QUERY_CACHE_STORAGE_KEY,
 } from '../src/api/query-persist.js';
 import { streamEventQueryEffect } from '../src/api/sse-team-events.js';
-import { useThreadChat } from '../src/board/use-thread-chat.js';
 import { I18nProvider } from '../src/i18n/provider.js';
 import {
   prefetchNewProjectRoute,
@@ -225,51 +217,6 @@ describe('Slice 3: persisted SWR query cache', () => {
 });
 
 describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => {
-  test('prefetchThread warms todo, model, build, steps, messages, and plans for active & archived threads', async () => {
-    const requested: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        requested.push(url);
-        if (url.endsWith('/messages')) {
-          return Response.json({ messages: [], nextCursor: null });
-        }
-        return Response.json({ id: 'ok' });
-      }),
-    );
-
-    const qc = makeClient();
-    qc.setQueryData(
-      ['todos', 'team-1', 'archived'],
-      [
-        {
-          id: 'todo-arch',
-          seqNum: 9,
-          title: 'Archived plan',
-          phase: 'confirm',
-          phaseAt: 10,
-          latestBuildId: 'build-9',
-          hasPlan: true,
-        },
-      ],
-    );
-
-    prefetchThread(qc, 'team-1', 'todo-arch');
-    await vi.waitFor(() => expect(requested.length).toBeGreaterThanOrEqual(6));
-
-    expect(requested).toContain('/api/todos/todo-arch');
-    expect(requested).toContain('/api/todos/todo-arch/model');
-    expect(requested).toContain('/api/builds/build-9');
-    expect(requested).toContain('/api/builds/build-9/steps');
-    expect(requested).toContain('/api/conversations/build-9/messages');
-    expect(requested).toContain('/api/builds/build-9/plans');
-    expect(taskModelQuery('todo-arch').queryKey).toEqual(['task-model', 'todo-arch']);
-    expect(buildQuery('build-9').queryKey).toEqual(['build', 'build-9']);
-    expect(stepsQuery('build-9').queryKey).toEqual(['steps', 'build-9']);
-    expect(plansQuery('build-9').queryKey).toEqual(['plans', 'build-9']);
-  });
-
   test('prefetchProjectChannel warms project Coordinator messages & chief state and route prefetchers respect saveData', async () => {
     const requested: string[] = [];
     vi.stubGlobal(
@@ -303,50 +250,16 @@ describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => 
     expect(requested).toEqual([]);
   });
 
-  test('useThreadChat renders cached transcript before /api/todos/:id finishes and useChiefThreadById seeds from list cache', () => {
+  test('useChiefThreadById seeds from list cache', () => {
     vi.stubGlobal('document', { visibilityState: 'visible', hasFocus: () => true });
     const qc = makeClient();
-    const row = {
-      id: 'todo-seed',
-      teamId: 'team-1',
-      projectId: 'proj-1',
-      title: 'Instant thread',
-      spec: 'Render cached messages right away',
-      phase: 'done',
-      phaseAt: 100,
-      archivedAt: null,
-      seqNum: 12,
-      orderIndex: 1,
-      githubLabelIds: [],
-      latestBuildId: 'build-seed',
-      lastRunAt: 100,
-      hasChanges: false,
-      hasPlan: false,
-      buildHistory: [],
-      sourceTodo: null,
-    };
-    qc.setQueryData(['todos', 'team-1'], [row]);
-    qc.setQueryData(['build', 'build-seed'], { id: 'build-seed', status: 'done', startedAt: 50, finishedAt: 100 });
-    qc.setQueryData(['steps', 'build-seed'], []);
-    qc.setQueryData(['messages', 'build-seed', 'pages'], {
-      pages: [
-        {
-          messages: [{ id: 'm1', role: 'user', content: 'Seeded prompt text', createdAt: 60 }],
-          nextCursor: null,
-        },
-      ],
-      pageParams: [null],
-    });
     qc.setQueryData(['chiefThreads', 'team-1'], [
       { id: 'ch-42', teamId: 'team-1', projectId: 'proj-1', title: 'Alpha channel', createdAt: 1, lastTurnAt: 2 },
     ]);
 
     function Probe() {
-      const chat = useThreadChat('todo-seed', undefined);
       const channel = useChiefThreadById('team-1', 'ch-42');
       return createElement('div', {
-        'data-load': chat.load,
-        'data-transcript-len': String(chat.transcript.length),
         'data-channel': channel.data?.title ?? '',
       });
     }
@@ -372,8 +285,6 @@ describe('Slice 3: hover/idle prefetch and list-to-detail cache seeding', () => 
       }),
     );
 
-    expect(html).toContain('data-load="ready"');
-    expect(html).not.toContain('data-transcript-len="0"');
     expect(html).toContain('data-channel="Alpha channel"');
   });
 });
@@ -402,7 +313,7 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
     expect(scroller.scrollTop).toBe(340);
   });
 
-  test('strips queuedMessages, steerPending, and activeRun from persisted single-page message caches', () => {
+  test('strips queuedMessages and activeRun from persisted single-page message caches', () => {
     const storage = createMemoryStorage();
     const sourceQc = makeClient();
     sourceQc.setQueryData(['messages', 'build-single', 'pages'], {
@@ -411,7 +322,6 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
           messages: [{ id: 'm1', role: 'user', content: 'hi', createdAt: 1 }],
           nextCursor: null,
           queuedMessages: [{ id: 'q1', text: 'stale' }],
-          steerPending: [{ id: 's1', text: 'steer' }],
           activeRun: { id: 'run-1', status: 'running' },
         },
       ],
@@ -430,14 +340,12 @@ describe('Slice 3: Settings keep-alive order and scroll restoration', () => {
       pages: Array<{
         messages: unknown[];
         queuedMessages: unknown[];
-        steerPending: unknown[];
         activeRun: unknown;
       }>;
     }>(['messages', 'build-single', 'pages']);
     expect(restored?.pages).toHaveLength(1);
     expect(restored?.pages[0]?.messages).toHaveLength(1);
     expect(restored?.pages[0]?.queuedMessages).toEqual([]);
-    expect(restored?.pages[0]?.steerPending).toEqual([]);
     expect(restored?.pages[0]?.activeRun).toBeNull();
   });
 

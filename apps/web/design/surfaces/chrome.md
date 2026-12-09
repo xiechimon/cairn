@@ -4,7 +4,7 @@ The global furniture every surface shares: buttons, the `SidePanel`, empty state
 
 ## Rules
 
-Scope: `apps/web/src/components/` `apps/web/src/overlay/` `apps/web/src/board/sidebar-project-menu` `apps/web/src/board/task-move-menu` `apps/web/e2e/menu-`
+Scope: `apps/web/src/components/`, `apps/web/src/overlay/`, `apps/web/src/board/sidebar-project-menu`, `apps/web/src/board/task-move-menu`, `apps/web/e2e/menu-`
 
 | Id | Rule | Check |
 |---|---|---|

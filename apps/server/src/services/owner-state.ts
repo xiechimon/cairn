@@ -1,26 +1,31 @@
 import {
-  ACTIVE_STEP_STATUSES,
   ASK_USER_QUESTION_KIND,
   isEndedPhase,
   type NeedsYouReason,
   orchestratedTodoIdOf,
+  type StepKind,
   type TodoOwner,
   type TodoSection,
-  UNSTARTED_STEP_STATUSES,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefThread, dueEvent, message, step, todo } from '../db/schema.js';
+import { build, chiefThread, coordinatorInput, dueEvent, message, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { activeThreadScope } from './active-records.js';
-import { BLOCKED_BY_HOLD, deadEndBlocker } from './blockers.js';
-import { ORCHESTRATE_REQUEST_MARK } from './chief/status.js';
-import { parseChiefTrigger, watchProvenance } from './chief-store.js';
+import { deadEndBlocker } from './blockers.js';
+import { parseChiefTrigger } from './chief-store.js';
+import { liveCoordinatorInputs } from './coordinator-inputs.js';
 import { automaticRetryOwed } from './retry-policy.js';
-import { reportProvenance, turnProvenance } from './turn-provenance.js';
 
 type TodoRow = typeof todo.$inferSelect;
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  status: string;
+  prompt: string | null;
+  holdReason: string | null;
+  createdAt: number;
+};
 
 export type CoordinatorReason = 'failed' | 'blocked';
 
@@ -48,7 +53,6 @@ export const OWNED_CANDIDATE: SQL = and(
   or(
     inArray(todo.phase, ['confirm', 'needs_input', 'failed']),
     sql`exists (select 1 from ${message} where ${message.conversationId} = ${todo.latestBuildId} and ${PENDING_QUESTION})`,
-    sql`exists (select 1 from ${step} where ${step.buildId} = ${todo.latestBuildId} and ${step.holdReason} = ${BLOCKED_BY_HOLD})`,
   ),
 ) as SQL;
 
@@ -74,14 +78,10 @@ function failedOwnership(db: Db, row: TodoRow): Ownership | null {
 }
 
 export function heldByBlockers(db: Db, row: Pick<TodoRow, 'latestBuildId'>): boolean {
-  if (row.latestBuildId === null) return false;
-  return (
-    db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, row.latestBuildId), eq(step.holdReason, BLOCKED_BY_HOLD)))
-      .get() !== undefined
-  );
+  // The legacy `step` table is retired, so held steps no longer exist.
+  void db;
+  void row;
+  return false;
 }
 
 function blockedOwnership(db: Db, row: TodoRow): Ownership | null {
@@ -102,22 +102,41 @@ const OWNERSHIP_WAKE_TRIGGERS: Record<CoordinatorReason, string> = {
   failed: 'failed',
 };
 
+function liveInputStepRow(input: typeof coordinatorInput.$inferSelect, active: boolean): StepRow {
+  return {
+    id: input.stepId,
+    buildId: input.threadId,
+    kind: 'chief',
+    status: active && input.kind === 'initial' ? 'claimed' : 'pending',
+    prompt: input.content,
+    holdReason: null,
+    createdAt: input.createdAt,
+  };
+}
+
 export function liveOwnershipWakes(db: Db, todoId: string): StepRow[] {
-  const provs = new Set([watchProvenance(todoId), reportProvenance(todoId)]);
-  return db
+  const marker = `%provenance=watch:${todoId}%`;
+  const candidates = db
     .select()
-    .from(step)
+    .from(coordinatorInput)
     .where(
-      and(eq(step.kind, 'chief'), inArray(step.status, [...UNSTARTED_STEP_STATUSES, 'claimed'])),
+      and(
+        inArray(coordinatorInput.state, ['pending', 'consumed']),
+        eq(coordinatorInput.kind, 'initial'),
+        like(coordinatorInput.content, marker),
+      ),
     )
-    .orderBy(asc(step.createdAt), sql`rowid`)
-    .all()
-    .filter((row) => {
-      const trigger = parseChiefTrigger(row.prompt);
-      if (trigger !== 'wake' && trigger !== 'gate' && trigger !== 'failed') return false;
-      const provenance = turnProvenance(row.prompt);
-      return provenance !== null && provs.has(provenance);
-    });
+    .all();
+  const out: StepRow[] = [];
+  for (const threadId of [...new Set(candidates.map((row) => row.threadId))]) {
+    const live = liveCoordinatorInputs(db, threadId);
+    for (const { input, active } of live) {
+      if (input.kind !== 'initial' || !candidates.some((row) => row.id === input.id)) continue;
+      if (!input.content.includes(`provenance=watch:${todoId}`)) continue;
+      out.push(liveInputStepRow(input, active));
+    }
+  }
+  return out.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
 
 export function adoptWakeStepId(db: Db, row: TodoRow, reason: CoordinatorReason): string | null {
@@ -131,11 +150,7 @@ export function adoptWakeStepId(db: Db, row: TodoRow, reason: CoordinatorReason)
 function coordinatorTurnState(db: Db, row: TodoRow, workKey: string, now: number): TurnState {
   const turn = row.coordinatorTurn;
   if (turn === null || turn.workKey !== workKey) return 'running';
-  const wake = db
-    .select({ status: step.status, createdAt: step.createdAt })
-    .from(step)
-    .where(eq(step.id, turn.stepId))
-    .get();
+  const wake = liveOwnershipWakes(db, row.id).find((live) => live.id === turn.stepId);
   const liveSibling =
     wake === undefined || wake.status !== 'claimed'
       ? liveOwnershipWakes(db, row.id).some((live) => live.id !== turn.stepId)
@@ -185,26 +200,28 @@ export function ownerOf(db: Db, row: TodoRow): TodoOwner {
 export const TASKS_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function activeOrchestrationTodoIds(db: Db, teamId?: string): Set<string> {
-  const rows = db
-    .select({ prompt: step.prompt })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(
-      and(
-        eq(step.kind, 'chief'),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-        like(step.prompt, `%${ORCHESTRATE_REQUEST_MARK}%`),
-        activeThreadScope(db),
-        ...(teamId === undefined ? [] : [eq(chiefThread.teamId, teamId)]),
-      ),
-    )
+  const threadRows = db
+    .select({ threadId: coordinatorInput.threadId, teamId: chiefThread.teamId })
+    .from(coordinatorInput)
+    .innerJoin(chiefThread, eq(chiefThread.id, coordinatorInput.threadId))
+    .where(inArray(coordinatorInput.state, ['pending', 'consumed']))
     .all();
-  const ids = new Set<string>();
-  for (const row of rows) {
-    const todoId = orchestratedTodoIdOf(row.prompt);
-    if (todoId !== null) ids.add(todoId);
+  const out = new Set<string>();
+  const threadIds = [
+    ...new Set(
+      threadRows
+        .filter((row) => teamId === undefined || row.teamId === teamId)
+        .map((row) => row.threadId),
+    ),
+  ];
+  for (const threadId of threadIds) {
+    for (const { input } of liveCoordinatorInputs(db, threadId)) {
+      if (input.kind !== 'initial') continue;
+      const todoId = orchestratedTodoIdOf(input.content);
+      if (todoId !== null) out.add(todoId);
+    }
   }
-  return ids;
+  return out;
 }
 
 export function sectionOf(
@@ -230,17 +247,16 @@ export function rescheduleOwnershipHandoff(db: Db, fromStepId: string, toStepId:
   db.delete(dueEvent)
     .where(eq(dueEvent.id, ownershipHandoffEventId(fromStepId)))
     .run();
-  const queued = db
-    .select({ createdAt: step.createdAt })
-    .from(step)
-    .where(eq(step.id, toStepId))
+  const input = db
+    .select({ createdAt: coordinatorInput.createdAt })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, toStepId), eq(coordinatorInput.kind, 'initial')))
     .get();
-  if (queued === undefined) return;
   db.insert(dueEvent)
     .values({
       id: ownershipHandoffEventId(toStepId),
       kind: OWNERSHIP_HANDOFF_KIND,
-      dueAt: queued.createdAt + COORDINATOR_TURN_DEADLINE_MS,
+      dueAt: (input?.createdAt ?? nowMs()) + COORDINATOR_TURN_DEADLINE_MS,
     })
     .onConflictDoNothing()
     .run();

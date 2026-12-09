@@ -48,7 +48,6 @@ import {
   type UsageCost,
 } from '@cairn/shared';
 import type { MachineProvider } from '../api/claude-accounts.js';
-import type { EngineRun, EngineRunStage } from '../board/engine-run.js';
 import type { DocumentPreview } from '../vendor-open-design/viewers/document-preview-viewer.js';
 import type { AccountsContent } from './accounts.js';
 
@@ -167,7 +166,19 @@ export interface ScheduleRecord {
   lastRunAt?: number | null;
   lastRunStatus?: string | null;
   lastRunError?: string | null;
-  triggerSpec?: { topic: 'todo.build.completed' } | null;
+  triggerSpec?: {
+    topic?: 'todo.build.completed';
+    filter?: unknown;
+    wait?: { timeoutMs: number };
+  } | null;
+  precheckCommand?: string | null;
+  precheckTimeoutMs?: number;
+  consecutiveFailures?: number;
+  retryCount?: number;
+  lastTriggerKey?: string | null;
+  lastPrecheckAt?: number | null;
+  lastPrecheckExitCode?: number | null;
+  lastPrecheckError?: string | null;
   webhookMasked?: string | null;
   webhookLastUsedAt?: number | null;
   missedRunWindowMs?: number | null;
@@ -568,8 +579,6 @@ export interface DetailContent {
   changes?: ChangesContent;
   userMenuOpen?: boolean;
   usage?: { rows: TokenUsage[]; machines: string[] };
-  engineRun?: EngineRun;
-  engineStage?: EngineRunStage;
 }
 
 export interface ChiefSegment {

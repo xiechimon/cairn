@@ -1,8 +1,6 @@
-import type { HcService } from './hc-client.js';
 import type { MachineDeps } from './machine-deps.js';
 
-export type CoordinatorMachineDepsInput = Omit<MachineDeps, 'hcService' | 'workspacesDir'> & {
-  hcService: HcService;
+export type CoordinatorMachineDepsInput = Omit<MachineDeps, 'workspacesDir'> & {
   workspacesDirOf: () => string;
 };
 

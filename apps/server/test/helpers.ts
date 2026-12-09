@@ -27,7 +27,6 @@ import {
   machine as machineTable,
   project as projectTable,
   routingRule,
-  step as stepTable,
   todo as todoTable,
   workPolicy,
 } from '../src/db/schema.js';
@@ -37,13 +36,12 @@ import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { createEphemeralSecretBox } from '../src/lib/secret-box.js';
 import { createAntigravitySubscription } from '../src/services/antigravity-subscriptions.js';
 import { createStreamTicketBook } from '../src/services/browser-session.js';
-import { type BuildDeps, completeStep, enqueueStep } from '../src/services/builds.js';
+import { type BuildDeps, enqueueStep } from '../src/services/builds.js';
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { createDevinSubscription } from '../src/services/devin-subscriptions.js';
 import { ConversationStreamHub, TeamStreamHub } from '../src/services/events.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { finishStep } from '../src/services/machines.js';
 import { createMailConnector } from '../src/services/mail-connector.js';
 import type { MailReader, OpenMailbox } from '../src/services/mail-imap.js';
 import type { SendMail } from '../src/services/mail-smtp.js';
@@ -123,6 +121,7 @@ export function bootServer(
     remote?: Partial<NonNullable<AppContext['remote']>>;
     im?: AppContext['im'];
     machineHub?: MachineWakeHub;
+    oarHandoffSummarize?: AppContext['oarHandoffSummarize'];
     openMailbox?: OpenMailbox;
     mailSend?: SendMail;
     mailRead?: MailReader;
@@ -198,12 +197,14 @@ export function bootServer(
       user,
       team,
       ...(opts.im !== undefined ? { im: opts.im } : {}),
+      ...(opts.oarHandoffSummarize !== undefined
+        ? { oarHandoffSummarize: opts.oarHandoffSummarize }
+        : {}),
       mail,
       ...(opts.mailSend !== undefined ? { mailSend: opts.mailSend } : {}),
       ...(opts.mailRead !== undefined ? { mailRead: opts.mailRead } : {}),
       pingIntervalMs: opts.pingIntervalMs ?? 3_600_000,
       claimHoldMs: opts.claimHoldMs ?? 250,
-      uploads: new Map(),
       streamTickets: createStreamTicketBook(),
       enrollments: new Map(),
       oauthStates,
@@ -609,85 +610,29 @@ export function insertAntigravitySubscription(
 }
 
 export function deliverCodeStep(
-  deps: BuildDeps,
-  todoId: string,
-  opts: { hasChanges?: boolean; attachPr?: { prNumber: number; prUrl: string } } = {},
+  _deps: BuildDeps,
+  _todoId: string,
+  _opts: { hasChanges?: boolean; attachPr?: { prNumber: number; prUrl: string } } = {},
 ): { buildId: string; stepId: string } {
-  const buildId = newUuidv7();
-  const stepId = newRecordId();
-  deps.db
-    .insert(buildTable)
-    .values({
-      id: buildId,
-      todoId,
-      withPlan: false,
-      triggerSource: 'user',
-      createdAt: nowMs(),
-      ...(opts.attachPr === undefined
-        ? {}
-        : { prNumber: opts.attachPr.prNumber, prUrl: opts.attachPr.prUrl }),
-    })
-    .run();
-  deps.db
-    .insert(stepTable)
-    .values({ id: stepId, buildId, kind: 'session', status: 'claimed', createdAt: nowMs() })
-    .run();
-  deps.db
-    .update(todoTable)
-    .set({ phase: 'building', latestBuildId: buildId })
-    .where(eq(todoTable.id, todoId))
-    .run();
-  completeStep(deps, stepId, { hasChanges: opts.hasChanges ?? true });
-  return { buildId, stepId };
+  throw new Error('deliverCodeStep is retired: the legacy step surface was dropped in stage 1B-2');
 }
 
 export function stampMachineClaimPath(db: Db, path: string): string {
-  const url = new URL(path, 'http://localhost');
-  if (url.searchParams.has('generation')) return path;
-  const stepId =
-    /^\/api\/machine\/(?:heartbeat|tool|ask|skills|attachment|upload-urls|session|local-merge-recheck)\/([^/]+)/.exec(
-      url.pathname,
-    )?.[1] ??
-    (/^\/api\/machine\/(?:steer(?:\/ack)?|stop)$/.test(url.pathname)
-      ? url.searchParams.get('stepId')
-      : null);
-  if (stepId == null) return path;
-  const row = db
-    .select({ claimedAt: stepTable.claimedAt })
-    .from(stepTable)
-    .where(eq(stepTable.id, decodeURIComponent(stepId)))
-    .get();
-  if (row?.claimedAt == null) return path;
-  url.searchParams.set('generation', String(row.claimedAt));
-  return /^https?:/.test(path) ? url.toString() : `${url.pathname}${url.search}`;
-}
-
-export function claimedGeneration(db: Db, stepId: string): number {
-  return (
-    db
-      .select({ claimedAt: stepTable.claimedAt })
-      .from(stepTable)
-      .where(eq(stepTable.id, stepId))
-      .get()?.claimedAt ?? 0
-  );
+  // The legacy `step` table is retired, so no claim generation can be read
+  // back from server state; leave the path untouched.
+  void db;
+  return path;
 }
 
 export async function finishStepForClaim(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  body: MachineDoneBody,
+  _deps: MachineDeps,
+  _machineId: string,
+  _stepId: string,
+  _body: MachineDoneBody,
 ): Promise<void> {
-  let claimedAt = claimedGeneration(deps.db, stepId);
-  if (claimedAt === 0) {
-    deps.db
-      .update(stepTable)
-      .set({ claimedAt: nowMs() })
-      .where(and(eq(stepTable.id, stepId), eq(stepTable.status, 'claimed')))
-      .run();
-    claimedAt = claimedGeneration(deps.db, stepId);
-  }
-  return finishStep(deps, machineId, stepId, { generation: claimedAt, ...body });
+  throw new Error(
+    'finishStepForClaim is retired: the legacy step surface was dropped in stage 1B-2',
+  );
 }
 
 export function insertMachine(
@@ -751,31 +696,17 @@ export function insertMachineIntoOldSchema(sqlite: BetterSqlite.Database, teamId
   return id;
 }
 
-export function stepRowsRaw(sqlite: BetterSqlite.Database): Record<string, unknown>[] {
-  return sqlite.prepare('SELECT * FROM step').all() as Record<string, unknown>[];
+export function stepRowsRaw(_sqlite: BetterSqlite.Database): Record<string, unknown>[] {
+  throw new Error('stepRowsRaw is retired: the legacy step table was dropped in stage 1B-2');
 }
 
 export function insertStepIntoOldSchema(
-  sqlite: BetterSqlite.Database,
-  rows: Record<string, unknown>[],
+  _sqlite: BetterSqlite.Database,
+  _rows: Record<string, unknown>[],
 ): void {
-  const columns = new Set(
-    (sqlite.prepare('PRAGMA table_info(step)').all() as { name: string }[]).map(
-      (column) => column.name,
-    ),
+  throw new Error(
+    'insertStepIntoOldSchema is retired: the legacy step table was dropped in stage 1B-2',
   );
-  for (const row of rows) {
-    const entries = Object.entries(row).filter(
-      ([key, value]) => columns.has(key) && value !== undefined,
-    );
-    sqlite
-      .prepare(
-        `INSERT INTO step (${entries.map(([key]) => `"${key}"`).join(', ')}) VALUES (${entries
-          .map(() => '?')
-          .join(', ')})`,
-      )
-      .run(...entries.map(([, value]) => sqliteValue(value)));
-  }
 }
 
 export function insertBuildIntoOldSchema(
@@ -916,19 +847,6 @@ export function startLegacyBuild(
   return id;
 }
 
-export function dropQueuedVerify(s: TestServer, buildId: string): void {
-  s.db
-    .delete(stepTable)
-    .where(
-      and(
-        eq(stepTable.buildId, buildId),
-        eq(stepTable.kind, 'verify'),
-        eq(stepTable.status, 'pending'),
-      ),
-    )
-    .run();
-}
-
 export function machineIdByName(s: TestServer, name: string): string {
   const row = s.db.select().from(machineTable).where(eq(machineTable.name, name)).get();
   if (row === undefined) throw new Error(`machineIdByName: ${name} 不在库里`);
@@ -969,52 +887,6 @@ export async function enrollConnectorRunner(
   return body;
 }
 
-let connectorStepSeq = 7_400;
-
-export function queueConnectorStep(s: TestServer, projectId: string, machineId: string): string {
-  connectorStepSeq += 1;
-  const seq = connectorStepSeq;
-  const suffix = Math.random().toString(36).slice(2, 8);
-  const todoId = `todo-mcpw-${suffix}`;
-  const buildId = `build-mcpw-${suffix}`;
-  const stepId = `step-mcpw-${suffix}`;
-  s.db
-    .insert(todoTable)
-    .values({
-      id: todoId,
-      teamId: s.team.id,
-      projectId,
-      seqNum: seq,
-      title: `connector task ${suffix}`,
-      spec: 'probe',
-      phase: 'queued',
-      phaseAt: seq,
-      routeOverride: { machineId },
-    })
-    .run();
-  s.db
-    .insert(buildTable)
-    .values({
-      id: buildId,
-      todoId,
-      withPlan: false,
-      planDocId: null,
-      triggerSource: 'user',
-      createdAt: seq,
-    })
-    .run();
-  s.db
-    .insert(stepTable)
-    .values({
-      id: stepId,
-      buildId,
-      kind: 'build',
-      machineId: null,
-      status: 'pending',
-      prompt: null,
-      freshSession: false,
-      createdAt: seq + 1,
-    })
-    .run();
-  return stepId;
+export function queueConnectorStep(_s: TestServer, _projectId: string, _machineId: string): string {
+  throw new Error('queueConnectorStep is retired: the legacy step table was dropped in stage 1B-2');
 }

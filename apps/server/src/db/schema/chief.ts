@@ -18,33 +18,6 @@ import {
 import { team } from './core.js';
 import { epochMs, json, type MessageFileSource } from './helpers.js';
 
-export const coordinatorConversation = sqliteTable('coordinator_conversation', {
-  storeId: text('storeId'),
-  threadId: text('threadId').primaryKey(),
-  conversationId: text('conversationId').notNull(),
-  mailOwnerConversationId: text('mailOwnerConversationId'),
-  lastMirroredEntryId: text('lastMirroredEntryId'),
-  piVersion: text('piVersion').notNull(),
-  updatedAt: epochMs('updatedAt').notNull(),
-});
-
-export const coordinatorEntry = sqliteTable(
-  'coordinator_entry',
-  {
-    chiefMessageId: text('chiefMessageId').primaryKey(),
-    threadId: text('threadId').notNull(),
-    conversationId: text('conversationId').notNull(),
-    entryId: text('entryId').notNull(),
-  },
-  (t) => [index('coordinator_entry_thread_idx').on(t.threadId, t.conversationId)],
-);
-
-export const coordinatorLease = sqliteTable('coordinator_lease', {
-  storeKey: text('storeKey').primaryKey(),
-  owner: text('owner'),
-  heartbeatAt: epochMs('heartbeatAt').notNull(),
-});
-
 export const chief = sqliteTable('chief', {
   id: text('id').primaryKey(),
   userId: text('userId').notNull(),
@@ -122,19 +95,6 @@ export const coordinatorInput = sqliteTable(
       sql`(${t.state} = 'consumed' AND ${t.entryId} IS NOT NULL) OR (${t.state} IN ('pending', 'released') AND ${t.entryId} IS NULL)`,
     ),
   ],
-);
-
-export const coordinatorRun = sqliteTable(
-  'coordinator_run',
-  {
-    threadId: text('threadId')
-      .notNull()
-      .references(() => chiefThread.id, { onDelete: 'cascade' }),
-    conversationId: text('conversationId').notNull(),
-    taskId: text('taskId').notNull(),
-    stepId: text('stepId').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.threadId, t.conversationId, t.taskId] })],
 );
 
 export const chiefMessage = sqliteTable(

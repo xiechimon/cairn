@@ -2,7 +2,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { asc, eq, sql } from 'drizzle-orm';
-import { chiefMessage, project, step, todo } from '../../apps/server/src/db/schema.js';
+import {
+  chiefMessage,
+  coordinatorInput,
+  project,
+  session as sessionTable,
+  todo,
+} from '../../apps/server/src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../../apps/server/src/services/chief.js';
 import { createImService, type ImService } from '../../apps/server/src/services/im/core.js';
 import { setImRuntime } from '../../apps/server/src/services/im/runtime.js';
@@ -17,9 +23,11 @@ import { ASSIGNED_MODELS, taskCalls } from './classify.js';
 import {
   type AttachedDaemon,
   attachDaemon,
+  failedTurnCount,
   openStack,
   priceCalls,
   type SelfUseStack,
+  sessionEvidence,
   type TappedProviderCall,
   withinMs,
 } from './harness.js';
@@ -305,7 +313,8 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
     await waitFor(() => session.sent.length >= 2, 5_000);
     await stack.coordinator.idle();
     session.sent.splice(0);
-    s.db.delete(step).where(eq(step.kind, 'chief')).run();
+    s.db.delete(coordinatorInput).run();
+    s.db.delete(sessionTable).run();
     s.db.delete(chiefMessage).run();
     const threadId = coordinatorThreadRow(s.svc, ensureChief(s.svc, stack.teamId)).id;
     const opened = daemon;
@@ -331,18 +340,16 @@ export async function openImWorld(spec: WorldSpec): Promise<ImWorld> {
   }
 }
 
-const chiefSteps = (w: ImWorld) =>
-  w.stack.s.db.select().from(step).where(eq(step.kind, 'chief')).all();
+const turnInputs = (w: ImWorld) => w.stack.s.db.select().from(coordinatorInput).all();
 
-const hasLiveChiefStep = (w: ImWorld) =>
-  chiefSteps(w).some((row) => row.status === 'pending' || row.status === 'claimed');
+const hasLiveTurn = (w: ImWorld) => turnInputs(w).some((row) => row.state === 'pending');
 
 /** Waits until no Coordinator turn is pending or running, twice in a row. */
 async function settle(w: ImWorld): Promise<void> {
   let quiet = 0;
   while (quiet < 2) {
     await w.stack.coordinator.idle();
-    if (hasLiveChiefStep(w)) {
+    if (hasLiveTurn(w)) {
       quiet = 0;
       await sleep(100);
     } else {
@@ -364,7 +371,7 @@ function threadRows(w: ImWorld) {
 }
 
 function failedChiefSteps(w: ImWorld): number {
-  return chiefSteps(w).filter((row) => row.status === 'failed').length;
+  return failedTurnCount(w.stack);
 }
 
 function todosOf(w: ImWorld) {
@@ -373,8 +380,8 @@ function todosOf(w: ImWorld) {
 
 export async function observeBurst(w: ImWorld): Promise<BurstObservation> {
   w.session.handlers?.onMessage(inbound(REQUESTS.burstFirst));
-  await waitFor(() => chiefSteps(w).some((row) => row.status === 'claimed'), 60_000);
-  const firstTurn = chiefSteps(w).find((row) => row.status === 'claimed')?.id ?? '';
+  // A queued coordinator turn is the new "the first message started" signal.
+  await waitFor(() => turnInputs(w).length > 0, 60_000);
   w.session.handlers?.onMessage(inbound(REQUESTS.burstSecond));
   await settle(w);
   const shown = threadRows(w);
@@ -383,11 +390,9 @@ export async function observeBurst(w: ImWorld): Promise<BurstObservation> {
     secondShownAt: shown.findIndex(
       (row) => row.role === 'user' && String(row.content).includes('1+1'),
     ),
-    firstAnswerShownAt: shown.findLastIndex(
+    firstAnswerShownAt: shown.findIndex(
       (row) =>
         row.role === 'assistant' &&
-        firstTurn !== '' &&
-        row.id.includes(firstTurn) &&
         Array.isArray(row.content) &&
         (row.content[0] as { type?: string } | undefined)?.type === 'text',
     ),
@@ -512,7 +517,7 @@ export async function runWechatTrial(
         observation,
         outbound: sentTexts(w),
         messages,
-        steps: chiefSteps(w).map((row) => ({ id: row.id, status: row.status })),
+        sessions: sessionEvidence(w.stack),
         todos: todosOf(w).map((row) => ({
           id: row.id,
           projectId: row.projectId,

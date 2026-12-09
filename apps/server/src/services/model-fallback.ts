@@ -3,7 +3,6 @@ import {
   isProviderAuthFailure,
   isProviderOutage,
   type MachineDoneBody,
-  type StepKind,
 } from '@cairn/shared';
 import { providerHealth } from './provider-health.js';
 
@@ -18,8 +17,6 @@ type StepRow = {
   fallback: { model: { provider: string; modelId: string } | null } | null;
   ranModel: { provider: string; modelId: string } | null;
 };
-
-export const FALLBACK_STEP_KINDS: readonly StepKind[] = ['plan', 'build', 'session'];
 
 export function modelKey(m: { provider: string; modelId: string }): string {
   return `${m.provider}/${m.modelId}`;
@@ -85,15 +82,3 @@ export function recordProviderOutcome(
   else if (isProviderFailure(outcome)) providerHealth.recordFailure(key);
   else providerHealth.releaseProbe(key);
 }
-
-export function isZeroUsageSilentSuccess(kind: StepKind, outcome: MachineDoneBody): boolean {
-  if (!FALLBACK_STEP_KINDS.includes(kind)) return false;
-  if (outcome.status !== 'success' || outcome.hasChanges === true) return false;
-  if (outcome.noOutput !== true) return false;
-  return (outcome.usage ?? []).every((u) => u.input + u.output === 0);
-}
-
-export const ZERO_USAGE_RETRY_NOTE =
-  '模型返回成功但用了 0 token、没有任何输出，按静默失败处理：同一模型重试一次。';
-export const ZERO_USAGE_FAILURE =
-  '模型连续两次返回成功但用了 0 token、没有任何输出（静默失败），步按失败收尾。';

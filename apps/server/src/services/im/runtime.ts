@@ -2,9 +2,18 @@ import type { AskUserQuestion, NotificationRecord } from '@cairn/shared';
 import type { Db } from '../../db/client.js';
 import type { CommitEffects } from '../../db/commit-effects.js';
 import { databaseIdentity } from '../../db/identity.js';
-import type { step } from '../../db/schema.js';
 
-export type ImStepRow = typeof step.$inferSelect;
+// The legacy worker `step` table is retired. IM callbacks only need the turn identity and
+// lifecycle facts that survived on the record, so keep a structural shape instead of the
+// dropped table's inferred row type.
+export interface ImStepRow {
+  id: string;
+  buildId: string;
+  kind: string;
+  status: string;
+  claimedAt: number | null;
+  createdAt: number;
+}
 
 export interface ImAwayNoticeInput {
   teamId: string;

@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, gateState, message, step, todo } from '../db/schema.js';
+import { build, gateState, message, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { CORRECTION_GUARD_MISSING } from './merge-gate/correction.js';
 
@@ -26,27 +26,14 @@ export function assertCorrectionDone(
           .get();
   let approved = false;
   if (latest !== undefined) {
-    const delivered = db
-      .select()
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, latest.id),
-          inArray(step.kind, ['build', 'session']),
-          eq(step.status, 'done'),
-          isNotNull(step.checkpointCommit),
-        ),
-      )
-      .orderBy(desc(step.createdAt), sql`rowid desc`)
-      .get();
+    // The delivered checkpoint used to come from the final done `step` row, which is gone. Only an
+    // explicit gate head can anchor the correction proof now; without one the guard fails closed.
     const head =
       db
         .select({ sha: gateState.headSha })
         .from(gateState)
         .where(eq(gateState.buildId, latest.id))
-        .get()?.sha ??
-      delivered?.checkpointCommit ??
-      null;
+        .get()?.sha ?? null;
     if (head !== null) {
       const proof = db
         .select()
@@ -64,7 +51,7 @@ export function assertCorrectionDone(
           content.kind === 'correction_guard' &&
           'passed' in content &&
           content.passed === true &&
-          proof.createdAt >= (delivered?.finishedAt ?? delivered?.createdAt ?? latest.createdAt);
+          proof.createdAt >= latest.createdAt;
       }
     }
   }

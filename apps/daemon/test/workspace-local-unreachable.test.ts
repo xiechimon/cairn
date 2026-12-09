@@ -76,14 +76,17 @@ describe('local-shape execution surface fail-loud (#1210 C fallback)', () => {
     expect(existsSync(join(root, PROJECT_ID, 'repo'))).toBe(false);
   });
 
-  test('L2 path exists but is a plain folder (not a git repo) → prepares isolated shadow workspace without .git', async () => {
+  test('L2 path exists but is a plain folder (not a git repo) → LocalRepoUnreachableError(not_git)', async () => {
     const plain = testTempDir('cairn-lu-plain-');
     writeFileSync(join(plain, 'notes.txt'), 'not a repo\n');
-    const prepared = await ws.prepare(localPrepareInput(plain, true));
-    expect(prepared.reused).toBe(false);
-    expect(prepared.plainFolder?.mode).toBe('isolated');
+    const err = await ws.prepare(localPrepareInput(plain, true)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LocalRepoUnreachableError);
+    expect(err).toMatchObject({
+      name: 'LocalRepoUnreachableError',
+      repoPath: plain,
+      reason: 'not_git',
+    });
     expect(existsSync(join(plain, '.git'))).toBe(false);
-    expect(existsSync(join(prepared.cwd, 'notes.txt'))).toBe(true);
     rmSync(plain, { recursive: true, force: true });
   }, 30_000);
 

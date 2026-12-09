@@ -14,14 +14,12 @@ import {
   chiefThread,
   plan as planTable,
   project as projectTable,
-  step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { repoDirFor } from '../src/services/git.js';
-import { stopStepComputer } from '../src/services/machine-computer.js';
 import { deleteProject } from '../src/services/projects.js';
-import { bootServer, insertMachine, postProject, req, seedSessionRoute } from './helpers.js';
+import { bootServer, insertMachine, postProject, req } from './helpers.js';
 
 async function expectErrorShape(res: Response, status: number): Promise<void> {
   expect(res.status).toBe(status);
@@ -51,27 +49,36 @@ describe('DELETE /api/projects/{id} (#189)', () => {
     s.dispose();
   });
 
-  test('cascade: todo/build/step/plan/schedule rows cleared; watch detached; memories kept with project set to null', async () => {
+  test('cascade: todo/build/plan/schedule rows cleared; watch detached; memories kept with project set to null', async () => {
     const s = bootServer();
     insertMachine(s);
-    seedSessionRoute(s);
     const projectId = await postProject(s.app);
     const todoDoc = todoRecordSchema.parse(
       await (
         await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'a', spec: '' })
       ).json(),
     );
-    const started = await req(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-      todoIds: [todoDoc.id],
-      withPlan: true,
-    });
-    const buildId = ((await started.json()) as { builds: { id: string }[] }).builds[0]?.id;
-    expect(buildId).toBeDefined();
+    const buildId = 'build-del-1';
+    s.db
+      .insert(buildTable)
+      .values({
+        id: buildId,
+        todoId: todoDoc.id,
+        withPlan: true,
+        triggerSource: 'user',
+        createdAt: Date.now(),
+      })
+      .run();
+    s.db
+      .update(todoTable)
+      .set({ latestBuildId: buildId })
+      .where(eq(todoTable.id, todoDoc.id))
+      .run();
     s.db
       .insert(planTable)
       .values({
         id: 'plan-del-1',
-        buildId: buildId ?? '',
+        buildId: buildId,
         version: 1,
         content: '# p',
         createdAt: Date.now(),
@@ -117,12 +124,11 @@ describe('DELETE /api/projects/{id} (#189)', () => {
         content: 'c',
         projectId,
         sourceTodoId: todoDoc.id,
-        sourceBuildId: buildId ?? null,
+        sourceBuildId: buildId,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       })
       .run();
-    s.db.update(stepTable).set({ status: 'done', finishedAt: Date.now() }).run();
 
     expect((await req(s.app, 'DELETE', `/api/projects/${projectId}`)).status).toBe(204);
 
@@ -137,7 +143,6 @@ describe('DELETE /api/projects/{id} (#189)', () => {
     ).toHaveLength(0);
     expect(s.db.select().from(todoTable).all()).toHaveLength(0);
     expect(s.db.select().from(buildTable).all()).toHaveLength(0);
-    expect(s.db.select().from(stepTable).all()).toHaveLength(0);
     expect(s.db.select().from(planTable).all()).toHaveLength(0);
     expect(s.db.select().from(projectTable).all()).toHaveLength(0);
     const chiefRow = s.db.select().from(chief).all()[0];
@@ -255,36 +260,8 @@ describe('DELETE /api/projects/{id} (#189)', () => {
 
 const runningCases = [
   [
-    'step pending',
-    "insert into step (id, buildId, kind, status, createdAt) values ('work', 'build', 'build', 'pending', 1)",
-  ],
-  [
-    'step claimed',
-    "insert into step (id, buildId, kind, status, createdAt) values ('work', 'build', 'build', 'claimed', 1)",
-  ],
-  [
-    'step waiting_quota',
-    "insert into step (id, buildId, kind, status, createdAt) values ('work', 'build', 'build', 'waiting_quota', 1)",
-  ],
-  [
     'chief-thread',
     'update chief_thread set activeRun = \'{"phase":"chief"}\' where id = \'thread\'',
-  ],
-  [
-    'computer-call dispatched',
-    "insert into computer_call (id, teamId, stepId, toolCallId, machineId, tool, replaySafe, params, state, deadlineAt, createdAt) values ('work', :team, 'settled', 'call', 'machine', 'shell', 0, '{}', 'dispatched', 100, 1)",
-  ],
-  [
-    'computer-call running',
-    "insert into computer_call (id, teamId, stepId, toolCallId, machineId, tool, replaySafe, params, state, deadlineAt, createdAt) values ('work', :team, 'settled', 'call', 'machine', 'shell', 0, '{}', 'running', 100, 1)",
-  ],
-  [
-    'computer starting',
-    "insert into computer (id, teamId, scopeKey, machineId, providerRef, state, executionStepId, createdAt, updatedAt) values ('work', :team, 'scope', 'machine', 'orb', 'starting', 'settled', 1, 1)",
-  ],
-  [
-    'computer running',
-    "insert into computer (id, teamId, scopeKey, machineId, providerRef, state, executionStepId, createdAt, updatedAt) values ('work', :team, 'scope', 'machine', 'orb', 'running', 'settled', 1, 1)",
   ],
   [
     'autonomous-merge',
@@ -304,10 +281,6 @@ async function runningWorld() {
   s.db
     .insert(buildTable)
     .values({ id: 'build', todoId: 'todo', withPlan: false, triggerSource: 'user', createdAt: 1 })
-    .run();
-  s.db
-    .insert(stepTable)
-    .values({ id: 'settled', buildId: 'build', kind: 'build', status: 'done', createdAt: 1 })
     .run();
   s.db
     .insert(chiefThread)
@@ -333,7 +306,6 @@ describe('project deletion running guard', () => {
     async (kind, statement) => {
       const { s, projectId } = await runningWorld();
       s.db.run(sql.raw(statement.replaceAll(':team', `'${s.team.id}'`)));
-      const before = s.db.all(sql`select * from step`);
       const res = await req(s.app, 'DELETE', `/api/projects/${projectId}`);
       expect(res.status).toBe(409);
       const body = (await res.json()) as { error: string; reason: string };
@@ -342,95 +314,31 @@ describe('project deletion running guard', () => {
       expect((await req(s.app, 'DELETE', `/api/projects/${projectId}`)).status).toBe(409);
       expect(body.error).toContain(kind.split(' ')[0]);
       expect(body.error).toContain(kind.split(' ')[1] ?? '');
-      expect(s.db.all(sql`select * from step`)).toEqual(before);
       expect(s.db.select().from(projectTable).all()).toHaveLength(1);
       const other = await postProject(s.app, 'unrelated');
       expect((await req(s.app, 'DELETE', `/api/projects/${other}`)).status).toBe(204);
-      const terminal = kind.startsWith('step ')
-        ? "update step set status = 'done'"
-        : kind === 'chief-thread'
+      const terminal =
+        kind === 'chief-thread'
           ? 'update chief_thread set activeRun = null'
-          : kind.startsWith('computer-call ')
-            ? "update computer_call set state = 'done'"
-            : kind.startsWith('computer ')
-              ? "update computer set state = 'stopped'"
-              : "update autonomous_merge_admission set state = 'merged'";
+          : "update autonomous_merge_admission set state = 'merged'";
       s.db.run(sql.raw(terminal));
       expect((await req(s.app, 'DELETE', `/api/projects/${projectId}`)).status).toBe(204);
       s.dispose();
     },
   );
 
-  test.each(['unfinished', 'finished', 'expired'] as const)(
-    'cancelled computer call after stop: %s',
-    async (lifecycle) => {
-      const { s, projectId } = await runningWorld();
-      try {
-        const now = Date.now();
-        s.db.run(sql`insert into computer_call
-          (id, teamId, stepId, toolCallId, machineId, tool, replaySafe, params, state, deadlineAt, createdAt)
-          values ('stopping', ${s.team.id}, 'settled', 'call', 'machine', 'shell', 0, '{}',
-            'running', ${now + 60_000}, ${now})`);
-        stopStepComputer(s, 'settled');
-        expect(
-          s.db.get(sql`select state, finishedAt from computer_call where id = 'stopping'`),
-        ).toEqual({ state: 'cancelled', finishedAt: null });
-        if (lifecycle === 'finished') {
-          s.db.run(sql`update computer_call set finishedAt = ${now} where id = 'stopping'`);
-        } else if (lifecycle === 'expired') {
-          s.db.run(sql`update computer_call set deadlineAt = ${now - 1} where id = 'stopping'`);
-        }
-        const response = await req(s.app, 'DELETE', `/api/projects/${projectId}`);
-        expect(response.status).toBe(lifecycle === 'unfinished' ? 409 : 204);
-        if (lifecycle === 'unfinished') {
-          expect(await response.json()).toEqual({
-            error:
-              'cannot delete project while work is running: computer-call stopping cancelled on step settled',
-            reason: 'project-running',
-          });
-          expect(s.db.all(sql`select id from project where id = ${projectId}`)).toHaveLength(1);
-          expect(
-            s.db.get(sql`select state, finishedAt from computer_call where id = 'stopping'`),
-          ).toEqual({ state: 'cancelled', finishedAt: null });
-        }
-      } finally {
-        s.dispose();
-      }
-    },
-  );
-
-  test.each(['scope', 'thread'] as const)(
-    'direct service blocks a chief step linked through %s',
-    async (link) => {
-      const { s, projectId } = await runningWorld();
-      s.db
-        .insert(stepTable)
-        .values({
-          id: 'chief-work',
-          buildId: link === 'thread' ? 'thread' : 'unbound',
-          kind: 'chief',
-          status: 'pending',
-          scopeProjectId: link === 'scope' ? projectId : null,
-          createdAt: 1,
-        })
-        .run();
-      expect(() => deleteProject(s, projectId)).toThrow(/chief-work pending/);
-      s.dispose();
-    },
-  );
-
   test('settled work allows deletion; response lists multiple blockers', async () => {
     const { s, projectId } = await runningWorld();
-    for (const [kind, statement] of runningCases) {
-      if (kind === 'step pending' || kind === 'chief-thread') s.db.run(sql.raw(statement));
+    for (const [, statement] of runningCases) {
+      s.db.run(sql.raw(statement.replaceAll(':team', `'${s.team.id}'`)));
     }
     const res = await req(s.app, 'DELETE', `/api/projects/${projectId}`);
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: string };
-    expect(body.error).toContain('step work pending on build build');
     expect(body.error).toContain('chief-thread thread');
-    s.db.update(stepTable).set({ status: 'done' }).run();
+    expect(body.error).toContain('autonomous-merge build pending');
     s.db.update(chiefThread).set({ activeRun: null }).run();
+    s.db.run(sql`update autonomous_merge_admission set state = 'merged'`);
     expect(deleteProject(s, projectId)).toBe(true);
     s.dispose();
   });

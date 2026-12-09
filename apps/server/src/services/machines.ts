@@ -1,63 +1,35 @@
-import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 import type {
-  AgentTodoReport,
-  BackgroundTask,
   ClaudeCodeReport,
-  MachineAttachmentResponse,
   MachineCapabilities,
   MachinePresenceBody,
-  MachineSkillsManifestResponse,
-  MachineSteerAckBody,
-  MachineSteerResponse,
-  StepActivity,
-  StepActivityReport,
-  StepRecord,
-  ToolCallRecord,
   TranscriptRow,
 } from '@cairn/shared';
 import {
-  backgroundTaskMessageId,
-  CORE_COORDINATOR_TOOLS,
-  classifySkillFact,
   claudeLoginSchema,
   HOST_NAME_NEEDS_LOOPBACK_REFUSAL,
   HOST_NAME_TAKEN_REFUSAL,
-  isActiveStepStatus,
   LOCAL_HOST_PROOF_REFUSAL,
   LOCAL_MACHINE_NEEDS_OWNER_REFUSAL,
   machineRecordSchema,
   machineStrain,
   mergeReportedCapabilities,
-  PROGRESS_ACTIVITY_PHASES,
   parseReportedCapabilities,
   parseStoredCapabilities,
   RUNNER_ALREADY_SERVING_CODE,
   RUNNER_ALREADY_SERVING_REFUSAL,
-  skillFactsFromContents,
   transcriptPromptRowId,
-  WORKER_ASK_USER_TOOL,
-  WORKER_HAND_BACK_TOOL,
-  WORKER_REMOTE_TOOLS,
-  WORKER_REMOTE_TOOLS_GITHUB,
-  WORKER_THREAD_REPORT_TOOL,
 } from '@cairn/shared';
-import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
-import { withInterjectionReminder } from '../coordinator/interjection-reminder.js';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   antigravitySubscription,
   apiKey,
-  build,
+  chiefMessage,
   computer,
   computerCall,
   machine,
   routingRule,
-  type StepStallActivity,
-  type StepStallMeta,
-  steerPending,
-  step,
-  stopPending,
   team,
   todo,
 } from '../db/schema.js';
@@ -66,35 +38,20 @@ import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newMachineToken } from '../lib/keys.js';
 import { includingArchived } from './active-records.js';
-import { emitTurnRow, emitTurnTextDelta, readTurnRowContent } from './agent-turn-kernel.js';
-import { markDelivered, receivesAnswers, undeliveredAnswers } from './answer-delivery.js';
-import { todoAuthorizesAttachment } from './attachment-authorization.js';
-import { readAttachmentMeta } from './attachments.js';
+import { emitTurnRow, emitTurnTextDelta } from './agent-turn-kernel.js';
 import { NotFoundError } from './builds.js';
-import { ackChiefSteer, chiefSteerSentBatch, takeChiefSteer } from './chief-turns.js';
-import { scanTeamSkills } from './computer-skills.js';
 import { noteRelayVisibleSpeech } from './coordinator-relay-responsiveness.js';
 import { availableRuntimes } from './dispatch-eligibility.js';
-import type { ConversationStreamHub } from './events.js';
 import { turnFileSource } from './file-source.js';
 import { applyComputerPresence } from './machine-computer-presence.js';
 import {
-  clearedStallMeta,
-  isChiefConversation,
   type MachineDeps,
-  markStepProgress,
   ownedStep,
-  ownedStepRow,
-  PROGRESS_WRITE_INTERVAL_MS,
-  profileForStep,
+  type ownedStepRow,
   stepMessageCreatedAt,
 } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { recordLocalSkillUses } from './skill-lifecycle.js';
-import type { LocalSkill } from './skills.js';
-import { listSkillFiles, readSkillFileBytes } from './skills.js';
 
-export { claimStep, meetsMcpVersionGate } from './machine-claim.js';
 export {
   isChiefConversation,
   type MachineDeps,
@@ -102,152 +59,26 @@ export {
   ownedStepRow,
   profileForStep,
   publishStepStatus,
+  type StepRow,
   upsertChiefRow,
   upsertMessage,
 } from './machine-deps.js';
-export { finishStep } from './machine-finish-step.js';
-export { MERGE_NOT_LANDED_NOTE } from './machine-merge-landing.js';
-export { stepToken, toProviderConfig } from './machine-step-token.js';
 export { heartbeatStep } from './step-lease.js';
-
-export const STEER_SENT_STALE_MS = 30_000;
-
-export function fetchSteer(
-  deps: { db: Db },
-  machine: { id: string | null },
-  stepId: string,
-  options: { batches?: boolean } = {},
-): MachineSteerResponse {
-  const { db } = deps;
-  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!stepRow || stepRow.machineId !== machine.id || stepRow.status !== 'claimed') {
-    return { content: null };
-  }
-  const answers =
-    !isChiefConversation(stepRow.buildId) && receivesAnswers(stepRow.kind)
-      ? undeliveredAnswers(db, stepRow.buildId)
-      : [];
-  const withAnswers = (content: string | null): MachineSteerResponse =>
-    answers.length > 0 ? { content, answers } : { content };
-  const pending = db
-    .select()
-    .from(steerPending)
-    .where(eq(steerPending.conversationId, stepRow.buildId))
-    .get();
-  if (!pending) return withAnswers(null);
-  const now = nowMs();
-  if (pending.stepId !== stepId) {
-    const target = db
-      .select({ status: step.status })
-      .from(step)
-      .where(eq(step.id, pending.stepId))
-      .get();
-    if (target === undefined || !isActiveStepStatus(target.status)) {
-      db.delete(steerPending).where(eq(steerPending.conversationId, stepRow.buildId)).run();
-    }
-    return withAnswers(null);
-  }
-  const markSent = () => {
-    db.update(steerPending)
-      .set({ sentAt: now })
-      .where(eq(steerPending.conversationId, stepRow.buildId))
-      .run();
-  };
-  if (isChiefConversation(stepRow.buildId)) {
-    if (pending.sentAt !== null && now - pending.sentAt < STEER_SENT_STALE_MS) {
-      return { content: null };
-    }
-    if (pending.sentAt !== null) {
-      const sent = chiefSteerSentBatch(db, stepRow.buildId, stepRow);
-      if (sent.ids.length === 0) {
-        db.delete(steerPending).where(eq(steerPending.conversationId, stepRow.buildId)).run();
-        return { content: null };
-      }
-      markSent();
-      return {
-        content: withInterjectionReminder(sent.content),
-        messageIds: sent.ids,
-        steerSentAt: now,
-      };
-    }
-    const batch = takeChiefSteer(db, stepRow.buildId, options);
-    if (batch === null) return { content: null };
-    markSent();
-    return {
-      content: withInterjectionReminder(pending.content),
-      messageIds: batch,
-      steerSentAt: now,
-    };
-  }
-  if (pending.sentAt !== null && now - pending.sentAt < STEER_SENT_STALE_MS) {
-    return withAnswers(null);
-  }
-  markSent();
-  return { ...withAnswers(pending.content), steerSentAt: now };
-}
-
-export function ackSteer(
-  deps: { db: Db; convHub?: ConversationStreamHub; machineHub?: MachineWakeHub },
-  machine: { id: string | null; teamId: string },
-  stepId: string,
-  body: MachineSteerAckBody = {},
-): { ok: true } {
-  const stepRow = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-  if (stepRow === undefined || stepRow.machineId !== machine.id) return { ok: true };
-  const servedFence =
-    body.steerSentAt !== undefined
-      ? eq(steerPending.sentAt, body.steerSentAt)
-      : body.answerIds === undefined && body.messageIds === undefined
-        ? isNotNull(steerPending.sentAt)
-        : undefined;
-  const pendingMatches = and(
-    eq(steerPending.conversationId, stepRow.buildId),
-    eq(steerPending.stepId, stepId),
-    ...(servedFence !== undefined ? [servedFence] : []),
-  );
-  if (servedFence !== undefined) {
-    deps.db.delete(steerPending).where(pendingMatches).run();
-  }
-  if (isChiefConversation(stepRow.buildId)) {
-    if (stepRow.status === 'claimed') {
-      ackChiefSteer(deps, machine.teamId, stepRow, body.messageIds);
-    }
-  } else if (body.answerIds !== undefined && body.answerIds.length > 0) {
-    markDelivered(deps, stepRow.buildId, body.answerIds, body.via ?? 'steer', stepId);
-  }
-  return { ok: true };
-}
 
 export function fetchStop(
   deps: { db: Db },
   machine: { id: string | null },
   stepId: string,
 ): { discard: boolean | null } {
-  const { db } = deps;
-  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!stepRow || stepRow.machineId !== machine.id || stepRow.status !== 'claimed') {
-    return { discard: null };
-  }
-  const pending = db
-    .select()
-    .from(stopPending)
-    .where(eq(stopPending.conversationId, stepRow.buildId))
+  void machine;
+  // A stop request lands as the turn's `chief-stop-<stepId>` system row; the
+  // in-server run reads it here instead of the retired stop-pending table.
+  const stopped = deps.db
+    .select({ id: chiefMessage.id })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.id, `chief-stop-${stepId}`))
     .get();
-  if (pending) {
-    const target = db
-      .select({ status: step.status })
-      .from(step)
-      .where(eq(step.id, pending.stepId))
-      .get();
-    if (target === undefined || !isActiveStepStatus(target.status)) {
-      db.delete(stopPending).where(eq(stopPending.conversationId, pending.conversationId)).run();
-    }
-  }
-  if (stepRow.archiveStop === 'requested') {
-    db.update(step).set({ archiveStop: 'acknowledged' }).where(eq(step.id, stepId)).run();
-    return { discard: false };
-  }
-  return { discard: pending?.stepId === stepId ? pending.discard : null };
+  return { discard: stopped === undefined ? null : true };
 }
 
 export function findApiKeyByPlain(db: Db, plain: string) {
@@ -1015,10 +846,6 @@ function reassignMachineReferencesInTx(
       .where(eq(todo.id, entry.id))
       .run();
   }
-  db.update(step)
-    .set({ machineId: target.id })
-    .where(and(eq(step.machineId, dup.id), ne(step.status, 'claimed')))
-    .run();
   db.update(computer).set({ machineId: target.id }).where(eq(computer.machineId, dup.id)).run();
   db.update(computerCall)
     .set({ machineId: target.id })
@@ -1089,12 +916,6 @@ function retireHostnameDuplicatesInTx(
 }
 
 function hasActiveMachineWork(db: Db, machineId: string): boolean {
-  const claimedStep = db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.machineId, machineId), eq(step.status, 'claimed')))
-    .get();
-  if (claimedStep !== undefined) return true;
   const activeCall = db
     .select({ id: computerCall.id })
     .from(computerCall)
@@ -1213,161 +1034,6 @@ export function sweepStaleMachines(
   }
 }
 
-export function recoverSteps(deps: MachineDeps, machineId: string): StepRecord[] {
-  return deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.machineId, machineId), eq(step.status, 'claimed')))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .map(toStepRecord);
-}
-
-function toStepRecord(r: typeof step.$inferSelect): StepRecord {
-  return {
-    id: r.id,
-    buildId: r.buildId,
-    kind: r.kind,
-    machineId: r.machineId,
-    createdAt: r.createdAt,
-    generation: r.claimedAt ?? undefined,
-  };
-}
-
-const MISSING_HOST_TOOL_RE =
-  /unknown tool|no such tool|tool .* not found|Cairn host tools did not attach/i;
-const LEGACY_HOST_TOOL_NAMES: readonly string[] = [
-  ...CORE_COORDINATOR_TOOLS,
-  WORKER_ASK_USER_TOOL.name,
-  WORKER_THREAD_REPORT_TOOL.name,
-  WORKER_HAND_BACK_TOOL.name,
-  ...WORKER_REMOTE_TOOLS.map((t) => t.name),
-  ...WORKER_REMOTE_TOOLS_GITHUB.map((t) => t.name),
-];
-
-function recordStepActivity(
-  db: Db,
-  row: Pick<typeof step.$inferSelect, 'id' | 'status' | 'stallState'>,
-  input: {
-    phase: string;
-    stallSignal?: StepStallActivity['stallSignal'];
-    attempt?: number;
-    detail?: string;
-  },
-  liveActivity: StepActivity,
-  now: number = nowMs(),
-): void {
-  if (row.status !== 'claimed') return;
-  const prev = row.stallState;
-  const prevAct = prev?.activity;
-  const sameSignal =
-    prevAct !== undefined &&
-    prevAct.phase === input.phase &&
-    prevAct.stallSignal === input.stallSignal;
-  const activity: StepStallActivity = {
-    phase: input.phase,
-    ...(input.stallSignal !== undefined ? { stallSignal: input.stallSignal } : {}),
-    ...(input.attempt !== undefined ? { attempt: input.attempt } : {}),
-    ...(input.detail !== undefined ? { detail: input.detail.slice(0, 400) } : {}),
-    firstSeenAt: sameSignal ? prevAct.firstSeenAt : now,
-    at: now,
-  };
-  const nextMeta: StepStallMeta = { ...(prev ?? {}), activity, liveActivity };
-  db.update(step).set({ stallState: nextMeta }).where(eq(step.id, row.id)).run();
-}
-
-function missingHostToolDetail(call: ToolCallRecord): string | null {
-  if (call.isError !== true) return null;
-  const hostTool =
-    /^mcp[_-]+cairn/i.test(call.name) ||
-    /^call_mcp_tool/i.test(call.name) ||
-    LEGACY_HOST_TOOL_NAMES.includes(call.name);
-  if (!hostTool) return null;
-  const text = typeof call.result === 'string' ? call.result : JSON.stringify(call.result ?? '');
-  if (!MISSING_HOST_TOOL_RE.test(text)) return null;
-  return text.slice(0, 400);
-}
-
-function markProgress(
-  deps: Pick<MachineDeps, 'db'>,
-  row: Pick<typeof step.$inferSelect, 'id' | 'status' | 'lastProgressAt' | 'stallState'>,
-  now: number = nowMs(),
-): void {
-  markStepProgress(deps.db, row, now);
-}
-
-export function reportTool(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  call: ToolCallRecord,
-): void {
-  const row = ownedStep(deps, machineId, stepId);
-  const missingDetail = missingHostToolDetail(call);
-  const now = nowMs();
-  if (missingDetail !== null) {
-    const liveActivity: StepActivity = {
-      ...(row.stallState?.liveActivity ?? { phase: 'tool', tool: call.name || 'tool' }),
-      phase: 'tool',
-      tool: call.name || 'tool',
-      stallSignal: 'missing_tools',
-      detail: missingDetail,
-      stepId,
-      at: now,
-    };
-    recordStepActivity(
-      deps.db,
-      row,
-      {
-        phase: 'tool',
-        stallSignal: 'missing_tools',
-        detail: missingDetail,
-      },
-      liveActivity,
-      now,
-    );
-  } else {
-    markProgress(deps, row, now);
-  }
-  const loaded = classifySkillFact(call);
-  if (
-    loaded !== null &&
-    skillFactsFromContents([readTurnRowContent(deps.db, row, call.id)]).length === 0
-  ) {
-    recordLocalSkillUses(deps.db, deps.skillsDir, [loaded], now);
-  }
-  const messageRow = {
-    id: call.id,
-    role: 'assistant' as const,
-    content: { kind: 'toolcall', call },
-    createdAt: stepMessageCreatedAt(row, call.endedAt ?? now),
-  };
-  emitTurnRow(deps, row, messageRow);
-}
-
-export function reportBackgroundTask(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  task: BackgroundTask,
-): void {
-  const row = ownedStepRow(deps, machineId, stepId);
-  markProgress(deps, row);
-  const messageRow = {
-    id: backgroundTaskMessageId(row.id, task.taskId),
-    role: 'assistant' as const,
-    content: {
-      kind: 'bg_task',
-      task:
-        row.status !== 'claimed' && task.status === 'running'
-          ? { ...task, status: 'orphaned', endedAt: nowMs() }
-          : task,
-    },
-    createdAt: task.startedAt,
-  };
-  emitTurnRow(deps, row, messageRow);
-}
-
 function hasVisibleAssistantTranscriptContent(content: unknown): boolean {
   if (typeof content === 'string') return content.trim() !== '';
   if (Array.isArray(content)) return content.some(hasVisibleAssistantTranscriptContent);
@@ -1395,21 +1061,8 @@ export function reportTranscriptDelta(
 ): void {
   const row = ownedStep(deps, machineId, stepId);
   if (text === '') return;
-  markProgress(deps, row);
   if (text.trim() !== '') noteRelayVisibleSpeech(deps.db, row, machineId);
   emitTurnTextDelta(deps, row, text);
-}
-
-export function reportThinkingDelta(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  text: string,
-): void {
-  const row = ownedStep(deps, machineId, stepId);
-  if (text === '') return;
-  markProgress(deps, row);
-  deps.convHub?.publishThinkingDelta(row.buildId, text);
 }
 
 export function storeTranscriptRow(
@@ -1419,7 +1072,6 @@ export function storeTranscriptRow(
   row: TranscriptRow,
   proof?: { workspace?: string | undefined; generation?: number | undefined },
 ): void {
-  markProgress(deps, owned);
   if (row.role === 'assistant' && hasVisibleAssistantTranscriptContent(row.content)) {
     noteRelayVisibleSpeech(deps.db, owned, owned.machineId);
   }
@@ -1439,167 +1091,4 @@ export function storeTranscriptRow(
       fileSource: turnFileSource(deps.db, owned, row.role, proof),
     },
   );
-}
-
-export function reportTranscriptRow(
-  deps: MachineDeps,
-  machineId: string | null,
-  stepId: string,
-  row: TranscriptRow,
-  proof?: { workspace?: string | undefined; generation?: number | undefined },
-): void {
-  storeTranscriptRow(deps, ownedStep(deps, machineId, stepId), stepId, row, proof);
-}
-
-export function reportActivity(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  report: StepActivityReport,
-): void {
-  const row = ownedStep(deps, machineId, stepId);
-  const now = nowMs();
-  const { resetLive: _drop, ...storedReport } = report;
-  const persistedActivity: StepActivity = { ...storedReport, stepId, at: now };
-  if (report.phase === 'retrying' || report.stallSignal !== undefined) {
-    recordStepActivity(
-      deps.db,
-      row,
-      {
-        phase: report.phase,
-        ...(report.stallSignal !== undefined ? { stallSignal: report.stallSignal } : {}),
-        ...(report.attempt !== undefined ? { attempt: report.attempt } : {}),
-        ...(report.detail !== undefined ? { detail: report.detail } : {}),
-      },
-      persistedActivity,
-      now,
-    );
-  } else if (row.status === 'claimed') {
-    const progress = PROGRESS_ACTIVITY_PHASES.includes(report.phase);
-    const cleaned = progress ? clearedStallMeta(row.stallState).value : row.stallState;
-    const dueProgress =
-      progress &&
-      (row.lastProgressAt === null || now - row.lastProgressAt >= PROGRESS_WRITE_INTERVAL_MS);
-    const nextMeta: StepStallMeta = { ...(cleaned ?? {}), liveActivity: persistedActivity };
-    deps.db
-      .update(step)
-      .set({
-        ...(dueProgress ? { lastProgressAt: now } : {}),
-        stallState: nextMeta,
-      })
-      .where(eq(step.id, row.id))
-      .run();
-  }
-  deps.convHub?.publishActivity(row.buildId, { ...report, stepId, at: now });
-}
-
-export function reportAgentTodo(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  report: AgentTodoReport,
-): void {
-  const row = ownedStep(deps, machineId, stepId);
-  deps.convHub?.publishAgentTodo(row.buildId, { ...report, stepId, at: nowMs() });
-}
-
-export function machineAttachmentDownload(
-  deps: MachineDeps,
-  machineId: string,
-  machineTeamId: string,
-  stepId: string,
-  attachmentId: string,
-  tokenTeamId: string | undefined,
-): MachineAttachmentResponse {
-  const stepRow = ownedStep(deps, machineId, stepId);
-  if (tokenTeamId !== machineTeamId) throw new NotFoundError(`attachment ${attachmentId}`);
-  const buildRow = deps.db
-    .select({ todoId: build.todoId })
-    .from(build)
-    .where(eq(build.id, stepRow.buildId))
-    .get();
-  if (buildRow === undefined || !todoAuthorizesAttachment(deps.db, buildRow.todoId, attachmentId)) {
-    throw new NotFoundError(`attachment ${attachmentId}`);
-  }
-  const meta = readAttachmentMeta(
-    { db: deps.db, attachmentsDir: deps.attachmentsDir },
-    machineTeamId,
-    attachmentId,
-  );
-  return {
-    fileName: meta.fileName,
-    mimeType: meta.mimeType,
-    sizeBytes: meta.sizeBytes,
-    contentBase64: meta.content,
-  };
-}
-
-function skillsSelection(
-  deps: MachineDeps,
-  row: ReturnType<typeof ownedStep>,
-): { isChief: boolean; unrestricted: boolean; wanted: LocalSkill[] } {
-  const scanned = scanTeamSkills(deps, { strict: true });
-  if (row.kind === 'chief') return { isChief: true, unrestricted: true, wanted: scanned };
-  const buildRow = deps.db.select().from(build).where(eq(build.id, row.buildId)).get();
-  if (!buildRow) throw new NotFoundError(`build ${row.buildId}`);
-  const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (!todoRow) throw new NotFoundError(`todo ${buildRow.todoId}`);
-  const agentRow = profileForStep(deps, todoRow, row.kind);
-  const allowlist = agentRow?.skillsAllowlist ?? null;
-  if (allowlist === null) return { isChief: false, unrestricted: true, wanted: scanned };
-  const whitelist = new Set(allowlist);
-  return {
-    isChief: false,
-    unrestricted: false,
-    wanted: scanned.filter((s) => whitelist.has(s.id)),
-  };
-}
-
-export function machineSkillsManifest(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-): MachineSkillsManifestResponse {
-  const row = ownedStep(deps, machineId, stepId);
-  const { isChief, unrestricted, wanted } = skillsSelection(deps, row);
-  const skills: MachineSkillsManifestResponse['skills'] = [];
-  for (const skill of wanted) {
-    const dir = skill.dir;
-    const files: MachineSkillsManifestResponse['skills'][number]['files'] = [];
-    for (const path of listSkillFiles(dir)) {
-      const bytes = readSkillFileBytes(dir, path);
-      if (bytes === null) continue;
-      files.push({
-        path,
-        sizeBytes: bytes.length,
-        sha256: createHash('sha256').update(bytes).digest('hex'),
-      });
-    }
-    skills.push({
-      id: skill.id,
-      name: skill.name,
-      description: skill.description,
-      dirName: skill.dirName,
-      files,
-    });
-  }
-  return { selection: isChief || unrestricted ? 'all' : 'whitelist', skills };
-}
-
-export function machineSkillFile(
-  deps: MachineDeps,
-  machineId: string,
-  stepId: string,
-  dirName: string,
-  filePath: string,
-): Buffer {
-  const row = ownedStep(deps, machineId, stepId);
-  const { wanted } = skillsSelection(deps, row);
-  const skill = wanted.find((s) => s.dirName === dirName);
-  if (!skill) throw new NotFoundError(`skill ${dirName}`);
-  const dir = skill.dir;
-  if (!listSkillFiles(dir).includes(filePath)) throw new NotFoundError(`file ${filePath}`);
-  const bytes = readSkillFileBytes(dir, filePath);
-  if (bytes === null) throw new NotFoundError(`file ${filePath}`);
-  return bytes;
 }

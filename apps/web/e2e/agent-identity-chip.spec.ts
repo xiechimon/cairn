@@ -45,15 +45,6 @@ test.describe('agent mention in an old message (fixture, #741 gap 2)', () => {
     await expect(mention.locator('svg, img')).toHaveCount(0);
   });
 
-  test('F-E6: side chat transcript face follows the same law (second consumer of the single-source segments)', async ({ page }) => {
-    await page.goto('/app/todo/r3-legacy-1?scenario=chief-agent-chip');
-
-    const mention = page.locator('.side-panel [data-slot="agent-mention"]');
-    await expect(mention).toHaveCount(1);
-    await expect(page.locator('.side-panel .mention-chip--agent')).toHaveCount(0);
-    expect(await mention.evaluate((el) => el.tagName)).toBe('SPAN');
-  });
-
   test('F-E7: skill/project/machine mentions stay lazy spans (literal negative cases)', async ({ page }) => {
     await page.goto(SCENARIO);
     await expect(page.getByTestId('home-c')).toBeVisible();

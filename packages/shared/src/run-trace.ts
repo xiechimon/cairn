@@ -8,6 +8,10 @@ export const runUsageSchema = z.object({
   output: z.number(),
   cacheRead: z.number(),
   cacheWrite: z.number(),
+  /** Peak context the runtime reported through `usage` / `usage_update` frames. */
+  contextTokens: z.number().int().nonnegative().optional(),
+  /** Widest context window the runtime reported alongside `contextTokens`. */
+  contextWindow: z.number().int().nonnegative().optional(),
 });
 export type RunUsage = z.infer<typeof runUsageSchema>;
 
@@ -53,7 +57,20 @@ export const runTraceItemSchema = z.discriminatedUnion('kind', [
     trigger: z.enum(['auto', 'manual']).nullable(),
     preTokens: z.number().int().nullable(),
   }),
-  z.object({ kind: z.literal('note'), id: z.string(), at, text: z.string() }),
+  z.object({
+    kind: z.literal('note'),
+    id: z.string(),
+    at,
+    text: z.string(),
+    /** OAR questions and approvals surface as notes until the run UI grows dedicated rows. */
+    noteKind: z.enum(['question', 'approval', 'raw']).optional(),
+    recordKind: z.string().optional(),
+    requestId: z.string().nullable().optional(),
+    status: z.string().nullable().optional(),
+    answers: z.unknown().optional(),
+    action: z.string().nullable().optional(),
+    decision: z.string().nullable().optional(),
+  }),
   z.object({
     kind: z.literal('step'),
     id: z.string(),
@@ -64,11 +81,38 @@ export const runTraceItemSchema = z.discriminatedUnion('kind', [
 ]);
 export type RunTraceItem = z.infer<typeof runTraceItemSchema>;
 
+export const runPromptSourceSchema = z.enum(['stream', 'dispatch', 'todo', 'thread']);
+export type RunPromptSource = z.infer<typeof runPromptSourceSchema>;
+
+export const runProjectInstructionsMetaSchema = z.object({
+  /** Where the injected project instructions were read from. */
+  source: z.string(),
+  present: z.boolean(),
+  chars: z.number().int().nonnegative(),
+  name: z.string().nullable().optional(),
+});
+export type RunProjectInstructionsMeta = z.infer<typeof runProjectInstructionsMetaSchema>;
+
+export const runAppendSystemPromptMetaSchema = z.object({
+  present: z.boolean(),
+  chars: z.number().int().nonnegative(),
+  sha256: z.string().nullable(),
+  memoryIds: z.array(z.string()).optional(),
+  memoriesOmitted: z.number().int().nonnegative().optional(),
+});
+export type RunAppendSystemPromptMeta = z.infer<typeof runAppendSystemPromptMetaSchema>;
+
 export const runPromptMetaSchema = z.object({
   promptSha256: z.string().nullable(),
   toolNames: z.array(z.string()),
   toolCount: z.number().int().nonnegative(),
   truncatedItemCount: z.number().int().nonnegative(),
+  promptChars: z.number().int().nonnegative().optional(),
+  promptSource: runPromptSourceSchema.optional(),
+  appendSystemPrompt: runAppendSystemPromptMetaSchema.nullable().optional(),
+  projectInstructions: runProjectInstructionsMetaSchema.nullable().optional(),
+  runEpoch: z.number().int().positive().optional(),
+  recordCount: z.number().int().nonnegative().optional(),
 });
 export type RunPromptMeta = z.infer<typeof runPromptMetaSchema>;
 
@@ -98,6 +142,8 @@ export const runTraceSchema = z.object({
   quiet: z.boolean().optional(),
   startedAt: at,
   finishedAt: at.nullable(),
+  /** Highest OAR run epoch observed in the session's durable stream. */
+  runEpoch: z.number().int().positive().optional(),
   models: z.array(z.string()),
   usage: runUsageSchema,
   failure: z.object({ text: z.string(), itemId: z.string().nullable() }).nullable(),
@@ -125,6 +171,7 @@ export const runListRowSchema = z.object({
   woke: z.boolean(),
   source: z.string().nullable(),
   toolCount: z.number().int(),
+  models: z.array(z.string()).optional(),
   durationMs: z.number().int().nullable(),
 });
 export type RunListRow = z.infer<typeof runListRowSchema>;

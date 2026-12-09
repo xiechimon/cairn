@@ -1,11 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   build as buildTable,
   project as projectTable,
-  step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { applyBuildStepAction } from '../src/services/build-step-action.js';
@@ -47,16 +46,6 @@ describe('a second rework is not held behind a research task', () => {
           createdAt: 1,
         })
         .run();
-      s.db
-        .insert(stepTable)
-        .values({
-          id: 'step-rework',
-          buildId: 'build-rework',
-          kind: 'session',
-          status: 'done',
-          createdAt: 1,
-        })
-        .run();
 
       await expect(
         applyBuildStepAction(s.svc, 'build-rework', {
@@ -68,15 +57,6 @@ describe('a second rework is not held behind a research task', () => {
 
       expect(
         s.db.select().from(todoTable).where(eq(todoTable.sourceKind, 'research-stuck')).all(),
-      ).toEqual([]);
-      expect(
-        s.db
-          .select()
-          .from(stepTable)
-          .where(
-            and(eq(stepTable.buildId, 'build-rework'), eq(stepTable.holdReason, 'research-wait')),
-          )
-          .all(),
       ).toEqual([]);
     } finally {
       s.dispose();

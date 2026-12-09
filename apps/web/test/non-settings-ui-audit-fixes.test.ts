@@ -6,13 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { HeadRule } from '../src/board/side-panel-head.js';
 import { NoticeBanner } from '../src/components/notice-banner.js';
-import { DocPane } from '../src/detail/docpane.js';
-import { I18nProvider } from '../src/i18n/provider.js';
 
 const WEB_SRC = resolve(import.meta.dirname, '../src');
 
 describe('non-settings UI audit fixes', () => {
-  it('renders Separator in HeadRule and NoticeBanner footer, and Empty in DocPane', () => {
+  it('renders Separator in HeadRule and NoticeBanner footer', () => {
     const ruleHtml = renderToStaticMarkup(createElement(HeadRule));
     expect(ruleHtml).toContain('data-slot="separator"');
     expect(ruleHtml).toContain('data-orientation="vertical"');
@@ -26,15 +24,6 @@ describe('non-settings UI audit fixes', () => {
       }),
     );
     expect(bannerHtml).toContain('data-slot="separator"');
-
-    const docHtml = renderToStaticMarkup(
-      createElement(I18nProvider, {
-        initialLocale: 'zh',
-        children: createElement(DocPane, { doc: undefined }),
-      }),
-    );
-    expect(docHtml).toContain('data-slot="empty"');
-    expect(docHtml).toContain('暂无方案');
   });
 
   it('migrates project-new C5 sites off raw server text', () => {

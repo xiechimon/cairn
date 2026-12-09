@@ -24,9 +24,6 @@ export function agentQuestionsClosedByMessage(questions: readonly string[]): str
 export const AGENT_MAIL_APPROVAL_NOTE =
   '没有发出任何内容。审批卡已发给用户，卡上是这次要发出的全部内容和对象；用户点发送后你会被唤醒，再用完全相同的参数重新调用才会发出，改动任何参数都要重新审批。告诉用户在等批准，然后结束本轮。';
 
-export const AGENT_STALL_MISSING_TOOLS_TERMINAL =
-  '重新发起会话后 Cairn 宿主工具仍未挂载，已停止当前运行，请检查运行器或 MCP 配置。';
-
 export const AGENT_FAVORITE_LIST_CORRUPT =
   '常用模型列表在本机已损坏，聊天不会覆盖它。先在 设置 · 模型 里重新保存一次列表，再让我添加。';
 

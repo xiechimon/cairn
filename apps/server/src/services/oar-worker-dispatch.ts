@@ -1,0 +1,326 @@
+import { createHash } from 'node:crypto';
+import {
+  machineOarWorkerEventSchema,
+  machineOarWorkerInputEventSchema,
+  type OarWorkerDispatchRequest,
+  type OarWorkerInputRequest,
+  oarWorkerDispatchResponseSchema,
+  type TodoRecord,
+} from '@cairn/shared';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import type { Db } from '../db/client.js';
+import { machine, project, session, team } from '../db/schema.js';
+import { HttpError, notFound } from '../lib/errors.js';
+import { coalesceClientMessage } from './client-message.js';
+import type { MachineWakeHub } from './machine-wake-hub.js';
+import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import { markReconciledWorkerTodoFailed } from './oar-worker-todo-sync.js';
+
+type SessionHub = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+type TeamHub = { publishTodoDoc: (teamId: string, doc: TodoRecord) => void };
+
+export interface OarWorkerDispatchDeps {
+  db: Db;
+  machineHub: SessionHub;
+  store: OarStreamStore;
+  teamId: string;
+  hub?: TeamHub | undefined;
+  logger?: Pick<Logger, 'warn'>;
+}
+
+type SessionRow = typeof session.$inferSelect;
+
+/** Owner dispatch may scope a worker to a project; instructions travel append-only. */
+export type OarWorkerDispatchInput = OarWorkerDispatchRequest & {
+  projectId?: string;
+  parentChiefThreadId?: string | null;
+};
+
+export interface OarWorkerReconcileScope {
+  teamId?: string;
+  machineId?: string;
+}
+
+function sessionRow(db: Db, sessionId: string): SessionRow | undefined {
+  return db.select().from(session).where(eq(session.id, sessionId)).all()[0];
+}
+
+function ownerMachine(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'teamId' | 'machineHub'>,
+  requestedRef: string,
+) {
+  const needle = requestedRef.trim();
+  const byId = deps.db.select().from(machine).where(eq(machine.id, needle)).all()[0];
+  if (byId && byId.teamId === deps.teamId && byId.retiredAt === null) {
+    return byId;
+  }
+  const teamMachines = deps.db
+    .select()
+    .from(machine)
+    .where(and(eq(machine.teamId, deps.teamId), isNull(machine.retiredAt)))
+    .orderBy(asc(machine.id))
+    .all();
+  const lower = needle.toLowerCase();
+  const byName = teamMachines.filter((m) => m.name.trim().toLowerCase() === lower);
+  if (byName.length === 1 && byName[0] !== undefined) return byName[0];
+  if (byName.length > 1) {
+    const onlineMatches = byName.filter((m) => m.online && deps.machineHub.isConnected(m.id));
+    if (onlineMatches.length === 1 && onlineMatches[0] !== undefined) return onlineMatches[0];
+    throw new HttpError(
+      409,
+      `Multiple runners named "${needle}" exist (${byName.map((m) => m.id).join(', ')}); pass the machineId instead.`,
+    );
+  }
+  const onlineNames = teamMachines
+    .filter((m) => m.online && deps.machineHub.isConnected(m.id))
+    .map((m) => m.name);
+  throw notFound(
+    onlineNames.length > 0
+      ? `machine ${requestedRef} (available online: ${onlineNames.join(', ')})`
+      : `machine ${requestedRef}`,
+  );
+}
+
+/**
+ * Pick the runner an OAR worker event goes to: the explicitly requested machine
+ * (validated online + connected) or the team's default/first connected runner.
+ * Shared by owner dispatch and workspace handoff.
+ */
+export function resolveOarWorkerRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  requestedMachineId: string | undefined,
+) {
+  return workerDispatchRunner(deps, requestedMachineId);
+}
+
+function workerDispatchRunner(
+  deps: Pick<OarWorkerDispatchDeps, 'db' | 'machineHub' | 'teamId'>,
+  requestedMachineId: string | undefined,
+) {
+  if (requestedMachineId !== undefined) {
+    const runner = ownerMachine(deps, requestedMachineId);
+    if (!runner.online || !deps.machineHub.isConnected(runner.id)) {
+      throw new HttpError(409, 'Runner is offline.');
+    }
+    return runner;
+  }
+  const connected = deps.db
+    .select()
+    .from(machine)
+    .where(
+      and(eq(machine.teamId, deps.teamId), eq(machine.online, true), isNull(machine.retiredAt)),
+    )
+    .orderBy(asc(machine.id))
+    .all()
+    .filter((row) => deps.machineHub.isConnected(row.id));
+  if (connected.length === 0) throw new HttpError(409, 'No online runner is connected.');
+  const defaultMachineId =
+    deps.db.select({ id: team.defaultMachineId }).from(team).where(eq(team.id, deps.teamId)).get()
+      ?.id ?? null;
+  const first = connected[0];
+  if (first === undefined) throw new HttpError(409, 'No online runner is connected.');
+  return connected.find((row) => row.id === defaultMachineId) ?? first;
+}
+
+export function reconcileOpeningWorkerSessions(
+  deps: OarWorkerDispatchDeps,
+  scope: OarWorkerReconcileScope = {},
+): void {
+  const reconciled = deps.store.reconcileOpeningSessions({
+    kind: 'worker',
+    isMachineConnected: (machineId) => deps.machineHub.isConnected(machineId),
+    ...scope,
+  });
+  for (const entry of reconciled) {
+    deps.logger?.warn(
+      { sessionId: entry.sessionId, machineId: entry.machineId, reason: entry.reason },
+      'OAR worker session failed while opening',
+    );
+    markReconciledWorkerTodoFailed(
+      deps.hub === undefined ? { db: deps.db } : { db: deps.db, hub: deps.hub },
+      entry.sessionId,
+    );
+  }
+}
+
+function charCount(text: string): number {
+  return Array.from(text).length;
+}
+
+/**
+ * Persist the dispatch-time prompt facts next to the worker's stream. The runtime
+ * stream carries the prompt request and assistant output, but never the appended
+ * project context, so the trace reads this sidecar for `promptMeta`.
+ */
+function recordDispatchMetadata(
+  deps: OarWorkerDispatchDeps,
+  input: {
+    sessionId: string;
+    prompt: string;
+    cwd: string;
+    projectId: string | null;
+    appendSystemPrompt: string | null;
+    memoryIds: readonly string[];
+    memoriesOmitted: number;
+  },
+): void {
+  const projectRow =
+    input.projectId === null
+      ? undefined
+      : deps.db
+          .select({ name: project.name, instructions: project.instructions })
+          .from(project)
+          .where(eq(project.id, input.projectId))
+          .get();
+  const instructions = projectRow?.instructions ?? null;
+  try {
+    deps.store.writeSessionMetadata(input.sessionId, {
+      prompt: input.prompt,
+      cwd: input.cwd,
+      projectId: input.projectId,
+      appendSystemPrompt:
+        input.appendSystemPrompt === null
+          ? null
+          : {
+              present: true,
+              chars: charCount(input.appendSystemPrompt),
+              sha256: createHash('sha256').update(input.appendSystemPrompt).digest('hex'),
+              memoryIds: [...input.memoryIds],
+              memoriesOmitted: input.memoriesOmitted,
+            },
+      projectInstructions:
+        projectRow === undefined
+          ? null
+          : {
+              source: 'project.instructions',
+              present: (instructions ?? '').trim() !== '',
+              chars: charCount(instructions ?? ''),
+              name: projectRow.name,
+            },
+    });
+  } catch (error) {
+    // The prompt is already on the wire; losing the trace sidecar must not fail the run.
+    deps.logger?.warn(
+      { component: 'oar-worker-dispatch', event: 'dispatch_metadata_failed', err: error },
+      'OAR worker dispatch metadata was not recorded',
+    );
+  }
+}
+
+const HTML_PROTOTYPE_PROMPT_RE = /html|prototype|mockup|原型|交互页/i;
+const HTML_PROTOTYPE_WORKER_NOTE =
+  'When delivering an interactive HTML prototype via attach_file, make it self-contained for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.';
+
+export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWorkerDispatchInput) {
+  const dispatch = await coalesceClientMessage(
+    deps.db,
+    `oar-worker-dispatch:${deps.teamId}`,
+    body.clientMessageId,
+    async () => {
+      const existing =
+        body.clientMessageId === undefined
+          ? undefined
+          : deps.store.sessionByDispatchClientMessageId(
+              deps.teamId,
+              'worker',
+              body.clientMessageId,
+            );
+      if (existing !== undefined) return { row: existing, created: false };
+
+      const runner = workerDispatchRunner(deps, body.machineId);
+      const created = await deps.store.createSessionIfAbsent({
+        teamId: deps.teamId,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId: runner.id,
+        ...(body.parentChiefThreadId !== undefined
+          ? { parentChiefThreadId: body.parentChiefThreadId }
+          : {}),
+        ...(body.clientMessageId !== undefined
+          ? { dispatchClientMessageId: body.clientMessageId }
+          : {}),
+      });
+      if (!created.created) return { row: created.session, created: false };
+      const row = created.session;
+      const requestId = body.clientMessageId ?? row.id;
+      const projectId = body.projectId?.trim() ? body.projectId : null;
+      const promptContext =
+        projectId === null
+          ? null
+          : buildOarAppendSystemPrompt(deps.db, {
+              teamId: deps.teamId,
+              agentId: null,
+              projectId,
+            });
+      const baseAppendPrompt = promptContext?.appendSystemPrompt ?? null;
+      const appendSystemPrompt = HTML_PROTOTYPE_PROMPT_RE.test(body.prompt)
+        ? baseAppendPrompt === null
+          ? HTML_PROTOTYPE_WORKER_NOTE
+          : `${baseAppendPrompt}\n\n${HTML_PROTOTYPE_WORKER_NOTE}`
+        : baseAppendPrompt;
+      const event = machineOarWorkerEventSchema.parse({
+        type: 'oar.worker',
+        sessionId: row.id,
+        runtime: row.runtime,
+        prompt: body.prompt,
+        cwd: body.cwd,
+        runEpoch: row.runEpoch,
+        clientMessageId: requestId,
+      });
+      // AGY/OAR workers only ever receive appended context; the base prompt is never replaced.
+      const dispatched = appendSystemPrompt === null ? event : { ...event, appendSystemPrompt };
+      recordDispatchMetadata(deps, {
+        sessionId: row.id,
+        prompt: body.prompt,
+        cwd: body.cwd,
+        projectId,
+        appendSystemPrompt,
+        memoryIds: promptContext?.memoryIds ?? [],
+        memoriesOmitted: promptContext?.memoriesOmitted ?? 0,
+      });
+      if (!deps.machineHub.sendToMachine(runner.id, dispatched)) {
+        await deps.store.updateSessionStatus({ sessionId: row.id, status: 'failed' });
+        throw new HttpError(409, 'Runner is offline.');
+      }
+      return { row, created: true };
+    },
+  );
+  const row = dispatch.row;
+  if (row.machineId === null) throw new Error(`OAR worker session ${row.id} has no runner`);
+  return oarWorkerDispatchResponseSchema.parse({
+    requestId: body.clientMessageId ?? row.id,
+    workerSessionId: row.id,
+    machineId: row.machineId,
+    status: row.status,
+    session: row,
+  });
+}
+
+export async function relayOarWorkerInput(
+  deps: OarWorkerDispatchDeps,
+  sessionId: string,
+  body: OarWorkerInputRequest,
+): Promise<{ ok: true }> {
+  const row = sessionRow(deps.db, sessionId);
+  if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
+  if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
+  if (!['opening', 'active'].includes(row.status)) {
+    throw new HttpError(409, `OAR session is ${row.status}.`);
+  }
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId,
+    runEpoch: row.runEpoch,
+    text: body.text,
+    ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+  });
+  if (
+    !deps.machineHub.isConnected(row.machineId) ||
+    !deps.machineHub.sendToMachine(row.machineId, event)
+  ) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  return { ok: true };
+}

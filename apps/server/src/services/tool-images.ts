@@ -1,11 +1,16 @@
 import type { ComputerRelayResult } from '@cairn/shared';
 import { and, desc, eq, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { attachment, chiefThread, computerCall, step } from '../db/schema.js';
+import { attachment, chiefThread, computerCall } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
 import type { MachineDeps } from './machine-deps.js';
 import { refuseRestrictedTurnTool } from './report-turn.js';
+
+type CoordinatorStepRow = Parameters<typeof attachCoordinatorFile>[1] & {
+  kind?: string;
+  ownerMessageIds?: readonly string[] | null;
+};
 
 const HANDLE = /^img-([0-9a-f]{12})-([1-9])$/;
 const EXT_BY_MIME: Readonly<Record<string, string>> = {
@@ -20,7 +25,7 @@ function handleOf(callId: string, index: number): string {
 
 export function withImageHandles(
   db: Db,
-  stepRow: typeof step.$inferSelect,
+  stepRow: CoordinatorStepRow,
   toolCallId: string | undefined,
   result: ComputerRelayResult,
 ): ComputerRelayResult {
@@ -47,7 +52,7 @@ export function withImageHandles(
 
 export function attachToolImage(
   deps: MachineDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: CoordinatorStepRow,
   params: Record<string, unknown>,
 ): ComputerRelayResult {
   const { db } = deps;
@@ -70,13 +75,11 @@ export function attachToolImage(
   const image = db
     .select({ id: computerCall.id, resultImages: computerCall.resultImages })
     .from(computerCall)
-    .innerJoin(step, eq(step.id, computerCall.stepId))
     .where(
       and(
         like(computerCall.id, `${prefix}%`),
         eq(computerCall.teamId, threadRow.teamId),
-        eq(step.kind, 'chief'),
-        eq(step.buildId, threadRow.id),
+        eq(computerCall.stepId, stepRow.id),
       ),
     )
     .all()

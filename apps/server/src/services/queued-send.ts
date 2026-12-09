@@ -1,11 +1,16 @@
-import { ACTIVE_STEP_STATUSES, type ThreadMessageDelivery } from '@cairn/shared';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import {
+  type MachineStreamEvent,
+  machineOarWorkerEventSchema,
+  machineOarWorkerInputEventSchema,
+  type ThreadMessageDelivery,
+} from '@cairn/shared';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, clientMessage, queuedMessage, step, todo } from '../db/schema.js';
+import { build, clientMessage, machine, project, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
 import { completeClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
-
-type TodoRow = typeof todo.$inferSelect;
+import type { MachineWakeHub } from './machine-wake-hub.js';
 
 export interface QueuedReceipt {
   via: 'queue';
@@ -26,13 +31,23 @@ export type QueuedSend =
   | { kind: 'stranded'; scopeId: string; messageId: string }
   | { kind: 'cancelled' };
 
-export function latestStepStatus(db: Db, conversationId: string) {
-  return db
-    .select({ status: step.status })
-    .from(step)
-    .where(eq(step.buildId, conversationId))
-    .orderBy(desc(step.createdAt), sql`rowid DESC`)
-    .get()?.status;
+// Shape callers still carry after the legacy queue table was retired.
+export type QueuedMessageRow = {
+  id: string;
+  conversationId: string;
+  content: string;
+  deliverAfterStop: boolean;
+  error: string | null;
+  sentByAgent: boolean | null;
+  clientMessageId: string | null;
+  createdAt: number;
+};
+
+export function latestStepStatus(
+  db: Db,
+  conversationId: string,
+): NonNullable<ReturnType<typeof workerSessionById>>['status'] | undefined {
+  return workerSessionById(db, conversationId)?.status;
 }
 
 export function buildsOf(db: Db, todoId: string): string[] {
@@ -45,15 +60,11 @@ export function buildsOf(db: Db, todoId: string): string[] {
 }
 
 export function moveQueuedMessages(
-  db: Db,
-  fromConversationId: string,
-  toConversationId: string,
+  _db: Db,
+  _fromConversationId: string,
+  _toConversationId: string,
 ): void {
-  if (fromConversationId === toConversationId) return;
-  db.update(queuedMessage)
-    .set({ conversationId: toConversationId })
-    .where(eq(queuedMessage.conversationId, fromConversationId))
-    .run();
+  // OAR runners own delivery order inside the live session, so the server has no parked rows to move.
 }
 
 function isQueuedReceipt(response: unknown): response is QueuedReceipt {
@@ -81,34 +92,11 @@ export function markAsQueuedSend(
   completeClientMessage(db, scopeId, clientMessageId, { ...stored, via: 'queue' });
 }
 
-type QueuedRow = typeof queuedMessage.$inferSelect;
-
-function onTheOpenRun(task: TodoRow, row: QueuedRow): boolean {
-  if (task.archivedAt !== null || task.phase === 'closed') return false;
-  return task.latestBuildId === row.conversationId && row.error === null;
-}
-
-function hasActiveStep(db: Db, conversationId: string): boolean {
-  return (
-    db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, conversationId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-      .get() !== undefined
-  );
-}
-
-function staysQueued(db: Db, task: TodoRow, row: QueuedRow, sendNow: boolean): boolean {
-  if (!onTheOpenRun(task, row)) return false;
-  if (hasActiveStep(db, row.conversationId)) return true;
-  return !sendNow && latestStepStatus(db, row.conversationId) === 'stopped';
-}
-
 export function queuedSendUnderKey(
   db: Db,
   todoId: string,
   clientMessageId: string,
-  sendNow = false,
+  _sendNow = false,
 ): QueuedSend | undefined {
   const task = db.select().from(todo).where(eq(todo.id, todoId)).get();
   const scopes = buildsOf(db, todoId);
@@ -134,25 +122,9 @@ export function queuedSendUnderKey(
       delivered: answer.delivered,
       answer,
     };
-  const messageId = answer.message.id;
-  const row = db.select().from(queuedMessage).where(eq(queuedMessage.id, messageId)).get();
-  if (row === undefined) {
-    const conversationId = task.latestBuildId ?? answer.conversationId;
-    return { kind: 'received', conversationId, delivered: 'steer', answer: { conversationId } };
-  }
-  if (!staysQueued(db, task, row, sendNow))
-    return { kind: 'stranded', scopeId: found.scopeId, messageId };
-  return {
-    kind: 'received',
-    conversationId: row.conversationId,
-    delivered: 'steer',
-    answer: {
-      ...answer,
-      conversationId: row.conversationId,
-      message: { ...answer.message, conversationId: row.conversationId },
-    },
-    waitingMessageId: messageId,
-  };
+  // Queue rows were retired, so a stored receipt can only mean the message was steered.
+  const conversationId = task.latestBuildId ?? answer.conversationId;
+  return { kind: 'received', conversationId, delivered: 'steer', answer: { conversationId } };
 }
 
 export function forgetCancelledSend(db: Db, todoId: string, messageId: string): void {
@@ -194,27 +166,8 @@ export interface Replacement {
   commit: () => void;
 }
 
-const replacedByResend = new WeakMap<Db, Set<string>>();
-
-function noteReplaced(db: Db, messageId: string): void {
-  const noted = replacedByResend.get(db) ?? new Set<string>();
-  replacedByResend.set(db, noted.add(messageId));
-}
-
-export function sentByResend(db: Db, todoId: string, messageId: string): boolean {
-  if (!replacedByResend.get(db)?.has(messageId)) return false;
-  if (db.select().from(queuedMessage).where(eq(queuedMessage.id, messageId)).get()) return false;
-  return !db
-    .select({ response: clientMessage.response })
-    .from(clientMessage)
-    .where(inArray(clientMessage.scopeId, buildsOf(db, todoId)))
-    .all()
-    .some(
-      (entry) =>
-        isQueuedReceipt(entry.response) &&
-        entry.response.message.id === messageId &&
-        entry.response.cancelled === true,
-    );
+export function sentByResend(_db: Db, _todoId: string, _messageId: string): boolean {
+  return false;
 }
 
 export async function replacingStrandedSend<T>(
@@ -223,35 +176,238 @@ export async function replacingStrandedSend<T>(
   resend: { clientMessageId?: string; content: string; sendNow?: boolean },
   send: (replacement?: Replacement) => Promise<T>,
 ): Promise<T> {
-  const { clientMessageId, content, sendNow } = resend;
-  if (clientMessageId === undefined) return send();
-  const found = queuedSendUnderKey(db, todoId, clientMessageId, sendNow);
+  if (resend.clientMessageId === undefined) return send();
+  const found = queuedSendUnderKey(db, todoId, resend.clientMessageId, resend.sendNow);
   if (found?.kind === 'cancelled') throw removedFromQueue();
-  if (found?.kind !== 'stranded') return send();
-  const queuedRow = eq(queuedMessage.id, found.messageId);
-  const commit = () => {
-    const receipt = findClientMessage<QueuedReceipt>(db, found.scopeId, clientMessageId);
-    const row = db.select().from(queuedMessage).where(queuedRow).get();
-    if (receipt?.message.id !== found.messageId || row === undefined)
-      throw new HttpError(409, 'Queued message was already delivered');
-    if (row.content.trim() === content.trim()) {
-      db.delete(queuedMessage).where(queuedRow).run();
-      noteReplaced(db, row.id);
-    }
-    db.delete(clientMessage)
-      .where(
-        and(
-          eq(clientMessage.scopeId, found.scopeId),
-          eq(clientMessage.clientMessageId, clientMessageId),
-        ),
-      )
-      .run();
-  };
-  try {
-    return await send({ messageId: found.messageId, commit });
-  } catch (error) {
-    const now = queuedSendUnderKey(db, todoId, clientMessageId, sendNow);
-    if (now?.kind === 'received') return now.answer as T;
-    throw error;
+  return send();
+}
+
+export const LIVE_OAR_SESSION_STATUSES = ['opening', 'active', 'warm_idle'] as const;
+export type LiveOarSessionStatus = (typeof LIVE_OAR_SESSION_STATUSES)[number];
+
+export function isLiveOarSessionStatus(status: string): status is LiveOarSessionStatus {
+  return (LIVE_OAR_SESSION_STATUSES as readonly string[]).includes(status);
+}
+
+export function workerSessionById(db: Db, sessionId: string) {
+  return db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, sessionId), eq(session.kind, 'worker')))
+    .get();
+}
+
+export function workerSessionForTodo(
+  db: Db,
+  row: { latestBuildId: string | null },
+): ReturnType<typeof workerSessionById> {
+  if (row.latestBuildId == null) return undefined;
+  return workerSessionById(db, row.latestBuildId);
+}
+
+export function workerSessionForBuild(
+  db: Db,
+  buildRow: { id: string; todoId?: string },
+): ReturnType<typeof workerSessionById> {
+  const exact = workerSessionById(db, buildRow.id);
+  if (exact !== undefined || buildRow.todoId === undefined) return exact;
+  const task = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
+  return task === undefined ? undefined : workerSessionForTodo(db, task);
+}
+
+export function liveWorkerSessionForBuild(
+  db: Db,
+  buildRow: { id: string; todoId?: string },
+): ReturnType<typeof workerSessionById> {
+  const row = workerSessionForBuild(db, buildRow);
+  return row !== undefined && isLiveOarSessionStatus(row.status) ? row : undefined;
+}
+
+export function liveWorkerSessionForTodo(
+  db: Db,
+  row: { latestBuildId: string | null },
+): ReturnType<typeof workerSessionById> {
+  const linked = workerSessionForTodo(db, row);
+  return linked !== undefined && isLiveOarSessionStatus(linked.status) ? linked : undefined;
+}
+
+type OarMachineChannel = Pick<MachineWakeHub, 'isConnected' | 'sendToMachine'>;
+
+export interface OarSessionControlDeps {
+  machineHub?: OarMachineChannel;
+}
+
+function requireConnectedOarMachine(
+  deps: OarSessionControlDeps,
+  row: { machineId: string | null },
+): { machineId: string; machineHub: OarMachineChannel } {
+  if (row.machineId == null || deps.machineHub === undefined) {
+    throw new HttpError(409, 'OAR session has no connected runner');
   }
+  if (!deps.machineHub.isConnected(row.machineId)) {
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+  return { machineId: row.machineId, machineHub: deps.machineHub };
+}
+
+export function relayOarWorkerInput(
+  deps: OarSessionControlDeps,
+  row: { id: string; machineId: string | null; status: string; runEpoch: number },
+  text: string,
+  clientMessageId?: string,
+): void {
+  if (!isLiveOarSessionStatus(row.status)) {
+    throw new HttpError(409, `OAR session is ${row.status}`);
+  }
+  const target = requireConnectedOarMachine(deps, row);
+  const event = machineOarWorkerInputEventSchema.parse({
+    type: 'oar.worker.input',
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    text,
+    ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+  });
+  if (!target.machineHub.sendToMachine(target.machineId, event)) {
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+}
+
+export function dispatchOarWorkerSession(
+  deps: OarSessionControlDeps & { db: Db },
+  input: {
+    sessionId: string;
+    teamId: string;
+    projectId: string | null;
+    prompt: string;
+    appendSystemPrompt?: string | null;
+    clientMessageId?: string;
+  },
+): { machineId: string; runEpoch: number } {
+  if (deps.machineHub === undefined) throw new HttpError(503, 'machine control is unavailable');
+  const previous = workerSessionById(deps.db, input.sessionId);
+  if (previous !== undefined && isLiveOarSessionStatus(previous.status)) {
+    throw new HttpError(409, 'OAR worker session is already running');
+  }
+  const candidates = deps.db
+    .select()
+    .from(machine)
+    .where(eq(machine.teamId, input.teamId))
+    .all()
+    .filter((row) => row.online && row.retiredAt === null && deps.machineHub?.isConnected(row.id));
+  const preferred =
+    previous?.machineId != null
+      ? candidates.find((row) => row.id === previous.machineId)
+      : undefined;
+  const target = preferred ?? candidates[0];
+  if (target === undefined) throw new HttpError(409, 'No online runner is available');
+  const now = nowMs();
+  const runEpoch = (previous?.runEpoch ?? 0) + 1;
+  const dispatchClientMessageId = input.clientMessageId ?? input.sessionId;
+  if (previous === undefined) {
+    deps.db
+      .insert(session)
+      .values({
+        id: input.sessionId,
+        teamId: input.teamId,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId: target.id,
+        dispatchClientMessageId,
+        status: 'opening',
+        runEpoch,
+        nextGlobalSeq: 1,
+        epochCursors: {},
+        checkpointEveryRecords: 1000,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  } else {
+    deps.db
+      .update(session)
+      .set({
+        machineId: target.id,
+        dispatchClientMessageId,
+        status: 'opening',
+        runtimeSessionId: null,
+        runEpoch,
+        closedAt: null,
+        updatedAt: now,
+      })
+      .where(eq(session.id, input.sessionId))
+      .run();
+  }
+  const projectRow =
+    input.projectId == null
+      ? undefined
+      : deps.db.select().from(project).where(eq(project.id, input.projectId)).get();
+  const event = machineOarWorkerEventSchema.parse({
+    type: 'oar.worker',
+    sessionId: input.sessionId,
+    runtime: 'antigravity',
+    prompt: input.prompt,
+    cwd: projectRow?.localPath ?? '/',
+    ...(input.appendSystemPrompt != null && input.appendSystemPrompt !== ''
+      ? { appendSystemPrompt: input.appendSystemPrompt }
+      : {}),
+    runEpoch,
+    clientMessageId: dispatchClientMessageId,
+  });
+  if (!deps.machineHub.sendToMachine(target.id, event)) {
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+  return { machineId: target.id, runEpoch };
+}
+
+export type OarWorkerControlKind = 'abort' | 'dispose' | 'stopTask';
+
+export function sendOarWorkerControl(
+  deps: OarSessionControlDeps,
+  row: { id: string; machineId: string | null; status: string; runEpoch: number },
+  control: OarWorkerControlKind,
+  options: { reason?: string; offlineTolerant?: boolean } = {},
+): boolean {
+  if (!isLiveOarSessionStatus(row.status)) return false;
+  if (
+    row.machineId == null ||
+    deps.machineHub === undefined ||
+    !deps.machineHub.isConnected(row.machineId)
+  ) {
+    if (options.offlineTolerant === true) return false;
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+  const target = { machineId: row.machineId, machineHub: deps.machineHub };
+  const wireType =
+    control === 'stopTask'
+      ? 'oar.worker.stopTask'
+      : control === 'dispose'
+        ? 'oar.worker.dispose'
+        : 'oar.worker.abort';
+  const event = {
+    type: wireType,
+    sessionId: row.id,
+    runEpoch: row.runEpoch,
+    ...(options.reason !== undefined ? { reason: options.reason } : {}),
+  } as unknown as MachineStreamEvent;
+  if (!target.machineHub.sendToMachine(target.machineId, event)) {
+    if (options.offlineTolerant === true) return false;
+    throw new HttpError(409, 'OAR runner is offline');
+  }
+  return true;
+}
+
+export function settleOarSessionAfterControl(
+  db: Db,
+  sessionId: string,
+  control: Exclude<OarWorkerControlKind, 'stopTask'>,
+): void {
+  const now = nowMs();
+  db.update(session)
+    .set({
+      status: control === 'dispose' ? 'disposed' : 'failed',
+      closedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(session.id, sessionId))
+    .run();
 }

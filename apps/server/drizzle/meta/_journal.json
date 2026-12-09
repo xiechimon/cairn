@@ -2115,6 +2115,69 @@
       "when": 1796366658385,
       "tag": "0309_many_puff_adder",
       "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "6",
+      "when": 1796613137382,
+      "tag": "0310_retire_step_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "6",
+      "when": 1796635374868,
+      "tag": "0311_hesitant_jackal",
+      "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "6",
+      "when": 1796649577129,
+      "tag": "0312_misty_trauma",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "6",
+      "when": 1796737453771,
+      "tag": "0313_provider_credential_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "6",
+      "when": 1796660000000,
+      "tag": "0314_artifact_scope_threads",
+      "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "6",
+      "when": 1796740726733,
+      "tag": "0315_memory_fts",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "6",
+      "when": 1796740800000,
+      "tag": "0316_automations_zero_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "6",
+      "when": 1796740993817,
+      "tag": "0317_session_parent_thread",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "6",
+      "when": 1796743152862,
+      "tag": "0318_retire_pidurable_cpa_tables",
+      "breakpoints": true
     }
   ]
 }

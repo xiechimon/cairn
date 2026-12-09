@@ -13,7 +13,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24.0.0"
   },
   "bin": {
     "cairn": "dist/cli.mjs"
@@ -31,23 +31,13 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.1.0",
-    "@anthropic-ai/claude-agent-sdk": "0.3.335",
+    "@botiverse/oar": "0.145.0",
     "@browsermcp/mcp": "2.5.0",
-    "@clack/prompts": "1.8.1",
-    "@earendil-works/chord": "1.5.0",
-    "@earendil-works/pi-agent-core": "1.5.0",
-    "@earendil-works/pi-ai": "1.5.0",
-    "@earendil-works/pi-codemode": "1.5.0",
-    "@earendil-works/pi-coding-agent": "1.5.0",
-    "@earendil-works/pi-mcp": "1.5.0",
-    "@earendil-works/pi-schema": "1.5.0",
-    "@earendil-works/pi-telemetry": "1.5.0",
-    "@earendil-works/pi-tui": "1.5.0",
+    "@cairn/oar-runtime": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "commander": "15.0.0",
     "pino": "10.3.1",
     "rfb2": "1.1.0",
-    "smol-toml": "1.9.1",
     "undici": "8.12.4",
     "zod": "4.6.7"
   },

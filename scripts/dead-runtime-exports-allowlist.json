@@ -8,5 +8,100 @@
     "path": "apps/server/src/lib/keys.ts",
     "name": "newDeviceId",
     "reason": "Security surface deferred for dedicated security-review pass."
+  },
+  {
+    "path": "apps/daemon/src/backend/agent-browser-managed.ts",
+    "name": "createChromeManaged",
+    "reason": "Retained computer browser helper; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/backend/browsermcp.ts",
+    "name": "browserMcpOpener",
+    "reason": "Retained Cairn daemon moat export; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/computer/agent-browser.ts",
+    "name": "finishAgentBrowserSessions",
+    "reason": "Retained Cairn computer moat export; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/computer/real-screen.ts",
+    "name": "RealScreen",
+    "reason": "Retained Cairn computer moat export; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/computer/user-idle.ts",
+    "name": "createUserIdleProbe",
+    "reason": "Retained Cairn computer moat export; unit-tested and re-wired in OAR vNext."
+  },
+  {
+    "path": "apps/daemon/src/process-tree.ts",
+    "name": "SESSION_TREE_ENV",
+    "reason": "Retained process-tree moat constant; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/process-tree.ts",
+    "name": "StepReaper",
+    "reason": "Retained process-tree moat class; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "apps/daemon/src/runtime-homes.ts",
+    "name": "agentConfigImportMarker",
+    "reason": "Tested by daemon-dedupe-guards; cleaned up or re-wired in OAR vNext."
+  },
+  {
+    "path": "apps/daemon/src/state.ts",
+    "name": "loadDevinModels",
+    "reason": "Daemon state export deferred to the OAR vNext Phase 2 daemon lane; apps/daemon is outside the Stage 1B-2 server slice."
+  },
+  {
+    "path": "apps/daemon/src/workspace-disk.ts",
+    "name": "workspaceDiskFreeMb",
+    "reason": "Retained workspace disk guard helper; re-wired when OAR vNext Runner lands."
+  },
+  {
+    "path": "packages/shared/src/node/managed-bin.ts",
+    "name": "ANTIGRAVITY_CLI_MIN_VERSION",
+    "reason": "Shared runtime constant retained for OAR vNext Phase 2."
+  },
+  {
+    "path": "packages/shared/src/protocol/mcp.ts",
+    "name": "MCP_CONNECT_FAILED_CANON",
+    "reason": "Shared MCP protocol export used by OAR vNext Phase 1-2."
+  },
+  {
+    "path": "packages/shared/src/protocol/mcp.ts",
+    "name": "MCP_NOT_IN_CONFIG_CANON",
+    "reason": "Shared MCP protocol export used by OAR vNext Phase 1-2."
+  },
+  {
+    "path": "packages/shared/src/thinking-levels.ts",
+    "name": "acpThoughtLevels",
+    "reason": "Shared ACP thinking levels used in OAR vNext Phase 2."
+  },
+  {
+    "path": "apps/server/src/db/identity.ts",
+    "name": "registerDatabaseIdentity",
+    "reason": "Stranded by the Stage 1B-2 legacy worker deletion; apps/server/src/db is out of scope for this slice."
+  },
+  {
+    "path": "apps/server/src/db/schema/core.ts",
+    "name": "conversationWorkspaceSnapshot",
+    "reason": "Drizzle table retained to avoid a schema migration in the Stage 1B-2 slice."
+  },
+  {
+    "path": "apps/server/src/lib/github-rest.ts",
+    "name": "githubRepoRequest",
+    "reason": "GitHub REST helper stranded by the Stage 1B-2 legacy worker deletion; kept for the later build/merge slice."
+  },
+  {
+    "path": "apps/server/src/lib/github.ts",
+    "name": "githubBranchPulls",
+    "reason": "GitHub helper stranded by the Stage 1B-2 legacy worker deletion; kept for the later build/merge slice."
+  },
+  {
+    "path": "apps/server/src/lib/github.ts",
+    "name": "githubCommitCheckRuns",
+    "reason": "GitHub helper stranded by the Stage 1B-2 legacy worker deletion; kept for the later build/merge slice."
   }
 ]

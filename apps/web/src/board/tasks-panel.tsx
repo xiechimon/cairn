@@ -1,17 +1,16 @@
-import { IN_PROGRESS_PHASES, type PrPanelRow } from '@cairn/shared';
+import { IN_PROGRESS_PHASES } from '@cairn/shared';
 import { cn } from 'cn';
 import { CircleCheck, Plus, X } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
-import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
+import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { useListFlip } from '../components/continuity-motion.js';
-import { RollNumber, useArrivals } from '../components/growth.js';
+import { RollNumber } from '../components/growth.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
-import { TaskPrLine } from '../components/thread/task-pr-line.js';
 import { TaskRelationLine } from '../components/thread/task-relation-line.js';
 import { TaskRow } from '../components/thread/task-row.js';
 import { Button } from '../components/ui/button.js';
@@ -50,7 +49,6 @@ import {
   titlesNeedingProject,
   unfinishableLead,
 } from './tasks-sections.js';
-import { usePrefetchThread } from './thread-link.js';
 import { canMarkDone, useMarkDone } from './use-mark-done.js';
 import { TASKS_TAB_PARAM } from './work-panel.js';
 
@@ -272,8 +270,6 @@ function PanelTaskRow({
   entries,
   lookup,
   place,
-  prs,
-  prsArrived,
   moved,
   selected,
   open: expanded,
@@ -288,29 +284,17 @@ function PanelTaskRow({
   entries: readonly TaskEntry[];
   lookup: (id: string) => TaskEntry['todo'] | undefined;
   place: { name: string; shown: boolean } | undefined;
-  prs: readonly PrPanelRow[];
-  prsArrived: ReadonlySet<string>;
   moved: boolean;
   now: number;
   onOpenThread: (id: string) => void;
 }) {
   const { t } = useI18n();
   const { markDone, dialogs } = useMarkDone(entry.todo);
-  const prefetch = usePrefetchThread();
-  const copy: TaskRowCopy = taskRowCopy(
-    entry,
-    prs.find((pr) => pr.state !== 'merged') ?? prs[0],
-    lookup,
-  );
+  const copy: TaskRowCopy = taskRowCopy(entry, undefined, lookup);
   const relationLinks = taskRelationLinks(entry.todo, entries);
   const below =
-    relationLinks.length === 0 && prs.length === 0 ? null : (
-      <>
-        {relationLinks.length > 0 && (
-          <TaskRelationLine links={relationLinks} onOpenThread={onOpenThread} />
-        )}
-        {prs.length > 0 && <TaskPrLine prs={prs} now={now} arrived={prsArrived} />}
-      </>
+    relationLinks.length === 0 ? null : (
+      <TaskRelationLine links={relationLinks} onOpenThread={onOpenThread} />
     );
   const showWhat =
     entry.todo.waitingOn != null ||
@@ -353,7 +337,6 @@ function PanelTaskRow({
         below={below}
         onOpen={open}
         open={expanded}
-        onIntent={() => prefetch(entry.todo.id)}
         grow={moved}
       />
       {dialogs}
@@ -361,7 +344,7 @@ function PanelTaskRow({
   );
 }
 
-interface TasksPanelProps {
+export interface TasksPanelProps {
   entries: readonly TaskEntry[];
   questions: readonly StandaloneQuestion[];
   projectId: string | null;
@@ -462,10 +445,6 @@ export function TasksPanel({
     return () => list.removeEventListener('keydown', onKey);
   }, [openThreadId]);
   const { live: connected, teamId } = useLiveData();
-  const prsQuery = usePrs(teamId, undefined, connected);
-  const prs = (prsQuery.data ?? []).filter(
-    (pr) => projectId === null || pr.projectId === projectId,
-  );
   const projects = useProjects(teamId, connected && projectId === null).data;
   const ambiguous = titlesNeedingProject(entries);
   const placeOf = (entry: TaskEntry) =>
@@ -474,12 +453,6 @@ export function TasksPanel({
     const name = placeOf(entry);
     return name === undefined ? undefined : { name, shown: ambiguous.has(entry.todo.title) };
   };
-  const prsArrived = useArrivals(
-    prs.map((pr) => pr.buildId),
-    prsQuery.data !== undefined,
-  );
-  const prsOf = new Map<string, PrPanelRow[]>();
-  for (const pr of prs) prsOf.set(pr.threadId, [...(prsOf.get(pr.threadId) ?? []), pr]);
   const moved = useMoved(entries, query === undefined || !query.isPending);
   const received = (section: TaskSection) =>
     groups[section].some((entry) => moved.has(entry.todo.id));
@@ -490,8 +463,6 @@ export function TasksPanel({
         entries={entries}
         lookup={(id) => listed.get(id)}
         place={rowPlace(entry)}
-        prs={prsOf.get(entry.todo.id) ?? []}
-        prsArrived={prsArrived}
         moved={moved.has(entry.todo.id)}
         selected={picked.has(entry.todo.id)}
         open={entry.todo.id === openThreadId}
@@ -605,11 +576,16 @@ export function TasksPanel({
           onClick={() => {
             if (addBlocked === null) setAdding((v) => !v);
           }}
-          className={`${PANEL_HEAD_BUTTON} aria-pressed:bg-(--hover-1) aria-pressed:text-foreground`}
+          className={cn(
+            hosted
+              ? 'size-8 text-content-secondary hover:text-foreground [&_svg]:size-4.5'
+              : PANEL_HEAD_BUTTON,
+            'aria-pressed:bg-(--hover-1) aria-pressed:text-foreground',
+          )}
         />
       }
     >
-      <Plus aria-hidden className="size-5.5" strokeWidth={1.75} />
+      <Plus aria-hidden className={hosted ? 'size-4.5' : 'size-5.5'} strokeWidth={1.75} />
     </IconTooltip>
   );
   const tabsControl = (
@@ -642,9 +618,12 @@ export function TasksPanel({
   const content = (
     <>
       {hosted ? (
-        <div className="flex flex-none items-end justify-between gap-2 px-2 pt-1 pb-2">
+        <div
+          data-testid="tasks-merged-head"
+          className="flex h-12 flex-none items-center justify-between gap-2 border-b border-border px-3"
+        >
           {tabsControl}
-          {newTaskButton}
+          <div className="flex items-center gap-1">{newTaskButton}</div>
         </div>
       ) : (
         <>

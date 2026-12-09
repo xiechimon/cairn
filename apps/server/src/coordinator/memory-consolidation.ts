@@ -1,13 +1,15 @@
 import { dirname, join } from 'node:path';
 import {
-  ACTIVE_STEP_STATUSES,
+  CHIEF_TURN_STOPPED_KIND,
   CONSOLIDATION_EVIDENCE_MAX_CHARS,
   CONSOLIDATION_EVIDENCE_MESSAGES,
   CONSOLIDATION_MIN_ENTRIES,
   COORDINATOR_MEMORY_CONSOLIDATE_PROMPT_HEAD,
+  dropMailFence,
   redactSecrets,
   type SecretBox,
   SKILL_LEARNING_MAX_TEAM_SKILLS,
+  shortEvent,
 } from '@cairn/shared';
 import { and, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -28,6 +30,10 @@ import {
   planConsolidation,
   recordConsolidation,
 } from '../services/memory-consolidation.js';
+import {
+  type NoToolsOarTurnOptions,
+  runNoToolsOarTurn,
+} from '../services/oar-coordinator-supervisor.js';
 import { listedProjects } from '../services/personal-space.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
 import {
@@ -49,14 +55,62 @@ import {
 } from '../services/skill-learning.js';
 import { archivedSkillIds, lockedSkillIds } from '../services/skill-lifecycle.js';
 import { backgroundModelRoute } from './credentials.js';
-import { providerBinding } from './provider-binding.js';
-import { summarizerFor } from './runtime/compaction.js';
-import { type FailureScope, reportCompactionFailure } from './runtime/failure-report.js';
-import { createCoordinatorModels } from './runtime/models.js';
-import { type SeedRow, seedMessageText } from './runtime/seed.js';
-import type { ServerRuntimeConfig } from './runtime/server-runtime.js';
+
+const SEED_ROW_MAX_CHARS = 8_000;
+const STOPPED_NOTE =
+  '[Stopped] My turn was stopped before I finished. The latest instructions above this note that I had not finished are cancelled: I will not answer them or act on them, now or in a later reply, unless the user asks for one again or it appears again below this note. Answers already finished and work already done stay done. Nothing older than the stopped turn is affected.';
+
+interface SeedRow {
+  id: string;
+  role: string;
+  content: string;
+  createdAt: number;
+}
+
+function blocksText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .flatMap((block) =>
+      block !== null &&
+      typeof block === 'object' &&
+      'text' in block &&
+      typeof block.text === 'string'
+        ? [block.text]
+        : [],
+    )
+    .join('\n');
+}
+
+function seedMessageText(row: SeedRow): { role: 'user' | 'assistant'; text: string } | null {
+  let content: unknown;
+  try {
+    content = JSON.parse(row.content);
+  } catch {
+    content = row.content;
+  }
+  if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+    return (content as { kind?: unknown }).kind === CHIEF_TURN_STOPPED_KIND
+      ? { role: 'assistant', text: STOPPED_NOTE }
+      : null;
+  }
+  let role: 'user' | 'assistant';
+  let text = blocksText(content).trim();
+  if (text === '' || text.startsWith('{')) return null;
+  if (row.role === 'assistant') role = 'assistant';
+  else if (row.role === 'user') {
+    role = 'user';
+    text = shortEvent(text, row.id) ?? text;
+  } else return null;
+  text = dropMailFence(text);
+  if (text.length > SEED_ROW_MAX_CHARS) {
+    text = `${text.slice(0, SEED_ROW_MAX_CHARS)}\n[cut: ${text.length} characters in all; read_history ids ["${row.id}"] offset ${SEED_ROW_MAX_CHARS} reads on]`;
+  }
+  return { role, text };
+}
 
 export const CONSOLIDATION_IDLE_MS = 30 * 60_000;
+export const CONSOLIDATION_NIGHTLY_HOUR = 3;
 export const CONSOLIDATION_MIN_RUN_INTERVAL_MS = 6 * 60 * 60_000;
 export const CONSOLIDATION_RETRY_MS = 30 * 60_000;
 export const CONSOLIDATION_TIMEOUT_MS = 2 * 60_000;
@@ -74,7 +128,8 @@ export interface MemoryConsolidationOptions {
   timeoutMs?: number;
   turnTimeoutMs?: number;
   skillLearningMaxTeamSkills?: number;
-  fixedProviders?: ServerRuntimeConfig['fixedProviders'];
+  oarRegistry?: NoToolsOarTurnOptions['registry'];
+  oarRuntimeOverride?: NoToolsOarTurnOptions['runtimeOverride'];
   logger?: ConsolidationLogger;
 }
 
@@ -116,6 +171,7 @@ export function createMemoryConsolidationSweep(
     skillsDir?: string;
     skillSourcesPath?: string;
     cairnHome?: string;
+    dataDir?: string;
     chief?: ChiefDeps;
   },
   options: MemoryConsolidationOptions = {},
@@ -126,6 +182,10 @@ export function createMemoryConsolidationSweep(
   const timeoutMs = options.timeoutMs ?? CONSOLIDATION_TIMEOUT_MS;
   const turnTimeoutMs = options.turnTimeoutMs ?? Math.max(timeoutMs, CONSOLIDATION_TURN_TIMEOUT_MS);
   const logger = options.logger ?? { info: () => {} };
+  const memoryDeps = () => {
+    const dataDir = deps.dataDir ?? deps.cairnHome;
+    return dataDir === undefined ? null : { db: deps.db, dataDir };
+  };
   const inFlight = new Map<string, { task: Promise<void>; cancel: () => void }>();
   const retryAt = new Map<string, number>();
   let closing = false;
@@ -150,17 +210,8 @@ export function createMemoryConsolidationSweep(
           and t.archivedAt is null
           and t.id not like 'chief-memory-%' and t.id not like 'chief-background-%'
           and ${projectScope(scope.projectId)}
-          and (
-            exists (
-              select 1 from step s where s.buildId = t.id and s.kind = 'chief'
-                and s.status in (${sql.join(
-                  ACTIVE_STEP_STATUSES.map((status) => sql`${status}`),
-                  sql`, `,
-                )})
-            )
-            or exists (
-              select 1 from coordinator_input i where i.threadId = t.id and i.state = 'pending'
-            )
+          and exists (
+            select 1 from coordinator_input i where i.threadId = t.id and i.state = 'pending'
           )
         limit 1`) !== undefined
     );
@@ -215,10 +266,18 @@ export function createMemoryConsolidationSweep(
     const idleSince = lastMessageAt(scope);
     if (idleSince !== null && idleSince > now - idleMs) return null;
     if (scopeBusy(scope)) return null;
-    const changedAt = memoryChangedAfter(deps.db, scope, last?.finishedAt ?? 0);
+    const files = memoryDeps();
+    const changedAt =
+      files === null ? null : memoryChangedAfter(files, scope, last?.finishedAt ?? 0);
+    const boundary = new Date(now);
+    boundary.setHours(CONSOLIDATION_NIGHTLY_HOUR, 0, 0, 0);
     const memoryDue =
-      entryCount(deps.db, scope) >= CONSOLIDATION_MIN_ENTRIES &&
-      (last === null || (now - last.startedAt >= minIntervalMs && changedAt !== null));
+      now >= boundary.getTime() &&
+      files !== null &&
+      entryCount(files, scope) >= CONSOLIDATION_MIN_ENTRIES &&
+      (last === null
+        ? changedAt !== null
+        : last.startedAt < boundary.getTime() && changedAt !== null);
     const skillDue =
       deps.skillsDir !== undefined &&
       idleSince !== null &&
@@ -239,7 +298,12 @@ export function createMemoryConsolidationSweep(
     const computedAt = nowMs();
     const messageAtAtStart = lastMessageAt(candidate) ?? computedAt;
     const ev = evidence(candidate, computedAt);
-    const captured = candidate.memoryDue ? captureMemory(deps.db, candidate, ev) : null;
+    const memoryFiles = candidate.memoryDue ? memoryDeps() : null;
+    if (candidate.memoryDue && memoryFiles === null) return;
+    const captured =
+      candidate.memoryDue && memoryFiles !== null
+        ? captureMemory(memoryFiles, candidate, ev)
+        : null;
     const maxTeamSkills = options.skillLearningMaxTeamSkills ?? SKILL_LEARNING_MAX_TEAM_SKILLS;
     const skillContext =
       candidate.skillDue && deps.skillsDir !== undefined
@@ -296,7 +360,12 @@ export function createMemoryConsolidationSweep(
     const signal = controller.signal;
     let raw: string;
     if (route.kind === 'turn') {
-      raw = await runBackgroundTurn(deps.chief!, {
+      const chief = deps.chief;
+      if (chief === undefined) {
+        retryAt.set(scopeKey(candidate), now + retryMs);
+        return;
+      }
+      raw = await runBackgroundTurn(chief, {
         teamId,
         projectId,
         scope: `${teamId}:${projectId ?? 'team'}`,
@@ -305,33 +374,6 @@ export function createMemoryConsolidationSweep(
         signal,
       });
     } else {
-      const binding = providerBinding(deps, teamId, route.route);
-      const models = createCoordinatorModels(options.fixedProviders);
-      const keys = new Set<string>();
-      const scope: FailureScope = {};
-      scope.scrub = (message) => {
-        let result = message;
-        for (const key of keys) result = result.split(key).join('[redacted]');
-        return result;
-      };
-      models.useProvider(
-        binding.config,
-        async () => {
-          const key = await binding.resolveKey();
-          if (key) keys.add(key);
-          return key;
-        },
-        binding.observe,
-      );
-      const summarize = summarizerFor(
-        models.models,
-        {
-          provider: binding.config.providerId,
-          modelId: binding.modelId,
-          thinkingLevel: binding.thinkingLevel ?? null,
-        },
-        { ...scope, stage: 'memory-consolidation', timeoutMs, signal },
-      );
       let cancel: () => void = () => {};
       const cancelled = new Promise<never>((_, reject) => {
         cancel = () => reject(signal.reason);
@@ -343,7 +385,26 @@ export function createMemoryConsolidationSweep(
       );
       expire.unref?.();
       try {
-        raw = await Promise.race([cancelled, summarize(prompt)]);
+        const model =
+          route.route.provider && route.route.modelId
+            ? `${route.route.provider}/${route.route.modelId}`
+            : undefined;
+        const result = await Promise.race([
+          cancelled,
+          runNoToolsOarTurn({
+            prompt,
+            ...(model !== undefined ? { model } : {}),
+            timeoutMs,
+            ...(options.oarRegistry !== undefined ? { registry: options.oarRegistry } : {}),
+            ...(options.oarRuntimeOverride !== undefined
+              ? { runtimeOverride: options.oarRuntimeOverride }
+              : {}),
+          }),
+        ]);
+        if (result.status !== 'completed') {
+          throw new Error(result.error ?? `memory consolidation turn ${result.status}`);
+        }
+        raw = result.assistantText;
       } finally {
         clearTimeout(expire);
         signal.removeEventListener('abort', cancel);
@@ -356,7 +417,7 @@ export function createMemoryConsolidationSweep(
     if (scopeBusy(candidate))
       throw new ConsolidationStale('the scope became busy while the consolidation ran');
 
-    if (captured !== null) {
+    if (captured !== null && memoryFiles !== null) {
       let answer: ReturnType<typeof parseConsolidationAnswer> | null = null;
       try {
         answer = parseConsolidationAnswer(raw);
@@ -398,7 +459,7 @@ export function createMemoryConsolidationSweep(
             });
           }
         } else {
-          const record = applyConsolidation(deps.db, captured, planned.plan, meta);
+          const record = applyConsolidation(memoryFiles, captured, planned.plan, meta);
           logger.info(
             { ...meta, edits: record.edits.length, dropped: record.dropFiles.length },
             'memory consolidation applied',
@@ -480,7 +541,7 @@ export function createMemoryConsolidationSweep(
           return;
         }
         if (closing) return;
-        reportCompactionFailure({}, 'memory-consolidation', error, now);
+        logger.info({ scope: key, error: String(error) }, 'memory consolidation failed');
         retryAt.set(key, nowMs() + retryMs);
       })
       .finally(() => {

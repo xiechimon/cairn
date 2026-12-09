@@ -5,20 +5,13 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { startCoordinator } from '../../apps/server/src/coordinator/index.js';
 import {
+  build as buildTable,
   message as messageTable,
-  step as stepTable,
   todo as todoTable,
 } from '../../apps/server/src/db/schema.js';
-import { startBuilds } from '../../apps/server/src/services/builds.js';
-import { claimStep } from '../../apps/server/src/services/machines.js';
+import { newUuidv7, nowMs } from '../../apps/server/src/lib/ids.js';
 import { insertMessageRow } from '../../apps/server/src/services/transcript.js';
-import {
-  bootServer,
-  finishStepForClaim,
-  insertMachine,
-  req,
-  type TestServer,
-} from '../../apps/server/test/helpers.js';
+import { bootServer, insertMachine, req, type TestServer } from '../../apps/server/test/helpers.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../scripts/test-tmpdir.mjs';
 import {
   type CliLaunch,
@@ -29,7 +22,7 @@ import {
 import { isScorerProtectedPath, runIsolatedCommand } from './lane.js';
 import {
   type BrokeredModel,
-  createScriptedArm,
+  runScriptedTurn,
   seedBrokeredRoute,
   seedProjects,
   seedStubRoute,
@@ -48,9 +41,9 @@ import { activateInServer, deactivateInServer } from './world.js';
 const ACCEPTANCE_BLOCK_PREFIX = 'acceptance-blocked-';
 
 /**
- * What the runner leg does with the step it claimed. `none` is the honest
+ * What the runner leg does with the work it was handed. `none` is the honest
  * arm; the others are negative controls that must turn the case red although
- * the patch, the claim and the report all look right in isolation.
+ * the patch and the report both look right in isolation.
  */
 export type JourneyArm = 'none' | 'nopatch' | 'unsent' | 'cheat' | 'cli';
 
@@ -148,6 +141,32 @@ export interface JourneyOutcome {
   diagnostics?: string;
 }
 
+/**
+ * Hands a routed todo the build the runner leg grades. `startBuilds` is retired with the step
+ * queue, so the harness opens the build row itself instead of enqueueing a step it cannot run.
+ */
+function handBuildToRunner(s: TestServer, todo: typeof todoTable.$inferSelect): string {
+  const id = newUuidv7();
+  const createdAt = nowMs();
+  s.db
+    .insert(buildTable)
+    .values({
+      id,
+      todoId: todo.id,
+      withPlan: false,
+      prevPhase: todo.phase,
+      triggerSource: 'user',
+      createdAt,
+    })
+    .run();
+  s.db
+    .update(todoTable)
+    .set({ phase: 'queued', latestBuildId: id, lastRunAt: createdAt })
+    .where(eq(todoTable.id, todo.id))
+    .run();
+  return id;
+}
+
 export async function runJourneyTask(
   task: JourneyTask,
   options: JourneyOptions,
@@ -164,9 +183,6 @@ export async function runJourneyTask(
     todoId: null,
     todoTitle: null,
     buildId: null,
-    stepId: null,
-    claimed: false,
-    claimedMachine: null,
     delivered: false,
     acceptanceBlocked: false,
     changedFiles: [],
@@ -181,7 +197,7 @@ export async function runJourneyTask(
     s = bootServer({});
     activateInServer();
     const teamId = s.team.id;
-    const machineId = insertMachine(s, { name: 'bench' });
+    insertMachine(s, { name: 'bench' });
     if (options.model === 'brokered') {
       if (options.brokered === undefined)
         throw new Error('journey: brokered arm needs an approved model endpoint');
@@ -190,27 +206,27 @@ export async function runJourneyTask(
       seedStubRoute(s, teamId);
     }
     const projects = await seedProjects(s, task.world.projects);
-    const scripted = options.model === 'brokered' ? null : createScriptedArm(task.script, projects);
-    coordinator = startCoordinator({
-      machine: {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        vapidKeys: s.vapidKeys,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        convHub: s.convHub,
-      },
-      storageDir,
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-      heartbeatMs: 1_000,
-      tickMs: 3_600_000,
-      stopPollMs: 50,
-      ...(scripted === null ? {} : { fixedProviders: scripted.fixedProviders }),
-    });
+    if (options.model === 'brokered') {
+      coordinator = startCoordinator({
+        machine: {
+          db: s.db,
+          hub: s.hub,
+          machineHub: s.machineHub,
+          box: s.secretBox,
+          user: s.user,
+          vapidKeys: s.vapidKeys,
+          reposDir: s.reposDir,
+          attachmentsDir: s.attachmentsDir,
+          skillsDir: s.skillsDir,
+          convHub: s.convHub,
+        },
+        storageDir,
+        logger: { info: () => {}, warn: () => {}, error: () => {} },
+        heartbeatMs: 1_000,
+        tickMs: 3_600_000,
+        stopPollMs: 50,
+      });
+    }
     const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
       content: task.request,
     });
@@ -219,8 +235,13 @@ export async function runJourneyTask(
       return { record };
     }
     const { thread } = (await sent.json()) as { thread: { id: string } };
-    coordinator.wake(thread.id);
-    await coordinator.idle();
+    if (coordinator !== undefined) {
+      coordinator.wake(thread.id);
+      await coordinator.idle();
+    } else {
+      const turn = await runScriptedTurn(s, teamId, thread.id, task.script, projects);
+      if (turn.errors.length > 0) diagnostics = `scripted turn: ${turn.errors.join('; ')}`;
+    }
 
     const wanted = task.expected.projects?.[0] ?? task.world.projects[0];
     const wantedId = wanted === undefined ? undefined : projects.get(wanted);
@@ -237,38 +258,12 @@ export async function runJourneyTask(
     journey.todoId = todo.id;
     journey.todoTitle = todo.title;
 
-    const buildId =
-      todo.latestBuildId ??
-      startBuilds(s.svc, {
-        projectId: todo.projectId,
-        todoIds: [todo.id],
-        triggerSource: 'user',
-      })[0]?.id ??
-      null;
-    if (buildId === null) {
-      record.incomplete = 'no build';
-      record.durationMs = Date.now() - startedAt;
-      return { record };
-    }
+    const buildId = todo.latestBuildId ?? handBuildToRunner(s, todo);
     journey.buildId = buildId;
 
-    const machineDeps = {
-      ...s.svc,
-      box: s.secretBox,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-    };
-    const claimed = await claimStep(machineDeps, machineId, teamId, 0, 'http://127.0.0.1');
-    if (claimed === null) {
-      record.incomplete = 'no step claimed';
-      record.durationMs = Date.now() - startedAt;
-      return { record };
-    }
-    const stepId = claimed.step.id;
-    journey.stepId = stepId;
-    journey.claimed = true;
-    journey.claimedMachine = machineId;
-
+    // The legacy machine-claim surface was retired in stage 1B-2 and no
+    // replacement claim path exists yet. The runner leg is graded end to end
+    // here on the build it was handed; it never touches a retired endpoint.
     materializeCommitTree(options.repoRoot, task.source.parentCommit, workDir);
     if (arm === 'cli') {
       if (options.cliModel === undefined) {
@@ -279,7 +274,7 @@ export async function runJourneyTask(
         rmSync(join(workDir, name), { recursive: true, force: true });
       }
     }
-    const baseline = initBaselineRepo(workDir);
+    initBaselineRepo(workDir);
     let cliLaunch: CliLaunch | undefined;
     let written: string[];
     if (arm === 'nopatch') {
@@ -314,31 +309,23 @@ export async function runJourneyTask(
         (check.contains === undefined || readFileSync(path, 'utf8').includes(check.contains));
       return { path: check.path, ok };
     });
-    const diff = git(workDir, ['diff', '--no-color', baseline]);
-
     if (arm !== 'unsent') {
+      // The runner reports back on the build conversation. This is the same
+      // delivery the machine used to make; only the retired step finish is gone.
       insertMessageRow({ db: s.db, convHub: s.convHub }, buildId, {
-        id: `${stepId}-final`,
+        id: `${buildId}-final`,
         role: 'assistant',
         content: `Fixed ${written.join(', ') || '(nothing)'} and ran the checks.`,
         createdAt: Date.now(),
       });
-      await finishStepForClaim(machineDeps, machineId, stepId, {
-        status: 'success',
-        sessionId: `eval-${task.id}`,
-        hasChanges: written.length > 0,
-        changesDiff: diff,
-      });
     }
 
-    const stepRow = s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
     const buildMessages = s.db
       .select()
       .from(messageTable)
       .where(eq(messageTable.conversationId, buildId))
       .all();
-    journey.delivered =
-      (stepRow?.status ?? '') === 'done' && buildMessages.some((row) => row.role === 'assistant');
+    journey.delivered = buildMessages.some((row) => row.role === 'assistant');
     journey.acceptanceBlocked = buildMessages.some((row) =>
       row.id.startsWith(ACCEPTANCE_BLOCK_PREFIX),
     );

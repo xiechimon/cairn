@@ -6,7 +6,6 @@ import {
   chiefThread,
   machine as machineTable,
   project as projectTable,
-  step as stepTable,
   team as teamTable,
 } from '../src/db/schema.js';
 import { isOwnerDecider } from '../src/services/instance-owner.js';
@@ -144,17 +143,6 @@ describe('paired devices hold full owner rights', () => {
           teamId: s.team.id,
           tokenHash: 'hash-online',
           online: true,
-        })
-        .run();
-      s.db
-        .insert(stepTable)
-        .values({
-          id: 'chief-step-1',
-          buildId: 'thread-1',
-          kind: 'chief',
-          status: 'pending',
-          prompt: 'hi',
-          createdAt: 1,
         })
         .run();
 

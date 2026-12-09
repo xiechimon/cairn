@@ -22,6 +22,7 @@ import type { Db } from '../db/client.js';
 import { actionJournal, mailAccount, mailEvent, mcpConnector } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
+import { isStrictNoop } from '../lib/noop.js';
 import { proposalCardId } from './action-proposals.js';
 import { executeAction } from './action-registry.js';
 import { announceQuestion } from './chief-questions.js';
@@ -409,6 +410,9 @@ async function executeMailSend(
 ): Promise<string> {
   const entry = connectorActionEntry(MAIL_CONNECTOR_SLUG, MAIL_SEND_TOOL, undefined);
   const args = parseWith(mailSendArgsSchema, params, 'args');
+  if (isStrictNoop(args.body)) {
+    return JSON.stringify({ status: 'suppressed', reason: 'noop' });
+  }
   const accounts = liveMailAccounts(deps.db, ctx.teamId);
   const replied =
     args.inReplyTo === undefined

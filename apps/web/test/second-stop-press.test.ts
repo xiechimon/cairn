@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { afterEach, expect, test, vi } from 'vitest';
-import { useApiMutations, useStopBackgroundTask } from '../src/api/hooks.js';
+import { useApiMutations } from '../src/api/hooks.js';
 import { useChiefSurface } from '../src/chief/use-chief-surface.js';
 import { toastError } from '../src/components/ui/toaster.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -58,15 +58,10 @@ function refuse(status: number, body: { error: string; reason?: string }) {
 }
 
 const stops = () => {
-  const { chiefStop, stopBuild, stopMemoryEdit, task } = renderHooks(() => ({
-    ...useApiMutations('team'),
-    task: useStopBackgroundTask(),
-  }));
+  const { chiefStop, stopMemoryEdit } = renderHooks(() => useApiMutations('team'));
   return {
     'Coordinator turn': () => chiefStop.mutateAsync({ threadId: 'chief-thread' }),
-    'task run': () => stopBuild.mutateAsync({ buildId: 'build', discard: false }),
     'memory edit': () => stopMemoryEdit.mutateAsync({ editId: 'edit', attempt: 1 }),
-    'background task': () => task.mutateAsync({ buildId: 'build', taskId: 'task' }),
   };
 };
 
@@ -104,22 +99,20 @@ test.each(REFUSAL_COPY)('the stop refusal %s has its own Chinese line', async (r
   expect(describeErrorForToast(failure)).toBe(copy);
 });
 
-test.each(['Coordinator turn', 'task run', 'memory edit', 'background task'] as const)(
+test.each(['Coordinator turn', 'memory edit'] as const)(
   'a %s stop that fails after the view is left shows no server text',
   async (name) => {
     refuse(500, { error: SERVER_ENGLISH });
     const { createProductQueryClient } =
       await vi.importActual<typeof import('../src/api/provider.js')>('../src/api/provider.js');
-    const { chiefStop, stopBuild, stopMemoryEdit, task } = renderHooks(
-      () => ({ ...useApiMutations('team'), task: useStopBackgroundTask() }),
+    const { chiefStop, stopMemoryEdit } = renderHooks(
+      () => useApiMutations('team'),
       createProductQueryClient(),
     );
     const viewHandler = vi.fn();
     const left = { onError: viewHandler };
     if (name === 'Coordinator turn') chiefStop.mutate({ threadId: 'chief-thread' }, left);
-    if (name === 'task run') stopBuild.mutate({ buildId: 'build', discard: false }, left);
     if (name === 'memory edit') stopMemoryEdit.mutate({ editId: 'edit', attempt: 1 }, left);
-    if (name === 'background task') task.mutate({ buildId: 'build', taskId: 'task' }, left);
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
     expect(viewHandler).not.toHaveBeenCalled();
     expect(describeErrorForToast(vi.mocked(toastError).mock.calls[0]?.[1])).toBe(

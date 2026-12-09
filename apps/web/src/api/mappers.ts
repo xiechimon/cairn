@@ -1,15 +1,10 @@
 import type {
-  AgentTodo,
-  AgentTodoItem,
   ApprovalDecision,
-  BuildRecord,
   ChiefGetResponse,
   ChiefModelFallbackReason,
-  ChiefOutage,
   ChiefPendingMessage,
   ChiefThread,
   ChiefTurnErrorContent,
-  DocumentDiffFile,
   MachineRecord,
   McpServerRecord,
   ModelSource,
@@ -26,15 +21,9 @@ import type {
 } from '@cairn/shared';
 import {
   ASK_USER_QUESTION_KIND,
-  AUTOMATIC_RETRY_ROW_KIND,
   askUserQuestionContentSchema,
-  type BackgroundTask,
-  BUILD_FAILURE_ROW_KIND,
-  backgroundTaskSchema,
   CHIEF_TURN_ERROR_KIND,
-  COMPACTION_BOUNDARY_ROW_KIND,
   COMPACTION_ROW_KIND,
-  CONFIRM_ANNOUNCEMENT,
   chatBlockSchema,
   chiefDigestContentSchema,
   chiefModelFallbackContentSchema,
@@ -43,42 +32,26 @@ import {
   chiefTurnErrorContentSchema,
   chiefTurnMachineContentSchema,
   chiefTurnStoppedContentSchema,
-  classifyStepFailure,
   coordinatorStepOfSourceId,
-  DONE_ROW,
   derivePlaceholderTitle,
   extractPlainMessageText,
-  failureReasonKey,
   formatModelDisplayName,
-  GATE_ANNOUNCEMENTS,
-  GIT_CREDENTIAL_ROW_KIND,
   imPlatformOfTranscriptRow,
   imTranscriptRowId,
-  infoReportMessageSchema,
   isChannelGreetingPrompt,
   isChiefPromptEcho,
   isOwnComputerTool,
   isSilentWakePrompt,
   liveQuickReplies,
   MODEL_SOURCE_RUNTIME_LABELS,
-  missingSetupCommand,
-  normalizeCairnToolName,
   OWN_BROWSER_TOOL,
-  orchestratedTodoIdOf,
   ownBrowserSetupOf,
   PLACEHOLDER_TITLE_FALLBACK,
-  PLAN_SECTIONS,
-  parseAgentTodoText,
   quickRepliesContentSchema,
   REQUEST_SECRET_TOOL,
-  RETRY_PARKED_MARK,
-  REVIEW_VERDICT_KIND,
   RUNNER_OS_LABELS,
   replyQuoteText,
   reportAckContentSchema,
-  resolvedBuildPrNumber,
-  reviewVerdictSchema,
-  reworkNoteWithoutReason,
   runnerOfflineContentSchema,
   runtimeUpdateRequired,
   SECRET_REQUEST_CANCELLED,
@@ -88,66 +61,42 @@ import {
   STALL_TEXT_KEYS,
   SUBAGENT_TOOL_NAME,
   SUGGEST_REPLIES_TOOL_NAME,
-  type SystemRow,
   skillLearningNoticeContentSchema,
   stallNoticeSchema,
-  stripAgentTodoText,
-  stripAnsiEscapes,
   subagentLabelOf,
   subagentLiveProgressSchema,
   subagentToolResultSchema,
-  systemRowOf,
   TAKEOVER_HANDED_BACK,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TranscriptUserOrigin,
   type TurnErrorKind,
   threadMessageContentSchema,
   threadReportContentSchema,
-  todoFromTodoWrite,
   toolResultText,
   toolResultValue,
-  transcriptPromptRowId,
   turnErrorKind,
   unwrapCairnToolCall,
-  VERIFY_VERDICT_KIND,
-  verifyVerdictSchema,
   visibleChiefMessageText,
-  WORKSPACE_HOOK_ROW_KIND,
 } from '@cairn/shared';
 import { relativeTime } from '../board/rel-time.js';
-import {
-  automaticRetryRowHeadline,
-  formatRetryWhen,
-  parkedRetryCopy,
-  scheduledRetryMeta,
-} from '../board/retry-copy.js';
-import { threadTurnInFlight } from '../chief/orchestration-inflight.js';
-import { splitRetryLessonsBlock } from '../detail/retry-lessons.js';
+import { formatRetryWhen } from '../board/retry-copy.js';
 import type {
   ChiefContent,
   ChiefContextUsage,
   ChiefStreamItem,
   ChiefSubagentInfo,
   ChiefToolRow,
-  DiffFile,
-  DiffLine,
   ScheduleRecord as DisplaySchedule,
   TodoRecord as DisplayTodo,
-  DocBlock,
   MachineRow,
   McpRow,
   ModelOption,
-  ReviewFinding,
   SkillRow,
-  TranscriptItem,
   UsageCostContent,
-  WorkStep,
 } from '../fixtures/records.js';
 import { formatClockTime } from '../lib/date-format.js';
-import { inlineSegments } from '../lib/markdown.js';
 import { activityLabel } from './activity.js';
 import type { MachineProvider } from './claude-accounts.js';
-import type { StepRow } from './hooks.js';
 
 const FALLBACK_NOTE_TEXT: Record<ChiefModelFallbackReason, string> = {
   quota: '主模型 {from} 额度用完，这轮改用 {to}',
@@ -274,7 +223,7 @@ export function todoWaitLabel(wait: TodoWaitingOn): {
   return label ?? { label: '等默认执行机上线', vars: {} };
 }
 
-function connectingLine(queue: NonNullable<StepRow['queue']>): {
+function connectingLine(queue: StepQueueInfo): {
   label: string;
   vars?: Record<string, string | number>;
   blocked: boolean;
@@ -284,22 +233,6 @@ function connectingLine(queue: NonNullable<StepRow['queue']>): {
   return queue.waitingFor != null
     ? { label: '正在连接 {machine}…', vars: { machine: queue.waitingFor.name }, blocked: false }
     : { label: '处理中…', blocked: false };
-}
-
-function quotaWaitLabel(q: NonNullable<StepRow['quotaWait']>): {
-  label: string;
-  vars: Record<string, string | number>;
-} {
-  return {
-    label: q.kind === 'quota' ? '{lane}：额度用完 · {probe} 恢复' : '{lane}：已限流 · {probe} 恢复',
-    vars: {
-      lane:
-        q.modelId == null || q.modelId === ''
-          ? (q.label ?? q.providerId)
-          : `${q.label ?? q.providerId} · ${q.modelId}`,
-      probe: formatRetryWhen(q.probeAt),
-    },
-  };
 }
 
 export interface MessageRow {
@@ -329,13 +262,6 @@ function fileLinks(row: MessageRow): { workspaceFileLinks?: true; workspaceFileP
 function rowProject(row: MessageRow): { projectId?: string | null } {
   return row.projectId === undefined ? {} : { projectId: row.projectId };
 }
-
-function lastWorkAt(items: readonly TranscriptItem[]): number | null {
-  const last = items.at(-1);
-  return last?.kind === 'work' ? (last.createdAt ?? Number.NEGATIVE_INFINITY) : null;
-}
-
-const CD_PREFIX = /^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/;
 
 export function shownTaskTitle(title: string, ownerWords?: string): string {
   if (replyQuoteText(title) === title) return title;
@@ -492,14 +418,6 @@ export function thinkingOfContent(content: unknown): string | null {
   return parts.join('');
 }
 
-function backgroundTaskOfContent(content: unknown): BackgroundTask | null {
-  if (content === null || typeof content !== 'object' || Array.isArray(content)) return null;
-  const c = content as { kind?: string; task?: unknown };
-  if (c.kind !== 'bg_task') return null;
-  const parsed = backgroundTaskSchema.safeParse(c.task);
-  return parsed.success ? parsed.data : null;
-}
-
 export function toolCallOfContent(content: unknown): ToolCallRecord | null {
   if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
     const c = content as { kind?: string; call?: ToolCallRecord };
@@ -524,75 +442,6 @@ function systemKindOf(content: unknown): string | null {
   return null;
 }
 
-function reviewVerdictOfContent(
-  content: unknown,
-): { conclusion: string; findings: ReviewFinding[]; extractionError?: string } | null {
-  if (typeof content !== 'string') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return null;
-  }
-  if (
-    parsed === null ||
-    typeof parsed !== 'object' ||
-    (parsed as { kind?: string }).kind !== REVIEW_VERDICT_KIND
-  ) {
-    return null;
-  }
-  const verdict = reviewVerdictSchema.safeParse((parsed as { verdict?: unknown }).verdict);
-  if (!verdict.success) return null;
-  const extractionError = (parsed as { extractionError?: unknown }).extractionError;
-  return {
-    conclusion: verdict.data.conclusion,
-    findings: verdict.data.findings.map((f) => ({
-      id: f.id,
-      severity: f.severity,
-      summary: f.summary,
-      ...(f.description !== undefined ? { description: f.description } : {}),
-      ...(f.file !== undefined ? { file: f.file } : {}),
-      ...(f.line !== undefined ? { line: f.line } : {}),
-      ...(f.suggestion !== undefined ? { suggestion: f.suggestion } : {}),
-    })),
-    ...(typeof extractionError === 'string' ? { extractionError } : {}),
-  };
-}
-
-function verifyVerdictOfContent(content: unknown): {
-  passed: boolean;
-  conclusion: string;
-  evidence: { path: string; note?: string }[];
-  extractionError?: string;
-} | null {
-  if (typeof content !== 'string') return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return null;
-  }
-  if (
-    parsed === null ||
-    typeof parsed !== 'object' ||
-    (parsed as { kind?: string }).kind !== VERIFY_VERDICT_KIND
-  ) {
-    return null;
-  }
-  const verdict = verifyVerdictSchema.safeParse((parsed as { verdict?: unknown }).verdict);
-  if (!verdict.success) return null;
-  const extractionError = (parsed as { extractionError?: unknown }).extractionError;
-  return {
-    passed: verdict.data.passed,
-    conclusion: verdict.data.conclusion,
-    evidence: verdict.data.evidence.map((e) => ({
-      path: e.path,
-      ...(e.note !== undefined ? { note: e.note } : {}),
-    })),
-    ...(typeof extractionError === 'string' ? { extractionError } : {}),
-  };
-}
-
 export function pillOf(call: ToolCallRecord): string {
   const args = (call.arguments ?? {}) as Record<string, unknown>;
   const primary =
@@ -604,892 +453,6 @@ export function pillOf(call: ToolCallRecord): string {
           ? args.command
           : '';
   return primary === '' ? call.name : `${call.name} ${primary}`;
-}
-
-function planSectionHead(line: string): { label: string; rest: string } | null {
-  const m = /^([A-Za-z][A-Za-z ]{0,24}?)\s*:\s*(\S.*|)$/.exec(line);
-  if (m == null) return null;
-  const label = m[1]?.trim() ?? '';
-  if (!PLAN_SECTIONS.some((s) => s.toLowerCase() === label.toLowerCase())) return null;
-  return { label, rest: m[2] ?? '' };
-}
-
-export function mapPlanDoc(content: string): DocBlock[] {
-  const blocks: DocBlock[] = [];
-  let para: string[] = [];
-  const flushPara = () => {
-    if (para.length > 0) {
-      blocks.push({ kind: 'para', segments: inlineSegments(para.join(' ')) });
-      para = [];
-    }
-  };
-  for (const raw of content.split('\n')) {
-    const line = raw.trimEnd();
-    if (line.trim() === '') {
-      flushPara();
-      continue;
-    }
-    if (line.startsWith('#')) {
-      flushPara();
-      blocks.push({ kind: 'head', segments: inlineSegments(line.replace(/^#+\s*/, '')) });
-      continue;
-    }
-    const section = planSectionHead(line.trim());
-    if (section != null) {
-      flushPara();
-      blocks.push({ kind: 'head', segments: inlineSegments(section.label) });
-      if (section.rest.trim() !== '') para.push(section.rest.trim());
-      continue;
-    }
-    if (/^[-*•]\s+/.test(line)) {
-      flushPara();
-      blocks.push({ kind: 'bullet', segments: inlineSegments(line.replace(/^[-*•]\s+/, '')) });
-      continue;
-    }
-    para.push(line.trim());
-  }
-  flushPara();
-  return blocks;
-}
-
-export function mapDiffFiles(files: DocumentDiffFile[]): DiffFile[] {
-  return files.map((f) => ({
-    path: f.path,
-    added: f.additions,
-    removed: f.deletions,
-    hunks: f.hunks.map((h) => {
-      const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(h.header);
-      let oldNo = m ? Number(m[1]) : 1;
-      let newNo = m ? Number(m[2]) : 1;
-      const lines: DiffLine[] = [];
-      for (const line of h.lines) {
-        if (line.startsWith('\\')) {
-          lines.push({ kind: 'marker', text: line.slice(1).trim() });
-          continue;
-        }
-        if (line.startsWith('+')) {
-          lines.push({ kind: 'add', text: line.slice(1), newNo });
-          newNo += 1;
-        } else if (line.startsWith('-')) {
-          lines.push({ kind: 'del', text: line.slice(1), oldNo });
-          oldNo += 1;
-        } else {
-          const text = line.startsWith(' ') ? line.slice(1) : line;
-          lines.push({ kind: 'context', text, oldNo, newNo });
-          oldNo += 1;
-          newNo += 1;
-        }
-      }
-      return { header: h.header, lines };
-    }),
-  }));
-}
-
-interface ToolEntry {
-  kind: '__work__';
-  step: WorkStep;
-}
-
-interface TimelineEntry {
-  at: number;
-  item: TranscriptItem | ToolEntry;
-}
-
-export interface TranscriptInput {
-  messages: MessageRow[];
-  steps: StepRow[];
-  build: BuildRecord | null;
-  todo: DisplayTodo;
-  machineName: string | null;
-  userName: string;
-  liveThinking?: string;
-  stopping?: boolean;
-  activity?: StepActivity | null;
-  agentTodo?: AgentTodo | null;
-  pageTodo?: AgentTodoItem[] | null;
-  hasEarlier?: boolean;
-  optimisticUsers?: readonly {
-    id: string;
-    outboxKey: string;
-    text: string;
-    createdAt: number;
-    delivery?: 'sending' | 'failed';
-  }[];
-  sentKey?: (id: string) => string | null;
-}
-
-function transcriptHead(
-  messages: TranscriptInput['messages'],
-  steps: TranscriptInput['steps'],
-  build: TranscriptInput['build'],
-  machineName: TranscriptInput['machineName'],
-): TranscriptItem[] {
-  const head: TranscriptItem[] = [];
-  if (
-    build?.triggerSource === 'schedule' &&
-    !messages.some((m) => m.role === 'system' && systemKindOf(m.content) === 'schedule-wake')
-  )
-    head.push({ kind: 'scheduled' });
-  if (build?.triggerSource === 'chief') head.push({ kind: 'chief' });
-  if (build) {
-    const cancelled = steps.some((s) => s.status === 'stopped');
-    head.push({
-      kind: 'run',
-      at: clockTime(build.createdAt),
-      ...(machineName !== null ? { machine: machineName } : {}),
-      ...(cancelled ? { cancelled: true } : {}),
-    });
-  }
-  return head;
-}
-
-function stallNoticeOfContent(content: unknown) {
-  let parsed: unknown = content;
-  if (typeof content === 'string') {
-    try {
-      parsed = JSON.parse(content);
-    } catch {
-      return null;
-    }
-  }
-  const result = stallNoticeSchema.safeParse(parsed);
-  return result.success ? result.data : null;
-}
-
-export function mapTranscript(input: TranscriptInput): TranscriptItem[] {
-  const {
-    messages,
-    steps,
-    build,
-    todo,
-    machineName,
-    userName,
-    liveThinking = '',
-    stopping = false,
-    activity = null,
-    agentTodo = null,
-    pageTodo = null,
-    hasEarlier = false,
-    optimisticUsers = [],
-    sentKey,
-  } = input;
-  const head = hasEarlier ? [] : transcriptHead(messages, steps, build, machineName);
-
-  const toolNameByResult = new Map<string, string>();
-  for (const m of messages) {
-    const paired = toolCallOfContent(m.content);
-    if (paired === null) continue;
-    const pairedText = toolResultText(paired.result)?.trim();
-    if (pairedText !== undefined && pairedText !== '')
-      toolNameByResult.set(pairedText, paired.name);
-  }
-
-  const backgroundTasks = messages
-    .flatMap((m) => {
-      const task = backgroundTaskOfContent(m.content);
-      return task === null ? [] : [task];
-    })
-    .sort((a, b) => a.startedAt - b.startedAt);
-  const backgroundBySpawn = new Map(
-    backgroundTasks.flatMap((task) =>
-      task.toolCallId !== undefined ? [[task.toolCallId, task] as const] : [],
-    ),
-  );
-  const childSteps = new Map<string, WorkStep[]>();
-
-  const scheduledStepIds = new Set(
-    messages.flatMap((m) => {
-      if (m.role !== 'system' || systemKindOf(m.content) !== 'schedule-wake') return [];
-      const wake = JSON.parse(m.content as string) as { stepId?: unknown };
-      return typeof wake.stepId === 'string' ? [wake.stepId] : [];
-    }),
-  );
-  const promptOrigins = new Map(
-    steps.flatMap((s) =>
-      s.promptOrigin !== undefined ? [[transcriptPromptRowId(s.id), s.promptOrigin] as const] : [],
-    ),
-  );
-  const stepPromptIds = new Set(steps.map((step) => transcriptPromptRowId(step.id)));
-  const claimedSince = steps.find((s) => s.status === 'claimed')?.createdAt ?? null;
-  const entries: TimelineEntry[] = [];
-  const todoSnapshots: { at: number; order: number; items: AgentTodoItem[] }[] = [];
-  let previousAt: number | null = null;
-  for (let msgIndex = 0; msgIndex < messages.length; msgIndex++) {
-    const m = messages[msgIndex];
-    if (!m) continue;
-    const seconds =
-      previousAt !== null && m.createdAt > previousAt ? (m.createdAt - previousAt) / 1000 : null;
-    previousAt = m.createdAt;
-    if (backgroundTaskOfContent(m.content) !== null) continue;
-    const call = toolCallOfContent(m.content);
-    if (call?.parent !== undefined) {
-      const siblings = childSteps.get(call.parent) ?? [];
-      siblings.push(
-        workCall(call, seconds, claimedSince !== null && m.createdAt >= claimedSince, false),
-      );
-      childSteps.set(call.parent, siblings);
-      continue;
-    }
-    if (call !== null) {
-      const callTodo = call.todo ?? todoFromTodoWrite(call.name, call.arguments);
-      if (callTodo !== null && callTodo.length > 0 && call.isError !== true) {
-        todoSnapshots.push({ at: m.createdAt, order: msgIndex, items: callTodo });
-      }
-      if ((call.name === 'TodoWrite' || call.todo !== undefined) && call.isError !== true) continue;
-      const owner = steps
-        .filter((s) => s.createdAt <= m.createdAt)
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .at(-1);
-      const step = workCall(
-        call,
-        seconds,
-        claimedSince !== null && m.createdAt >= claimedSince,
-        owner?.status === 'stopped',
-      );
-      const spawned = backgroundBySpawn.get(call.id);
-      entries.push({
-        at: m.createdAt,
-        item: {
-          kind: '__work__',
-          step:
-            spawned !== undefined && step.kind === 'call'
-              ? { ...step, background: true, description: spawned.description }
-              : step,
-        },
-      });
-      continue;
-    }
-    const ask = m.role === 'assistant' ? askQuestionOfContent(m.content) : null;
-    if (ask !== null) {
-      entries.push({
-        at: m.createdAt,
-        item: {
-          kind: 'question',
-          id: m.id,
-          requestId: ask.requestId,
-          status: ask.status,
-          questions: ask.questions,
-          answers: ask.answers,
-        },
-      });
-      continue;
-    }
-    const text = textOfContent(m.content).trim();
-    if (m.role === 'user') {
-      if ([...scheduledStepIds].some((id) => m.id === transcriptPromptRowId(id))) continue;
-      const origin = promptOrigins.get(m.id);
-      if (origin !== undefined) {
-        entries.push({
-          at: m.createdAt,
-          item: { kind: 'step-prompt', id: m.id, origin, raw: text },
-        });
-        continue;
-      }
-      if (stepPromptIds.has(m.id)) continue;
-      if (GATE_ANNOUNCEMENTS.includes(text)) {
-        if (text === CONFIRM_ANNOUNCEMENT && m.actor === SERVER_ACTOR) continue;
-        entries.push({
-          at: m.createdAt,
-          item: {
-            kind: 'note',
-            text: `{name} ${text}`,
-            vars: { name: m.actor ?? userName },
-            id: m.id,
-          },
-        });
-        continue;
-      }
-      if (m.origin === 'task-prompt' || m.origin === 'synthetic') continue;
-      if (orchestratedTodoIdOf(text) !== null) continue;
-      const outboxKey = m.clientMessageId ?? sentKey?.(m.id) ?? null;
-      const splitLessons = splitRetryLessonsBlock(text);
-      if (splitLessons.lessonsBlock !== null) {
-        if (splitLessons.remainingText !== '') {
-          entries.push({
-            at: m.createdAt,
-            item: {
-              kind: 'user',
-              text: splitLessons.remainingText,
-              markdown: splitLessons.remainingText,
-              id: m.id,
-              ...(outboxKey !== null ? { outboxKey } : {}),
-              createdAt: m.createdAt,
-            },
-          });
-        }
-        entries.push({
-          at: m.createdAt,
-          item: {
-            kind: 'step-prompt',
-            id: `${m.id}-retry-lessons`,
-            origin: { kind: 'restart' },
-            raw: splitLessons.lessonsBlock,
-          },
-        });
-        continue;
-      }
-      entries.push({
-        at: m.createdAt,
-        item: {
-          kind: 'user',
-          text,
-          markdown: text,
-          id: m.id,
-          ...(outboxKey !== null ? { outboxKey } : {}),
-          createdAt: m.createdAt,
-        },
-      });
-      continue;
-    }
-    if (m.role === 'system') {
-      const stall = stallNoticeOfContent(m.content);
-      if (stall !== null) {
-        entries.push({
-          at: m.createdAt,
-          item: {
-            kind: 'note',
-            text: '',
-            key: STALL_TEXT_KEYS[stall.reason],
-            vars: stall.vars,
-            id: m.id,
-          },
-        });
-        continue;
-      }
-      const row = systemRowOf(m.content);
-      if (row !== null) {
-        entries.push({ at: m.createdAt, item: systemRowItem(row, m.id, m.createdAt) });
-        continue;
-      }
-      if (m.id.startsWith(RETRY_PARKED_ID_PREFIX) || text.startsWith(RETRY_PARKED_MARK)) {
-        entries.push({
-          at: m.createdAt,
-          item: { ...failItem(text), id: m.id, createdAt: m.createdAt },
-        });
-        continue;
-      }
-      if (text.startsWith(REWORK_REUSE_HEAD)) {
-        entries.push({
-          at: m.createdAt,
-          item: { kind: 'note', text: reworkNoteWithoutReason(text), id: m.id },
-        });
-        continue;
-      }
-      if (systemKindOf(m.content) !== null) {
-        if (systemKindOf(m.content) === 'schedule-wake') {
-          const wake = JSON.parse(m.content as string) as { stepId?: unknown };
-          if (typeof wake.stepId === 'string')
-            entries.push({
-              at: m.createdAt,
-              item: { kind: 'scheduled', id: m.id, stepId: wake.stepId },
-            });
-          continue;
-        }
-        const verdict = reviewVerdictOfContent(m.content);
-        if (verdict !== null) {
-          entries.push({
-            at: m.createdAt,
-            item: { kind: 'review', ...verdict, id: m.id, createdAt: m.createdAt },
-          });
-          continue;
-        }
-        const report = infoReportMessageSchema.safeParse(JSON.parse(m.content as string));
-        if (report.success) {
-          entries.push({
-            at: m.createdAt,
-            item: {
-              kind: 'report',
-              markdown: report.data.content,
-              id: m.id,
-              attachmentId: report.data.attachmentId,
-              createdAt: m.createdAt,
-            },
-          });
-          continue;
-        }
-        const verifyVerdict = verifyVerdictOfContent(m.content);
-        if (verifyVerdict !== null) {
-          entries.push({
-            at: m.createdAt,
-            item: { kind: 'verify', ...verifyVerdict, id: m.id, createdAt: m.createdAt },
-          });
-        }
-        continue;
-      }
-      const echoName = toolNameByResult.get(text);
-      if (echoName !== undefined) {
-        const note = echoNoteOf(echoName);
-        if (note !== null)
-          entries.push({ at: m.createdAt, item: { kind: 'note', text: note, id: m.id } });
-        continue;
-      }
-      if (isJsonPlumbing(text) || text === DONE_ROW) continue;
-      if (text !== '') entries.push({ at: m.createdAt, item: { kind: 'note', text, id: m.id } });
-      continue;
-    }
-    if (text !== '') {
-      const textTodo = parseAgentTodoText(text);
-      if (textTodo !== null) {
-        todoSnapshots.push({ at: m.createdAt, order: msgIndex, items: textTodo });
-      }
-      const markdown = textTodo !== null ? stripAgentTodoText(text) : text;
-      if (markdown.trim() !== '') {
-        entries.push({
-          at: m.createdAt,
-          item: { kind: 'robot', markdown, id: m.id, createdAt: m.createdAt, ...fileLinks(m) },
-        });
-      }
-      continue;
-    }
-    const thinking = m.role === 'assistant' ? thinkingOfContent(m.content) : null;
-    if (thinking !== null)
-      entries.push({
-        at: m.createdAt,
-        item: { kind: '__work__', step: { kind: 'think', text: thinking, id: m.id, seconds } },
-      });
-  }
-
-  if (optimisticUsers.length > 0) {
-    const tailMessageAt = messages.at(-1)?.createdAt ?? 0;
-    optimisticUsers.forEach((opt, index) => {
-      entries.push({
-        at: Math.max(opt.createdAt, tailMessageAt + 1 + index),
-        item: {
-          kind: 'user',
-          text: opt.text,
-          markdown: opt.text,
-          id: opt.id,
-          outboxKey: opt.outboxKey,
-          ...(opt.delivery !== undefined ? { delivery: opt.delivery } : {}),
-          createdAt: opt.createdAt,
-        },
-      });
-    });
-  }
-
-  if (build?.withPlan === true) {
-    const confirmations = messages.filter(
-      (m) => m.role === 'user' && textOfContent(m.content).trim() === CONFIRM_ANNOUNCEMENT,
-    );
-    for (const s of steps) {
-      const confirmedBy = confirmations.findLast((m) => m.createdAt <= s.createdAt)?.actor;
-      if (s.kind === 'build' && !scheduledStepIds.has(s.id) && confirmedBy !== SERVER_ACTOR) {
-        entries.push({
-          at: s.createdAt,
-          item: { kind: 'user', text: '确认', createdAt: s.createdAt },
-        });
-      }
-    }
-  }
-
-  const loadedFrom = hasEarlier
-    ? (messages[0]?.createdAt ?? Number.POSITIVE_INFINITY)
-    : Number.NEGATIVE_INFINITY;
-  const loaded = entries.filter((entry) => entry.at >= loadedFrom).sort((a, b) => a.at - b.at);
-  const running = steps.find(
-    (s) => s.status === 'claimed' || s.status === 'pending' || s.status === 'waiting_quota',
-  );
-  const items: TranscriptItem[] = [...head];
-  const workAhead: boolean[] = [];
-  for (let index = loaded.length - 1, ahead = false; index >= 0; index--) {
-    const kind = loaded[index]?.item.kind;
-    workAhead[index] = ahead;
-    if (kind === '__work__') ahead = true;
-    else if (kind !== 'robot') ahead = false;
-  }
-  for (let index = 0; index < loaded.length; index++) {
-    const entry = loaded[index];
-    if (!entry) continue;
-    if (
-      entry.item.kind === 'robot' &&
-      entry.item.markdown !== undefined &&
-      lastWorkAt(items) !== null &&
-      (workAhead[index] === true ||
-        (running !== undefined &&
-          entry.at >= running.createdAt &&
-          (lastWorkAt(items) ?? Number.NEGATIVE_INFINITY) >= running.createdAt))
-    ) {
-      const id = entry.item.id ?? `say-${entry.at}`;
-      const say: WorkStep = {
-        kind: 'say',
-        id,
-        text: entry.item.markdown,
-        ...(entry.item.id !== undefined && entry.item.workspaceFileLinks === true
-          ? {
-              workspaceFileLinks: true as const,
-              ...(entry.item.workspaceFilePaths === undefined
-                ? {}
-                : { workspaceFilePaths: entry.item.workspaceFilePaths }),
-            }
-          : {}),
-      };
-      const previous = items.at(-1);
-      if (previous?.kind === 'work') {
-        previous.steps.push(say);
-        previous.createdAt = entry.at;
-      } else items.push({ kind: 'work', id, steps: [say], createdAt: entry.at });
-      continue;
-    }
-    if (entry.item.kind === '__work__') {
-      const previous = items.at(-1);
-      if (previous?.kind === 'work') {
-        previous.steps.push(entry.item.step);
-        previous.createdAt = entry.at;
-      } else {
-        items.push({
-          kind: 'work',
-          id: entry.item.step.id,
-          steps: [entry.item.step],
-          createdAt: entry.at,
-        });
-      }
-    } else if (
-      entry.item.kind === 'fail' &&
-      isRetryParkedFail(entry.item) &&
-      items.at(-1)?.kind === 'fail' &&
-      !isRetryParkedFail(items.at(-1))
-    ) {
-      const previous = items.at(-1) as Extract<TranscriptItem, { kind: 'fail' }>;
-      items[items.length - 1] = {
-        ...previous,
-        ...entry.item,
-        raw: previous.raw !== '' ? previous.raw : entry.item.raw,
-        ...(previous.facts !== undefined ? { facts: previous.facts } : {}),
-      };
-    } else items.push(entry.item);
-  }
-
-  const persistedTodo =
-    todoSnapshots.sort((a, b) => a.at - b.at || a.order - b.order).at(-1)?.items ??
-    (pageTodo !== null && pageTodo.length > 0 ? pageTodo : null);
-  if (running && build) {
-    const act = activity != null && activity.stepId === running.id ? activity : null;
-    const runOutput = act?.tokens !== undefined && act.tokens.output > 0 ? act.tokens.output : null;
-    if (liveThinking.trim() !== '') {
-      const step: WorkStep = {
-        kind: 'think',
-        id: 'live-thinking',
-        text: liveThinking,
-        seconds: null,
-        running: true,
-      };
-      const previous = items.at(-1);
-      if (previous?.kind === 'work') previous.steps.push(step);
-      else items.push({ kind: 'work', id: step.id, steps: [step] });
-    }
-    const sayTail = items.at(-1);
-    const turnWork =
-      sayTail?.kind === 'work' &&
-      (sayTail.createdAt ?? Number.NEGATIVE_INFINITY) >= running.createdAt
-        ? sayTail
-        : null;
-    const tailWork = items.at(-1);
-    const hasActiveTailWork =
-      tailWork?.kind === 'work' &&
-      (tailWork.steps.some(
-        (step) =>
-          (step.kind === 'call' && step.running) ||
-          (step.kind === 'think' && step.running === true),
-      ) ||
-        (tailWork.createdAt ?? Number.NEGATIVE_INFINITY) >= running.createdAt);
-    if (hasActiveTailWork && tailWork?.kind === 'work') {
-      tailWork.running = true;
-      tailWork.startedAt = running.createdAt;
-      if (runOutput !== null) tailWork.outputTokens = runOutput;
-    }
-    const liveTodo = agentTodo != null && agentTodo.stepId === running.id ? agentTodo : null;
-    const shownTodo = liveTodo?.items ?? persistedTodo;
-    const backgroundRunning = backgroundTasks.filter((task) => task.status === 'running').length;
-    const anchor = turnWork ?? (hasActiveTailWork ? tailWork : null);
-    const placeAboveWork = (row: TranscriptItem) => {
-      const workAt = anchor == null ? -1 : items.indexOf(anchor);
-      if (workAt === -1) items.push(row);
-      else items.splice(workAt, 0, row);
-    };
-    if (backgroundRunning > 0)
-      placeAboveWork({
-        kind: 'bg-tasks',
-        buildId: build.id,
-        tasks: backgroundTasks
-          .filter((task) => task.status === 'running' || (task.endedAt ?? 0) >= running.createdAt)
-          .map((task) => ({
-            taskId: task.taskId,
-            type: task.type,
-            description: task.description,
-            ...(task.prompt !== undefined ? { prompt: task.prompt } : {}),
-            status: task.status,
-            startedAt: task.startedAt,
-            ...(task.endedAt !== undefined ? { endedAt: task.endedAt } : {}),
-            ...(task.toolUses !== undefined ? { toolUses: task.toolUses } : {}),
-            steps:
-              (task.toolCallId !== undefined ? childSteps.get(task.toolCallId) : undefined) ?? [],
-          })),
-      });
-    if (shownTodo !== null && shownTodo.length > 0)
-      placeAboveWork({
-        kind: 'agent-todo',
-        id: 'agent-todo',
-        items: shownTodo,
-        ...(backgroundRunning > 0 ? { backgroundRunning } : {}),
-      });
-    const waiting = running.status === 'pending' && running.queue != null;
-    const actLabel = act != null && !stopping && !waiting ? activityLabel(act) : null;
-    const queued = waiting && running.queue != null ? queueLabel(running.queue) : null;
-    const quota =
-      running.status === 'waiting_quota' && running.quotaWait != null
-        ? quotaWaitLabel(running.quotaWait)
-        : null;
-    if (queued != null || quota != null || stopping || !hasActiveTailWork) {
-      items.push({
-        kind: 'streaming',
-        startedAt: running.createdAt,
-        ...(runOutput !== null && queued == null && quota == null
-          ? { outputTokens: runOutput }
-          : {}),
-        ...(queued != null && running.queue?.blocked != null
-          ? { blocked: true as const, blockedKind: running.queue.blocked.kind }
-          : {}),
-        ...(quota != null || (queued != null && running.queue?.hold != null)
-          ? { quotaHeld: true as const }
-          : {}),
-        label:
-          queued != null
-            ? queued.label
-            : quota != null
-              ? quota.label
-              : actLabel != null
-                ? actLabel.label
-                : stopping
-                  ? '正在停止…'
-                  : running.kind === 'plan' && steps.length === 1 && running.status === 'pending'
-                    ? '准备工作区…'
-                    : '处理中…',
-        ...(queued != null
-          ? { labelVars: queued.vars }
-          : quota != null
-            ? { labelVars: quota.vars }
-            : actLabel?.vars !== undefined
-              ? { labelVars: actLabel.vars }
-              : {}),
-      });
-    }
-  } else if (
-    build &&
-    todo.phase === 'building' &&
-    resolvedBuildPrNumber(build) == null &&
-    !steps.some((s) => s.status === 'stopped')
-  ) {
-    items.push({ kind: 'streaming', label: '执行中…' });
-  }
-
-  const retryPending = todo.phase === 'failed' && todo.retry?.state === 'scheduled';
-  let keptRetryFail = false;
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i];
-    if (item?.kind !== 'fail' || item.autoRetry !== true) continue;
-    if (retryPending && !keptRetryFail) {
-      keptRetryFail = true;
-      continue;
-    }
-    items.splice(i, 1);
-  }
-  if (
-    build?.errorMessage &&
-    todo.phase === 'failed' &&
-    !items.some(
-      (item) =>
-        item.kind === 'fail' &&
-        (item.id?.startsWith(RETRY_PARKED_ID_PREFIX) === true ||
-          failureReasonKey(item.raw) === failureReasonKey(build.errorMessage ?? '')),
-    )
-  ) {
-    items.push({ ...failItem(build.errorMessage), createdAt: todo.phaseAt });
-  }
-  if (todo.phase === 'failed' && todo.retry != null) {
-    for (let i = items.length - 1; i >= 0; i--) {
-      const candidate = items[i];
-      if (candidate?.kind !== 'fail') continue;
-      if (todo.retry.state === 'scheduled') {
-        const schedule = scheduledRetryMeta(todo.retry);
-        items[i] = {
-          ...candidate,
-          label: '自动重试中',
-          schedule: { key: schedule.key, vars: schedule.params ?? {} },
-        };
-      } else {
-        const parked = parkedRetryCopy(todo.retry);
-        items[i] = {
-          ...candidate,
-          label: parked.title.key,
-          labelVars: parked.title.params ?? {},
-          body: parked.fix.key,
-          ...(parked.fix.params !== undefined ? { bodyVars: parked.fix.params } : {}),
-        };
-      }
-      break;
-    }
-  }
-  if (
-    !running &&
-    todo.phase !== 'done' &&
-    persistedTodo !== null &&
-    persistedTodo.length > 0 &&
-    persistedTodo.some((it) => it.state !== 'done')
-  ) {
-    items.push({
-      kind: 'agent-todo',
-      id: 'agent-todo',
-      items: persistedTodo.map((it) =>
-        it.state === 'doing' ? { ...it, state: 'todo' as const } : it,
-      ),
-    });
-  }
-  const folded: TranscriptItem[] = [];
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index];
-    if (!item) continue;
-    folded.push(item);
-    if (
-      item.kind !== 'scheduled' ||
-      !item.stepId ||
-      steps.find((s) => s.id === item.stepId)?.status !== 'done'
-    )
-      continue;
-    const turn: TranscriptItem[] = [];
-    while (index + 1 < items.length) {
-      const next = items[index + 1];
-      if (!next || ['user', 'scheduled', 'streaming', 'fail', 'agent-todo'].includes(next.kind))
-        break;
-      turn.push(next);
-      index++;
-    }
-    folded.push({ kind: 'scheduled-turn', id: `turn-${item.stepId}`, items: turn });
-    folded.push({ kind: 'automation-completed', id: `completed-${item.stepId}` });
-  }
-  return folded;
-}
-
-const SERVER_ACTOR = 'server';
-const REWORK_REUSE_HEAD = '返工回到本分支继续';
-
-const CREDENTIAL_SOURCE_DETAIL = {
-  integration: 'integration：每步下发的 token',
-  machine: 'machine：执行机本机的 git 凭据',
-} as const;
-
-function systemRowItem(row: SystemRow, id: string, createdAt: number): TranscriptItem | ToolEntry {
-  switch (row.kind) {
-    case WORKSPACE_HOOK_ROW_KIND: {
-      const missing = row.status !== 'ok' ? missingSetupCommand(row.output) : null;
-      return {
-        kind: '__work__',
-        step: {
-          kind: 'call',
-          id,
-          action: 'setup',
-          label: `.agents/${row.name}`,
-          description: missing !== null ? '缺少命令 {command}' : `.agents/${row.name} hook`,
-          ...(missing !== null ? { localized: true, localizedVars: { command: missing } } : {}),
-          output:
-            row.output === ''
-              ? null
-              : row.omittedChars > 0
-                ? `${row.output}\n… (${row.omittedChars})`
-                : row.output,
-          error: row.status !== 'ok',
-          running: false,
-          unfinished: false,
-          seconds: row.ms / 1000,
-        },
-      };
-    }
-    case GIT_CREDENTIAL_ROW_KIND:
-      return {
-        kind: '__work__',
-        step: {
-          kind: 'call',
-          id,
-          action: 'setup',
-          label: 'git',
-          description: 'git 凭据',
-          output: CREDENTIAL_SOURCE_DETAIL[row.source],
-          localized: true,
-          error: false,
-          running: false,
-          unfinished: false,
-          seconds: null,
-        },
-      };
-    case BUILD_FAILURE_ROW_KIND:
-      return {
-        ...failItem(row.reason),
-        id,
-        createdAt,
-        facts: {
-          files: row.fileCount,
-          commits: row.commits.map((commit) => commit.slice(0, 9)),
-          pr: row.pr?.number ?? null,
-        },
-        ...(row.autoRetry === true ? { autoRetry: true } : {}),
-      };
-    case AUTOMATIC_RETRY_ROW_KIND:
-      return {
-        kind: 'automatic-retry',
-        headline: automaticRetryRowHeadline(row),
-        attempt: row.attempt,
-        maxAttempts: row.maxAttempts,
-        priorError: row.priorError,
-        id,
-      };
-    case COMPACTION_BOUNDARY_ROW_KIND:
-      return { kind: '__work__', step: { kind: 'say', id, text: '上下文已压缩' } };
-  }
-}
-
-const RETRY_PARKED_ID_PREFIX = 'retry-parked-';
-
-function isRetryParkedFail(item: TranscriptItem | undefined): boolean {
-  return (
-    item?.kind === 'fail' &&
-    (item.id?.startsWith(RETRY_PARKED_ID_PREFIX) === true || item.raw.startsWith(RETRY_PARKED_MARK))
-  );
-}
-
-const FAIL_KIND_LABELS: Partial<Record<ReturnType<typeof classifyStepFailure>, string>> = {
-  disk: '执行机磁盘已满',
-  quota: '模型额度已用尽',
-  capacity: '请求被限流',
-  network: '连接服务商时中断',
-  model_unavailable: '模型不可用',
-};
-
-function failLabel(raw: string): { label: string; labelVars?: Record<string, string> } {
-  const plain = runtimeUpdatePlain(raw);
-  if (plain !== null) return { label: plain.key, labelVars: plain.vars };
-  if (raw.startsWith(RETRY_PARKED_MARK)) {
-    const retries = /automatic retries exhausted \((\d+)\)/.exec(raw)?.[1];
-    if (retries !== undefined)
-      return { label: '自动重试 {n} 次后仍失败，已暂停', labelVars: { n: retries } };
-    const hourly = /(?<!\d)(\d+) failed builds in one hour/.exec(raw)?.[1];
-    if (hourly !== undefined)
-      return { label: '一小时内失败 {n} 次，已暂停', labelVars: { n: hourly } };
-    if (/model unavailable/i.test(raw)) return { label: '模型不可用，已暂停' };
-    if (classifyStepFailure(raw) === 'disk') return { label: '执行机磁盘已满' };
-    return { label: '已暂停自动重试' };
-  }
-  return { label: FAIL_KIND_LABELS[classifyStepFailure(raw)] ?? '本步异常结束' };
-}
-
-function failItem(reason: string): Extract<TranscriptItem, { kind: 'fail' }> {
-  const raw = stripAnsiEscapes(reason);
-  const plain = plainFailureOf(raw);
-  return {
-    kind: 'fail',
-    ...failLabel(raw),
-    body: failGuidanceBody(raw),
-    ...(plain !== null ? { plain } : {}),
-    raw,
-  };
 }
 
 export function runtimeUpdatePlain(
@@ -1511,153 +474,6 @@ export function runtimeUpdatePlain(
   };
 }
 
-export function plainFailureOf(raw: string): { key: string; vars: Record<string, string> } | null {
-  const runtime = runtimeUpdatePlain(raw);
-  if (runtime !== null) return runtime;
-  const missing = missingSetupCommand(raw);
-  if (missing !== null) {
-    return { key: '环境准备缺少命令 {command}', vars: { command: missing } };
-  }
-  return null;
-}
-
-function failGuidanceBody(raw: string): string {
-  const kind = classifyStepFailure(raw);
-  switch (kind) {
-    case 'disk':
-      return 'Cairn 无法写入本轮记录。请在这台执行机上腾出磁盘空间后重试。';
-    case 'runtime_outdated':
-      return '更新 Cairn 后重新运行这个任务。';
-    case 'network':
-      return '连接服务商时超时或断开，通常是暂时的，重新运行即可。';
-    case 'quota':
-      return '模型额度已用尽，请等待额度恢复后重试。';
-    case 'capacity':
-      return '请求已触发限流，等待恢复后自动继续。';
-    default:
-      return missingSetupCommand(raw) !== null ? '安装缺少的工具后重新运行这个任务。' : '';
-  }
-}
-
-function workCall(
-  call: ToolCallRecord,
-  fallbackSeconds: number | null,
-  stepRunning: boolean,
-  cancelled: boolean,
-): WorkStep {
-  const args = (call.arguments ?? {}) as Record<string, unknown>;
-  const name = normalizeCairnToolName(call.name).toLowerCase();
-  const path = String(args.file_path ?? args.path ?? '')
-    .replace(
-      /^\/(?:home|Users)\/[^/]+\/\.(?:pacman-chief|cairn)\/(?:workspaces|plans)\/[^/]+\//,
-      '',
-    )
-    .replace(/^\/home\/agent\/tasks\/[^/]+\//, '');
-  const output = toolResultText(call.result);
-  const seconds =
-    call.startedAt !== undefined && call.endedAt !== undefined
-      ? Math.max(0, (call.endedAt - call.startedAt) / 1000)
-      : call.startedAt !== undefined
-        ? null
-        : fallbackSeconds;
-  const base = {
-    kind: 'call' as const,
-    id: call.id,
-    label: call.name,
-    output: output !== null && isJsonPlumbing(output) ? null : output,
-    error: call.isError === true,
-    running: call.result === undefined && stepRunning,
-    unfinished: call.result === undefined && !stepRunning,
-    cancelled: call.result === undefined && cancelled,
-    seconds,
-  };
-  if (name === 'read' || name === 'read_file') {
-    const offset = typeof args.offset === 'number' ? args.offset : null;
-    const limit = typeof args.limit === 'number' && args.limit > 0 ? args.limit : null;
-    const range =
-      offset === null && limit === null
-        ? ''
-        : limit === null
-          ? ` L${offset}+`
-          : ` L${offset ?? 1}–${(offset ?? 1) + limit - 1}`;
-    return { ...base, action: 'read', target: path + range };
-  }
-  if (name === 'edit' || name === 'write' || name === 'write_file' || name === 'multiedit') {
-    const edits = name === 'multiedit' && Array.isArray(args.edits) ? args.edits : [args];
-    const removed: string[] = [];
-    const added: string[] = [];
-    for (const edit of edits) {
-      if (edit === null || typeof edit !== 'object') continue;
-      const values = edit as Record<string, unknown>;
-      const oldText = values.old_string ?? values.oldText;
-      const newText = values.new_string ?? values.newText ?? values.content;
-      if (typeof oldText === 'string' && oldText !== '') removed.push(...oldText.split('\n'));
-      if (typeof newText === 'string' && newText !== '') added.push(...newText.split('\n'));
-    }
-    return {
-      ...base,
-      action: 'edit',
-      target: path,
-      diff: { added: added.length, removed: removed.length },
-      changes: { removed, added },
-    };
-  }
-  if (
-    name === 'grep' ||
-    name === 'find' ||
-    name === 'ls' ||
-    name === 'list_files' ||
-    name === 'glob'
-  ) {
-    const pattern =
-      typeof args.pattern === 'string'
-        ? args.pattern
-        : typeof args.query === 'string'
-          ? args.query
-          : '';
-    return {
-      ...base,
-      action: 'search',
-      description: [name, pattern, path].filter((part) => part !== '').join(' '),
-    };
-  }
-  if (name === 'bash' || name === 'shell' || name === 'exec') {
-    const command = typeof args.command === 'string' ? args.command : '';
-    const description =
-      typeof args.description === 'string'
-        ? args.description
-        : (command.replace(CD_PREFIX, '').split('\n')[0] ?? '');
-    return {
-      ...base,
-      action: /^(grep|rg|find|git grep)\b/.test(command.trim()) ? 'search' : 'run',
-      description,
-      command,
-    };
-  }
-  if (name === 'submit_report') {
-    return { ...base, action: 'tool', target: path !== '' ? `submit_report · ${path}` : name };
-  }
-  return { ...base, action: 'tool', target: call.name.replace(/^mcp__/, '').replace(/__/g, ' · ') };
-}
-
-export function isJsonPlumbing(text: string): boolean {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return false;
-  try {
-    JSON.parse(trimmed);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function echoNoteOf(toolName: string): string | null {
-  if (toolName === 'set_task_meta') return null;
-  if (toolName.includes('memory')) return '记忆已更新';
-  if (toolName.includes('skill')) return '技能已更新';
-  return null;
-}
-
 export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
   return rows.map((r) => ({
     id: r.id,
@@ -1674,7 +490,7 @@ export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
     lastRunAt: r.lastRunAt,
     lastRunStatus: r.lastRunStatus,
     lastRunError: r.lastRunError,
-    triggerSpec: r.triggerSpec,
+    triggerSpec: r.triggerSpec as WireSchedule['triggerSpec'],
     webhookMasked: r.webhookMasked,
     webhookLastUsedAt: r.webhookLastUsedAt,
     missedRunWindowMs: r.missedRunWindowMs,
@@ -1682,6 +498,14 @@ export function mapSchedules(rows: WireSchedule[]): DisplaySchedule[] {
     createdBy: r.createdBy,
     enabled: r.enabled,
     pausedReason: r.pausedReason,
+    precheckCommand: r.precheckCommand,
+    precheckTimeoutMs: r.precheckTimeoutMs,
+    consecutiveFailures: r.consecutiveFailures,
+    retryCount: r.retryCount,
+    lastTriggerKey: r.lastTriggerKey,
+    lastPrecheckAt: r.lastPrecheckAt,
+    lastPrecheckExitCode: r.lastPrecheckExitCode,
+    lastPrecheckError: r.lastPrecheckError,
     todo: r.todo,
     thread: r.thread ?? null,
   }));
@@ -2159,27 +983,35 @@ function handoffTodoOf(call: ToolCallRecord): string | null {
   return typeof todoId === 'string' && todoId !== '' ? todoId : null;
 }
 
+const TASK_CARD_TOOLS: ReadonlySet<string> = new Set(['create_todo', 'dispatch_task']);
+
 function createdTodoOf(call: ToolCallRecord): {
   todoId: string;
   projectId: string | null;
   seq: number | null;
   title: string | null;
 } | null {
-  if (call.name !== 'create_todo' || call.result === undefined || call.isError === true)
+  if (!TASK_CARD_TOOLS.has(call.name) || call.result === undefined || call.isError === true)
     return null;
-  const result = toolResultValue(call.result);
-  const record = result as { id?: unknown; seqNum?: unknown; title?: unknown } | null;
-  const todoId = record?.id;
+  const result = toolResultValue(call.result) as {
+    id?: unknown;
+    seqNum?: unknown;
+    title?: unknown;
+    projectId?: unknown;
+    record?: { projectId?: unknown } | null;
+  } | null;
+  const todoId = result?.id;
   if (typeof todoId !== 'string' || todoId === '') return null;
-  const projectId = (call.arguments as { projectId?: unknown } | null)?.projectId;
+  const args = call.arguments as { projectId?: unknown; title?: unknown } | null;
+  const resultProjectId = result?.record?.projectId ?? result?.projectId;
+  const projectId = resultProjectId ?? args?.projectId;
+  const title =
+    typeof result?.title === 'string' && result.title !== '' ? result.title : args?.title;
   return {
     todoId,
-    projectId: typeof projectId === 'string' ? projectId : null,
-    seq: typeof record?.seqNum === 'number' ? record.seqNum : null,
-    title:
-      typeof record?.title === 'string' && record.title !== ''
-        ? shownTaskTitle(record.title)
-        : null,
+    projectId: typeof projectId === 'string' && projectId !== '' ? projectId : null,
+    seq: typeof result?.seqNum === 'number' ? result.seqNum : null,
+    title: typeof title === 'string' && title !== '' ? shownTaskTitle(title) : null,
   };
 }
 
@@ -2650,6 +1482,15 @@ function collectChiefStream(
         }
         const update = notice.data.runtimeUpdate;
         if (update === undefined) {
+          if (m.id.startsWith('notice-result-')) {
+            const noticeStepId = m.id.slice('notice-result-'.length);
+            if (
+              noticeStepId !== '' &&
+              items.some((item) => item.kind === 'robot' && item.id === `chief-msg-${noticeStepId}`)
+            ) {
+              continue;
+            }
+          }
           const visible = visibleChiefMessageText(m);
           if (visible === null && notice.data.report === undefined) continue;
           noticeAnswered =
@@ -3023,98 +1864,6 @@ export function mapChief(
     ...(outageMachines.length > 0 ? { outageMachines } : {}),
     ...(quickReplies.length > 0 ? { quickReplies } : {}),
   };
-}
-
-function isOrchestrationEchoRow(m: MessageRow): boolean {
-  return m.origin === 'task-prompt' || m.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX);
-}
-
-export function mapOrchestrationFeedback(
-  todo: Pick<WireTodo, 'id' | 'phase' | 'phaseAt'> & { title?: string },
-  thread: ChiefThread | null,
-  messages: readonly MessageRow[],
-  outage: ChiefOutage | null = null,
-  onMac = false,
-): TranscriptItem[] {
-  if (thread === null || (todo.phase !== 'todo' && todo.phase !== 'failed')) return [];
-  const start = messages.findLastIndex(
-    (m) =>
-      m.role === 'user' &&
-      m.createdAt >= todo.phaseAt &&
-      !isOrchestrationEchoRow(m) &&
-      orchestratedTodoIdOf(textOfContent(m.content)) === todo.id,
-  );
-  const resolvedStart =
-    start !== -1
-      ? start
-      : messages.findLastIndex(
-          (m) =>
-            m.role === 'user' &&
-            m.createdAt >= todo.phaseAt &&
-            orchestratedTodoIdOf(textOfContent(m.content)) === todo.id,
-        );
-  const request = messages[resolvedStart];
-  if (request === undefined) return [];
-  const pending = new Set((thread.pending ?? []).map((p) => p.messageId));
-  const rest = messages.slice(resolvedStart + 1);
-  const next = rest.findIndex(
-    (m) => m.role === 'user' && !pending.has(m.id) && !isOrchestrationEchoRow(m),
-  );
-  const turn = next === -1 ? rest : rest.slice(0, next);
-  const title = todo.title?.trim() ?? '';
-  const items: TranscriptItem[] = [
-    title !== ''
-      ? { kind: 'note', text: '已交给 Coordinator：{title}', vars: { title } }
-      : { kind: 'note', text: '已交给 Coordinator 安排' },
-  ];
-  for (const m of turn) {
-    const error = m.role === 'system' ? chiefTurnErrorOfContent(m.content) : null;
-    if (error !== null) {
-      const copy = turnErrorCopy(error, onMac);
-      items.push({
-        kind: 'fail',
-        label: copy.title,
-        labelVars: copy.vars,
-        body: copy.why,
-        bodyVars: copy.vars,
-        raw: error.message,
-        id: m.id,
-      });
-      return items;
-    }
-    const text = m.role === 'assistant' ? textOfContent(m.content).trim() : '';
-    if (text !== '')
-      items.push({ kind: 'robot', markdown: text, id: m.id, createdAt: m.createdAt });
-  }
-  const replied = items.length > 1;
-  if (next === -1 && threadTurnInFlight(thread)) {
-    if (outage !== null) return items;
-    if (thread.turnQueue != null) {
-      const queued = connectingLine(thread.turnQueue);
-      items.push({
-        kind: 'streaming',
-        ...(queued.blocked && thread.turnQueue.blocked != null
-          ? { blocked: true as const, blockedKind: thread.turnQueue.blocked.kind }
-          : {}),
-        label: queued.label,
-        ...(queued.vars !== undefined ? { labelVars: queued.vars } : {}),
-      });
-    } else {
-      items.push({
-        kind: 'streaming',
-        label: 'Coordinator 正在安排这个任务…',
-        startedAt: request.createdAt,
-      });
-    }
-    return items;
-  }
-  items.push({
-    kind: 'note',
-    text: replied
-      ? 'Coordinator 没有派发这个任务，原因见上方的回复。点击「开始」重试。'
-      : 'Coordinator 没有派发这个任务，也没有说明原因。点击「开始」重试。',
-  });
-  return items;
 }
 
 export { relativeTime };

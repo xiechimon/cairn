@@ -1,9 +1,8 @@
 import { cn } from 'cn';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useConnected } from '../../api/connection-state.js';
-import { formatTokens } from '../../api/mappers.js';
 import { useI18n } from '../../i18n/provider.js';
-import type { TFunc, TVars } from '../../i18n/translate.js';
+import type { TVars } from '../../i18n/translate.js';
 import { Button } from '../ui/button.js';
 import { TraceChevron } from './trace-parts.js';
 
@@ -23,15 +22,6 @@ export function useLiveSeconds(startedAt: number | null | undefined): number | n
 export function formatClock(totalSeconds: number): string {
   const minutes = Math.floor(totalSeconds / 60);
   return `${minutes}:${String(totalSeconds % 60).padStart(2, '0')}`;
-}
-
-export function liveTokensLabel(output: number, t: TFunc): string {
-  return t('{n} tokens', { n: output < 1000 ? output : formatTokens(output) });
-}
-
-export function formatLiveElapsed(seconds: number | null): string {
-  if (seconds === null || seconds < 5) return '';
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
 const HEAD =
@@ -67,27 +57,6 @@ function TypingDotMarks() {
       className="typing-dot block size-1.5 rounded-full bg-(--text-tertiary)"
     />
   ));
-}
-
-export function TaskLiveRow({
-  label,
-  testId = 'live-row',
-}: {
-  label: string;
-  testId?: string | undefined;
-}) {
-  return (
-    <div
-      role="status"
-      data-testid={testId}
-      className="flex min-w-0 max-w-full items-start gap-2 py-1"
-    >
-      <span className="inline-flex h-5 flex-none items-center gap-1">
-        <TypingDotMarks />
-      </span>
-      <span className="sr-only">{label}</span>
-    </div>
-  );
 }
 
 export function LiveSignal({ at, className }: { at?: number | null; className: string }) {

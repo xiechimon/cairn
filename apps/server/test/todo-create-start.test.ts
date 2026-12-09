@@ -1,7 +1,6 @@
 import { COORDINATOR_NOT_READY } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefMessage, step, todo as todoTable } from '../src/db/schema.js';
+import { chiefMessage, coordinatorInput, todo as todoTable } from '../src/db/schema.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -17,7 +16,7 @@ function setupWithCoordinator() {
 }
 
 describe('POST /api/projects/:id/todos start option', () => {
-  test('start: true immediately orchestrates the created todo and enqueues a chief step', async () => {
+  test('start: true immediately orchestrates the created todo and queues a coordinator turn', async () => {
     const s = setupWithCoordinator();
     const projectId = await postProject(s.app, 'auto-start');
     const res = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
@@ -29,9 +28,9 @@ describe('POST /api/projects/:id/todos start option', () => {
     const created = (await res.json()) as { id: string; seqNum: number; phase: string };
     expect(created.phase).toBe('todo');
 
-    const chiefSteps = s.db.select().from(step).where(eq(step.kind, 'chief')).all();
-    expect(chiefSteps).toHaveLength(1);
-    expect(chiefSteps[0]?.prompt).toContain(`todo:${created.id}`);
+    const queued = s.db.select().from(coordinatorInput).all();
+    expect(queued).toHaveLength(1);
+    expect(queued[0]?.content).toContain(`todo:${created.id}`);
 
     const messages = s.db.select().from(chiefMessage).all();
     expect(
@@ -61,7 +60,7 @@ describe('POST /api/projects/:id/todos start option', () => {
     });
     expect(falseRes.status).toBe(201);
 
-    expect(s.db.select().from(step).where(eq(step.kind, 'chief')).all()).toHaveLength(0);
+    expect(s.db.select().from(coordinatorInput).all()).toHaveLength(0);
     expect(s.db.select().from(chiefMessage).all()).toHaveLength(0);
   });
 

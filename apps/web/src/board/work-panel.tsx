@@ -1,11 +1,10 @@
 import { isInfoOutput } from '@cairn/shared';
 import { PackageCheck, Search, SearchX } from 'lucide-react';
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArchivedTodos, useProjects } from '../api/hooks.js';
 import { toDisplayTodo } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import { openResearchReportInPanel, useBuildReport } from '../chief/research-report.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { QueryBoundary, type QueryLike } from '../components/query-state.js';
@@ -16,9 +15,8 @@ import { Empty } from '../components/ui/empty.js';
 import type { TodoRecord } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
-import { messageStampLabel } from '../lib/message-time.js';
 import { artifactKey } from './artifact/artifact-route.js';
-import { type FileTarget, OpenFileContext } from './file-pane.js';
+import { OpenFileContext } from './file-pane.js';
 import { MadeCard, MadeCarousel, MadeSkeleton } from './made-carousel.js';
 import { primaryPage, sizeLabel } from './made-files.js';
 import { groupMade, MADE_GROUP_LABEL, madeGroupOf, matchesMadeQuery } from './made-groups.js';
@@ -32,6 +30,7 @@ export type WorkPane = SidePanelPane;
 
 export const PANE_PARAM = 'pane';
 export const TASKS_TAB_PARAM = 'tab';
+export const TASK_PARAM = 'task';
 
 export function paneOf(value: string | null): WorkPane | null {
   return value !== null && isSidePanelPane(value) ? value : null;
@@ -59,58 +58,6 @@ export function useProjectNames(): ReadonlyMap<string, string> {
   }, [live, projectsQ.data, search]);
 }
 
-function MadeReportOpener({
-  todo,
-  openFile,
-  onDone,
-  onOpenThread,
-}: {
-  todo: TodoRecord;
-  openFile: ((target: FileTarget) => void) | undefined;
-  onDone: () => void;
-  onOpenThread: (id: string) => void;
-}) {
-  const { t, locale } = useI18n();
-  const thread = useMemo(
-    () => ({ id: todo.id, buildId: todo.latestBuildId, title: todo.title, phase: todo.phase }),
-    [todo.id, todo.latestBuildId, todo.title, todo.phase],
-  );
-  const { report, settled } = useBuildReport(thread);
-  useEffect(() => {
-    if (report !== null) {
-      const kind =
-        todo.madeKind === 'slides'
-          ? t('PPT')
-          : todo.madeKind === 'page'
-            ? t('网页')
-            : todo.madeKind === 'image'
-              ? t('图片')
-              : t('调研报告');
-      const stage = report.final === null ? null : report.final ? t('定稿') : t('初稿');
-      const when =
-        report.createdAt === undefined
-          ? null
-          : messageStampLabel(report.createdAt, Date.now(), locale, t);
-      openResearchReportInPanel(
-        openFile,
-        {
-          ...report,
-          label: kind,
-          ...(todo.deliverables !== undefined ? { deliverables: todo.deliverables } : {}),
-        },
-        { stage, when, defaultLabel: t('调研报告') },
-      );
-      onDone();
-      return;
-    }
-    if (settled) {
-      onDone();
-      onOpenThread(todo.id);
-    }
-  }, [report, settled, todo, openFile, onDone, onOpenThread, t, locale]);
-  return null;
-}
-
 const isMade = (todo: TodoRecord) =>
   madeGroupOf(todo) !== null &&
   (threadStatus(todo) === 'done' || (isInfoOutput(todo.output) && todo.phase === 'needs_input'));
@@ -134,12 +81,10 @@ export function WorkPanel({
   const [tab, setTab] = useState<MadeTab>('all');
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
-  const [reportTodo, setReportTodo] = useState<TodoRecord | null>(null);
   const openFile = useContext(OpenFileContext);
   const openMade = (todo: TodoRecord) => {
     const page = todo.madeKind === 'page' ? primaryPage(todo.deliverables) : undefined;
-    if (isInfoOutput(todo.output) && todo.latestBuildId !== null) setReportTodo(todo);
-    else if (page !== undefined && openFile !== undefined)
+    if (page !== undefined && openFile !== undefined)
       openFile({ name: page.name, key: artifactKey(page.attachmentId, page.name) });
     else onOpenThread(todo.id);
   };
@@ -263,14 +208,6 @@ export function WorkPanel({
   );
   const content = (
     <>
-      {reportTodo !== null && (
-        <MadeReportOpener
-          todo={reportTodo}
-          openFile={openFile}
-          onDone={() => setReportTodo(null)}
-          onOpenThread={onOpenThread}
-        />
-      )}
       {hosted ? (
         <div className="flex flex-none items-center justify-between gap-2 px-4 py-2">
           <SegmentedTabs

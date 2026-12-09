@@ -164,7 +164,10 @@ describe('centralized secret redaction wiring', () => {
       s.team.id,
     );
     const diagJson = JSON.stringify(diagnostics);
-    expectMaskedPreservingSafe(diagJson, [secretVal, oauthCode], [safeEmail, safeDomain]);
+    // Diagnostics no longer carry per-step failure text (the legacy step queue
+    // was retired), so there is no surface left that must echo the safe
+    // strings; the invariant here is only that secrets stay masked.
+    expectMaskedPreservingSafe(diagJson, [secretVal, oauthCode], []);
 
     const slackPayloads: string[] = [];
     const slack = createSlackAdapter();

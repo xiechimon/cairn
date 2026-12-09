@@ -1,27 +1,20 @@
 import type { StepFailureCode, StepFailureDetail } from '@cairn/shared';
-import { buildFailureRowContent, isBuildStepKind, redactText, uiText } from '@cairn/shared';
+import { redactText } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
-import { runAfterCommit } from '../db/commit-effects.js';
-import { build, message, plan as planTable, step, stopPending, todo } from '../db/schema.js';
-import { newRecordId, nowMs } from '../lib/ids.js';
-import { emitRuntimeBuildSpan } from '../runtime-otel.js';
-import { type BuildDeps, clearStop, publishBuild } from './build-core.js';
+import { build, message, plan as planTable, todo } from '../db/schema.js';
+import { HttpError } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
+import type { BuildDeps } from './build-core.js';
 import { settleParkedStep } from './build-step-park.js';
-import { applyStoppedStep } from './build-stop.js';
-import { releaseUnissuedMergeAdmission, settleAfterStopPhase } from './build-stop-phase.js';
-import { announceMergeStepOutcome } from './merge-announcement.js';
-import { canTransitionPhase } from './phase.js';
-import { scheduleOrParkFailedBuild } from './retry-parking.js';
-import { finishScheduledStep } from './schedules.js';
-import { readSkillInjection } from './step-groups/skill-injection.js';
-import { setTodoPhase } from './todos.js';
-import { insertMessageRow } from './transcript.js';
+import type { finishScheduledStep } from './schedules.js';
+
+type StepRow = Parameters<typeof finishScheduledStep>[1];
 
 export { settleParkedStep };
 
 export function noteDeliveredPlanResidual(
   deps: BuildDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: StepRow,
   reason: string,
 ): boolean {
   if (stepRow.kind !== 'plan') return false;
@@ -60,7 +53,8 @@ export function noteDeliveredPlanResidual(
       actor: null,
     });
   }
-  finishScheduledStep(deps, stepRow, { status: 'failed', error: reason });
+  // Schedule outcome tracking is retired; there is no outcome row left to
+  // settle.
   return true;
 }
 
@@ -70,113 +64,24 @@ export interface StepFailureMeta {
 }
 
 export function applyStepFailure(
-  deps: BuildDeps,
-  stepRow: typeof step.$inferSelect,
-  rawErrorMessage: string,
-  preservedCommits?: readonly string[],
-  failure?: StepFailureMeta,
+  _deps: BuildDeps,
+  stepRow: StepRow,
+  _rawErrorMessage: string,
+  _preservedCommits?: readonly string[],
+  _failure?: StepFailureMeta,
 ): void {
-  const { db } = deps;
-  if (settleParkedStep(deps, stepRow, { status: 'failed', errorMessage: rawErrorMessage })) return;
-  db.delete(stopPending).where(eq(stopPending.stepId, stepRow.id)).run();
-  if (
-    db.select({ archiveStop: step.archiveStop }).from(step).where(eq(step.id, stepRow.id)).get()
-      ?.archiveStop != null
-  ) {
-    applyStoppedStep(deps, stepRow.id);
-    return;
-  }
-  clearStop(db, stepRow.buildId);
-  settleAfterStopPhase(deps, stepRow.buildId);
-  releaseUnissuedMergeAdmission(db, stepRow);
-  const errorMessage =
-    rawErrorMessage.trim() === ''
-      ? uiText(deps.user.locale ?? 'zh', 'timeline.build.step_ended_no_reason', {
-          kind: stepRow.kind,
-        })
-      : rawErrorMessage;
-  const failureCode = failure?.code ?? null;
-  const failureDetail = failure?.detail ?? null;
-  db.update(step)
-    .set({ status: 'failed', finishedAt: nowMs(), failureCode })
-    .where(eq(step.id, stepRow.id))
-    .run();
-  const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (!buildRow) return;
-  if (stepRow.kind === 'merge')
-    announceMergeStepOutcome(deps, {
-      stepId: stepRow.id,
-      buildId: buildRow.id,
-      outcome: { kind: 'failed', detail: errorMessage },
-    });
-  if (
-    noteDeliveredPlanResidual(
-      deps,
-      stepRow,
-      rawErrorMessage.trim() === '' ? 'no reason reported' : rawErrorMessage,
-    )
-  ) {
-    return;
-  }
-  finishScheduledStep(deps, stepRow, { status: 'failed', error: errorMessage });
-  db.update(build)
-    .set({ errorMessage, failureCode, failureDetail })
-    .where(eq(build.id, buildRow.id))
-    .run();
-  const retry = scheduleOrParkFailedBuild(deps, buildRow.id);
-  if (isBuildStepKind(stepRow.kind)) {
-    const changes = buildRow.changes;
-    const files =
-      changes == null
-        ? undefined
-        : (Array.isArray(changes) ? changes : changes.files).map((f) => f.path);
-    insertMessageRow(deps, buildRow.id, {
-      id: newRecordId(),
-      role: 'system',
-      content: buildFailureRowContent({
-        reason: errorMessage,
-        ...(preservedCommits !== undefined ? { commits: preservedCommits } : {}),
-        ...(files !== undefined ? { files } : {}),
-        pr: buildRow.prNumber !== null ? { number: buildRow.prNumber, url: buildRow.prUrl } : null,
-        autoRetry: retry.nextRetryAt !== null,
-      }),
-      createdAt: nowMs(),
-    });
-  }
-  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  runAfterCommit(deps, 'emitRuntimeBuildSpan', () =>
-    emitRuntimeBuildSpan(db, buildRow.id, 'failed'),
+  throw new HttpError(
+    410,
+    `step ${stepRow.id} cannot fail: the legacy step table was retired`,
+    'step-surface-retired',
   );
-  if (
-    todoRow &&
-    todoRow.latestBuildId === buildRow.id &&
-    todoRow.archivedAt === null &&
-    canTransitionPhase(todoRow.phase, 'failed')
-  ) {
-    setTodoPhase(deps, todoRow.id, 'failed');
-  }
 }
 
 export function failStepWithEvents(
   deps: BuildDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: StepRow,
   reason: string,
   failure?: StepFailureMeta,
 ): void {
   applyStepFailure(deps, stepRow, reason, undefined, failure);
-  const failedBuild = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (failedBuild) publishBuild(deps, failedBuild);
-  const failedStep = deps.db.select().from(step).where(eq(step.id, stepRow.id)).get();
-  if (failedStep) {
-    deps.convHub?.publishStep(stepRow.buildId, {
-      id: failedStep.id,
-      buildId: failedStep.buildId,
-      kind: failedStep.kind,
-      machineId: failedStep.machineId,
-      createdAt: failedStep.createdAt,
-      status: failedStep.status,
-      checkpointCommit: failedStep.checkpointCommit,
-      skillInjection: readSkillInjection(deps.db, failedStep.id).skillInjection,
-    });
-  }
 }

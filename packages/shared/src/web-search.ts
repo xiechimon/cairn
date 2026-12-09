@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
-export const WEB_SEARCH_TOOL_NAME = 'web_search';
 export const WEB_EXA_KEY_SECRET = 'EXA_API_KEY';
 export const WEB_BRAVE_KEY_SECRET = 'BRAVE_SEARCH_API_KEY';
-export const WEB_SEARCH_BUDGET_EXHAUSTED = 'search budget exhausted';
-
 export const webProviderSchema = z.enum(['exa', 'brave']);
 export type WebProvider = z.infer<typeof webProviderSchema>;
 

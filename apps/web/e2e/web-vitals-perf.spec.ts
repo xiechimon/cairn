@@ -429,34 +429,7 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
           });
         }
         if (path === '/api/todos/todo-1') return json(retryTodo);
-        if (path === '/api/builds/build-1') {
-          return json({ id: 'build-1', todoId: 'todo-1', status: 'failed', errorMessage: 'boom' });
-        }
-        if (path === '/api/builds/build-1/steps') {
-          return json([{ id: 'step-1', buildId: 'build-1', kind: 'build', status: 'failed', machineId: 'm-ready' }]);
-        }
-        if (path === '/api/builds/build-1/retry-now' && route.request().method() === 'POST') {
-          return json({ delegated: true, mode: 'restarted' });
-        }
         if (path === '/api/todos/todo-run') return json(runningTodo);
-        if (path === '/api/builds/build-run') {
-          return json({ id: 'build-run', todoId: 'todo-run', status: 'running', errorMessage: null });
-        }
-        if (path === '/api/builds/build-run/steps') {
-          return json([{ id: 'step-run', buildId: 'build-run', kind: 'session', status: 'claimed', machineId: 'm-ready' }]);
-        }
-        if (path === '/api/builds/build-run/stop' && route.request().method() === 'POST') {
-          return json({ delegated: true });
-        }
-        if (/^\/api\/conversations\/build-[^/]+\/messages$/.test(path)) {
-          return json({
-            messages: [{ id: 'u1', role: 'user', content: 'Fix bug', createdAt: 1000 }],
-            nextCursor: null,
-          });
-        }
-        if (path === '/api/todos/todo-1/messages' && route.request().method() === 'POST') {
-          return json({ conversationId: 'build-1' });
-        }
         return undefined;
       },
     );
@@ -521,33 +494,6 @@ test.describe('C35: INP <= 200ms across interactions under 400ms slow network', 
     await page.getByRole('radio', { name: '浅色' }).click();
     await page.getByRole('radio', { name: '深色' }).click();
     allSamples.push(...(await assertInpBudget(page, 'settings rows', inpBudget)));
-
-    await page.goto('/app?thread=todo-1');
-    const sidePanel = page.getByTestId('side-chat-panel');
-    await expect(sidePanel.getByTestId('side-chat-action')).toBeVisible();
-    await resetInpCounter(page);
-    await sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }).click();
-    await expect(
-      sidePanel.getByTestId('side-chat-action').getByRole('button', { name: '立即重试' }),
-      'C35: thread action pending state must paint within 200ms',
-    ).toBeDisabled({ timeout: 200 });
-    const threadInput = sidePanel.locator('[data-testid="composer-card"] [data-compose-target]');
-    await threadInput.click();
-    await page.keyboard.type('Reply INP', { delay: 20 });
-    await threadInput.press('Enter');
-    await expect(
-      sidePanel.getByTestId('user-bubble').filter({ hasText: 'Reply INP' }),
-      'C35: thread optimistic bubble must paint within 200ms',
-    ).toBeVisible({ timeout: 200 });
-    allSamples.push(...(await assertInpBudget(page, 'thread panel (confirm)', inpBudget)));
-
-    await page.goto('/app?thread=todo-run');
-    const stopBtn = page.getByTestId('side-chat-panel').locator('.composer-stop');
-    await expect(stopBtn).toBeVisible();
-    await resetInpCounter(page);
-    await stopBtn.click();
-    await expect(stopBtn, 'C35: thread stop pending state must paint within 200ms').toBeDisabled({ timeout: 200 });
-    allSamples.push(...(await assertInpBudget(page, 'thread panel (stop)', inpBudget)));
 
     allSamples.sort((a, b) => a - b);
     const overallP98 =
@@ -622,42 +568,5 @@ test.describe('C37: Core Web Vitals LCP <= 2.5s and load CLS <= 0.1 on fixture s
     await page.goto('/app/settings/account?scenario=01');
     await expect(page.getByTestId('account-appearance')).toBeVisible();
     await readSurfaceVitals(page, 'Settings account');
-
-    await page.goto('/app?scenario=home-c&thread=home-c-review');
-    await expect(page.getByTestId('side-chat-panel').getByTestId('transcript-col')).toBeVisible();
-    await readSurfaceVitals(page, 'Thread panel direct open');
-  });
-
-  test('switching threads in tasks panel paints useful content within 2.5s', async ({ page }) => {
-    await page.goto('/app?scenario=home-c&pane=tasks');
-    const panel = page.getByRole('complementary', { name: '任务' });
-    await expect(panel.getByTestId('tasks-section').first()).toBeVisible();
-
-    const switches = [
-      { title: 'Fold finished turns into purpose and duration', id: 'home-c-review' },
-      { title: 'Push for finished threads', id: 'home-c-working-a' },
-      { title: 'Connect a Claude subscription token', id: 'home-c-confirm' },
-    ];
-
-    for (const target of switches) {
-      const row = panel.locator('[data-slot="task-row"]', { hasText: target.title });
-      await expect(row).toBeVisible();
-      const start = await page.evaluate(() => performance.now());
-      await row.click();
-      await expect(page.locator(`[data-testid="side-chat"][data-todo-id="${target.id}"]`)).toBeVisible();
-      await expect(page.getByTestId('side-chat-panel').getByTestId('transcript-col')).toBeVisible();
-      const elapsed = await page.evaluate(
-        (t0) =>
-          new Promise<number>((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - t0))),
-          ),
-        start,
-      );
-      console.log(`[C37] thread switch (${target.id}): ${elapsed.toFixed(1)}ms`);
-      expect(
-        elapsed,
-        `C37: thread switch to ${target.id} took ${elapsed.toFixed(1)}ms (> ${LCP_BUDGET_MS}ms)`,
-      ).toBeLessThanOrEqual(LCP_BUDGET_MS);
-    }
   });
 });

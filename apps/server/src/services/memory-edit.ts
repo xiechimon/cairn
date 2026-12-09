@@ -9,13 +9,12 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefThread, memoryEdit, memoryEditReceipt, step, stopPending } from '../db/schema.js';
+import { chiefThread, memoryEdit, memoryEditReceipt } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { ChiefDeps } from './chief.js';
 import { enqueueChiefStep, ensureChief } from './chief.js';
 import { wakeCoordinator } from './coordinator-context.js';
-import { signalCoordinator } from './coordinator-signal.js';
 import { executeMemoryDocumentTool, type MemoryDocumentOwner } from './memory-documents.js';
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
@@ -293,8 +292,8 @@ export function stopMemoryEdit(
   editId: string,
   attempt?: number,
 ): MemoryEditRecord {
-  let signal: string | null = null;
-  let threadId: string | null = null;
+  // Legacy stop tracking is retired, so there is no running executor to
+  // signal; only the memory-edit record changes state.
   const record = deps.db.transaction((tx) => {
     const row = requireEditRow(tx, teamId, editId);
     if (attempt !== undefined && attempt !== row.attempt)
@@ -307,40 +306,8 @@ export function stopMemoryEdit(
       .set({ status, failureReason: 'stopped by owner', updatedAt: nowMs() })
       .where(eq(memoryEdit.id, row.id))
       .run();
-    const running = tx
-      .select()
-      .from(step)
-      .where(eq(step.id, row.stepId ?? ''))
-      .get();
-    if (running !== undefined) {
-      if (running.status === 'pending' || running.status === 'waiting_quota') {
-        tx.update(step)
-          .set({ status: 'stopped', finishedAt: nowMs() })
-          .where(eq(step.id, running.id))
-          .run();
-      } else if (running.status === 'claimed') {
-        tx.insert(stopPending)
-          .values({
-            conversationId: row.threadId,
-            stepId: running.id,
-            discard: false,
-            createdAt: nowMs(),
-          })
-          .onConflictDoUpdate({
-            target: stopPending.conversationId,
-            set: { stepId: running.id, discard: false, createdAt: nowMs() },
-          })
-          .run();
-        signal = running.id;
-        threadId = row.threadId;
-      }
-    }
     return toMemoryEditRecord(tx, { ...row, status });
   });
-  if (signal !== null) {
-    deps.machineHub?.stopSignal(teamId, signal);
-    if (threadId !== null) signalCoordinator(threadId, 'stop');
-  }
   return record;
 }
 
@@ -373,16 +340,6 @@ export function executeMemoryEditTool(
       throw new HttpError(409, `memory edit ${editId} is ${edit.status}`);
     }
     const mutating = name !== 'memories';
-    if (mutating) {
-      const stopping = tx
-        .select({ conversationId: stopPending.conversationId })
-        .from(stopPending)
-        .where(eq(stopPending.conversationId, edit.threadId))
-        .get();
-      if (stopping !== undefined) {
-        throw new HttpError(409, `memory edit ${editId} is stopping`);
-      }
-    }
     const scopedOwner = edit.projectId === null ? owner : { ...owner, projectId: edit.projectId };
     const scope =
       typeof params.scope === 'string' ? params.scope : (scopedOwner.projectId ?? 'team');

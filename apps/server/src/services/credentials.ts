@@ -6,11 +6,10 @@ import {
   type ProviderCompat,
   type ProviderModel,
   type SecretBox,
-  stepTakesSecrets,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { apiKey, build, chief, chiefThread, step, todo } from '../db/schema.js';
+import { apiKey, chief, chiefThread, session, todo } from '../db/schema.js';
 import { notFound } from '../lib/errors.js';
 import { hashCredential } from '../lib/hash.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
@@ -19,10 +18,8 @@ import { openAntigravitySubscription } from './antigravity-subscriptions.js';
 import { openClaudeSubscription } from './claude-subscriptions.js';
 import { openDevinSubscription } from './devin-subscriptions.js';
 import { openProviderKey, type ProviderDeps } from './providers.js';
-import { coordinatorProfile, profileForStep } from './routing-rules.js';
-import { openSecretValues, type SecretDeps } from './secrets.js';
-import { readQuota } from './step-groups/quota.js';
-import { readSubscription } from './step-groups/subscription.js';
+import { coordinatorProfile } from './routing-rules.js';
+import type { SecretDeps } from './secrets.js';
 
 export interface CredentialsDeps {
   db: Db;
@@ -36,7 +33,7 @@ export interface StepGitScope {
 
 export function issueStepGitCredential(
   deps: { db: Db; box: Pick<KeySecretBox, 'keyBytes'> },
-  input: { teamId: string; stepId: string; claimedAt: number | null },
+  input: { teamId: string; stepId: string; claimedAt: number | null; runEpoch?: number },
 ): { username: string; password: string } {
   const plaintext = `${BRAND.apiKeyPrefix}${createHmac('sha256', deps.box.keyBytes)
     .update(`step-git-key-v1\0${input.stepId}\0${input.claimedAt ?? 0}`)
@@ -48,7 +45,7 @@ export function issueStepGitCredential(
   if (
     existing.length !== 1 ||
     existing[0]?.keyHash !== hash ||
-    existing[0]?.claimGeneration !== input.claimedAt
+    existing[0]?.claimGeneration !== (input.runEpoch ?? input.claimedAt)
   ) {
     deps.db.delete(apiKey).where(eq(apiKey.name, name)).run();
     deps.db
@@ -64,18 +61,11 @@ export function issueStepGitCredential(
         keyHash: hash,
         masked: maskApiKey(plaintext),
         createdAt: nowMs(),
-        claimGeneration: input.claimedAt,
+        claimGeneration: input.runEpoch ?? input.claimedAt,
       })
       .run();
   }
   return { username: 'git', password: plaintext };
-}
-
-export function revokeStepGitCredential(deps: { db: Db }, stepId: string): void {
-  deps.db
-    .delete(apiKey)
-    .where(eq(apiKey.name, stepGitKeyName(stepId)))
-    .run();
 }
 
 const STEP_GIT_KEY_PREFIX = 'git-step-';
@@ -115,20 +105,21 @@ export function resolveGitAuth(db: Db, secretHash: Buffer): ResolvedGitAuth | nu
     if (row === undefined) return null;
     const stepId = stepIdOfGitKey(row.name);
     if (stepId === null) return { keyId: row.id, stepScope: null };
-    const scope = tx
-      .select({ projectId: todo.projectId, buildId: build.id, claimedAt: step.claimedAt })
-      .from(step)
-      .innerJoin(build, eq(build.id, step.buildId))
-      .innerJoin(todo, eq(todo.id, build.todoId))
-      .where(and(eq(step.id, stepId), eq(step.status, 'claimed')))
+    const scoped = tx
+      .select({ projectId: todo.projectId, status: session.status, runEpoch: session.runEpoch })
+      .from(session)
+      .innerJoin(todo, eq(todo.latestBuildId, session.id))
+      .where(and(eq(session.id, stepId), eq(session.kind, 'worker')))
       .get();
     if (
-      scope === undefined ||
+      scoped === undefined ||
       row.claimGeneration === null ||
-      row.claimGeneration !== scope.claimedAt
-    )
+      row.claimGeneration !== scoped.runEpoch ||
+      !['opening', 'active', 'warm_idle'].includes(scoped.status)
+    ) {
       return null;
-    return { keyId: row.id, stepScope: { projectId: scope.projectId, buildId: scope.buildId } };
+    }
+    return { keyId: row.id, stepScope: { projectId: scoped.projectId, buildId: stepId } };
   });
 }
 
@@ -149,73 +140,6 @@ export interface StepCredentialBundle {
   } | null;
   secrets: Record<string, string>;
   git: null;
-}
-
-export function resolveStepCredentials(
-  deps: CredentialsDeps,
-  stepId: string,
-): StepCredentialBundle {
-  const core = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!core) throw notFound(`step ${stepId}`);
-  const stepRow = { ...core, ...readQuota(deps.db, stepId), ...readSubscription(deps.db, stepId) };
-  const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (!buildRow) throw notFound(`build ${stepRow.buildId}`);
-  const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (!todoRow) throw notFound(`todo ${buildRow.todoId}`);
-
-  const agentRow = profileForStep(deps.db, todoRow, stepRow.kind);
-
-  const boxDeps: ProviderDeps & SecretDeps = deps;
-  let provider: StepCredentialBundle['provider'] = null;
-  const providerId =
-    stepRow.fallback?.model?.provider ?? stepRow.ranModel?.provider ?? agentRow?.provider ?? null;
-  const modelId =
-    stepRow.fallback?.model?.modelId ?? stepRow.ranModel?.modelId ?? agentRow?.modelId ?? null;
-  if (agentRow && providerId) {
-    const opened = openProviderKey(boxDeps, todoRow.teamId, providerId);
-    if (opened) {
-      provider = {
-        providerId: opened.row.providerId,
-        label: opened.row.label,
-        baseUrl: opened.row.baseUrl,
-        api: opened.row.api,
-        authHeader: opened.row.authHeader,
-        compat: opened.row.compat,
-        apiKey: opened.apiKey,
-        models: opened.row.models,
-        modelId,
-      };
-    }
-  }
-
-  const secrets =
-    agentRow && stepTakesSecrets(stepRow.kind)
-      ? openSecretValues(boxDeps, todoRow.teamId, agentRow.secrets, todoRow.projectId)
-      : {};
-
-  return {
-    provider,
-    secrets,
-    git: null,
-    claudeSubscriptionToken: openClaudeSubscription(
-      deps,
-      todoRow.teamId,
-      stepRow.fallback?.model?.provider ?? stepRow.ranModel?.provider ?? agentRow?.provider,
-      stepRow.claudeSubscriptionId,
-    ),
-    devinToken: openDevinSubscription(
-      deps,
-      todoRow.teamId,
-      stepRow.fallback?.model?.provider ?? stepRow.ranModel?.provider ?? agentRow?.provider,
-      stepRow.devinSubscriptionId,
-    ),
-    antigravityToken: openAntigravitySubscription(
-      deps,
-      todoRow.teamId,
-      stepRow.fallback?.model?.provider ?? stepRow.ranModel?.provider ?? agentRow?.provider,
-      stepRow.antigravitySubscriptionId,
-    ),
-  };
 }
 
 export interface ChiefBoundSubscriptions {

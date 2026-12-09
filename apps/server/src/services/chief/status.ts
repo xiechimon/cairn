@@ -5,48 +5,21 @@ import type {
   ChiefThread,
   ChiefWatch,
 } from '@cairn/shared';
-import {
-  isChannelGreetingPrompt,
-  isRegisteredMachine,
-  orchestratedTodoIdOf,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
-  UNSTARTED_STEP_STATUSES,
-} from '@cairn/shared';
+import { orchestratedTodoIdOf } from '@cairn/shared';
 import { and, asc, desc, eq, inArray, isNull, like, notLike, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import {
-  antigravitySubscription,
-  chief,
-  chiefMessage,
-  chiefThread,
-  claudeSubscription,
-  devinSubscription,
-  machine,
-  project,
-  step,
-  todo,
-} from '../../db/schema.js';
-import { nowMs } from '../../lib/ids.js';
+import { chief, chiefThread, coordinatorInput, machine, todo } from '../../db/schema.js';
 import { activeAntigravitySource } from '../antigravity-subscriptions.js';
 import { notChiefSideThread } from '../chief-rows.js';
 import { type ChiefDeps, ensureChief, type ThreadRow } from '../chief-store.js';
 import { chiefPendingMessages, chiefWaitingRerun, hasRunningChiefTurn } from '../chief-turns.js';
-import { hasActiveClaudeSubscription } from '../claude-subscriptions.js';
 import {
   channelUsageSummary,
-  coordinatorInServerEnabled,
   coordinatorRunsOnPi,
   lastTurnContext,
 } from '../coordinator-context.js';
-import { hasActiveDevinSubscription } from '../devin-subscriptions.js';
-import {
-  antigravityUsesHostLogin,
-  runtimeGatePasses,
-  stepRuntimeFor,
-} from '../dispatch-eligibility.js';
+import { antigravityUsesHostLogin, runtimeGatePasses } from '../dispatch-eligibility.js';
 import { coordinatorProfile } from '../routing-rules.js';
-import { readQuota } from '../step-groups/quota.js';
-import { stepQueueProjector } from '../step-queue.js';
 import { coordinatorRecordOf, getChiefThread, toChiefRecord, turnErrorOf } from './helpers.js';
 
 function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
@@ -61,20 +34,22 @@ function refreshWatches(deps: ChiefDeps, watches: ChiefWatch[]): ChiefWatch[] {
 }
 
 function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['orchestration'] {
-  const steps = deps.db
-    .select({ machineId: step.machineId, status: step.status })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
+  // Pending/consumed coordinator inputs replace the retired chief step queue as the source of
+  // queued and running Coordinator turns.
+  const rows = deps.db
+    .select({ state: coordinatorInput.state, activeRun: chiefThread.activeRun })
+    .from(coordinatorInput)
+    .innerJoin(chiefThread, eq(chiefThread.id, coordinatorInput.threadId))
     .where(
       and(
-        eq(step.kind, 'chief'),
         eq(chiefThread.teamId, teamId),
         notLike(chiefThread.id, 'chief-memory-%'),
-        inArray(step.status, ['pending', 'claimed']),
+        inArray(coordinatorInput.state, ['pending', 'consumed']),
       ),
     )
     .all();
   const agentRow = coordinatorProfile(deps.db, teamId);
+  const home = agentRow?.machineId ?? null;
   const counts = new Map<string, { running: number; waiting: number }>();
   const bump = (machineId: string): { running: number; waiting: number } => {
     let entry = counts.get(machineId);
@@ -84,13 +59,12 @@ function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['
     }
     return entry;
   };
-  for (const s of steps) {
-    if (s.status === 'claimed') {
-      if (s.machineId !== null) bump(s.machineId).running += 1;
+  for (const row of rows) {
+    if (home === null) continue;
+    if (row.state === 'consumed' || row.activeRun !== null) {
+      bump(home).running += 1;
       continue;
     }
-    const home = agentRow?.machineId ?? null;
-    if (home === null) continue;
     const machineRow = deps.db.select().from(machine).where(eq(machine.id, home)).get();
     const offline = machineRow === undefined || !machineRow.online;
     if (
@@ -101,7 +75,7 @@ function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['
     bump(home).waiting += 1;
   }
   return {
-    homeMachineId: agentRow?.machineId ?? null,
+    homeMachineId: home,
     activity: [...counts.entries()].map(([machineId, { running, waiting }]) => ({
       machineId,
       running,
@@ -110,160 +84,52 @@ function chiefOrchestration(deps: ChiefDeps, teamId: string): ChiefGetResponse['
   };
 }
 
-function outageModelLabel(model: {
-  provider: string | null;
-  modelId: string | null;
-}): string | null {
-  return model.provider !== null && model.modelId !== null
-    ? `${model.provider}/${model.modelId}`
-    : null;
-}
-
-function isParkedChiefStep(row: typeof step.$inferSelect, now: number): boolean {
-  if (row.status === 'waiting_quota') return true;
-  return (
-    row.status === 'pending' &&
-    row.holdReason === 'quota' &&
-    row.holdUntil !== null &&
-    row.holdUntil > now
-  );
-}
-
-function outageReasonFromQueue(
-  queue: ReturnType<ReturnType<typeof stepQueueProjector>['chiefTurnQueueOf']>,
-  needsRunner: boolean,
-): { reason: ChiefOutage['reason']; retryAt: number | null } | null {
-  if (queue == null) return null;
-  const blocked = queue.blocked?.kind;
-  if (blocked === 'claude-rate-limited') return { reason: 'quota', retryAt: null };
-  if (
-    blocked === 'claude-logged-out' ||
-    blocked === 'devin-subscription' ||
-    blocked === 'antigravity-subscription'
-  ) {
-    return { reason: 'subscription', retryAt: null };
-  }
-  if (needsRunner && (blocked === 'machine-offline' || blocked === 'no-computer')) {
-    return { reason: 'runner-offline', retryAt: null };
-  }
-  return null;
+function outageModel(
+  profile: { provider: string | null; modelId: string | null } | null,
+): string | null {
+  if (profile?.modelId != null) return profile.modelId;
+  return profile?.provider ?? null;
 }
 
 function chiefOutage(db: Db, chiefId: string, threadId: string | null = null): ChiefOutage | null {
-  const now = nowMs();
-  const unstarted = db
-    .select({ stepRow: step, projectId: chiefThread.projectId })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(
-      and(
-        eq(chiefThread.chiefId, chiefId),
-        eq(step.kind, 'chief'),
-        inArray(step.status, [...UNSTARTED_STEP_STATUSES]),
-        ...(threadId === null ? [] : [eq(step.buildId, threadId)]),
-      ),
-    )
-    .orderBy(sql`${step.createdAt} desc`)
-    .all();
   const chiefRow = db.select().from(chief).where(eq(chief.id, chiefId)).get();
-  const parked = unstarted.find((row) => isParkedChiefStep(row.stepRow, now));
-  if (parked !== undefined) {
-    const latest = { ...parked.stepRow, ...readQuota(db, parked.stepRow.id) };
-    const agentRow = chiefRow
-      ? coordinatorProfile(db, chiefRow.teamId, parked.projectId, parked.stepRow.buildId)
-      : null;
-    const ran = latest.ranModel ??
-      latest.fallback?.model ?? {
-        provider: agentRow?.provider ?? null,
-        modelId: agentRow?.modelId ?? null,
-      };
-    return {
-      reason: latest.status === 'waiting_quota' ? (latest.quotaBlock?.kind ?? 'quota') : 'quota',
-      model: outageModelLabel(ran),
-      retryAt:
-        latest.status === 'waiting_quota'
-          ? (latest.quotaBlock?.probeAt ?? null)
-          : (latest.holdUntil ?? null),
-    };
-  }
-  if (!chiefRow) return null;
-  const projector = stepQueueProjector(db, chiefRow.teamId);
-  const seenThreads = new Set<string>();
-  for (const row of unstarted) {
-    if (seenThreads.has(row.stepRow.buildId)) continue;
-    seenThreads.add(row.stepRow.buildId);
-    const threadAgent = coordinatorProfile(db, chiefRow.teamId, row.projectId, row.stepRow.buildId);
-    const needsRunner =
-      threadAgent == null ||
-      !coordinatorInServerEnabled() ||
-      stepRuntimeFor(threadAgent.provider) !== 'pi' ||
-      threadAgent.machineId !== null;
-    const queued = outageReasonFromQueue(
-      projector.chiefTurnQueueOf(row.stepRow.buildId),
-      needsRunner,
-    );
-    if (queued !== null) {
-      return {
-        reason: queued.reason,
-        model: threadAgent
-          ? outageModelLabel({ provider: threadAgent.provider, modelId: threadAgent.modelId })
-          : null,
-        retryAt: queued.retryAt,
-      };
+  if (chiefRow === undefined) return null;
+  const threadRow =
+    threadId === null
+      ? undefined
+      : db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+  const profile = coordinatorProfile(
+    db,
+    chiefRow.teamId,
+    threadRow?.projectId ?? null,
+    threadRow?.id ?? null,
+  );
+  const model = outageModel(profile);
+  if (profile?.provider === 'antigravity') {
+    const source = activeAntigravitySource(db, chiefRow.teamId);
+    if (source.kind === 'none' || (source.kind === 'host' && source.login.status !== 'ok')) {
+      return { reason: 'subscription', model, retryAt: null };
     }
   }
-  const agentRow = coordinatorProfile(db, chiefRow.teamId, null);
-  if (!agentRow) return null;
-  const model = outageModelLabel({ provider: agentRow.provider, modelId: agentRow.modelId });
-  const runtime = stepRuntimeFor(agentRow.provider);
-  if (
-    runtime === 'claude-code' &&
-    !hasActiveClaudeSubscription({ db }, chiefRow.teamId) &&
-    db
-      .select({ id: claudeSubscription.id })
-      .from(claudeSubscription)
-      .where(eq(claudeSubscription.teamId, chiefRow.teamId))
-      .get() !== undefined
-  ) {
-    return { reason: 'subscription', model, retryAt: null };
-  }
-  if (
-    runtime === 'devin' &&
-    !hasActiveDevinSubscription({ db }, chiefRow.teamId) &&
-    db
-      .select({ id: devinSubscription.id })
-      .from(devinSubscription)
-      .where(eq(devinSubscription.teamId, chiefRow.teamId))
-      .get() !== undefined
-  ) {
-    return { reason: 'subscription', model, retryAt: null };
-  }
-  if (
-    runtime === 'antigravity' &&
-    activeAntigravitySource(db, chiefRow.teamId).kind === 'none' &&
-    db
-      .select({ id: antigravitySubscription.id })
-      .from(antigravitySubscription)
-      .where(eq(antigravitySubscription.teamId, chiefRow.teamId))
-      .get() !== undefined
-  ) {
-    return { reason: 'subscription', model, retryAt: null };
-  }
-  if (!coordinatorInServerEnabled() || runtime !== 'pi') {
-    const runners = db
-      .select({
-        online: machine.online,
-        kind: machine.kind,
-        lastSeenAt: machine.lastSeenAt,
-        tokenHash: machine.tokenHash,
-      })
-      .from(machine)
-      .where(and(eq(machine.teamId, chiefRow.teamId), isNull(machine.retiredAt)))
-      .all()
-      .filter((row) => isRegisteredMachine(row));
-    if (runners.length > 0 && !runners.some((row) => row.online)) {
+  const home = profile?.machineId ?? null;
+  if (home !== null) {
+    const machineRow = db.select().from(machine).where(eq(machine.id, home)).get();
+    if (
+      machineRow === undefined ||
+      machineRow.retiredAt !== null ||
+      !machineRow.online ||
+      !runtimeGatePasses(
+        machineRow,
+        profile?.provider,
+        antigravityUsesHostLogin(db, chiefRow.teamId),
+      )
+    ) {
       return { reason: 'runner-offline', model, retryAt: null };
     }
+  }
+  const turnError = threadRow === undefined ? null : turnErrorOf(db, threadRow.id);
+  if (turnError !== null && /rate.?limit|quota|usage limit/i.test(turnError)) {
+    return { reason: 'quota', model, retryAt: null };
   }
   return null;
 }
@@ -293,10 +159,7 @@ export function getChiefEnvelope(
   };
 }
 
-export function toChiefThreadRecord(
-  row: ThreadRow,
-  turnQueue?: ChiefThread['turnQueue'],
-): ChiefThread {
+export function toChiefThreadRecord(row: ThreadRow): ChiefThread {
   return {
     id: row.id,
     chiefId: row.chiefId,
@@ -312,104 +175,58 @@ export function toChiefThreadRecord(
     toolDefHashes: row.toolDefHashes,
     toolResultHashes: row.toolResultHashes,
     activeRun: row.activeRun,
-    ...(turnQueue !== undefined ? { turnQueue } : {}),
   };
 }
 
-export function toLiveChiefThreadRecord(
-  db: Db,
-  teamId: string,
-  row: ThreadRow,
-  projector: ReturnType<typeof stepQueueProjector> = stepQueueProjector(db, teamId),
-): ChiefThread {
+export function toLiveChiefThreadRecord(db: Db, _teamId: string, row: ThreadRow): ChiefThread {
   return {
-    ...toChiefThreadRecord(row, projector.chiefTurnQueueOf(row.id)),
+    ...toChiefThreadRecord(row),
     turnRunning: hasRunningChiefTurn(db, row.id),
     waitingRerun: chiefWaitingRerun(db, row.id),
   };
 }
 
 export function retryableGreetingStep(
-  deps: ChiefDeps,
-  thread: ThreadRow,
+  _deps: ChiefDeps,
+  _thread: ThreadRow,
 ): { id: string; prompt: string } | undefined {
-  if (thread.projectId === null || thread.archivedAt !== null || thread.activeRun !== null)
-    return undefined;
-  const picked = deps.db.select().from(project).where(eq(project.id, thread.projectId)).get();
-  if (picked === undefined || picked.teamId !== thread.teamId || picked.archivedAt !== null)
-    return undefined;
-  const messages = deps.db
-    .select({ id: chiefMessage.id, role: chiefMessage.role, origin: chiefMessage.origin })
-    .from(chiefMessage)
-    .where(eq(chiefMessage.threadId, thread.id))
-    .all();
-  if (
-    messages.some(
-      (row) =>
-        row.role === 'assistant' ||
-        (row.role === 'user' &&
-          (row.origin === null || row.origin === 'user') &&
-          !row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)),
-    )
-  )
-    return undefined;
-  const turns = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, thread.id), eq(step.kind, 'chief')))
-    .orderBy(asc(step.createdAt), sql`rowid`)
-    .all();
-  const original = turns[0];
-  const latest = turns.at(-1);
-  const prompt = original?.prompt;
-  if (
-    prompt == null ||
-    latest === undefined ||
-    !isChannelGreetingPrompt(prompt) ||
-    turns.some(
-      (turn) =>
-        turn.status !== 'failed' ||
-        turn.prompt !== prompt ||
-        (turn.ownerMessageIds?.length ?? 0) > 0,
-    )
-  )
-    return undefined;
-  return { id: latest.id, prompt };
+  // Greeting retry depended on the failed/pending state of the retired chief step row. That state
+  // is gone, so a greeting is no longer retryable through this path.
+  return undefined;
 }
 
-type OrchestrationStepRow = Pick<typeof step.$inferSelect, 'id' | 'status' | 'prompt'>;
+type OrchestrationStepRow = { id: string; status: string; prompt: string | null };
 
 const ORCHESTRATION_SCAN_BATCH = 8;
 export const ORCHESTRATE_REQUEST_MARK = '\n\n编排请求：[';
 
 function latestOrchestrationStep(db: Db, threadId: string): OrchestrationStepRow | undefined {
   const candidates = db
-    .select({ id: step.id, status: step.status, prompt: step.prompt })
-    .from(step)
+    .select({
+      id: coordinatorInput.stepId,
+      state: coordinatorInput.state,
+      prompt: coordinatorInput.content,
+    })
+    .from(coordinatorInput)
     .where(
       and(
-        eq(step.buildId, threadId),
-        eq(step.kind, 'chief'),
-        like(step.prompt, `%${ORCHESTRATE_REQUEST_MARK}%`),
+        eq(coordinatorInput.threadId, threadId),
+        like(coordinatorInput.content, `%${ORCHESTRATE_REQUEST_MARK}%`),
       ),
     )
-    .orderBy(desc(step.createdAt), sql`rowid desc`);
+    .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`);
   for (let offset = 0; ; offset += ORCHESTRATION_SCAN_BATCH) {
     const batch = candidates.limit(ORCHESTRATION_SCAN_BATCH).offset(offset).all();
     const found = batch.find((row) => orchestratedTodoIdOf(row.prompt) !== null);
-    if (found !== undefined) return found;
+    if (found !== undefined) return { ...found, status: found.state };
     if (batch.length < ORCHESTRATION_SCAN_BATCH) return undefined;
   }
 }
 
-const ORCHESTRATION_STATE_OF_STATUS: Partial<
-  Record<(typeof step.$inferSelect)['status'], ChiefOrchestration['state']>
-> = {
+const ORCHESTRATION_STATE_OF_STATUS: Partial<Record<string, ChiefOrchestration['state']>> = {
   pending: 'queued',
-  waiting_quota: 'queued',
-  claimed: 'running',
-  failed: 'failed',
-  stopped: 'failed',
+  consumed: 'running',
+  released: 'failed',
 };
 
 function orchestrationOf(
@@ -423,36 +240,29 @@ function orchestrationOf(
   return { todoId, state, error: state === 'failed' ? turnErrorOf(db, latest.id) : null };
 }
 
-export function chiefThreadView(
-  deps: ChiefDeps,
-  teamId: string,
-  r: ThreadRow,
-  projector?: ReturnType<typeof stepQueueProjector>,
-): ChiefThread {
+export function chiefThreadView(deps: ChiefDeps, teamId: string, r: ThreadRow): ChiefThread {
   const record = {
-    ...toLiveChiefThreadRecord(deps.db, teamId, r, projector),
+    ...toLiveChiefThreadRecord(deps.db, teamId, r),
     pending: chiefPendingMessages(deps.db, r.id),
   };
   const latest = deps.db
-    .select({ id: step.id, status: step.status })
-    .from(step)
-    .where(and(eq(step.buildId, r.id), eq(step.kind, 'chief')))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
+    .select({ id: coordinatorInput.stepId })
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, r.id))
+    .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`)
     .limit(1)
     .get();
   return {
     ...record,
     archived: r.archivedAt !== null,
-    lastTurnError: latest?.status === 'failed' ? turnErrorOf(deps.db, latest.id) : null,
-    retryGreetingStepId:
-      latest?.status === 'failed' ? (retryableGreetingStep(deps, r)?.id ?? null) : null,
+    lastTurnError: latest === undefined ? null : turnErrorOf(deps.db, latest.id),
+    retryGreetingStepId: null,
     orchestration: orchestrationOf(deps.db, latestOrchestrationStep(deps.db, r.id)),
   };
 }
 
 export function listChiefThreads(deps: ChiefDeps, teamId: string): ChiefThread[] {
   const chiefRow = ensureChief(deps, teamId);
-  const projector = stepQueueProjector(deps.db, teamId);
   return deps.db
     .select()
     .from(chiefThread)
@@ -465,5 +275,5 @@ export function listChiefThreads(deps: ChiefDeps, teamId: string): ChiefThread[]
     )
     .orderBy(sql`${chiefThread.projectId} is not null`, asc(chiefThread.createdAt))
     .all()
-    .map((row) => chiefThreadView(deps, teamId, row, projector));
+    .map((row) => chiefThreadView(deps, teamId, row));
 }

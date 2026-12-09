@@ -129,6 +129,8 @@ export const todoRecordSchema = z.object({
   orderIndex: z.number(),
   githubLabelIds: z.array(recordId).optional(),
   latestBuildId: recordId.nullable(),
+  /** Same value as `latestBuildId` when that id is a live OAR worker session. */
+  oarSessionId: recordId.nullable().optional(),
   lastRunAt: epochMs.nullable(),
   hasChanges: z.boolean(),
   hasPlan: z.boolean(),

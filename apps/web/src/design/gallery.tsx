@@ -2,7 +2,6 @@ import { cn } from 'cn';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { SegmentedRadio } from '../components/segmented.js';
-import { AutomationSection } from './components-automation.js';
 import {
   AvatarSection,
   ConversationSection,
@@ -31,9 +30,6 @@ import { StoneSection, ThreadCardSection, ThreadRowSection } from './components-
 import {
   PermissionSection,
   PlanSection,
-  PrBarSection,
-  PrCardSection,
-  PrListSection,
   ScheduledSection,
   TaskRowSection,
 } from './components-threads.js';
@@ -53,7 +49,6 @@ import { AccountsSection } from './product-accounts.js';
 import { ProductAddProviderSection } from './product-add-provider.js';
 import { ProductBoardSection } from './product-board.js';
 import { ProductChiefSection } from './product-chief.js';
-import { ProductDetailSection } from './product-detail.js';
 import { ProductOverlaysSection } from './product-overlays.js';
 import { ProductPagesSection } from './product-pages.js';
 import { ProductProviders } from './product-providers.js';
@@ -134,7 +129,6 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
       />
       <ProductProviders>
         <ProductBoardSection />
-        <ProductDetailSection />
         <ProductChiefSection />
         <ProductThreadReplySection />
         <ProductOverlaysSection />
@@ -151,12 +145,8 @@ function GallerySections({ theme }: { theme: GalleryTheme }) {
       <ThreadRowSection />
       <PermissionSection />
       <PlanSection />
-      <PrBarSection />
-      <PrCardSection />
-      <PrListSection />
       <TaskRowSection />
       <ScheduledSection />
-      <AutomationSection />
       <SidebarSection />
       <ProjectsSection />
       <CoordinatorStreamSection />

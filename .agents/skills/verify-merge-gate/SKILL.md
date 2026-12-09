@@ -5,6 +5,10 @@ description: TLA+ model checking for Cairn's local landing, plus a historical mo
 
 # verify-merge-gate
 
+> **Retired (stage 1B-2).** The build/merge closure these models check was removed
+> with the legacy worker/step demolition. The models, configs and evidence stay
+> as history; `coverage.json` lists what the models used to cover, not live files.
+
 Models: `model/MergeGate.tla`, `model/LocalLanding.tla`, `model/RepeatedVerdict.tla`, `model/ReviewHeadCausality.tla` (`model/P*.cfg`, `expected.txt`). Action-to-code correspondence and findings live in [correspondence.md](correspondence.md).
 
 ## When to run

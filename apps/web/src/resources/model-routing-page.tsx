@@ -53,7 +53,7 @@ export function resolveModelRoutingTab(
 
 const EMPTY_SETTINGS: TeamRoutingSettings = { rules: [], policies: [] };
 
-const GRAPH_LEAD_USES: readonly RouteUse[] = ['coordinator', 'session', 'review', 'compaction'];
+const GRAPH_LEAD_USES: readonly RouteUse[] = ['coordinator', 'session', 'review'];
 
 const SUBSCRIPTION_MARKS = {
   'claude-code': ClaudeMark,

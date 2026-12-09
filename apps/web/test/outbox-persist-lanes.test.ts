@@ -86,23 +86,6 @@ test.each(['reply', 'queue', 'stop-and-send'] as const)(
   },
 );
 
-test('task replies are kept in browser storage', async () => {
-  const open = vi.fn(() => ({}));
-  vi.stubGlobal('indexedDB', { open });
-  vi.resetModules();
-  const { enqueueTaskSend } = await import('../src/board/task-outbox.js');
-  enqueueTaskSend({
-    account: 'u/team',
-    todoId: 'todo-1',
-    buildId: 'build-1',
-    text: 'keep me',
-    mode: 'reply',
-    deliver: () => new Promise(() => {}),
-    onFailed: () => {},
-  });
-  expect(open).toHaveBeenCalledWith('cairn-task-outbox', 1);
-});
-
 test('a send older than 10 minutes is not sent again by itself and comes back as unsent', async () => {
   const mem = memoryStore([
     {

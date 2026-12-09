@@ -1,36 +1,134 @@
-import { ACTIVE_STEP_STATUSES, isEndedPhase, MACHINE_WORKSPACE_QUERY_MAX } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, step, todo } from '../db/schema.js';
+import { machine, project, session, todo } from '../db/schema.js';
+import { notFound } from '../lib/errors.js';
 
-export interface ReclaimableWorkspaceDeps {
-  db: Db;
+const ACTIVE_OAR_SESSION_STATUSES = new Set<string>([
+  'opening',
+  'active',
+  'running',
+  'warm_idle',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+]);
+
+const TERMINAL_OAR_SESSION_STATUSES = new Set<string>([
+  'completed',
+  'failed',
+  'aborted',
+  'disposed',
+]);
+
+export interface ReclaimableWorkspacesInput {
+  machineId: string;
   teamId: string;
+  conversationIds?: readonly string[];
 }
 
-export function reclaimableWorkspaceIds(
-  deps: ReclaimableWorkspaceDeps,
-  conversationIds: readonly string[],
+/**
+ * Return workspace/session IDs on `machineId` whose OAR worker sessions are
+ * terminal (`completed`, `failed`, `aborted`, `disposed` without an active sibling
+ * on the same todo) or belong to archived todos/projects.
+ * Strictly excludes active/opening/waiting/rate_limited sessions and other teams.
+ */
+export function listReclaimableMachineWorkspaces(
+  db: Db,
+  input: ReclaimableWorkspacesInput,
 ): string[] {
-  if (conversationIds.length === 0) return [];
-  const unique = [...new Set(conversationIds)].slice(0, MACHINE_WORKSPACE_QUERY_MAX);
-  const rows = deps.db
-    .select({ buildId: build.id, phase: todo.phase, archivedAt: todo.archivedAt })
-    .from(build)
-    .innerJoin(todo, eq(todo.id, build.todoId))
-    .where(and(eq(todo.teamId, deps.teamId), inArray(build.id, unique)))
+  const machineRow = db.select().from(machine).where(eq(machine.id, input.machineId)).get();
+  if (!machineRow || machineRow.teamId !== input.teamId) {
+    throw notFound(`machine ${input.machineId}`);
+  }
+  if (input.conversationIds !== undefined && input.conversationIds.length === 0) {
+    return [];
+  }
+
+  const allTeamWorkers = db
+    .select({
+      id: session.id,
+      teamId: session.teamId,
+      machineId: session.machineId,
+      status: session.status,
+    })
+    .from(session)
+    .where(and(eq(session.teamId, input.teamId), eq(session.kind, 'worker')))
     .all();
-  const ended = rows
-    .filter((row) => row.archivedAt !== null || isEndedPhase(row.phase))
-    .map((row) => row.buildId);
-  if (ended.length === 0) return [];
-  const running = new Set(
-    deps.db
-      .select({ buildId: step.buildId })
-      .from(step)
-      .where(and(inArray(step.buildId, ended), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
+
+  const teamTodos = db
+    .select({
+      id: todo.id,
+      projectId: todo.projectId,
+      latestBuildId: todo.latestBuildId,
+      archivedAt: todo.archivedAt,
+    })
+    .from(todo)
+    .where(eq(todo.teamId, input.teamId))
+    .all();
+
+  const todoByBuildId = new Map<string, (typeof teamTodos)[number]>();
+  for (const t of teamTodos) {
+    if (t.latestBuildId !== null) todoByBuildId.set(t.latestBuildId, t);
+  }
+
+  const archivedProjects = new Set<string>(
+    db
+      .select({ id: project.id, archivedAt: project.archivedAt })
+      .from(project)
+      .where(eq(project.teamId, input.teamId))
       .all()
-      .map((row) => row.buildId),
+      .filter((p) => p.archivedAt !== null)
+      .map((p) => p.id),
   );
-  return ended.filter((id) => !running.has(id));
+
+  const activeTodoIds = new Set<string>();
+  for (const worker of allTeamWorkers) {
+    if (!ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+    const linked = todoByBuildId.get(worker.id);
+    if (linked !== undefined) activeTodoIds.add(linked.id);
+  }
+
+  const filterSet =
+    input.conversationIds === undefined ? null : new Set<string>(input.conversationIds);
+
+  const candidates =
+    filterSet === null
+      ? allTeamWorkers
+      : db
+          .select({
+            id: session.id,
+            teamId: session.teamId,
+            machineId: session.machineId,
+            status: session.status,
+          })
+          .from(session)
+          .where(
+            and(
+              eq(session.teamId, input.teamId),
+              eq(session.kind, 'worker'),
+              inArray(session.id, [...filterSet]),
+            ),
+          )
+          .all();
+
+  const reclaimable: string[] = [];
+  for (const worker of candidates) {
+    if (worker.teamId !== input.teamId) continue;
+    if (worker.machineId !== null && worker.machineId !== input.machineId) continue;
+    if (ACTIVE_OAR_SESSION_STATUSES.has(worker.status)) continue;
+
+    const linkedTodo = todoByBuildId.get(worker.id);
+    if (linkedTodo !== undefined && activeTodoIds.has(linkedTodo.id)) continue;
+
+    const isArchivedTodoOrProject =
+      linkedTodo !== undefined &&
+      (linkedTodo.archivedAt !== null || archivedProjects.has(linkedTodo.projectId));
+
+    if (TERMINAL_OAR_SESSION_STATUSES.has(worker.status) || isArchivedTodoOrProject) {
+      reclaimable.push(worker.id);
+    }
+  }
+  return reclaimable;
 }

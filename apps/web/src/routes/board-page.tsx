@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
@@ -19,7 +19,6 @@ import {
 } from '../board/antigravity-login-banner.js';
 import { AppSidebar } from '../board/app-sidebar.js';
 import type { ArchivedProjectState } from '../board/archived-project-bar.js';
-import { artifactFromOf, artifactTargetOf } from '../board/artifact/artifact-route.js';
 import { BackupBanner } from '../board/backup-banner.js';
 import { ClaudeLoginBanner, useClaudeLoginWarnings } from '../board/claude-login-banner.js';
 import { DevinLoginBanner, useDevinLoginWarnings } from '../board/devin-login-banner.js';
@@ -38,16 +37,9 @@ import { NotificationBanner, useNotificationBanner } from '../board/notify-banne
 import { ProjectNotFound, ProjectsFailed, ProjectsLoading } from '../board/project-not-found.js';
 import { type SuggestableProject, suggestProjects } from '../board/project-suggestions.js';
 import { QuotaNotice, quotaNoticeInfo } from '../board/quota-notice.js';
-import { SideChat } from '../board/side-chat.js';
-import { THREAD_PARAM } from '../board/thread-copy.js';
-import { useCloseThread } from '../board/thread-link.js';
-import { usePanelDocked } from '../board/use-narrow.js';
 import { useTasksView } from '../board/use-tasks-view.js';
-import { PANE_PARAM, paneOf } from '../board/work-panel.js';
 import { useChiefRoot } from '../chief/chief-root.js';
-import { todoGlanceOf } from '../chief/chief-task-refs.js';
 import { toastError } from '../components/ui/toaster.js';
-import { TodoGlanceContext } from '../detail/segments.js';
 import { withoutClosed } from '../fixtures/deletions.js';
 import {
   fixtureProjects,
@@ -77,9 +69,6 @@ export function BoardPage() {
   const teamsQ = useTeams(live);
 
   const homeProjectId = searchParams.get('project');
-  const threadId = searchParams.get(THREAD_PARAM);
-  const closeThread = useCloseThread();
-  const panelDocked = usePanelDocked();
   const liveProject = live ? (projectsQ.data ?? []).find((p) => p.id === homeProjectId) : undefined;
   const fixtureList = useMemo(
     () => (live ? [] : fixtureProjects(fixture, archiveEdits)),
@@ -139,10 +128,6 @@ export function BoardPage() {
   const fixtureTodos = useMemo(() => withoutClosed(fixture.todos), [fixture]);
   const liveTodos = useMemo(() => (todosQ.data ?? []).map(toDisplayTodo), [todosQ.data]);
   const todos = live ? liveTodos : fixtureTodos;
-  const todoGlances = useMemo(
-    () => new Map(todos.map((todo) => [todo.id, todoGlanceOf(todo)])),
-    [todos],
-  );
   const tasks = useTasksView(fixture);
   const machines = useMemo(
     () => (live ? mapMachines(machinesQ.data ?? []) : fixture.resources?.machines),
@@ -229,7 +214,7 @@ export function BoardPage() {
     picked.length === 0 ? undefined : (
       <div className="flex flex-col gap-2">{picked.map((entry) => entry.node)}</div>
     );
-  const setupHome = live && homeProjectId === null && threadId === null;
+  const setupHome = live && homeProjectId === null;
   const setupDecision = setupShown({
     projects: setup.projects,
     progress: setup.progress,
@@ -239,15 +224,6 @@ export function BoardPage() {
   useEffect(() => {
     if (setupHome && setupDecision !== undefined) rememberFirstRun(setupDecision);
   }, [setupHome, setupDecision]);
-  const openThreadProjectId =
-    threadId === null ? null : (todos.find((todo) => todo.id === threadId)?.projectId ?? null);
-  const shownProjectId = useRef(homeProjectId);
-  useEffect(() => {
-    const before = shownProjectId.current;
-    shownProjectId.current = homeProjectId;
-    if (before === homeProjectId || homeProjectId === null) return;
-    if (openThreadProjectId !== null && openThreadProjectId !== homeProjectId) closeThread();
-  }, [homeProjectId, openThreadProjectId, closeThread]);
   useEffect(() => {
     if (projectLookup !== 'unknown' || homeProjectId === null || !searchParams.has(MESSAGE_PARAM))
       return;
@@ -260,34 +236,6 @@ export function BoardPage() {
     projectLookup !== 'loading' &&
     projectLookup !== 'failed' &&
     !(projectLookup === 'unknown' && homeProjectId !== null);
-  const artifactOpen = homeShown && artifactTargetOf(searchParams) !== null;
-  const threadBesideArtifact =
-    artifactOpen && threadId !== null && artifactFromOf(searchParams) === threadId;
-  const dockThread =
-    homeShown &&
-    !artifactOpen &&
-    threadId !== null &&
-    panelDocked &&
-    paneOf(searchParams.get(PANE_PARAM)) === 'tasks';
-  const threadDocked = dockThread || (threadBesideArtifact && panelDocked);
-  const sideChat = (docked: boolean, column = false) =>
-    threadId !== null && (
-      <TodoGlanceContext.Provider value={todoGlances}>
-        <SideChat
-          key={threadId}
-          todoId={threadId}
-          listed={
-            todos.find((todo) => todo.id === threadId) ??
-            (!live && todos.length === 1 ? todos[0] : undefined)
-          }
-          now={live ? Date.now() : fixture.now}
-          chatStream={{ items: chief.chiefData.stream ?? [], at: chief.chiefData.streamAt ?? [] }}
-          docked={docked}
-          column={column}
-          onClose={closeThread}
-        />
-      </TodoGlanceContext.Provider>
-    );
   if (
     holdFirstRunFrame({
       setupHome,
@@ -353,7 +301,6 @@ export function BoardPage() {
                     const params = new URLSearchParams(searchParams);
                     params.set('project', id);
                     params.set('chat', '1');
-                    params.delete(THREAD_PARAM);
                     return `/app?${params.toString()}`;
                   }}
                 />
@@ -378,11 +325,9 @@ export function BoardPage() {
                 archived={archivedState}
                 channelMissing={chiefChannel?.missing === true}
                 fixtureProjects={live ? undefined : fixtureActive}
-                {...(threadDocked ? { thread: sideChat(true, threadBesideArtifact) } : {})}
               />
             )}
           </div>
-          {threadId !== null && !threadDocked && !artifactOpen && sideChat(false)}
         </div>
       </div>
       <SearchPanel

@@ -1,5 +1,6 @@
 {
   "syncCommit": "58d7451ee",
+  "retired": "stage 1B-2 removed the build/merge closure; this file list is the historical coverage of the models, not live repo files",
   "files": [
     "apps/server/src/services/merge-gate/readiness.ts",
     "apps/server/src/services/merge-gate/github-facts.ts",

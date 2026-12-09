@@ -1,15 +1,16 @@
 import {
+  machineOarWorkerInputEventSchema,
   parseLocalFolderActionInstruction,
   parseLocalMergeInstruction,
   RUNNER_OFFLINE_KIND,
   type RunnerOfflineContent,
   runnerOfflineContentSchema,
+  type StepKind,
 } from '@cairn/shared';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, like } from 'drizzle-orm';
+import { and, eq, inArray, like } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefMessage, machine, step, stepQuota, todo } from '../db/schema.js';
+import { type build, chiefMessage, machine, session, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { BLOCKED_BY_HOLD } from './blockers.js';
 import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief.js';
 import { requiredGithubPushRepoForStep } from './dispatch-eligibility.js';
 import { projectOfTodo } from './git.js';
@@ -17,8 +18,6 @@ import { targetUnavailable, type WorkerStepFacts } from './machine-routing.js';
 import { effectiveModel } from './model-fallback.js';
 import { mergedCatalogModels } from './model-liveness.js';
 import { profileForStep } from './routing-rules.js';
-import type { StepQuota } from './step-groups/quota.js';
-import { stepQueueProjector } from './step-queue.js';
 
 export const RUNNER_OFFLINE_NOTICE_MS = 2 * 60_000;
 
@@ -26,8 +25,16 @@ const NOTICE_PREFIX = 'runner-offline-';
 
 type MachineRow = typeof machine.$inferSelect;
 interface PendingRow {
-  stepRow: typeof step.$inferSelect & Pick<StepQuota, 'fallback'>;
-  buildRow: typeof build.$inferSelect;
+  stepRow: {
+    kind: StepKind;
+    prompt: string | null;
+    fallback: {
+      model: { provider: string; modelId: string } | null;
+      tried: string[];
+      zeroUsageRetried: boolean;
+    } | null;
+  };
+  buildRow: typeof build.$inferSelect | null;
   todoRow: typeof todo.$inferSelect;
 }
 
@@ -51,37 +58,88 @@ function canonicalNotice(group: NoticeRow[], machineId: string): NoticeRow {
   });
 }
 
+const OAR_WAITING_STATUSES = [
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+  'rate_limited',
+  'parked_offline',
+] as const;
+
+function syntheticStep(): PendingRow['stepRow'] {
+  return { kind: 'session', prompt: null, fallback: null };
+}
+
+// OAR sessions, not legacy step rows, are the work units waiting on a Runner.
 function waitingByMachine(db: Db): Map<string, Map<string, PendingRow>> {
-  const rows = db
-    .select({ stepRow: step, fallback: stepQuota.fallback, buildRow: build, todoRow: todo })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(and(eq(step.status, 'pending'), isNull(todo.archivedAt)))
-    .all()
-    .map(({ stepRow, fallback, ...rest }) => ({ ...rest, stepRow: { ...stepRow, fallback } }));
-  const projectors = new Map<string, ReturnType<typeof stepQueueProjector>>();
   const waiting = new Map<string, Map<string, PendingRow>>();
+  const rows = db
+    .select({ sessionRow: session, todoRow: todo })
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(and(eq(session.kind, 'worker'), inArray(session.status, [...OAR_WAITING_STATUSES])))
+    .all();
   for (const row of rows) {
-    if (row.stepRow.holdReason === 'quota' || row.stepRow.holdReason === BLOCKED_BY_HOLD) continue;
-    const projector =
-      projectors.get(row.todoRow.teamId) ?? stepQueueProjector(db, row.todoRow.teamId);
-    projectors.set(row.todoRow.teamId, projector);
-    const queue = projector.project({
-      id: row.stepRow.id,
-      createdAt: row.stepRow.createdAt,
-      homeMachineId: profileForStep(db, row.todoRow, row.stepRow.kind)?.machineId ?? null,
-      holdReason: row.stepRow.holdReason,
-      holdUntil: row.stepRow.holdUntil,
-    });
-    const machineId = queue?.waitingFor?.machineId;
-    if (machineId === undefined) continue;
-    const forMachine = waiting.get(machineId) ?? new Map<string, PendingRow>();
-    if (!forMachine.has(row.todoRow.id)) forMachine.set(row.todoRow.id, row);
-    waiting.set(machineId, forMachine);
+    if (row.sessionRow.machineId === null || row.todoRow.archivedAt !== null) continue;
+    const forMachine = waiting.get(row.sessionRow.machineId) ?? new Map<string, PendingRow>();
+    if (!forMachine.has(row.todoRow.id)) {
+      forMachine.set(row.todoRow.id, {
+        stepRow: syntheticStep(),
+        buildRow: null,
+        todoRow: row.todoRow,
+      });
+    }
+    waiting.set(row.sessionRow.machineId, forMachine);
   }
   return waiting;
+}
+
+function sendResumeInput(deps: ChiefDeps, row: typeof session.$inferSelect): void {
+  if (row.machineId === null || deps.machineHub?.isConnected(row.machineId) !== true) return;
+  deps.machineHub.sendToMachine(
+    row.machineId,
+    machineOarWorkerInputEventSchema.parse({
+      type: 'oar.worker.input',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      text: 'The Runner is back online. Resume the work that was parked while the machine was offline.',
+      clientMessageId: `runner-online-${row.id}-${nowMs()}`,
+    }),
+  );
+}
+
+/** Park live OAR workers when their Runner is offline and resume parked workers on reconnect. */
+function reconcileOarOfflineSessions(deps: ChiefDeps, now: number): void {
+  const rows = deps.db
+    .select({ sessionRow: session, machineRow: machine })
+    .from(session)
+    .innerJoin(machine, eq(session.machineId, machine.id))
+    .where(eq(session.kind, 'worker'))
+    .all();
+  for (const { sessionRow, machineRow } of rows) {
+    if (['completed', 'failed', 'disposed', 'warm_idle'].includes(sessionRow.status)) continue;
+    if (!machineRow.online && sessionRow.status !== 'parked_offline') {
+      deps.db
+        .update(session)
+        .set({ status: 'parked_offline', updatedAt: now })
+        .where(and(eq(session.id, sessionRow.id), eq(session.status, sessionRow.status)))
+        .run();
+      continue;
+    }
+    if (machineRow.online && sessionRow.status === 'parked_offline') {
+      const changed = deps.db
+        .update(session)
+        .set({ status: 'active', updatedAt: now })
+        .where(and(eq(session.id, sessionRow.id), eq(session.status, 'parked_offline')))
+        .run();
+      if (changed.changes > 0) {
+        const fresh = deps.db.select().from(session).where(eq(session.id, sessionRow.id)).get();
+        if (fresh !== undefined) sendResumeInput(deps, fresh);
+      }
+    }
+  }
 }
 
 export function placementFactsOk(
@@ -119,29 +177,33 @@ export function placementFactsOk(
   );
 }
 
+type TodoNoticeState = RunnerOfflineContent['todos'][number]['state'];
+
+function linkedSession(db: Db, todoId: string) {
+  return db
+    .select({ status: session.status, machineId: session.machineId })
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(eq(todo.id, todoId))
+    .get();
+}
+
 function todoState(
   db: Db,
   todoId: string,
   runner: MachineRow,
-  since: number,
+  _since: number,
   waiting: Map<string, PendingRow> | undefined,
-): RunnerOfflineContent['todos'][number]['state'] {
-  if (waiting?.has(todoId) === true) return 'waiting';
-  const claimed = db
-    .select({ machineId: step.machineId })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .where(and(eq(build.todoId, todoId), isNotNull(step.machineId), gte(step.claimedAt, since)))
-    .orderBy(desc(step.claimedAt))
-    .get();
-  if (claimed !== undefined) return claimed.machineId === runner.id ? 'started' : 'moved';
-  const pending = db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .where(and(eq(build.todoId, todoId), eq(step.status, 'pending')))
-    .get();
-  return pending === undefined ? 'gone' : 'moved';
+): { state: TodoNoticeState; oarStatus: RunnerOfflineContent['todos'][number]['oarStatus'] } {
+  const linked = linkedSession(db, todoId);
+  const oarStatus = linked?.status ?? null;
+  if (waiting?.has(todoId) === true) return { state: 'waiting', oarStatus };
+  if (linked === undefined) return { state: 'gone', oarStatus: null };
+  if (linked.machineId === runner.id && linked.status === 'parked_offline')
+    return { state: 'waiting', oarStatus };
+  if (linked.machineId === runner.id && OAR_WAITING_STATUSES.includes(linked.status as never))
+    return { state: 'started', oarStatus };
+  return { state: linked.machineId === runner.id ? 'gone' : 'moved', oarStatus };
 }
 
 function nextContent(
@@ -167,7 +229,7 @@ function nextContent(
     }
   }
   const todos = [...listed.values()]
-    .map((row) => ({ ...row, state: todoState(db, row.id, runner, current.lastSeenAt, waiting) }))
+    .map((row) => ({ ...row, ...todoState(db, row.id, runner, current.lastSeenAt, waiting) }))
     .sort((a, b) => a.seqNum - b.seqNum);
   const backAt = back ? (current.backAt ?? now) : null;
   const settled =
@@ -189,6 +251,7 @@ function publishNotice(deps: ChiefDeps, id: string): void {
 
 export function sweepOfflineRunners(deps: ChiefDeps, now: number = nowMs()): void {
   const { db } = deps;
+  reconcileOarOfflineSessions(deps, now);
   const waiting = waitingByMachine(db);
   const machines = new Map<string, MachineRow>(
     db

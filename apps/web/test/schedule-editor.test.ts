@@ -14,7 +14,7 @@ const record: ScheduleRecord = {
   cron: '0 9 * * *', prompt: 'Review the release', enabled: true, at: Date.UTC(2026, 10, 4, 1),
   tz: 'Asia/Shanghai', nextRunAt: NOW + 86_400_000, lastRunAt: NOW - 86_400_000,
   lastRunStatus: 'completed', pausedReason: null, createdBy: 'user-1',
-  triggerSpec: null, webhookMasked: null, webhookLastUsedAt: null, missedRunWindowMs: null,
+  triggerSpec: null, precheckCommand: null, precheckTimeoutMs: 30_000, consecutiveFailures: 0, retryCount: 0, lastTriggerKey: null, lastPrecheckAt: null, lastPrecheckExitCode: null, lastPrecheckError: null, webhookMasked: null, webhookLastUsedAt: null, missedRunWindowMs: null,
   createdAt: NOW - 172_800_000,
   todo: { seqNum: 1, title: 'Release review', phase: 'done', projectName: 'cairn', ownerId: 'user-1' },
   thread: null,
@@ -70,7 +70,7 @@ describe('schedule editor wire values', () => {
   });
   test('weekdays use the real cron input variant and preserve the saved prompt and pause state', () => {
     const body = scheduleBody({ ...scheduleDraft(record, NOW), trigger: 'weekdays', hour: '08', minute: '15' }, { ...record, enabled: false }, NOW);
-    expect(body).toEqual({ todoId: 'todo-1', projectId: 'project-1', tz: 'Asia/Shanghai', prompt: 'Review the release', enabled: false, kind: 'cron', cron: '15 8 * * 1-5' });
+    expect(body).toEqual({ todoId: 'todo-1', projectId: 'project-1', tz: 'Asia/Shanghai', prompt: 'Review the release', precheckCommand: null, enabled: false, kind: 'cron', cron: '15 8 * * 1-5' });
   });
   test('custom cron is trimmed and sent without a made-up client parser', () => {
     const body = scheduleBody({ ...scheduleDraft(record, NOW), trigger: 'custom', cron: '  */20 8-17 * * MON-FRI  ' }, record, NOW);
@@ -190,6 +190,14 @@ describe('schedule editor wire values', () => {
       cron: null,
       nextRunAt: null,
       triggerSpec: null,
+    precheckCommand: null,
+    precheckTimeoutMs: 30_000,
+    consecutiveFailures: 0,
+    retryCount: 0,
+    lastTriggerKey: null,
+    lastPrecheckAt: null,
+    lastPrecheckExitCode: null,
+    lastPrecheckError: null,
       webhookMasked: 'cairn-wh-abc…wxyz',
     };
     const draft = scheduleDraft(hooked, NOW);

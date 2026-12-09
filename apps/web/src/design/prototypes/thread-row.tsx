@@ -1,7 +1,6 @@
 import { cn } from 'cn';
 import { GitPullRequest } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { PrLink } from '../../components/thread/pr-link.js';
 import type { StoneTone } from '../../components/tone.js';
 import { Button } from '../../components/ui/button.js';
 import { Checkbox } from '../../components/ui/checkbox.js';
@@ -21,7 +20,6 @@ export interface ThreadRowProps {
   reason: ReactNode;
   tone: StoneTone;
   pr?: number;
-  prLink?: { number: number; url: string };
   age?: string;
   selected?: boolean;
   onSelectedChange?: (next: boolean) => void;
@@ -35,7 +33,6 @@ export function ThreadRow({
   reason,
   tone,
   pr,
-  prLink,
   age,
   selected = false,
   onSelectedChange,
@@ -93,9 +90,6 @@ export function ThreadRow({
         <span className="truncate text-meta text-content-tertiary">{reason}</span>
         <span className="sr-only">{t(TONE_LABEL[tone])}</span>
       </Button>
-      {prLink != null && (
-        <PrLink number={prLink.number} url={prLink.url} className="pt-px text-meta" />
-      )}
       <span
         className={cn(
           'flex-none pt-px text-meta text-content-tertiary tabular-nums',

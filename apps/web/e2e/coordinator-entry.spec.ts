@@ -41,17 +41,4 @@ test.describe('the Coordinator lives only on the home', () => {
     await expect(page.getByTestId('home-c')).toBeVisible();
     await expect(page.getByRole('complementary', { name: 'Coordinator' })).toHaveCount(0);
   });
-
-  test('the sidebar Coordinator row closes an open task and lands on the bare Coordinator page', async ({
-    page,
-  }) => {
-    await page.goto('/app?scenario=17b&thread=7ve0iOkQ-JBpSL98zSiGc');
-    await expect(page.getByTestId('side-chat')).toBeVisible();
-    await expect(page.locator('.board-shell > .board-sidebar')).toBeVisible();
-    await page.getByRole('complementary').locator('[data-slot="sidebar-nav-row"]', { hasText: 'Coordinator' }).click();
-    await expect(page).toHaveURL(/\/app\?scenario=17b$/);
-    await expect(page.getByTestId('side-chat')).toHaveCount(0);
-    await expect(page.getByTestId('home-c')).toBeVisible();
-    await expect(page.getByTestId('sidebar-reopen')).toHaveCount(0);
-  });
 });

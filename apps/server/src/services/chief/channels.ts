@@ -1,21 +1,8 @@
 import type { ChiefThread, ModelRef } from '@cairn/shared';
-import {
-  chiefTurnErrorContentSchema,
-  isChiefSideThreadId,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
-} from '@cairn/shared';
+import { isChiefSideThreadId, TRANSCRIPT_PROMPT_ROW_ID_PREFIX } from '@cairn/shared';
 import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
-import { rewindWatermark } from '../../coordinator/watermark.js';
 import type { Db } from '../../db/client.js';
-import {
-  chiefMessage,
-  chiefThread,
-  coordinatorConversation,
-  coordinatorEntry,
-  memoryCorrection,
-  project,
-  step,
-} from '../../db/schema.js';
+import { chiefMessage, chiefThread, memoryCorrection, project } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { nowMs } from '../../lib/ids.js';
 import { askQuestionContentOf } from '../chief-question-store.js';
@@ -29,7 +16,6 @@ import {
 import { wakeCoordinator } from '../coordinator-context.js';
 import { coordinatorProfile } from '../routing-rules.js';
 import { isValidTimezone } from '../schedules.js';
-import { writeQuota } from '../step-groups/quota.js';
 import {
   extractText,
   getChiefThread,
@@ -200,47 +186,12 @@ function requireRewindStaysInProject(
   );
 }
 
-function markStoreRewind(db: Db, threadId: string, anchorId: string, doomedIds: string[]): void {
-  const conversation = db
-    .select()
-    .from(coordinatorConversation)
-    .where(eq(coordinatorConversation.threadId, threadId))
-    .get();
-  if (conversation === undefined) return;
-  const anchorEntry = db
-    .select({ entryId: coordinatorEntry.entryId })
-    .from(coordinatorEntry)
-    .where(eq(coordinatorEntry.chiefMessageId, anchorId))
-    .get();
-  const before = anchorEntry === undefined ? 0 : Math.max(Number(anchorEntry.entryId) - 1, 0);
-  db.delete(coordinatorEntry)
-    .where(inArray(coordinatorEntry.chiefMessageId, [anchorId, ...doomedIds]))
-    .run();
-  db.update(coordinatorConversation)
-    .set({ lastMirroredEntryId: rewindWatermark(before, anchorId), updatedAt: nowMs() })
-    .where(eq(coordinatorConversation.threadId, threadId))
-    .run();
-}
-
-function turnErrorMessageOf(content: unknown): string | null {
-  let value = content;
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return null;
-    }
-  }
-  const parsed = chiefTurnErrorContentSchema.safeParse(value);
-  return parsed.success ? parsed.data.message : null;
-}
-
 export function rewindChiefThread(
   deps: ChiefDeps,
   teamId: string,
   threadId: string,
   body: { messageId: string },
-  picked: ModelRef | null = null,
+  _picked: ModelRef | null = null,
 ): { deletedCount: number; thread: ChiefThread } {
   const result = deps.db.transaction((tx) => {
     const txDeps: ChiefDeps = { ...deps, db: tx, machineHub: undefined };
@@ -283,28 +234,8 @@ export function rewindChiefThread(
     if (anchor.origin === 'synthetic') {
       throw new HttpError(400, 'rewind anchor must be a user message');
     }
-    markStoreRewind(tx, threadId, anchor.id, doomedIds);
     const firstDoomedAt = doomed.at(0)?.createdAt;
     if (firstDoomedAt !== undefined) {
-      for (const row of doomed) {
-        if (!row.id.startsWith('chief-err-')) continue;
-        const stepId = row.id.slice('chief-err-'.length);
-        const failureMessage = turnErrorMessageOf(row.content);
-        if (failureMessage === null) continue;
-        tx.update(step)
-          .set({
-            stallState: sql`json_set(coalesce(${step.stallState}, '{}'), '$.failureMessage', ${failureMessage})`,
-          })
-          .where(
-            and(
-              eq(step.id, stepId),
-              eq(step.buildId, threadId),
-              eq(step.status, 'failed'),
-              sql`json_extract(${step.stallState}, '$.failureMessage') is null`,
-            ),
-          )
-          .run();
-      }
       tx.delete(memoryCorrection)
         .where(
           and(
@@ -323,7 +254,7 @@ export function rewindChiefThread(
     tx.update(chiefMessage).set({ delivery: null }).where(eq(chiefMessage.id, anchor.id)).run();
     const content =
       typeof anchor.content === 'string' ? anchor.content : (extractText(anchor.content) ?? '');
-    const rerunId = enqueueChiefStep(txDeps, threadId, {
+    enqueueChiefStep(txDeps, threadId, {
       prompt: promptWithPickedProject(pickedProjectOf(tx, teamId, anchor.projectId), content),
       trigger: 'user',
       ownerMessageIds: [anchor.id],
@@ -331,11 +262,6 @@ export function rewindChiefThread(
       scopeProjectId: anchor.projectId,
       deferWake: true,
     });
-    if (picked !== null) {
-      writeQuota(tx, rerunId, {
-        fallback: { model: picked, tried: [], zeroUsageRetried: false },
-      });
-    }
     const fresh = getChiefThread(txDeps, threadId);
     if (!fresh) throw new Error('chief thread missing after rewind');
     return {

@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { reportSummaryOf } from '../src/chief/research-report.js';
 import { thinkingPreview } from '../src/components/chat/agent-rows.js';
 import { parseFrontmatter } from '../src/design/design-doc.js';
 import { parseChatMarkdown } from '../src/lib/markdown.js';
@@ -12,7 +11,6 @@ const BOUND_MS = 1_500;
 const N = 160_000;
 
 const hostile: [string, () => unknown][] = [
-  ['report summary links', () => reportSummaryOf('['.repeat(N))],
   ['thinking opener', () => thinkingPreview(`thinking about ${'…'.repeat(N)}.x`, 'Thinking')],
   ['design frontmatter', () => parseFrontmatter(`---\ncolors:\n  a: b${' '.repeat(N)}x\n---\n`)],
   ['code block blank lines', () => parseChatMarkdown(`\`\`\`\n${'\n'.repeat(4_000)}x\n\`\`\``)],

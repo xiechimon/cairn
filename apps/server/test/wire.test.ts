@@ -1,30 +1,28 @@
 import {
-  buildRecordSchema,
-  buildStepActionBodySchema,
-  conversationMessagesResponseSchema,
   createTodoBodySchema,
-  mergeAcceptedResponseSchema,
   notificationsResponseSchema,
   projectRecordSchema,
   SLICE1_ACTIONS,
-  startBuildsBodySchema,
-  stepRecordSchema,
   teamMemberSchema,
   teamRecordSchema,
   todoRecordSchema,
   userRecordSchema,
   WEB_REST_ENDPOINTS,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
-import { plan as planTable, step as stepTable } from '../src/db/schema.js';
-import { completeStep } from '../src/services/builds.js';
 import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
-import { setTodoPhase } from '../src/services/todos.js';
-import { bootServer, insertMachine, postProject, req, startLegacyBuild } from './helpers.js';
+import { bootServer, postProject, req } from './helpers.js';
 
 const INFERRED_ROUTES = [
+  'GET /api/oar/coordinator/threads/{threadId}/records',
+  'GET /api/oar/runtimes/antigravity',
+  'GET /api/oar/sessions',
+  'GET /api/oar/sessions/{id}',
+  'GET /api/oar/sessions/{id}/events',
+  'GET /api/oar/sessions/{id}/records',
+  'POST /api/oar/sessions/{id}/input',
+  'POST /api/oar/worker-sessions',
   'GET /api/local-api',
   'PUT /api/local-api',
   'GET /api/teams/{id}/memory-consolidation',
@@ -258,6 +256,13 @@ const INFERRED_ROUTES = [
   'GET /api/teams/{teamId}/hc/tasks',
   'GET /api/teams/{teamId}/hc/tasks/{taskId}',
   'POST /api/hc/report',
+  'GET /api/machines/{id}/workspaces/reclaimable',
+  'GET /api/schedules/{id}/runs',
+  'GET /api/threads/{threadId}/design',
+  'GET /api/threads/{threadId}/design/{fileName}/versions',
+  'POST /api/oar/sessions/{id}/handoff',
+  'POST /api/threads/{threadId}/design/comments',
+  'POST /api/threads/{threadId}/design/comments/send',
 ];
 
 const CORE_ROUTES = [
@@ -272,14 +277,9 @@ const CORE_ROUTES = [
   'GET /api/projects/{id}/branches',
   'GET /api/todos',
   'GET /api/todos/{id}',
-  'GET /api/builds/{id}',
-  'GET /api/builds/{id}/steps',
   'GET /api/conversations/{id}/messages',
   'GET /api/schedules',
   'POST /api/projects/{id}/todos',
-  'POST /api/projects/{id}/builds',
-  'POST /api/builds/{id}/merge',
-  'POST /api/builds/{id}/steps',
   'POST /api/schedules',
 ];
 
@@ -305,10 +305,6 @@ const M5_ROUTES = [
   'GET /api/skills',
   'GET /api/conversations/{id}/stream',
   'PUT /api/streams/{connectionId}/conversations',
-  'GET /api/builds/{id}/plans',
-  'GET /api/builds/{id}/changes',
-  'GET /api/builds/{id}/changes/file',
-  'GET /api/builds/{id}/usage',
 ];
 
 function normalizePath(path: string): string {
@@ -317,18 +313,6 @@ function normalizePath(path: string): string {
 
 async function json(res: Response): Promise<Record<string, unknown>> {
   return (await res.json()) as Record<string, unknown>;
-}
-
-function first<T>(arr: readonly T[]): T {
-  const v = arr[0];
-  if (v === undefined) throw new Error('expected non-empty array');
-  return v;
-}
-
-function last<T>(arr: readonly T[]): T {
-  const v = arr[arr.length - 1];
-  if (v === undefined) throw new Error('expected non-empty array');
-  return v;
 }
 
 async function expectErrorShape(res: Response, status: number): Promise<void> {
@@ -372,9 +356,7 @@ describe('the route surface = the 02 §6.1 vocabulary', () => {
   });
 
   test('no invented paths outside the vocabulary ([inferred] surfaces explicitly registered)', () => {
-    for (const route of have) {
-      expect(canon.has(route), `invented route ${route}`).toBe(true);
-    }
+    expect([...have].filter((route) => !canon.has(route)).sort()).toEqual([]);
   });
 
   test('every registry action has a generated face on its declared surfaces and none on mcp/cli', () => {
@@ -560,171 +542,6 @@ describe('todo CRUD (the demo surface: curl create/read/update/delete)', () => {
     );
     await expectErrorShape(
       await req(s.app, 'POST', `/api/projects/${s.projectId}/todos`, null),
-      400,
-    );
-  });
-});
-
-describe('the build surface + the nine-value phase transitions (the server-side spine of the 02 §4.2 main timeline)', () => {
-  async function withTodo() {
-    const s = bootServer();
-    insertMachine(s);
-    const projectId = await postProject(s.app);
-    const todoDoc = todoRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'run', spec: '' })
-      ).json(),
-    );
-    return { ...s, projectId, todoDoc };
-  }
-
-  test('POST builds with no registered machine queues the task until a computer connects', async () => {
-    const s = bootServer();
-    const projectId = await postProject(s.app);
-    const todoDoc = todoRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'run', spec: '' })
-      ).json(),
-    );
-    const res = await req(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-      todoIds: [todoDoc.id],
-    });
-    expect(res.status).toBe(201);
-    s.dispose();
-  });
-
-  test('POST builds body = startBuildsBodySchema (the r5 §3.4 captured shape)', async () => {
-    const s = await withTodo();
-    const body = { todoIds: [s.todoDoc.id] };
-    expect(startBuildsBodySchema.safeParse(body).success).toBe(true);
-    const res = await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, body);
-    expect(res.status).toBe(201);
-    const payload = (await res.json()) as { builds: unknown[] };
-    expect(payload.builds).toHaveLength(1);
-    const b = buildRecordSchema.parse(payload.builds[0]);
-    expect(b.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(b.prevPhase).toBe('todo');
-    expect(b.triggerSource).toBe('user');
-    expect(b.withPlan).toBe(false);
-    const t = todoRecordSchema.parse(
-      await (await req(s.app, 'GET', `/api/todos/${s.todoDoc.id}`)).json(),
-    );
-    expect(t.phase).toBe('queued');
-    expect(t.latestBuildId).toBe(b.id);
-    expect(t.lastRunAt).not.toBeNull();
-    const steps = (await (
-      await req(s.app, 'GET', `/api/builds/${b.id}/steps`)
-    ).json()) as unknown[];
-    expect(steps).toHaveLength(1);
-    const st = stepRecordSchema.parse(steps[0]);
-    expect(st.kind).toBe('session');
-    expect(st.machineId).toBeNull();
-    const projectBuilds = (await (
-      await req(s.app, 'GET', `/api/projects/${s.projectId}/builds`)
-    ).json()) as unknown[];
-    expect(projectBuilds).toHaveLength(1);
-  });
-
-  test('the full main timeline: revision continues the session to done; explicit merge remains separate from delivery', async () => {
-    const s = await withTodo();
-    const legacyBuildId = startLegacyBuild(s, s.todoDoc.id, { withPlan: true });
-    const b = buildRecordSchema.parse(
-      await (await req(s.app, 'GET', `/api/builds/${legacyBuildId}`)).json(),
-    );
-    const stepsOf = async () =>
-      ((await (await req(s.app, 'GET', `/api/builds/${b.id}/steps`)).json()) as unknown[]).map(
-        (r) => stepRecordSchema.parse(r),
-      );
-    const phaseOf = async () =>
-      todoRecordSchema.parse(await (await req(s.app, 'GET', `/api/todos/${s.todoDoc.id}`)).json())
-        .phase;
-
-    setTodoPhase(s.svc, s.todoDoc.id, 'planning');
-    expect(await phaseOf()).toBe('planning');
-    s.db
-      .insert(planTable)
-      .values({
-        id: 'plan-wire-1',
-        buildId: b.id,
-        version: 1,
-        content: '# 方案',
-        createdAt: Date.now(),
-      })
-      .run();
-    completeStep(s.svc, first(await stepsOf()).id);
-    expect(await phaseOf()).toBe('confirm');
-    await expectErrorShape(await req(s.app, 'POST', `/api/builds/${b.id}/merge`), 409);
-    const revisionBody = {
-      action: 'revision',
-      feedback: '标题去掉项目名后缀',
-      clientMessageId: '3f9a0c2e-0000-4000-8000-000000000000',
-    };
-    expect(buildStepActionBodySchema.safeParse(revisionBody).success).toBe(true);
-    const revision = await req(s.app, 'POST', `/api/builds/${b.id}/steps`, revisionBody);
-    expect(revision.status).toBe(202);
-    expect(await phaseOf()).toBe('queued');
-    const msgs = await (await req(s.app, 'GET', `/api/conversations/${b.id}/messages`)).json();
-    expect(conversationMessagesResponseSchema.safeParse(msgs).success).toBe(true);
-    const envelope = conversationMessagesResponseSchema.parse(msgs);
-    expect(envelope.messages).toHaveLength(1);
-    expect(envelope.messages[0]).toMatchObject({ role: 'user', content: revisionBody.feedback });
-    const rework = last(await stepsOf());
-    s.db
-      .update(stepTable)
-      .set({ checkpointCommit: 'ab'.repeat(20) })
-      .where(eq(stepTable.id, rework.id))
-      .run();
-    completeStep(s.svc, rework.id);
-    expect(await phaseOf()).toBe('done');
-    expect(
-      (await stepsOf()).some((step) => ['review', 'verify', 'merge'].includes(step.kind)),
-    ).toBe(false);
-    const merge = await req(s.app, 'POST', `/api/builds/${b.id}/merge`);
-    expect(merge.status).toBe(202);
-    expect(mergeAcceptedResponseSchema.safeParse(await merge.json()).success).toBe(true);
-    const steps4 = await stepsOf();
-    expect(last(steps4).kind).toBe('merge');
-    completeStep(s.svc, last(steps4).id);
-    expect(await phaseOf()).toBe('done');
-    const rerun = await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, {
-      todoIds: [s.todoDoc.id],
-    });
-    expect(rerun.status).toBe(201);
-    const rerunBuild = buildRecordSchema.parse(
-      ((await rerun.json()) as { builds: unknown[] }).builds[0],
-    );
-    expect(rerunBuild.prevPhase).toBe('done');
-    expect(await phaseOf()).toBe('queued');
-  });
-
-  test('the failed-rerun edge: failed->queued via POST builds (r3 §3.7)', async () => {
-    const s = await withTodo();
-    await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, {
-      todoIds: [s.todoDoc.id],
-    });
-    setTodoPhase(s.svc, s.todoDoc.id, 'building');
-    setTodoPhase(s.svc, s.todoDoc.id, 'failed');
-    const rerun = await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, {
-      todoIds: [s.todoDoc.id],
-    });
-    expect(rerun.status).toBe(201);
-    const t = todoRecordSchema.parse(
-      await (await req(s.app, 'GET', `/api/todos/${s.todoDoc.id}`)).json(),
-    );
-    expect(t.phase).toBe('queued');
-    expect(t.buildHistory.length).toBe(2);
-  });
-
-  test('an unknown build 404; a bad steps body 400', async () => {
-    const s = await withTodo();
-    await expectErrorShape(await req(s.app, 'GET', '/api/builds/nope'), 404);
-    await expectErrorShape(await req(s.app, 'GET', '/api/builds/nope/steps'), 404);
-    const started = await req(s.app, 'POST', `/api/projects/${s.projectId}/builds`, {
-      todoIds: [s.todoDoc.id],
-    });
-    const b = buildRecordSchema.parse(((await started.json()) as { builds: unknown[] }).builds[0]);
-    await expectErrorShape(
-      await req(s.app, 'POST', `/api/builds/${b.id}/steps`, { action: 'cancel' }),
       400,
     );
   });

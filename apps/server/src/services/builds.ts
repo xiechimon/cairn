@@ -1,16 +1,6 @@
-import type { BuildRecord, StepJournalRow } from '@cairn/shared';
-import { ACTIVE_STEP_STATUSES } from '@cairn/shared';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
-import {
-  build,
-  steerPending,
-  step,
-  stepBlockerHandoff,
-  stepQuota,
-  stepSkillInjection,
-  todo,
-} from '../db/schema.js';
+import type { StepJournalRow } from '@cairn/shared';
+import { and, eq } from 'drizzle-orm';
+import { todo } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import {
@@ -25,13 +15,7 @@ import {
 import { mergedPrElsewhere } from './build-pr-probe.js';
 import { type BuildSteerResult, sendBuildSteer } from './build-steer.js';
 import { enqueueStep } from './build-step-enqueue.js';
-import { applyStoppedStep, releaseZombieQueued, stopUnclaimedGateSteps } from './build-stop.js';
-import { toQuotaWait } from './quota-wait.js';
-import { profileForStep } from './routing-rules.js';
-import { blockerHandoffColumns } from './step-groups/blocker-handoff.js';
-import { skillInjectionColumns } from './step-groups/skill-injection.js';
-import { stepQueueProjector } from './step-queue.js';
-import { type BuildStepRoute, listBuildStepRoutes } from './step-route.js';
+import { applyStoppedStep, stopUnclaimedGateSteps } from './build-stop.js';
 
 export { applyBuildConfirm } from './build-confirm.js';
 export { assertDeliveredBuild, buildRunsSession, restoreFailedReview } from './build-delivery.js';
@@ -115,122 +99,16 @@ export async function messageTodo(
   };
 }
 
-export function readSteerPending(db: Db, conversationId: string): string[] {
-  const pending = db
-    .select()
-    .from(steerPending)
-    .where(eq(steerPending.conversationId, conversationId))
-    .get();
-  return pending ? [pending.content] : [];
+export function sweepZombieQueuedTodos(_deps: BuildDeps, _now: number = nowMs()): number {
+  // Zombie detection depended on step rows to prove a queued build had no live
+  // step. Without the step table that proof is unavailable, so do not release
+  // anything: an absent step row is not evidence that execution stopped.
+  return 0;
 }
 
-export function sweepZombieQueuedTodos(deps: BuildDeps, _now: number = nowMs()): number {
-  const rows = deps.db
-    .select()
-    .from(todo)
-    .where(and(eq(todo.phase, 'queued'), isNull(todo.archivedAt)))
-    .all();
-  let released = 0;
-  for (const todoRow of rows) {
-    if (todoRow.latestBuildId === null) continue;
-    if (deps.hcService?.getTaskBinding(todoRow.teamId, todoRow.id) != null) continue;
-    const buildRow = deps.db.select().from(build).where(eq(build.id, todoRow.latestBuildId)).get();
-    if (!buildRow) continue;
-    const active = deps.db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, buildRow.id), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-      .all();
-    if (active.length > 0) continue;
-    releaseZombieQueued(deps, buildRow, todoRow, {
-      actor: 'system',
-      reason: 'queued build had no active step left',
-    });
-    released += 1;
-  }
-  return released;
-}
-
-export function getBuild(deps: BuildDeps, id: string): BuildRecord | null {
-  const row = deps.db.select().from(build).where(eq(build.id, id)).get();
-  return row ? toBuildRecord(row) : null;
-}
-
-export function listSteps(deps: BuildDeps, buildId: string): StepJournalRow[] {
-  const rows = deps.db
-    .select({
-      id: step.id,
-      buildId: step.buildId,
-      kind: step.kind,
-      machineId: step.machineId,
-      createdAt: step.createdAt,
-      status: step.status,
-      checkpointCommit: step.checkpointCommit,
-      holdReason: step.holdReason,
-      holdUntil: step.holdUntil,
-      promptOrigin: step.promptOrigin,
-      claimedAt: step.claimedAt,
-      finishedAt: step.finishedAt,
-      ...skillInjectionColumns,
-      ...blockerHandoffColumns,
-      quotaBlock: stepQuota.quotaBlock,
-      ranModel: stepQuota.ranModel,
-    })
-    .from(step)
-    .leftJoin(stepSkillInjection, eq(stepSkillInjection.stepId, step.id))
-    .leftJoin(stepBlockerHandoff, eq(stepBlockerHandoff.stepId, step.id))
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .where(eq(step.buildId, buildId))
-    .orderBy(asc(step.createdAt))
-    .all();
-  const buildRow = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-  const pendingIds = rows.filter((r) => r.status === 'pending').map((r) => r.id);
-  let queueById: Map<string, StepJournalRow['queue']> | null = null;
-  if (pendingIds.length > 0 && buildRow !== undefined) {
-    const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-    if (todoRow !== undefined) {
-      const projector = stepQueueProjector(deps.db, todoRow.teamId);
-      queueById = new Map(
-        rows.map((r) => {
-          if (r.status !== 'pending') return [r.id, undefined];
-          const projected = projector.project({
-            id: r.id,
-            createdAt: r.createdAt,
-            homeMachineId: profileForStep(deps.db, todoRow, r.kind)?.machineId ?? null,
-            holdReason: r.holdReason,
-            holdUntil: r.holdUntil,
-          });
-          return [r.id, projected ?? undefined];
-        }),
-      );
-    }
-  }
-  const routeById = new Map(
-    listBuildStepRoutes(deps.db, [buildId]).map((route) => [route.stepId, route]),
-  );
-  return rows.map((r) => ({
-    id: r.id,
-    buildId: r.buildId,
-    kind: r.kind,
-    machineId: r.machineId,
-    createdAt: r.createdAt,
-    status: r.status,
-    checkpointCommit: r.checkpointCommit,
-    ...(queueById?.get(r.id) !== undefined ? { queue: queueById.get(r.id) } : {}),
-    skillInjection: r.skillInjection ?? null,
-    ...(r.blockerHandoff !== null ? { blockerHandoff: r.blockerHandoff } : {}),
-    ...(r.status === 'waiting_quota' && r.quotaBlock !== null
-      ? { quotaWait: toQuotaWait(r.quotaBlock, r.ranModel?.modelId ?? null) }
-      : {}),
-    ...(r.promptOrigin !== null ? { promptOrigin: r.promptOrigin } : {}),
-    ...(r.claimedAt !== null ? { startedAt: r.claimedAt } : {}),
-    ...(r.finishedAt !== null ? { finishedAt: r.finishedAt } : {}),
-    route: stepRouteView(routeById.get(r.id)),
-  }));
-}
-
-function stepRouteView(route: BuildStepRoute | undefined): StepJournalRow['route'] {
-  return route === undefined ? null : { harness: route.harness, modelId: route.modelId };
+export function listSteps(_deps: BuildDeps, _buildId: string): StepJournalRow[] {
+  // Step journal rows were read from the dropped step table.
+  return [];
 }
 
 export {

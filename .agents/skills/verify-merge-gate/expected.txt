@@ -6,7 +6,7 @@
 P1_MergeBoundToJudgedPatch PASS
 P2_StaleVerdictNeverSatisfies PASS
 
-# P1 / P2 negative controls: the binding dropped, mirroring pre-ADR-0021-D3 code.
+# P1 / P2 negative controls: the binding dropped, mirroring the pre-patch-binding code.
 # P1N and P2N drop the patch-digest binding (a verdict on any patch satisfies the gate).
 P1N_UnboundVerdicts FAIL RecordVerdict,PushCode,RecordVerdict,RecordVerdict,Evaluate,ExecuteMergeGithub
 P2N_UnboundVerdicts FAIL RecordVerdict,PushCode,RecordVerdict,RecordVerdict,Evaluate

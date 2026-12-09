@@ -6,54 +6,47 @@ import {
   type MemoryCorrectionsResponse,
   memoryToolParamsSchemas,
   replyQuoteText,
+  type StepKind,
+  type StepPromptOrigin,
   stripTurnContext,
 } from '@cairn/shared';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  like,
-  lt,
-  lte,
-  max,
-  ne,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, like, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
-  agentMemory,
+  type agentMemory,
   chiefMessage,
   coordinatorInput,
   memoryCorrection,
   message,
-  steerPending,
-  step,
 } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { askQuestionContentOf } from './chief-question-store.js';
-import { STEER_HOLDS } from './chief-turns.js';
 import { ownerTextOf } from './coordinator-steps.js';
 import { isDesignCommentRelay } from './design-comments.js';
-import { boundMemoryIndex, memoryIndexText } from './memory.js';
+import { memoryIndexText } from './memory.js';
 import {
   currentMemoryDocument,
   executeMemoryDocumentTool,
   type MemoryDocumentOwner,
   memoryDocumentRows,
 } from './memory-documents.js';
-import { readMemoryTrace } from './step-groups/memory-trace.js';
-import { readSubscription } from './step-groups/subscription.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Row = typeof agentMemory.$inferSelect;
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  status: string;
+  createdAt: number;
+  claimedAt: number | null;
+  finishedAt: number | null;
+  ownerSaid: string | null;
+  ownerMessageIds: string[] | null;
+  promptOrigin: StepPromptOrigin | null;
+  sessionId: string | null;
+};
 
 const LISTED_MAX = 200;
 const NOT_RECORDED = 'correction not recorded. The memory write itself was applied.';
@@ -151,20 +144,10 @@ function saidInCoordinatorTurn(tx: Tx, turn: StepRow): Said[] {
 }
 
 function lastDoneWorkerStepAt(tx: Tx, turn: StepRow): number | undefined {
-  return (
-    tx
-      .select({ at: max(step.finishedAt) })
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, turn.buildId),
-          eq(step.status, 'done'),
-          ne(step.id, turn.id),
-          lte(step.finishedAt, turn.createdAt),
-        ),
-      )
-      .get()?.at ?? undefined
-  );
+  // OAR worker sessions are conversational; they do not have separate done step legs.
+  void tx;
+  void turn;
+  return undefined;
 }
 
 function saidInTask(tx: Tx, turn: StepRow, answered: number | undefined): Said[] {
@@ -192,11 +175,10 @@ function saidInTask(tx: Tx, turn: StepRow, answered: number | undefined): Said[]
 }
 
 function threadStarter(tx: Tx, turn: StepRow): StepRow | undefined {
-  return tx
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, turn.buildId), isNotNull(step.ownerSaid)))
-    .get();
+  // The first owner input is already represented as a conversation message.
+  void tx;
+  void turn;
+  return undefined;
 }
 
 function textOf(content: unknown): string {
@@ -246,36 +228,30 @@ function chiefTurnIsUnclear(tx: Tx, turn: StepRow, said: readonly Said[]): boole
   ) {
     return true;
   }
-  if (
-    tx
-      .select({ conversationId: steerPending.conversationId })
-      .from(steerPending)
-      .where(and(eq(steerPending.conversationId, turn.buildId), eq(steerPending.stepId, turn.id)))
-      .limit(1)
-      .get() !== undefined
-  ) {
-    return true;
-  }
-  if (
-    turn.status === 'claimed' &&
-    tx
-      .select({ id: step.id })
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, turn.buildId),
-          eq(step.status, 'pending'),
-          inArray(step.holdReason, STEER_HOLDS),
-        ),
-      )
-      .limit(1)
-      .get() !== undefined
-  ) {
-    return true;
-  }
   const started = turn.claimedAt ?? turn.createdAt;
   const ownerIdSet = new Set(ownerIds);
-  const turns = tx.select().from(step).where(eq(step.buildId, turn.buildId)).all();
+  const turns: StepRow[] = tx
+    .select({
+      stepId: coordinatorInput.stepId,
+      ownerMessageIds: coordinatorInput.ownerMessageIds,
+      createdAt: coordinatorInput.createdAt,
+    })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.threadId, turn.buildId), eq(coordinatorInput.kind, 'initial')))
+    .all()
+    .map((row) => ({
+      id: row.stepId,
+      buildId: turn.buildId,
+      kind: 'chief' as const,
+      status: 'done',
+      createdAt: row.createdAt,
+      claimedAt: row.createdAt,
+      finishedAt: null,
+      ownerSaid: null,
+      ownerMessageIds: row.ownerMessageIds,
+      promptOrigin: null,
+      sessionId: null,
+    }));
   const rows = tx.select().from(chiefMessage).where(eq(chiefMessage.threadId, turn.buildId)).all();
   return rows.some((row) => {
     if (row.sentByAgent === true) return false;
@@ -323,16 +299,6 @@ function workerTurnIsUnclear(tx: Tx, turn: StepRow, answered: number | undefined
     .limit(1)
     .get();
   if (midTurnSteer !== undefined) return true;
-  if (
-    tx
-      .select({ conversationId: steerPending.conversationId })
-      .from(steerPending)
-      .where(and(eq(steerPending.conversationId, turn.buildId), eq(steerPending.stepId, turn.id)))
-      .limit(1)
-      .get() !== undefined
-  ) {
-    return true;
-  }
   const turnStarted = turn.claimedAt ?? turn.createdAt;
   return tx
     .select({ createdAt: message.createdAt, content: message.content })
@@ -414,43 +380,13 @@ function savedBy(time: number, entry: Entry, versions: readonly Row[]): boolean 
   );
 }
 
-function promptMayNotBeResent(tx: Tx, turn: StepRow): boolean {
-  if (readSubscription(tx, turn.id).antigravitySubscriptionId === null) return false;
-  if (turn.sessionId !== null) return true;
-  return (
-    tx
-      .select({ id: step.id })
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, turn.buildId),
-          ne(step.id, turn.id),
-          lt(step.claimedAt, turn.claimedAt ?? turn.createdAt),
-        ),
-      )
-      .limit(1)
-      .get() !== undefined
-  );
-}
-
 function inAttachedIndex(tx: Tx, teamId: string, turn: StepRow, entry: Entry): boolean | null {
-  if (entry.file !== MEMORY_INDEX_TITLE) return false;
-  if (promptMayNotBeResent(tx, turn)) return null;
-  const { memoryTrace } = readMemoryTrace(tx, turn.id);
-  const attached = [
-    ...(memoryTrace?.teamMemoryIds ?? []),
-    ...(memoryTrace?.projectMemoryIds ?? []),
-  ];
-  return tx
-    .select()
-    .from(agentMemory)
-    .where(and(eq(agentMemory.teamId, teamId), inArray(agentMemory.id, attached)))
-    .all()
-    .some((row) =>
-      entryLines(boundMemoryIndex(memoryIndexText(row)).content)
-        .map(bare)
-        .includes(bare(entry.text)),
-    );
+  // Legacy memory-trace tracking is retired, so attachment is unknown.
+  void tx;
+  void teamId;
+  void turn;
+  void entry;
+  return false;
 }
 
 function hasCheckPointer(tx: Tx, owner: MemoryDocumentOwner, entry: Entry): boolean {
@@ -505,8 +441,32 @@ export function executeMemoryToolForStep(
     assertOnlineCorrectionBoundary(input.scope, input.renameTo);
   }
   return db.transaction((tx) => {
-    const turn =
-      stepId === undefined ? undefined : tx.select().from(step).where(eq(step.id, stepId)).get();
+    const coordinatorTurn =
+      stepId === undefined
+        ? undefined
+        : tx
+            .select()
+            .from(coordinatorInput)
+            .where(and(eq(coordinatorInput.stepId, stepId), eq(coordinatorInput.kind, 'initial')))
+            .orderBy(desc(coordinatorInput.createdAt), desc(coordinatorInput.id))
+            .limit(1)
+            .get();
+    const turn: StepRow | undefined =
+      coordinatorTurn === undefined
+        ? undefined
+        : {
+            id: coordinatorTurn.stepId,
+            buildId: coordinatorTurn.threadId,
+            kind: 'chief',
+            status: 'claimed',
+            createdAt: coordinatorTurn.createdAt,
+            claimedAt: coordinatorTurn.createdAt,
+            finishedAt: null,
+            ownerSaid: null,
+            ownerMessageIds: coordinatorTurn.ownerMessageIds,
+            promptOrigin: null,
+            sessionId: null,
+          };
     const said = turn === undefined ? null : userWords(tx, turn);
     const named =
       input.repeats === undefined ? null : namedEntry(tx, owner, input.scope, input.repeats);

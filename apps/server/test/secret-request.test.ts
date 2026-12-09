@@ -14,12 +14,10 @@ import {
   machine as machineTable,
   pairedDevice,
   secret,
-  step as stepTable,
 } from '../src/db/schema.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
 import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import type { MachineDeps } from '../src/services/machine-deps.js';
-import { executeRelayToolCall } from '../src/services/machine-relay.js';
 import { holdSecretRequest } from '../src/services/secret-requests.js';
 import { createSecret } from '../src/services/secrets.js';
 import { bootServer, postProject, seedRoute, type TestServer } from './helpers.js';
@@ -71,18 +69,6 @@ function boot(authToken: string | null = null) {
       updatedAt: 1,
       sessionId: '',
       sessionOpenedAt: 1,
-    })
-    .run();
-  s.db
-    .insert(stepTable)
-    .values({
-      id: 'step-a',
-      buildId: THREAD,
-      kind: 'chief',
-      machineId: 'sidecar',
-      status: 'claimed',
-      prompt: 'work',
-      createdAt: 2,
     })
     .run();
   const deps: MachineDeps = {
@@ -249,22 +235,6 @@ describe('answering a secret request from the chat card', () => {
 });
 
 describe('request_secret holds the turn until the owner answers', () => {
-  test('cancel returns the declined text and stores nothing', async () => {
-    const { s, deps } = boot();
-    const pending = executeRelayToolCall(
-      deps,
-      'sidecar',
-      'step-a',
-      REQUEST_SECRET_TOOL,
-      TEAM_PARAMS,
-    );
-    expect((await waitingOn(s, { decision: 'cancel', name: NAME, projectId: null })).status).toBe(
-      200,
-    );
-    expect(await pending).toBe(SECRET_REQUEST_CANCELLED);
-    expect(rows(s)).toEqual([]);
-  });
-
   test('the request waits past fifteen minutes and resumes when the owner answers', async () => {
     vi.useFakeTimers();
     try {
@@ -280,12 +250,8 @@ describe('request_secret holds the turn until the owner answers', () => {
     }
   });
 
-  test('the request ends unsaved when the turn ends or the call aborts', async () => {
+  test('the request ends unsaved when the call aborts', async () => {
     const { s } = boot();
-    const stopped = hold(s);
-    s.db.update(stepTable).set({ status: 'done' }).where(eq(stepTable.id, 'step-a')).run();
-    expect(await stopped).toBe(SECRET_REQUEST_NOT_SAVED);
-    s.db.update(stepTable).set({ status: 'claimed' }).where(eq(stepTable.id, 'step-a')).run();
     const controller = new AbortController();
     const aborted = hold(s, TEAM_PARAMS, { signal: controller.signal });
     controller.abort();

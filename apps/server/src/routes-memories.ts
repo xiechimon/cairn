@@ -27,10 +27,21 @@ import {
   toMemoryEditRecord,
 } from './services/memory-edit.js';
 import {
+  deleteMemoryDocument,
+  renameMemoryDocument,
+  replaceMemoryDocument,
+} from './services/memory-files.js';
+import {
   importMemoryFile,
   listMemoryImportCandidates,
   repoReaderOf,
 } from './services/memory-import.js';
+import { migratedMemoryRowIds } from './services/memory-migrate-files.js';
+import {
+  decodeProjectedMemoryId,
+  listProjectedMemoryFiles,
+  memoryFileRecord,
+} from './services/memory-route-projection.js';
 
 export function registerMemoryRoutes(app: Hono, ctx: AppContext): void {
   const isOwnerSession = (c: Context): boolean =>
@@ -43,8 +54,12 @@ export function registerMemoryRoutes(app: Hono, ctx: AppContext): void {
       ctx.db,
       { agentId: teamId, teamId },
       c.req.query('includeInvalid') === 'true',
-    );
-    return c.json(rows.map(toMemoryRecord));
+    ).filter((row) => !migratedMemoryRowIds(ctx.dataDir, teamId).has(row.id));
+    const memories = [
+      ...listProjectedMemoryFiles(ctx.db, ctx.dataDir, teamId),
+      ...rows.map(toMemoryRecord),
+    ].filter((row, index, all) => all.findIndex((other) => other.id === row.id) === index);
+    return c.json(memories);
   });
 
   app.get('/api/teams/:id/memory-consolidation', (c) => {
@@ -59,7 +74,7 @@ export function registerMemoryRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/teams/:id/memory-consolidation/:cid/undo', (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    return c.json(undoConsolidation(ctx.db, teamId, c.req.param('cid')));
+    return c.json(undoConsolidation(ctx.db, teamId, c.req.param('cid'), { dataDir: ctx.dataDir }));
   });
 
   app.post('/api/teams/:id/memory-edits', async (c) => {
@@ -127,6 +142,38 @@ export function registerMemoryRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     const body = parseWith(patchMemoryBodySchema, await jsonBody(c), 'body');
     const mid = c.req.param('mid');
+    const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, mid);
+    if (projected !== null) {
+      let file = projected.file;
+      if (body.content !== undefined) {
+        file = replaceMemoryDocument(
+          { db: ctx.db, dataDir: ctx.dataDir },
+          {
+            scope: projected.scope,
+            relPath: file.relPath,
+            expectedBaseVersion: file.sha256,
+            content: body.content,
+            actor: 'owner',
+          },
+        );
+      }
+      if (body.title !== undefined && body.title !== file.title) {
+        if (file.kind === 'index')
+          throw new HttpError(400, 'memory file name cannot be changed here');
+        const destination = body.title.includes('/') ? body.title : `memory/${body.title}`;
+        file = renameMemoryDocument(
+          { db: ctx.db, dataDir: ctx.dataDir },
+          {
+            scope: projected.scope,
+            fromRelPath: file.relPath,
+            toRelPath: destination,
+            expectedBaseVersion: file.sha256,
+            actor: 'owner',
+          },
+        );
+      }
+      return c.json(memoryFileRecord(file));
+    }
     const row = ctx.db
       .select()
       .from(agentMemory)
@@ -172,6 +219,19 @@ export function registerMemoryRoutes(app: Hono, ctx: AppContext): void {
   app.delete('/api/teams/:id/memories/:mid', (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
+    const projected = decodeProjectedMemoryId(ctx.db, ctx.dataDir, teamId, c.req.param('mid'));
+    if (projected !== null) {
+      deleteMemoryDocument(
+        { db: ctx.db, dataDir: ctx.dataDir },
+        {
+          scope: projected.scope,
+          relPath: projected.file.relPath,
+          expectedBaseVersion: projected.file.sha256,
+          actor: 'owner',
+        },
+      );
+      return c.body(null, 204);
+    }
     const removed = deleteMemoryEntry(ctx.db, {
       memoryId: c.req.param('mid'),
       agentId: teamId,

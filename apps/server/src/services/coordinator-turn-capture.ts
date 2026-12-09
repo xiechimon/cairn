@@ -4,20 +4,13 @@ import { otlpTraceIdOfTurn } from '@cairn/shared/otel';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import {
-  build,
-  chiefThread,
-  coordinatorTurnSnapshot,
-  project,
-  type step,
-  todo,
-} from '../db/schema.js';
+import { build, chiefThread, coordinatorTurnSnapshot, project, todo } from '../db/schema.js';
 import { activeTodoScope } from './active-records.js';
 import { blockedNow } from './blockers.js';
 import { ownershipOf } from './owner.js';
 import { listedProjects } from './personal-space.js';
 
-type StepRow = typeof step.$inferSelect;
+type StepRow = { id: string; buildId: string };
 
 export const COORDINATOR_SNAPSHOT_SCHEMA_VERSION = 2;
 export const COORDINATOR_SNAPSHOT_PAYLOAD_MAX_BYTES = 2 * 1024 * 1024;

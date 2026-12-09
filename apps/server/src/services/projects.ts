@@ -1,5 +1,6 @@
+import { existsSync, rmSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import {
-  ACTIVE_STEP_STATUSES,
   type CreateProjectBody,
   type PatchProjectBody,
   type ProjectModelOverrides,
@@ -15,14 +16,13 @@ import {
   build,
   chief,
   chiefThread,
+  machine,
   memoryCorrection,
   message,
   project,
   schedule,
   secret,
-  steerPending,
-  step,
-  stopPending,
+  session,
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
@@ -31,7 +31,6 @@ import { githubRepoReachable } from '../lib/github.js';
 import { githubAppGrantHint, isGithubAppScopedToken } from '../lib/github-access-hint.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { CairnSourceRoots } from '../lib/local-source.js';
-import { clearRelayResponsivenessMany } from './coordinator-relay-responsiveness.js';
 import type { ConversationStreamHub } from './events.js';
 import {
   isGithubRepoRef,
@@ -65,6 +64,7 @@ export type ProjectTx = Parameters<Parameters<Db['transaction']>[0]>[0];
 export interface ProjectDeps {
   db: Db;
   reposDir: string;
+  dataDir?: string;
 }
 
 export interface ProjectPatchDeps {
@@ -81,47 +81,44 @@ type ProjectReader = Pick<Db, 'all'>;
 
 function projectRunningWork(db: ProjectReader, projectId: string): string[] {
   const rows = db.all<{ line: string }>(sql`
-    with project_steps as (
-      select step.* from step
-      left join build on build.id = step.buildId
-      left join todo on todo.id = build.todoId
-      left join chief_thread on chief_thread.id = step.buildId
-      where todo.projectId = ${projectId} or step.scopeProjectId = ${projectId}
-        or chief_thread.projectId = ${projectId}
-    )
     select line from (
-      select 'step ' || step.id || ' ' || step.status || ' on build ' || step.buildId as line,
-        1 as kind, step.id as sortKey
-      from project_steps as step
-      where step.status in (${sql.join(
-        ACTIVE_STEP_STATUSES.map((status) => sql`${status}`),
-        sql`, `,
-      )})
-      union all
-      select 'chief-thread ' || id, 3, id
+      select 'chief-thread ' || id as line, 3 as kind, id as sortKey
       from chief_thread
       where projectId = ${projectId} and activeRun is not null
       union all
-      select 'computer-call ' || computer_call.id || ' ' || computer_call.state || ' on step ' || computer_call.stepId,
-        4, computer_call.id
-      from computer_call
-      inner join project_steps as step on step.id = computer_call.stepId
-      where computer_call.state in ('dispatched', 'running')
-        or (computer_call.state = 'cancelled' and computer_call.finishedAt is null
-          and computer_call.deadlineAt > ${nowMs()})
-      union all
-      select 'computer ' || computer.id || ' ' || computer.state || ' on step ' || computer.executionStepId,
-        5, computer.id
-      from computer
-      inner join project_steps as step on step.id = computer.executionStepId
-      where computer.state in ('starting', 'running')
-      union all
-      select 'autonomous-merge ' || autonomous_merge_admission.buildId || ' pending',
-        6, autonomous_merge_admission.buildId
+      select 'autonomous-merge ' || autonomous_merge_admission.buildId || ' pending' as line,
+        6 as kind, autonomous_merge_admission.buildId as sortKey
       from autonomous_merge_admission
       inner join build on build.id = autonomous_merge_admission.buildId
       inner join todo on todo.id = build.todoId
       where todo.projectId = ${projectId} and autonomous_merge_admission.state = 'pending'
+      union all
+      select 'oar-session ' || session.id || ' ' || session.status as line,
+        4 as kind, session.id as sortKey
+      from session
+      inner join todo on todo.latestBuildId = session.id
+      where todo.projectId = ${projectId}
+        and session.kind = 'worker'
+        and session.status in (
+          'opening',
+          'active',
+          'warm_idle',
+          'waiting_approval',
+          'waiting_question',
+          'needs_attention',
+          'rate_limited',
+          'parked_offline'
+        )
+      union all
+      select 'oar-session ' || session.id || ' live-runner' as line,
+        4 as kind, session.id as sortKey
+      from session
+      inner join todo on todo.latestBuildId = session.id
+      inner join machine on machine.id = session.machineId
+      where todo.projectId = ${projectId}
+        and session.kind = 'worker'
+        and session.status = 'disposed'
+        and machine.online = 1
     )
     order by kind, sortKey
   `);
@@ -324,9 +321,6 @@ export function deleteProject(
             .map((r) => r.id)
         : [];
     if (buildIds.length > 0) {
-      tx.delete(stopPending).where(inArray(stopPending.conversationId, buildIds)).run();
-      tx.delete(steerPending).where(inArray(steerPending.conversationId, buildIds)).run();
-      tx.delete(step).where(inArray(step.buildId, buildIds)).run();
       tx.delete(message).where(inArray(message.conversationId, buildIds)).run();
     }
     tx.delete(memoryCorrection)
@@ -343,14 +337,19 @@ export function deleteProject(
       }
     }
     moveProjectMemoriesToTeam(tx, id);
-    const projectChiefStepIds = tx
-      .select({ id: step.id })
-      .from(step)
-      .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-      .where(eq(chiefThread.projectId, id))
-      .all()
-      .map((r) => r.id);
-    if (projectChiefStepIds.length > 0) clearRelayResponsivenessMany(deps.db, projectChiefStepIds);
+    const ftsTable = tx.get<{ name: string }>(
+      sql`select name from sqlite_master where type = 'table' and name = 'memory_fts'`,
+    );
+    if (ftsTable !== undefined) {
+      const ftsCols = tx
+        .all<{ name: string }>(sql`pragma table_info('memory_fts')`)
+        .map((c) => c.name);
+      if (ftsCols.includes('projectId')) {
+        tx.run(sql`delete from memory_fts where projectId = ${id}`);
+      } else if (ftsCols.includes('project_id')) {
+        tx.run(sql`delete from memory_fts where project_id = ${id}`);
+      }
+    }
     tx.update(chiefThread)
       .set({ projectId: null, archivedAt: sql`coalesce(${chiefThread.archivedAt}, ${nowMs()})` })
       .where(eq(chiefThread.projectId, id))
@@ -365,8 +364,17 @@ export function deleteProject(
   if (join) return run(join) !== null;
   const removed = deps.db.transaction(run, { behavior: 'immediate' });
   if (removed === null) return false;
+  cleanupProjectMemoryDir(deps.dataDir ?? dirname(deps.reposDir), removed.teamId, removed.id);
   dispatchHostedCleanup(deps.db, deps.reposDir);
   return true;
+}
+
+function cleanupProjectMemoryDir(dataDir: string, teamId: string, projectId: string): void {
+  const base = resolve(dataDir, 'memory', 'teams');
+  const target = resolve(base, teamId, 'projects', projectId);
+  if (!target.startsWith(`${base}/`) && !target.startsWith(`${base}\\`)) return;
+  if (!existsSync(target)) return;
+  rmSync(target, { recursive: true, force: true });
 }
 
 interface ConversionInput {
@@ -552,29 +560,46 @@ function mergedModelOverrides(
 }
 
 async function assertNoInFlightBuilds(db: Db, projectId: string): Promise<void> {
-  const todoIds = db
-    .select({ id: todo.id })
-    .from(todo)
-    .where(eq(todo.projectId, projectId))
-    .all()
-    .map((r) => r.id);
-  if (todoIds.length === 0) return;
-  const buildIds = db
-    .select({ id: build.id })
-    .from(build)
-    .where(inArray(build.todoId, todoIds))
-    .all()
-    .map((r) => r.id);
-  if (buildIds.length === 0) return;
+  // OAR worker sessions are linked back to their task through `latestBuildId`.
+  // `disposed` is not terminal in the OAR lifecycle (a runner may resume or a
+  // native turn may still be finishing), so an unclosed runner session is live
+  // work even when its last status heartbeat is stale.
   const inflight = db
-    .select({ buildId: step.buildId })
-    .from(step)
-    .where(and(inArray(step.buildId, buildIds), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
+    .select({ sessionId: session.id, status: session.status })
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(
+      and(
+        eq(todo.projectId, projectId),
+        eq(session.kind, 'worker'),
+        sql`${session.status} in ('opening', 'active', 'warm_idle', 'waiting_approval', 'waiting_question', 'needs_attention', 'rate_limited', 'parked_offline')`,
+      ),
+    )
     .all();
-  if (inflight.length > 0) {
+  const liveRunnerWork = db
+    .select({ sessionId: session.id, status: session.status })
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .innerJoin(machine, eq(machine.id, session.machineId))
+    .where(
+      and(
+        eq(todo.projectId, projectId),
+        eq(session.kind, 'worker'),
+        eq(session.status, 'disposed'),
+        eq(machine.online, true),
+      ),
+    )
+    .all();
+  const seen = new Set<string>();
+  const blocked = [...inflight, ...liveRunnerWork].filter((row) => {
+    if (seen.has(row.sessionId)) return false;
+    seen.add(row.sessionId);
+    return true;
+  });
+  if (blocked.length > 0) {
     throw new HttpError(
       409,
-      `kind conversion blocked: project has in-flight builds (${inflight.length} active step${inflight.length > 1 ? 's' : ''}); wait for runs to finish or stop them first`,
+      `kind conversion blocked: project has in-flight builds (${blocked.length} active OAR session${blocked.length > 1 ? 's' : ''}); wait for runs to finish or stop them first`,
     );
   }
 }

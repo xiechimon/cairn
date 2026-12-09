@@ -82,6 +82,7 @@ import {
   testAntigravitySubscriptionModel,
   verifyAntigravitySubscriptionConnection,
 } from './services/antigravity-subscriptions.js';
+import { listAutomationRuns } from './services/automation-pipeline.js';
 import {
   listTeamMachines,
   listTeamSkills,
@@ -131,7 +132,6 @@ import {
   startGithubConnectionDevice,
 } from './services/github-connection-device.js';
 import { adoptGithubProfile } from './services/github-profile.js';
-import { isOwner } from './services/instance-owner.js';
 import {
   cancelMachineAntigravityLogin,
   startMachineAntigravityLogin,
@@ -327,6 +327,13 @@ export function registerResourceRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/schedules/:id/run', (c) =>
     c.json(runScheduleNow(svc, ctx.team.id, c.req.param('id'))),
   );
+
+  app.get('/api/schedules/:id/runs', (c) => {
+    const limit = Number(c.req.query('limit') ?? '20');
+    return c.json(
+      listAutomationRuns(ctx.db, c.req.param('id'), Number.isFinite(limit) ? limit : 20),
+    );
+  });
 
   app.get('/api/search', (c) =>
     c.json(search(svc, { teamId: ctx.team.id, userId: ctx.user.id, q: c.req.query('q') ?? null })),

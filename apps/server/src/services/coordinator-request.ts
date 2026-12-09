@@ -16,13 +16,14 @@ import {
   segmentKey,
   type TaskRequest,
   type TaskSegment,
+  type TodoOutputKind,
   type TodoRecord,
   TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TurnOrigin,
 } from '@cairn/shared';
 import { and, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chief, chiefMessage, chiefThread, step, todo } from '../db/schema.js';
+import { chief, chiefMessage, chiefThread, coordinatorInput, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
@@ -130,14 +131,16 @@ function invalidMessageIdHint(db: Db, ctx: RequestCtx): string {
 function ownerIdsOfPromptRow(db: Db, ctx: RequestCtx, id: string): readonly string[] | null {
   if (!id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)) return null;
   const turn = db
-    .select({ ownerMessageIds: step.ownerMessageIds })
-    .from(step)
+    .select({ ownerMessageIds: coordinatorInput.ownerMessageIds })
+    .from(coordinatorInput)
     .where(
       and(
-        eq(step.id, id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)),
-        eq(step.buildId, ctx.threadId),
+        eq(coordinatorInput.stepId, id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)),
+        eq(coordinatorInput.threadId, ctx.threadId),
+        eq(coordinatorInput.kind, 'initial'),
       ),
     )
+    .orderBy(desc(coordinatorInput.createdAt))
     .get();
   const owned = turn?.ownerMessageIds ?? [];
   return owned.length > 0 ? owned : null;
@@ -633,6 +636,38 @@ export function citedRequestText(db: Db, ctx: RequestCtx, params: CitingParams):
         .map((message) => message.text),
     ])
     .join('\n');
+}
+
+/**
+ * A direct dispatch the Coordinator wrote itself: the tool parameters carry the
+ * title and the full worker instructions, so no owner message is cited and the
+ * verbatim request rules do not apply. The task still belongs to this thread
+ * (`orchestration`) and shows in its project.
+ */
+export function createDispatchTaskTodo(
+  deps: TodoDeps,
+  ctx: RequestCtx,
+  params: {
+    projectId: string;
+    title: string;
+    prompt: string;
+    output: TodoOutputKind;
+    createdBy: string | null;
+    ownerId: string;
+    turnOrigin?: TurnOrigin;
+  },
+): TodoRecord {
+  return createAutonomousTodo(deps, {
+    teamId: ctx.teamId,
+    projectId: params.projectId,
+    title: params.title,
+    spec: params.prompt,
+    output: params.output,
+    createdBy: params.createdBy,
+    ownerId: params.ownerId,
+    turnOrigin: params.turnOrigin ?? 'woken',
+    orchestration: { threadId: ctx.threadId },
+  });
 }
 
 export function createRequestTodo(

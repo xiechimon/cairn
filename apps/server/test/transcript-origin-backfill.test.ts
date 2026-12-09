@@ -6,10 +6,10 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { message, step } from '../src/db/schema.js';
-import { startBuilds } from '../src/services/builds.js';
+import { build, message } from '../src/db/schema.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { backfillTranscriptOrigins } from '../src/services/transcript-origin-backfill.js';
-import { bootServer, insertMachine, postProject, req, seedSessionRoute } from './helpers.js';
+import { bootServer, postProject, req } from './helpers.js';
 
 const TITLE = 'Do a thing';
 const SPEC = 'the spec';
@@ -17,17 +17,25 @@ const TASK_TEXT = `${TITLE}\n\n${SPEC}`;
 const DELIVERY_SECTION = '成果文件交接位置：/home/u/.cairn/deliverables/conv-1/';
 
 async function legacyWorld(s: ReturnType<typeof bootServer>) {
-  const machineId = insertMachine(s);
-  seedSessionRoute(s, { provider: 'p', modelId: 'm', machineId });
   const projectId = await postProject(s.app, 'Prompt provenance backfill');
   const response = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
     title: TITLE,
     spec: SPEC,
   });
   const { id: todoId } = (await response.json()) as { id: string };
-  const [started] = startBuilds(s.svc, { projectId, todoIds: [todoId] });
-  const stepRow = s.db.select().from(step).where(eq(step.buildId, started!.id)).get()!;
-  return { conversationId: started!.id, stepId: stepRow.id };
+  const conversationId = newRecordId();
+  s.db
+    .insert(build)
+    .values({
+      id: conversationId,
+      todoId,
+      withPlan: false,
+      prevPhase: 'todo',
+      triggerSource: 'user',
+      createdAt: nowMs(),
+    })
+    .run();
+  return { conversationId, stepId: newRecordId() };
 }
 
 function legacyRow(

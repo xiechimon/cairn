@@ -1,8 +1,8 @@
-import { type NeedsYouReason, UNSTARTED_STEP_STATUSES } from '@cairn/shared';
-import { and, eq, inArray, isNull, ne, or, sql, TransactionRollbackError } from 'drizzle-orm';
+import type { NeedsYouReason } from '@cairn/shared';
+import { and, asc, eq, inArray, isNull, ne, or, sql, TransactionRollbackError } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
-import { dueEvent, step, todo } from '../db/schema.js';
+import { coordinatorInput, dueEvent, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { enqueueOwnershipWake } from './chief.js';
 import type { ChiefDeps } from './chief-store.js';
@@ -17,7 +17,6 @@ import {
   ownershipOf,
 } from './owner-state.js';
 import type { VapidKeys } from './push.js';
-import { publishStepRow } from './quota-wait.js';
 import { getTodo } from './todo-read.js';
 import { forwardWorkerQuestions } from './worker-question-forward.js';
 
@@ -45,8 +44,6 @@ export interface OwnerDeps extends ChiefDeps, CommitEffects {
 
 const NOBODY = 'none';
 
-const ENDED_STEP = new Set(['done', 'failed', 'stopped']);
-
 function notifyOwner(deps: OwnerDeps, row: TodoRow, reason: NeedsYouReason): void {
   notifyOwnership(deps, row, reason);
 }
@@ -70,30 +67,45 @@ function claimCheckpoint(db: Db, row: TodoRow, owner: string, workKey: string): 
   );
 }
 
+/** The queued wake is itself the turn: an `initial` coordinator input with a watch provenance. */
+function ownershipWakeInput(
+  db: Db,
+  stepId: string,
+): typeof coordinatorInput.$inferSelect | undefined {
+  return db
+    .select()
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, stepId), eq(coordinatorInput.kind, 'initial')))
+    .orderBy(asc(coordinatorInput.createdAt), sql`rowid`)
+    .get();
+}
+
 function cancelUnstartedWake(deps: OwnerDeps, row: TodoRow): void {
   if (row.coordinatorTurn === null) return;
-  const target = deps.db
-    .select({ status: step.status })
-    .from(step)
-    .where(eq(step.id, row.coordinatorTurn.stepId))
-    .get();
-  if (target !== undefined && !UNSTARTED_STEP_STATUSES.includes(target.status as 'pending')) return;
-  const [stopped] = deps.db
-    .update(step)
-    .set({ status: 'stopped', finishedAt: nowMs() })
-    .where(eq(step.id, row.coordinatorTurn.stepId))
-    .returning()
-    .all();
-  if (stopped === undefined) return;
-  settleChiefActiveRun(deps.db, stopped.buildId);
-  publishStepRow(deps, stopped);
+  const stepId = row.coordinatorTurn.stepId;
+  const wake = ownershipWakeInput(deps.db, stepId);
+  if (wake === undefined || wake.state !== 'pending') return;
+  deps.db.transaction(() => {
+    deps.db
+      .update(coordinatorInput)
+      .set({ state: 'released', conversationId: null, successorStepId: null })
+      .where(and(eq(coordinatorInput.id, wake.id), eq(coordinatorInput.state, 'pending')))
+      .run();
+    deps.db
+      .delete(dueEvent)
+      .where(eq(dueEvent.id, ownershipHandoffEventId(stepId)))
+      .run();
+  });
+  settleChiefActiveRun(deps.db, wake.threadId);
+  const record = getTodo(deps, row.id);
+  if (record !== null) deps.hub.publishTodoDoc(record.teamId, record);
 }
 
 function wakeTurnIntact(db: Db, row: TodoRow, workKey: string): boolean {
   const turn = row.coordinatorTurn;
   if (turn === null || turn.workKey !== workKey) return false;
-  const wake = db.select({ status: step.status }).from(step).where(eq(step.id, turn.stepId)).get();
-  if (wake === undefined || ENDED_STEP.has(wake.status)) return false;
+  const wake = ownershipWakeInput(db, turn.stepId);
+  if (wake === undefined || wake.state === 'released') return false;
   return (
     db
       .select({ id: dueEvent.id })
@@ -125,21 +137,18 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
           .set({ coordinatorTurn: { stepId, workKey } })
           .where(eq(todo.id, row.id))
           .run();
-        const queued = deps.db
-          .select({ createdAt: step.createdAt })
-          .from(step)
-          .where(eq(step.id, stepId))
-          .get();
-        if (queued !== undefined)
-          deps.db
-            .insert(dueEvent)
-            .values({
-              id: ownershipHandoffEventId(stepId),
-              kind: OWNERSHIP_HANDOFF_KIND,
-              dueAt: queued.createdAt + COORDINATOR_TURN_DEADLINE_MS,
-            })
-            .onConflictDoNothing()
-            .run();
+        // Anchor the handoff budget to the wake input's own creation time so a rescheduled
+        // wake cannot extend the original 30-minute deadline.
+        const queued = ownershipWakeInput(deps.db, stepId);
+        deps.db
+          .insert(dueEvent)
+          .values({
+            id: ownershipHandoffEventId(stepId),
+            kind: OWNERSHIP_HANDOFF_KIND,
+            dueAt: (queued?.createdAt ?? nowMs()) + COORDINATOR_TURN_DEADLINE_MS,
+          })
+          .onConflictDoNothing()
+          .run();
         return stepId;
       });
     } catch (err) {
@@ -163,25 +172,13 @@ function reconcileRow(deps: OwnerDeps, row: TodoRow): void {
   notifyOwner(deps, row, ownership.reason);
 }
 
-export function notifyTaskOwnerOfPhase(
-  deps: ChiefDeps,
-  taskId: string,
-  reason: 'failed' | 'blocked',
-): string | null {
-  return enqueueOwnershipWake(deps, { id: taskId }, reason);
-}
-
 export function handoffUnclaimedOwnershipWake(
   deps: OwnerDeps,
   stepId: string,
   now: number,
 ): number | null {
-  const wake = deps.db
-    .select({ status: step.status, createdAt: step.createdAt })
-    .from(step)
-    .where(eq(step.id, stepId))
-    .get();
-  if (wake === undefined || ENDED_STEP.has(wake.status) || wake.status === 'claimed') return null;
+  const wake = ownershipWakeInput(deps.db, stepId);
+  if (wake === undefined || wake.state !== 'pending') return null;
   const dueAt = wake.createdAt + COORDINATOR_TURN_DEADLINE_MS;
   if (now < dueAt) return dueAt;
   const row = deps.db

@@ -56,29 +56,50 @@ function isMessageRow(item: RowItem): boolean {
   return item.kind === 'robot' || isLiveRow(item);
 }
 
-function searchTurn(
+/** The next/previous message row in the same turn, stopping at a user boundary. */
+function messageInTurn(
   rows: readonly GroupedRow[],
   from: number,
-  match: (item: RowItem) => boolean,
+  step: 1 | -1,
 ): RowItem | undefined {
-  for (let j = from + 1; j < rows.length; j++) {
+  for (let j = from + step; j >= 0 && j < rows.length; j += step) {
     const item = rows[j]?.item;
-    if (item === undefined || item.kind === 'user') break;
-    if (match(item)) return item;
-  }
-  for (let j = from - 1; j >= 0; j--) {
-    const item = rows[j]?.item;
-    if (item === undefined || item.kind === 'user') break;
-    if (match(item)) return item;
+    if (item === undefined || item.kind === 'user') return undefined;
+    if (isMessageRow(item)) return item;
   }
   return undefined;
 }
 
+function questionInTurn(rows: readonly GroupedRow[], from: number): RowItem | undefined {
+  for (let j = from + 1; j < rows.length; j++) {
+    const item = rows[j]?.item;
+    if (item === undefined || item.kind === 'user') break;
+    if (item.kind === 'question') return item;
+  }
+  for (let j = from - 1; j >= 0; j--) {
+    const item = rows[j]?.item;
+    if (item === undefined || item.kind === 'user') break;
+    if (item.kind === 'question') return item;
+  }
+  return undefined;
+}
+
+/**
+ * The row that owns a task-card is fixed the moment the card appears. A card
+ * belongs to the message that emitted it, so the nearest message before it in
+ * the same turn wins; a later completion/wake report must never steal it.
+ * The two forward cases are the ones where no earlier message exists yet:
+ * the turn's own reply (cards flushed before the reply lands) or its live row
+ * (cards dispatched while the turn is still running).
+ */
 function ownerOf(rows: readonly GroupedRow[], from: number): RowItem | undefined {
-  return (
-    searchTurn(rows, from, isMessageRow) ??
-    searchTurn(rows, from, (item) => item.kind === 'question')
-  );
+  const forward = messageInTurn(rows, from, 1);
+  if (forward !== undefined && isLiveRow(forward)) return forward;
+  const backward = messageInTurn(rows, from, -1);
+  if (backward !== undefined) return backward;
+  if (forward !== undefined && !(forward.kind === 'robot' && forward.report !== undefined))
+    return forward;
+  return questionInTurn(rows, from);
 }
 
 export function foldTaskCards(rows: readonly GroupedRow[]): FoldedTaskCards {
@@ -116,12 +137,17 @@ export function placeReportCards(
     glances.get(item.report.todoId)?.buildId === item.report.buildId
       ? [item.report.todoId]
       : [];
-  const noticed = new Set(rows.flatMap(({ item }) => deliveredIn(item)));
+  // A dispatching message owns its todoId for good: live status/phase updates
+  // that card in place. A later completion report must not claim an already
+  // anchored todoId, which made the card jump from one sent message to another.
+  const anchored = new Set<string>();
   const placed = new Map<GroupedRow['item'], readonly string[]>();
   for (const { item } of rows) {
+    const started = startedBy.get(item) ?? [];
+    for (const id of started) anchored.add(id);
     if (item.kind !== 'robot') continue;
-    const started = (startedBy.get(item) ?? []).filter((id) => !noticed.has(id));
-    const ids = [...new Set([...deliveredIn(item), ...started])].filter(
+    const delivered = deliveredIn(item).filter((id) => !anchored.has(id));
+    const ids = [...new Set([...delivered, ...started])].filter(
       (id) =>
         glances.get(id)?.report === true && glances.get(id)?.internal !== true && !seen.has(id),
     );

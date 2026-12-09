@@ -176,7 +176,7 @@ function refuseCommitted(dir, what) {
   const root = committedRoots().find((r) => path === r || path.startsWith(`${r}${sep}`));
   if (root === undefined) return;
   fail(
-    `${what} is inside ${root}: committed evidence, add-only (ADR 0015).\n` +
+    `${what} is inside ${root}: committed evidence, add-only.\n` +
       'Let vp.mjs write to a new directory under .claude/verify-evidence (leave VERIFY_EVIDENCE_DIR unset), ' +
       'then copy it in with vp.mjs archive <ticket> --from <dir>.',
   );
@@ -562,7 +562,7 @@ function archiveCommand(argv) {
       }
     }
     const dest = join(target, basename(src));
-    if (existsSync(dest)) fail(`refusing to overwrite ${dest}: docs/verify is add-only (ADR 0015)`, 1);
+    if (existsSync(dest)) fail(`refusing to overwrite ${dest}: docs/verify is add-only`, 1);
     return { src, dest };
   });
   const names = plans.map((p) => basename(p.dest));

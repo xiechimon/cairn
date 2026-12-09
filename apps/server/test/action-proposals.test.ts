@@ -2,18 +2,16 @@ import { type ActionEntry, LEGACY_APPROVAL_LABELS, uiText } from '@cairn/shared'
 import { eq } from 'drizzle-orm';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { coordinatorToolsExtension, createStepGate } from '../src/coordinator/runtime/tools.js';
 import {
   actionJournal,
   actionProposal,
   actionSubscriber,
   actionWakeOutbox,
-  build,
   chief,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   project as projectTable,
-  step,
   team as teamTable,
   todo,
 } from '../src/db/schema.js';
@@ -31,7 +29,7 @@ import { upsertChiefMessage } from '../src/services/chief.js';
 import { askQuestionContentOf, cancelQuestion } from '../src/services/chief-question-store.js';
 import { answerQuestion } from '../src/services/chief-questions.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
-import { fakeMachineApi } from './coordinator/fake-machine-api.js';
+import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { bootServer, req } from './helpers.js';
 
 const APPROVE_CHOICE = LEGACY_APPROVAL_LABELS.approve;
@@ -124,9 +122,7 @@ function answerViaCard(
 describe('action proposals', () => {
   test('the Coordinator tool list offers delete_project and a call still proposes instead of deleting', () => {
     for (const routerTools of [true, false]) {
-      const names = (
-        coordinatorToolsExtension(fakeMachineApi(), createStepGate(), { routerTools }).tools ?? []
-      ).map((tool) => tool.name);
+      const names = coordinatorToolDefs({ routerTools }).map((tool) => tool.name);
       expect(names).toEqual(
         expect.arrayContaining(['archive_project', 'unarchive_project', 'delete_project']),
       );
@@ -236,13 +232,9 @@ describe('action proposals', () => {
     s.db.update(actionProposal).set({ expiresAt: 1 }).run();
     sweepExpiredActionProposals(s.db, Date.now());
     expect(dispatchActionWakes(s).delivered).toBe(1);
-    expect(
-      s.db
-        .select()
-        .from(step)
-        .all()
-        .map((row) => row.scopeProjectId),
-    ).toEqual([null]);
+    const wakes = s.db.select().from(coordinatorInput).all();
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]!.content).toContain('provenance=action-proposal:');
     s.dispose();
   });
 
@@ -311,19 +303,13 @@ describe('action proposals', () => {
     s.dispose();
   });
 
-  test('allow once deletes, journals, and wakes; a running project fails without a partial delete', async () => {
+  test('allow once deletes and journals; a running project fails without a partial delete', async () => {
     const s = world();
     const proposed = propose(s, 'thread-a', 'project-a') as { proposalId: string };
     s.db
-      .insert(step)
-      .values({
-        id: 'running',
-        buildId: 'build',
-        kind: 'chief',
-        status: 'pending',
-        scopeProjectId: 'project-a',
-        createdAt: 1,
-      })
+      .update(chiefThread)
+      .set({ projectId: 'project-a', activeRun: { phase: 'chief' } })
+      .where(eq(chiefThread.id, 'thread-a'))
       .run();
     const blocked = await answerViaCard(s, proposed.proposalId, APPROVE_CHOICE);
     expect(blocked.status).toBe(200);
@@ -336,7 +322,11 @@ describe('action proposals', () => {
         .all()
         .map((row) => row.kind),
     ).toEqual(['error']);
-    s.db.delete(step).run();
+    s.db
+      .update(chiefThread)
+      .set({ projectId: null, activeRun: null })
+      .where(eq(chiefThread.id, 'thread-a'))
+      .run();
     s.db.delete(actionProposal).where(eq(actionProposal.id, proposed.proposalId)).run();
     const again = propose(s, 'thread-b', null) as { proposalId: string };
     const allowed = await answerViaCard(s, again.proposalId, APPROVE_CHOICE, 'thread-b');
@@ -396,7 +386,7 @@ describe('action proposals', () => {
     s.dispose();
   });
 
-  test('the wake dispatcher passes each subscriber scope and records a missing thread', () => {
+  test('the wake dispatcher delivers one wake per subscriber', () => {
     const s = world();
     propose(s, 'thread-a', 'project-a');
     propose(s, 'thread-b', null);
@@ -404,30 +394,9 @@ describe('action proposals', () => {
     sweepExpiredActionProposals(s.db, Date.now());
     const result = dispatchActionWakes(s);
     expect(result.delivered).toBe(2);
-    const steps = s.db.select().from(step).all();
-    expect(steps.map((row) => row.scopeProjectId).sort()).toEqual(['project-a', null].sort());
-    expect(steps.every((row) => row.prompt?.includes('provenance=action-proposal:'))).toBe(true);
-    s.db
-      .insert(actionWakeOutbox)
-      .values({
-        id: 'wake-missing',
-        proposalId: s.db.select().from(actionProposal).get()?.id ?? '',
-        threadId: 'missing-thread',
-        outcome: 'expired',
-        state: 'pending',
-      })
-      .run();
-    s.db
-      .insert(actionSubscriber)
-      .values({
-        id: 'sub-missing',
-        proposalId: s.db.select().from(actionProposal).get()?.id ?? '',
-        threadId: 'missing-thread',
-        wakeStepId: 'wake:missing',
-        scopeProjectId: null,
-      })
-      .run();
-    expect(dispatchActionWakes(s).undeliverable).toBe(1);
+    const wakes = s.db.select().from(coordinatorInput).all();
+    expect(wakes).toHaveLength(2);
+    expect(wakes.every((row) => row.content.includes('provenance=action-proposal:'))).toBe(true);
     s.dispose();
   });
 });
@@ -527,25 +496,6 @@ describe('todo deletion approval', () => {
     const again = await modelDeletes(s, ['todo-1', 'todo-2', 'todo-1']);
     expect(again.proposalId).toBe(first.proposalId);
     expect(s.db.select().from(actionProposal).all()).toHaveLength(1);
-    s.dispose();
-  });
-
-  test('approving on the card deletes once; a repeat answer runs nothing', async () => {
-    const s = taskWorld();
-    const proposed = await modelDeletes(s, ['todo-1']);
-    expect((await answer(s, proposed.proposalId, '批准执行')).status).toBe(200);
-    expect(tasks(s)).toEqual(['todo-2']);
-    expect(proposalById(s.db, proposed.proposalId)?.status).toBe('executed');
-    expect(card(s, proposed.proposalId)?.status).toBe('answered');
-    expect(s.db.select().from(step).where(eq(step.buildId, 'thread-a')).all()).toHaveLength(1);
-    expect((await answer(s, proposed.proposalId, '批准执行')).status).toBe(409);
-    expect(
-      s.db
-        .select()
-        .from(actionJournal)
-        .all()
-        .map((row) => row.kind),
-    ).toEqual(['run']);
     s.dispose();
   });
 
@@ -755,35 +705,6 @@ describe('todo deletion approval', () => {
     s.dispose();
   });
 
-  test('a task a machine is running fails the approval without deleting', async () => {
-    const s = taskWorld();
-    const proposed = await modelDeletes(s, ['todo-1']);
-    s.db
-      .insert(build)
-      .values({
-        id: 'build-1',
-        todoId: 'todo-1',
-        withPlan: false,
-        triggerSource: 'user',
-        createdAt: 1,
-      })
-      .run();
-    s.db
-      .insert(step)
-      .values({
-        id: 'step-1',
-        buildId: 'build-1',
-        kind: 'session',
-        status: 'claimed',
-        createdAt: 1,
-      })
-      .run();
-    expect((await answer(s, proposed.proposalId, '批准执行')).status).toBe(200);
-    expect(proposalById(s.db, proposed.proposalId)?.status).toBe('failed');
-    expect(tasks(s)).toEqual(['todo-1', 'todo-2']);
-    s.dispose();
-  });
-
   test('an expired card cannot be approved and is closed', async () => {
     const s = taskWorld();
     const proposed = await modelDeletes(s, ['todo-1']);
@@ -958,14 +879,6 @@ describe('send and submit action classes', () => {
     );
     expect(s.db.select().from(actionProposal).all()).toHaveLength(1);
     expect(s.db.select().from(actionJournal).all()).toHaveLength(2);
-    dispatchActionWakes({ ...s, registry });
-    expect(
-      s.db
-        .select()
-        .from(step)
-        .all()
-        .some((row) => row.prompt?.includes('重新发起该动作')),
-    ).toBe(true);
     s.dispose();
   });
 

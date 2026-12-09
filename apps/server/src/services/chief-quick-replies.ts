@@ -5,15 +5,14 @@ import {
   SUGGEST_REPLIES_TOOL_NAME,
   sanitizeQuickReplies,
 } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { step } from '../db/schema.js';
+import { coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { isOwnerTurn, upsertChiefMessage } from './chief-store.js';
+import { isOwnerTurn, parseChiefTrigger, upsertChiefMessage } from './chief-store.js';
 import { repliesInOwnerLanguage } from './coordinator-steps.js';
 import type { ConversationStreamHub } from './events.js';
-import { readSchedule } from './step-groups/schedule.js';
 
 export function storeQuickReplies(
   deps: { db: Db; convHub?: ConversationStreamHub },
@@ -43,7 +42,11 @@ export function suggestQuickReplies(
   ctx: { threadId: string; turnPrompt?: string | null; turnMessageIds?: readonly string[] },
   params: Record<string, unknown>,
 ): string {
-  if (!isOwnerTurn({ prompt: ctx.turnPrompt ?? null, ownerMessageIds: ctx.turnMessageIds ?? [] })) {
+  const trigger = parseChiefTrigger(ctx.turnPrompt ?? null);
+  const reachesUser =
+    isOwnerTurn({ prompt: ctx.turnPrompt ?? null, ownerMessageIds: ctx.turnMessageIds ?? [] }) ||
+    trigger === 'settle';
+  if (!reachesUser) {
     throw new HttpError(
       400,
       `${SUGGEST_REPLIES_TOOL_NAME} rejected: an event turn the user has not written in does not reach them, so there is no reply to attach suggestions to`,
@@ -54,20 +57,14 @@ export function suggestQuickReplies(
     throw new HttpError(400, `${SUGGEST_REPLIES_TOOL_NAME} rejected: ${sanitized.problem}`);
   }
   const turn = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, ctx.threadId), eq(step.kind, 'chief'), eq(step.status, 'claimed')))
-    .orderBy(desc(step.claimedAt), sql`rowid desc`)
+    .select({ id: coordinatorInput.stepId })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.threadId, ctx.threadId), ne(coordinatorInput.state, 'released')))
+    .orderBy(desc(coordinatorInput.createdAt))
     .limit(1)
     .get();
   if (turn === undefined) {
     throw new HttpError(409, `${SUGGEST_REPLIES_TOOL_NAME} requires a running Coordinator turn`);
-  }
-  if (readSchedule(deps.db, turn.id).scheduleId !== null) {
-    throw new HttpError(
-      400,
-      `${SUGGEST_REPLIES_TOOL_NAME} rejected: a scheduled run is not a conversation, so there is no reply to suggest`,
-    );
   }
   return JSON.stringify({
     shown: storeQuickReplies(deps, ctx.threadId, turn.id, sanitized.replies),

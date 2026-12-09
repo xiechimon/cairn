@@ -1,0 +1,814 @@
+import { join } from 'node:path';
+import {
+  askUserQuestionSchema,
+  machineOarSessionStatusBodySchema,
+  oarSessionEventsQuerySchema,
+  oarSessionListQuerySchema,
+  oarSessionListResponseSchema,
+  oarWorkerDispatchRequestSchema,
+  oarWorkerInputRequestSchema,
+  recordId,
+  redactSecrets,
+  type StreamRecord,
+  type StreamRecordInput,
+  type StreamServerEvent,
+  streamAppendRequestSchema,
+  streamCreateSessionRequestSchema,
+  streamCreateSessionResponseSchema,
+  streamReadQuerySchema,
+  streamReadResponseSchema,
+  streamServerEventSchema,
+  streamWriteCheckpointRequestSchema,
+  streamWriteCheckpointResponseSchema,
+} from '@cairn/shared';
+import { and, desc, eq, or } from 'drizzle-orm';
+import type { Context, Hono } from 'hono';
+import { z } from 'zod';
+import type { AppContext } from './context.js';
+import { chiefThread, machine, session, todo } from './db/schema.js';
+import { HttpError, notFound, parseWith } from './lib/errors.js';
+import { openSseStream } from './lib/sse-headers.js';
+import { requireOwnerCaller } from './lib/token-auth.js';
+import { jsonBody } from './routes-helpers.js';
+import { attachOarWorkerFile } from './services/agent-attachments.js';
+import { settleAutomationRun } from './services/automation-pipeline.js';
+import { createSerialConnection, SSE_MAX_PENDING_WRITES } from './services/events.js';
+import {
+  approvalRecordOf,
+  forwardOarApproval,
+  forwardOarQuestion,
+  OAR_LIFECYCLE_OUTCOMES,
+  type OarLifecycleOutcome,
+  type OarQuestionStreamRecord,
+  oarLifecycleTargetOf,
+  routeOarLifecycleOutcome,
+} from './services/oar-control-plane-hooks.js';
+import {
+  coordinatorHandoffSummarizer,
+  handoffOarSession,
+  type OarHandoffRequest,
+  type OarSessionHandoffDeps,
+  oarHandoffRequestSchema,
+} from './services/oar-session-handoff.js';
+import {
+  OarStreamStore,
+  StreamSequenceConflictError,
+  StreamSequenceGapError,
+} from './services/oar-stream-store.js';
+import {
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  reconcileOpeningWorkerSessions,
+  relayOarWorkerInput,
+} from './services/oar-worker-dispatch.js';
+import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
+import { applyOarQuotaWait } from './services/quota-wait.js';
+
+function payloadText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(payloadText).join('');
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of ['text', 'content', 'message']) {
+      const text = payloadText(record[key]);
+      if (text !== '') return text;
+    }
+  }
+  return '';
+}
+
+function latestAssistantStreamText(store: OarStreamStore, sessionId: string): string {
+  for (const record of [...store.readAll(sessionId)].reverse()) {
+    if (record.kind !== 'assistant') continue;
+    const text = payloadText(record.payload).trim();
+    if (text !== '') return text;
+  }
+  return '';
+}
+
+export function oarStreamStoreOf(ctx: AppContext): OarStreamStore {
+  ctx.oarStreamStore ??= new OarStreamStore({
+    db: ctx.db,
+    streamsDir: join(ctx.homeDir, 'streams'),
+  });
+  return ctx.oarStreamStore;
+}
+
+export function oarWorkerDispatchOf(ctx: AppContext): OarWorkerDispatchDeps {
+  return {
+    db: ctx.db,
+    machineHub: ctx.machineHub,
+    store: oarStreamStoreOf(ctx),
+    teamId: ctx.team.id,
+    hub: ctx.hub,
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  };
+}
+
+const oarWorkerDispatchBodySchema = oarWorkerDispatchRequestSchema.extend({
+  projectId: recordId.optional(),
+});
+
+const oarHostToolQuestionBodySchema = z.object({
+  requestId: z.string().min(1).max(256),
+  questions: z.array(askUserQuestionSchema).min(1).max(4),
+  provenance: z.string().max(200).optional(),
+  askedFor: z.array(z.string().max(256)).max(20).optional(),
+});
+const oarHostToolApprovalBodySchema = z.object({
+  requestId: z.string().min(1).max(256),
+  text: z.string().max(2000).optional(),
+  type: z.string().max(200).optional(),
+});
+
+const oarWorkerAttachmentBodySchema = z.object({
+  fileName: z.string().min(1).max(512),
+  caption: z.string().max(2000).optional(),
+  contentBase64: z.string().min(1),
+  todoId: recordId.optional(),
+  threadId: recordId.optional(),
+});
+
+function oarControlPlaneDepsOf(ctx: AppContext) {
+  return {
+    db: ctx.db,
+    hub: ctx.hub,
+    ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+    user: ctx.user,
+    ...(ctx.vapidKeys !== undefined ? { vapidKeys: ctx.vapidKeys } : {}),
+  };
+}
+
+function oarHandoffDepsOf(ctx: AppContext): OarSessionHandoffDeps {
+  return {
+    db: ctx.db,
+    store: oarStreamStoreOf(ctx),
+    machineHub: ctx.machineHub,
+    teamId: ctx.team.id,
+    hub: ctx.hub,
+    user: ctx.user,
+    // The Coordinator's lightweight compaction model carries the handoff brief
+    // when configured; the deterministic zero-LLM brief is always the fallback.
+    summarize:
+      ctx.oarHandoffSummarize ?? coordinatorHandoffSummarizer({ db: ctx.db, box: ctx.secretBox }),
+    ...(ctx.logger !== undefined ? { logger: ctx.logger } : {}),
+  };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Read the structured question out of a persisted OAR `question` record. Unstructured
+ * question frames (native text without `questions`) stay stream-only; the owner card
+ * requires real questions.
+ */
+function forwardedQuestionOf(
+  sessionId: string,
+  record: StreamRecordInput,
+): OarQuestionStreamRecord | null {
+  if (record.kind !== 'question' || !isPlainObject(record.payload)) return null;
+  const payload = record.payload;
+  const questions = askUserQuestionSchema.array().safeParse(payload.questions);
+  if (!questions.success || questions.data.length === 0) return null;
+  const requestId =
+    typeof payload.requestId === 'string' && payload.requestId !== ''
+      ? payload.requestId
+      : `${sessionId}:${record.oarSeq}`;
+  const provenance = typeof payload.provenance === 'string' ? payload.provenance : undefined;
+  const askedFor =
+    Array.isArray(payload.askedFor) && payload.askedFor.every((value) => typeof value === 'string')
+      ? (payload.askedFor as string[])
+      : undefined;
+  return {
+    kind: payload.kind === 'ask_user' ? 'ask_user' : 'question',
+    requestId,
+    questions: questions.data,
+    ...(provenance !== undefined ? { provenance } : {}),
+    ...(askedFor !== undefined ? { askedFor } : {}),
+  };
+}
+
+function isOarLifecycleOutcome(status: string): status is OarLifecycleOutcome {
+  return (OAR_LIFECYCLE_OUTCOMES as readonly string[]).includes(status);
+}
+
+export interface CoordinatorStreamRecordsOptions {
+  sessionId: string;
+  runEpoch?: number;
+  firstOarSeq?: number;
+  firstGlobalSeq?: number;
+}
+
+/**
+ * Bounded read window for Coordinator thread records. `viewKind` is fixed by the route,
+ * so the shared `streamReadQuerySchema` is not reusable; the bounds otherwise match it.
+ */
+const coordinatorRecordsQuerySchema = z
+  .object({
+    afterSeq: z.coerce.number().int().min(0).optional(),
+    beforeSeq: z.coerce.number().int().positive().optional(),
+    limit: z.coerce.number().int().positive().max(1000).default(200),
+  })
+  .refine((query) => query.afterSeq === undefined || query.beforeSeq === undefined, {
+    message: 'afterSeq and beforeSeq are exclusive windows',
+    path: ['beforeSeq'],
+  });
+
+export function projectCoordinatorEntriesToStreamRecords(
+  entries: readonly StreamRecord[],
+  options: CoordinatorStreamRecordsOptions,
+): StreamRecord[] {
+  const runEpoch = options.runEpoch ?? 1;
+  const firstGlobalSeq = options.firstGlobalSeq ?? 1;
+  return entries.map((record, index) => ({
+    ...record,
+    sessionId: options.sessionId,
+    runEpoch,
+    globalSeq: firstGlobalSeq + index,
+  }));
+}
+
+function sessionRow(ctx: AppContext, sessionId: string) {
+  return ctx.db.select().from(session).where(eq(session.id, sessionId)).all()[0];
+}
+
+function machineRow(ctx: AppContext, machineId: string) {
+  const row = ctx.db.select().from(machine).where(eq(machine.id, machineId)).all()[0];
+  if (!row) throw new HttpError(401, 'unauthorized');
+  return row;
+}
+
+function machineSession(ctx: AppContext, c: Context, sessionId: string) {
+  const machineId = c.get('authenticatedMachineId');
+  const row = sessionRow(ctx, sessionId);
+  const runner = machineRow(ctx, machineId);
+  if (!row || row.teamId !== runner.teamId || row.machineId !== runner.id) {
+    throw notFound(`OAR session ${sessionId}`);
+  }
+  return { row, runner };
+}
+
+function appendError(error: unknown): never {
+  if (error instanceof StreamSequenceConflictError) {
+    throw new HttpError(409, error.message, 'stream_sequence_conflict');
+  }
+  if (error instanceof StreamSequenceGapError) {
+    throw new HttpError(409, error.message, 'stream_sequence_gap', {
+      expectedSeq: error.expectedSeq,
+      actualSeq: error.actualSeq,
+    });
+  }
+  throw error;
+}
+
+export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void {
+  app.post('/api/machine/oar/sessions', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(streamCreateSessionRequestSchema, await jsonBody(c), 'body');
+    if (body.teamId !== runner.teamId)
+      throw new HttpError(403, 'machine cannot create a session for another team');
+    const created = await oarStreamStoreOf(ctx).createSession({
+      teamId: runner.teamId,
+      kind: body.kind,
+      runtime: body.runtime,
+      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+      machineId: runner.id,
+    });
+    return c.json(streamCreateSessionResponseSchema.parse({ session: created }));
+  });
+
+  app.post('/api/machine/oar/sessions/:id/append', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(streamAppendRequestSchema, await jsonBody(c), 'body');
+    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
+    const { row } = machineSession(ctx, c, sessionId);
+    try {
+      const response = await oarStreamStoreOf(ctx).append(body);
+      for (const record of body.records) {
+        // The store redacts before persistence; mirror that on the forwarded payload so the
+        // owner card and Needs You inbox never see raw secrets the request body carried.
+        const question = forwardedQuestionOf(sessionId, {
+          ...record,
+          payload: redactSecrets(record.payload).value,
+        });
+        if (question !== null) {
+          try {
+            forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
+              teamId: row.teamId,
+              sessionId,
+              record: question,
+            });
+            await oarStreamStoreOf(ctx).updateSessionStatus({
+              sessionId,
+              status: 'waiting_question',
+            });
+          } catch (error) {
+            ctx.logger?.warn(
+              {
+                component: 'oar-control-plane',
+                event: 'question_forward_failed',
+                err: error,
+                sessionId,
+                requestId: question.requestId,
+              },
+              'OAR question forward failed after append committed',
+            );
+          }
+          continue;
+        }
+        const approval = approvalRecordOf(sessionId, {
+          ...record,
+          payload: redactSecrets(record.payload).value,
+        });
+        if (approval !== null) {
+          try {
+            forwardOarApproval(oarControlPlaneDepsOf(ctx), {
+              teamId: row.teamId,
+              sessionId,
+              record: approval,
+            });
+            await oarStreamStoreOf(ctx).updateSessionStatus({
+              sessionId,
+              status: 'waiting_approval',
+            });
+            routeOarLifecycleOutcome(
+              oarControlPlaneDepsOf(ctx),
+              oarLifecycleTargetOf(ctx.db, {
+                sessionId,
+                teamId: row.teamId,
+                kind: row.kind,
+              }),
+              'waiting_approval',
+            );
+          } catch (error) {
+            ctx.logger?.warn(
+              {
+                component: 'oar-control-plane',
+                event: 'approval_forward_failed',
+                err: error,
+                sessionId,
+                requestId: approval.requestId,
+              },
+              'OAR approval forward failed after append committed',
+            );
+          }
+          continue;
+        }
+        if (record.kind === 'error' && isPlainObject(record.payload)) {
+          const payload = redactSecrets(record.payload).value as Record<string, unknown>;
+          const reason = `${String(payload.failure ?? '')} ${String(payload.reason ?? '')}`;
+          if (/quota|rate.?limit|usage limit/i.test(reason)) {
+            try {
+              applyOarQuotaWait(oarControlPlaneDepsOf(ctx), {
+                sessionId,
+                teamId: row.teamId,
+                block: {
+                  kind: 'quota',
+                  providerId:
+                    typeof payload.providerId === 'string' ? payload.providerId : row.runtime,
+                  ...(typeof payload.label === 'string' ? { label: payload.label } : {}),
+                  reason: String(payload.reason ?? payload.failure ?? 'rate limited').slice(0, 500),
+                  ...(typeof payload.retryAfterMs === 'number'
+                    ? { retryAfterMs: payload.retryAfterMs }
+                    : {}),
+                },
+              });
+            } catch (error) {
+              ctx.logger?.warn(
+                {
+                  component: 'oar-control-plane',
+                  event: 'quota_wait_failed',
+                  err: error,
+                  sessionId,
+                },
+                'OAR quota wait failed after append committed',
+              );
+            }
+          }
+        }
+      }
+      return c.json(response);
+    } catch (error) {
+      appendError(error);
+    }
+  });
+
+  // Worker `ask_user` / `request_approval` host tools. The Runner holds the question/approval
+  // locally while the owner answers through the same Needs You card the stream relay uses.
+  const activeWorkerForRunner = (machineId: string) =>
+    ctx.db
+      .select()
+      .from(session)
+      .where(and(eq(session.machineId, machineId), eq(session.kind, 'worker')))
+      .orderBy(desc(session.updatedAt))
+      .all()
+      .find((row) => !['completed', 'failed'].includes(row.status));
+
+  app.post('/api/machine/oar/questions', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolQuestionBodySchema, await jsonBody(c), 'body');
+    const active = activeWorkerForRunner(runner.id);
+    const forwarded = forwardOarQuestion(oarControlPlaneDepsOf(ctx), {
+      teamId: runner.teamId,
+      ...(active?.parentChiefThreadId !== undefined
+        ? { parentChiefThreadId: active.parentChiefThreadId }
+        : {}),
+      record: {
+        kind: 'ask_user',
+        requestId: body.requestId,
+        questions: body.questions,
+        ...(body.provenance !== undefined ? { provenance: body.provenance } : {}),
+        ...(body.askedFor !== undefined ? { askedFor: body.askedFor } : {}),
+      },
+    });
+    return c.json({ threadId: forwarded.threadId, requestId: forwarded.requestId });
+  });
+
+  app.post('/api/machine/oar/approvals', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(oarHostToolApprovalBodySchema, await jsonBody(c), 'body');
+    const active = activeWorkerForRunner(runner.id);
+    const forwarded = forwardOarApproval(oarControlPlaneDepsOf(ctx), {
+      teamId: runner.teamId,
+      sessionId: `host-tools:${runner.id}`,
+      ...(active?.parentChiefThreadId !== undefined
+        ? { parentChiefThreadId: active.parentChiefThreadId }
+        : {}),
+      record: body,
+    });
+    return c.json({ threadId: forwarded.threadId, cardId: forwarded.cardId });
+  });
+
+  // Machine-scoped `attach_file`: the host tool has no session id in its MCP arguments, so the
+  // server resolves the runner's active worker session and its owning todo before recording.
+  app.post('/api/machine/oar/attachments', async (c) => {
+    const runner = machineRow(ctx, c.get('authenticatedMachineId'));
+    const body = parseWith(
+      oarWorkerAttachmentBodySchema.omit({ todoId: true }),
+      await jsonBody(c),
+      'body',
+    );
+    const active = ctx.db
+      .select()
+      .from(session)
+      .where(and(eq(session.machineId, runner.id), eq(session.kind, 'worker')))
+      .orderBy(desc(session.updatedAt))
+      .all()
+      .find((row) => !['completed', 'failed'].includes(row.status));
+    if (active === undefined) throw new HttpError(409, 'no active OAR worker session to attach to');
+    if (active.teamId !== runner.teamId)
+      throw new HttpError(403, 'session belongs to another team');
+    const linkedTodo = ctx.db
+      .select({ id: todo.id })
+      .from(todo)
+      .where(and(eq(todo.latestBuildId, active.id), eq(todo.teamId, runner.teamId)))
+      .get();
+    const attached = attachOarWorkerFile(
+      { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
+      {
+        sessionId: active.id,
+        todoId: linkedTodo?.id ?? null,
+        threadId: body.threadId ?? null,
+        fileName: body.fileName,
+        ...(body.caption !== undefined ? { caption: body.caption } : {}),
+        contentBase64: body.contentBase64,
+      },
+    );
+    return c.json(attached);
+  });
+
+  // OAR worker `attach_file` host tool: the runner prepares the file inside the worktree and
+  // submits it here; the artifact version is recorded against the session's todo/thread scope.
+  app.post('/api/machine/oar/sessions/:id/attachments', async (c) => {
+    const sessionId = c.req.param('id');
+    const { row } = machineSession(ctx, c, sessionId);
+    const body = parseWith(oarWorkerAttachmentBodySchema, await jsonBody(c), 'body');
+    if (
+      body.todoId !== undefined &&
+      ctx.db
+        .select({ id: todo.id })
+        .from(todo)
+        .where(and(eq(todo.id, body.todoId), eq(todo.teamId, row.teamId)))
+        .get() === undefined
+    ) {
+      throw new HttpError(404, 'task not found');
+    }
+    if (
+      body.threadId !== undefined &&
+      ctx.db
+        .select({ id: chiefThread.id })
+        .from(chiefThread)
+        .where(and(eq(chiefThread.id, body.threadId), eq(chiefThread.teamId, row.teamId)))
+        .get() === undefined
+    ) {
+      throw new HttpError(404, 'thread not found');
+    }
+    const attached = attachOarWorkerFile(
+      { db: ctx.db, attachmentsDir: ctx.attachmentsDir, convHub: ctx.convHub },
+      {
+        sessionId,
+        todoId: body.todoId ?? null,
+        threadId: body.threadId ?? null,
+        fileName: body.fileName,
+        ...(body.caption !== undefined ? { caption: body.caption } : {}),
+        contentBase64: body.contentBase64,
+      },
+    );
+    return c.json(attached);
+  });
+
+  app.post('/api/machine/oar/sessions/:id/checkpoint', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(streamWriteCheckpointRequestSchema, await jsonBody(c), 'body');
+    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
+    machineSession(ctx, c, sessionId);
+    const checkpoint = await oarStreamStoreOf(ctx).writeCheckpoint(body);
+    return c.json(streamWriteCheckpointResponseSchema.parse({ checkpoint }));
+  });
+
+  app.post('/api/machine/oar/sessions/:id/status', async (c) => {
+    const sessionId = c.req.param('id');
+    const body = parseWith(machineOarSessionStatusBodySchema, await jsonBody(c), 'body');
+    if (body.sessionId !== sessionId) throw new HttpError(400, 'path and body sessionId differ');
+    const { row } = machineSession(ctx, c, sessionId);
+    const updated = await oarStreamStoreOf(ctx).updateSessionStatus({
+      sessionId,
+      status: body.status,
+      ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
+    });
+    let automationQuiet = false;
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'completed' || updated.status === 'failed')
+    ) {
+      const settlement = settleAutomationRun(ctx.db, {
+        sessionId,
+        text: latestAssistantStreamText(oarStreamStoreOf(ctx), sessionId),
+        isDirectUserTurn: false,
+        ...(updated.status === 'failed' ? { error: 'OAR worker session failed' } : {}),
+      });
+      automationQuiet = settlement.suppress;
+    }
+    if (
+      !automationQuiet &&
+      row.status !== updated.status &&
+      isOarLifecycleOutcome(updated.status)
+    ) {
+      try {
+        routeOarLifecycleOutcome(
+          oarControlPlaneDepsOf(ctx),
+          {
+            id: updated.id,
+            teamId: updated.teamId,
+            title: `OAR ${updated.kind} session`,
+            projectId: null,
+            seqNum: null,
+          },
+          updated.status,
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'lifecycle_route_failed',
+            err: error,
+            sessionId,
+            status: updated.status,
+          },
+          'OAR lifecycle route failed after status committed',
+        );
+      }
+    }
+    if (
+      updated.kind === 'worker' &&
+      row.status !== updated.status &&
+      (updated.status === 'active' || updated.status === 'completed' || updated.status === 'failed')
+    ) {
+      try {
+        await syncOarWorkerTodoStatus(
+          {
+            db: ctx.db,
+            hub: ctx.hub,
+            user: ctx.user,
+            machineHub: ctx.machineHub,
+            ...(ctx.convHub !== undefined ? { convHub: ctx.convHub } : {}),
+            store: oarStreamStoreOf(ctx),
+            dataDir: ctx.dataDir,
+          },
+          updated,
+          updated.status,
+        );
+      } catch (error) {
+        ctx.logger?.warn(
+          {
+            component: 'oar-control-plane',
+            event: 'worker_todo_sync_failed',
+            err: error,
+            sessionId,
+            status: updated.status,
+          },
+          'OAR worker todo sync failed after status committed',
+        );
+      }
+    }
+    return c.json(streamCreateSessionResponseSchema.parse({ session: updated }));
+  });
+}
+
+export function registerOarStreamRoutes(app: Hono, ctx: AppContext): void {
+  ctx.machineHub.onDisconnect((machineId) => {
+    reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { machineId });
+  });
+
+  app.get('/api/oar/coordinator/threads/:threadId/records', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const threadId = c.req.param('threadId');
+    const thread = ctx.db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
+    if (thread === undefined || thread.teamId !== ctx.team.id) {
+      throw notFound(`Coordinator thread ${threadId}`);
+    }
+    const query = parseWith(coordinatorRecordsQuerySchema, c.req.query(), 'query');
+    const coordSession = ctx.db
+      .select()
+      .from(session)
+      .where(
+        and(
+          or(
+            eq(session.parentChiefThreadId, threadId),
+            eq(session.dispatchClientMessageId, threadId),
+          ),
+          eq(session.kind, 'coordinator'),
+          eq(session.teamId, ctx.team.id),
+        ),
+      )
+      .orderBy(desc(session.updatedAt))
+      .get();
+    if (coordSession === undefined) {
+      return c.json({ threadId, records: [], hasMore: false, latestGlobalSeq: 0 });
+    }
+    const stream = await oarStreamStoreOf(ctx).read({
+      sessionId: coordSession.id,
+      viewKind: 'coordinator',
+      limit: query.limit,
+      ...(query.afterSeq !== undefined ? { afterSeq: query.afterSeq } : {}),
+      ...(query.beforeSeq !== undefined ? { beforeSeq: query.beforeSeq } : {}),
+    });
+    return c.json({
+      threadId,
+      records: stream.records,
+      hasMore:
+        query.afterSeq !== undefined
+          ? stream.records.length >= query.limit
+          : stream.nextBeforeSeq !== null,
+      latestGlobalSeq: stream.latestGlobalSeq,
+    });
+  });
+
+  app.get('/api/oar/sessions', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
+    const query = parseWith(oarSessionListQuerySchema, c.req.query(), 'query');
+    const sessions = await oarStreamStoreOf(ctx).listSessions({
+      teamId: ctx.team.id,
+      ...(query.kind !== undefined ? { kind: query.kind } : {}),
+      ...(query.status !== undefined ? { status: query.status } : {}),
+      limit: query.limit,
+    });
+    return c.json(oarSessionListResponseSchema.parse({ sessions }));
+  });
+
+  app.post('/api/oar/worker-sessions', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const body = parseWith(oarWorkerDispatchBodySchema, await jsonBody(c), 'body');
+    const deps = oarWorkerDispatchOf(ctx);
+    reconcileOpeningWorkerSessions(deps, { teamId: ctx.team.id });
+    return c.json(await dispatchOarWorker(deps, body));
+  });
+
+  app.post('/api/oar/sessions/:id/input', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const sessionId = c.req.param('id');
+    const body = parseWith(oarWorkerInputRequestSchema, await jsonBody(c), 'body');
+    return c.json(await relayOarWorkerInput(oarWorkerDispatchOf(ctx), sessionId, body));
+  });
+
+  app.post('/api/oar/sessions/:id/handoff', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const sessionId = c.req.param('id');
+    const body: OarHandoffRequest = parseWith(
+      oarHandoffRequestSchema,
+      (await jsonBody(c)) ?? {},
+      'body',
+    );
+    return c.json(await handoffOarSession(oarHandoffDepsOf(ctx), { sessionId, ...body }));
+  });
+
+  app.get('/api/oar/sessions/:id', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const sessionId = c.req.param('id');
+    reconcileOpeningWorkerSessions(oarWorkerDispatchOf(ctx), { teamId: ctx.team.id });
+    const row = sessionRow(ctx, sessionId);
+    if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+    return c.json(streamCreateSessionResponseSchema.parse({ session: row }));
+  });
+
+  app.get('/api/oar/sessions/:id/records', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const sessionId = c.req.param('id');
+    const row = sessionRow(ctx, sessionId);
+    if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+    const query = parseWith(streamReadQuerySchema, c.req.query(), 'query');
+    const response = await oarStreamStoreOf(ctx).read({ sessionId, ...query });
+    return c.json(streamReadResponseSchema.parse(response));
+  });
+
+  app.get('/api/oar/sessions/:id/events', async (c) => {
+    requireOwnerCaller(c, ctx.authToken);
+    const sessionId = c.req.param('id');
+    const row = sessionRow(ctx, sessionId);
+    if (!row || row.teamId !== ctx.team.id) throw notFound(`OAR session ${sessionId}`);
+    const { afterSeq } = parseWith(oarSessionEventsQuerySchema, c.req.query(), 'query');
+    const store = oarStreamStoreOf(ctx);
+
+    return openSseStream(c, async (stream) => {
+      let lastGlobalSeq = afterSeq;
+      let overflowed = false;
+      const buffered: StreamServerEvent[] = [];
+      let replaying = true;
+      const conn = createSerialConnection<{ data: string; id?: string }>(
+        (payload) => stream.writeSSE(payload),
+        { onOverflow: () => stream.abort() },
+      );
+
+      const send = (event: StreamServerEvent): void => {
+        if (event.type !== 'records') return;
+        const fresh = event.records.filter((record) => record.globalSeq > lastGlobalSeq);
+        if (fresh.length === 0) return;
+        lastGlobalSeq = Math.max(...fresh.map((record) => record.globalSeq));
+        const wire = streamServerEventSchema.parse({
+          type: 'records',
+          sessionId,
+          records: fresh,
+        });
+        conn.send({ data: JSON.stringify(wire), id: String(lastGlobalSeq) });
+      };
+
+      const unsubscribe = store.subscribe(sessionId, (event) => {
+        if (!replaying) {
+          send(event);
+          return;
+        }
+        if (buffered.length >= SSE_MAX_PENDING_WRITES) {
+          overflowed = true;
+          stream.abort();
+          return;
+        }
+        buffered.push(event);
+      });
+      let release = (): void => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const timer = setInterval(() => {
+        conn.send({ data: '' });
+      }, 15_000);
+      stream.onAbort(() => {
+        clearInterval(timer);
+        unsubscribe();
+        release();
+      });
+      try {
+        let cursor = afterSeq;
+        for (;;) {
+          const page = await store.read({
+            sessionId,
+            viewKind: row.kind,
+            afterSeq: cursor,
+            limit: 1000,
+          });
+          if (overflowed || page.records.length === 0) break;
+          send({ type: 'records', sessionId, records: page.records });
+          const max = Math.max(...page.records.map((record) => record.globalSeq));
+          if (max <= cursor) break;
+          cursor = max;
+          if (page.records.length < 1000) break;
+        }
+        if (!overflowed) {
+          replaying = false;
+          for (const event of buffered) {
+            if (overflowed) break;
+            send(event);
+          }
+          await held;
+        }
+      } finally {
+        clearInterval(timer);
+        unsubscribe();
+        release();
+      }
+    });
+  });
+}

@@ -9,7 +9,6 @@ import {
 } from 'react-router';
 import { ApiProvider, LiveDataBridge } from './api/provider.js';
 import { useSidePanelOpen } from './board/app-sidebar.js';
-import { THREAD_PARAM } from './board/thread-copy.js';
 import { useNarrow, usePanelDocked } from './board/use-narrow.js';
 import { ChiefRoot } from './chief/chief-root.js';
 import { DelayedRouteFrame } from './components/loading-frames.js';
@@ -34,11 +33,9 @@ import {
 } from './resources/hrefs.js';
 import { MachineDetailRedirect } from './resources/machine-detail-page.js';
 import { BoardPage } from './routes/board-page.js';
-import { TodoRedirect } from './routes/todo-redirect.js';
 import { RunRedirect } from './runs/run-redirect.js';
 import { SETTINGS_HREF, settingsSectionOf } from './settings/settings-href.js';
 import { LegacyModelRoutingRedirect, SettingsRedirect } from './settings/settings-redirect.js';
-import { TrayPage } from './tray/tray-page.js';
 
 function RouteBoundary({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
@@ -66,6 +63,20 @@ const MachineAuthorizePage = retryableLazy(() =>
     default: m.MachineAuthorizePage,
   })),
 );
+const OarWorkerStreamPage = retryableLazy(() =>
+  import('./oar/worker-stream-page.js').then((m) => ({ default: m.OarWorkerStreamPage })),
+);
+const OarCoordinatorStreamPage = retryableLazy(() =>
+  import('./oar/coordinator-stream-page.js').then((m) => ({
+    default: m.CoordinatorStreamPage,
+  })),
+);
+const OarSessionsPage = retryableLazy(() =>
+  import('./oar/sessions-list-panel.js').then((m) => ({ default: m.OarSessionsPage })),
+);
+const TrayPage = retryableLazy(() =>
+  import('./tray/tray-page.js').then((m) => ({ default: m.TrayPage })),
+);
 
 const DIALOG_ROUTES = withBoundary([
   { path: USAGE_PATH, element: <UsagePage /> },
@@ -76,7 +87,6 @@ const DIALOG_ROUTES = withBoundary([
 
 const PAGE_ROUTES = withBoundary([
   { path: '/app', element: <BoardPage /> },
-  { path: '/app/todo/:id', element: <TodoRedirect /> },
   { path: '/app/schedules', element: <ProjectHomeRedirect pane="tasks" tab="scheduled" /> },
   { path: '/app/project/:id', element: <ProjectHomeRedirect /> },
   { path: '/app/project/:id/tasks', element: <ProjectHomeRedirect pane="tasks" /> },
@@ -89,6 +99,9 @@ const PAGE_ROUTES = withBoundary([
   { path: MACHINES_HREF, element: <SettingsRedirect section="machines" /> },
   { path: `${MACHINES_HREF}/:id`, element: <MachineDetailRedirect /> },
   { path: '/app/machines/authorize', element: <MachineAuthorizePage /> },
+  { path: '/oar/sessions', element: <OarSessionsPage /> },
+  { path: '/oar/sessions/:sessionId', element: <OarWorkerStreamPage /> },
+  { path: '/oar/coordinator/:threadId', element: <OarCoordinatorStreamPage /> },
   { path: PROVIDERS_HREF, element: <SettingsRedirect section="routing" /> },
   { path: MODEL_ROUTING_HREF, element: <LegacyModelRoutingRedirect /> },
   { path: ROUTING_SETTINGS_HREF, element: <SettingsRedirect section="routing" /> },
@@ -142,8 +155,7 @@ function PanelAwareToaster() {
   if (narrow) return <Toaster />;
   const dialogOpen =
     matchRoutes(DIALOG_ROUTES, location) !== null || settingsSectionOf(location.pathname) !== null;
-  const panelOnly =
-    docked && panelOpen && new URLSearchParams(location.search).get(THREAD_PARAM) === null;
+  const panelOnly = docked && panelOpen;
   return (
     <Toaster
       position="bottom-right"

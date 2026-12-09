@@ -1,11 +1,6 @@
 import { rm } from 'node:fs/promises';
-import {
-  CHIEF_REMOTE_TOOLS,
-  orchestrateThreadTitle,
-  orchestrationSourceRef,
-  parseOrchestrationSourceRef,
-} from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
 import {
@@ -13,10 +8,8 @@ import {
   chiefMessage,
   chief as chiefTable,
   chiefThread,
-  claudeSubscription,
-  machine as machineTable,
+  coordinatorInput,
   routingRule,
-  step as stepTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
@@ -24,7 +17,7 @@ import { newUuidv7, nowMs } from '../src/lib/ids.js';
 import { composeChiefSystemPrompt, rewatchCreatingThread } from '../src/services/chief.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { createTodo, getTodo, updateAutonomousTodo } from '../src/services/todos.js';
+import { createTodo, getTodo } from '../src/services/todos.js';
 import {
   bootServer,
   insertMachine,
@@ -106,31 +99,6 @@ function ctx(over: Partial<ChiefToolCtx> = {}): ChiefToolCtx {
   };
 }
 
-async function relay(
-  name: string,
-  params: Record<string, unknown>,
-  githubFetch?: FetchLike,
-  over?: Partial<ChiefToolCtx>,
-): Promise<unknown> {
-  const text = await executeChiefTool(
-    {
-      db: s.db,
-      hub: s.hub,
-      machineHub: s.machineHub,
-      box: s.secretBox,
-      user: s.user,
-      reposDir: s.reposDir,
-      attachmentsDir: s.attachmentsDir,
-      skillsDir: s.skillsDir,
-      ...(githubFetch !== undefined ? { githubFetch } : {}),
-    },
-    ctx(over),
-    name,
-    params,
-  );
-  return JSON.parse(text) as unknown;
-}
-
 function ownerTodo(words: string, target: string = projectId) {
   return ownerTodoParams(s.db, threadId, target, words);
 }
@@ -173,47 +141,6 @@ beforeEach(async () => {
 });
 
 describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)', () => {
-  test('A1 local project -> sourceKind=orchestration + sourceRef=chief:<uuid>, the three provenance layers keep their old values', async () => {
-    const created = (await relay(
-      'create_todo',
-      ownerTodo('重构登录页表单校验', projectId),
-      undefined,
-      { turnPrompt: '[wake:settle] provenance=watch:test\nTask completed' },
-    )) as TodoWire;
-    expect(created.sourceKind).toBe('orchestration');
-    expect(created.sourceRef).toBe(orchestrationSourceRef(threadId));
-    expect(created.createdBy).toBe(AGENT_ID);
-    expect(created.ownerId).toBe(userId);
-    expect(created.sourceBuildId).toBe(chiefId);
-  });
-
-  test('A2 GitHub-connected project -> the orchestration source slot wins, zero outbound', async () => {
-    upsertGithubConnection(
-      { db: s.db, box: s.secretBox },
-      { teamId, login: 'octo', accessToken: 'ghp_orch_token', scope: 'repo' },
-    );
-    const res = await req(s.app, 'POST', '/api/projects', {
-      name: 'gh-demo',
-      kind: 'github',
-      githubRepo: REPO,
-    });
-    expect(res.status).toBe(201);
-    const ghProject = ((await res.json()) as { id: string }).id;
-    const outbound: string[] = [];
-    const watching: FetchLike = async (input, init) => {
-      outbound.push(`${init?.method ?? 'GET'} ${String(input)}`);
-      return ghFetch(input, init);
-    };
-    const created = (await relay(
-      'create_todo',
-      ownerTodo('写贡献指南', ghProject),
-      watching,
-    )) as TodoWire;
-    expect(created.sourceKind).toBe('orchestration');
-    expect(created.sourceRef).toBe(orchestrationSourceRef(threadId));
-    expect(outbound).toEqual([]);
-  });
-
   test('A2c github-issue-self todos created by a Coordinator thread remain traceable for rewatchCreatingThread and thread_pull_requests', async () => {
     upsertGithubConnection(
       { db: s.db, box: s.secretBox },
@@ -308,12 +235,6 @@ describe('A storage surface: create_todo orchestration source (#640 / r14 §5.3)
     expect(record.sourceKind).toBeNull();
     expect(record.sourceRef).toBeNull();
   });
-
-  test('C1 the stored ref and the shared single source are exact inverses (the detail panel links back to the session consumer)', async () => {
-    const created = (await relay('create_todo', ownerTodo('t', projectId))) as TodoWire;
-    const parsed = parseOrchestrationSourceRef(created.sourceRef as string);
-    expect(parsed).toEqual({ threadId });
-  });
 });
 
 describe('D entry surface: POST /todos/:id/orchestrate is the single start-task exit (r14 §5.7)', () => {
@@ -341,32 +262,18 @@ describe('D entry surface: POST /todos/:id/orchestrate is the single start-task 
       .where(eq(chiefMessage.id, body.message.id))
       .get();
     expect(storedMsg?.origin).toBe('synthetic');
-    const steps = s.db.select().from(stepTable).where(eq(stepTable.buildId, body.thread.id)).all();
+    const steps = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, body.thread.id))
+      .all();
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.kind).toBe('chief');
-    expect(steps[0]!.status).toBe('pending');
+    expect(steps[0]!.kind).toBe('initial');
+    expect(steps[0]!.state).toBe('pending');
     const builds = s.db.select().from(buildTable).all();
     expect(builds).toHaveLength(0);
     const row = s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get();
     expect(row?.phase).toBe('todo');
-  });
-
-  test('Coordinator generic updates cannot replace dedicated correction labels', async () => {
-    const todoId = await makeTodo();
-    s.db.run(sql`INSERT INTO github_label (id, projectId, name, color)
-      VALUES ('correction-label', ${projectId}, 'correction', '#000000')`);
-    updateAutonomousTodo(s.svc, todoId, { githubLabelIds: ['correction-label'] });
-    await expect(relay('update_todo', { todoId, githubLabelIds: [] })).rejects.toMatchObject({
-      status: 400,
-    });
-    await expect(relay('update_todo', { todoId, tagIds: [] })).rejects.toMatchObject({
-      status: 400,
-    });
-    const edited = await relay('update_todo', { todoId, blockedBy: [] });
-    expect(edited).toMatchObject({ githubLabelIds: ['correction-label'] });
-    expect(s.db.get(sql`SELECT correctionRequired FROM todo WHERE id = ${todoId}`)).toEqual({
-      correctionRequired: 1,
-    });
   });
 
   test('D3 failed phase -> 201, the message carries re-orchestration context', async () => {
@@ -391,59 +298,6 @@ describe('D entry surface: POST /todos/:id/orchestrate is the single start-task 
     s.db.delete(routingRule).where(eq(routingRule.id, AGENT_ID)).run();
     const res = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
     expect(res.status).toBe(409);
-  });
-
-  test('D5 orchestrateThreadTitle uses the task title without seqNum and getChiefEnvelope reports subscription and runner-offline outages while keeping step queued', async () => {
-    expect(orchestrateThreadTitle('修复登录页')).toBe('修复登录页');
-    expect(orchestrateThreadTitle('修复登录页')).not.toContain('开始任务 #');
-
-    s.db.delete(routingRule).where(eq(routingRule.id, AGENT_ID)).run();
-    seedRoute(s, 'coordinator', {
-      id: AGENT_ID,
-      provider: 'claude-code',
-      modelId: 'claude-sonnet-4-5',
-    });
-    s.db
-      .insert(claudeSubscription)
-      .values({
-        id: 'sub-expired',
-        teamId,
-        label: 'Expired Claude',
-        tokenCipher: 'cipher',
-        expiresAt: nowMs() - 60_000,
-        enabledAt: nowMs() - 120_000,
-        models: [],
-        createdAt: nowMs() - 120_000,
-      })
-      .run();
-
-    const todoId = await makeTodo();
-    const res = await req(s.app, 'POST', `/api/todos/${todoId}/orchestrate`);
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as { thread: { id: string } };
-    const queuedSteps = s.db
-      .select()
-      .from(stepTable)
-      .where(eq(stepTable.buildId, body.thread.id))
-      .all();
-    expect(queuedSteps).toHaveLength(1);
-    expect(queuedSteps[0]?.status).toBe('pending');
-
-    const subEnv = (await (await req(s.app, 'GET', `/api/teams/${teamId}/chief`)).json()) as {
-      outage: { reason: string; model: string | null } | null;
-    };
-    expect(subEnv.outage?.reason).toBe('subscription');
-
-    s.db
-      .update(claudeSubscription)
-      .set({ expiresAt: nowMs() + 3_600_000 })
-      .where(eq(claudeSubscription.id, 'sub-expired'))
-      .run();
-    s.db.update(machineTable).set({ online: false }).where(eq(machineTable.teamId, teamId)).run();
-    const offlineEnv = (await (await req(s.app, 'GET', `/api/teams/${teamId}/chief`)).json()) as {
-      outage: { reason: string } | null;
-    };
-    expect(offlineEnv.outage?.reason).toBe('runner-offline');
   });
 });
 

@@ -17,6 +17,15 @@
       "packages/shared/test/**/*.ts",
       "packages/shared/package.json",
       "packages/shared/tsconfig.json",
+      "packages/oar-probes/src/**",
+      "packages/oar-probes/test/**",
+      "packages/oar-probes/package.json",
+      "packages/oar-runtime/src/**",
+      "packages/oar-runtime/test/**/*.ts",
+      "packages/oar-runtime/bin/**",
+      "packages/oar-runtime/package.json",
+      "packages/oar-runtime/tsconfig.json",
+      "packages/oar-runtime/vitest.config.ts",
       "apps/server/src/**",
       "apps/server/test/**/*.ts",
       "apps/server/package.json",
@@ -154,7 +163,8 @@
         "apps/server/src/coordinator/runtime/**",
         "apps/server/src/db/client.ts",
         "apps/server/test/**",
-        "eval/**/*.ts"
+        "eval/**/*.ts",
+        "packages/oar-probes/src/**"
       ],
       "linter": {
         "rules": {
@@ -167,7 +177,10 @@
     {
       "includes": [
         "apps/server/src/services/schedules.ts",
-        "apps/server/src/services/scheduler.ts"
+        "apps/server/src/services/scheduler.ts",
+        "apps/server/src/services/provider-catalog.ts",
+        "apps/server/src/services/provider-probe.ts",
+        "apps/server/src/services/lightweight-model.ts"
       ],
       "linter": {
         "rules": {
@@ -219,7 +232,10 @@
         "!apps/server/src/coordinator/runtime/**",
         "!apps/server/src/db/client.ts",
         "!apps/server/src/services/mcp-servers.ts",
-        "!apps/server/src/services/schedules.ts"
+        "!apps/server/src/services/schedules.ts",
+        "!apps/server/src/services/provider-catalog.ts",
+        "!apps/server/src/services/provider-probe.ts",
+        "!apps/server/src/services/lightweight-model.ts"
       ],
       "linter": {
         "rules": {

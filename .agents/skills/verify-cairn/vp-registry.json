@@ -91,7 +91,7 @@
           "status": "stale",
           "purpose": "Edits an agent's overview, permission and secret toggles in the detail page, then creates an agent with a chosen model. Each change is checked against the server's saved values.",
           "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "executed 2026-10-20 in #1402: the seeding POST /api/teams/:id/agents returns 400 \"invalid body at machineId\"; the probe predates the home-machine binding (ADR 0019) and sends no machineId"
+          "note": "executed 2026-10-20 in #1402: the seeding POST /api/teams/:id/agents returns 400 \"invalid body at machineId\"; the probe predates the home-machine binding rule and sends no machineId"
         },
         "identity-chip-link": {
           "script": ".claude/skills/verify-cairn/scripts/drive-agent-identity.mjs",
@@ -103,7 +103,7 @@
           "status": "stale",
           "purpose": "The agent identity chip on the chief drawer's robot row and agent mention chips navigate to the agent settings page by click and by keyboard (Shift+Tab, Enter).",
           "usage": "--expect=old optional; fresh DB required; env VERIFY_REPO_ROOT",
-          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since ADR 0019 made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
+          "note": "Creates its agent with POST /api/teams/:id/agents and no machineId (through a POST-by-default helper), which answers 400 since the home-machine binding rule made the home machine required (createAgentBodySchema). Found by pr-gate run 4 on #1411; unassigned-build and gate-actor failed that way live."
         }
       }
     },
@@ -280,7 +280,7 @@
           "status": "stale",
           "purpose": "Chief drawer model selection persists via PATCH, runtime mark icon, and no dead buttons (gear, copy).",
           "usage": "env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR; fresh DB",
-          "note": "Note corrected in the 2026-12-06 sweep: the script no longer uses POST /api/teams/:id/agents. Its current rot is the pre-Paper/pre-surface chief UI contract (FAB/gear/drawer selectors and model-picker surface), not the ADR-0019 machineId 400."
+          "note": "Note corrected in the 2026-12-06 sweep: the script no longer uses POST /api/teams/:id/agents. Its current rot is the pre-Paper/pre-surface chief UI contract (FAB/gear/drawer selectors and model-picker surface), not the machineId 400."
         }
       }
     },
@@ -691,7 +691,7 @@
           "status": "stale",
           "purpose": "Typing @ in the detail composer opens the inline completion and a picked row lands as @label in the draft.",
           "usage": "<todoId> (required; needs a todo from setup-review-seed.mjs, which cannot reach confirm phase under hc dispatch since machine claim answers step:null); env VERIFY_REPO_ROOT, VERIFY_RUN_DIR, VERIFY_EVIDENCE_DIR",
-          "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
+          "note": "The new-task path that ran without a seeded todo went away with the mention picker; the remaining detail-composer path needs setup-review-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -877,7 +877,7 @@
           "status": "stale",
           "purpose": "A failed verdict extraction shows as a danger tag; a verdict followed by set_task_meta in the same turn is still extracted and sends the task back to replanning.",
           "usage": "<todoA> <todoB>; env VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-700-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
+          "note": "Needs a todo from setup-review-700-seed.mjs, which is dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },
@@ -917,7 +917,7 @@
           "status": "stale",
           "purpose": "AI review modal launch from confirm phase enqueues review step, shows announcement, and simulated done closes loop.",
           "usage": "<todoId> in confirm phase (from setup-review-seed.mjs); env REVIEW_MACHINE_TOKEN, VERIFY_REPO_ROOT, VERIFY_EVIDENCE_DIR",
-          "note": "Needs a todo from setup-review-seed.mjs (written for this probe, #312) or the same seed steps in features/review-modal.md, which are dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The ADR-0019 machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
+          "note": "Needs a todo from setup-review-seed.mjs (written for this probe, #312) or the same seed steps in features/review-modal.md, which are dead on arrival under hc dispatch: build creation no longer enqueues machine-claimable steps (POST /api/machine/tasks/claim answers {\"step\":null}, measured), so the seed cannot drive the plan step to confirm. The machineId failure named here before was fixed in the seeds already; the execution-plane move is the current blocker."
         }
       }
     },

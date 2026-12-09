@@ -1,6 +1,7 @@
+import type { StepKind } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, machine, memoryEdit, memoryEditReceipt, step } from '../db/schema.js';
+import { chiefMessage, machine, memoryEdit, memoryEditReceipt } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { stepActivityAt } from './dispatch-timeouts.js';
 import { CHIEF_ABANDONED_STEP_MS, turnProvenance } from './turn-provenance.js';
@@ -12,14 +13,21 @@ export const memoryEditProvenance = (editId: string) => `${MEMORY_EDIT_PROVENANC
 
 export function memoryEditIdOfPrompt(prompt: string | null): string | null {
   const provenance = turnProvenance(prompt);
-  return provenance !== null && provenance.startsWith(MEMORY_EDIT_PROVENANCE_PREFIX)
+  return provenance?.startsWith(MEMORY_EDIT_PROVENANCE_PREFIX)
     ? provenance.slice(MEMORY_EDIT_PROVENANCE_PREFIX.length)
     : null;
 }
 
-type EditRow = typeof memoryEdit.$inferSelect;
 type ReceiptRow = typeof memoryEditReceipt.$inferSelect;
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  prompt: string | null;
+  kind: StepKind;
+  machineId: string | null;
+  lastHeartbeatAt: number | null;
+  claimedAt: number | null;
+  createdAt: number;
+};
 
 export function memoryEditReceipts(db: Pick<Db, 'select'>, editId: string): ReceiptRow[] {
   return db
@@ -74,12 +82,10 @@ export function settleMemoryEditTurn(
     if (row.status === 'working' || row.status === 'awaiting_input') {
       if (outcome === 'success') {
         const text = latestAssistantReply(tx, row.threadId);
-        reply =
-          text !== null && text.startsWith(MEMORY_EDIT_CLARIFY_PREFIX)
-            ? text.slice(MEMORY_EDIT_CLARIFY_PREFIX.length).trim()
-            : text;
-        status =
-          text !== null && text.startsWith(MEMORY_EDIT_CLARIFY_PREFIX) ? 'awaiting_input' : 'done';
+        reply = text?.startsWith(MEMORY_EDIT_CLARIFY_PREFIX)
+          ? text.slice(MEMORY_EDIT_CLARIFY_PREFIX.length).trim()
+          : text;
+        status = text?.startsWith(MEMORY_EDIT_CLARIFY_PREFIX) ? 'awaiting_input' : 'done';
       } else if (outcome === 'stopped') {
         status = partial ? 'partial' : 'stopped';
       } else {
@@ -100,15 +106,8 @@ export function settleMemoryEditTurn(
   });
 }
 
-function isMemoryEditStep(row: StepRow): boolean {
-  return row.kind === 'chief' && memoryEditIdOfPrompt(row.prompt) !== null;
-}
-
 export function abandonMemoryEditStep(db: Db, stepRow: StepRow, reason: string): void {
-  db.update(step)
-    .set({ status: 'failed', finishedAt: nowMs() })
-    .where(eq(step.id, stepRow.id))
-    .run();
+  // The legacy `step` table is retired; only the memory-edit record settles.
   settleMemoryEditTurn(db, stepRow, 'failed', reason);
 }
 
@@ -116,12 +115,10 @@ export function sweepAbandonedMemoryEditSteps(
   deps: { db: Db; machineHub?: { silentSinceDrop: (id: string) => boolean } },
   now: number = nowMs(),
 ): void {
-  const candidates = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.kind, 'chief'), eq(step.status, 'claimed')))
-    .all()
-    .filter(isMemoryEditStep);
+  // The legacy `step` table is retired, so there are no claimed memory-edit
+  // steps left to sweep.
+  void now;
+  const candidates: StepRow[] = [];
   for (const row of candidates) {
     const stale = now - stepActivityAt(row) > CHIEF_ABANDONED_STEP_MS;
     if (!stale) continue;

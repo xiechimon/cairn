@@ -1,0 +1,407 @@
+import { sleep } from '@cairn/shared';
+import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
+import { ensureDeviceKey } from '@cairn/shared/runner-credential';
+import type { DaemonConfig } from './config.js';
+import type { DaemonLogger } from './log.js';
+import { MachineApiError, MachineClient } from './machine-client.js';
+import { type RunnerAccess, startRunnerAccess } from './machine-credential.js';
+import { enrollThroughBrowser, RetryableEnrollmentError } from './machine-enroll.js';
+import { runOarWorkerSession } from './runtime/oar/worker-adapter.js';
+import {
+  type OarWorkerMachineStreamHandle,
+  type OarWorkerMachineStreamOptions,
+  startOarWorkerMachineStream,
+} from './runtime/oar/worker-stream.js';
+import { loadMachineJson, type StatePaths, saveMachineJson } from './state.js';
+import { DAEMON_VERSION } from './version.js';
+import { WorkspaceManager } from './workspace.js';
+import { WorkspaceDiskGuard, workspaceDiskFreeMb } from './workspace-disk.js';
+
+const ENROLL_BACKOFF_CAP_MS = 60_000;
+const ENROLL_BACKOFF_BASE_MS = 1_000;
+const DEFAULT_PRESENCE_INTERVAL_MS = 30_000;
+const OFFLINE_REPORT_TIMEOUT_MS = 2_000;
+
+type MachineJson = NonNullable<ReturnType<typeof loadMachineJson>>;
+
+export interface OarMachineRunnerOptions {
+  readonly config: DaemonConfig;
+  readonly paths: StatePaths;
+  readonly logger: DaemonLogger;
+  readonly signal: AbortSignal;
+  readonly fetchImpl?: typeof fetch;
+  readonly presenceIntervalMs?: number;
+  readonly diskFloorMb?: number;
+  readonly freeDiskMb?: () => number | null;
+  readonly worker?: Pick<
+    OarWorkerMachineStreamOptions,
+    'runSession' | 'adapter' | 'sleep' | 'initialBackoffMs' | 'maxBackoffMs'
+  >;
+}
+
+export interface OarMachineRunnerHandle {
+  readonly machineId: string;
+  readonly stream: OarWorkerMachineStreamHandle;
+  readonly done: Promise<void>;
+  dispose(): Promise<void>;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error && error.message !== '' ? error.message : String(error);
+}
+
+async function interruptibleSleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  await Promise.race([
+    sleep(ms),
+    new Promise<void>((resolve) => {
+      if (signal.aborted) resolve();
+      else signal.addEventListener('abort', () => resolve(), { once: true });
+    }),
+  ]);
+}
+
+function retryableEnrollmentFailure(error: unknown): { signature: string; message: string } | null {
+  if (error instanceof RetryableEnrollmentError) {
+    return { signature: `local:${error.message}`, message: error.message };
+  }
+  if (error instanceof MachineApiError) {
+    if (![401, 403, 409, 429].includes(error.status) && error.status < 500) return null;
+    return {
+      signature: `api:${error.status}:${error.body}`,
+      message: `enrollment refused or unavailable (${error.status})`,
+    };
+  }
+  if (error instanceof TypeError && error.message === 'fetch failed') {
+    return {
+      signature: 'network:fetch failed',
+      message: 'enrollment unreachable: fetch failed',
+    };
+  }
+  return null;
+}
+
+async function retryEnrollment<T>(
+  enroll: () => Promise<T>,
+  options: {
+    readonly log: (line: string) => void;
+    readonly signal: AbortSignal;
+  },
+): Promise<T> {
+  let backoff = ENROLL_BACKOFF_BASE_MS;
+  let lastSignature: string | undefined;
+  for (;;) {
+    try {
+      return await enroll();
+    } catch (error) {
+      if (options.signal.aborted) throw new Error('runner stopped during enrollment');
+      const failure = retryableEnrollmentFailure(error);
+      if (failure === null) throw error;
+      if (failure.signature !== lastSignature) {
+        options.log(`${failure.message}; retrying until it is accepted`);
+        lastSignature = failure.signature;
+      }
+      await interruptibleSleep(backoff, options.signal);
+      backoff = Math.min(backoff * 2, ENROLL_BACKOFF_CAP_MS);
+    }
+  }
+}
+
+async function enrollMachineIfNeeded(options: {
+  readonly config: DaemonConfig;
+  readonly paths: StatePaths;
+  readonly logger: DaemonLogger;
+  readonly signal: AbortSignal;
+  readonly client: MachineClient;
+}): Promise<MachineJson> {
+  const existing = loadMachineJson(options.paths);
+  if (existing !== null) return existing;
+  const host = probeHostIdentity(options.paths.home);
+  const hostKey = host?.hostKey;
+  const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
+  const retry = {
+    log: (line: string) => options.logger.machine(line),
+    signal: options.signal,
+  };
+  if (options.config.apiKey !== undefined && options.config.teamId !== undefined) {
+    const apiKey = options.config.apiKey;
+    const teamId = options.config.teamId;
+    const enrolled = await retryEnrollment(async () => {
+      const proof = await options.client.deviceProof?.(ensureDeviceKey(options.paths.home));
+      return options.client.enroll({
+        apiKey,
+        teamId,
+        name: options.config.name,
+        cliVersion: DAEMON_VERSION,
+        ...(proof ?? {}),
+        ...(hostKey !== undefined ? { hostKey } : {}),
+        ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
+      });
+    }, retry);
+    const machineJson: MachineJson = {
+      machineId: enrolled.machineId,
+      token: enrolled.token,
+      teamId: enrolled.teamId,
+      serverUrl: enrolled.serverUrl,
+      ...(hostKey !== undefined ? { hostKey } : {}),
+    };
+    saveMachineJson(options.paths, machineJson);
+    options.logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
+    return machineJson;
+  }
+  if (options.config.apiKey !== undefined) {
+    options.logger.machine(
+      'the API key is not used without --team <id>; approve this computer in the browser instead',
+    );
+  }
+  const enrolled = await retryEnrollment(
+    () =>
+      enrollThroughBrowser(
+        options.client,
+        options.paths,
+        options.config.serverUrl,
+        options.config.name,
+        {
+          now: () => Date.now(),
+          sleep: (ms) => interruptibleSleep(ms, options.signal),
+          log: (line) => options.logger.raw(line),
+          stop: options.signal,
+        },
+        hostKey,
+        legacyHostKeys,
+      ),
+    retry,
+  );
+  const machineJson: MachineJson = {
+    machineId: enrolled.machineId,
+    token: enrolled.token,
+    teamId: enrolled.teamId,
+    serverUrl: enrolled.serverUrl,
+    ...(hostKey !== undefined ? { hostKey } : {}),
+  };
+  options.logger.raw(`Enrolled in team ${machineJson.teamId} (machine ${machineJson.machineId})`);
+  return machineJson;
+}
+
+async function authenticatedMachineClient(options: {
+  readonly config: DaemonConfig;
+  readonly paths: StatePaths;
+  readonly logger: DaemonLogger;
+  readonly signal: AbortSignal;
+  readonly fetchImpl?: typeof fetch;
+}): Promise<{
+  readonly machineId: string;
+  readonly client: MachineClient;
+  readonly stop: () => void;
+}> {
+  const baseFetch = options.fetchImpl ?? fetch;
+  let activeFetch: typeof fetch = baseFetch;
+  let runnerAccess: RunnerAccess | undefined;
+  let inMemoryToken = '';
+  const client = new MachineClient({
+    serverUrl: options.config.serverUrl,
+    getToken: () => runnerAccess?.bearerHint() ?? inMemoryToken,
+    fetchImpl: (input, init) => activeFetch(input, init),
+  });
+  let machineJson = await enrollMachineIfNeeded({ ...options, client });
+  inMemoryToken = machineJson.token ?? '';
+  const started = await startRunnerAccess({
+    home: options.paths.home,
+    origin: machineJson.serverUrl,
+    machineId: machineJson.machineId,
+    pairingToken: machineJson.token,
+    fetchImpl: baseFetch,
+  });
+  if (started.kind === 'device-key') {
+    runnerAccess = started.access;
+    activeFetch = started.access.fetch(baseFetch);
+    inMemoryToken = '';
+    if (started.pairingTokenSpent && machineJson.token !== undefined) {
+      const { token: _spent, ...withoutToken } = machineJson;
+      machineJson = withoutToken;
+      saveMachineJson(options.paths, machineJson);
+    }
+  } else {
+    inMemoryToken = started.token;
+  }
+  return {
+    machineId: machineJson.machineId,
+    client,
+    stop: () => runnerAccess?.stop(),
+  };
+}
+
+export async function connectOarMachineRunner(
+  options: OarMachineRunnerOptions,
+): Promise<OarMachineRunnerHandle> {
+  const authenticated = await authenticatedMachineClient(options);
+  const host = probeHostIdentity(options.paths.home);
+  const hostKey = host?.hostKey;
+  const legacyHostKeys = collectLegacyHostKeys(hostKey, host?.legacyHostKeys ?? []);
+  const presenceIntervalMs = options.presenceIntervalMs ?? DEFAULT_PRESENCE_INTERVAL_MS;
+  let activeConnectionId: string | undefined;
+  let presenceTimer: ReturnType<typeof setInterval> | undefined;
+  let presenceInFlight = false;
+  let serverShutdown = false;
+  const workspaces = new WorkspaceManager({ logger: options.logger });
+  const activeSessionIds = new Set<string>();
+  const reclaimFinishedWorkspaces = async (): Promise<number> => {
+    const localIds = workspaces.listConversationWorkspaces(options.paths.workspacesDir);
+    if (localIds.length === 0) return 0;
+    try {
+      const { conversationIds } = await authenticated.client.reclaimableWorkspaces(
+        authenticated.machineId,
+        localIds,
+        options.signal,
+      );
+      if (conversationIds.length === 0) return 0;
+      const removed = await workspaces.reclaimFinished({
+        workspacesRoot: options.paths.workspacesDir,
+        conversationIds,
+        activeConversationIds: [...activeSessionIds],
+      });
+      return removed.length;
+    } catch (error) {
+      if (!options.signal.aborted && !serverShutdown) {
+        options.logger.machine(`workspace reclaim sweep failed: ${messageOf(error)}`);
+      }
+      return 0;
+    }
+  };
+  const diskGuard = new WorkspaceDiskGuard({
+    freeMb: options.freeDiskMb ?? (() => workspaceDiskFreeMb(options.paths.workspacesDir)),
+    reclaim: reclaimFinishedWorkspaces,
+    ...(options.diskFloorMb !== undefined ? { floorMb: options.diskFloorMb } : {}),
+  });
+
+  const stopPresenceTimer = (): void => {
+    if (presenceTimer === undefined) return;
+    clearInterval(presenceTimer);
+    presenceTimer = undefined;
+  };
+
+  const sendPresence = async (connectionId: string): Promise<void> => {
+    if (
+      presenceInFlight ||
+      options.signal.aborted ||
+      serverShutdown ||
+      activeConnectionId !== connectionId
+    ) {
+      return;
+    }
+    presenceInFlight = true;
+    try {
+      const disk = await diskGuard.check();
+      await authenticated.client.presence(
+        {
+          connectionId,
+          cliVersion: DAEMON_VERSION,
+          capabilities: { workspaceDisk: disk },
+          ...(hostKey !== undefined ? { hostKey } : {}),
+          ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
+        },
+        options.signal,
+      );
+    } catch (error) {
+      if (!options.signal.aborted && !serverShutdown) {
+        options.logger.machine(`presence heartbeat failed: ${messageOf(error)}`);
+      }
+    } finally {
+      presenceInFlight = false;
+    }
+  };
+
+  const innerRunSession = options.worker?.runSession ?? runOarWorkerSession;
+  const guardedRunSession: NonNullable<OarWorkerMachineStreamOptions['runSession']> = async (
+    event,
+    ctx,
+  ) => {
+    const disk = await diskGuard.check();
+    if (disk.blocked) {
+      options.logger.machine(
+        `refusing OAR worker ${event.sessionId}: workspace disk ${disk.freeMb} MB is below floor ${disk.floorMb} MB`,
+      );
+      if (activeConnectionId !== undefined) {
+        void sendPresence(activeConnectionId);
+      }
+      await ctx.reportStatus({ sessionId: event.sessionId, status: 'failed' });
+      return { status: 'failed', runtimeSessionId: null, unackedRecords: [] };
+    }
+    activeSessionIds.add(event.sessionId);
+    try {
+      return await innerRunSession(event, ctx);
+    } finally {
+      activeSessionIds.delete(event.sessionId);
+      await reclaimFinishedWorkspaces();
+    }
+  };
+
+  const stream = startOarWorkerMachineStream({
+    client: authenticated.client,
+    signal: options.signal,
+    log: (line) => options.logger.wake(line),
+    onHello: (connectionId) => {
+      activeConnectionId = connectionId;
+      stopPresenceTimer();
+      void sendPresence(connectionId);
+      presenceTimer = setInterval(() => {
+        void sendPresence(connectionId);
+        void reclaimFinishedWorkspaces();
+      }, presenceIntervalMs);
+      presenceTimer.unref?.();
+    },
+    onDisconnected: () => {
+      stopPresenceTimer();
+    },
+    onError: (error, sessionId) =>
+      options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),
+    onShutdown: () => {
+      serverShutdown = true;
+      activeConnectionId = undefined;
+      stopPresenceTimer();
+      options.logger.machine(
+        'the server told this Runner to stop: it was removed, revoked or enrolled again, or another process connected with the same credentials',
+      );
+    },
+    runSession: guardedRunSession,
+    ...(options.worker?.adapter !== undefined ? { adapter: options.worker.adapter } : {}),
+    ...(options.worker?.sleep !== undefined ? { sleep: options.worker.sleep } : {}),
+    ...(options.worker?.initialBackoffMs !== undefined
+      ? { initialBackoffMs: options.worker.initialBackoffMs }
+      : {}),
+    ...(options.worker?.maxBackoffMs !== undefined
+      ? { maxBackoffMs: options.worker.maxBackoffMs }
+      : {}),
+  });
+  let accessStopped = false;
+  const stopAccess = () => {
+    stopPresenceTimer();
+    if (accessStopped) return;
+    accessStopped = true;
+    authenticated.stop();
+  };
+  const done = stream.done.finally(stopAccess);
+  let disposing: Promise<void> | undefined;
+  return {
+    machineId: authenticated.machineId,
+    stream,
+    done,
+    dispose() {
+      disposing ??= (async () => {
+        const connectionId = serverShutdown ? undefined : activeConnectionId;
+        activeConnectionId = undefined;
+        stopPresenceTimer();
+        // Notify offline before stream.dispose() aborts and triggers stopAccess(), so the
+        // minted bearer token is still valid and the machine transitions offline right away.
+        if (connectionId !== undefined) {
+          await authenticated.client
+            .offline({ connectionId }, AbortSignal.timeout(OFFLINE_REPORT_TIMEOUT_MS))
+            .catch(() => {});
+        }
+        await stream.dispose();
+        stopAccess();
+      })();
+      return disposing;
+    },
+  };
+}

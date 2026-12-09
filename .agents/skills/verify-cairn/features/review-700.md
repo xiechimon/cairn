@@ -12,7 +12,7 @@ Ticket: #700 (B-C13, measured at #519: after the review step's verdict JSON, `se
 
 - The task detail page (`/app/todo/:id`) in the confirm phase -> the composer's `AI 审核` button launches the review (the same entry as [review-modal.md](./review-modal.md)); once the review step finishes, the conclusion lands in the conversation: scenario A = the verdict row and the findings with a reflow to planning, scenario B = the `判定提取失败` danger-colored tag row.
 - Driving: this feature has no current case; all registered ones are judged stale and refuse to run without `--force` (the refusal prints the reason), `vp.mjs list review-700` lists the usage:
-  - `vp.mjs drive review-700 verdict-extraction`: its dependency setup-review-700-seed.mjs creates the agent without machineId, 400 since ADR 0019.
+  - `vp.mjs drive review-700 verdict-extraction`: its dependency setup-review-700-seed.mjs creates the agent without machineId, 400 since the home-machine binding rule.
 
 ## Preconditions and how to run
 

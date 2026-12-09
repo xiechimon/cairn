@@ -62,11 +62,6 @@ export function osPlatformOf(nodePlatform: string): MachineOsPlatform {
 const machineArchSchema = z.enum(['x64', 'arm64', 'arm', 'ia32', 'other']);
 export type MachineArch = z.infer<typeof machineArchSchema>;
 
-export function archOf(nodeArch: string): MachineArch {
-  if (nodeArch === 'x64' || nodeArch === 'arm64' || nodeArch === 'arm') return nodeArch;
-  return nodeArch === 'ia32' ? 'ia32' : 'other';
-}
-
 export const RUNNER_OS = ['linux', 'macos', 'windows'] as const;
 export const runnerOsSchema = z.enum(RUNNER_OS);
 export type RunnerOs = z.infer<typeof runnerOsSchema>;

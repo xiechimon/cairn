@@ -10,16 +10,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/skill-source-store.ts:OS_METADATA_FILES': 'constant lookup table',
   'apps/server/src/services/skill-import.ts:checksInFlight':
     'dedupes concurrent update checks keyed on skill-sources file path and team; coordinates a filesystem resource',
-  'apps/daemon/src/backend/image-support.ts:learnedNoVision':
-    'learned capability memo keyed on model id; an environment fact, not instance state',
-  'apps/daemon/src/backend/pi.ts:learnedCompat':
-    'learned endpoint compatibility keyed on baseUrl+provider; environment facts',
-  'apps/daemon/src/backend/pi.ts:lastServerCompat': 'same learned-compat memo as above',
-  'apps/daemon/src/backend/pinned-env.ts:pinnedByDaemon':
-    'process-environment pins keyed on daemon id; the daemon process is the instance',
-  'apps/daemon/src/backend/web-search.ts:spendQueues':
-    'write serialization keyed on spend-file path; coordinates a filesystem resource',
-  'apps/daemon/src/brief-file.ts:CONTEXT_FILENAMES': 'constant lookup table',
   'apps/daemon/src/child-env.ts:STRIPPED_ENV_KEYS': 'constant lookup table',
   'apps/daemon/src/computer-skills.ts:IGNORED_ENTRIES': 'constant lookup table',
   'apps/daemon/src/computer/agent-browser.ts:ACT_KINDS': 'constant lookup table',
@@ -31,20 +21,6 @@ const ALLOWED: Record<string, string> = {
   'apps/daemon/src/computer/agent-browser.ts:sessionSecrets':
     'TTL-bounded secret redaction buffers for active headless thread sessions in this daemon process',
   'apps/daemon/src/host-permissions.ts:SETTLED': 'constant lookup table',
-  'apps/daemon/src/step-env.ts:AMBIENT_GOOGLE_AUTH':
-    'constant environment-variable name lookup; never mutated or populated from an instance',
-  'apps/daemon/src/step-pass-events.ts:CHANGE_TOOLS': 'constant lookup table',
-  'apps/daemon/src/team-skills.ts:heldCachePaths':
-    'refcounted holds on cache views that steps in this daemon process are using; the process is the instance and every hold is released by its step cleanup',
-  'apps/server/src/coordinator/runtime/failure-report.ts:counts':
-    'process-wide failure-report counters for the in-server coordinator runtime',
-  'apps/server/src/coordinator/runtime/failure-report.ts:reportedTasks':
-    'same failure-report registry; dedupe of tasks already reported',
-  'apps/server/src/coordinator/runtime/image-text.ts:sharedImageTextCache':
-    'content-addressed memo keyed on image sha256; identical input yields identical output',
-  'apps/server/src/coordinator/runtime/images.ts:inlineMimeTypes': 'constant lookup table',
-  'apps/server/src/coordinator/steer-withdrawals.ts:steerWithdrawals':
-    'in-server coordinator runtime registry keyed on unique stepIds; the coordinator is a process-level singleton',
   'apps/server/src/db/agent-layer-upgrade.ts:REVIEWER_PERSONAS': 'constant lookup table',
   'apps/server/src/lib/forwarded-origin.ts:FORWARDED_PROTOCOLS': 'constant lookup table',
   'apps/server/src/lib/github-oauth-base.ts:LOOPBACK_HOSTS': 'constant lookup table',
@@ -84,14 +60,24 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/model-liveness.ts:catalogCache':
     'probe cache keyed on teamId+provider; teamIds are unique per database',
   'apps/server/src/services/model-liveness.ts:minProbeCache': 'same teamId-keyed probe cache',
-  'apps/server/src/services/owner.ts:ENDED_STEP': 'constant lookup table',
   'apps/server/src/services/personal-space.ts:INSTRUCTION_FILES': 'constant lookup table',
   'apps/server/src/services/personal-space.ts:INSTRUCTION_DIRS': 'constant lookup table',
   'apps/server/src/services/personal-space.ts:REGULAR_FILE_MODES': 'constant lookup table',
   'apps/server/src/services/push.ts:GONE_STATUSES': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_OPEN_TOOLS': 'constant lookup table',
   'apps/server/src/services/report-turn.ts:REPORT_REF_TOOLS': 'constant lookup table',
-  'apps/server/src/services/thread-pr.ts:PASSING_CONCLUSIONS': 'constant lookup table',
+  'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
+  'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
+  'apps/daemon/src/runtime/oar/mcp.ts:HOST_TOOLS_PROTOCOL_VERSIONS': 'constant lookup table',
+  'apps/daemon/src/runtime/oar/record-pump.ts:TRANSIENT_HTTP_STATUSES': 'constant lookup table',
+  'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
+  'apps/server/src/services/inspect-run.ts:OAR_PROVIDER_FAILURES': 'constant lookup table',
+  'apps/server/src/services/inspect-run.ts:OAR_GAVE_UP_FAILURES': 'constant lookup table',
+  'apps/server/src/services/inspect-run.ts:OAR_KNOWN_FAILURES': 'constant lookup table',
+  'apps/server/src/services/machine-workspaces.ts:ACTIVE_OAR_SESSION_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
+    'constant lookup table',
   'apps/server/src/vendor-open-design/document-preview.ts:TAG_NAME_END': 'constant lookup table',
 };
 

@@ -18,15 +18,15 @@ import {
   actionJournal,
   actionProposal,
   computerCall,
+  coordinatorInput,
   machine,
   secret,
-  step,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { proposalCardId, proposeAction } from './action-proposals.js';
 import { announceQuestion } from './chief-questions.js';
-import { browserScopeFor, type ComputerThread, computerThreadOf } from './computer-thread.js';
+import { browserScopeFor, type ComputerThread } from './computer-thread.js';
 import { isOwnerDecider } from './instance-owner.js';
 import type { MachineDeps } from './machine-deps.js';
 import { linkedMailSecretIds } from './mail.js';
@@ -99,8 +99,7 @@ export function normalizeBrowserSecretOrigin(raw: unknown): string | null {
 
 function trailingUrlOfBrowserResult(text: string | null): string | null {
   if (text === null || text === '') return null;
-  const lines = text.trimEnd().split('\n');
-  const last = lines.at(-1)?.trim() ?? '';
+  const last = text.trimEnd().split('\n').at(-1)?.trim() ?? '';
   return /^https?:\/\/\S+$/i.test(last) ? last : null;
 }
 
@@ -111,11 +110,9 @@ export function lastBrowserOriginForThread(
   const rows = db
     .select({
       resultText: computerCall.resultText,
-      kind: step.kind,
-      buildId: step.buildId,
+      stepId: computerCall.stepId,
     })
     .from(computerCall)
-    .innerJoin(step, eq(step.id, computerCall.stepId))
     .where(
       and(
         eq(computerCall.teamId, thread.teamId),
@@ -128,13 +125,17 @@ export function lastBrowserOriginForThread(
     .all();
   const wanted = browserScopeFor(thread);
   for (const row of rows) {
-    const produced = computerThreadOf(db, { kind: row.kind, buildId: row.buildId });
-    if (produced === null || browserScopeFor(produced) !== wanted) continue;
-    const url = trailingUrlOfBrowserResult(row.resultText);
-    if (url !== null) {
-      const origin = normalizeBrowserSecretOrigin(url);
-      if (origin !== null) return origin;
-    }
+    const input = db
+      .select({ threadId: coordinatorInput.threadId })
+      .from(coordinatorInput)
+      .where(and(eq(coordinatorInput.stepId, row.stepId), eq(coordinatorInput.kind, 'initial')))
+      .orderBy(desc(coordinatorInput.createdAt), desc(coordinatorInput.id))
+      .limit(1)
+      .get();
+    if (input === undefined || browserScopeFor({ ...thread, id: input.threadId }) !== wanted)
+      continue;
+    const origin = normalizeBrowserSecretOrigin(trailingUrlOfBrowserResult(row.resultText));
+    if (origin !== null) return origin;
   }
   return null;
 }
@@ -385,7 +386,8 @@ export function prepareBrowserSecretDispatch(
   deps: Pick<MachineDeps, 'db' | 'hub' | 'convHub'>,
   input: {
     thread: ComputerThread;
-    stepRow: typeof step.$inferSelect;
+    /** Coordinator turn fields passed by the caller. */
+    stepRow: { prompt: string | null; scopeProjectId: string | null };
     machineId: string;
     tool: string;
     params: Record<string, unknown>;
@@ -558,10 +560,6 @@ export function redeemBrowserSecretGrant(
   }
   if (row.deadlineAt <= now) {
     throw new HttpError(409, 'computer call deadline expired');
-  }
-  const stepRow = deps.db.select().from(step).where(eq(step.id, row.stepId)).get();
-  if (stepRow?.kind !== 'chief' || stepRow.status !== 'claimed') {
-    throw new HttpError(409, 'submit_secret requires a claimed Coordinator turn');
   }
   const grant = dispatchSecretGrants.get(callId);
   if (

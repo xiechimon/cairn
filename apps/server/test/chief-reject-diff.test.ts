@@ -1,26 +1,34 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build as buildTable, plan as planTable, step as stepTable } from '../src/db/schema.js';
+import { build as buildTable, plan as planTable, todo } from '../src/db/schema.js';
 import { newRecordId, newUuidv7, nowMs } from '../src/lib/ids.js';
 import { planDocumentDiff } from '../src/services/documents.js';
-import { setTodoPhase } from '../src/services/todos.js';
-import { H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
-import { req, startLegacyBuild } from './helpers.js';
+import { H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
 describe('rejection loop plan v2 + unified diff (r5 section 4 / 02 section 4.2)', () => {
   test('documents/{id}/diff = plan.md file-level unified diff (v1->v2 + hunk header)', async () => {
-    const todoRec = (await relay('create_todo', ownerTodo('plan diff'))) as {
-      id: string;
-    };
+    const todoId = newRecordId();
+    H.s.db
+      .insert(todo)
+      .values({
+        id: todoId,
+        teamId: H.teamId,
+        projectId: H.projectId,
+        title: 'plan diff',
+        phase: 'planning',
+        phaseAt: nowMs(),
+        seqNum: 1,
+      })
+      .run();
     const buildId = newUuidv7();
     const now = nowMs();
     H.s.db
       .insert(buildTable)
       .values({
         id: buildId,
-        todoId: todoRec.id,
+        todoId,
         withPlan: true,
         triggerSource: 'user',
         createdAt: now,
@@ -58,31 +66,5 @@ describe('rejection loop plan v2 + unified diff (r5 section 4 / 02 section 4.2)'
     expect(lines.some((l) => l.startsWith('+') && l.includes('静态演示页'))).toBe(true);
     expect(diff.files[0]!.additions).toBeGreaterThanOrEqual(1);
     expect(diff.files[0]!.deletions).toBeGreaterThanOrEqual(1);
-  });
-
-  test('rejection -> replan step enqueued carrying the feedback instruction (v2 faithfully executes the feedback host half, r5 section 4)', async () => {
-    const todoRec = (await relay('create_todo', ownerTodo('t'))) as {
-      id: string;
-    };
-    const buildId = startLegacyBuild(H.s, todoRec.id, { withPlan: true });
-    setTodoPhase(
-      { db: H.s.db, hub: H.s.hub, machineHub: H.s.machineHub, user: H.s.user },
-      todoRec.id,
-      'planning',
-    );
-    setTodoPhase(
-      { db: H.s.db, hub: H.s.hub, machineHub: H.s.machineHub, user: H.s.user },
-      todoRec.id,
-      'confirm',
-    );
-    const res = await req(H.s.app, 'POST', `/api/builds/${buildId}/steps`, {
-      action: 'revision',
-      feedback: '后缀不要重复项目名',
-      clientMessageId: newUuidv7(),
-    });
-    expect(res.status).toBe(202);
-    const steps = H.s.db.select().from(stepTable).where(eq(stepTable.buildId, buildId)).all();
-    const rework = steps.filter((st) => st.kind === 'session').at(-1)!;
-    expect(rework.prompt).toContain('后缀不要重复项目名');
   });
 });

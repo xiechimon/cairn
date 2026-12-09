@@ -11,7 +11,6 @@ export interface AuditPage {
 
 const row = (page: Page) => page.getByTestId('resource-row').first();
 const card = (page: Page) => page.getByTestId('page-col').locator('.settings-card').first();
-const sideChat = (page: Page) => page.getByTestId('side-chat');
 const searchDialog = (page: Page) => page.getByRole('dialog', { name: '搜索' });
 const searchInput = (page: Page) => searchDialog(page).getByLabel('搜索');
 export const composerInput = (page: Page) =>
@@ -72,26 +71,6 @@ export const PAGES: AuditPage[] = [
     },
     ready: (p) => p.getByTestId('home-c').getByTestId('chief-composer-input'),
   },
-  { name: 'side chat fresh', url: '/app?scenario=23&thread=fresh-probe', ready: sideChat },
-  {
-    name: 'side chat confirm',
-    url: '/app?scenario=17b&thread=7ve0iOkQ-JBpSL98zSiGc',
-    ready: sideChat,
-  },
-  {
-    name: 'side chat review',
-    url: '/app?scenario=27&thread=7ve0iOkQ-JBpSL98zSiGc',
-    ready: sideChat,
-  },
-  {
-    name: 'side chat tool calls',
-    url: '/app?scenario=28&thread=7ve0iOkQ-JBpSL98zSiGc',
-    open: async (p) => {
-      await p.mouse.move(0, 0);
-      await p.waitForTimeout(500);
-    },
-    ready: (p) => p.getByTestId('work-call').first(),
-  },
   {
     name: 'schedules list',
     url: '/app?scenario=r3-93&pane=tasks&tab=scheduled',
@@ -145,11 +124,6 @@ export const PAGES: AuditPage[] = [
     name: 'project new',
     url: '/app/project/new?scenario=01',
     ready: (p) => p.locator('#prj-new-repo'),
-  },
-  {
-    name: 'todo detail',
-    url: '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=27',
-    ready: (p) => p.getByTestId('composer-card'),
   },
   {
     name: 'machines authorize',

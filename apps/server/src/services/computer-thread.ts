@@ -1,6 +1,7 @@
+import type { StepKind } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefThread, type step } from '../db/schema.js';
+import { chiefThread } from '../db/schema.js';
 import { isChiefConversation } from './machine-deps.js';
 
 export type ComputerThread = Pick<
@@ -16,7 +17,7 @@ export function browserScopeFor(thread: Pick<ComputerThread, 'id' | 'chiefId'>):
 
 export function computerThreadOf(
   db: Pick<Db, 'select'>,
-  stepRow: Pick<typeof step.$inferSelect, 'kind' | 'buildId'>,
+  stepRow: { kind: StepKind; buildId: string },
 ): ComputerThread | null {
   if (stepRow.kind === 'chief' && isChiefConversation(stepRow.buildId)) {
     return db.select().from(chiefThread).where(eq(chiefThread.id, stepRow.buildId)).get() ?? null;

@@ -4,9 +4,8 @@ import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { devinSubscription, step as stepTable } from '../src/db/schema.js';
+import { devinSubscription } from '../src/db/schema.js';
 import { bootServer, req, type TestServer } from './helpers.js';
-import { insertStepFixture, type StepFixtureInsert } from './step-groups-fixture.js';
 
 const TOKEN = `wsk-test-private-subscription-token-${'z'.repeat(64)}`;
 
@@ -224,18 +223,6 @@ describe('switching the enabled Devin subscription', () => {
       .filter((row) => row.enabledAt !== null)
       .map((row) => row.id);
 
-  function runningStep(s: TestServer, subscriptionId: string, id = 'run-1') {
-    insertStepFixture(s.db, {
-      id,
-      buildId: `b-${id}`,
-      kind: 'build',
-      status: 'claimed',
-      claimedAt: 5,
-      createdAt: 4,
-      devinSubscriptionId: subscriptionId,
-    });
-  }
-
   test('a verified account becomes the only enabled one and no response carries a token', async () => {
     fakeDevin();
     const { s, path, first, second } = await twoAccounts();
@@ -278,27 +265,6 @@ describe('switching the enabled Devin subscription', () => {
       error: expect.any(String),
     });
     expect(enabledIds(s)).toEqual([first]);
-  });
-
-  test('a running task on the enabled account blocks the switch, disable and delete and changes nothing', async () => {
-    fakeDevin();
-    const { s, path, first, second } = await twoAccounts();
-    runningStep(s, first);
-    runningStep(s, first, 'run-2');
-    for (const [method, url] of [
-      ['POST', `${path}/${second}/enable`],
-      ['POST', `${path}/${first}/disable`],
-      ['DELETE', `${path}/${first}`],
-    ] as const) {
-      const response = await req(s.app, method, url);
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'running-tasks', running: 2 });
-    }
-    expect(enabledIds(s)).toEqual([first]);
-    expect(s.db.select().from(devinSubscription).all()).toHaveLength(2);
-    s.db.update(stepTable).set({ status: 'done' }).run();
-    expect((await req(s.app, 'POST', `${path}/${second}/enable`)).status).toBe(200);
-    expect(enabledIds(s)).toEqual([second]);
   });
 
   test('disable turns everything off, delete of the enabled account leaves none enabled', async () => {
@@ -348,52 +314,7 @@ test('expired enabled subscription does not verify and no run reaches it', async
   expect(await enabled.json()).toMatchObject({ code: 'expired' });
 });
 
-describe('the devin subscription list wire carries usage stats', () => {
-  test('lastUsedAt and stepsLast24h come from bound steps, and no quota fields are sent', async () => {
-    const s = bootServer();
-    const path = `/api/teams/${s.team.id}/devin-subscriptions`;
-    const created = await req(s.app, 'POST', path, { label: 'Devin', token: TOKEN });
-    const { id } = (await created.json()) as { id: string };
-    const now = Date.now();
-    const steps: StepFixtureInsert[] = [
-      {
-        id: 'd-old',
-        buildId: 'b1',
-        kind: 'build',
-        status: 'done',
-        claimedAt: now - 30 * 3_600_000,
-        createdAt: 1,
-        devinSubscriptionId: id,
-      },
-      {
-        id: 'd-recent',
-        buildId: 'b2',
-        kind: 'build',
-        status: 'claimed',
-        claimedAt: now - 60_000,
-        createdAt: 2,
-        devinSubscriptionId: id,
-      },
-      {
-        id: 'd-queued',
-        buildId: 'b3',
-        kind: 'build',
-        status: 'pending',
-        createdAt: 3,
-        devinSubscriptionId: id,
-      },
-    ];
-    for (const row of steps) insertStepFixture(s.db, row);
-    const rows = (await (await req(s.app, 'GET', path)).json()) as Record<string, unknown>[];
-    const row = rows.find((entry) => entry.id === id)!;
-    expect(row.lastUsedAt).toBe(now - 60_000);
-    expect(row.stepsLast24h).toBe(1);
-    expect(row.windows).toBeUndefined();
-    expect(row.state).toBeUndefined();
-    expect(row.cooldownUntil).toBeUndefined();
-    s.dispose();
-  });
-
+describe('the devin subscription list wire', () => {
   test('PATCH rotates the Devin token in place, updates cipher, clears stale checks, and never leaks plaintext', async () => {
     const s = bootServer();
     const path = `/api/teams/${s.team.id}/devin-subscriptions`;

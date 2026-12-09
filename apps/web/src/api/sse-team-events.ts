@@ -1,5 +1,4 @@
 import {
-  type BuildRecord,
   IN_PROGRESS_PHASES,
   isChiefConversationId,
   isWaitingPhase,
@@ -12,13 +11,6 @@ import type { QueryKey } from '@tanstack/react-query';
 
 export type StreamQueryEvent =
   | { type: 'todo'; teamId: string; doc: TodoRecord; previous?: TodoRecord | undefined }
-  | {
-      type: 'build';
-      teamId: string;
-      doc: BuildRecord;
-      projectId?: string | undefined;
-      parent?: TodoRecord | undefined;
-    }
   | {
       type: 'notification' | 'machine_presence' | 'computer.state' | 'chief.updated';
       teamId: string;
@@ -50,19 +42,14 @@ const reconciled = new Set([
   'todo',
   'tasks',
   'schedules',
-  'build',
-  'steps',
   'notifications',
   'chiefThreads',
   'chief',
   'chiefThread',
   'machines',
   'messages',
-  'plans',
-  'changes',
   'usage',
   'design',
-  'projectBuilds',
   'search',
   'model-routing',
   'frequent-models',
@@ -77,7 +64,6 @@ function searchMembership(
   term: string,
   parsed: ParsedSearchQuery,
   todo: TodoRecord,
-  build?: BuildRecord,
 ): boolean | undefined {
   if (parsed.filters.length === 0) return containsLike(todo.title, term);
   if (parsed.words.some(({ text, negated }) => containsLike(todo.title, text) === negated))
@@ -110,13 +96,6 @@ function searchMembership(
       case 'after':
         if (/^\d{4}-\d{2}-\d{2}$/.test(value)) matches = todo.phaseAt >= condition.sinceMs;
         break;
-      case 'pr':
-        if (
-          build?.prNumber != null &&
-          (condition.number === 'any' || condition.number === build.prNumber)
-        )
-          matches = true;
-        break;
     }
     if (negated) {
       if (matches === true) return false;
@@ -136,7 +115,7 @@ function searchMembership(
 }
 
 function searchEffect(
-  event: Extract<StreamQueryEvent, { type: 'todo' | 'build' }>,
+  event: Extract<StreamQueryEvent, { type: 'todo' }>,
   term: unknown,
   data: unknown,
 ): QueryEffect {
@@ -146,16 +125,6 @@ function searchEffect(
     return 'ignore';
   const wasListed = (id: string) =>
     (data as SearchResponse | undefined)?.todos?.some((row) => row.id === id) === true;
-  if (event.type === 'build') {
-    if (
-      !parsed.filters.some(({ condition }) => condition?.key === 'pr' || condition?.key === 'cost')
-    )
-      return 'ignore';
-    if (wasListed(event.doc.todoId)) return 'cancel';
-    if (event.parent === undefined) return 'stale';
-    if (searchMembership(term, parsed, event.parent, event.doc) === true) return 'cancel';
-    return searchMembership(term, parsed, event.parent) === false ? 'ignore' : 'stale';
-  }
   const current = searchMembership(term, parsed, event.doc);
   if (wasListed(event.doc.id) || current === true) return 'cancel';
   if (event.previous === undefined)
@@ -182,15 +151,7 @@ export function streamEventQueryEffect(
     case 'todo': {
       const { doc, previous, teamId } = event;
       if (kind === 'search') return searchEffect(event, id, data);
-      if (kind === 'projectBuilds') {
-        const hasBuilds = (todo: TodoRecord) =>
-          todo.latestBuildId !== null || todo.buildHistory.length > 0;
-        return (id === doc.projectId && hasBuilds(doc)) ||
-          (previous !== undefined && id === previous.projectId && hasBuilds(previous))
-          ? 'cancel'
-          : 'ignore';
-      }
-      if (kind === 'steps' || kind === 'messages') {
+      if (kind === 'messages') {
         return typeof id === 'string' &&
           (id === doc.latestBuildId || id === previous?.latestBuildId)
           ? 'cancel'
@@ -198,26 +159,7 @@ export function streamEventQueryEffect(
       }
       return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
         ((kind === 'todo' || kind === 'design') && id === doc.id) ||
-        kind === 'schedules' ||
-        kind === 'plans'
-        ? 'cancel'
-        : 'ignore';
-    }
-    case 'build': {
-      const { doc, teamId } = event;
-      if (kind === 'search') return searchEffect(event, id, data);
-      if (kind === 'projectBuilds' && typeof id === 'string') {
-        const owner = event.projectId ?? event.parent?.projectId;
-        if (owner !== undefined) return id === owner ? 'cancel' : 'ignore';
-        return (data as BuildRecord[] | undefined)?.some((row) => row.todoId === doc.todoId)
-          ? 'cancel'
-          : 'stale';
-      }
-      return ((kind === 'todos' || kind === 'tasks') && id === teamId) ||
-        ((kind === 'todo' || kind === 'design') && id === doc.todoId) ||
-        ((kind === 'build' || kind === 'steps' || kind === 'plans' || kind === 'changes') &&
-          id === doc.id) ||
-        (kind === 'messages' && id === doc.id && doc.reportAttachmentId != null)
+        kind === 'schedules'
         ? 'cancel'
         : 'ignore';
     }
@@ -260,7 +202,6 @@ export function streamEventQueryEffect(
         (id === event.conversationId ||
           id === event.targetId ||
           (event.deliveredFromId !== undefined && id === event.deliveredFromId))) ||
-        kind === 'plans' ||
         ((kind === 'todo' || kind === 'design') &&
           event.todoId !== undefined &&
           id === event.todoId) ||
@@ -272,9 +213,8 @@ export function streamEventQueryEffect(
       const terminal = ['done', 'failed', 'stopped'].includes(event.status);
       const chief = isChiefConversationId(event.conversationId);
       return (id === event.conversationId &&
-        ((typeof kind === 'string' && ['build', 'steps', 'changes', 'usage'].includes(kind)) ||
-          (kind === 'messages' && (terminal || (chief && event.status === 'claimed'))))) ||
-        kind === 'plans' ||
+        kind === 'messages' &&
+        (terminal || (chief && event.status === 'claimed'))) ||
         ((kind === 'todo' || kind === 'design') &&
           event.todoId !== undefined &&
           id === event.todoId) ||

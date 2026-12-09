@@ -17,7 +17,7 @@ import {
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const CATALOG_DIR = join(
   REPO_ROOT,
-  'apps/daemon/node_modules/@earendil-works/pi-ai/dist/providers/data',
+  'apps/server/node_modules/@earendil-works/pi-ai/dist/providers/data',
 );
 const DATA_FILE = join(REPO_ROOT, 'packages/shared/src/records/provider-preset-data.ts');
 

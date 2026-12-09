@@ -1,0 +1,53 @@
+import type { MemoryRecord } from '@cairn/shared';
+import type { Db } from '../db/client.js';
+import { listAllMemoryFiles, type MemoryDiskFile, type MemoryScope } from './memory-file-layout.js';
+import { reconcileMemoryFts } from './memory-index.js';
+import { migratedMemoryRowIds } from './memory-migrate-files.js';
+import { memoryDocumentStableId } from './memory-tools-vnext.js';
+
+export function memoryFileRecord(file: MemoryDiskFile): MemoryRecord {
+  return {
+    id: memoryDocumentStableId(file, file.relPath),
+    agentId: file.agentId ?? file.teamId,
+    teamId: file.teamId,
+    title: file.title,
+    content: file.content,
+    projectId: file.scope === 'team' ? null : file.projectId,
+    sourceTodoId: null,
+    sourceBuildId: null,
+    source: 'markdown',
+    layer: file.kind === 'index' ? 'core' : 'searchable',
+    createdAt: file.updatedAt,
+    updatedAt: file.updatedAt,
+    invalidAt: null,
+    supersededBy: null,
+    lastInjectedAt: null,
+    history: [],
+  };
+}
+
+export function listProjectedMemoryFiles(db: Db, dataDir: string, teamId: string): MemoryRecord[] {
+  reconcileMemoryFts(db, dataDir, { teamId });
+  return listAllMemoryFiles(dataDir, teamId)
+    .filter((file) => file.scope !== 'agent' && file.kind !== 'journal')
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.relPath.localeCompare(b.relPath))
+    .map(memoryFileRecord);
+}
+
+export function unmigratedMemoryIds(dataDir: string, teamId: string): Set<string> {
+  return migratedMemoryRowIds(dataDir, teamId);
+}
+
+export function decodeProjectedMemoryId(
+  db: Db,
+  dataDir: string,
+  teamId: string,
+  id: string,
+): { scope: MemoryScope; file: MemoryDiskFile } | null {
+  reconcileMemoryFts(db, dataDir, { teamId });
+  for (const file of listAllMemoryFiles(dataDir, teamId)) {
+    if (file.scope === 'agent' || file.kind === 'journal') continue;
+    if (memoryDocumentStableId(file, file.relPath) === id) return { scope: file, file };
+  }
+  return null;
+}

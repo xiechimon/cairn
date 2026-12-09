@@ -42,12 +42,15 @@ const RULES: readonly [TurnErrorKind, Pick<RegExp, 'test'>][] = [
   ['turn-limit', /\bturn_limit\b/i],
   ['runtime-update', RUNTIME_UPDATE_REQUIRED_RE],
   ['connect', new RegExp(`NECP|${CONNECTION_FAILURE_RE.source}`, 'i')],
-  ['key', /\b401\b|(invalid|incorrect).{0,20}api key|unauthorized|authentication_error/i],
+  [
+    'key',
+    /\b401\b|\b403\b|PERMISSION_DENIED|TOS_VIOLATION|(invalid|incorrect).{0,20}api key|unauthorized|authentication_error/i,
+  ],
   [
     'context',
     /context.length|context_length_exceeded|maximum context|prompt is too long|too many tokens/i,
   ],
-  ['model', /\b404\b|model_not_found|\b403\b|not available in your region|does not exist/i],
+  ['model', /\b404\b|model_not_found|not available in your region|does not exist/i],
   ['quota', QUOTA_TURN_ERROR_PATTERN],
   ['busy', /\b(429|503|529)\b|overloaded|no available accounts|rate.limit/i],
   ['timeout', /timed out|timeout|ETIMEDOUT/i],

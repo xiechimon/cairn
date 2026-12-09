@@ -17,7 +17,7 @@ Users launch a round of AI review from a confirm- or review-gate todo's detail p
 - The task detail page (`/app/todo/:id`) in the confirm or review phase -> the `AI 审核` button at the composer's bottom-right (the only entry; it does not render in other phases).
 - Driving (`vp.mjs list review-modal` lists all cases and usage):
   - `node .claude/skills/verify-cairn/scripts/vp.mjs drive review-modal empty-review`: the review and merge rows of an empty-change task (carries the post-fix switch `--expect=after` by default).
-  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive review-modal failed-review-restore` (agent creation without machineId, 400 since ADR 0019); `vp.mjs drive review-modal review-launch` (its dependency setup-review-seed.mjs creates the agent without machineId, 400 since ADR 0019).
+  - Cases judged stale and refusing to run without `--force` (the refusal prints the reason): `vp.mjs drive review-modal failed-review-restore` (agent creation without machineId, 400 since the home-machine binding rule); `vp.mjs drive review-modal review-launch` (its dependency setup-review-seed.mjs creates the agent without machineId, 400 since the home-machine binding rule).
 
 ## Driving it with verify-cairn
 

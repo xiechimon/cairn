@@ -1,9 +1,9 @@
 import { parseScheduleAt } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chiefMessage, type chiefThread, schedule, step, stepQuota } from '../src/db/schema.js';
+import { chiefMessage, type chiefThread, schedule } from '../src/db/schema.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
+import { convertProviderSchedules } from '../src/services/provider-schedule-conversion.js';
 import { serverTimezone } from '../src/services/schedules.js';
 import { bootServer, insertMachine, seedRoute, type TestServer } from './helpers.js';
 
@@ -30,25 +30,23 @@ function addStep(
   s: TestServer,
   threadRow: typeof chiefThread.$inferSelect,
   options: { claimedAt: number; runtime: 'devin' | 'pi' },
-): typeof step.$inferSelect {
-  const id = `step-${Math.random().toString(36).slice(2)}`;
-  s.db
-    .insert(step)
-    .values({
-      id,
-      buildId: threadRow.id,
-      kind: 'chief',
-      status: 'claimed',
-      claimedAt: options.claimedAt,
-      createdAt: options.claimedAt - 1_000,
-      prompt: '提醒我明天上午九点喝水',
-    })
-    .run();
-  s.db
-    .insert(stepQuota)
-    .values({ stepId: id, ranModel: { provider: options.runtime, modelId: 'm' } })
-    .run();
-  return s.db.select().from(step).where(eq(step.id, id)).get()!;
+): {
+  id: string;
+  buildId: string;
+  kind: 'chief';
+  claimedAt: number;
+  createdAt: number;
+  scopeProjectId: string | null;
+} {
+  void s;
+  return {
+    id: `step-${Math.random().toString(36).slice(2)}`,
+    buildId: threadRow.id,
+    kind: 'chief',
+    claimedAt: options.claimedAt,
+    createdAt: options.claimedAt - 1_000,
+    scopeProjectId: null,
+  };
 }
 
 function addToolCall(
@@ -105,7 +103,7 @@ describe('provider scheduler conversion', () => {
       claimedAt + 10,
     );
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     const created = schedulesOf(s, threadRow.id);
     expect(created).toHaveLength(1);
@@ -134,7 +132,7 @@ describe('provider scheduler conversion', () => {
       claimedAt + 10,
     );
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toMatchObject([
       { kind: 'cron', cron: '0 9 * * 1-5', prompt: '每个工作日早上九点发简报' },
@@ -153,7 +151,7 @@ describe('provider scheduler conversion', () => {
       claimedAt + 10,
     );
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
     expect(notices(s, threadRow.id).join('\n')).toContain('没有自动重建');
@@ -165,7 +163,7 @@ describe('provider scheduler conversion', () => {
     const row = addStep(s, threadRow, { claimedAt, runtime: 'devin' });
     addToolCall(s, threadRow, 'list_cron_jobs', {}, claimedAt + 10);
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
     expect(notices(s, threadRow.id).join('\n')).toContain('不会读取或修改它');
@@ -183,7 +181,7 @@ describe('provider scheduler conversion', () => {
       claimedAt - 5_000,
     );
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
   });
@@ -212,7 +210,7 @@ describe('provider scheduler conversion', () => {
       claimedAt + 10,
     );
 
-    finishCoordinatorTurn(deps(s), row, { status: 'success' });
+    convertProviderSchedules(deps(s), row, 'devin', claimedAt);
 
     expect(schedulesOf(s, threadRow.id)).toHaveLength(0);
     expect(notices(s, threadRow.id).join('\n')).toContain('请到Devin里删除原来的任务');

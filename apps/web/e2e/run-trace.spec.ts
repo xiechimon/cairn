@@ -181,16 +181,6 @@ test('the wake filter and the problems filter keep only their runs', async ({ pa
   await expect(view.locator('[data-run-row="turn-b"]')).toHaveCount(0);
 });
 
-test('a task opens the same run log dialog, scoped to its own runs', async ({ page }) => {
-  await page.goto(`${SCENARIO}&thread=r3-contributing&taskTrace=1`);
-  const panel = page.getByTestId('side-chat-panel');
-  const view = traceDialog(page).getByTestId('run-trace-view');
-  await expect(view).toHaveCount(1);
-  await expect(panel.getByTestId('run-trace-view')).toHaveCount(0);
-  await expect(view.locator('[data-run-row="build-r"]')).toHaveCount(1);
-  await expect(view.getByText('再把 CONTRIBUTING.md 的验收部分补全')).toHaveCount(0);
-});
-
 test('an empty conversation shows the same dialog and one empty sentence', async ({ page }) => {
   await page.goto('/app?scenario=run-trace-empty&trace=1');
   const view = page.getByTestId('run-trace-view');
@@ -222,16 +212,6 @@ test('Escape closes the run log dialog', async ({ page }) => {
   await expect(page.getByTestId('run-trace-view')).toHaveCount(0);
   await expect(page.getByTestId('chief-composer-input').first()).toHaveCount(1);
   await expect(page).not.toHaveURL(/trace=1/);
-});
-
-test('Escape closes the task run log without closing the task', async ({ page }) => {
-  await page.goto(`${SCENARIO}&thread=r3-contributing&taskTrace=1`);
-  const panel = page.getByTestId('side-chat-panel');
-  await expect(traceDialog(page)).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await expect(traceDialog(page)).toHaveCount(0);
-  await expect(panel).toHaveCount(1);
-  await expect(page).not.toHaveURL(/taskTrace=1/);
 });
 
 test('390px opens the run log as a full-height sheet with one pane at a time', async ({ page }) => {

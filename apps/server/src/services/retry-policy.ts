@@ -13,9 +13,10 @@ import {
 } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, step, stepSchedule, type todo } from '../db/schema.js';
+import { build, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
+import { isLiveOarSessionStatus, workerSessionForTodo } from './queued-send.js';
 import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export { RETRY_PARKED_MARK };
@@ -95,11 +96,19 @@ export function carriedRetryStreak(
 }
 
 export function doneStepCount(db: Db, todoId: string): number {
+  const ids = db
+    .select({ id: build.id })
+    .from(build)
+    .where(eq(build.todoId, todoId))
+    .all()
+    .map((row) => row.id);
+  const latest = db.select().from(todo).where(eq(todo.id, todoId)).get()?.latestBuildId;
+  if (latest != null) ids.push(latest);
+  if (ids.length === 0) return 0;
   return db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(build.id, step.buildId))
-    .where(and(eq(build.todoId, todoId), eq(step.status, 'done')))
+    .select({ id: session.id })
+    .from(session)
+    .where(and(inArray(session.id, [...new Set(ids)]), eq(session.status, 'completed')))
     .all().length;
 }
 
@@ -183,27 +192,6 @@ export function automaticRetryDueAt(
   return fallbackDueAt;
 }
 
-function lastStepScheduledBuildIds(db: Db, buildIds: string[]): Set<string> {
-  if (buildIds.length === 0) return new Set();
-  const latestByBuild = new Map<string, { scheduleId: string | null; createdAt: number }>();
-  for (const row of db
-    .select({
-      buildId: step.buildId,
-      scheduleId: stepSchedule.scheduleId,
-      createdAt: step.createdAt,
-    })
-    .from(step)
-    .leftJoin(stepSchedule, eq(stepSchedule.stepId, step.id))
-    .where(inArray(step.buildId, buildIds))
-    .all()) {
-    const seen = latestByBuild.get(row.buildId);
-    if (seen === undefined || row.createdAt >= seen.createdAt) latestByBuild.set(row.buildId, row);
-  }
-  return new Set(
-    [...latestByBuild].flatMap(([buildId, row]) => (row.scheduleId === null ? [] : [buildId])),
-  );
-}
-
 export function resolvedClassFor(
   row: Pick<RetryBuildSlice, 'errorMessage' | 'retryClass' | 'failureCode'>,
   now: number,
@@ -217,7 +205,14 @@ export function automaticRetryOwed(db: Db, buildRow: RetryBuildSlice): boolean {
   if (buildRow.retryParkReason != null) return false;
   if (failureNeedsHuman(buildRow.errorMessage ?? '', buildRow.failureCode)) return false;
   if (pendingWorkerQuestions(db, buildRow.id).length > 0) return false;
-  return !lastStepScheduledBuildIds(db, [buildRow.id]).has(buildRow.id);
+  const direct = db.select().from(session).where(eq(session.id, buildRow.id)).get();
+  if (direct !== undefined && isLiveOarSessionStatus(direct.status)) return false;
+  if (buildRow.todoId !== undefined) {
+    const task = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
+    const linked = task === undefined ? undefined : workerSessionForTodo(db, task);
+    if (linked !== undefined && isLiveOarSessionStatus(linked.status)) return false;
+  }
+  return true;
 }
 
 export function todoRetryStateOf(

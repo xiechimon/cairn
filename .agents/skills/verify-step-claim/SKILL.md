@@ -5,6 +5,10 @@ description: TLA+ model checking (TLC) for step claim, heartbeat, abandoned rele
 
 # verify-step-claim
 
+> **Retired (stage 1B-2).** The step-claim surface this model checks was removed
+> with the legacy worker/step demolition. The models, configs and evidence stay
+> as history; `coverage.json` lists what the model used to cover, not live files.
+
 Model: `model/StepClaim.tla` (`model/P*.cfg`, `expected.txt`). Sibling `verify-merge-gate` models local/PR landing. Action-to-code correspondence and historical findings live in [correspondence.md](correspondence.md).
 
 ## When to run

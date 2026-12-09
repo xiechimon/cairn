@@ -67,7 +67,7 @@ describe('todo record (02 §4.1 + r3 §3.0 + r5 §3.2)', () => {
     expect(todoRecordSchema.parse(sample)).toEqual(sample);
   });
 
-  it('two source columns (#446 / ADR 0005 D6): github-issue + reference string pass, unknown kinds rejected', () => {
+  it('two source columns (#446): github-issue + reference string pass, unknown kinds rejected', () => {
     const imported = {
       ...sample,
       sourceKind: 'github-issue',

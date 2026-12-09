@@ -164,9 +164,6 @@ test.describe('wide screens', () => {
     await page.goto(`${HOME}&pane=tasks`);
     await expect(page.locator('.side-panel')).toBeVisible();
     await expectFull(page);
-    await page.goto('/app?scenario=home-c&thread=home-c-working-a');
-    await expect(page.getByTestId('side-chat')).toBeVisible();
-    await expectFull(page);
   });
 
   test('the toggle keeps its tooltip and stays on top while the peek is open', async ({ page }) => {

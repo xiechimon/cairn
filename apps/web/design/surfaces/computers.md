@@ -4,7 +4,7 @@ The computers panel (`board/machines-panel.tsx`) and the menu-bar tray page (`/t
 
 ## Rules
 
-Scope: `apps/web/src/tray/` `apps/web/src/board/machines-` `apps/web/src/board/computer-` `apps/web/src/board/fleet-` `apps/web/src/board/machine-capabilities` `apps/web/e2e/machines-` `apps/web/e2e/machine-` `apps/web/e2e/desktop-update` `apps/web/test/tray-` `apps/web/test/machine-` `apps/web/test/computer-` `apps/web/test/fleet-` `apps/desktop/src/`
+Scope: `apps/web/src/tray/`, `apps/web/src/board/machines-`, `apps/web/src/board/computer-`, `apps/web/src/board/fleet-`, `apps/web/src/board/machine-capabilities`, `apps/web/e2e/machines-`, `apps/web/e2e/machine-`, `apps/web/e2e/desktop-update`, `apps/web/test/tray-`, `apps/web/test/machine-`, `apps/web/test/computer-`, `apps/web/test/fleet-`, `apps/desktop/src/`
 
 | Id | Rule | Check |
 |---|---|---|

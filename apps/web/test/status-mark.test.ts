@@ -123,12 +123,16 @@ describe('toolMarkState', () => {
     expect(toolMarkState(tool)).toBe('run');
   });
 
-  it.each(['create_todo', 'open_thread', 'message_thread', 'schedule_create', 'TodoWrite'])(
-    'creates a task through %s',
-    (tool) => {
-      expect(toolMarkState(tool)).toBe('task');
-    },
-  );
+  it.each([
+    'create_todo',
+    'dispatch_task',
+    'open_thread',
+    'message_thread',
+    'schedule_create',
+    'TodoWrite',
+  ])('creates a task through %s', (tool) => {
+    expect(toolMarkState(tool)).toBe('task');
+  });
 
   it.each(['projects', 'todos', 'threads', 'read_history', 'search_history', 'Read', 'Grep'])(
     'looks through %s',

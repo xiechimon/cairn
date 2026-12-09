@@ -10,6 +10,7 @@ export const ReaderFollowContext = createContext<ReaderFollow>({
 });
 
 export const useReaderLeft = () => useContext(ReaderFollowContext).readerLeft;
+export const useSetReaderLeft = () => useContext(ReaderFollowContext).setReaderLeft;
 
 const UP_KEYS = new Set(['PageUp', 'Home']);
 const DOWN_KEYS = new Set(['ArrowDown', 'PageDown', 'End', ' ']);
@@ -42,6 +43,7 @@ export function useReaderFollow() {
   const { setReaderLeft } = useContext(ReaderFollowContext);
   const returningRef = useRef(false);
   const touchYRef = useRef(0);
+  const lastScrollTopRef = useRef<number | null>(null);
   return useMemo(() => {
     const scrollUp = (node: HTMLDivElement, by: number) => {
       if (node.scrollTop <= 0 || gapOf(node) + by <= FOLLOW_THRESHOLD) return;
@@ -91,9 +93,19 @@ export function useReaderFollow() {
           });
         },
         onScroll: (event: React.UIEvent<HTMLDivElement>) => {
-          if (!returningRef.current || gapOf(event.currentTarget) > FOLLOW_THRESHOLD) return;
-          returningRef.current = false;
-          setReaderLeft(false);
+          const node = event.currentTarget;
+          const prevTop = lastScrollTopRef.current;
+          lastScrollTopRef.current = node.scrollTop;
+          if (returningRef.current) {
+            if (gapOf(node) <= FOLLOW_THRESHOLD) {
+              returningRef.current = false;
+              setReaderLeft(false);
+            }
+            return;
+          }
+          if (prevTop !== null && node.scrollTop < prevTop - 20 && gapOf(node) > FOLLOW_THRESHOLD) {
+            setReaderLeft(true);
+          }
         },
       },
     };

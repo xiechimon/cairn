@@ -81,11 +81,9 @@ describe('the serif voice follows claude.ai (apps/web/design/surfaces/foundation
     const rows = read('chief/chief-message-rows.tsx');
     expect(read('components/chat/message-bubble.tsx')).toMatch(/BUBBLE_CLS = [`'][^`']*font-sans/);
     expect(rows).not.toContain('voice-response');
-    const transcript = read('detail/transcript.tsx');
-    expect(transcript).toMatch(/AGENT_TEXT_CLS =\s*[`'][^`']*font-sans/);
-    expect(transcript).toMatch(/className=\{AGENT_TEXT_CLS\} data-testid="agent-text"/);
+    const streamView = read('oar/stream-view.tsx');
     expect(read('board/artifact/file-artifact.tsx')).toMatch(/docTestId={inlineMeta !== null \? 'research-report-doc' : undefined}/);
     expect(read('board/artifact/file-artifact.tsx')).toMatch(/inlineMeta !== null \? 'report-doc font-sans/);
-    expect(transcript).not.toContain('voice-response');
+    expect(streamView).not.toContain('voice-response');
   });
 });

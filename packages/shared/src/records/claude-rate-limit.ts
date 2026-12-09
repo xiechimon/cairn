@@ -5,7 +5,6 @@ export const CLAUDE_RATE_LIMIT_STATUSES = ['allowed', 'allowed_warning', 'reject
 export type ClaudeRateLimitStatus = (typeof CLAUDE_RATE_LIMIT_STATUSES)[number];
 
 export const CLAUDE_RATE_LIMIT_UNSPECIFIED = 'unspecified';
-export const CLAUDE_SUBSCRIPTION_PROVIDER_ID = 'claude-code';
 export const CLAUDE_RATE_LIMIT_UNKNOWN_PROBE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const RESETS_AT_SECONDS_FLOOR = 1_000_000_000;

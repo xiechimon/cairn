@@ -35,6 +35,7 @@ export interface SidePanelLayoutResult {
   panelWidth: number;
   fullWidth: boolean;
   chatClass: string;
+  chatInert: boolean;
   threadClass: string | null;
   panelHidden: boolean;
 }
@@ -52,6 +53,7 @@ export function resolveSidePanelLayout(input: {
       panelWidth: input.width,
       fullWidth: false,
       chatClass: '',
+      chatInert: false,
       threadClass: null,
       panelHidden: true,
     };
@@ -61,16 +63,19 @@ export function resolveSidePanelLayout(input: {
     return {
       panelWidth: input.width,
       fullWidth: true,
-      chatClass: 'hidden',
+      chatClass: 'invisible pointer-events-none',
+      chatInert: true,
       threadClass: thread ? 'hidden' : null,
       panelHidden: false,
     };
   }
   if (!input.wide && input.pane === 'artifact') {
+    const panelFocused = input.focus === 'panel';
     return {
       panelWidth: input.width,
-      fullWidth: input.focus === 'panel',
-      chatClass: input.focus === 'panel' ? 'hidden' : '',
+      fullWidth: panelFocused,
+      chatClass: panelFocused ? 'invisible pointer-events-none' : '',
+      chatInert: panelFocused,
       threadClass: null,
       panelHidden: input.focus === 'chat',
     };
@@ -79,6 +84,7 @@ export function resolveSidePanelLayout(input: {
     panelWidth: input.width,
     fullWidth: false,
     chatClass: thread ? 'hidden' : '',
+    chatInert: thread,
     threadClass: thread ? '' : null,
     panelHidden: false,
   };

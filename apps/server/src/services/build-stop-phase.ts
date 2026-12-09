@@ -1,7 +1,7 @@
-import type { Phase } from '@cairn/shared';
+import type { Phase, StepKind } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, type step, type todo } from '../db/schema.js';
+import { build, type todo } from '../db/schema.js';
 import { settleAutonomousMerge } from './autonomous-merge.js';
 import type { BuildDeps } from './build-core.js';
 import { canStopTransitionPhase } from './phase.js';
@@ -31,7 +31,16 @@ export function landReservedPhase(
   setTodoPhase(deps, todoRow.id, desired, {}, { cause: 'stop' });
 }
 
-export function releaseUnissuedMergeAdmission(db: Db, row: typeof step.$inferSelect): void {
+export function releaseUnissuedMergeAdmission(
+  db: Db,
+  row: {
+    buildId: string;
+    kind: StepKind;
+    prompt: string | null;
+    status: string;
+    claimedAt: number | null;
+  },
+): void {
   if (row.kind !== 'merge') return;
   if (
     (row.prompt?.includes('"local-merge"') || row.prompt?.includes('"local-folder-action"')) &&

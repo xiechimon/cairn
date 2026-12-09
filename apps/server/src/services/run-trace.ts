@@ -1,16 +1,25 @@
 import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
+  ASK_USER_QUESTION_KIND,
   AUTOMATIC_RETRY_ROW_KIND,
+  BRAND,
   BUILD_FAILURE_ROW_KIND,
   CHIEF_BACKGROUND_THREAD_ID_PREFIX,
   CHIEF_DIGEST_THREAD_ID_PREFIX,
   CHIEF_MEMORY_THREAD_ID_PREFIX,
+  CHIEF_THREAD_ID_PREFIX,
+  CHIEF_TURN_ERROR_KIND,
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
+  ENV_VARS,
   imPlatformOfTranscriptRow,
   isChiefSideThreadId,
   type LinkedRun,
   modelCallRowSchema,
+  orchestrationSourceRef,
+  parseOrchestrationSourceRef,
   RUN_TRACE_VALUE_CAP,
   type RunListPage,
   type RunListRow,
@@ -21,24 +30,10 @@ import {
   type RunUsage,
   redactSecrets,
   runTracePath,
+  type StreamRecord,
   systemRowOf,
-  transcriptPromptRowId,
 } from '@cairn/shared';
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  lt,
-  lte,
-  notLike,
-  or,
-  type SQL,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, desc, eq, lt, notLike, or, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import {
@@ -48,22 +43,28 @@ import {
   chiefTurnUsage,
   message,
   project,
-  step,
-  stepQuota,
+  session,
   todo,
   tokenUsage,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { nowMs } from '../lib/ids.js';
 import { classifyBuildCause } from '../reliability-report.js';
-import { parseChiefTrigger } from './chief.js';
-import { isOwnerTurn } from './chief-store.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from './chief-turns.js';
 import { messageText } from './conversation-page.js';
-import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
+import type { StepRow } from './machine-deps.js';
+import { type OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
+import {
+  resolveRunTarget,
+  type TeamBuild,
+  type TeamSession,
+  type TeamThread,
+  teamThread,
+} from './run-target.js';
+import type { StepQuota } from './step-groups/quota.js';
 import { readSchedule } from './step-groups/schedule.js';
 
-type StepRow = typeof step.$inferSelect;
+// Legacy run rows follow the structural step shape without a runtime binding to the dropped table.
+type TraceStep = StepRow & Pick<StepQuota, 'quotaBlock' | 'ranModel'>;
 type Row = { id: string; role: string; content: unknown; createdAt: number };
 
 const FIRST_LINE_MAX = 120;
@@ -254,26 +255,30 @@ function assistantItems(row: Row, cap: boolean): RunTraceItem[] {
   });
 }
 
-function turnErrorText(content: unknown): string {
-  try {
-    const parsed = chiefTurnErrorContentSchema.safeParse(
-      typeof content === 'string' ? JSON.parse(content) : content,
-    );
-    if (parsed.success) return parsed.data.message;
-  } catch {}
-  return textOf(content);
-}
-
 function sumUsage(rows: readonly RunUsage[]): RunUsage {
-  return rows.reduce(
+  const total = rows.reduce(
     (sum, u) => ({
       input: sum.input + u.input,
       output: sum.output + u.output,
       cacheRead: sum.cacheRead + u.cacheRead,
       cacheWrite: sum.cacheWrite + u.cacheWrite,
+      contextTokens: Math.max(sum.contextTokens ?? 0, u.contextTokens ?? 0),
+      contextWindow: Math.max(sum.contextWindow ?? 0, u.contextWindow ?? 0),
     }),
-    ZERO,
+    { ...ZERO, contextTokens: 0, contextWindow: 0 },
   );
+  return {
+    input: total.input,
+    output: total.output,
+    cacheRead: total.cacheRead,
+    cacheWrite: total.cacheWrite,
+    ...(total.contextTokens !== undefined && total.contextTokens > 0
+      ? { contextTokens: total.contextTokens }
+      : {}),
+    ...(total.contextWindow !== undefined && total.contextWindow > 0
+      ? { contextWindow: total.contextWindow }
+      : {}),
+  };
 }
 
 function sha256OfParts(parts: readonly (string | null | undefined)[]): string | null {
@@ -289,15 +294,19 @@ function sha256OfParts(parts: readonly (string | null | undefined)[]): string | 
 function metaOf(
   items: readonly RunTraceItem[],
   promptParts: readonly (string | null | undefined)[],
+  extra: Partial<RunPromptMeta> = {},
 ): RunPromptMeta {
   const toolItems = items.filter(
     (item): item is Extract<RunTraceItem, { kind: 'tool' }> => item.kind === 'tool',
   );
+  const promptChars = promptParts.reduce((sum, part) => sum + Array.from(part ?? '').length, 0);
   return {
     promptSha256: sha256OfParts(promptParts),
     toolNames: [...new Set(toolItems.map((item) => item.name))].sort(),
     toolCount: toolItems.length,
     truncatedItemCount: toolItems.filter((item) => item.truncated).length,
+    ...(promptChars > 0 ? { promptChars } : {}),
+    ...extra,
   };
 }
 
@@ -315,45 +324,92 @@ function parsedToolResult(raw: unknown): Record<string, unknown> | null {
   }
 }
 
-function linkedRunsForTurn(db: Db, teamId: string, toolRows: readonly Row[]): LinkedRun[] {
+function parentThreadOfTodo(
+  db: Db,
+  teamId: string,
+  task: { sourceRef: string | null; sourceBuildId: string | null },
+): TeamThread | undefined {
+  const parsed = task.sourceRef === null ? null : parseOrchestrationSourceRef(task.sourceRef);
+  if (parsed !== null) return teamThread(db, parsed.threadId, teamId);
+  if (task.sourceBuildId === null) return undefined;
+  const threadId = db
+    .select({ id: chiefThread.id })
+    .from(chiefThread)
+    .where(and(eq(chiefThread.chiefId, task.sourceBuildId), eq(chiefThread.teamId, teamId)))
+    .orderBy(desc(chiefThread.updatedAt))
+    .get()?.id;
+  return threadId === undefined ? undefined : teamThread(db, threadId, teamId);
+}
+
+function linkedRunsForSession(
+  db: Db,
+  teamId: string,
+  task: { sourceRef: string | null; sourceBuildId: string | null } | undefined,
+): LinkedRun[] {
+  const parent = task === undefined ? undefined : parentThreadOfTodo(db, teamId, task);
+  return parent === undefined
+    ? []
+    : [
+        {
+          kind: 'coordinator',
+          id: parent.id,
+          runPath: runTracePath(parent.id),
+          relation: 'parent',
+          threadId: parent.id,
+          title: parent.title,
+        },
+      ];
+}
+
+function linkedRunsForCoordinator(db: Db, teamId: string, thread: TeamThread): LinkedRun[] {
+  const sourceRef =
+    thread.id.startsWith(CHIEF_THREAD_ID_PREFIX) && thread.chiefId !== null
+      ? orchestrationSourceRef(thread.id)
+      : null;
+  const owned =
+    sourceRef === null
+      ? [eq(todo.sourceBuildId, thread.chiefId)]
+      : [or(eq(todo.sourceRef, sourceRef), eq(todo.sourceBuildId, thread.chiefId)) as SQL];
+  const tasks = db
+    .select({
+      id: todo.id,
+      title: todo.title,
+      seqNum: todo.seqNum,
+      latestBuildId: todo.latestBuildId,
+    })
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), ...owned))
+    .orderBy(desc(todo.seqNum))
+    .all();
   const links: LinkedRun[] = [];
   const seen = new Set<string>();
-  for (const row of toolRows) {
-    const call = toolCallOf(row.content);
-    if (call === null || toolName(call.name) !== 'create_todo') continue;
-    const res = parsedToolResult(call.result);
-    if (res === null) continue;
-    const todoId = typeof res.id === 'string' ? res.id : null;
-    let buildId = typeof res.buildId === 'string' ? res.buildId : null;
-    let title = typeof res.title === 'string' ? res.title : null;
-    if (buildId === null && todoId !== null) {
-      const task = db
-        .select({ latestBuildId: todo.latestBuildId, title: todo.title })
-        .from(todo)
-        .where(and(eq(todo.id, todoId), eq(todo.teamId, teamId)))
-        .get();
-      if (task !== undefined) {
-        title = title ?? task.title;
-        buildId =
-          task.latestBuildId ??
-          db
+  for (const task of tasks) {
+    const id = task.latestBuildId;
+    if (id === null || seen.has(id)) continue;
+    const worker = db
+      .select({ id: session.id })
+      .from(session)
+      .where(and(eq(session.id, id), eq(session.teamId, teamId), eq(session.kind, 'worker')))
+      .get();
+    const legacyBuild =
+      worker === undefined
+        ? db
             .select({ id: build.id })
             .from(build)
-            .where(eq(build.todoId, todoId))
-            .orderBy(desc(build.createdAt))
-            .get()?.id ??
-          null;
-      }
-    }
-    if (buildId === null || seen.has(buildId)) continue;
-    seen.add(buildId);
+            .innerJoin(todo, eq(todo.id, build.todoId))
+            .where(and(eq(build.id, id), eq(todo.teamId, teamId)))
+            .get()
+        : undefined;
+    if (worker === undefined && legacyBuild === undefined) continue;
+    seen.add(id);
     links.push({
       kind: 'task',
-      id: buildId,
-      runPath: runTracePath(buildId),
+      id,
+      runPath: runTracePath(id),
       relation: 'spawned',
-      todoId,
-      title,
+      todoId: task.id,
+      threadId: thread.id,
+      title: `#${task.seqNum} ${task.title}`,
     });
   }
   return links;
@@ -383,220 +439,25 @@ function linkedRunsForBuild(db: Db, teamId: string, owner: TeamBuild): LinkedRun
     .all();
   const links: LinkedRun[] = [];
   const seen = new Set<string>();
-  const stepsByThread = new Map<string, StepRow[]>();
   for (const candidate of candidates) {
     const call = toolCallOf(candidate.content);
     if (call === null || toolName(call.name) !== 'create_todo') continue;
     const res = parsedToolResult(call.result);
     if (res === null) continue;
     if (res.buildId !== owner.id && res.id !== owner.todoId) continue;
-    let threadSteps = stepsByThread.get(candidate.threadId);
-    if (threadSteps === undefined) {
-      threadSteps = db
-        .select()
-        .from(step)
-        .where(and(eq(step.buildId, candidate.threadId), eq(step.kind, 'chief')))
-        .orderBy(asc(step.claimedAt), asc(step.createdAt))
-        .all();
-      stepsByThread.set(candidate.threadId, threadSteps);
-    }
-    let matchedStep: StepRow | undefined;
-    for (let i = 0; i < threadSteps.length; i += 1) {
-      const s = threadSteps[i];
-      if (s === undefined) continue;
-      const nextClaim = threadSteps[i + 1]?.claimedAt ?? Number.MAX_SAFE_INTEGER;
-      if (
-        boundToStep(candidate.id, s.id) ||
-        (s.claimedAt !== null &&
-          candidate.createdAt > s.claimedAt &&
-          candidate.createdAt <= nextClaim)
-      ) {
-        matchedStep = s;
-        break;
-      }
-    }
-    if (matchedStep === undefined || seen.has(matchedStep.id)) continue;
-    seen.add(matchedStep.id);
+    // Turn ids lived in the dropped `step` table; the dispatching thread still identifies the parent.
+    if (seen.has(candidate.threadId)) continue;
+    seen.add(candidate.threadId);
     links.push({
       kind: 'coordinator',
-      id: matchedStep.id,
-      runPath: runTracePath(matchedStep.id),
+      id: candidate.threadId,
+      runPath: runTracePath(candidate.threadId),
       relation: 'parent',
       threadId: candidate.threadId,
       title: candidate.threadTitle,
     });
   }
   return links;
-}
-
-function boundToStep(id: string, stepId: string): boolean {
-  return (
-    id === stepId ||
-    id === transcriptPromptRowId(stepId) ||
-    id === `${CHIEF_ERROR_PREFIX}${stepId}` ||
-    id === `${CHIEF_STOP_ROW_ID_PREFIX}${stepId}` ||
-    id.startsWith(`msg-${stepId}-`) ||
-    id.startsWith(`${stepId}-`) ||
-    id.startsWith(`model-${stepId}-`) ||
-    new RegExp(`^native-[A-Za-z0-9_-]+:${stepId.replace(/[^A-Za-z0-9]/g, '\\$&')}-[etm]\\d+$`).test(
-      id,
-    )
-  );
-}
-
-function turnWindow(db: Db, row: StepRow) {
-  if (row.claimedAt === null) return { start: 0, end: 0 };
-  const next = db
-    .select({ claimedAt: step.claimedAt })
-    .from(step)
-    .where(
-      and(eq(step.buildId, row.buildId), eq(step.kind, 'chief'), gt(step.claimedAt, row.claimedAt)),
-    )
-    .orderBy(asc(step.claimedAt))
-    .get();
-  return { start: row.claimedAt, end: next?.claimedAt ?? Number.MAX_SAFE_INTEGER };
-}
-
-function turnTrace(
-  db: Db,
-  teamId: string,
-  thread: TeamThread,
-  stepId: string,
-  capResults: boolean,
-): RunTrace {
-  const found = db
-    .select({ row: step, quotaBlock: stepQuota.quotaBlock, ranModel: stepQuota.ranModel })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .where(eq(step.id, stepId))
-    .get();
-  if (found === undefined) throw new HttpError(404, `run ${stepId}`);
-  const row = { ...found.row, quotaBlock: found.quotaBlock, ranModel: found.ranModel };
-  const { start, end } = turnWindow(db, row);
-  const owners = new Set(row.ownerMessageIds ?? []);
-  const rows = db
-    .select({
-      id: chiefMessage.id,
-      role: chiefMessage.role,
-      content: chiefMessage.content,
-      createdAt: chiefMessage.createdAt,
-    })
-    .from(chiefMessage)
-    .where(
-      and(
-        eq(chiefMessage.threadId, thread.id),
-        or(
-          and(gt(chiefMessage.createdAt, start), lte(chiefMessage.createdAt, end)),
-          inArray(chiefMessage.id, [...owners, stepId, transcriptPromptRowId(stepId)]),
-          inArray(chiefMessage.id, [
-            `${CHIEF_ERROR_PREFIX}${stepId}`,
-            `${CHIEF_STOP_ROW_ID_PREFIX}${stepId}`,
-          ]),
-          sql`instr(${chiefMessage.id}, ${stepId}) > 0`,
-        ),
-      ),
-    )
-    .orderBy(asc(chiefMessage.createdAt), asc(sql`rowid`))
-    .all();
-  const items: RunTraceItem[] = [];
-  const wakeReason = parseChiefTrigger(row.prompt);
-  const relays = relayCalls(rows.filter((m) => m.createdAt > start && m.createdAt <= end));
-  for (const m of rows) {
-    if (relays.has(m.id)) continue;
-    const bound = boundToStep(m.id, stepId) || owners.has(m.id);
-    if (owners.has(m.id) || m.id === stepId) {
-      const text = textOf(m.content);
-      if (wakeReason !== 'user' && !owners.has(m.id))
-        items.push({ kind: 'wake', id: m.id, at: m.createdAt, reason: wakeReason });
-      else if (text !== '') {
-        const channel = imPlatformOfTranscriptRow(m.id);
-        items.push({
-          kind: 'user',
-          id: m.id,
-          at: m.createdAt,
-          text,
-          ...(channel === null ? {} : { channel }),
-        });
-      }
-      continue;
-    }
-    if (m.id === transcriptPromptRowId(stepId)) {
-      const text = textOf(m.content);
-      if (wakeReason !== 'user') {
-        if (!items.some((item) => item.kind === 'wake'))
-          items.push({ kind: 'wake', id: m.id, at: m.createdAt, reason: wakeReason });
-      } else items.push({ kind: 'prompt', id: m.id, at: m.createdAt, text });
-      continue;
-    }
-    if (m.id === `${CHIEF_ERROR_PREFIX}${stepId}`) {
-      items.push({ kind: 'error', id: m.id, at: m.createdAt, text: turnErrorText(m.content) });
-      continue;
-    }
-    if (m.id === `${CHIEF_STOP_ROW_ID_PREFIX}${stepId}`) {
-      items.push({ kind: 'stopped', id: m.id, at: m.createdAt });
-      continue;
-    }
-    if (m.role === 'system') {
-      const item = systemItem(m);
-      if (item !== null) items.push(item);
-      continue;
-    }
-    if (m.role !== 'assistant') continue;
-    const tool = toolItem(m, capResults);
-    if (tool !== null) {
-      if (m.createdAt > start && m.createdAt <= end) items.push(tool);
-      continue;
-    }
-    if (bound) items.push(...assistantItems(m, capResults));
-  }
-  if (
-    row.status === 'failed' &&
-    !items.some((item) => item.kind === 'error') &&
-    typeof row.stallState?.failureMessage === 'string'
-  ) {
-    items.push({
-      kind: 'error',
-      id: `${CHIEF_ERROR_PREFIX}${stepId}`,
-      at: row.finishedAt ?? row.createdAt,
-      text: row.stallState.failureMessage,
-    });
-  }
-  const usageRows = db.select().from(chiefTurnUsage).where(eq(chiefTurnUsage.stepId, stepId)).all();
-  const owner = items.find((i) => i.kind === 'user');
-  const status = turnStatus(db, row);
-  const quiet = status === 'done' && readSchedule(db, stepId).noUpdate === true;
-  const finalItems = capResults ? withPreviewBudget(items) : items;
-  const promptItems = items
-    .filter((i): i is Extract<RunTraceItem, { kind: 'prompt' }> => i.kind === 'prompt')
-    .map((i) => i.text);
-  const promptParts = promptItems.length > 0 ? promptItems : [row.prompt];
-  const toolRows = rows.filter(
-    (m) => !relays.has(m.id) && m.role === 'assistant' && m.createdAt > start && m.createdAt <= end,
-  );
-  return {
-    kind: 'coordinator',
-    id: stepId,
-    runPath: runTracePath(stepId),
-    title: owner?.kind === 'user' ? firstLineOf(owner.text) : thread.title,
-    threadId: thread.id,
-    todoId: null,
-    status,
-    quiet,
-    startedAt: row.claimedAt ?? row.createdAt,
-    finishedAt: row.claimedAt === null ? null : row.finishedAt,
-    models: [
-      ...new Set([
-        ...usageRows.map((u) => u.model),
-        ...items.flatMap((i) => (i.kind === 'model' && i.model ? [i.model] : [])),
-        ...(row.ranModel?.modelId ? [row.ranModel.modelId] : []),
-      ]),
-    ],
-    usage: sumUsage(usageRows),
-    failure: failureOf(items),
-    promptMeta: metaOf(finalItems, promptParts),
-    linkedRuns: linkedRunsForTurn(db, teamId, toolRows),
-    items: finalItems,
-  };
 }
 
 function failureOf(items: readonly RunTraceItem[]): RunTrace['failure'] {
@@ -631,21 +492,820 @@ function systemItem(row: Row): RunTraceItem | null {
       preTokens: parsed.preTokens ?? null,
     };
   }
+  const content = plainObject(row.content);
+  if (content?.kind === CHIEF_TURN_ERROR_KIND) {
+    const parsedError = chiefTurnErrorContentSchema.safeParse(content);
+    const text = parsedError.success ? parsedError.data.message.trim() : '';
+    return text === '' ? null : { kind: 'error', id: row.id, at: row.createdAt, text };
+  }
   const text = textOf(row.content);
   return text === '' || text.startsWith('{')
     ? null
     : { kind: 'note', id: row.id, at: row.createdAt, text };
 }
 
+type PlainObject = Record<string, unknown>;
+
+function plainObject(value: unknown): PlainObject | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as PlainObject)
+    : null;
+}
+
+function firstStringField(object: PlainObject, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = object[key];
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (trimmed !== '') return trimmed;
+  }
+  return null;
+}
+
+function firstNumberField(object: PlainObject, keys: readonly string[]): number | null {
+  for (const key of keys) {
+    const value = object[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return null;
+}
+
+function nestedText(value: unknown, depth = 0): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (depth >= 3) return null;
+  if (Array.isArray(value)) {
+    const parts = value.map((item) => nestedText(item, depth + 1)).filter((item) => item !== null);
+    return parts.length === 0 ? null : parts.join('');
+  }
+  const object = plainObject(value);
+  if (object === null) return null;
+  for (const key of [
+    'text',
+    'markdown',
+    'content',
+    'message',
+    'delta',
+    'thinking',
+    'input',
+    'output',
+    'result',
+    'reason',
+  ]) {
+    if (object[key] === undefined) continue;
+    const text = nestedText(object[key], depth + 1);
+    if (text !== null && text !== '') return text;
+  }
+  return null;
+}
+
+function fieldText(payload: PlainObject, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = payload[key];
+    if (value === undefined) continue;
+    const text = nestedText(value);
+    if (text !== null && text !== '') return text;
+  }
+  return null;
+}
+
+function statusTextOf(payload: PlainObject): string {
+  const direct = firstStringField(payload, ['outcome', 'state', 'status', 'decision']);
+  if (direct !== null) return direct;
+  const result = plainObject(payload.result);
+  return result === null ? 'ok' : (firstStringField(result, ['kind', 'status', 'outcome']) ?? 'ok');
+}
+
+function toolNameOfPayload(payload: PlainObject): string {
+  const direct = firstStringField(payload, ['name', 'toolName', 'tool_name']);
+  if (direct !== null) return toolName(direct);
+  const tool = payload.tool;
+  if (typeof tool === 'string') return toolName(tool);
+  const toolObject = plainObject(tool);
+  if (toolObject !== null) {
+    const name = firstStringField(toolObject, ['name', 'toolName', 'tool_name']);
+    if (name !== null) return toolName(name);
+  }
+  for (const key of ['toolCall', 'tool_call', 'call']) {
+    const nested = plainObject(payload[key]);
+    if (nested === null) continue;
+    const name = firstStringField(nested, ['name', 'toolName', 'tool_name']);
+    if (name !== null) return toolName(name);
+  }
+  return 'tool';
+}
+
+function toolArgumentsOf(payload: PlainObject): unknown {
+  for (const key of ['input', 'args', 'arguments', 'parameters']) {
+    if (payload[key] !== undefined) return payload[key];
+  }
+  for (const key of ['toolCall', 'tool_call', 'call']) {
+    const nested = plainObject(payload[key]);
+    if (nested === null) continue;
+    for (const argumentKey of ['input', 'args', 'arguments', 'parameters']) {
+      if (nested[argumentKey] !== undefined) return nested[argumentKey];
+    }
+  }
+  return null;
+}
+
+function toolOutputOf(payload: PlainObject): unknown {
+  const result = payload.result;
+  const eventOutcome = result === 'ok' || result === 'failed';
+  const keys = eventOutcome
+    ? ['output', 'content', 'response']
+    : ['output', 'content', 'response', 'result'];
+  for (const key of keys) {
+    if (payload[key] !== undefined) {
+      const delta = payload.outputDelta ?? payload.output_delta;
+      return typeof payload[key] === 'string' && typeof delta === 'string'
+        ? `${payload[key]}${delta}`
+        : payload[key];
+    }
+  }
+  return payload.error ?? null;
+}
+
+function toolIsError(payload: PlainObject): boolean {
+  if (payload.isError === true || payload.is_error === true) return true;
+  if (payload.result === 'failed') return true;
+  const exitCode = firstNumberField(payload, ['exitCode', 'exit_code']);
+  if (exitCode !== null && exitCode !== 0) return true;
+  const error = payload.error;
+  return error !== undefined && error !== null && error !== false && error !== '';
+}
+
+function previewText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function usageParts(value: PlainObject): RunUsage | null {
+  const input = firstNumberField(value, [
+    'input',
+    'inputTokens',
+    'input_tokens',
+    'promptTokens',
+    'prompt_tokens',
+  ]);
+  const output = firstNumberField(value, [
+    'output',
+    'outputTokens',
+    'output_tokens',
+    'completionTokens',
+    'completion_tokens',
+  ]);
+  const cacheRead = firstNumberField(value, [
+    'cacheRead',
+    'cache_read',
+    'cacheReadTokens',
+    'cache_read_input_tokens',
+  ]);
+  const cacheWrite = firstNumberField(value, [
+    'cacheWrite',
+    'cache_write',
+    'cacheWriteTokens',
+    'cache_write_input_tokens',
+  ]);
+  if (input === null && output === null && cacheRead === null && cacheWrite === null) return null;
+  return {
+    input: input ?? 0,
+    output: output ?? 0,
+    cacheRead: cacheRead ?? 0,
+    cacheWrite: cacheWrite ?? 0,
+  };
+}
+
+function usageOfRecord(record: StreamRecord): {
+  cumulative: RunUsage | null;
+  perCall: RunUsage | null;
+  contextTokens: number | null;
+  contextWindow: number | null;
+  model: string | null;
+} {
+  const payload = plainObject(record.payload) ?? {};
+  let usage: PlainObject | null = null;
+  for (const key of ['usage', 'tokenUsage', 'token_usage', 'modelUsage', 'model_usage']) {
+    usage = plainObject(payload[key]);
+    if (usage !== null) break;
+  }
+  const context = plainObject(usage?.context) ?? plainObject(payload.context) ?? null;
+  const contextTokens =
+    context === null
+      ? null
+      : firstNumberField(context, ['tokens', 'used', 'contextTokens', 'context_tokens']);
+  const contextWindow =
+    context === null
+      ? null
+      : firstNumberField(context, ['contextWindow', 'context_window', 'size']);
+  const tokens = plainObject(usage?.tokens);
+  const model =
+    (usage === null ? null : firstStringField(usage, ['model'])) ??
+    firstStringField(payload, ['model', 'modelId', 'model_id']);
+  if (tokens !== null) {
+    return {
+      cumulative: usageParts(tokens),
+      perCall: null,
+      contextTokens,
+      contextWindow,
+      model,
+    };
+  }
+  return {
+    cumulative: null,
+    perCall: usage === null ? null : usageParts(usage),
+    contextTokens,
+    contextWindow,
+    model,
+  };
+}
+
+interface StreamTrace {
+  items: RunTraceItem[];
+  usage: RunUsage;
+  models: string[];
+  lastOutcome: string | null;
+  lastErrorText: string | null;
+}
+
+/**
+ * Map durable OAR stream records into the shared trace shape. The same mapping
+ * serves worker JSONL (daemon-mapped runtime events) and projected Coordinator
+ * records, which share the record kinds but not every payload spelling.
+ */
+function streamTraceOf(records: readonly StreamRecord[], cap: boolean): StreamTrace {
+  const items: RunTraceItem[] = [];
+  const models = new Set<string>();
+  const cumulative = new Map<number, RunUsage>();
+  const perCall: RunUsage[] = [];
+  const openTools = new Map<string, number>();
+  let contextTokens: number | null = null;
+  let contextWindow: number | null = null;
+  let lastOutcome: string | null = null;
+  let lastErrorText: string | null = null;
+  let sawPrompt = false;
+  let lastTextKind: 'reply' | 'thinking' | null = null;
+
+  const push = (item: RunTraceItem): void => {
+    items.push(item);
+    lastTextKind = item.kind === 'reply' || item.kind === 'thinking' ? item.kind : null;
+  };
+  const pushText = (kind: 'reply' | 'thinking', id: string, at: number, text: string): void => {
+    const value = text.trim() === '' ? '' : text;
+    if (value === '') return;
+    const last = items.at(-1);
+    if (lastTextKind === kind && last !== undefined && last.kind === kind) {
+      last.text = `${last.text}${value}`;
+      return;
+    }
+    push({ kind, id, at, text: value });
+  };
+
+  for (const record of records) {
+    const payload = plainObject(record.payload) ?? {};
+    const id = `${record.sessionId}:${record.globalSeq}`;
+    const model = firstStringField(payload, ['model', 'modelId', 'model_id']);
+    if (model !== null) models.add(model);
+    switch (record.kind) {
+      case 'user': {
+        const text = fieldText(payload, ['input', 'text', 'message', 'content', 'prompt']);
+        if (text === null) break;
+        const trimmed = text.trim();
+        if (trimmed === '') break;
+        if (!sawPrompt) {
+          sawPrompt = true;
+          push({ kind: 'prompt', id, at: record.at, text: trimmed });
+        } else {
+          push({ kind: 'user', id, at: record.at, text: trimmed });
+        }
+        break;
+      }
+      case 'assistant': {
+        const text = fieldText(payload, ['text', 'delta', 'markdown', 'content', 'message']);
+        if (text !== null) pushText('reply', id, record.at, text);
+        break;
+      }
+      case 'thinking': {
+        const text = fieldText(payload, ['thinking', 'text', 'content', 'delta']);
+        if (text !== null) pushText('thinking', id, record.at, text);
+        break;
+      }
+      case 'tool': {
+        const callId = firstStringField(payload, ['callId', 'call_id', 'id']) ?? id;
+        const name = toolNameOfPayload(payload);
+        const stage = firstStringField(payload, ['stage']);
+        const output = toolOutputOf(payload);
+        const isError = toolIsError(payload);
+        const endedAt =
+          firstNumberField(payload, ['endedAt', 'ended_at', 'finishedAt', 'finished_at']) ??
+          record.at;
+        const startedAt = firstNumberField(payload, ['startedAt', 'started_at']) ?? record.at;
+        const ended =
+          stage === 'ended' ||
+          payload.result === 'ok' ||
+          payload.result === 'failed' ||
+          (stage === null && output !== null);
+        const openIndex = openTools.get(callId);
+        if (!ended && openIndex === undefined) {
+          const args = capped(toolArgumentsOf(payload), cap);
+          openTools.set(callId, items.length);
+          push({
+            kind: 'tool',
+            id: `${id}:tool:${callId}`,
+            at: startedAt,
+            name,
+            arguments: args.value,
+            result: null,
+            isError: false,
+            endedAt: null,
+            truncated: args.cut,
+          });
+          break;
+        }
+        if (openIndex !== undefined) {
+          const item = items[openIndex];
+          if (item?.kind !== 'tool') break;
+          if (!ended) {
+            // `input` / `input_delta` / `progress` refine the call while it stays open.
+            const args = capped(toolArgumentsOf(payload), cap);
+            if (args.value !== null) item.arguments = args.value;
+            item.truncated = item.truncated || args.cut;
+            lastTextKind = null;
+            break;
+          }
+          const args = capped(toolArgumentsOf(payload), cap);
+          const result = capped(output, cap);
+          if (args.value !== null) item.arguments = args.value;
+          if (output !== null) item.result = result.value;
+          item.name = name === 'tool' ? item.name : name;
+          item.isError = isError;
+          item.endedAt = endedAt;
+          item.truncated = item.truncated || args.cut || result.cut;
+          openTools.delete(callId);
+          lastTextKind = null;
+          break;
+        }
+        const args = capped(toolArgumentsOf(payload), cap);
+        const result = capped(output, cap);
+        push({
+          kind: 'tool',
+          id: `${id}:tool:${callId}`,
+          at: startedAt,
+          name,
+          arguments: args.value,
+          result: result.value,
+          isError,
+          endedAt,
+          truncated: args.cut || result.cut,
+        });
+        break;
+      }
+      case 'question': {
+        const questions = Array.isArray(payload.questions) ? payload.questions : [];
+        const questionText = questions
+          .map((question) => {
+            const object = plainObject(question);
+            return object === null
+              ? null
+              : firstStringField(object, ['question', 'text', 'prompt']);
+          })
+          .filter((value): value is string => value !== null)
+          .join('\n');
+        const text =
+          (questionText === '' ? null : questionText) ??
+          fieldText(payload, ['text', 'question', 'message', 'prompt']) ??
+          'Question';
+        push({
+          kind: 'note',
+          id,
+          at: record.at,
+          text,
+          noteKind: 'question',
+          requestId: firstStringField(payload, ['requestId', 'request_id', 'id']),
+          status: firstStringField(payload, ['status', 'state']),
+          ...(payload.answers === undefined ? {} : { answers: payload.answers }),
+        });
+        break;
+      }
+      case 'approval': {
+        push({
+          kind: 'note',
+          id,
+          at: record.at,
+          text: fieldText(payload, ['text', 'action', 'command', 'message']) ?? 'Approval',
+          noteKind: 'approval',
+          requestId: firstStringField(payload, ['requestId', 'request_id', 'id']),
+          action: firstStringField(payload, ['action', 'operation', 'command', 'name']),
+          decision: firstStringField(payload, ['decision', 'choice', 'resolution']),
+          status: firstStringField(payload, ['status', 'state']),
+        });
+        break;
+      }
+      case 'error': {
+        const failure = firstStringField(payload, ['failure']);
+        const reason = firstStringField(payload, ['reason', 'message', 'error', 'text']);
+        const text =
+          failure !== null && reason !== null
+            ? `${failure}: ${reason}`
+            : (failure ?? reason ?? firstStringField(payload, ['event', 'code']) ?? 'error');
+        lastErrorText = text;
+        push({ kind: 'error', id, at: record.at, text });
+        break;
+      }
+      case 'usage': {
+        const usage = usageOfRecord(record);
+        if (usage.model !== null) models.add(usage.model);
+        if (usage.cumulative !== null) cumulative.set(record.runEpoch, usage.cumulative);
+        if (usage.perCall !== null) perCall.push(usage.perCall);
+        if (usage.contextTokens !== null)
+          contextTokens = Math.max(contextTokens ?? 0, usage.contextTokens);
+        if (usage.contextWindow !== null)
+          contextWindow = Math.max(contextWindow ?? 0, usage.contextWindow);
+        if (usage.perCall !== null || (usage.model !== null && usage.cumulative === null)) {
+          push({
+            kind: 'model',
+            id,
+            at: record.at,
+            model: usage.model,
+            usage: usage.perCall,
+            startedAt: firstNumberField(payload, ['startedAt', 'started_at']) ?? record.at,
+            endedAt: firstNumberField(payload, ['endedAt', 'ended_at']),
+          });
+        }
+        break;
+      }
+      case 'lifecycle': {
+        const event = firstStringField(payload, ['event', 'state', 'status']) ?? 'lifecycle';
+        if (event === 'model') {
+          const name = firstStringField(payload, ['model']);
+          if (name !== null) models.add(name);
+          break;
+        }
+        if (event === 'turn_ended') {
+          lastOutcome = firstStringField(payload, ['outcome', 'status', 'state']);
+          if (lastOutcome === 'aborted') {
+            push({ kind: 'stopped', id, at: record.at });
+          } else {
+            push({
+              kind: 'step',
+              id,
+              at: record.at,
+              stepKind: event,
+              status: statusTextOf(payload),
+            });
+          }
+          break;
+        }
+        if (event === 'append_system_prompt_unsupported') {
+          const reason = firstStringField(payload, ['reason']);
+          push({
+            kind: 'note',
+            id,
+            at: record.at,
+            text:
+              reason === null
+                ? 'appendSystemPrompt unsupported by the runtime'
+                : `appendSystemPrompt unsupported: ${reason}`,
+          });
+          break;
+        }
+        push({
+          kind: 'step',
+          id,
+          at: record.at,
+          stepKind: event,
+          status: statusTextOf(payload),
+        });
+        break;
+      }
+      case 'raw': {
+        const frameType = firstStringField(payload, ['frameType', 'type']) ?? 'raw';
+        const preview = capped(`raw ${frameType}: ${previewText(payload)}`, cap);
+        push({
+          kind: 'note',
+          id,
+          at: record.at,
+          text: String(preview.value ?? ''),
+          noteKind: 'raw',
+          recordKind: frameType,
+        });
+        break;
+      }
+      case 'checkpoint':
+        break;
+    }
+  }
+
+  const usage = sumUsage([...cumulative.values(), ...perCall]);
+  return {
+    items,
+    usage: {
+      ...usage,
+      ...(contextTokens === null ? {} : { contextTokens }),
+      ...(contextWindow === null ? {} : { contextWindow }),
+    },
+    models: [...models],
+    lastOutcome,
+    lastErrorText,
+  };
+}
+
+function isQuotaFailure(text: string | null, outcome: string | null): boolean {
+  if (outcome !== null && /(rate.?limit|quota)/i.test(outcome)) return true;
+  if (text === null) return false;
+  return classifyBuildCause({ errorMessage: text, prNumber: null, ageMs: 1 }) === 'quota';
+}
+
+function sessionRunStatus(
+  owner: TeamSession,
+  outcome: string | null,
+  errorText: string | null,
+): RunStatus {
+  const quota = isQuotaFailure(errorText, outcome);
+  if (owner.status === 'failed') return quota ? 'quota' : 'failed';
+  if (owner.status === 'completed') return 'done';
+  if (owner.status === 'warm_idle') return outcome === 'aborted' ? 'stopped' : 'done';
+  if (owner.status === 'disposed') return outcome === 'aborted' ? 'stopped' : 'done';
+  if (owner.status === 'opening' || owner.status === 'active') {
+    return outcome === 'aborted' ? 'stopped' : 'running';
+  }
+  return 'running';
+}
+
+function sessionErrorText(db: Db, sessionId: string): string | null {
+  const row = db
+    .select({ errorMessage: build.errorMessage, failureDetail: build.failureDetail })
+    .from(build)
+    .where(eq(build.id, sessionId))
+    .get();
+  const message = row?.errorMessage?.trim() ?? '';
+  if (message !== '') return message;
+  const detail = row?.failureDetail;
+  return detail === null || detail === undefined ? null : previewText(detail);
+}
+
+function defaultStreamsDir(): string {
+  const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);
+  return join(home, 'streams');
+}
+
+export interface RunTraceEnvironment {
+  streamsDir?: string;
+}
+
+function readSessionStream(
+  db: Db,
+  sessionId: string,
+  env: RunTraceEnvironment | undefined,
+): { records: StreamRecord[]; metadata: OarSessionStreamMetadata | null } {
+  try {
+    const store = new OarStreamStore({
+      db,
+      streamsDir: env?.streamsDir ?? defaultStreamsDir(),
+    });
+    return { records: store.readAll(sessionId), metadata: store.readSessionMetadata(sessionId) };
+  } catch {
+    // A missing, partial or unreadable JSONL must still yield the DB facts.
+    return { records: [], metadata: null };
+  }
+}
+
+function sessionsTrace(
+  db: Db,
+  teamId: string,
+  owner: TeamSession,
+  cap: boolean,
+  env: RunTraceEnvironment | undefined,
+): RunTrace {
+  const { records, metadata } = readSessionStream(db, owner.id, env);
+  const stream = streamTraceOf(records, cap);
+  const task = db
+    .select()
+    .from(todo)
+    .where(and(eq(todo.teamId, teamId), eq(todo.latestBuildId, owner.id)))
+    .orderBy(desc(todo.phaseAt), desc(todo.id))
+    .get();
+  const parent = task === undefined ? undefined : parentThreadOfTodo(db, teamId, task);
+  const status = sessionRunStatus(owner, stream.lastOutcome, stream.lastErrorText);
+  const terminal = status !== 'running';
+  const finishedAt = terminal ? (owner.closedAt ?? records.at(-1)?.at ?? owner.updatedAt) : null;
+  const items = stream.items;
+  const hadStreamPrompt = items.some((item) => item.kind === 'prompt');
+  const fallbackPrompt = metadata?.prompt ?? task?.spec ?? null;
+  if (!hadStreamPrompt && fallbackPrompt !== null && fallbackPrompt.trim() !== '') {
+    items.unshift({
+      kind: 'prompt',
+      id: `${owner.id}:dispatch-prompt`,
+      at: owner.createdAt,
+      text: fallbackPrompt.trim(),
+    });
+  }
+  if (status === 'failed' || status === 'quota') {
+    if (!items.some((item) => item.kind === 'error')) {
+      const text =
+        stream.lastErrorText ??
+        sessionErrorText(db, owner.id) ??
+        (status === 'quota' ? 'quota exhausted' : 'session failed');
+      items.push({
+        kind: 'error',
+        id: `${owner.id}:session-error`,
+        at: finishedAt ?? owner.updatedAt,
+        text,
+      });
+    }
+  }
+  const promptItems = items
+    .filter((item): item is Extract<RunTraceItem, { kind: 'prompt' }> => item.kind === 'prompt')
+    .map((item) => item.text);
+  const promptParts =
+    promptItems.length > 0 ? promptItems : fallbackPrompt === null ? [] : [fallbackPrompt];
+  const promptSource = hadStreamPrompt
+    ? ('stream' as const)
+    : metadata?.prompt !== undefined
+      ? ('dispatch' as const)
+      : task?.spec !== undefined && task.spec !== ''
+        ? ('todo' as const)
+        : undefined;
+  const finalItems = cap ? withPreviewBudget(items) : items;
+  const title = task === undefined ? null : `#${task.seqNum} ${task.title}`;
+  const failure =
+    status === 'failed' || status === 'quota'
+      ? (failureOf(finalItems) ?? { text: stream.lastErrorText ?? 'session failed', itemId: null })
+      : null;
+  const fallbackTitle = promptParts[0] === undefined ? '' : firstLineOf(promptParts[0]);
+  return {
+    kind: owner.kind === 'worker' ? 'task' : 'coordinator',
+    id: owner.id,
+    runPath: runTracePath(owner.id),
+    title: title ?? (fallbackTitle !== '' ? fallbackTitle : owner.id),
+    threadId: parent?.id ?? null,
+    todoId: task?.id ?? null,
+    status,
+    quiet: false,
+    startedAt: owner.createdAt,
+    finishedAt,
+    runEpoch: records.reduce((max, record) => Math.max(max, record.runEpoch), owner.runEpoch),
+    models: stream.models,
+    usage: stream.usage,
+    failure,
+    promptMeta: metaOf(finalItems, promptParts, {
+      ...(promptSource === undefined ? {} : { promptSource }),
+      ...(metadata?.appendSystemPrompt === undefined
+        ? {}
+        : { appendSystemPrompt: metadata.appendSystemPrompt }),
+      ...(metadata?.projectInstructions === undefined
+        ? {}
+        : { projectInstructions: metadata.projectInstructions }),
+      runEpoch: records.reduce((max, record) => Math.max(max, record.runEpoch), owner.runEpoch),
+      recordCount: records.length,
+    }),
+    linkedRuns: linkedRunsForSession(db, teamId, task),
+    items: finalItems,
+  };
+}
+
+function askUserQuestionItem(row: Row): RunTraceItem | null {
+  const content = plainObject(row.content);
+  if (content === null) return null;
+  if (content.kind !== ASK_USER_QUESTION_KIND) return null;
+  const questions = Array.isArray(content.questions) ? content.questions : [];
+  const text = questions
+    .map((question) => {
+      const object = plainObject(question);
+      return object === null ? null : firstStringField(object, ['question', 'text', 'prompt']);
+    })
+    .filter((value): value is string => value !== null)
+    .join('\n');
+  return {
+    kind: 'note',
+    id: row.id,
+    at: row.createdAt,
+    text: text === '' ? 'Question' : text,
+    noteKind: 'question',
+    requestId: firstStringField(content, ['requestId']),
+    status: firstStringField(content, ['status']),
+    ...(content.answers === undefined ? {} : { answers: content.answers }),
+  };
+}
+
+function coordinatorTrace(db: Db, teamId: string, thread: TeamThread, cap: boolean): RunTrace {
+  const rows = db
+    .select({
+      id: chiefMessage.id,
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+      createdAt: chiefMessage.createdAt,
+    })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, thread.id))
+    .orderBy(asc(chiefMessage.createdAt), asc(sql`rowid`))
+    .all();
+  const items: RunTraceItem[] = [];
+  for (const row of rows) {
+    if (row.role === 'user') {
+      const text = textOf(row.content);
+      if (text === '') continue;
+      const channel = imPlatformOfTranscriptRow(row.id);
+      const isFirst = !items.some((item) => item.kind === 'user' || item.kind === 'prompt');
+      items.push({
+        kind: isFirst ? 'prompt' : 'user',
+        id: row.id,
+        at: row.createdAt,
+        text,
+        ...(channel === null ? {} : { channel }),
+      });
+      continue;
+    }
+    if (row.role === 'system') {
+      const item = systemItem(row);
+      if (item !== null) items.push(item);
+      continue;
+    }
+    const question = askUserQuestionItem(row);
+    if (question !== null) {
+      items.push(question);
+      continue;
+    }
+    items.push(...assistantItems(row, cap));
+  }
+  items.sort((a, b) => a.at - b.at);
+  const usageRows = db
+    .select({
+      model: chiefTurnUsage.model,
+      input: chiefTurnUsage.input,
+      output: chiefTurnUsage.output,
+      cacheRead: chiefTurnUsage.cacheRead,
+      cacheWrite: chiefTurnUsage.cacheWrite,
+      contextTokens: chiefTurnUsage.contextTokens,
+      contextWindow: chiefTurnUsage.contextWindow,
+    })
+    .from(chiefTurnUsage)
+    .where(eq(chiefTurnUsage.threadId, thread.id))
+    .all();
+  const last = rows.at(-1);
+  const lastError = items.findLast((item) => item.kind === 'error');
+  let status: RunStatus = thread.activeRun !== null ? 'running' : 'done';
+  if (thread.activeRun === null && last !== undefined) {
+    if (last.id.startsWith(CHIEF_ERROR_PREFIX)) {
+      const errorText = lastError?.kind === 'error' ? lastError.text : null;
+      status = isQuotaFailure(errorText, null) ? 'quota' : 'failed';
+    } else if (last.id.startsWith(CHIEF_STOP_ROW_ID_PREFIX)) {
+      status = 'stopped';
+    }
+  }
+  const finishedAt = status === 'running' ? null : thread.updatedAt;
+  const finalItems = cap ? withPreviewBudget(items) : items;
+  const promptItems = finalItems
+    .filter((item): item is Extract<RunTraceItem, { kind: 'prompt' }> => item.kind === 'prompt')
+    .map((item) => item.text);
+  return {
+    kind: 'coordinator',
+    id: thread.id,
+    runPath: runTracePath(thread.id),
+    title: thread.title,
+    threadId: thread.id,
+    todoId: null,
+    status,
+    quiet: false,
+    startedAt: rows[0]?.createdAt ?? thread.createdAt,
+    finishedAt,
+    runEpoch: 1,
+    models: [
+      ...new Set([
+        ...usageRows.map((row) => row.model),
+        ...finalItems.flatMap((item) =>
+          item.kind === 'model' && item.model !== null ? [item.model] : [],
+        ),
+      ]),
+    ],
+    usage: sumUsage(
+      usageRows.map((row) => ({
+        input: row.input,
+        output: row.output,
+        cacheRead: row.cacheRead,
+        cacheWrite: row.cacheWrite,
+        ...(row.contextTokens === null ? {} : { contextTokens: row.contextTokens }),
+        ...(row.contextWindow === null ? {} : { contextWindow: row.contextWindow }),
+      })),
+    ),
+    failure: status === 'failed' || status === 'quota' ? failureOf(finalItems) : null,
+    promptMeta: metaOf(finalItems, promptItems, {
+      promptSource: 'thread',
+      runEpoch: 1,
+      recordCount: rows.length,
+    }),
+    linkedRuns: linkedRunsForCoordinator(db, teamId, thread),
+    items: finalItems,
+  };
+}
+
 function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolean): RunTrace {
-  const steps = db
-    .select({ row: step, quotaBlock: stepQuota.quotaBlock, ranModel: stepQuota.ranModel })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .where(eq(step.buildId, owner.id))
-    .orderBy(asc(step.createdAt), asc(step.id))
-    .all()
-    .map(({ row, quotaBlock, ranModel }) => ({ ...row, quotaBlock, ranModel }));
+  // Build steps lived in the dropped `step` table; the trace is built from messages only.
+  const steps: TraceStep[] = [];
   const rows = db
     .select({
       id: message.id,
@@ -753,46 +1413,26 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
   };
 }
 
-export function readRunTrace(db: Db, teamId: string, id: string, full: boolean): RunTrace {
+export function readRunTrace(
+  db: Db,
+  teamId: string,
+  id: string,
+  full: boolean,
+  env?: RunTraceEnvironment,
+): RunTrace {
   const target = resolveRunTarget(db, teamId, id);
-  if (target.kind === 'turn' && isChiefSideThreadId(target.thread.id))
+  if ((target.kind === 'turn' || target.kind === 'thread') && isChiefSideThreadId(target.thread.id))
     throw new HttpError(404, `run ${id}`);
   const trace =
-    target.kind === 'turn'
-      ? turnTrace(db, teamId, target.thread, target.stepId, !full)
-      : target.kind === 'build' && (target.stepId !== null || target.build.id === id)
-        ? buildTrace(db, teamId, target.build, !full)
-        : null;
+    target.kind === 'thread'
+      ? coordinatorTrace(db, teamId, target.thread, !full)
+      : target.kind === 'session'
+        ? sessionsTrace(db, teamId, target.session, !full, env)
+        : target.kind === 'build'
+          ? buildTrace(db, teamId, target.build, !full)
+          : null;
   if (trace === null) throw new HttpError(404, `run ${id}`);
   return redactSecrets(trace).value as RunTrace;
-}
-
-function turnError(db: Db, stepId: string): string | null {
-  const row = db
-    .select({ content: chiefMessage.content })
-    .from(chiefMessage)
-    .where(eq(chiefMessage.id, `${CHIEF_ERROR_PREFIX}${stepId}`))
-    .get();
-  return row === undefined ? null : turnErrorText(row.content);
-}
-
-type StepWithQuotaBlock = StepRow & { quotaBlock: typeof stepQuota.$inferSelect.quotaBlock };
-
-function turnStatus(db: Db, row: StepWithQuotaBlock): RunStatus {
-  if (row.quotaBlock !== null || row.status === 'waiting_quota') return 'quota';
-  if (row.status === 'stopped') return 'stopped';
-  if (row.status === 'failed') {
-    const cause = classifyBuildCause({
-      errorMessage:
-        turnError(db, row.id) ??
-        row.stallState?.failureMessage ??
-        'turn failed without a recorded error',
-      prNumber: null,
-      ageMs: nowMs() - row.createdAt,
-    });
-    return cause === 'quota' ? 'quota' : 'failed';
-  }
-  return row.status === 'done' ? 'done' : 'running';
 }
 
 export interface RunListQuery {
@@ -812,13 +1452,6 @@ const VISIBLE_THREAD = and(
   notLike(chiefThread.id, `${CHIEF_BACKGROUND_THREAD_ID_PREFIX}%`),
 ) as SQL;
 
-const stepOf = (column: AnySQLiteColumn) =>
-  sql`select 1 from ${step} where ${step.buildId} = ${column}`;
-const BUILD_QUOTA = sql`exists (select 1 from ${step} left join ${stepQuota} on ${stepQuota.stepId} = ${step.id} where ${step.buildId} = ${build.id} and (${step.status} = 'waiting_quota' or ${stepQuota.quotaBlock} is not null))`;
-const BUILD_STOPPED = sql`(${build.stop} is not null or exists (${stepOf(build.id)} and ${step.status} = 'stopped'))`;
-const BUILD_RUNNING = sql`exists (${stepOf(build.id)} and ${step.status} in ('pending', 'claimed'))`;
-const BUILD_FAILED = sql`((${build.errorMessage} is not null and ${build.errorMessage} <> '') or exists (${stepOf(build.id)} and ${step.status} = 'failed'))`;
-
 function olderThan(at: AnySQLiteColumn, id: AnySQLiteColumn, cursor: Cursor): SQL {
   return or(lt(at, cursor.at), and(eq(at, cursor.at), lt(id, cursor.id))) as SQL;
 }
@@ -829,80 +1462,7 @@ function parseCursor(value: string): Cursor {
   return { at: Number(match[1]), id: match[2] ?? '' };
 }
 
-function turnRows(
-  db: Db,
-  teamId: string,
-  query: RunListQuery,
-  cursor: Cursor | null,
-): RunListRow[] {
-  const conditions: SQL[] = [
-    eq(step.kind, 'chief'),
-    eq(chiefThread.teamId, teamId),
-    VISIBLE_THREAD,
-    ...(query.thread === undefined ? [] : [eq(chiefThread.id, query.thread)]),
-  ];
-  if (query.problems)
-    conditions.push(
-      or(
-        inArray(step.status, ['failed', 'stopped', 'waiting_quota']),
-        isNotNull(stepQuota.quotaBlock),
-      ) as SQL,
-    );
-  if (cursor !== null) conditions.push(olderThan(step.createdAt, step.id, cursor));
-  const rows = db
-    .select({ row: step, quotaBlock: stepQuota.quotaBlock, source: project.name })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .innerJoin(chiefThread, eq(chiefThread.id, step.buildId))
-    .leftJoin(project, eq(project.id, chiefThread.projectId))
-    .where(and(...conditions))
-    .orderBy(desc(step.createdAt), desc(step.id))
-    .limit(query.limit + 1)
-    .all();
-  return rows.map(({ row, quotaBlock, source }) => {
-    const threadId = row.buildId;
-    const woke = !isOwnerTurn(row);
-    const { start, end } = turnWindow(db, row);
-    const ownerId = row.ownerMessageIds?.[0] ?? row.id;
-    const owner = db
-      .select({ content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(and(eq(chiefMessage.threadId, threadId), eq(chiefMessage.id, ownerId)))
-      .get();
-    const toolCount =
-      db
-        .select({ n: sql<number>`count(*)` })
-        .from(chiefMessage)
-        .where(
-          and(
-            eq(chiefMessage.threadId, threadId),
-            gt(chiefMessage.createdAt, start),
-            lte(chiefMessage.createdAt, end),
-            sql`json_valid(${chiefMessage.content}) and json_extract(${chiefMessage.content}, '$.kind') = 'toolcall'`,
-          ),
-        )
-        .get()?.n ?? 0;
-    const status = turnStatus(db, { ...row, quotaBlock });
-    return {
-      id: row.id,
-      kind: 'coordinator',
-      runPath: runTracePath(row.id),
-      threadId,
-      at: row.createdAt,
-      status,
-      quiet: status === 'done' && readSchedule(db, row.id).noUpdate === true,
-      firstLine: (() => {
-        const text = owner === undefined ? '' : textOf(owner.content);
-        return woke ? '' : firstLineOf(redactSecrets(text).value as string);
-      })(),
-      woke,
-      source,
-      toolCount,
-      durationMs:
-        row.claimedAt !== null && row.finishedAt !== null ? row.finishedAt - row.claimedAt : null,
-    };
-  });
-}
+type StepWithQuotaBlock = StepRow & { quotaBlock: StepQuota['quotaBlock'] };
 
 function buildStatus(
   steps: readonly StepWithQuotaBlock[],
@@ -926,13 +1486,8 @@ type TaskRow = {
 };
 
 function taskRowOf(db: Db, row: TaskRow): RunListRow {
-  const steps = db
-    .select({ row: step, quotaBlock: stepQuota.quotaBlock })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .where(eq(step.buildId, row.id))
-    .all()
-    .map(({ row: stepRow, quotaBlock }) => ({ ...stepRow, quotaBlock }));
+  // Task steps lived in the dropped `step` table; status comes from the build row alone.
+  const steps: StepWithQuotaBlock[] = [];
   const claims = steps.flatMap((s) => (s.claimedAt === null ? [] : [s.claimedAt]));
   const finished = steps.length > 0 && steps.every((s) => s.finishedAt !== null);
   const toolCount =
@@ -981,7 +1536,7 @@ function taskRows(
   ];
   if (query.problems)
     conditions.push(
-      sql`(${BUILD_QUOTA} or ${BUILD_STOPPED} or (${BUILD_FAILED} and not ${BUILD_RUNNING}))`,
+      sql`(${build.stop} is not null or (${build.errorMessage} is not null and ${build.errorMessage} <> ''))`,
     );
   if (cursor !== null) conditions.push(olderThan(build.createdAt, build.id, cursor));
   return db
@@ -1003,44 +1558,391 @@ function taskRows(
     .map((row) => taskRowOf(db, row));
 }
 
-function problemCounts(db: Db, teamId: string): { threadId: string; count: number }[] {
-  return db
-    .select({ threadId: chiefThread.id, count: sql<number>`count(*)` })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .innerJoin(chiefThread, eq(chiefThread.id, step.buildId))
-    .where(
-      and(
-        eq(step.kind, 'chief'),
-        eq(chiefThread.teamId, teamId),
-        VISIBLE_THREAD,
-        or(
-          inArray(step.status, ['failed', 'stopped', 'waiting_quota']),
-          isNotNull(stepQuota.quotaBlock),
-        ),
-      ),
-    )
-    .groupBy(chiefThread.id)
+type WorkerListing = {
+  owner: TeamSession;
+  taskId: string | null;
+  taskTitle: string | null;
+  taskSeqNum: number | null;
+  sourceRef: string | null;
+  sourceBuildId: string | null;
+  projectName: string | null;
+};
+
+type ThreadListing = {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  activeRun: unknown;
+  projectName: string | null;
+};
+
+function workerListings(
+  db: Db,
+  teamId: string,
+  query: RunListQuery,
+  cursor: Cursor | null,
+): WorkerListing[] {
+  const thread = query.thread === undefined ? undefined : teamThread(db, query.thread, teamId);
+  if (thread === undefined && query.thread !== undefined) return [];
+  const conditions: SQL[] = [eq(session.teamId, teamId)];
+  if (query.todo !== undefined) conditions.push(eq(todo.id, query.todo));
+  if (thread !== undefined) {
+    const sourceRef = thread.id.startsWith(CHIEF_THREAD_ID_PREFIX)
+      ? orchestrationSourceRef(thread.id)
+      : null;
+    conditions.push(
+      sourceRef === null
+        ? eq(todo.sourceBuildId, thread.chiefId)
+        : (or(eq(todo.sourceRef, sourceRef), eq(todo.sourceBuildId, thread.chiefId)) as SQL),
+    );
+  }
+  if (cursor !== null) conditions.push(olderThan(session.createdAt, session.id, cursor));
+  const rows = db
+    .select({
+      owner: session,
+      taskId: todo.id,
+      taskTitle: todo.title,
+      taskSeqNum: todo.seqNum,
+      sourceRef: todo.sourceRef,
+      sourceBuildId: todo.sourceBuildId,
+      projectName: project.name,
+    })
+    .from(session)
+    .leftJoin(todo, and(eq(todo.latestBuildId, session.id), eq(todo.teamId, teamId)))
+    .leftJoin(project, eq(project.id, todo.projectId))
+    .where(and(...conditions))
+    .orderBy(desc(session.createdAt), desc(session.id))
     .all();
+  const seen = new Set<string>();
+  const listings: WorkerListing[] = [];
+  for (const row of rows) {
+    if (seen.has(row.owner.id)) continue;
+    seen.add(row.owner.id);
+    listings.push({
+      owner: row.owner,
+      taskId: row.taskId ?? null,
+      taskTitle: row.taskTitle ?? null,
+      taskSeqNum: row.taskSeqNum ?? null,
+      sourceRef: row.sourceRef ?? null,
+      sourceBuildId: row.sourceBuildId ?? null,
+      projectName: row.projectName ?? null,
+    });
+  }
+  return listings;
+}
+
+function threadListings(
+  db: Db,
+  teamId: string,
+  query: RunListQuery,
+  cursor: Cursor | null,
+): ThreadListing[] {
+  if (query.todo !== undefined) return [];
+  const conditions: SQL[] = [
+    eq(chiefThread.teamId, teamId),
+    sql`${chiefThread.archivedAt} is null`,
+    VISIBLE_THREAD,
+    ...(query.thread === undefined ? [] : [eq(chiefThread.id, query.thread)]),
+  ];
+  if (cursor !== null) conditions.push(olderThan(chiefThread.createdAt, chiefThread.id, cursor));
+  return db
+    .select({
+      id: chiefThread.id,
+      title: chiefThread.title,
+      createdAt: chiefThread.createdAt,
+      updatedAt: chiefThread.updatedAt,
+      activeRun: chiefThread.activeRun,
+      projectName: project.name,
+    })
+    .from(chiefThread)
+    .leftJoin(project, eq(project.id, chiefThread.projectId))
+    .where(and(...conditions))
+    .orderBy(desc(chiefThread.createdAt), desc(chiefThread.id))
+    .all()
+    .map((row) => ({
+      id: row.id,
+      title: row.title,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      activeRun: row.activeRun,
+      projectName: row.projectName ?? null,
+    }));
+}
+
+function cheapSessionStatus(owner: TeamSession): RunStatus {
+  if (owner.status === 'failed') return 'failed';
+  if (owner.status === 'completed' || owner.status === 'warm_idle' || owner.status === 'disposed')
+    return 'done';
+  return 'running';
+}
+
+function cheapWorkerListRow(
+  db: Db,
+  teamId: string,
+  listing: WorkerListing,
+  status: RunStatus,
+): RunListRow {
+  const parent =
+    listing.sourceRef === null && listing.sourceBuildId === null
+      ? undefined
+      : parentThreadOfTodo(db, teamId, {
+          sourceRef: listing.sourceRef,
+          sourceBuildId: listing.sourceBuildId,
+        });
+  const terminal = status !== 'running';
+  return {
+    id: listing.owner.id,
+    kind: listing.owner.kind === 'worker' ? 'task' : 'coordinator',
+    runPath: runTracePath(listing.owner.id),
+    threadId: parent?.id ?? null,
+    at: listing.owner.createdAt,
+    status,
+    quiet: false,
+    firstLine:
+      listing.taskTitle === null || listing.taskTitle === ''
+        ? listing.owner.id
+        : firstLineOf(redactSecrets(listing.taskTitle).value as string),
+    woke: false,
+    source: listing.projectName,
+    toolCount: 0,
+    durationMs: terminal
+      ? Math.max(0, (listing.owner.closedAt ?? listing.owner.updatedAt) - listing.owner.createdAt)
+      : null,
+  };
+}
+
+function workerListRow(
+  db: Db,
+  teamId: string,
+  listing: WorkerListing,
+  status: RunStatus,
+  records: readonly StreamRecord[],
+): RunListRow {
+  const stream = streamTraceOf(records, true);
+  const parent =
+    listing.sourceRef === null && listing.sourceBuildId === null
+      ? undefined
+      : parentThreadOfTodo(db, teamId, {
+          sourceRef: listing.sourceRef,
+          sourceBuildId: listing.sourceBuildId,
+        });
+  const prompt = stream.items.find((item) => item.kind === 'prompt');
+  const firstPrompt =
+    prompt !== undefined && prompt.kind === 'prompt' ? firstLineOf(prompt.text) : '';
+  const terminal = status !== 'running';
+  const lastAt = records.at(-1)?.at;
+  return {
+    id: listing.owner.id,
+    kind: listing.owner.kind === 'worker' ? 'task' : 'coordinator',
+    runPath: runTracePath(listing.owner.id),
+    threadId: parent?.id ?? null,
+    at: listing.owner.createdAt,
+    status,
+    quiet: false,
+    firstLine:
+      listing.taskTitle !== null && listing.taskTitle !== ''
+        ? firstLineOf(redactSecrets(listing.taskTitle).value as string)
+        : firstPrompt !== ''
+          ? firstPrompt
+          : listing.owner.id,
+    woke: false,
+    source: listing.projectName,
+    toolCount: stream.items.filter((item) => item.kind === 'tool').length,
+    models: stream.models,
+    durationMs: terminal
+      ? Math.max(
+          0,
+          (listing.owner.closedAt ?? lastAt ?? listing.owner.updatedAt) - listing.owner.createdAt,
+        )
+      : null,
+  };
+}
+
+function threadStatusOf(db: Db, thread: ThreadListing): RunStatus {
+  if (thread.activeRun !== null) return 'running';
+  const last = db
+    .select({ id: chiefMessage.id, content: chiefMessage.content })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, thread.id))
+    .orderBy(desc(chiefMessage.createdAt), desc(sql`rowid`))
+    .get();
+  if (last === undefined) return 'done';
+  if (last.id.startsWith(CHIEF_ERROR_PREFIX)) {
+    const parsed = chiefTurnErrorContentSchema.safeParse(plainObject(last.content));
+    return isQuotaFailure(parsed.success ? parsed.data.message : null, null) ? 'quota' : 'failed';
+  }
+  if (last.id.startsWith(CHIEF_STOP_ROW_ID_PREFIX)) return 'stopped';
+  return 'done';
+}
+
+function threadListRow(db: Db, thread: ThreadListing, withCounts: boolean): RunListRow {
+  const status = threadStatusOf(db, thread);
+  const toolCount = withCounts
+    ? (db
+        .select({ n: sql<number>`count(*)` })
+        .from(chiefMessage)
+        .where(
+          and(
+            eq(chiefMessage.threadId, thread.id),
+            sql`json_valid(${chiefMessage.content}) and json_extract(${chiefMessage.content}, '$.kind') = 'toolcall'`,
+          ),
+        )
+        .get()?.n ?? 0)
+    : 0;
+  const models = withCounts
+    ? db
+        .selectDistinct({ model: chiefTurnUsage.model })
+        .from(chiefTurnUsage)
+        .where(eq(chiefTurnUsage.threadId, thread.id))
+        .all()
+        .map((row) => row.model)
+    : [];
+  return {
+    id: thread.id,
+    kind: 'coordinator',
+    runPath: runTracePath(thread.id),
+    threadId: thread.id,
+    at: thread.createdAt,
+    status,
+    quiet: false,
+    firstLine: firstLineOf(redactSecrets(thread.title).value as string),
+    woke: false,
+    source: thread.projectName,
+    toolCount,
+    ...(models.length > 0 ? { models } : {}),
+    durationMs: status === 'running' ? null : Math.max(0, thread.updatedAt - thread.createdAt),
+  };
+}
+
+type ListedRun =
+  | { kind: 'worker'; listing: WorkerListing; row: RunListRow }
+  | { kind: 'thread'; thread: ThreadListing; row: RunListRow };
+
+function recordsOf(
+  db: Db,
+  cache: Map<string, StreamRecord[]>,
+  sessionId: string,
+  env: RunTraceEnvironment | undefined,
+): StreamRecord[] {
+  const cached = cache.get(sessionId);
+  if (cached !== undefined) return cached;
+  const records = readSessionStream(db, sessionId, env).records;
+  cache.set(sessionId, records);
+  return records;
+}
+
+function problemCounts(
+  db: Db,
+  teamId: string,
+  env: RunTraceEnvironment | undefined,
+): { threadId: string; count: number }[] {
+  const cache = new Map<string, StreamRecord[]>();
+  const counts = new Map<string, number>();
+  const bump = (threadId: string | null): void => {
+    if (threadId === null) return;
+    counts.set(threadId, (counts.get(threadId) ?? 0) + 1);
+  };
+  for (const listing of workerListings(db, teamId, { limit: 50, problems: false }, null)) {
+    const cheap = cheapSessionStatus(listing.owner);
+    const status =
+      cheap === 'failed'
+        ? (() => {
+            const stream = streamTraceOf(recordsOf(db, cache, listing.owner.id, env), false);
+            return sessionRunStatus(listing.owner, stream.lastOutcome, stream.lastErrorText);
+          })()
+        : cheap;
+    if (status !== 'failed' && status !== 'stopped' && status !== 'quota') continue;
+    const parent =
+      listing.sourceRef === null && listing.sourceBuildId === null
+        ? undefined
+        : parentThreadOfTodo(db, teamId, {
+            sourceRef: listing.sourceRef,
+            sourceBuildId: listing.sourceBuildId,
+          });
+    bump(parent?.id ?? null);
+  }
+  for (const thread of threadListings(db, teamId, { limit: 50, problems: false }, null)) {
+    const status = threadStatusOf(db, thread);
+    if (status === 'failed' || status === 'stopped' || status === 'quota') bump(thread.id);
+  }
+  return [...counts.entries()].map(([threadId, count]) => ({ threadId, count }));
 }
 
 const newestFirst = (a: RunListRow, b: RunListRow) =>
   b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 
-export function listRuns(db: Db, teamId: string, query: RunListQuery): RunListPage {
+export function listRuns(
+  db: Db,
+  teamId: string,
+  query: RunListQuery,
+  env?: RunTraceEnvironment,
+): RunListPage {
   if (query.thread !== undefined && teamThread(db, query.thread, teamId) === undefined)
     throw new HttpError(404, `thread ${query.thread}`);
   const cursor = query.before === undefined ? null : parseCursor(query.before);
-  const rows = [
-    ...(query.todo === undefined ? turnRows(db, teamId, query, cursor) : []),
-    ...(query.thread === undefined ? taskRows(db, teamId, query, cursor) : []),
-  ].sort(newestFirst);
-  const page = rows.slice(0, query.limit);
-  const last = page.at(-1);
+  const cache = new Map<string, StreamRecord[]>();
+
+  const listings: ListedRun[] = workerListings(db, teamId, query, cursor).map((listing) => {
+    const cheap = cheapSessionStatus(listing.owner);
+    const status =
+      cheap === 'failed'
+        ? (() => {
+            const stream = streamTraceOf(recordsOf(db, cache, listing.owner.id, env), false);
+            return sessionRunStatus(listing.owner, stream.lastOutcome, stream.lastErrorText);
+          })()
+        : cheap;
+    return {
+      kind: 'worker',
+      listing,
+      row: cheapWorkerListRow(db, teamId, listing, status),
+    };
+  });
+  const threadRuns: ListedRun[] = threadListings(db, teamId, query, cursor).map((thread) => ({
+    kind: 'thread',
+    thread,
+    row: threadListRow(db, thread, false),
+  }));
+  const legacy = query.thread === undefined ? taskRows(db, teamId, query, cursor) : [];
+  const combined = [...listings, ...threadRuns]
+    .filter(
+      (entry) =>
+        !query.problems ||
+        entry.row.status === 'failed' ||
+        entry.row.status === 'stopped' ||
+        entry.row.status === 'quota',
+    )
+    .map((entry) => entry.row)
+    .concat(legacy)
+    .sort(newestFirst)
+    .filter((row, index, all) => index === 0 || row.id !== all[index - 1]?.id);
+  const pageRows = combined.slice(0, query.limit);
+  const pageIds = new Set(pageRows.map((row) => row.id));
+  const runs = [...listings, ...threadRuns]
+    .filter((entry) => pageIds.has(entry.row.id))
+    .map((entry) =>
+      entry.kind === 'worker'
+        ? workerListRow(
+            db,
+            teamId,
+            entry.listing,
+            entry.row.status,
+            recordsOf(db, cache, entry.listing.owner.id, env),
+          )
+        : threadListRow(db, entry.thread, true),
+    )
+    .concat(legacy.filter((row) => pageIds.has(row.id)))
+    .sort(newestFirst)
+    .filter((row, index, all) => index === 0 || row.id !== all[index - 1]?.id)
+    .slice(0, query.limit);
+  const last = pageRows.at(-1);
   return {
-    runs: page,
-    nextCursor: rows.length > query.limit && last !== undefined ? `${last.at}:${last.id}` : null,
-    ...(query.includeCounts && cursor === null ? { problemCounts: problemCounts(db, teamId) } : {}),
+    runs,
+    nextCursor:
+      combined.length > query.limit && last !== undefined ? `${last.at}:${last.id}` : null,
+    ...(query.includeCounts && cursor === null
+      ? { problemCounts: problemCounts(db, teamId, env) }
+      : {}),
   };
 }
 
@@ -1050,8 +1952,9 @@ export function listCoordinatorRuns(
   threadId: string,
   chiefId: string,
   limit: number,
+  env?: RunTraceEnvironment,
 ): RunListRow[] {
-  const turns = listRuns(db, teamId, { thread: threadId, limit, problems: false }).runs;
+  const turns = listRuns(db, teamId, { thread: threadId, limit, problems: false }, env).runs;
   const tasks = db
     .select({
       id: build.id,
@@ -1069,5 +1972,11 @@ export function listCoordinatorRuns(
     .limit(limit)
     .all()
     .map((row) => taskRowOf(db, row));
-  return [...turns, ...tasks].sort(newestFirst).slice(0, limit);
+  const seen = new Set<string>();
+  const unique = [...turns, ...tasks].filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+  return unique.sort(newestFirst).slice(0, limit);
 }

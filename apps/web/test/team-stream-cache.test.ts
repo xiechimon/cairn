@@ -1,5 +1,4 @@
 import {
-  type BuildRecord,
   tasksQuerySchema,
   todoRecordSchema,
   type TasksQuery,
@@ -10,7 +9,6 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../src/api/client.js';
-import { type HcTaskBinding, hcTaskBindingQueryKey } from '../src/api/hc.js';
 import { type ApiMutations, tasksQuery, todoQuery, todosQuery, useApiMutations } from '../src/api/hooks.js';
 import { recoverQueries } from '../src/api/invalidate.js';
 import { startTeamStream } from '../src/api/sse.js';
@@ -50,19 +48,6 @@ function taskRow(row: WireTodo): TasksQuery['entries'][number] {
 }
 
 const TEAM = 'team-1';
-const build: BuildRecord = {
-  id: 'build-1',
-  todoId: 'todo-1',
-  withPlan: false,
-  prevPhase: null,
-  triggerSource: 'user',
-  planDocId: null,
-  errorMessage: null,
-  prUrl: null,
-  prNumber: null,
-  diffHash: null,
-  createdAt: 1,
-};
 
 function client(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -168,17 +153,6 @@ describe('team stream cache patches', () => {
     applyTeamStreamEvent(qc, TEAM, { type: 'todo', doc: { id: 'nope' } });
     expect(qc.getQueryData(['todo', 'nope'])).toBeUndefined();
     expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
-  });
-
-  it('a build event marks inactive projections stale without seeding or patching them', () => {
-    const qc = client();
-    const key = ['todo', build.todoId];
-    const parent = row(1, 'building');
-    qc.setQueryData(key, parent);
-    applyTeamStreamEvent(qc, TEAM, { type: 'build', doc: build });
-    expect(qc.getQueryData(['build', build.id])).toBeUndefined();
-    expect(qc.getQueryData(key)).toEqual(parent);
-    expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
   it('a notification flips the unread badge without touching the lists', () => {
@@ -557,108 +531,10 @@ describe('a fetch that started before a pushed todo cannot roll it back', () => 
     }
   });
 
-  it('replaces pre-event build and parent reads without publishing the unversioned build frame', async () => {
-    const qc = client();
-    const buildKey = ['build', build.id];
-    const projectKey = ['projectBuilds', 'project-1'];
-    const searchKey = ['search', 'pr:any'];
-    const stale = { ...build, errorMessage: 'old response' };
-    const frame = { ...build, errorMessage: 'event document', prNumber: 42 };
-    const fresh = { ...build, prNumber: 42 };
-    const parent = row(1, 'building');
-    const current = { ...parent, title: 'linked to a pull request' };
-    const buildRead = observeRead(qc, { queryKey: buildKey }, build, (data) => data);
-    const project = observeRead(qc, { queryKey: projectKey }, [] as BuildRecord[], (data) => data);
-    const search = observeRead(qc, { queryKey: searchKey }, [] as string[], (data) => data);
-    const detail = observeRead(qc, todoQuery(build.todoId), parent, (data) => data);
-    const otherKey = ['todos', 'other-team'];
-    qc.setQueryData(otherKey, []);
-    const reads = [buildRead, project, search, detail];
-    try {
-      applyTeamStreamEvent(qc, TEAM, { type: 'build', projectId: 'project-1', doc: frame });
-      expect(buildRead.observer.getCurrentResult().data).toEqual(build);
-      buildRead.earlier.release(stale);
-      project.earlier.release([stale]);
-      search.earlier.release(['old']);
-      detail.earlier.release(parent);
-      await Promise.allSettled(reads.map((read) => read.fetching));
-      for (const read of reads) {
-        expect(read.cancelled).toHaveBeenCalledOnce();
-        expect(read.queryFn).toHaveBeenCalledTimes(2);
-      }
-      buildRead.later.release(fresh);
-      project.later.release([fresh]);
-      search.later.release([parent.id]);
-      detail.later.release(current);
-      await vi.waitFor(() => {
-        expect(reads.every((read) => !read.observer.getCurrentResult().isFetching)).toBe(true);
-      });
-      expect(buildRead.published).not.toContainEqual(stale);
-      expect(buildRead.published).not.toContainEqual(frame);
-      expect(buildRead.observer.getCurrentResult().data).toEqual(fresh);
-      expect(project.observer.getCurrentResult().data).toEqual([fresh]);
-      expect(search.observer.getCurrentResult().data).toEqual([parent.id]);
-      expect(detail.observer.getCurrentResult().data).toEqual(current);
-      expect(qc.getQueryState(otherKey)?.isInvalidated).toBe(false);
-    } finally {
-      for (const read of reads) read.stop();
-      qc.clear();
-    }
-  });
-
   it('takes a newer fetch over an older cached row', async () => {
     const qc = client();
     applyTeamStreamEvent(qc, TEAM, event(row(1, 'queued', { v: 5 })));
     await qc.fetchQuery({ ...todoQuery('todo-1'), queryFn: async () => row(1, 'building', { v: 6 }) });
     expect(qc.getQueryData<WireTodo>(['todo', 'todo-1'])?.phase).toBe('building');
-  });
-
-  it('updates hc-task-binding query cache live from hc_task and hc_report frames', () => {
-    const qc = client();
-    const binding1: HcTaskBinding = {
-      teamId: TEAM,
-      taskId: 'todo-hc-1',
-      terminalTarget: 't1',
-      machine: null,
-      harness: 'claude',
-      oscStatus: { state: 'working' },
-      humanIntervened: false,
-      lastTailOutput: null,
-      latestReport: null,
-      updatedAt: 100,
-    };
-    applyTeamStreamEvent(qc, TEAM, { type: 'hc_task', binding: binding1 });
-    expect(qc.getQueryData<HcTaskBinding>(hcTaskBindingQueryKey(TEAM, 'todo-hc-1'))).toEqual(
-      binding1,
-    );
-
-    const binding2: HcTaskBinding = {
-      ...binding1,
-      oscStatus: { state: 'done' },
-      latestReport: {
-        id: 'rep-1',
-        taskId: 'todo-hc-1',
-        status: 'done',
-        summary: 'All tests passing',
-        createdAt: 200,
-      },
-      updatedAt: 200,
-    };
-    applyTeamStreamEvent(qc, TEAM, {
-      type: 'hc_report',
-      report: binding2.latestReport,
-      binding: binding2,
-    });
-    expect(qc.getQueryData<HcTaskBinding>(hcTaskBindingQueryKey(TEAM, 'todo-hc-1'))).toEqual(
-      binding2,
-    );
-
-    applyTeamStreamEvent(qc, TEAM, {
-      type: 'hc_task',
-      binding: { ...binding1, teamId: 'other-team', taskId: 'todo-other' },
-    });
-    expect(qc.getQueryData(hcTaskBindingQueryKey(TEAM, 'todo-other'))).toBeUndefined();
-    applyTeamStreamEvent(qc, TEAM, { type: 'hc_task', binding: { taskId: 'bad' } });
-    expect(qc.getQueryData(hcTaskBindingQueryKey(TEAM, 'bad'))).toBeUndefined();
   });
 });

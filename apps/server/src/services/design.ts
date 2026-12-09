@@ -12,9 +12,15 @@ import {
   isArtifactName,
   isExcalidrawScene,
 } from '@cairn/shared';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { attachment, designComment, designShare, designVersion } from '../db/schema.js';
+import {
+  attachment,
+  chiefMessage,
+  designComment,
+  designShare,
+  designVersion,
+} from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { TEAM_ATTACHMENTS_QUOTA_BYTES, teamAttachmentBytes } from './attachment-gc.js';
@@ -25,7 +31,10 @@ type VersionRow = typeof designVersion.$inferSelect;
 
 export interface DesignVersionInput {
   teamId: string;
-  todoId: string;
+  /** Task-scoped artifacts keep the historical `todoId` scope. */
+  todoId?: string | null;
+  /** Coordinator-thread artifacts are scoped as `thread:<threadId>`. */
+  threadId?: string | null;
   fileName: string;
   attachmentId: string;
   sha256: string | null;
@@ -33,25 +42,40 @@ export interface DesignVersionInput {
   createdAt: number;
 }
 
-function currentVersion(db: Db, todoId: string, fileName: string): VersionRow | undefined {
+/** One stable scope for both task artifacts and Coordinator-thread artifacts. */
+export function artifactScopeKey(input: {
+  todoId?: string | null;
+  threadId?: string | null;
+}): string {
+  if (input.todoId !== undefined && input.todoId !== null && input.todoId !== '')
+    return input.todoId;
+  if (input.threadId !== undefined && input.threadId !== null && input.threadId !== '')
+    return `thread:${input.threadId}`;
+  throw new HttpError(400, 'an artifact needs a todoId or a threadId');
+}
+
+function currentVersion(db: Db, scopeKey: string, fileName: string): VersionRow | undefined {
   return db
     .select()
     .from(designVersion)
-    .where(and(eq(designVersion.todoId, todoId), eq(designVersion.fileName, fileName)))
+    .where(and(eq(designVersion.scopeKey, scopeKey), eq(designVersion.fileName, fileName)))
     .orderBy(desc(designVersion.seq))
     .get();
 }
 
 export function recordDesignVersion(db: Db, input: DesignVersionInput): VersionRow | undefined {
   if (!isArtifactName(input.fileName)) return undefined;
-  const current = currentVersion(db, input.todoId, input.fileName);
+  const scopeKey = artifactScopeKey(input);
+  const current = currentVersion(db, scopeKey, input.fileName);
   if (current !== undefined && input.sha256 !== null && current.sha256 === input.sha256) {
     return undefined;
   }
   const row: VersionRow = {
     id: newRecordId(),
     teamId: input.teamId,
-    todoId: input.todoId,
+    todoId: input.todoId ?? null,
+    threadId: input.threadId ?? null,
+    scopeKey,
     fileName: input.fileName,
     seq: (current?.seq ?? 0) + 1,
     attachmentId: input.attachmentId,
@@ -81,7 +105,8 @@ function versionRecord(db: Db, row: VersionRow): DesignVersionRecord {
           .get();
   return {
     id: row.id,
-    todoId: row.todoId,
+    // Todo-scoped APIs never see thread-scoped rows; keep the public record shape stable.
+    todoId: row.todoId ?? '',
     fileName: row.fileName,
     seq: row.seq,
     attachmentId: row.attachmentId,
@@ -131,14 +156,207 @@ export function listDesignPages(db: Db, teamId: string, todoId: string): DesignP
     });
 }
 
-function openCommentCount(db: Db, todoId: string, fileName: string): number {
+/** Create an open comment on a Coordinator-thread artifact. */
+export function createThreadDesignComment(
+  db: Db,
+  input: {
+    teamId: string;
+    threadId: string;
+    fileName: string;
+    versionId: string;
+    pin: number;
+    userId: string;
+    note: string;
+    text: string;
+    elementId: string;
+    selector: string;
+    label: string;
+    htmlHint: string;
+  },
+): { id: string } {
+  const scopeKey = `thread:${input.threadId}`;
+  const version = db
+    .select()
+    .from(designVersion)
+    .where(
+      and(
+        eq(designVersion.id, input.versionId),
+        eq(designVersion.scopeKey, scopeKey),
+        eq(designVersion.teamId, input.teamId),
+        eq(designVersion.fileName, input.fileName),
+      ),
+    )
+    .get();
+  if (version === undefined) throw new HttpError(404, `design version ${input.versionId}`);
+  const id = newRecordId();
+  const now = nowMs();
+  db.insert(designComment)
+    .values({
+      id,
+      teamId: input.teamId,
+      todoId: null,
+      threadId: input.threadId,
+      scopeKey,
+      fileName: input.fileName,
+      versionId: version.id,
+      pin: input.pin,
+      elementId: input.elementId,
+      selector: input.selector,
+      label: input.label,
+      text: input.text,
+      htmlHint: input.htmlHint,
+      position: { x: 0, y: 0, width: 0, height: 0 },
+      viewport: 'desktop',
+      style: null,
+      note: input.note,
+      markAttachmentId: null,
+      status: 'open',
+      messageId: null,
+      anchor: null,
+      sentAt: null,
+      createdBy: input.userId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  return { id };
+}
+
+/**
+ * Feeds comments on Coordinator-thread artifacts back into that thread. Worker artifacts stay on
+ * the existing `designCommentIds` -> todo message path, so both producers see the same feedback.
+ */
+export function sendThreadDesignFeedback(
+  db: Db,
+  input: {
+    teamId: string;
+    threadId: string;
+    commentIds: readonly string[];
+    content: string;
+    userId: string;
+  },
+): { messageId: string; commentCount: number } {
+  if (input.commentIds.length === 0) throw new HttpError(400, 'no design comments selected');
+  const scopeKey = `thread:${input.threadId}`;
+  const rows = db
+    .select()
+    .from(designComment)
+    .where(
+      and(
+        eq(designComment.teamId, input.teamId),
+        eq(designComment.scopeKey, scopeKey),
+        inArray(designComment.id, [...input.commentIds]),
+      ),
+    )
+    .orderBy(designComment.pin)
+    .all();
+  if (rows.length !== new Set(input.commentIds).size) {
+    throw new HttpError(404, 'design comment not found');
+  }
+  if (rows.some((row) => row.status !== 'open')) {
+    throw new HttpError(409, 'some comments were already sent or resolved');
+  }
+  const summary = rows
+    .map((row) => `- ${row.fileName} #${row.pin}: ${row.text}${row.note ? ` — ${row.note}` : ''}`)
+    .join('\n');
+  const note = input.content.trim();
+  const content = [note, `Artifact comments:\n${summary}`]
+    .filter((part) => part !== '')
+    .join('\n\n');
+  const messageId = newRecordId();
+  const now = nowMs();
+  db.transaction(() => {
+    db.insert(chiefMessage)
+      .values({
+        id: messageId,
+        threadId: input.threadId,
+        role: 'user',
+        content,
+        origin: 'user',
+        projectId: null,
+        createdAt: now,
+      })
+      .run();
+    db.update(designComment)
+      .set({ status: 'sent', messageId, sentAt: now, updatedAt: now })
+      .where(
+        and(
+          inArray(
+            designComment.id,
+            rows.map((row) => row.id),
+          ),
+          eq(designComment.status, 'open'),
+        ),
+      )
+      .run();
+  });
+  return { messageId, commentCount: rows.length };
+}
+
+/** Thread-scoped artifact pages for Coordinator-delivered docs/pages/images. */
+export function listThreadDesignPages(
+  db: Db,
+  teamId: string,
+  threadId: string,
+): Array<{ fileName: string; versionSeq: number; versionCount: number; openComments: number }> {
+  const scopeKey = `thread:${threadId}`;
+  const rows = db
+    .select()
+    .from(designVersion)
+    .where(and(eq(designVersion.scopeKey, scopeKey), eq(designVersion.teamId, teamId)))
+    .orderBy(desc(designVersion.seq))
+    .all();
+  const pages = new Map<string, { seq: number; count: number }>();
+  for (const row of rows) {
+    const page = pages.get(row.fileName);
+    if (page === undefined) pages.set(row.fileName, { seq: row.seq, count: 1 });
+    else {
+      page.count += 1;
+      page.seq = Math.max(page.seq, row.seq);
+    }
+  }
+  return [...pages.entries()].map(([fileName, page]) => ({
+    fileName,
+    versionSeq: page.seq,
+    versionCount: page.count,
+    openComments: openCommentCount(db, scopeKey, fileName),
+  }));
+}
+
+/** Versions of one Coordinator-thread artifact, newest first. */
+export function listThreadDesignVersions(
+  db: Db,
+  teamId: string,
+  threadId: string,
+  fileName: string,
+): Array<{ id: string; seq: number; attachmentId: string; createdAt: number }> {
+  return db
+    .select({
+      id: designVersion.id,
+      seq: designVersion.seq,
+      attachmentId: designVersion.attachmentId,
+      createdAt: designVersion.createdAt,
+    })
+    .from(designVersion)
+    .where(
+      and(
+        eq(designVersion.scopeKey, `thread:${threadId}`),
+        eq(designVersion.teamId, teamId),
+        eq(designVersion.fileName, fileName),
+      ),
+    )
+    .orderBy(desc(designVersion.seq))
+    .all();
+}
+
+function openCommentCount(db: Db, scopeKey: string, fileName: string): number {
   return (
     db
       .select({ n: sql<number>`count(*)` })
       .from(designComment)
       .where(
         and(
-          eq(designComment.todoId, todoId),
+          eq(designComment.scopeKey, scopeKey),
           eq(designComment.fileName, fileName),
           eq(designComment.status, 'open'),
         ),
@@ -163,17 +381,20 @@ export function artifactOfAttachment(
     .select({ n: sql<number>`count(*)` })
     .from(designVersion)
     .where(
-      and(eq(designVersion.todoId, version.todoId), eq(designVersion.fileName, version.fileName)),
+      and(
+        eq(designVersion.scopeKey, version.scopeKey),
+        eq(designVersion.fileName, version.fileName),
+      ),
     )
     .get();
   return {
-    todoId: version.todoId,
+    todoId: version.todoId ?? '',
     fileName: version.fileName,
     kind: artifactKindOf(version.fileName),
     versionId: version.id,
     versionSeq: version.seq,
     versionCount: count?.n ?? 1,
-    openComments: openCommentCount(db, version.todoId, version.fileName),
+    openComments: openCommentCount(db, version.scopeKey, version.fileName),
   };
 }
 
@@ -218,11 +439,13 @@ export function restoreDesignVersion(
     .get();
   if (!from) throw new HttpError(404, `design version ${input.versionId}`);
   const row = db.transaction(() => {
-    const current = currentVersion(db, from.todoId, from.fileName);
+    const current = currentVersion(db, from.scopeKey, from.fileName);
     const next: VersionRow = {
       id: newRecordId(),
       teamId: from.teamId,
       todoId: from.todoId,
+      threadId: from.threadId,
+      scopeKey: from.scopeKey,
       fileName: from.fileName,
       seq: (current?.seq ?? 0) + 1,
       attachmentId: from.attachmentId,
@@ -283,11 +506,13 @@ export function saveUserVersion(
           createdAt: now,
         })
         .run();
-      const current = currentVersion(db, input.todoId, input.fileName);
+      const current = currentVersion(db, artifactScopeKey(input), input.fileName);
       const next: VersionRow = {
         id: newRecordId(),
         teamId: input.teamId,
         todoId: input.todoId,
+        threadId: null,
+        scopeKey: artifactScopeKey(input),
         fileName: input.fileName,
         seq: (current?.seq ?? 0) + 1,
         attachmentId: id,
@@ -469,6 +694,8 @@ export function createDesignShare(
       id: newRecordId(),
       teamId: input.teamId,
       todoId: input.todoId,
+      threadId: null,
+      scopeKey: input.todoId,
       fileName: input.fileName,
       token: randomBytes(32).toString('base64url'),
       createdBy: input.userId,
@@ -511,7 +738,7 @@ export function readSharedPage(db: Db, attachmentsDir: string, token: string): B
     .where(and(eq(designShare.token, token), isNull(designShare.revokedAt)))
     .get();
   if (share === undefined) return null;
-  const current = currentVersion(db, share.todoId, share.fileName);
+  const current = currentVersion(db, share.scopeKey, share.fileName);
   if (current === undefined) return null;
   try {
     return readDesignVersionHtml(db, attachmentsDir, current);

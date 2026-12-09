@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import { modelSourcesEnvelopeSchema } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { builtinModelIds } from '../src/coordinator/runtime/provider.js';
+import { builtinModelIds } from '../src/services/provider-catalog.js';
 import { createProvider, getModelSources, type ProviderBody } from '../src/services/providers.js';
 import {
   bootServer,

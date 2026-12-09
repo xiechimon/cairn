@@ -9,14 +9,15 @@ import {
   conversationModelBodySchema,
   decisionOfAnswer,
   isChiefSideThreadId,
+  machineOarWorkerInputEventSchema,
   pickModelBodySchema,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
-import { chiefMessage } from './db/schema.js';
+import { chiefMessage, session } from './db/schema.js';
 import { conditionalGet } from './lib/conditional-get.js';
-import { notFound, parseWith } from './lib/errors.js';
+import { HttpError, notFound, parseWith } from './lib/errors.js';
 import { pairedDeviceIdOf, sameOriginPageWrite } from './lib/token-auth.js';
 import { t } from './lib/ui.js';
 import { jsonBody, requireTeam, svcOf } from './routes-helpers.js';
@@ -47,7 +48,7 @@ import {
   proposalIdOfCard,
   publishQuestion,
 } from './services/chief-question-store.js';
-import { parseAnswerBody } from './services/chief-questions.js';
+import { answerQuestion, parseAnswerBody } from './services/chief-questions.js';
 import { chiefRowOf, existingCoordinatorThread } from './services/chief-rows.js';
 import { steerChiefMessage, stopChiefTurn, withdrawChiefMessage } from './services/chief-turns.js';
 import { findClientMessage } from './services/client-message.js';
@@ -58,6 +59,11 @@ import { sendDesignComments } from './services/design-comments.js';
 import { isChiefConversation } from './services/machines.js';
 import { listMemoryCorrections } from './services/memory-corrections.js';
 import { chiefModelChoices, pickChiefTurnModel } from './services/model-pick.js';
+import {
+  oarApprovalRefOf,
+  oarQuestionRefOf,
+  settleOarApproval,
+} from './services/oar-control-plane-hooks.js';
 import {
   cancelQueuedMessage,
   deliverQueuedMessage,
@@ -78,6 +84,66 @@ function sendFromComposer(
       sendChiefMessageFromComposer(deps, teamId, rest, { turnOrigin: 'typed' }),
     );
   return sendDesignComments(deps, teamId, { ...rest, designCommentIds });
+}
+
+function oarControlSession(ctx: AppContext, sessionId: string): typeof session.$inferSelect {
+  const row = ctx.db.select().from(session).where(eq(session.id, sessionId)).get();
+  if (row === undefined || row.teamId !== ctx.team.id || row.kind !== 'worker') {
+    throw notFound(`OAR session ${sessionId}`);
+  }
+  if (row.machineId === null || !ctx.machineHub.isConnected(row.machineId)) {
+    throw new HttpError(409, 'Runner is offline.');
+  }
+  if (
+    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
+      row.status,
+    )
+  ) {
+    throw new HttpError(409, `OAR session is ${row.status}.`);
+  }
+  return row;
+}
+
+function sendOarControlInput(
+  ctx: AppContext,
+  row: typeof session.$inferSelect,
+  text: string,
+  clientMessageId: string,
+): void {
+  const sent = ctx.machineHub.sendToMachine(
+    row.machineId as string,
+    machineOarWorkerInputEventSchema.parse({
+      type: 'oar.worker.input',
+      sessionId: row.id,
+      runEpoch: row.runEpoch,
+      text,
+      clientMessageId,
+    }),
+  );
+  if (!sent) throw new HttpError(409, 'Runner is offline.');
+  if (row.status !== 'active' && row.status !== 'opening') {
+    ctx.db
+      .update(session)
+      .set({ status: 'active', updatedAt: Date.now() })
+      .where(and(eq(session.id, row.id), eq(session.status, row.status)))
+      .run();
+  }
+}
+
+function oarQuestionAnswerText(content: {
+  questions: readonly { header: string; question: string }[];
+  answers: readonly { text?: string | undefined; choices?: string[] | undefined }[] | null;
+}): string {
+  const lines = content.questions.map((question, index) => {
+    const answer = content.answers?.[index];
+    const reply = answer?.text ?? answer?.choices?.join(', ') ?? '';
+    return `- ${question.header}: ${question.question}\n  Answer: ${reply}`;
+  });
+  return [
+    'The owner answered the question that paused this work.',
+    ...lines,
+    'Use that answer and resume the work; ask again only if the answer is genuinely insufficient.',
+  ].join('\n');
 }
 
 export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
@@ -283,27 +349,45 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
   app.post('/api/teams/:id/chief/threads/:tid/rewind', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
+    const threadId = c.req.param('tid');
     const body = parseWith(chiefRewindBodySchema, await jsonBody(c), 'body');
-    return c.json(rewindChiefThread(svc, teamId, c.req.param('tid'), body));
+    if (ctx.oarCoordinatorSupervisor?.hasSession(threadId)) {
+      await ctx.oarCoordinatorSupervisor.prepareRewind(teamId, threadId);
+    }
+    return c.json(rewindChiefThread(svc, teamId, threadId, body));
   });
 
   app.delete('/api/teams/:id/chief/threads/:tid/messages/:mid', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    return c.json(await withdrawChiefMessage(svc, teamId, c.req.param('tid'), c.req.param('mid')));
+    const threadId = c.req.param('tid');
+    const messageId = c.req.param('mid');
+    if (ctx.oarCoordinatorSupervisor?.hasQueuedMessage(threadId, messageId)) {
+      return c.json(await ctx.oarCoordinatorSupervisor.withdrawMessage(threadId, messageId));
+    }
+    return c.json(await withdrawChiefMessage(svc, teamId, threadId, messageId));
   });
 
-  app.post('/api/teams/:id/chief/threads/:tid/messages/:mid/steer', (c) => {
+  app.post('/api/teams/:id/chief/threads/:tid/messages/:mid/steer', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
-    return c.json(steerChiefMessage(svc, teamId, c.req.param('tid'), c.req.param('mid')));
+    const threadId = c.req.param('tid');
+    const messageId = c.req.param('mid');
+    if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
+      return c.json(await ctx.oarCoordinatorSupervisor.steerMessage(threadId, messageId));
+    }
+    return c.json(steerChiefMessage(svc, teamId, threadId, messageId));
   });
 
   app.post('/api/teams/:id/chief/threads/:tid/stop', async (c) => {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
+    const threadId = c.req.param('tid');
     const body = parseWith(chiefStopBodySchema, (await jsonBody(c)) ?? {}, 'body');
-    return c.json(stopChiefTurn(svc, teamId, c.req.param('tid'), body.messageId));
+    if (ctx.oarCoordinatorSupervisor?.hasActiveTurn(threadId)) {
+      return c.json(await ctx.oarCoordinatorSupervisor.stopTurn(threadId, body.messageId));
+    }
+    return c.json(stopChiefTurn(svc, teamId, threadId, body.messageId));
   });
 
   app.post('/api/teams/:id/chief/threads/:tid/questions/:requestId/answer', async (c) => {
@@ -321,6 +405,20 @@ export function registerChiefRoutes(app: Hono, ctx: AppContext): void {
       .get();
     const card = askQuestionContentOf(waiting?.content);
     const proposalId = card === null ? null : proposalIdOfCard(card);
+    const approvalRef = card === null ? null : oarApprovalRefOf(card);
+    if (card !== null && approvalRef !== null) {
+      const worker = oarControlSession(ctx, approvalRef.sessionId);
+      const settled = settleOarApproval(svc, { threadId, requestId, answers });
+      sendOarControlInput(ctx, worker, settled.answerText, `approval-${requestId}`);
+      return c.json(settled.content);
+    }
+    const questionRef = card === null ? null : oarQuestionRefOf(card);
+    if (card !== null && questionRef !== null) {
+      const worker = oarControlSession(ctx, questionRef.sessionId);
+      const answered = answerQuestion(svc, { threadId, requestId, answers });
+      sendOarControlInput(ctx, worker, oarQuestionAnswerText(answered), `question-${requestId}`);
+      return c.json(answered);
+    }
     if (card?.forwardedFrom !== undefined) {
       return c.json(await answerForwardedCard(svc, teamId, { threadId, requestId, answers }));
     }

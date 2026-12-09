@@ -1,29 +1,20 @@
-import type {
-  ChiefChannelUsage,
-  ChiefUsageMachineEntry,
-  ChiefUsageModelEntry,
-  ContextCache,
-} from '@cairn/shared';
-import {
-  COORDINATOR_COMPACT_AT,
-  compactAtForModel,
-  isBackendRuntimeId,
-  parseModelKey,
-  tokenUsageSchema,
-} from '@cairn/shared';
-import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
+import type { ChiefChannelUsage, ChiefUsageModelEntry, ContextCache } from '@cairn/shared';
 import {
   type ContextResume,
   cacheTtlMsFor,
   contextResumeOf,
+  isBackendRuntimeId,
+  parseModelKey,
   resolveCacheRetentionTier,
   resumeExpiresAtOf,
-} from '../coordinator/runtime/cold-slim.js';
-import { compactionWindow } from '../coordinator/runtime/compaction.js';
+  tokenUsageSchema,
+} from '@cairn/shared';
+import { and, asc, desc, eq, gt, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefThread, chiefTurnUsage, machine, step, stepQuota, tokenUsage } from '../db/schema.js';
+import { chiefThread, chiefTurnUsage, tokenUsage } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
+import { compactionWindow } from './compaction-window.js';
 import { contextWindowOf } from './coordinator-mode.js';
 import { stepRuntimeFor } from './dispatch-eligibility.js';
 import { loadTeamModelCatalog, resolveTeamModelEntry } from './model-catalog.js';
@@ -124,23 +115,14 @@ function lastContextBearingTurnUsageWhere(db: Db, scope: SQL): ContextBearingTur
 function estimatedTurnUsage(db: Db, threadId: string): ContextBearingTurnUsage | null {
   const threadRow = db.select().from(chiefThread).where(eq(chiefThread.id, threadId)).get();
   if (threadRow === undefined) return null;
-  const lastStep = db
+  const last = db
     .select()
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief')))
-    .orderBy(desc(step.createdAt), sql`rowid desc`)
+    .from(chiefTurnUsage)
+    .where(eq(chiefTurnUsage.threadId, threadId))
+    .orderBy(desc(chiefTurnUsage.createdAt))
     .get();
-  if (lastStep === undefined) return null;
-  const ran =
-    db
-      .select({ ranModel: stepQuota.ranModel })
-      .from(stepQuota)
-      .where(eq(stepQuota.stepId, lastStep.id))
-      .get()?.ranModel ?? null;
   const model =
-    ran !== null && ran.provider !== '' && ran.modelId !== ''
-      ? `${ran.provider}/${ran.modelId}`
-      : activeRouterModel(db, threadRow.teamId);
+    last !== undefined && last.model !== '' ? last.model : activeRouterModel(db, threadRow.teamId);
   if (model === null || model === '') return null;
   const chars =
     db.get<{ chars: number | null }>(sql`
@@ -151,10 +133,10 @@ function estimatedTurnUsage(db: Db, threadId: string): ContextBearingTurnUsage |
   const contextTokens = Math.ceil(chars / 3) + 4_000;
   const contextWindow = contextWindowOf(db, threadRow.teamId, model);
   return {
-    stepId: lastStep.id,
+    stepId: last?.stepId ?? threadId,
     threadId,
     model,
-    createdAt: lastStep.finishedAt ?? lastStep.createdAt,
+    createdAt: last?.createdAt ?? threadRow.updatedAt,
     cacheRead: 0,
     cacheWrite: 0,
     cacheWrite1h: 0,
@@ -173,24 +155,6 @@ export function lastContextBearingTurnUsage(
     lastContextBearingTurnUsageWhere(db, eq(chiefTurnUsage.threadId, threadId)) ??
     estimatedTurnUsage(db, threadId)
   );
-}
-
-const SESSION_ROTATING_RUNTIMES: ReadonlySet<string> = new Set(['devin', 'antigravity']);
-
-export function rotatesPastCompaction(db: Db, threadId: string, runtime: string): boolean {
-  if (!SESSION_ROTATING_RUNTIMES.has(runtime)) return false;
-  const last = lastContextBearingTurnUsage(db, threadId);
-  if (last === null) return false;
-  const limit =
-    last.compactAt ??
-    (last.contextWindow !== null
-      ? compactAtForModel({
-          kind: 'coordinator',
-          contextWindow: last.contextWindow,
-          modelId: last.model,
-        })
-      : COORDINATOR_COMPACT_AT);
-  return last.contextTokens >= limit;
 }
 
 export function lastTurnUsageForColdResume(
@@ -365,73 +329,34 @@ export function channelUsageSummary(
     .orderBy(asc(tokenUsage.buildId), asc(tokenUsage.model))
     .all()
     .map((row) => tokenUsageSchema.parse(row));
-  const steps = db
+  const turnModels = db
     .select({
-      id: step.id,
-      status: step.status,
-      claimedAt: step.claimedAt,
-      createdAt: step.createdAt,
-      finishedAt: step.finishedAt,
-      ranModel: stepQuota.ranModel,
-      machineId: step.machineId,
-      machineName: machine.name,
-      machineCapabilities: machine.capabilities,
+      stepId: chiefTurnUsage.stepId,
+      model: chiefTurnUsage.model,
+      createdAt: chiefTurnUsage.createdAt,
     })
-    .from(step)
-    .leftJoin(stepQuota, eq(stepQuota.stepId, step.id))
-    .leftJoin(machine, and(eq(machine.id, step.machineId), eq(machine.teamId, chiefRow.teamId)))
-    .where(and(inArray(step.buildId, threadIds), eq(step.kind, 'chief')))
-    .orderBy(asc(step.claimedAt), asc(step.createdAt))
+    .from(chiefTurnUsage)
+    .where(inArray(chiefTurnUsage.threadId, threadIds))
+    .orderBy(asc(chiefTurnUsage.createdAt))
     .all();
-  const started = steps.filter((row) => row.claimedAt !== null);
-  const turns = started.length;
+  const turns = new Set(turnModels.map((row) => row.stepId)).size;
   if (rows.length === 0 && turns === 0) return null;
-  const now = nowMs();
-  const measurable = started.filter((row) => row.finishedAt !== null || row.status === 'claimed');
-  const durationSeconds =
-    measurable.length === 0
-      ? null
-      : measurable.reduce(
-          (sum, row) => sum + Math.max(0, (row.finishedAt ?? now) - (row.claimedAt ?? now)),
-          0,
-        ) / 1000;
-  const stepEngines = started
-    .map((row) => engineLabelForRuntime(engineRuntimeForProvider(row.ranModel?.provider)))
+  const catalog = loadTeamModelCatalog(db, chiefRow.teamId);
+  const turnEngines = turnModels
+    .map((row) =>
+      engineLabelForRuntime(engineRuntimeForProvider(parseModelKey(row.model).provider)),
+    )
     .filter((label): label is string => label !== null);
   const rowEngines =
-    stepEngines.length > 0
-      ? stepEngines
+    turnEngines.length > 0
+      ? turnEngines
       : rows
           .map((row) =>
             engineLabelForRuntime(engineRuntimeForProvider(parseModelKey(row.model).provider)),
           )
           .filter((label): label is string => label !== null);
-  const machines = [
-    ...new Set(
-      started
-        .map((row) => row.machineName)
-        .filter((name): name is string => name !== null && name.trim() !== ''),
-    ),
-  ];
-
-  const catalog = loadTeamModelCatalog(db, chiefRow.teamId);
-  const stepProviderByModelId = new Map<string, string>();
-  for (const row of started) {
-    if (row.ranModel?.modelId != null && row.ranModel.provider != null) {
-      stepProviderByModelId.set(row.ranModel.modelId, row.ranModel.provider);
-    }
-  }
-  const turnModels = db
-    .select({ stepId: chiefTurnUsage.stepId, model: chiefTurnUsage.model })
-    .from(chiefTurnUsage)
-    .where(inArray(chiefTurnUsage.threadId, threadIds))
-    .orderBy(asc(chiefTurnUsage.createdAt))
-    .all();
-
-  const latestStep = started.at(-1) ?? null;
   const latestTurn = turnModels.at(-1) ?? null;
   const latestEngineRuntime =
-    engineRuntimeForProvider(latestStep?.ranModel?.provider) ??
     (latestTurn !== null
       ? engineRuntimeForProvider(parseModelKey(latestTurn.model).provider)
       : null) ??
@@ -439,53 +364,10 @@ export function channelUsageSummary(
       ? engineRuntimeForProvider(parseModelKey(rows.at(-1)?.model ?? '').provider)
       : null);
   const latestEngine = engineLabelForRuntime(latestEngineRuntime);
-
   const latestModelEntry = (() => {
-    const ran = latestStep?.ranModel;
-    if (ran?.modelId != null) {
-      const matchingRow = rows.find(
-        (r) => r.model === `${ran.provider}/${ran.modelId}` || r.model === ran.modelId,
-      );
-      return resolveTeamModelEntry(
-        catalog,
-        matchingRow?.model ??
-          (ran.provider != null ? `${ran.provider}/${ran.modelId}` : ran.modelId),
-        ran.provider ?? null,
-      );
-    }
     const raw = latestTurn?.model ?? rows.at(-1)?.model ?? null;
-    if (raw === null) return null;
-    return resolveTeamModelEntry(
-      catalog,
-      raw,
-      stepProviderByModelId.get(parseModelKey(raw).modelId) ?? null,
-    );
+    return raw === null ? null : resolveTeamModelEntry(catalog, raw, null);
   })();
-
-  const machineDetails: ChiefUsageMachineEntry[] = [];
-  const seenMachines = new Set<string>();
-  for (const row of [...started].reverse()) {
-    if (row.machineName === null || row.machineName.trim() === '') continue;
-    const key = row.machineId ?? row.machineName;
-    if (seenMachines.has(key)) continue;
-    seenMachines.add(key);
-    machineDetails.push({
-      id: row.machineId ?? null,
-      name: row.machineName,
-      osPlatform: row.machineCapabilities?.osPlatform ?? null,
-      osDistribution: row.machineCapabilities?.osDistribution ?? null,
-    });
-  }
-  const latestMachine: ChiefUsageMachineEntry | null =
-    latestStep?.machineName != null && latestStep.machineName.trim() !== ''
-      ? {
-          id: latestStep.machineId ?? null,
-          name: latestStep.machineName,
-          osPlatform: latestStep.machineCapabilities?.osPlatform ?? null,
-          osDistribution: latestStep.machineCapabilities?.osDistribution ?? null,
-        }
-      : null;
-
   const models: ChiefUsageModelEntry[] = [];
   const seenModelKeys = new Set<string>();
   const pushModel = (entry: ChiefUsageModelEntry | null) => {
@@ -497,31 +379,24 @@ export function channelUsageSummary(
   };
   pushModel(latestModelEntry);
   for (const turn of [...turnModels].reverse()) {
-    const parsed = parseModelKey(turn.model);
-    pushModel(
-      resolveTeamModelEntry(catalog, turn.model, stepProviderByModelId.get(parsed.modelId) ?? null),
-    );
+    pushModel(resolveTeamModelEntry(catalog, turn.model, null));
   }
   for (const row of rows) {
-    const parsed = parseModelKey(row.model);
-    pushModel(
-      resolveTeamModelEntry(catalog, row.model, stepProviderByModelId.get(parsed.modelId) ?? null),
-    );
+    pushModel(resolveTeamModelEntry(catalog, row.model, null));
   }
-
   return {
     rows,
-    durationSeconds,
+    durationSeconds: null,
     engines: [...new Set(rowEngines)],
-    machines,
+    machines: [],
     turns,
     latest: {
       engine: latestEngine,
       engineRuntime: latestEngineRuntime,
       model: latestModelEntry,
-      machine: latestMachine,
+      machine: null,
     },
     models,
-    machineDetails,
+    machineDetails: [],
   };
 }

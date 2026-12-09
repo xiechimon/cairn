@@ -22,18 +22,10 @@ import {
   type ServerVersionV2Response,
 } from '@cairn/shared';
 import { pidAlive } from '@cairn/shared/parent-watch';
-import { and, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { SERVER_BUILD_COMMIT, SERVER_BUILD_VERSION } from '../build-info.js';
 import type { Db } from '../db/client.js';
-import {
-  build,
-  chiefMessage,
-  chiefThread,
-  computerCall,
-  coordinatorInput,
-  step,
-  todo,
-} from '../db/schema.js';
+import { chiefMessage, chiefThread, computerCall, coordinatorInput } from '../db/schema.js';
 import { isLaunchdManaged } from '../server-owner.js';
 import { readDeployStatus } from './deploy-status.js';
 import { outsideArchivedProject } from './project-visibility.js';
@@ -130,14 +122,6 @@ export function isServerBusy(db: Db, now: number = Date.now()): boolean {
     .get();
   if (activeTurn !== undefined) return true;
 
-  const claimedStep = db
-    .select({ id: step.id })
-    .from(step)
-    .where(eq(step.status, 'claimed'))
-    .limit(1)
-    .get();
-  if (claimedStep !== undefined) return true;
-
   const queuedInput = db
     .select({ id: coordinatorInput.id })
     .from(coordinatorInput)
@@ -152,44 +136,6 @@ export function isServerBusy(db: Db, now: number = Date.now()): boolean {
     .limit(1)
     .get();
   if (queuedInput !== undefined) return true;
-
-  const unheldPending = and(
-    eq(step.status, 'pending'),
-    isNull(step.holdReason),
-    or(isNull(step.holdUntil), lte(step.holdUntil, now)),
-  );
-  const readyBuildStep = db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(
-      and(
-        unheldPending,
-        isNull(todo.archivedAt),
-        outsideArchivedProject(db, todo.projectId),
-        sql`coalesce(${todo.sourceKind}, '') NOT IN ('research-intake', 'research-citation-check')`,
-      ),
-    )
-    .limit(1)
-    .get();
-  if (readyBuildStep !== undefined) return true;
-
-  const readyChiefStep = db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(chiefThread, eq(step.buildId, chiefThread.id))
-    .where(
-      and(
-        unheldPending,
-        eq(step.kind, 'chief'),
-        isNull(chiefThread.archivedAt),
-        outsideArchivedProject(db, chiefThread.projectId),
-      ),
-    )
-    .limit(1)
-    .get();
-  if (readyChiefStep !== undefined) return true;
 
   const activeComputerCall = db
     .select({ id: computerCall.id })

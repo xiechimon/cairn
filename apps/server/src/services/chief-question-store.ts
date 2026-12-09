@@ -13,11 +13,10 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, step } from '../db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import type { ConversationStreamHub } from './events.js';
-import { stepScopeProjectId } from './picked-project.js';
 
 export interface StoreDeps {
   db: Db;
@@ -121,12 +120,14 @@ export function pendingQuestionInThread(
 }
 
 function askingTurnProjectId(db: Db, threadId: string): string | null {
-  const turn = db
-    .select({ prompt: step.prompt, scopeProjectId: step.scopeProjectId })
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief'), eq(step.status, 'claimed')))
-    .get();
-  return turn === undefined ? null : stepScopeProjectId(turn);
+  // Per-turn scope lived on the retired step row; the thread's project is the surviving scope.
+  return (
+    db
+      .select({ projectId: chiefThread.projectId })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get()?.projectId ?? null
+  );
 }
 
 export function questionAskedAt(db: Db, threadId: string, requestId: string): number | null {
@@ -260,9 +261,9 @@ function stillTheLastThingAsked(
   messageId: string,
 ): boolean {
   const laterTurn = db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, threadId), eq(step.kind, 'chief'), gt(step.claimedAt, askedAt)))
+    .select({ id: coordinatorInput.id })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.threadId, threadId), gt(coordinatorInput.createdAt, askedAt)))
     .get();
   return laterTurn === undefined && !ownerSpokeSince(db, threadId, askedAt, messageId);
 }

@@ -4,7 +4,7 @@ First run is a setup page shown before a team's first project, not a dead-end er
 
 ## Rules
 
-Scope: `apps/web/src/board/first-run-` `apps/web/e2e/first-run-`
+Scope: `apps/web/src/board/first-run-`, `apps/web/e2e/first-run-`
 
 | Id | Rule | Check |
 |---|---|---|

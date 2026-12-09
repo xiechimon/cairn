@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveRunnerClaude } from './check-runner-claude.mjs';
 import { checkVirtualStore } from './check-virtual-store.mjs';
 import { countFiles, pruneStagedRunner } from './prune-staged-runner.mjs';
 
@@ -52,7 +51,4 @@ console.log(
 );
 
 checkVirtualStore(target);
-console.log(
-  `Claude Code binary for ${platform}-${arch}: ${resolveRunnerClaude(target, platform, arch)}`,
-);
 console.log(`staged the Cairn Runner into ${target}`);

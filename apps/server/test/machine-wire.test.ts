@@ -1,45 +1,23 @@
-import { createHash } from 'node:crypto';
 import {
   AGENT_TOOL_DEFAULTS,
-  CLAIM_POLL_INTERVAL_MS,
-  type ClaimedStep,
-  claimedStepSchema,
   MACHINE_ENDPOINTS,
   MACHINE_WIRE,
   MACHINE_WIRE_EXTENSIONS,
-  machineClaimResponseSchema,
   machineEnrollResponseSchema,
   machineOkResponseSchema,
   machineRecordSchema,
-  machineRecoverResponseSchema,
   machineStreamEventSchema,
-  machineTokenResponseSchema,
-  machineUploadUrlsResponseSchema,
-  PLAN_FILE_NAME,
 } from '@cairn/shared';
-import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { loadConfig } from '../src/config.js';
-import {
-  build as buildTable,
-  machine as machineTable,
-  message as messageTable,
-  provider as providerTable,
-  step as stepTable,
-  todo as todoTable,
-  tokenUsage,
-} from '../src/db/schema.js';
+import { provider as providerTable } from '../src/db/schema.js';
 import {
   bootServer,
-  claimedGeneration,
   issueApiKey,
   postProject,
-  seedPolicy,
   seedSessionRoute,
   startLegacyBuild,
-  withVerification,
 } from './helpers.js';
 
 type TestServer = ReturnType<typeof bootServer>;
@@ -72,7 +50,6 @@ interface World {
   todoId: string;
   sessionRouteId: string;
   startBuild(withPlan?: boolean): Promise<{ buildId: string }>;
-  claim(): Promise<{ res: Response; body: { step: ClaimedStep | null } }>;
 }
 
 async function setupWorld(
@@ -135,13 +112,6 @@ async function setupWorld(
       const body = (await res.json()) as { builds: { id: string }[] };
       return { buildId: body.builds[0]!.id };
     },
-    async claim() {
-      const res = await call(s.app, 'POST', '/api/machine/tasks/claim', {
-        cred: machineJson.token,
-        body: {},
-      });
-      return { res, body: (await res.json()) as { step: ClaimedStep | null } };
-    },
   };
 }
 
@@ -149,7 +119,7 @@ function normalizePath(path: string): string {
   return path.replaceAll(/:([A-Za-z]+)/g, '{$1}');
 }
 
-describe('machine-surface routes = 02 section 5 vocabulary (18 endpoints single-source match)', () => {
+describe('machine-surface routes = 02 section 5 vocabulary (9 endpoints single-source match)', () => {
   const s = bootServer();
   const have = new Set(
     s.app.routes
@@ -157,11 +127,11 @@ describe('machine-surface routes = 02 section 5 vocabulary (18 endpoints single-
       .map((r) => `${r.method} ${normalizePath(r.path)}`),
   );
 
-  test('implementation surface covers all 18 MACHINE_WIRE endpoints (verb+path one by one)', () => {
+  test('implementation surface covers all 9 MACHINE_WIRE endpoints (verb+path one by one)', () => {
     for (const w of MACHINE_WIRE) {
       expect(have.has(`${w.method} ${w.path}`), `${w.method} ${w.path}`).toBe(true);
     }
-    expect(MACHINE_WIRE).toHaveLength(18);
+    expect(MACHINE_WIRE).toHaveLength(9);
     expect(MACHINE_ENDPOINTS.map((e) => e.path)).toEqual(MACHINE_WIRE.map((w) => w.path));
   });
 
@@ -170,14 +140,9 @@ describe('machine-surface routes = 02 section 5 vocabulary (18 endpoints single-
     const extra = [...have].filter((r) => !wire.has(r));
     expect(extra).toEqual(MACHINE_WIRE_EXTENSIONS.map((e) => `${e.method} ${e.path}`));
   });
-
-  test('production default claim hold = 75s (r3 section 1.5 ~75-76s cadence; wire constant single source)', () => {
-    expect(CLAIM_POLL_INTERVAL_MS).toBe(75_000);
-    expect(loadConfig().claimHoldMs).toBe(CLAIM_POLL_INTERVAL_MS);
-  });
 });
 
-describe('enroll / me / presence / recover (02 §5.2-§5.4)', () => {
+describe('enroll / me / presence (02 §5.2-§5.4)', () => {
   test('no credential or bad credential = 401 {error} (error shape r5 section 1 family)', async () => {
     const w = await setupWorld();
     for (const res of [
@@ -266,38 +231,9 @@ describe('enroll / me / presence / recover (02 §5.2-§5.4)', () => {
     );
     expect(me.online).toBe(true);
   });
-
-  test('recover initial empty set (r3 section 1.5 `[recover] no pending steps found` line semantics)', async () => {
-    const w = await setupWorld();
-    const res = await call(w.s.app, 'POST', '/api/machine/recover', { cred: w.token });
-    expect(machineRecoverResponseSchema.parse(await res.json())).toEqual({ steps: [] });
-  });
 });
 
-describe('claim/wake timing (r3 section 1.5 measured: ~75s long poll cadence + wake low-latency dispatch)', () => {
-  test('empty long poll returns {step:null} after about the hold duration (same cadence shape, shortened timescale)', async () => {
-    const w = await setupWorld({ claimHoldMs: 400 });
-    const t0 = Date.now();
-    const { res, body } = await w.claim();
-    const elapsed = Date.now() - t0;
-    expect(res.status).toBe(200);
-    expect(machineClaimResponseSchema.parse(body)).toEqual({ step: null });
-    expect(elapsed).toBeGreaterThanOrEqual(380);
-    expect(elapsed).toBeLessThan(3_000);
-  });
-
-  test('enqueue wakes immediately: suspended claim claims at once (far below hold = low-latency dispatch)', async () => {
-    const w = await setupWorld({ claimHoldMs: 30_000 });
-    const t0 = Date.now();
-    const claimP = w.claim();
-    const { buildId } = await w.startBuild(true);
-    const { body } = await claimP;
-    const elapsed = Date.now() - t0;
-    const step = claimedStepSchema.parse(body.step);
-    expect(step.step.buildId).toBe(buildId);
-    expect(elapsed).toBeLessThan(3_000);
-  });
-
+describe('stream wake dispatch (02 section 1.2 machine channel)', () => {
   test('#1217 missed-wake re-awake: wake after baseline before arming -> waitWake returns immediately', async () => {
     const s = bootServer();
     const since = s.machineHub.wakeSeq(s.team.id);
@@ -345,7 +281,7 @@ describe('claim/wake timing (r3 section 1.5 measured: ~75s long poll cadence + w
     for (let i = 0; i < 100 && w.s.machineHub.streamCount(w.s.team.id) === 0; i++) {
       await new Promise((r) => setTimeout(r, 10));
     }
-    await w.startBuild(true);
+    w.s.machineHub.wake(w.s.team.id);
     const ev = await readWake;
     ctrl.abort();
     expect(machineStreamEventSchema.parse(ev)).toEqual({ type: 'wake' });
@@ -381,430 +317,5 @@ describe('claim/wake timing (r3 section 1.5 measured: ~75s long poll cadence + w
     }
     ctrl.abort();
     expect(sawComment).toBe(true);
-  });
-});
-
-describe('step journal full chain (02 section 5.4 vocabulary + section 4.2 main timeline machine side)', () => {
-  test('claim->heartbeat->tool->token->upload-urls->transcript->confirm->continue->done->explicit merge full chain field by field', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    const cred = { cred: w.token };
-    const { buildId } = await w.startBuild(true);
-
-    const { body: claim1 } = await w.claim();
-    const claimed = claimedStepSchema.parse(claim1.step);
-    expect(claimed.step.kind).toBe('plan');
-    expect(claimed.conversationId).toBe(buildId);
-    expect(claimed.session).toEqual({ action: 'new', sessionId: null });
-    expect(claimed.todo).toMatchObject({ id: w.todoId, seqNum: 1, title: '探针任务' });
-    expect(claimed.agent).toMatchObject({
-      id: w.sessionRouteId,
-      provider: 'stub-gw',
-      modelId: 'stub-model',
-    });
-    const stepId = claimed.step.id;
-    const todoNow = () => w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()!;
-    expect(todoNow().phase).toBe('planning');
-
-    const hb = await call(w.s.app, 'POST', `/api/machine/heartbeat/${stepId}`, {
-      ...cred,
-      body: {},
-    });
-    expect(machineOkResponseSchema.parse(await hb.json())).toEqual({ ok: true });
-
-    const toolCall = {
-      id: 'call-1',
-      name: 'edit',
-      arguments: { path: 'README.md' },
-      result: { content: 'ok' },
-      isError: false,
-      startedAt: Date.now(),
-      endedAt: Date.now(),
-    };
-    const toolRes = await call(w.s.app, 'POST', `/api/machine/tool/${stepId}`, {
-      ...cred,
-      body: toolCall,
-    });
-    expect(machineOkResponseSchema.parse(await toolRes.json())).toEqual({ ok: true });
-
-    const tokenRes = await call(
-      w.s.app,
-      'GET',
-      `/api/machine/token/${stepId}?generation=${claimed.step.generation}`,
-      cred,
-    );
-    const token = machineTokenResponseSchema.parse(await tokenRes.json());
-    expect(token.provider).toMatchObject({
-      kind: 'http',
-      providerId: 'stub-gw',
-      baseUrl: 'http://127.0.0.1:9/v1',
-      api: 'openai-completions',
-      authHeader: true,
-    });
-    expect(token.secrets).toEqual({});
-    expect(token.git).toBeNull();
-
-    const urlsRes = await call(w.s.app, 'POST', `/api/machine/upload-urls/${stepId}`, {
-      ...cred,
-      body: { files: [{ name: 'transcript.json' }] },
-    });
-    const urls = machineUploadUrlsResponseSchema.parse(await urlsRes.json());
-    expect(urls.uploads).toHaveLength(1);
-    const upload = urls.uploads[0]!;
-    expect(upload.method).toBe('PUT');
-    const putRes = await call(w.s.app, 'PUT', upload.url.replace(/^https?:\/\/[^/]+/, ''), {
-      ...cred,
-      body: {
-        stepId,
-        messages: [
-          {
-            id: 'call-1',
-            role: 'assistant',
-            content: { kind: 'toolcall', call: { ...toolCall, result: { content: 'final' } } },
-            createdAt: Date.now(),
-          },
-          {
-            id: 'msg-1',
-            role: 'assistant',
-            content: { kind: 'text', text: '方案已写入 plan.md' },
-            createdAt: Date.now(),
-          },
-        ],
-      },
-    });
-    expect(machineOkResponseSchema.parse(await putRes.json())).toEqual({ ok: true });
-    const rows = w.s.db
-      .select()
-      .from(messageTable)
-      .where(eq(messageTable.conversationId, buildId))
-      .all();
-    expect(rows).toHaveLength(2);
-    const toolRow = rows.find((r) => r.id === 'call-1')!;
-    expect((toolRow.content as { call: { result: { content: string } } }).call.result.content).toBe(
-      'final',
-    );
-    expect(
-      (
-        await call(w.s.app, 'PUT', upload.url.replace(/^https?:\/\/[^/]+/, ''), {
-          ...cred,
-          body: { stepId, messages: [] },
-        })
-      ).status,
-    ).toBe(404);
-
-    const planUrlsRes = await call(w.s.app, 'POST', `/api/machine/upload-urls/${stepId}`, {
-      ...cred,
-      body: { files: [{ name: PLAN_FILE_NAME }] },
-    });
-    const planUpload = machineUploadUrlsResponseSchema.parse(await planUrlsRes.json()).uploads[0]!;
-    const planPut = await call(w.s.app, 'PUT', planUpload.url.replace(/^https?:\/\/[^/]+/, ''), {
-      ...cred,
-      text: withVerification('# 方案\nContext: 探针\n'),
-      contentType: 'text/markdown',
-    });
-    expect(machineOkResponseSchema.parse(await planPut.json())).toEqual({ ok: true });
-
-    const doneRes = await call(w.s.app, 'POST', `/api/machine/done/${stepId}`, {
-      ...cred,
-      body: {
-        status: 'success',
-        sessionId: 'pi-session-1',
-        usage: [
-          { model: 'stub-gw/stub-model', input: 12, output: 980, cacheRead: 100, cacheWrite: 50 },
-        ],
-        hasChanges: true,
-        generation: claimedGeneration(w.s.db, stepId),
-      },
-    });
-    expect(machineOkResponseSchema.parse(await doneRes.json())).toEqual({ ok: true });
-    expect(todoNow().phase).toBe('confirm');
-    const usage = w.s.db.select().from(tokenUsage).all();
-    expect(usage).toEqual([
-      {
-        buildId,
-        model: 'stub-gw/stub-model',
-        input: 12,
-        output: 980,
-        cacheRead: 100,
-        cacheWrite: 50,
-        costInput: null,
-        costOutput: null,
-        costCacheRead: null,
-        costCacheWrite: null,
-        costTotal: null,
-      },
-    ]);
-
-    const confirmRes = await call(w.s.app, 'POST', `/api/builds/${buildId}/steps`, {
-      body: { action: 'confirm' },
-    });
-    expect(confirmRes.status).toBe(202);
-    const { body: claim2 } = await w.claim();
-    const step2 = claimedStepSchema.parse(claim2.step);
-    expect(step2.step.kind).toBe('build');
-    expect(step2.session).toEqual({ action: 'continue', sessionId: 'pi-session-1' });
-    expect(todoNow().phase).toBe('building');
-
-    await call(w.s.app, 'POST', `/api/machine/done/${step2.step.id}`, {
-      ...cred,
-      body: {
-        status: 'success',
-        sessionId: 'pi-session-1',
-        hasChanges: true,
-        commit: 'a'.repeat(40),
-        generation: claimedGeneration(w.s.db, step2.step.id),
-      },
-    });
-    expect(todoNow().phase).toBe('done');
-    expect((await w.claim()).body.step).toBeNull();
-
-    const mergeRes = await call(w.s.app, 'POST', `/api/builds/${buildId}/merge`, { body: {} });
-    expect(mergeRes.status).toBe(202);
-    expect(await mergeRes.json()).toEqual({ delegated: true });
-    const { body: claim3 } = await w.claim();
-    const step3 = claimedStepSchema.parse(claim3.step);
-    expect(step3.step.kind).toBe('merge');
-    expect(step3.session.action).toBe('continue');
-    await call(w.s.app, 'POST', `/api/machine/done/${step3.step.id}`, {
-      ...cred,
-      body: {
-        status: 'success',
-        sessionId: 'pi-session-1',
-        generation: claimedGeneration(w.s.db, step3.step.id),
-      },
-    });
-    expect(todoNow().phase).toBe('done');
-    expect(w.s.db.select().from(tokenUsage).all()).toHaveLength(1);
-  });
-
-  test('done failed -> todo failed + build.errorMessage (02 section 4.2 step-level failure has no auto rerun)', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    const { buildId } = await w.startBuild(true);
-    const { body } = await w.claim();
-    const claimed = claimedStepSchema.parse(body.step);
-    const res = await call(w.s.app, 'POST', `/api/machine/done/${claimed.step.id}`, {
-      cred: w.token,
-      body: {
-        status: 'failed',
-        errorMessage: '模型连接失败',
-        generation: claimedGeneration(w.s.db, claimed.step.id),
-      },
-    });
-    expect(res.status).toBe(200);
-    const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, w.todoId)).get()!;
-    expect(todoRow.phase).toBe('failed');
-    const buildRow = w.s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()!;
-    expect(buildRow.errorMessage).toBe('模型连接失败');
-    const stepRow = w.s.db.select().from(stepTable).where(eq(stepTable.id, claimed.step.id)).get()!;
-    expect(stepRow.status).toBe('failed');
-  });
-
-  test('background task rows upsert in place, and rows still running when the step ends become orphaned while settled ones stay', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    await w.startBuild(true);
-    const { body } = await w.claim();
-    const stepId = claimedStepSchema.parse(body.step).step.id;
-    const report = (task: Record<string, unknown>) =>
-      call(w.s.app, 'POST', `/api/machine/tool/${stepId}`, {
-        cred: w.token,
-        body: { kind: 'bg_task', task: { type: 'shell', startedAt: 1, ...task } },
-      });
-    expect(
-      (await report({ taskId: 't1', description: 'npm run dev', status: 'running' })).status,
-    ).toBe(200);
-    expect(
-      (await report({ taskId: 't1', description: 'npm run dev', status: 'running', toolUses: 3 }))
-        .status,
-    ).toBe(200);
-    await report({ taskId: 't2', description: 'sleep 1', status: 'done', endedAt: 5 });
-    const rows = () =>
-      w.s.db
-        .select()
-        .from(messageTable)
-        .all()
-        .filter((row) => (row.content as { kind?: string }).kind === 'bg_task')
-        .map((row) => ({
-          id: row.id,
-          task: (row.content as { task: { status: string; toolUses?: number } }).task,
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id));
-    expect(rows().map((row) => [row.id, row.task.status, row.task.toolUses])).toEqual([
-      [`bg-${stepId}-t1`, 'running', 3],
-      [`bg-${stepId}-t2`, 'done', undefined],
-    ]);
-    await call(w.s.app, 'POST', `/api/machine/done/${stepId}`, {
-      cred: w.token,
-      body: {
-        status: 'failed',
-        errorMessage: 'daemon lost',
-        generation: claimedGeneration(w.s.db, stepId),
-      },
-    });
-    expect(rows().map((row) => [row.id, row.task.status])).toEqual([
-      [`bg-${stepId}-t1`, 'orphaned'],
-      [`bg-${stepId}-t2`, 'done'],
-    ]);
-    expect(
-      (await report({ taskId: 't3', description: 'late retry', status: 'running' })).status,
-    ).toBe(409);
-    expect(rows().find((row) => row.id === `bg-${stepId}-t3`)).toBeUndefined();
-  });
-
-  test('stopping one background task signals the computer running its step; a settled task or a disconnected computer is 409', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    const { buildId } = await w.startBuild(true);
-    const { body } = await w.claim();
-    const stepId = claimedStepSchema.parse(body.step).step.id;
-    for (const [taskId, status] of [
-      ['live', 'running'],
-      ['over', 'done'],
-    ])
-      await call(w.s.app, 'POST', `/api/machine/tool/${stepId}`, {
-        cred: w.token,
-        body: {
-          kind: 'bg_task',
-          task: { taskId, type: 'agent', description: taskId, status, startedAt: 1 },
-        },
-      });
-    const stop = (taskId: string) =>
-      call(w.s.app, 'POST', `/api/builds/${buildId}/tasks/${taskId}/stop`);
-    const disconnected = await stop('live');
-    expect(disconnected.status).toBe(409);
-    expect(await disconnected.json()).toMatchObject({ reason: 'task-computer-offline' });
-    const push = vi.spyOn(w.s.machineHub, 'pushTaskStop').mockReturnValue(true);
-    expect((await stop('live')).status).toBe(202);
-    expect(push).toHaveBeenCalledWith(w.machineId, stepId, 'live');
-    const settled = await stop('over');
-    expect(settled.status).toBe(409);
-    expect(await settled.json()).toMatchObject({ reason: 'nothing-to-stop' });
-    expect((await stop('missing')).status).toBe(409);
-    expect(push).toHaveBeenCalledTimes(1);
-  });
-
-  test('recover returns this machine claimed unfinished steps (journal restores the server-side truth)', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    await w.startBuild(true);
-    const { body } = await w.claim();
-    const claimed = claimedStepSchema.parse(body.step);
-    const res = await call(w.s.app, 'POST', '/api/machine/recover', { cred: w.token });
-    const recovered = machineRecoverResponseSchema.parse(await res.json());
-    expect(recovered.steps.map((s) => s.id)).toEqual([claimed.step.id]);
-  });
-
-  test('another machine step = 404; unknown step = 410 (error shape {error})', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    await w.startBuild(true);
-    const { body } = await w.claim();
-    const claimed = claimedStepSchema.parse(body.step);
-    w.s.db
-      .insert(machineTable)
-      .values(
-        readyMachine({
-          id: 'machine-other',
-          teamId: w.s.team.id,
-          name: 'other',
-          online: false,
-          tokenHash: createHash('sha256').update('other-token').digest('hex'),
-          apiKeyId: null,
-          latestCliVersion: null,
-        }),
-      )
-      .run();
-    const res = await call(w.s.app, 'POST', `/api/machine/heartbeat/${claimed.step.id}`, {
-      cred: 'other-token',
-      body: {},
-    });
-    expect(res.status).toBe(404);
-    expect(Object.keys((await res.json()) as object)).toEqual(['error']);
-    const unknown = await call(w.s.app, 'POST', '/api/machine/heartbeat/nope', {
-      cred: w.token,
-      body: {},
-    });
-    expect(unknown.status).toBe(410);
-  });
-
-  test('#1488 card deletion removes the running steps -> heartbeat 410; steps this machine still holds -> 200', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    await w.startBuild(true);
-    const { body } = await w.claim();
-    const claimed = claimedStepSchema.parse(body.step);
-    const beat = () =>
-      call(w.s.app, 'POST', `/api/machine/heartbeat/${claimed.step.id}`, {
-        cred: w.token,
-        body: {},
-      });
-    expect((await beat()).status).toBe(200);
-    expect((await call(w.s.app, 'DELETE', `/api/todos/${w.todoId}`, { body: {} })).status).toBe(
-      204,
-    );
-    const gone = await beat();
-    expect(gone.status).toBe(410);
-    expect(Object.keys((await gone.json()) as object)).toEqual(['error']);
-  });
-});
-
-describe('claim payload: agent.skillsAllowlist grant + defaultSkill carried (#1169 split fields)', () => {
-  async function claimWith(opts: {
-    defaultSkill?: string | null;
-    skillsAllowlist?: string[] | null;
-  }): Promise<ClaimedStep | null> {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    seedPolicy(w.s, 'session', opts);
-    await w.startBuild(false);
-    const { body } = await w.claim();
-    const step = body.step ? claimedStepSchema.parse(body.step) : null;
-    w.s.dispose();
-    return step;
-  }
-
-  test('checked subset carried verbatim (worker step, no filter no reorder -- filtering is the daemon catalog build responsibility)', async () => {
-    const step = await claimWith({ defaultSkill: 'alpha', skillsAllowlist: ['alpha', 'ghost'] });
-    expect(step).not.toBeNull();
-    expect(step!.agent?.skillsAllowlist).toEqual(['alpha', 'ghost']);
-    expect(step!.agent?.defaultSkill).toBe('alpha');
-  });
-
-  test('null (unrestricted) and [] (explicit all-deny) each carried verbatim -- the two states must not collapse', async () => {
-    const unrestricted = await claimWith({ defaultSkill: null, skillsAllowlist: null });
-    expect(unrestricted).not.toBeNull();
-    expect(unrestricted!.agent?.skillsAllowlist).toBeNull();
-    expect(unrestricted!.agent?.defaultSkill).toBeNull();
-    const denyAll = await claimWith({ skillsAllowlist: [] });
-    expect(denyAll).not.toBeNull();
-    expect(denyAll!.agent?.skillsAllowlist).toEqual([]);
-  });
-
-  test('a never-set agent row (column default) = carries null (unrestricted -- creation default is this ticket default, no longer [] all-deny)', async () => {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    await w.startBuild(false);
-    const { body } = await w.claim();
-    const step = body.step ? claimedStepSchema.parse(body.step) : null;
-    expect(step).not.toBeNull();
-    expect(step!.agent?.skillsAllowlist).toBeNull();
-    expect(step!.agent?.defaultSkill).toBeNull();
-    w.s.dispose();
-  });
-});
-
-describe('claim payload: agent.tools permission switch set passthrough (XMON-77)', () => {
-  async function claimWithTools(tools: string[]): Promise<ClaimedStep | null> {
-    const w = await setupWorld({ claimHoldMs: 200 });
-    seedPolicy(w.s, 'session', { tools });
-    await w.startBuild(false);
-    const { body } = await w.claim();
-    const step = body.step ? claimedStepSchema.parse(body.step) : null;
-    w.s.dispose();
-    return step;
-  }
-
-  test('enabled set carried verbatim (read side wide: legacy residual values also passed through, filtering is not on the claim surface)', async () => {
-    const step = await claimWithTools(['推送分支', '远程 shell']);
-    expect(step).not.toBeNull();
-    expect(step!.agent?.tools).toEqual(['推送分支', '远程 shell']);
-  });
-
-  test('all-off = carries [] (least-privilege same law as skills; default kept for legacy server fail-open)', async () => {
-    const step = await claimWithTools([]);
-    expect(step).not.toBeNull();
-    expect(step!.agent?.tools).toEqual([]);
   });
 });

@@ -1,8 +1,6 @@
 import type { PickModelBody, UsableFavorite } from '@cairn/shared';
-import { cn } from 'cn';
 import type { ReactNode } from 'react';
 import { type ModelChoiceScope, useModelChoices, usePickModel } from '../api/model-choices.js';
-import { REPLY_CHIP_CLS } from '../chief/quick-replies.js';
 import { Button } from '../components/ui/button.js';
 import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
@@ -56,8 +54,6 @@ function ModelChoiceChips({
     );
   });
 }
-
-export const MODEL_CHOICE_CHIP_CLS = cn(REPLY_CHIP_CLS, 'w-auto');
 
 export function ModelChoices({
   scope,

@@ -458,7 +458,7 @@ const cases = [
     },
   ],
   [
-    'no current case creates an agent without machineId (ADR 0019)',
+    'no current case creates an agent without machineId (the home-machine binding rule)',
     () => {
       const broken = [];
       for (const [feature, entry] of Object.entries(REGISTRY.features)) {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { runListQuerySchema } from '@cairn/shared';
 import type { Hono } from 'hono';
 import type { AppContext } from './context.js';
@@ -14,7 +15,9 @@ export function registerRunRoutes(app: Hono, ctx: AppContext): void {
     const teamId = c.req.param('id');
     requireTeam(ctx, teamId);
     const download = c.req.query('download') === '1';
-    const trace = readRunTrace(ctx.db, teamId, c.req.param('runId'), download);
+    const trace = readRunTrace(ctx.db, teamId, c.req.param('runId'), download, {
+      streamsDir: join(ctx.homeDir, 'streams'),
+    });
     if (!download) {
       const etag = `"${createHash('sha256').update(JSON.stringify(trace)).digest('hex')}"`;
       const headers = { ...NO_STORE, etag };
@@ -41,14 +44,19 @@ export function registerRunRoutes(app: Hono, ctx: AppContext): void {
     requireTeam(ctx, teamId);
     const query = parseWith(runListQuerySchema, c.req.query(), 'runs query');
     return c.json(
-      listRuns(ctx.db, teamId, {
-        thread: query.thread,
-        todo: query.todo,
-        limit: query.limit,
-        before: query.before,
-        problems: query.problems === '1',
-        includeCounts: query.includeCounts === '1',
-      }),
+      listRuns(
+        ctx.db,
+        teamId,
+        {
+          thread: query.thread,
+          todo: query.todo,
+          limit: query.limit,
+          before: query.before,
+          problems: query.problems === '1',
+          includeCounts: query.includeCounts === '1',
+        },
+        { streamsDir: join(ctx.homeDir, 'streams') },
+      ),
       200,
       NO_STORE,
     );

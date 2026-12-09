@@ -1,18 +1,6 @@
-import type {
-  ChatChart,
-  DiffGlance,
-  FsListResult,
-  ProjectRecord,
-  TodoRecord as SharedTodoRecord,
-} from '@cairn/shared';
+import type { ChatChart, DiffGlance, FsListResult, ProjectRecord } from '@cairn/shared';
 import type { ChiefQuestionItem } from '../chief/question-item.js';
-import type {
-  ChangesContent,
-  DocBlock,
-  FixtureSet,
-  TodoRecord,
-  TranscriptItem,
-} from '../fixtures/records.js';
+import type { FixtureSet, TodoRecord } from '../fixtures/records.js';
 import type { MentionGroups } from '../overlay/mention-token.js';
 
 export const NOW = Date.parse('2026-10-31T14:00:00+08:00');
@@ -203,142 +191,6 @@ export const BOARD_FIXTURE: FixtureSet = {
   projectNames: { [PROJECT]: PROJECT_TITLE },
 };
 
-export const TRANSCRIPT_WORK: Extract<TranscriptItem, { kind: 'work' }> = {
-  kind: 'work',
-  id: 'work-1',
-  steps: [
-    {
-      kind: 'think',
-      id: 's1',
-      text: 'The badge reads the branch from the card, not from the latest build.',
-      seconds: 4,
-    },
-    {
-      kind: 'call',
-      id: 's2',
-      action: 'read',
-      label: 'Read',
-      target: 'apps/web/src/board/todo-card.tsx L1-120',
-      output: null,
-      error: false,
-      running: false,
-      unfinished: false,
-      seconds: 1,
-    },
-    {
-      kind: 'call',
-      id: 's3',
-      action: 'search',
-      label: 'Search',
-      target: 'latestBuildId',
-      output: '6 matches in 4 files',
-      error: false,
-      running: false,
-      unfinished: false,
-      seconds: 1,
-    },
-    {
-      kind: 'call',
-      id: 's4',
-      action: 'edit',
-      label: 'Edit',
-      target: 'apps/web/src/board/todo-card.tsx',
-      diff: { added: 6, removed: 2 },
-      changes: {
-        removed: ['const branch = todo.branch;'],
-        added: ['const branch = build?.branch ?? null;'],
-      },
-      output: null,
-      error: false,
-      running: false,
-      unfinished: false,
-      seconds: 2,
-    },
-    {
-      kind: 'call',
-      id: 's5',
-      action: 'run',
-      label: 'Run',
-      command: 'pnpm exec vitest run board',
-      output: '1 failed, 41 passed',
-      error: true,
-      running: false,
-      unfinished: false,
-      seconds: 18,
-    },
-    {
-      kind: 'call',
-      id: 's6',
-      action: 'run',
-      label: 'Run',
-      command: 'pnpm exec vitest run board',
-      output: null,
-      error: false,
-      running: true,
-      unfinished: false,
-      seconds: null,
-    },
-  ],
-};
-
-export const PLAN_DOC: DocBlock[] = [
-  { kind: 'head', segments: [{ text: 'Goal' }] },
-  {
-    kind: 'para',
-    segments: [
-      { text: 'Cards show the branch of the ' },
-      { text: 'latest build', style: 'strong' },
-      { text: ', not the one stored on the task.' },
-    ],
-  },
-  { kind: 'head', segments: [{ text: 'Steps' }] },
-  {
-    kind: 'bullet',
-    segments: [{ text: 'Read the branch from ' }, { text: 'useBuild', style: 'code' }],
-  },
-  {
-    kind: 'bullet',
-    segments: [
-      { text: 'Keep the badge hidden while ' },
-      {
-        text: 'Fix the stale branch badge on cards',
-        style: 'mention',
-        mentionKind: 'todo',
-        mentionId: 'gallery-44',
-      },
-      { text: ' is still building' },
-    ],
-  },
-];
-
-export const CHANGES: ChangesContent = {
-  expanded: true,
-  files: [
-    {
-      path: 'apps/web/src/board/todo-card.tsx',
-      added: 2,
-      removed: 1,
-      hunks: [
-        {
-          header: '@@ -88,7 +88,8 @@',
-          lines: [
-            { kind: 'context', text: '  const face = cardFace(todo);', oldNo: 88, newNo: 88 },
-            { kind: 'del', text: '  const branch = todo.branch;', oldNo: 89 },
-            { kind: 'add', text: '  const build = useBuild(todo.latestBuildId);', newNo: 89 },
-            { kind: 'add', text: '  const branch = build?.branch ?? null;', newNo: 90 },
-            {
-              kind: 'context',
-              text: "  const queued = todo.phase === 'queued';",
-              oldNo: 90,
-              newNo: 91,
-            },
-          ],
-        },
-      ],
-    },
-  ],
-};
-
 export const MENTION_GROUPS: MentionGroups = {
   todo: [],
   skill: [
@@ -430,24 +282,6 @@ export function fsListing(path: string): FsListResult {
             { name: 'scratch', git: false },
             { name: '.config', git: false },
           ],
-  };
-}
-
-export function sharedTodo(patch: {
-  id?: string;
-  title: string;
-  sourceKind: SharedTodoRecord['sourceKind'];
-  sourceRef: string | null;
-}): SharedTodoRecord {
-  return {
-    ...todo({ title: patch.title, phase: 'todo', ...(patch.id != null ? { id: patch.id } : {}) }),
-    sourceKind: patch.sourceKind,
-    sourceRef: patch.sourceRef,
-    createdBy: null,
-    ownerId: null,
-    sourceBuildId: null,
-    owner: null,
-    output: 'code',
   };
 }
 

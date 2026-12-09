@@ -8,7 +8,6 @@ import {
   BRAND_SLOTS,
   boardColumnFor,
   CLAIM_BACKOFF_CAP_MS,
-  CLAIM_POLL_INTERVAL_MS,
   CLI_COMMANDS,
   CONFIG_KINDS,
   canBoardDrop,
@@ -40,6 +39,7 @@ import {
   PI_STREAM_EVENTS,
   PUBLISHED_PACKAGES,
   RECORD_SCHEMAS,
+  ROUTE_USES,
   remoteToolDefSchema,
   SECRET_BOX_ENVELOPE_VERSION,
   SSE_CHANNELS,
@@ -117,32 +117,22 @@ describe('phase values authoritative single source (02 §4.1, locked)', () => {
 });
 
 describe('machine protocol (02 §5, r3 §1.6)', () => {
-  it('has the 18 machine-face endpoints', () => {
-    expect(MACHINE_ENDPOINTS).toHaveLength(18);
+  it('has the 9 machine-face endpoints', () => {
+    expect(MACHINE_ENDPOINTS).toHaveLength(9);
     expect(MACHINE_ENDPOINTS.map((e) => e.path)).toEqual([
       '/api/machine/enroll',
       '/api/machine/enroll/start',
       '/api/machine/enroll/poll',
       '/api/machine/me',
       '/api/machine/presence',
-      '/api/machine/rate-limit',
-      '/api/machine/recover',
-      '/api/machine/tasks/claim',
-      '/api/machine/workspaces/reclaimable',
       '/api/machine/computer-skills',
       '/api/machine/computer-skills/files',
       '/api/machine/stream',
-      '/api/machine/heartbeat/{stepId}',
-      '/api/machine/tool/{stepId}',
-      '/api/machine/token/{stepId}',
-      '/api/machine/upload-urls/{stepId}',
       '/api/machine/computer/{callId}',
-      '/api/machine/done/{stepId}',
     ]);
   });
 
   it('pins the observed cadence and retry budgets', () => {
-    expect(CLAIM_POLL_INTERVAL_MS).toBe(75_000);
     expect(CLAIM_BACKOFF_CAP_MS).toBe(30_000);
     expect(STREAM_TIMEOUTS_MS).toEqual({
       streamFirstEvent: 300_000,
@@ -150,6 +140,11 @@ describe('machine protocol (02 §5, r3 §1.6)', () => {
       streamBodyTimeout: 540_000,
     });
     expect(ORPHAN_WORKTREE_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  });
+
+  it('compaction is a stream event, not a model routing slot', () => {
+    expect(ROUTE_USES).toEqual(['coordinator', 'session', 'review']);
+    expect(PI_STREAM_EVENTS).toContain('compaction');
   });
 
   it('pi stream event vocabulary is the 17-item bundle extraction (02 §5.6)', () => {
@@ -515,7 +510,7 @@ describe('brand slots (02 §5.8 consolidation + replacement plan §2 canonical r
 
 describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; #310 +attachment; #319 +branch_sync; spec 12 +github_connection; spec 13 −skill −mcp_server; XMON-109 +skill_audit; XMON-108 +shell_command; #1029 −document_diff; #1137 +webhook_token; #1404 +gate_*; #1491 +autonomy_state +member_activity; #1686 +push_subscription; #2243 +claude_subscription; +devin_subscription; #2233 +queued_message; #2592 +chief_report +retro_proposal; D75 +computer +computer_call; #2501 +client_message; 5346 −chief_report −retro_proposal; seq-13 +computer_browser_lease; −computer_browser_lease; 5349 −chief_summary; 5348 −harness_* −thread_*; seq-11 +external_effect +im_seen_inbound +im_turn_origin; +phone; −autonomy_state −member_activity −schedule_report; +pairing_request; +memory_write_receipt; −pairing_request; +skill_state)', () => {
   it('DB table registry keeps schedules and drops whats_new, webhook_token, shell_command, and memory_candidate (#1796)', () => {
-    expect(DB_TABLES).toHaveLength(93);
+    expect(DB_TABLES).toHaveLength(83);
     expect(DB_TABLES).toContain('skill_state');
     expect(INTERNAL_ONLY_TABLES).toContain('skill_state');
     expect(DB_TABLES).toContain('skill_learning_event');
@@ -547,8 +542,8 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
       expect(DB_TABLES).toContain(table);
       expect(INTERNAL_ONLY_TABLES).toContain(table);
     }
-    expect(DB_TABLES).toContain('coordinator_run');
-    expect(INTERNAL_ONLY_TABLES).toContain('coordinator_run');
+    expect(DB_TABLES).not.toContain('coordinator_run');
+    expect(INTERNAL_ONLY_TABLES).not.toContain('coordinator_run');
     expect(DB_TABLES).toContain('coordinator_input');
     expect(INTERNAL_ONLY_TABLES).toContain('coordinator_input');
     expect(DB_TABLES).toContain('coordinator_turn_snapshot');
@@ -561,8 +556,17 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
     expect(INTERNAL_ONLY_TABLES).not.toContain('feature_flag');
     expect(INTERNAL_ONLY_TABLES).not.toContain('chief_report');
     expect(INTERNAL_ONLY_TABLES).not.toContain('retro_proposal');
-    expect(DB_TABLES).toContain('queued_message');
-    expect(INTERNAL_ONLY_TABLES).toContain('queued_message');
+    for (const retired of [
+      'step',
+      'steer_pending',
+      'step_route',
+      'stop_pending',
+      'queued_message',
+      'step_usage',
+    ]) {
+      expect(DB_TABLES).not.toContain(retired);
+      expect(INTERNAL_ONLY_TABLES).not.toContain(retired);
+    }
     expect(DB_TABLES).toContain('claude_subscription');
     expect(INTERNAL_ONLY_TABLES).toContain('claude_subscription');
     expect(DB_TABLES).toContain('autonomous_merge_admission');
@@ -574,7 +578,6 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
     expect(JOIN_ONLY_TABLES).toEqual(['todo_github_label']);
     expect(DB_TABLES).toContain('chief');
     expect(DB_TABLES).toContain('attachment');
-    expect(DB_TABLES).toContain('stop_pending');
     expect(DB_TABLES).toContain('github_connection');
     expect(DB_TABLES).toContain('schedule');
     expect(DB_TABLES).not.toContain('schedule_report');
@@ -622,8 +625,8 @@ describe('record projection (01 §6 / 03 M1; M4a +chief; M7 #308 +stop_pending; 
     }
   });
 
-  it('record shapes cover exactly the 20 wire tables (joins and internal tables have none; skill and mcp_server are projections with no table slot)', () => {
-    expect(Object.keys(RECORD_SCHEMAS)).toHaveLength(20);
+  it('record shapes cover exactly the 19 wire tables (joins and internal tables have none; skill and mcp_server are projections with no table slot)', () => {
+    expect(Object.keys(RECORD_SCHEMAS)).toHaveLength(19);
     expect(Object.keys(RECORD_SCHEMAS)).toEqual(
       DB_TABLES.filter(
         (t) =>
@@ -692,17 +695,17 @@ describe('thinking-level capability read surface (XMON-16 / #499 B3 ruling A)', 
 });
 
 describe('machine wire (02 §5 canonical, wire layer enters CI)', () => {
-  it('MACHINE_WIRE covers exactly the 18 endpoint paths (single source)', () => {
-    expect(MACHINE_WIRE).toHaveLength(18);
+  it('MACHINE_WIRE covers exactly the 9 endpoint paths (single source)', () => {
+    expect(MACHINE_WIRE).toHaveLength(9);
     expect(MACHINE_WIRE.map((w) => w.path)).toEqual(MACHINE_ENDPOINTS.map((e) => e.path));
   });
 
-  it('claim/stream verbs match observed evidence (long-poll claim + SSE stream)', () => {
+  it('enroll/stream verbs match observed evidence (enroll POST + SSE stream)', () => {
     const byPath = Object.fromEntries(MACHINE_WIRE.map((w) => [w.path, w.method]));
-    expect(byPath['/api/machine/tasks/claim']).toBe('POST');
+    expect(byPath['/api/machine/enroll']).toBe('POST');
     expect(byPath['/api/machine/stream']).toBe('GET');
     expect(byPath['/api/machine/me']).toBe('GET');
-    expect(byPath['/api/machine/token/{stepId}']).toBe('GET');
+    expect(byPath['/api/machine/computer-skills']).toBe('POST');
   });
 });
 

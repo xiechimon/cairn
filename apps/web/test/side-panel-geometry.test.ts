@@ -36,7 +36,8 @@ describe('unified side-panel geometry across all pane kinds', () => {
         threadBeside: false,
       });
       expect(maxLayout.fullWidth).toBe(true);
-      expect(maxLayout.chatClass).toBe('hidden');
+      expect(maxLayout.chatClass).toBe('invisible pointer-events-none');
+      expect(maxLayout.chatInert).toBe(true);
 
       const restored = resolveSidePanelLayout({
         pane,
@@ -49,6 +50,7 @@ describe('unified side-panel geometry across all pane kinds', () => {
       expect(restored.fullWidth).toBe(false);
       expect(restored.panelWidth).toBe(520);
       expect(restored.chatClass).toBe('');
+      expect(restored.chatInert).toBe(false);
     }
   });
 
@@ -62,7 +64,8 @@ describe('unified side-panel geometry across all pane kinds', () => {
       threadBeside: false,
     });
     expect(focusedPanel.fullWidth).toBe(true);
-    expect(focusedPanel.chatClass).toBe('hidden');
+    expect(focusedPanel.chatClass).toBe('invisible pointer-events-none');
+    expect(focusedPanel.chatInert).toBe(true);
     expect(focusedPanel.panelHidden).toBe(false);
 
     const focusedChat = resolveSidePanelLayout({
@@ -74,6 +77,7 @@ describe('unified side-panel geometry across all pane kinds', () => {
       threadBeside: false,
     });
     expect(focusedChat.chatClass).toBe('');
+    expect(focusedChat.chatInert).toBe(false);
     expect(focusedChat.panelHidden).toBe(true);
   });
 });

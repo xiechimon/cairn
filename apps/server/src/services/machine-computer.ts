@@ -34,15 +34,7 @@ import {
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { runAfterCommit } from '../db/commit-effects.js';
-import {
-  chiefMessage,
-  chiefThread,
-  computer,
-  computerCall,
-  machine,
-  step,
-  user,
-} from '../db/schema.js';
+import { chiefMessage, chiefThread, computer, computerCall, machine, user } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { attachCoordinatorFile } from './agent-attachments.js';
@@ -129,13 +121,13 @@ import {
 } from './coordinator-workspace.js';
 import type { TeamStreamHub } from './events.js';
 import { isOwner } from './instance-owner.js';
-import { type MachineDeps, ownedStepRow, upsertChiefRow } from './machine-deps.js';
+import { type MachineDeps, ownedStepRow, type StepRow, upsertChiefRow } from './machine-deps.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
 import { ownComputerTarget, workspaceCwdRefusal } from './own-computer.js';
 import { sendMustReachAlert } from './push-alerts.js';
 import { refuseRestrictedTurnTool, turnForcesOutboundApproval } from './report-turn.js';
-import { attachToolImage, withImageHandles } from './tool-images.js';
+import { attachToolImage } from './tool-images.js';
 import { localeOfTeam, localeOfUser } from './user-locale.js';
 
 export {
@@ -363,9 +355,8 @@ function backgroundShellCancelResult(
     throw new HttpError(404, `background shell call ${targetCallId} not found`);
   }
   const bgThreadId = backgroundThreadIdOfParams(targetRow.params);
-  const ownerStep = db.select().from(step).where(eq(step.id, targetRow.stepId)).get();
-  const targetThreadId =
-    bgThreadId ?? (ownerStep ? (computerThreadOf(db, ownerStep)?.id ?? null) : null);
+  // The legacy `step` table is retired; only an explicit bg thread can scope it.
+  const targetThreadId = bgThreadId;
   if (targetThreadId !== thread.id) {
     throw new HttpError(403, 'cannot cancel a computer call belonging to another conversation');
   }
@@ -470,21 +461,6 @@ export function receiveComputerFrames(
   const result = db.transaction((tx) => {
     const row = tx.select().from(computerCall).where(eq(computerCall.id, callId)).get();
     if (!row || row.machineId !== machineId) throw new HttpError(404, 'computer call not found');
-    if (row.state === 'dispatched' || row.state === 'running') {
-      const owner = tx
-        .select({ status: step.status })
-        .from(step)
-        .where(eq(step.id, row.stepId))
-        .get();
-      const keepBackgrounded = owner?.status === 'done' && isBackgroundedComputerCall(row);
-      if (owner && owner.status !== 'claimed' && !keepBackgrounded) {
-        tx.update(computerCall)
-          .set({ state: 'cancelled', errorDelivery: 'unknown' })
-          .where(eq(computerCall.id, callId))
-          .run();
-        row.state = 'cancelled';
-      }
-    }
     const ordered = [...frames].sort((a, b) => a.seq - b.seq);
     if (new Set(ordered.map((f) => f.seq)).size !== ordered.length) {
       throw new HttpError(400, 'computer frames repeat a sequence number');
@@ -975,9 +951,8 @@ async function holdTakeover(
   try {
     for (;;) {
       const call = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
-      const owner = db.select().from(step).where(eq(step.id, stepId)).get();
       const row = db.select().from(computer).where(eq(computer.id, target.id)).get();
-      if (call?.state !== 'running' || owner?.status !== 'claimed' || !row) break;
+      if (call?.state !== 'running' || !row) break;
       if (
         row.controlHolder === 'none' &&
         fenceAtStart !== undefined &&
@@ -1029,11 +1004,7 @@ export async function forwardComputerCall(
   body: MachineComputerRelayBody,
   opts: RelayOptions = {},
 ): Promise<ComputerRelayResult> {
-  const result = await relayComputerCall(deps, machineId, stepId, body, opts);
-  const stepRow = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-  return stepRow === undefined
-    ? result
-    : withImageHandles(deps.db, stepRow, body.toolCallId, result);
+  return relayComputerCall(deps, machineId, stepId, body, opts);
 }
 
 async function relayComputerCall(
@@ -1327,7 +1298,7 @@ async function withNoBrowserLine(
 
 interface DispatchRequest {
   thread: ComputerThread;
-  stepRow: typeof step.$inferSelect;
+  stepRow: StepRow;
   toolCallId: string;
   tool: ComputerTool;
   params: Record<string, unknown>;
@@ -1617,7 +1588,7 @@ function activeMachineComputerCall(
   machineId: string,
   callId: string,
   expectedTool: 'stage_attachment' | 'attach_file',
-): { callRow: CallRow; stepRow: typeof step.$inferSelect } {
+): { callRow: CallRow; stepRow: StepRow } {
   const row = db.select().from(computerCall).where(eq(computerCall.id, callId)).get();
   if (!row || row.machineId !== machineId || row.tool !== expectedTool) {
     throw new HttpError(404, 'computer call not found');
@@ -1628,11 +1599,9 @@ function activeMachineComputerCall(
   if (row.deadlineAt <= nowMs()) {
     throw new HttpError(409, 'computer call deadline expired');
   }
-  const stepRow = db.select().from(step).where(eq(step.id, row.stepId)).get();
-  if (stepRow?.kind !== 'chief' || stepRow.status !== 'claimed') {
-    throw new HttpError(409, `${expectedTool} requires a claimed Coordinator turn`);
-  }
-  return { callRow: row, stepRow };
+  // The legacy `step` table is retired, so a claimed Coordinator turn cannot be
+  // resolved from the call's step id.
+  throw new HttpError(409, `${expectedTool} requires a claimed Coordinator turn`);
 }
 
 export function computerCallDownloadAttachment(
@@ -1693,7 +1662,7 @@ export function computerCallUploadAttachment(
 
 export async function stageTurnAttachments(
   deps: MachineDeps,
-  stepRow: typeof step.$inferSelect,
+  stepRow: StepRow,
   threadRow: typeof chiefThread.$inferSelect,
   prompt: string,
   signal?: AbortSignal,

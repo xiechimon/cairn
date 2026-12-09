@@ -1,8 +1,6 @@
 import { type ProviderConfig, redactSecrets, type SecretBox } from '@cairn/shared';
 import { isLoopbackHost } from '@cairn/shared/loopback';
-import { and, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { routingRule } from '../db/schema.js';
 import { coordinatorRoute } from '../services/coordinator-route.js';
 import { stepRuntimeFor } from '../services/dispatch-eligibility.js';
 import { openProviderKey } from '../services/providers.js';
@@ -10,7 +8,6 @@ import {
   coordinatorRuleFor,
   defaultCoordinatorChoice,
   keylessEndpoint,
-  resolveRuleProvider,
   subscriptionModelUsable,
 } from '../services/routing-rules.js';
 
@@ -70,15 +67,6 @@ function routeFromOpened(
   };
 }
 
-function explicitCompactionRule(db: Db, teamId: string) {
-  const stored = db
-    .select()
-    .from(routingRule)
-    .where(and(eq(routingRule.teamId, teamId), eq(routingRule.use, 'compaction')))
-    .get();
-  return stored === undefined ? null : resolveRuleProvider(db, stored, true);
-}
-
 function httpRoute(
   deps: CredentialDeps,
   teamId: string,
@@ -113,11 +101,6 @@ export function backgroundModelRoute(
   teamId: string,
   projectId: string | null,
 ): BackgroundRoute | null {
-  const rule = explicitCompactionRule(deps.db, teamId);
-  if (rule !== null) {
-    const route = httpRoute(deps, teamId, rule.provider, rule.modelId, rule.thinkingLevel ?? null);
-    if (route !== null) return { kind: 'http', route };
-  }
   const chat = coordinatorRuleFor(deps.db, teamId, projectId);
   if (chat !== null && chat.modelId !== '') {
     if (stepRuntimeFor(chat.provider) === 'pi') {
@@ -167,19 +150,7 @@ export function coordinatorProviders(
         ? null
         : routeOf(deps, teamId, rule.provider, rule.modelId, rule.thinkingLevel ?? null);
   if (router === null) return null;
-  const compaction = explicitCompactionRule(deps.db, teamId);
-  const compactionRoute =
-    compaction === null
-      ? null
-      : routeOf(
-          deps,
-          teamId,
-          compaction.provider,
-          compaction.modelId,
-          compaction.thinkingLevel ?? null,
-        );
-  const summary = compactionRoute ?? { ...router, thinkingLevel: null };
-  return { router, summary };
+  return { router, summary: { ...router, thinkingLevel: null } };
 }
 
 export function coordinatorApiKey(

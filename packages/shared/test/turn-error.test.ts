@@ -55,7 +55,7 @@ describe('turnErrorKind names the failure from the stored raw text', () => {
     ['Coordinator turn ended: model_error "Connection error."', 'connect'],
     ['Failed to fetch team settings', 'connect'],
     ['Coordinator turn ended: model_error "401: {\\"message\\":\\"Invalid API key\\"}"', 'key'],
-    ['Coordinator turn ended: model_error "403: model not available in your region"', 'model'],
+    ['Coordinator turn ended: model_error "403: model not available in your region"', 'key'],
     [
       'Coordinator turn ended: model_error "429: {\\"error\\":{\\"type\\":\\"insufficient_quota\\"}}"',
       'quota',
@@ -119,7 +119,7 @@ describe('every failure classifier reads the same connection wording as a networ
   test.each([
     ['Failed to fetch team settings: 401 Unauthorized', 'key', 'auth'],
     ['Failed to fetch team settings: Unauthorized', 'key', 'unknown'],
-    ['Failed to fetch team settings: status:403 Forbidden', 'model', 'auth'],
+    ['Failed to fetch team settings: status:403 Forbidden', 'key', 'auth'],
     ['Failed to fetch team settings: 429 Too Many Requests', 'busy', 'rate_limit'],
     ['Failed to fetch team settings: 502 Bad Gateway', 'provider', 'server_error'],
     ['Failed to fetch team settings: 400 Bad Request', 'provider', 'unknown'],

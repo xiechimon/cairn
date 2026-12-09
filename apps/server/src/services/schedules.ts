@@ -3,26 +3,22 @@ import type {
   PatchScheduleBody,
   ScheduleKind,
   ScheduleRecord,
+  StepKind,
   UpdateScheduleBody,
   UserRecord,
 } from '@cairn/shared';
 import {
-  ACTIVE_STEP_STATUSES,
   classifyStepFailure,
   isChiefSideThreadId,
   isProviderOutage,
-  quickRepliesRowId,
   type ServerNotice,
   serverNotice,
-  transcriptPromptRowId,
 } from '@cairn/shared';
 import { CronExpressionParser } from 'cron-parser';
 import {
   and,
   desc,
   eq,
-  gte,
-  inArray,
   isNotNull,
   isNull,
   like,
@@ -37,6 +33,7 @@ import type { Db } from '../db/client.js';
 import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { databaseIdentity } from '../db/identity.js';
 import {
+  automationRun,
   build,
   chiefMessage,
   chiefThread,
@@ -44,21 +41,21 @@ import {
   message,
   project,
   schedule,
-  step,
-  stepSchedule,
-  stepScheduleOutcome,
   todo,
 } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { newWebhookToken, webhookSecretOf } from '../lib/webhook-token.js';
+import {
+  automationTriggerKey,
+  evaluateAutomationIngress,
+  settleAutomationRun,
+} from './automation-pipeline.js';
 import type { TeamStreamHub } from './events.js';
 import { projectOfTodo } from './git.js';
 import { notifyScheduleRun } from './notifications.js';
 import { outsideArchivedProject } from './project-visibility.js';
 import type { VapidKeys } from './push.js';
-import { readSchedule, writeSchedule } from './step-groups/schedule.js';
-import { pendingWorkerQuestions } from './worker-question-store.js';
 
 export interface ScheduleDeps extends CommitEffects {
   db: Db;
@@ -67,6 +64,16 @@ export interface ScheduleDeps extends CommitEffects {
 }
 
 type ScheduleRow = typeof schedule.$inferSelect;
+
+// The legacy `step` table is retired; this is the shape legacy callers still
+// hand to schedule helpers.
+type ScheduleStepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  claimedAt: number | null;
+  createdAt: number;
+};
 
 export const WORKER_SCHEDULE_MIN_INTERVAL_MS = 60_000;
 
@@ -186,6 +193,14 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
       lastRunStatus: row.lastRunStatus,
       lastRunError: row.lastRunError,
       pausedReason: row.pausedReason,
+      precheckCommand: row.precheckCommand,
+      precheckTimeoutMs: row.precheckTimeoutMs,
+      consecutiveFailures: row.consecutiveFailures,
+      retryCount: row.retryCount,
+      lastTriggerKey: row.lastTriggerKey,
+      lastPrecheckAt: row.lastPrecheckAt,
+      lastPrecheckExitCode: row.lastPrecheckExitCode,
+      lastPrecheckError: row.lastPrecheckError,
       triggerSpec: row.triggerSpec,
       webhookMasked: row.webhookMasked,
       webhookLastUsedAt: row.webhookLastUsedAt,
@@ -234,6 +249,14 @@ export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): Schedule
     lastRunStatus: row.lastRunStatus,
     lastRunError: row.lastRunError,
     pausedReason: row.pausedReason,
+    precheckCommand: row.precheckCommand,
+    precheckTimeoutMs: row.precheckTimeoutMs,
+    consecutiveFailures: row.consecutiveFailures,
+    retryCount: row.retryCount,
+    lastTriggerKey: row.lastTriggerKey,
+    lastPrecheckAt: row.lastPrecheckAt,
+    lastPrecheckExitCode: row.lastPrecheckExitCode,
+    lastPrecheckError: row.lastPrecheckError,
     triggerSpec: row.triggerSpec,
     webhookMasked: row.webhookMasked,
     webhookLastUsedAt: row.webhookLastUsedAt,
@@ -319,8 +342,12 @@ export function createSchedule(
     input.kind === 'webhook'
       ? webhookSecretOf(options.webhookToken ?? newWebhookToken().token)
       : null;
+  const triggerSpec = isTriggerKind(input.kind) ? (input.triggerSpec ?? null) : null;
+  const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
   const nextRunAt = isTriggerKind(input.kind)
-    ? null
+    ? waitTimeoutMs !== undefined
+      ? now + waitTimeoutMs
+      : null
     : computeNextRunAt(input.kind, at, tz, now, cron);
   const values = {
     id,
@@ -334,7 +361,7 @@ export function createSchedule(
     prompt: input.prompt ?? '',
     enabled: input.enabled ?? true,
     tz,
-    triggerSpec: input.kind === 'event' ? input.triggerSpec : null,
+    triggerSpec,
     webhookTokenHash: webhook?.hash ?? null,
     webhookMasked: webhook?.masked ?? null,
     webhookDeliveries: input.kind === 'webhook' ? [] : null,
@@ -348,6 +375,14 @@ export function createSchedule(
     lastRunStepId: null,
     retryNotBefore: null,
     pausedReason: null,
+    precheckCommand: input.precheckCommand ?? null,
+    precheckTimeoutMs: input.precheckTimeoutMs ?? 30_000,
+    consecutiveFailures: 0,
+    retryCount: 0,
+    lastTriggerKey: null,
+    lastPrecheckAt: null,
+    lastPrecheckExitCode: null,
+    lastPrecheckError: null,
     createdBy: input.createdBy,
   };
   if (todoId !== null) {
@@ -407,21 +442,27 @@ export function updateSchedule(
     isWebhook && (existing.kind !== 'webhook' || existing.webhookTokenHash === null || rotate);
   const issuedToken = needsFreshWebhook ? (options.webhookToken ?? newWebhookToken().token) : null;
   const webhook = issuedToken !== null ? webhookSecretOf(issuedToken) : null;
+  const triggerSpec = isTriggerKind(input.kind) ? (input.triggerSpec ?? null) : null;
+  const triggerSpecChanged = JSON.stringify(triggerSpec) !== JSON.stringify(existing.triggerSpec);
   const timingChanged =
     input.kind !== existing.kind ||
     at !== existing.at ||
     cron !== existing.cron ||
     tz !== existing.tz ||
     enabled !== existing.enabled ||
+    triggerSpecChanged ||
     (isWebhook && input.rotateWebhook === true);
+  const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
   const nextRunAt = !enabled
     ? null
     : !timingChanged
       ? existing.nextRunAt
       : isTriggerKind(input.kind)
-        ? existing.kind === input.kind && !rotate
+        ? existing.kind === input.kind && !rotate && !triggerSpecChanged
           ? existing.nextRunAt
-          : null
+          : waitTimeoutMs !== undefined
+            ? now + waitTimeoutMs
+            : null
         : computeNextRunAt(input.kind, at, tz, now, cron);
   const webhookPatch = !isWebhook
     ? {
@@ -448,13 +489,16 @@ export function updateSchedule(
         prompt: input.prompt ?? existing.prompt,
         enabled,
         tz,
-        triggerSpec: input.kind === 'event' ? input.triggerSpec : null,
+        triggerSpec,
         missedRunWindowMs:
           input.missedRunWindowMs !== undefined
             ? input.missedRunWindowMs
             : existing.missedRunWindowMs,
         nextRunAt,
         pausedReason: enabled ? null : existing.pausedReason,
+        precheckCommand:
+          input.precheckCommand !== undefined ? input.precheckCommand : existing.precheckCommand,
+        precheckTimeoutMs: input.precheckTimeoutMs ?? existing.precheckTimeoutMs,
         retryNotBefore: timingChanged && enabled ? null : existing.retryNotBefore,
         ...webhookPatch,
       })
@@ -495,7 +539,9 @@ export function setScheduleEnabled(
       const nextRunAt = isRecurring(row.kind)
         ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
         : isTriggerKind(row.kind)
-          ? null
+          ? row.triggerSpec?.wait?.timeoutMs !== undefined
+            ? now + row.triggerSpec.wait.timeoutMs
+            : null
           : Math.max(row.at ?? now, now);
       deps.db.transaction(() => {
         deps.db
@@ -705,21 +751,7 @@ export function workerScheduleRunHistory(
     .orderBy(desc(build.createdAt), desc(build.id))
     .limit(1)
     .get();
-  const continued = deps.db
-    .select({ createdAt: step.createdAt })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(stepSchedule, eq(stepSchedule.stepId, step.id))
-    .where(and(eq(build.todoId, todoId), isNotNull(stepSchedule.scheduledBy)))
-    .orderBy(desc(step.createdAt), desc(step.id))
-    .limit(1)
-    .get();
-  return {
-    lastRunAt:
-      legacy === undefined && continued === undefined
-        ? null
-        : Math.max(legacy?.createdAt ?? 0, continued?.createdAt ?? 0),
-  };
+  return { lastRunAt: legacy?.createdAt ?? null };
 }
 
 export function scheduleFailureIsTransient(reason: string): boolean {
@@ -741,7 +773,9 @@ export function recordScheduleFailure(
   if (!existing) return;
   if (expectedStepId !== undefined && existing.lastRunStepId !== expectedStepId) return;
   const transient = scheduleFailureIsTransient(reason);
-  const retryNotBefore = transient ? at + 5 * 60_000 : null;
+  const consecutiveFailures = existing.consecutiveFailures + 1;
+  const capped = transient && consecutiveFailures >= 3;
+  const retryNotBefore = transient && !capped ? at + 5 * 60_000 : null;
   const guard =
     expectedStepId === undefined
       ? eq(schedule.id, id)
@@ -752,7 +786,16 @@ export function recordScheduleFailure(
       lastRunStatus: 'failed',
       lastRunError: reason,
       retryNotBefore,
-      ...(transient && existing.chiefThreadId !== null && existing.kind !== 'event'
+      consecutiveFailures,
+      retryCount: transient ? existing.retryCount + 1 : existing.retryCount,
+      ...(capped
+        ? {
+            enabled: false,
+            nextRunAt: null,
+            pausedReason: 'retry_cap',
+          }
+        : {}),
+      ...(transient && !capped && existing.chiefThreadId !== null && existing.kind !== 'event'
         ? {
             nextRunAt:
               existing.nextRunAt === null
@@ -763,6 +806,24 @@ export function recordScheduleFailure(
     })
     .where(guard)
     .run();
+  if (capped) {
+    const latestRun = deps.db
+      .select()
+      .from(automationRun)
+      .where(eq(automationRun.scheduleId, id))
+      .orderBy(desc(automationRun.createdAt), desc(automationRun.id))
+      .limit(1)
+      .get();
+    if (latestRun !== undefined) {
+      deps.db
+        .update(automationRun)
+        .set({ status: 'paused_retry_cap', finishedAt: latestRun.finishedAt ?? at })
+        .where(eq(automationRun.id, latestRun.id))
+        .run();
+    }
+    notifyScheduleClock(deps.db, deps);
+    return;
+  }
   if (!transient) pauseSchedule(deps, id, reason, expectedStepId);
   else notifyScheduleClock(deps.db, deps);
 }
@@ -795,7 +856,11 @@ export function applyMissedRunWindow(deps: ScheduleDeps, row: ScheduleRow, now: 
   return true;
 }
 
-function dispatchEventScheduleClaims(deps: ScheduleDeps, stepRow: typeof step.$inferSelect): void {
+function dispatchEventScheduleClaims(
+  deps: ScheduleDeps,
+  stepRow: ScheduleStepRow,
+  causedByAutomationId?: string,
+): void {
   const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
   if (buildRow === undefined) return;
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
@@ -803,12 +868,8 @@ function dispatchEventScheduleClaims(deps: ScheduleDeps, stepRow: typeof step.$i
   if (todoRow.latestBuildId !== buildRow.id) return;
   const projectRow = projectOfTodo(deps.db, todoRow);
   if (projectRow === undefined || projectRow.archivedAt !== null) return;
-  const stillActive = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, buildRow.id), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .get();
-  if (stillActive !== undefined) return;
+  // Legacy schedule tracking is retired, so there are no remaining active
+  // steps or prior routine runs to filter against.
   const candidates = deps.db
     .select()
     .from(schedule)
@@ -822,20 +883,36 @@ function dispatchEventScheduleClaims(deps: ScheduleDeps, stepRow: typeof step.$i
     )
     .all();
   if (candidates.length === 0) return;
-  const routineStep = deps.db
-    .select({ scheduleId: stepSchedule.scheduleId })
-    .from(step)
-    .innerJoin(stepSchedule, eq(stepSchedule.stepId, step.id))
-    .where(and(eq(step.buildId, buildRow.id), isNotNull(stepSchedule.scheduleId)))
-    .all();
-  const ownRunIds = new Set(
-    routineStep.map((r) => r.scheduleId).filter((id): id is string => id !== null),
-  );
   const now = nowMs();
+  const payload = {
+    topic: 'todo.build.completed',
+    todoId: todoRow.id,
+    projectId: projectRow.id,
+    buildId: buildRow.id,
+    stepId: stepRow.id,
+    status: 'completed',
+  };
   for (const row of candidates) {
     if (row.triggerSpec?.topic !== 'todo.build.completed') continue;
-    if (ownRunIds.has(row.id)) continue;
-    updateNextRunAt(deps, row.id, now);
+    const triggerKey = automationTriggerKey({
+      triggerKind: 'event',
+      deliveryId: buildRow.id,
+      payload,
+    });
+    const decision = evaluateAutomationIngress(deps.db, row, {
+      triggerKind: 'event',
+      triggerKey,
+      causedByAutomationId,
+      payload,
+      now,
+    });
+    if (decision !== 'accept') continue;
+    deps.db
+      .update(schedule)
+      .set({ nextRunAt: now, lastTriggerKey: triggerKey })
+      .where(eq(schedule.id, row.id))
+      .run();
+    notifyScheduleClock(deps.db, deps);
   }
 }
 
@@ -862,61 +939,6 @@ function deliveredSet(db: Db): Set<string> {
 export function recordScheduledDelivery(db: Db, stepId: string | undefined): void {
   if (stepId === undefined || stepId === '') return;
   deliveredSet(db).add(stepId);
-  if (readSchedule(db, stepId).noUpdate === true) {
-    db.transaction((tx) => {
-      writeSchedule(tx, stepId, { noUpdate: false });
-    });
-  }
-}
-
-function hasStepUserDelivery(db: Db, stepRow: typeof step.$inferSelect): boolean {
-  if (deliveredSet(db).has(stepRow.id)) return true;
-  const since = stepRow.claimedAt ?? stepRow.createdAt;
-  if (stepRow.kind === 'chief') {
-    return (
-      db
-        .select({ id: chiefMessage.id })
-        .from(chiefMessage)
-        .where(
-          and(
-            eq(chiefMessage.threadId, stepRow.buildId),
-            gte(chiefMessage.createdAt, since),
-            or(like(chiefMessage.id, 'notice-%'), like(chiefMessage.id, 'ask-%')),
-          ),
-        )
-        .get() !== undefined
-    );
-  }
-  const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (buildRow !== undefined && (buildRow.prNumber !== null || buildRow.prUrl !== null)) {
-    return true;
-  }
-  return pendingWorkerQuestions(db, stepRow.buildId).length > 0;
-}
-
-export function markStepNoUpdate(
-  db: Db,
-  stepId: string | undefined,
-  reason?: string,
-): { ok: true; status: 'no_update'; scheduleId: string; reason: string | null } {
-  if (stepId === undefined || stepId === '') {
-    throw new HttpError(409, 'schedule_no_update requires an active step');
-  }
-  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!stepRow || stepRow.status === 'failed' || stepRow.status === 'stopped') {
-    throw new HttpError(409, 'schedule_no_update cannot run on an inactive or failed step');
-  }
-  const { scheduleId } = readSchedule(db, stepId);
-  if (scheduleId === null) {
-    throw new HttpError(409, 'schedule_no_update is only allowed on a scheduled run');
-  }
-  if (hasStepUserDelivery(db, stepRow)) {
-    throw new HttpError(409, 'schedule_no_update cannot run after user notifications or questions');
-  }
-  db.transaction((tx) => {
-    writeSchedule(tx, stepId, { noUpdate: true });
-  });
-  return { ok: true, status: 'no_update', scheduleId, reason: reason ?? null };
 }
 
 export interface QuietScheduledTurnSet {
@@ -926,28 +948,20 @@ export interface QuietScheduledTurnSet {
 
 export function quietScheduledTurns(db: Db, threadId: string): QuietScheduledTurnSet {
   const rows = db
-    .select({ id: step.id, ownerMessageIds: step.ownerMessageIds })
-    .from(step)
-    .innerJoin(stepScheduleOutcome, eq(stepScheduleOutcome.stepId, step.id))
-    .where(
-      and(
-        eq(step.buildId, threadId),
-        eq(step.kind, 'chief'),
-        eq(step.status, 'done'),
-        eq(stepScheduleOutcome.noUpdate, true),
-      ),
-    )
+    .select({
+      sessionId: automationRun.sessionId,
+      scheduleStepId: schedule.lastRunStepId,
+    })
+    .from(automationRun)
+    .innerJoin(schedule, eq(automationRun.scheduleId, schedule.id))
+    .where(and(eq(schedule.chiefThreadId, threadId), eq(automationRun.status, 'no_update')))
     .all();
   const stepIds = new Set<string>();
-  const messageIds = new Set<string>();
   for (const row of rows) {
-    stepIds.add(row.id);
-    messageIds.add(row.id);
-    messageIds.add(transcriptPromptRowId(row.id));
-    messageIds.add(quickRepliesRowId(row.id));
-    for (const ownerId of row.ownerMessageIds ?? []) messageIds.add(ownerId);
+    if (row.sessionId !== null) stepIds.add(row.sessionId);
+    if (row.scheduleStepId !== null) stepIds.add(row.scheduleStepId);
   }
-  return { stepIds, messageIds };
+  return { stepIds, messageIds: new Set<string>() };
 }
 
 export function quietChiefMessageSql(quiet: QuietScheduledTurnSet): SQL | undefined {
@@ -972,16 +986,12 @@ export function quietChiefMessageSql(quiet: QuietScheduledTurnSet): SQL | undefi
 
 export function settleScheduledStepOutcome(
   db: Db,
-  stepRow: typeof step.$inferSelect,
+  stepRow: ScheduleStepRow,
   status: 'completed' | 'stopped' | 'no_update',
 ): void {
-  const { scheduleId } = readSchedule(db, stepRow.id);
-  if (scheduleId === null) return;
-  const row = db
-    .select()
-    .from(schedule)
-    .where(and(eq(schedule.id, scheduleId), eq(schedule.lastRunStepId, stepRow.id)))
-    .get();
+  // Legacy outcome tracking is retired; resolve the schedule by the live
+  // `schedule.lastRunStepId` marker instead.
+  const row = db.select().from(schedule).where(eq(schedule.lastRunStepId, stepRow.id)).get();
   if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
   db.update(schedule)
     .set({ lastRunStatus: status, lastRunError: null, retryNotBefore: null })
@@ -1015,7 +1025,10 @@ function textFromContent(content: unknown): string {
   return '';
 }
 
-function extractScheduleSummary(db: Db, stepRow: typeof step.$inferSelect): string | null {
+function extractScheduleSummary(
+  db: Db,
+  stepRow: Pick<ScheduleStepRow, 'kind' | 'buildId'>,
+): string | null {
   if (stepRow.kind === 'chief') {
     const rows = db
       .select({ content: chiefMessage.content })
@@ -1099,21 +1112,23 @@ export function notifyScheduleTarget(
 
 export function finishScheduledStep(
   deps: ScheduleDeps & { user: UserRecord },
-  stepRow: typeof step.$inferSelect,
+  stepRow: ScheduleStepRow,
   outcome: { status: 'completed' | 'stopped' } | { status: 'failed'; error: string } = {
     status: 'completed',
   },
 ): void {
-  if (stepRow.kind !== 'chief') dispatchEventScheduleClaims(deps, stepRow);
-  const { scheduleId, noUpdate } = readSchedule(deps.db, stepRow.id);
-  if (scheduleId === null) return;
-  const row = deps.db
-    .select()
-    .from(schedule)
-    .where(and(eq(schedule.id, scheduleId), eq(schedule.lastRunStepId, stepRow.id)))
-    .get();
+  // Legacy schedule tracking is retired; resolve the schedule by the live
+  // `schedule.lastRunStepId` marker instead.
+  const row = deps.db.select().from(schedule).where(eq(schedule.lastRunStepId, stepRow.id)).get();
+  if (stepRow.kind !== 'chief') dispatchEventScheduleClaims(deps, stepRow, row?.id);
   if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
   if (outcome.status === 'failed') {
+    settleAutomationRun(deps.db, {
+      sessionId: stepRow.id,
+      text: '',
+      isDirectUserTurn: false,
+      error: outcome.error,
+    });
     const notice = formatScheduleFailureNotice(outcome.error);
     notifyScheduleTarget(deps, row, notice, null);
     recordScheduleFailure(deps, row.id, outcome.error, nowMs(), stepRow.id);
@@ -1123,11 +1138,12 @@ export function finishScheduledStep(
     settleScheduledStepOutcome(deps.db, stepRow, 'stopped');
     return;
   }
-  if (noUpdate === true) {
-    settleScheduledStepOutcome(deps.db, stepRow, 'no_update');
-    return;
-  }
   const snippet = extractScheduleSummary(deps.db, stepRow);
-  notifyScheduleTarget(deps, row, null, snippet);
-  settleScheduledStepOutcome(deps.db, stepRow, 'completed');
+  const settlement = settleAutomationRun(deps.db, {
+    sessionId: stepRow.id,
+    text: snippet ?? '',
+    isDirectUserTurn: false,
+  });
+  if (!settlement.suppress) notifyScheduleTarget(deps, row, null, snippet);
+  if (settlement.run === null) settleScheduledStepOutcome(deps.db, stepRow, 'completed');
 }

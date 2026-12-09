@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { builtinModelIds } from '../src/coordinator/runtime/provider.js';
 import { provider } from '../src/db/schema.js';
 import { getModelRouting } from '../src/services/model-routing.js';
+import { builtinModelIds } from '../src/services/provider-catalog.js';
 import { testProviderConnection } from '../src/services/provider-test.js';
 import {
   getModelSources,

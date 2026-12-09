@@ -1,7 +1,5 @@
 import {
   chatAttributes,
-  chiefTurnErrorContentSchema,
-  coordinatorTurnAttributes,
   dropMailFence,
   executeToolAttributes,
   GENAI_OPERATION,
@@ -17,9 +15,7 @@ import {
   otelResourceAttributes,
   redactSecrets,
   runtimeBuildAttributes,
-  stepAttributes,
   type TokenCounts,
-  transcriptPromptRowId,
 } from '@cairn/shared';
 import {
   type CairnSpan,
@@ -34,18 +30,11 @@ import {
   parseOtlpTarget,
 } from '@cairn/shared/otel';
 import type { PromptCacheAuditEntry } from '@cairn/shared/prompt-cache-audit';
-import { and, asc, eq, or, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from './db/client.js';
-import { build, chiefMessage, machine, message, schedule, step, todo } from './db/schema.js';
-import { githubUnattributedCounts } from './lib/github-token.js';
-import { parseChiefTrigger } from './services/chief-store.js';
-import { stepRuntimeFor } from './services/dispatch-eligibility.js';
-import { readQuota } from './services/step-groups/quota.js';
-import { readSchedule } from './services/step-groups/schedule.js';
-import { storedStepRoute } from './services/step-route.js';
+import { build, coordinatorInput, todo } from './db/schema.js';
 
 const SCOPE = 'cairn.server';
-const COORDINATOR_TURN_SPAN = 'coordinator turn';
 const tracings = createTracingPool(SCOPE);
 let sealed = false;
 let droppedAfterSeal = 0;
@@ -83,32 +72,6 @@ export async function sealRuntimeOtel(): Promise<void> {
 
 export function spansDroppedBySeal(): number {
   return droppedAfterSeal;
-}
-
-function stepFailureReason(db: Db, row: typeof step.$inferSelect): string | undefined {
-  if (row.kind === 'chief') {
-    const recorded = db
-      .select()
-      .from(chiefMessage)
-      .where(eq(chiefMessage.id, `chief-err-${row.id}`))
-      .get();
-    try {
-      const content =
-        typeof recorded?.content === 'string' ? JSON.parse(recorded.content) : recorded?.content;
-      const parsed = chiefTurnErrorContentSchema.safeParse(content);
-      return parsed.success ? otelErrorMessage(parsed.data.message) : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-  const { scheduleId } = readSchedule(db, row.id);
-  if (scheduleId === null) return undefined;
-  const recorded = db
-    .select()
-    .from(schedule)
-    .where(and(eq(schedule.id, scheduleId), eq(schedule.lastRunStepId, row.id)))
-    .get();
-  return otelErrorMessage(recorded?.lastRunError);
 }
 
 const MAIL_PROVENANCE = /provenance=(mail:[A-Za-z0-9_-]+)/;
@@ -193,125 +156,40 @@ export function emitRuntimeStepSpan(
 ): void {
   const target = runtimeTarget(env);
   if (target === null) return;
-  const row = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!row || row.claimedAt == null) return;
+  const input = db
+    .select({ threadId: coordinatorInput.threadId, createdAt: coordinatorInput.createdAt })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, stepId), eq(coordinatorInput.kind, 'initial')))
+    .orderBy(desc(coordinatorInput.createdAt), desc(coordinatorInput.id))
+    .limit(1)
+    .get();
+  if (input === undefined) return;
+  const redactedObservation = redactMailObservation(observation);
+  const start = input.createdAt;
+  const end = Math.max(start, Date.now());
   const environment = otelEnvironment(otelConfigEnv(env));
-  const attribution = Object.fromEntries(
-    [...githubUnattributedCounts()].map(([reason, count]) => [
-      `cairn.github.write_unattributed.${reason}`,
-      count,
-    ]),
-  );
-  const start = row.claimedAt;
-  const end = Math.max(start, row.finishedAt ?? Date.now());
-  const isTurn = row.kind === 'chief';
-  const buildRow = isTurn
-    ? undefined
-    : db.select().from(build).where(eq(build.id, row.buildId)).get();
-  const machineRow =
-    !isTurn && row.machineId !== null
-      ? db.select({ name: machine.name }).from(machine).where(eq(machine.id, row.machineId)).get()
-      : undefined;
-  const quota = isTurn ? undefined : readQuota(db, row.id);
-  const model = quota?.ranModel ?? quota?.fallback?.model;
-  const errorMessage =
-    row.status === 'failed'
-      ? (stepFailureReason(db, row) ?? otelErrorMessage(buildRow?.errorMessage))
-      : undefined;
-  const traceId = otlpTraceIdOfStep({ kind: row.kind, buildId: row.buildId, stepId: row.id });
-  const prefix = `msg-${row.id}-`;
-  const transcript = isTurn
-    ? []
-    : db
-        .select({ role: message.role, content: message.content })
-        .from(message)
-        .where(
-          and(
-            eq(message.conversationId, row.buildId),
-            or(
-              eq(message.id, transcriptPromptRowId(row.id)),
-              sql`substr(${message.id}, 1, ${prefix.length}) = ${prefix}`,
-            ),
-          ),
-        )
-        .orderBy(asc(message.createdAt))
-        .all()
-        .flatMap((entry) => {
-          const content =
-            typeof entry.content === 'string'
-              ? entry.content
-              : Array.isArray(entry.content)
-                ? entry.content.filter(
-                    (block: unknown) =>
-                      typeof block === 'object' &&
-                      block !== null &&
-                      'type' in block &&
-                      block.type === 'text',
-                  )
-                : [];
-          return typeof content === 'string' || content.length > 0
-            ? [{ role: entry.role, content }]
-            : [];
-        });
-  const payload = isTurn
-    ? redactMailObservation(observation)
-    : {
-        input: transcript.filter((entry) => entry.role === 'user'),
-        output: transcript.filter((entry) => entry.role === 'assistant').slice(-1),
-      };
-  push(target, env, [
-    {
-      spanId: otlpStepSpanIdOfBuild(row.buildId, row.id),
-      ...(isTurn
-        ? { traceId }
-        : { parent: { traceId, spanId: otlpRootSpanIdOfBuild(row.buildId) } }),
-      name: isTurn ? COORDINATOR_TURN_SPAN : `step ${row.kind}`,
-      kind: 'internal',
-      startMs: start,
-      endMs: end,
-      attributes: {
-        ...attribution,
-        ...observationAttributes(payload),
-        ...stepAttributes({
-          stepId: row.id,
-          kind: row.kind,
-          checkpointCommit: row.checkpointCommit,
-          errorMessage,
-          route: storedStepRoute(db, row.id),
-          ...(isTurn
-            ? {}
-            : {
-                buildId: row.buildId,
-                todoId: buildRow?.todoId,
-                machineId: row.machineId,
-                machineName: machineRow?.name,
-                runtime: model ? stepRuntimeFor(model.provider) : undefined,
-                provider: model?.provider,
-                model: model?.modelId,
-              }),
-        }),
-        ...(isTurn
-          ? {
-              ...coordinatorTurnAttributes({
-                stepId: row.id,
-                threadId: row.buildId,
-                trigger: parseChiefTrigger(row.prompt),
-              }),
-              ...langfuseTraceAttributes({
-                name: COORDINATOR_TURN_SPAN,
-                sessionId: row.buildId,
-                tags: ['cairn', 'coordinator'],
-                environment,
-              }),
-            }
-          : {
-              ...langfuseEnvironmentAttributes(environment),
-              ...(buildRow ? { [LANGFUSE_ATTR.sessionId]: buildRow.todoId } : {}),
-            }),
-      },
-      ...(row.status === 'failed' ? { error: errorMessage ?? 'failed' } : {}),
+  const span: CairnSpan = {
+    traceId: otlpTraceIdOfStep({ kind: 'chief', buildId: input.threadId, stepId }),
+    spanId: otlpStepSpanIdOfBuild(input.threadId, stepId),
+    name: GENAI_OPERATION.invokeAgent,
+    kind: 'internal',
+    startMs: start,
+    endMs: end,
+    attributes: {
+      'cairn.thread_id': input.threadId,
+      'cairn.step_id': stepId,
+      'cairn.turn.kind': 'chief',
+      [LANGFUSE_ATTR.sessionId]: input.threadId,
+      ...observationAttributes(redactedObservation),
+      ...langfuseTraceAttributes({
+        name: 'coordinator-turn',
+        sessionId: input.threadId,
+        tags: ['cairn', 'coordinator-turn'],
+        environment,
+      }),
     },
-  ]);
+  };
+  push(target, env, redactSecrets([span]).value as CairnSpan[]);
 }
 
 export function emitRuntimeBuildSpan(

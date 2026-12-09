@@ -31,11 +31,9 @@ import type { TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { toastArchived } from './archive-toast.js';
-import { canRetryNow } from './retry-copy.js';
 import { MoveToProjectSub } from './task-move-menu.js';
 import { canMarkDone } from './use-mark-done.js';
 import { useQuotaResume } from './use-quota-resume.js';
-import { useRetryBuildNow } from './use-retry-now.js';
 
 const RENAME_FORM = 'task-rename-form';
 
@@ -115,7 +113,6 @@ export function TaskRowMenu({
   const { t } = useI18n();
   const { live, teamId } = useLiveData();
   const mutations = useApiMutations(teamId);
-  const retryBuild = useRetryBuildNow(teamId, todo);
   const quotaResume = useQuotaResume(teamId, todo);
   const quotaHeld = todo.quotaWait?.kind === 'quota';
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
@@ -153,14 +150,6 @@ export function TaskRowMenu({
       onError: (error) => toastError(t('删除任务失败，请重试。'), error),
     });
   };
-  const retryNow = () => {
-    if (!live) {
-      blockDemoWrite();
-      return;
-    }
-    if (todo.latestBuildId == null) return;
-    retryBuild.retryNow(todo.latestBuildId);
-  };
   return (
     <>
       <DropdownMenu>
@@ -196,17 +185,6 @@ export function TaskRowMenu({
             <ArrowUpRight />
             {t('打开任务')}
           </KeyedMenuItem>
-          {canRetryNow(todo) && todo.latestBuildId != null && (
-            <KeyedMenuItem
-              shortcut="T"
-              data-action="retry-now"
-              disabled={retryBuild.pending}
-              onClick={retryNow}
-            >
-              <RotateCw />
-              {t('立即重试')}
-            </KeyedMenuItem>
-          )}
           {quotaHeld && todo.latestBuildId != null && (
             <KeyedMenuItem
               shortcut="T"

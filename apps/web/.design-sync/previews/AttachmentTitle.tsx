@@ -63,7 +63,7 @@ const FileRow = ({
 );
 
 
-export const Done = () => <FileRow title="spec-ADR-0021.md" description="6 KB" />;
+export const Done = () => <FileRow title="spec-merge-gate.md" description="6 KB" />;
 
 export const Processing = () => (
   <FileRow state="processing" title="Indexing build-104.log" description="Processing" />

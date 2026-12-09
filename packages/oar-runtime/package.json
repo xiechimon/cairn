@@ -1,0 +1,38 @@
+{
+  "name": "@cairn/oar-runtime",
+  "private": true,
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "cairn-oar-mcp-bridge": "./bin/cairn-oar-mcp-bridge.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapter": "./src/adapter.ts",
+    "./lifecycle": "./src/lifecycle.ts",
+    "./mcp": "./src/mcp.ts",
+    "./mcp-bridge": "./src/mcp-bridge.ts",
+    "./record-pump": "./src/record-pump.ts",
+    "./runtimes": "./src/runtimes.ts",
+    "./stream-mapper": "./src/stream-mapper.ts",
+    "./session-options": "./src/session-options.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@botiverse/oar": "0.145.0",
+    "@cairn/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.2",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

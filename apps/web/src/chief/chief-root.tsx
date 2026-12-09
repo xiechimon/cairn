@@ -13,7 +13,6 @@ import { useLiveData } from '../api/provider.js';
 import { ArtifactHost } from '../board/artifact/artifact-host.js';
 import { coordinatorSearch, useOpenComposer, useOpenNewTask } from '../board/open-composer.js';
 import { RemoteUpdateToasts } from '../board/remote-update-toast.js';
-import { useTaskOutboxResume } from '../board/task-delivery.js';
 import { DelayedDialogFallback, DelayedRouteFrame } from '../components/loading-frames.js';
 import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { DialogShell } from '../components/ui/dialog-shell.js';
@@ -139,7 +138,6 @@ export function ChiefRoot({
   );
   const { teamId } = useLiveData();
   const surface = useChiefSurface(fixture, deepLink);
-  useTaskOutboxResume();
   useOverlayFocusRestore(settings.open);
   useOpenCoordinatorKey();
   useOpenSettingsMenu();

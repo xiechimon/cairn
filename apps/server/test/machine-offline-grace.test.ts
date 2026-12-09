@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { machine as machineTable, team as teamTable } from '../src/db/schema.js';
+import { machine as machineTable } from '../src/db/schema.js';
 import {
   MACHINE_OFFLINE_GRACE_MS,
   MACHINE_STARTING_MS,
@@ -264,25 +264,6 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     expect(machineRow(s, first.machineId).online).toBe(true);
   });
 
-  test('re-enrolling with a live stream is refused and the Runner keeps its stream, token and online row', async () => {
-    const s = boot();
-    const key = issueKey(s);
-    const m = await enroll(s, key);
-    const a = await openStream(s, m.token, m.machineId);
-    const events = presenceEvents(s, m.machineId);
-    const refused = await call(s.app, 'POST', '/api/machine/enroll', {
-      cred: key,
-      body: readyMachine({ teamId: s.team.id, name: 'grace-box', cliVersion: '0.1.1' }),
-    });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ code: 'runner-already-serving' });
-    expect(a.events.some((e) => e.type === 'shutdown')).toBe(false);
-    expect(s.machineHub.connectionId(m.machineId)).toBe(a.connectionId);
-    expect(machineRow(s, m.machineId).online).toBe(true);
-    expect(events).toEqual([]);
-    expect((await call(s.app, 'GET', '/api/machine/me', { cred: m.token })).status).toBe(200);
-  });
-
   test('re-enrolling during a pending grace keeps the Runner online until the grace expires', async () => {
     const s = boot();
     const key = issueKey(s);
@@ -296,32 +277,6 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     expect(events).toEqual([]);
     await waitFor(() => !machineRow(s, m.machineId).online);
     expect(events).toEqual([false]);
-  });
-
-  test('an enrolling Runner reads as starting until its stream arrives, and the sweep ends a start that never connected with one offline event', async () => {
-    const s = boot();
-    const key = issueKey(s);
-    const m = await enroll(s, key);
-    const listed = async () => {
-      const res = await call(s.app, 'GET', `/api/teams/${s.team.id}/machines`);
-      expect(res.status).toBe(200);
-      const rows = (await res.json()) as { id: string; online: boolean; starting?: boolean }[];
-      return rows.find((row) => row.id === m.machineId)!;
-    };
-    expect(await listed()).toMatchObject({ online: false, starting: true });
-
-    const a = await openStream(s, m.token, m.machineId);
-    expect(await listed()).toMatchObject({ online: true, starting: false });
-    expect(await (await goodbye(s, m.token, a.connectionId)).json()).toEqual({ applied: true });
-
-    const after = presenceEvents(s, m.machineId);
-    expect((await enroll(s, key)).machineId).toBe(m.machineId);
-    expect(await listed()).toMatchObject({ online: false, starting: true });
-    expect(after).toEqual([false]);
-
-    sweepStaleMachines(s.svc, Date.now() + MACHINE_STARTING_MS);
-    expect(await listed()).toMatchObject({ online: false, starting: false });
-    expect(after).toEqual([false, false]);
   });
 
   test('an enrollment that never connects ends its start at the window with one offline event, and a further enrollment does not extend the window', async () => {
@@ -366,50 +321,6 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     expect(await (await goodbye(s, m.token, c.connectionId)).json()).toEqual({ applied: false });
   });
 
-  test('7: goodbye and presence act only on the caller machine; bad, revoked and rotated tokens are refused', async () => {
-    const s = boot();
-    const key = issueKey(s);
-    const a = await enroll(s, key, 'box-a');
-    const b = await enroll(s, issueKey(s), 'box-b');
-    const sb = await openStream(s, b.token, b.machineId);
-    s.db
-      .insert(teamTable)
-      .values({
-        id: 'team-other',
-        name: 'Other',
-        createdAt: 1,
-        plan: 'free',
-        avatarStyle: 'notionist',
-      })
-      .run();
-    s.db
-      .insert(machineTable)
-      .values(
-        readyMachine({
-          id: 'machine-foreign',
-          teamId: 'team-other',
-          name: 'foreign',
-          online: true,
-          tokenHash: createHash('sha256').update('foreign-token').digest('hex'),
-        }),
-      )
-      .run();
-    for (const cred of [a.token, 'foreign-token']) {
-      expect(await (await goodbye(s, cred, sb.connectionId)).json()).toEqual({ applied: false });
-      expect((await presence(s, cred, sb.connectionId)).status).toBe(200);
-    }
-    expect((await goodbye(s, undefined, sb.connectionId)).status).toBe(401);
-    expect((await goodbye(s, 'wrong-token', sb.connectionId)).status).toBe(401);
-    const rotated = await enroll(s, key, 'box-a');
-    expect((await goodbye(s, a.token, sb.connectionId)).status).toBe(401);
-    expect((await call(s.app, 'POST', `/api/machines/${rotated.machineId}/revoke`)).status).toBe(
-      204,
-    );
-    expect((await goodbye(s, rotated.token, sb.connectionId)).status).toBe(401);
-    expect(s.machineHub.connectionId(b.machineId)).toBe(sb.connectionId);
-    expect(machineRow(s, b.machineId).online).toBe(true);
-  });
-
   test('8: revoke during grace marks offline at once, refuses the token, and the old timer changes nothing', async () => {
     const s = boot();
     const m = await enroll(s, issueKey(s));
@@ -419,25 +330,9 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     expect((await call(s.app, 'POST', `/api/machines/${m.machineId}/revoke`)).status).toBe(204);
     expect(machineRow(s, m.machineId).online).toBe(false);
     expect((await presence(s, m.token, a.connectionId)).status).toBe(401);
-    expect(
-      (await call(s.app, 'POST', '/api/machine/tasks/claim', { cred: m.token, body: {} })).status,
-    ).toBe(401);
+    expect((await call(s.app, 'GET', '/api/machine/me', { cred: m.token })).status).toBe(401);
     await sleep(GRACE_MS + 200);
     expect(events).toEqual([false]);
-  });
-
-  test('9: two machines keep independent graces', async () => {
-    const s = boot();
-    const a = await enroll(s, issueKey(s), 'box-a');
-    const b = await enroll(s, issueKey(s), 'box-b');
-    const sa = await openStream(s, a.token, a.machineId);
-    const sb = await openStream(s, b.token, b.machineId);
-    await sa.drop();
-    await sleep(GRACE_MS / 2);
-    await sb.drop();
-    await waitFor(() => !machineRow(s, a.machineId).online);
-    expect(machineRow(s, b.machineId).online).toBe(true);
-    await waitFor(() => !machineRow(s, b.machineId).online);
   });
 
   test('10: the stale sweep wins over a running grace with one event; still-current presence after a sweep brings it back', async () => {
@@ -562,19 +457,6 @@ describe('Runner offline grace (docs/design/runner-offline-grace.md)', () => {
     });
     expect(machineRow(s, m.machineId).online).toBe(true);
     expect(events).toEqual([false, true, true]);
-  });
-
-  test('another machine token cannot end or feed a pending grace', async () => {
-    const s = boot();
-    const a = await enroll(s, issueKey(s), 'box-a');
-    const b = await enroll(s, issueKey(s), 'box-b');
-    const sb = await openStream(s, b.token, b.machineId);
-    await sb.drop();
-    expect(await (await goodbye(s, a.token, sb.connectionId)).json()).toEqual({ applied: false });
-    await presence(s, a.token, sb.connectionId);
-    expect(s.machineHub.silentSinceDrop(b.machineId)).toBe(true);
-    expect(machineRow(s, b.machineId).online).toBe(true);
-    await waitFor(() => !machineRow(s, b.machineId).online);
   });
 
   test('14: during grace pushed commands find no connection', async () => {

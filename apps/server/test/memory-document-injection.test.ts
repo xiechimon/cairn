@@ -1,10 +1,8 @@
-import { type ClaimedStep, MEMORY_VERIFY_NOTE } from '@cairn/shared';
-import { eq, sql } from 'drizzle-orm';
+import { MEMORY_VERIFY_NOTE } from '@cairn/shared';
+import { sql } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { agentMemory, chiefThread, routingRule, step, todo } from '../src/db/schema.js';
-import { buildChiefSystemPrompt, enqueueChiefStep } from '../src/services/chief.js';
-import { chiefTurnContext } from '../src/services/coordinator-steps.js';
+import { agentMemory } from '../src/db/schema.js';
+import { buildChiefSystemPrompt } from '../src/services/chief.js';
 import {
   foldMemoryIndexes,
   injectMemories,
@@ -12,9 +10,7 @@ import {
   listStoredMemoryEntries,
 } from '../src/services/memory.js';
 import { projectTurnContextTraced } from '../src/services/project-instructions.js';
-import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
-import { issueApiKey, req } from './helpers.js';
-import { seedOwnerMessage } from './owner-message.js';
+import { AGENT_ID, H, registerChiefHarness } from './chief-harness.js';
 
 registerChiefHarness();
 
@@ -55,31 +51,12 @@ function check(text: string) {
   expect(text).toContain('update_memory');
   expect(text).toContain('delete_memory');
 }
-function chiefContext() {
-  const ownerMessageId = seedOwnerMessage(H.s.db, H.threadId, 'hello');
-  const id = enqueueChiefStep(H.s.svc, H.threadId, {
-    prompt: 'hello',
-    trigger: 'user',
-    ownerMessageIds: [ownerMessageId],
-  });
-  const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
-  expect(row.ownerMessageIds).toEqual([ownerMessageId]);
-  return chiefTurnContext(
-    toolDeps(),
-    row,
-    H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!,
-    AGENT_ID,
-  );
-}
-const paths = ['system', 'step', 'project', 'worker'] as const;
+const paths = ['system', 'project', 'worker'] as const;
 function injectedTexts(path: (typeof paths)[number]) {
   if (path === 'system') return [buildChiefSystemPrompt(H.s.svc, H.teamId, H.threadId).text];
   if (path === 'project')
     return [projectTurnContextTraced(H.s.db, { ...teamScope(), projectId: H.projectId })!.text];
-  const memories =
-    path === 'step'
-      ? chiefContext().memories
-      : injectMemories(H.s.db, { ...teamScope(), projectId: H.projectId });
+  const memories = injectMemories(H.s.db, { ...teamScope(), projectId: H.projectId });
   return memories.filter((m) => m.title === 'MEMORY.md').map((m) => `${m.title}\n${m.content}`);
 }
 test.each(paths)(
@@ -142,100 +119,4 @@ test('initialization failure propagates and rolls back instead of returning synt
     WHEN NEW.title = 'MEMORY.md' BEGIN SELECT RAISE(ABORT, 'index initialization failed'); END`);
   expect(() => injectMemories(H.s.db, teamScope())).toThrow('index initialization failed');
   expect(H.s.db.select().from(agentMemory).all()).toEqual([]);
-});
-test('a turn loads index and file count without including another thread scratchpad', () => {
-  put('fact', 'first\nDETAIL');
-  put('pad', 'OTHER-THREAD', null, { layer: 'scratchpad', threadId: 'chief-other-thread' });
-  foldMemoryIndexes(H.s.db);
-  const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
-  const ownerMessageId = seedOwnerMessage(H.s.db, H.threadId, 'hello');
-  const id = enqueueChiefStep(H.s.svc, H.threadId, {
-    prompt: 'hello',
-    trigger: 'user',
-    ownerMessageIds: [ownerMessageId],
-  });
-  const row = H.s.db.select().from(step).where(eq(step.id, id)).get()!;
-  expect(row.ownerMessageIds).toEqual([ownerMessageId]);
-  const result = chiefTurnContext(toolDeps(), row, thread, AGENT_ID);
-  expect(result.memories).toContainEqual({
-    title: '记忆文件',
-    content: '1 个；用 memories 按需读取。',
-  });
-  expect(JSON.stringify(result.memories)).not.toContain('DETAIL');
-  expect(JSON.stringify(result.memories)).not.toContain('OTHER-THREAD');
-});
-async function machineToken() {
-  const key = await issueApiKey(H.s);
-  const enrolled = await H.s.app.request('/api/machine/enroll', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify(
-      readyMachine({ teamId: H.teamId, name: 'injection', cliVersion: '9.9.9' }),
-    ),
-  });
-  expect(enrolled.status).toBe(200);
-  const body = (await enrolled.json()) as { token: string; machineId: string };
-  H.s.db
-    .update(routingRule)
-    .set({ machineId: body.machineId })
-    .where(eq(routingRule.teamId, H.teamId))
-    .run();
-  H.s.db
-    .update(todo)
-    .set({ routeOverride: { machineId: body.machineId } })
-    .where(eq(todo.teamId, H.teamId))
-    .run();
-  return body;
-}
-async function machineClaim(token: string) {
-  const response = await H.s.app.request('/api/machine/tasks/claim', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  expect(response.status).toBe(200);
-  const { step: claimed } = (await response.json()) as { step: ClaimedStep };
-  return claimed;
-}
-test('machine HTTP claim delivers bounded Coordinator system and step prompts', async () => {
-  seed();
-  const { token } = await machineToken();
-  const ownerMessageId = seedOwnerMessage(H.s.db, H.threadId, 'hello');
-  const id = enqueueChiefStep(H.s.svc, H.threadId, {
-    prompt: 'hello',
-    trigger: 'user',
-    ownerMessageIds: [ownerMessageId],
-  });
-  expect(H.s.db.select().from(step).where(eq(step.id, id)).get()?.ownerMessageIds).toEqual([
-    ownerMessageId,
-  ]);
-  const claimed = await machineClaim(token);
-  expect(claimed.agent?.memories).toBeUndefined();
-  check(claimed.chief!.systemPrompt);
-});
-test('machine HTTP worker claim delivers separate bounded indexes and matching todo scratchpad', async () => {
-  seed();
-  seed(H.projectId);
-  const { token, machineId } = await machineToken();
-  const todoResponse = await req(H.s.app, 'POST', `/api/projects/${H.projectId}/todos`, {
-    title: 'memory',
-    spec: 'read index',
-  });
-  const todoId = ((await todoResponse.json()) as { id: string }).id;
-  put('todo-pad', 'THREAD-PAD', H.projectId, {
-    title: 'scratch',
-    layer: 'scratchpad',
-    threadId: todoId,
-  });
-  const build = await req(H.s.app, 'POST', `/api/projects/${H.projectId}/builds`, {
-    todoIds: [todoId],
-    routeOverride: { machineId },
-  });
-  expect(build.status).toBe(201);
-  const claimed = await machineClaim(token);
-  const memories = claimed.agent!.memories!;
-  expect(memories.filter((m) => m.title === 'MEMORY.md')).toHaveLength(2);
-  for (const index of memories.filter((m) => m.title === 'MEMORY.md'))
-    check(`${index.title}\n${index.content}`);
-  expect(memories).toContainEqual({ title: 'scratch', content: 'THREAD-PAD' });
 });

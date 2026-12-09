@@ -1,6 +1,7 @@
 import { ListChecks, MessageSquareWarning, PackageCheck, Plus, ScrollText } from 'lucide-react';
 import {
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,7 +10,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useApiMutations, useProjects, usePrs } from '../api/hooks.js';
+import { useApiMutations, useProjects } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import {
   ChiefConversation,
@@ -27,19 +28,21 @@ import { useStageEnterTransition } from '../components/continuity-motion.js';
 import { ConversationSkeleton } from '../components/conversation-skeleton.js';
 import { EmptyState } from '../components/empty-state.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
+import { DelayedDialogFallback, DelayedThreadSkeleton } from '../components/loading-frames.js';
 import type { QueryLike } from '../components/query-state.js';
 import { SegmentedTabs } from '../components/segmented.js';
 import { SidePanel, SidePanelHead, SidePanelTitle } from '../components/side-panel.js';
 import { resolveSidePanelLayout } from '../components/side-panel-width.js';
-import { SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
+import { retryableLazy, SubtreeErrorBoundary } from '../components/subtree-error-boundary.js';
 import { Button } from '../components/ui/button.js';
 import { toastError } from '../components/ui/toaster.js';
 import type { ChiefStreamItem, MachineRow, TodoRecord } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import { useThreadPresence } from '../pwa/thread-presence.js';
 import { COORDINATOR_ROUTING_HREF } from '../resources/hrefs.js';
-import { RunTraceDialog, RunTraceView } from '../runs/run-trace.js';
-import { useTraceNav } from '../runs/trace-nav.js';
+import type { TraceScope } from '../runs/run-items.js';
+import { useRunTrace } from '../runs/run-trace-api.js';
+import { TRACE_NONE, useTraceNav } from '../runs/trace-nav.js';
 import {
   ARCHIVED_PROJECT_WRITE_REASON,
   ArchivedProjectBar,
@@ -66,6 +69,7 @@ import {
 import { mobileNewProjectHref, shouldShowMobileEmptyNewProject } from './mobile-shell-model.js';
 import { NarrowTopControls, useNarrowChrome } from './narrow-chrome.js';
 import { composeRequest } from './open-composer.js';
+import { OpenTaskContext } from './open-task-context.js';
 import { PhoneTabs } from './phone-tabs.js';
 import { splitProjectsByArchive } from './project-archive.js';
 import { SetupPrompt, useSetupStep } from './setup-prompt.js';
@@ -78,19 +82,31 @@ import {
 import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
 import { SidePanelLauncher, SidePanelTabBar } from './side-panel-tab-bar.js';
 import { channelIdentityLabel, useSidebarRailed } from './sidebar-state.js';
+import { TasksPaneBody } from './task-stream-view.js';
 import { resolveTargetProjectId } from './tasks-add-model.js';
-import { TasksPanel } from './tasks-panel.js';
 import {
   needsYouBadge,
   type QuestionTarget,
   scopeTasks,
   type TasksView,
 } from './tasks-sections.js';
-import { THREAD_PARAM, VIEW_PARAM } from './thread-copy.js';
-import { useCloseThread, useOpenThread } from './thread-link.js';
 import { useMarkThreadRead } from './use-mark-thread-read.js';
 import { useNarrow, usePanelDocked } from './use-narrow.js';
-import { PANE_PARAM, paneOf, TASKS_TAB_PARAM, type WorkPane, WorkPanel } from './work-panel.js';
+import {
+  PANE_PARAM,
+  paneOf,
+  TASK_PARAM,
+  TASKS_TAB_PARAM,
+  type WorkPane,
+  WorkPanel,
+} from './work-panel.js';
+
+const RunTraceDialog = retryableLazy(() =>
+  import('../runs/run-trace.js').then((m) => ({ default: m.RunTraceDialog })),
+);
+const RunTraceView = retryableLazy(() =>
+  import('../runs/run-trace.js').then((m) => ({ default: m.RunTraceView })),
+);
 
 const GREETINGS: [number, string][] = [
   [5, '夜深了'],
@@ -117,8 +133,14 @@ export function channelStream(
   fallback: string,
   fresh: boolean,
   recoverGreeting = false,
+  hasEarlier = false,
 ): ChiefStreamItem[] {
-  if (recoverGreeting || stream.some((item) => item.kind === 'user')) return [...stream];
+  if (recoverGreeting) return [...stream];
+  if (stream.some((item) => item.kind === 'user')) {
+    return !hasEarlier && stream[0]?.kind === 'user'
+      ? [{ kind: 'robot', markdown: fallback, seconds: '' }, ...stream]
+      : [...stream];
+  }
   const opening = stream.filter((item) => item.kind !== 'error');
   if (opening.length > 0) return opening;
   const failed = opening.length < stream.length;
@@ -144,7 +166,6 @@ interface HomeCProps {
   archived?: ArchivedProjectState | null;
   channelMissing?: boolean;
   fixtureProjects?: readonly { id: string; name: string }[];
-  thread?: ReactNode;
 }
 
 export function conversationBoundaryKey(input: {
@@ -219,7 +240,6 @@ export function HomeC({
   archived = null,
   channelMissing = false,
   fixtureProjects,
-  thread,
 }: HomeCProps) {
   const { t } = useI18n();
   const { user, live, teamId, teamsQuery } = useLiveData();
@@ -255,15 +275,13 @@ export function HomeC({
       }),
     [machines, coordinatorMachineId, defaultMachineId],
   );
-  const threadId = searchParams.get(THREAD_PARAM);
-  const docked = thread != null;
   const sendDesignComments =
     archived === null && surface.onSend != null
       ? (ids: readonly string[]) =>
           Promise.resolve(surface.onSend?.(t('按下面的批注改。'), projectId, ids))
       : undefined;
   const designComposer = useDesignComposer(useActiveArtifact());
-  const paneShown = threadId === null || docked;
+  const paneShown = true;
   const narrow = useNarrow();
   const wide = usePanelDocked();
   const [artifactFocus, setArtifactFocus] = useState<'chat' | 'panel'>('panel');
@@ -293,7 +311,6 @@ export function HomeC({
   const liveSetupStep = useSetupStep();
   const setupStep = archived === null ? liveSetupStep : null;
   const modelsMissing = setupStep?.next === 'models';
-  usePrs(teamId, undefined, live);
   const activeProjects = splitProjectsByArchive(projectsQuery.data ?? []).active;
   const shownProjects = fixtureProjects ?? activeProjects;
   const saveProjectId =
@@ -309,6 +326,57 @@ export function HomeC({
   const sidePanelVisible =
     paneShown && (urlArtifact !== null || urlPane !== null || panelShownStore);
   const pane = sidePanelVisible ? activePane : null;
+  const preSplitScrollRef = useRef<{ top: number; userScrolledWhileOpen: boolean } | null>(null);
+  const prevSidePanelVisibleRef = useRef(sidePanelVisible);
+  useEffect(() => {
+    const wasVisible = prevSidePanelVisibleRef.current;
+    prevSidePanelVisibleRef.current = sidePanelVisible;
+    const viewport = document.querySelector<HTMLElement>('[data-testid="chief-body"]');
+    if (!wasVisible && sidePanelVisible) {
+      if (
+        viewport !== null &&
+        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight > 48
+      ) {
+        preSplitScrollRef.current = { top: viewport.scrollTop, userScrolledWhileOpen: false };
+      } else {
+        preSplitScrollRef.current = null;
+      }
+      return;
+    }
+    if (wasVisible && !sidePanelVisible) {
+      const saved = preSplitScrollRef.current;
+      preSplitScrollRef.current = null;
+      if (saved === null || saved.userScrolledWhileOpen || viewport === null) return;
+      let frame1 = 0;
+      let frame2 = 0;
+      frame1 = requestAnimationFrame(() => {
+        viewport.scrollTop = saved.top;
+        frame2 = requestAnimationFrame(() => {
+          viewport.scrollTop = saved.top;
+        });
+      });
+      return () => {
+        cancelAnimationFrame(frame1);
+        cancelAnimationFrame(frame2);
+      };
+    }
+  }, [sidePanelVisible]);
+  useEffect(() => {
+    if (!sidePanelVisible || preSplitScrollRef.current === null) return;
+    const viewport = document.querySelector<HTMLElement>('[data-testid="chief-body"]');
+    if (viewport === null) return;
+    const markUserScrolled = () => {
+      if (preSplitScrollRef.current !== null) {
+        preSplitScrollRef.current.userScrolledWhileOpen = true;
+      }
+    };
+    viewport.addEventListener('wheel', markUserScrolled, { passive: true });
+    viewport.addEventListener('pointerdown', markUserScrolled, { passive: true });
+    return () => {
+      viewport.removeEventListener('wheel', markUserScrolled);
+      viewport.removeEventListener('pointerdown', markUserScrolled);
+    };
+  }, [sidePanelVisible]);
   const activeFile: FileTarget | null =
     urlArtifact ??
     (activePane === 'artifact'
@@ -316,30 +384,19 @@ export function HomeC({
         convPanel.files.at(-1) ??
         null)
       : null);
-  const threadBesideArtifact =
-    docked && activePane === 'artifact' && artifactFromOf(searchParams) === threadId;
+  const panelMaximized = !narrow && activePane !== 'tasks' && convPanel.maximized;
   const layout = resolveSidePanelLayout({
     pane: sidePanelVisible ? (activePane ?? 'launcher') : null,
     width: 420,
     wide,
-    maximized: !narrow && convPanel.maximized,
+    maximized: panelMaximized,
     focus: activePane === 'artifact' ? artifactFocus : 'panel',
-    threadBeside: threadBesideArtifact,
+    threadBeside: false,
   });
-  const threadBesidePane =
-    thread != null && layout.threadClass !== null ? (
-      <div
-        data-testid="artifact-thread-column"
-        className={`flex min-h-0 min-w-0 flex-1 ${layout.threadClass}`}
-      >
-        {thread}
-      </div>
-    ) : null;
-  const openThread = useOpenThread();
-  const closeThread = useCloseThread();
   const [prefill, setPrefill] = useState<{ text: string; key: number; merge?: boolean } | null>(
     null,
   );
+  const openedTaskId = activePane === 'tasks' ? searchParams.get(TASK_PARAM) : null;
   const [loadingDraft, setLoadingDraft] = useState('');
   const { chiefData } = surface;
   const chiefThreadId = chiefData.threadId ?? null;
@@ -369,19 +426,21 @@ export function HomeC({
   );
   const navigateToPanelState = useCallback(
     (
-      next: { pane: SidePanelPane | null; file: FileTarget | null },
+      next: { pane: SidePanelPane | null; file: FileTarget | null; taskId?: string | null },
       options: { replace?: boolean; state?: unknown; keepThread?: boolean } = {},
     ) => {
       const params = new URLSearchParams(searchParams);
-      if (!options.keepThread) {
-        params.delete(THREAD_PARAM);
-        params.delete(VIEW_PARAM);
-      }
       params.delete(TASKS_TAB_PARAM);
       params.delete(ARTIFACT_PARAM);
       params.delete(ARTIFACT_NAME_PARAM);
       params.delete(ARTIFACT_FROM_PARAM);
       params.delete(PANE_PARAM);
+      if (next.pane !== 'tasks') {
+        params.delete(TASK_PARAM);
+      } else if (next.taskId !== undefined) {
+        if (next.taskId === null) params.delete(TASK_PARAM);
+        else params.set(TASK_PARAM, next.taskId);
+      }
       if (next.pane === 'artifact' && next.file !== null) {
         const withFile = withArtifact(params, next.file);
         setSearchParams(withFile, { replace: options.replace ?? true, state: options.state });
@@ -449,7 +508,7 @@ export function HomeC({
       sidePanelStore.closePane(convKey, 'browser', { lifecycle: lifecycleCtx });
     }
     sidePanelStore.collapse();
-    navigateToPanelState({ pane: null, file: null }, { replace: true, keepThread });
+    navigateToPanelState({ pane: null, file: null, taskId: null }, { replace: true, keepThread });
   }, [activePane, convKey, lifecycleCtx, searchParams, navigateToPanelState]);
   const openSidePane = useCallback(
     (next: WorkPane, state: unknown = location.state) => {
@@ -474,6 +533,15 @@ export function HomeC({
   const togglePane = (next: WorkPane) => {
     showPane(activePane === next && sidePanelVisible && paneShown ? null : next);
   };
+  const openTaskView = useCallback(
+    (id: string | null) => {
+      if (id !== null && (activePane !== 'tasks' || !sidePanelVisible)) {
+        sidePanelStore.openPane(convKey, 'tasks', lifecycleCtx);
+      }
+      navigateToPanelState({ pane: 'tasks', file: null, taskId: id }, { replace: true });
+    },
+    [activePane, convKey, lifecycleCtx, navigateToPanelState, sidePanelVisible],
+  );
   const selectSideFile = useCallback(
     (target: FileTarget) => {
       sidePanelStore.selectFile(convKey, target);
@@ -515,14 +583,13 @@ export function HomeC({
   const toggleMaximized = useCallback(() => {
     sidePanelStore.setMaximized(convKey, !convPanel.maximized);
   }, [convKey, convPanel.maximized]);
-  const activeChiefThreadId =
-    live && threadId === null ? (chiefData.threadId ?? undefined) : undefined;
+  const activeChiefThreadId = live ? (chiefData.threadId ?? undefined) : undefined;
   useThreadPresence(teamId, activeChiefThreadId, activeChiefThreadId !== undefined);
   useMarkThreadRead(activeChiefThreadId);
   const conversationResetKey = conversationBoundaryKey({
     projectId,
     chat: searchParams.get('chat'),
-    threadId,
+    threadId: null,
     chiefThreadId: chiefData.threadId ?? null,
   });
   const channelKey = conversationBoundaryKey({
@@ -563,8 +630,16 @@ export function HomeC({
             channelGreeting,
             surface.chiefFresh,
             surface.onRetryGreeting !== undefined,
+            chiefData.hasEarlier === true,
           ),
-    [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
+    [
+      chiefData.stream,
+      chiefData.hasEarlier,
+      archived,
+      channelGreeting,
+      surface.chiefFresh,
+      surface.onRetryGreeting,
+    ],
   );
   const browserDot = useBrowserDot(stream, agentBrowser, pane === 'browser');
   const [only, ...rest] = stream;
@@ -613,7 +688,9 @@ export function HomeC({
         ? chiefData.quickReplies
         : undefined;
   const scopeQuestions = (node: ReactNode) => (
-    <QuestionScopeContext.Provider value={questionScope}>{node}</QuestionScopeContext.Provider>
+    <QuestionScopeContext.Provider value={questionScope}>
+      <OpenTaskContext.Provider value={openTaskView}>{node}</OpenTaskContext.Provider>
+    </QuestionScopeContext.Provider>
   );
   const todoGlances = useMemo(
     () => new Map(todos.map((todo) => [todo.id, todoGlanceOf(todo)])),
@@ -669,7 +746,14 @@ export function HomeC({
     }
   }, [jumpMessageId, jumpKind, loadEarlier, clearJumpParam, t]);
 
-  const tracing = trace.tracing && chiefThreadId !== null;
+  const tracing = trace.tracing && (chiefThreadId !== null || trace.runId !== null);
+  // A task run opens the same dialog scoped to that task's ledger; a
+  // Coordinator run keeps the conversation scope.
+  const tracedRun = useRunTrace(trace.runId === TRACE_NONE ? null : trace.runId);
+  const traceScope: TraceScope =
+    tracedRun.data?.kind === 'task' && tracedRun.data.todoId !== null
+      ? { kind: 'task', todoId: tracedRun.data.todoId }
+      : { kind: 'coordinator', threadId: chiefThreadId };
   const openTrace = () => trace.open();
   const traceProblems = useMemo(
     () => stream.filter((item) => item.kind === 'error').length,
@@ -758,7 +842,7 @@ export function HomeC({
           <Button
             variant="ghost"
             size="icon"
-            aria-pressed={pane === 'made' && threadId === null}
+            aria-pressed={pane === 'made'}
             onClick={() => togglePane('made')}
             className="text-content-tertiary hover:text-foreground aria-pressed:bg-(--hover-1) aria-pressed:text-foreground"
           />
@@ -797,7 +881,7 @@ export function HomeC({
       </IconTooltip>
       <MachineChip
         machines={computers}
-        open={pane === 'machines' && threadId === null}
+        open={pane === 'machines'}
         onToggle={() => togglePane('machines')}
       />
     </header>
@@ -829,7 +913,7 @@ export function HomeC({
           <MachineChip
             round
             machines={computers}
-            open={pane === 'machines' && threadId === null}
+            open={pane === 'machines'}
             onToggle={() => togglePane('machines')}
           />
         </div>
@@ -877,39 +961,42 @@ export function HomeC({
   ) : activePane === 'machines' ? (
     <MachinesPanel hosted machines={computers} onClose={collapsePanel} query={machinesQuery} />
   ) : activePane === 'tasks' ? (
-    <TasksPanel
-      hosted
-      entries={scopedTasks.entries}
-      questions={scopedTasks.questions}
-      projectId={projectId}
-      now={now}
-      onClose={collapsePanel}
-      openThreadId={docked ? threadId : null}
-      onOpenThread={(id) => (docked && id === threadId ? closeThread() : openThread(id))}
-      onOpenQuestion={openQuestion}
-      addBlocked={archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON)}
-      onAddTask={async (text, machineId, targetProjectId, start) => {
-        const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
-        if (live && chosenProjectId !== null) {
-          await createTodo.mutateAsync({
-            projectId: chosenProjectId,
-            spec: text,
-            machineId,
-            start,
-          });
-          return start ? 'started' : 'saved';
-        }
-        if (surface.onSend == null) setPrefill({ text, key: Date.now() });
-        else await surface.onSend(text, targetProjectId ?? projectId);
-        if (narrow) collapsePanel();
-        return 'sent';
+    <TasksPaneBody
+      todos={todos}
+      openedTaskId={openedTaskId}
+      onOpenTask={openTaskView}
+      panel={{
+        hosted: true,
+        entries: scopedTasks.entries,
+        questions: scopedTasks.questions,
+        projectId,
+        now,
+        onClose: collapsePanel,
+        onOpenQuestion: openQuestion,
+        addBlocked: archived === null ? null : t(ARCHIVED_PROJECT_WRITE_REASON),
+        onAddTask: async (text, machineId, targetProjectId, start) => {
+          const chosenProjectId = resolveTargetProjectId(targetProjectId, saveProjectId);
+          if (live && chosenProjectId !== null) {
+            await createTodo.mutateAsync({
+              projectId: chosenProjectId,
+              spec: text,
+              machineId,
+              start,
+            });
+            return start ? 'started' : 'saved';
+          }
+          if (surface.onSend == null) setPrefill({ text, key: Date.now() });
+          else await surface.onSend(text, targetProjectId ?? projectId);
+          if (narrow) collapsePanel();
+          return 'sent';
+        },
+        machines: live && (saveProjectId !== null || activeProjects.length > 1) ? computers : [],
+        projects: live
+          ? activeProjects.map((project) => ({ id: project.id, name: project.name }))
+          : [],
+        defaultProjectId: saveProjectId,
+        query: tasksQuery,
       }}
-      machines={live && (saveProjectId !== null || activeProjects.length > 1) ? computers : []}
-      projects={
-        live ? activeProjects.map((project) => ({ id: project.id, name: project.name })) : []
-      }
-      defaultProjectId={saveProjectId}
-      query={tasksQuery}
     />
   ) : activePane === 'made' ? (
     <WorkPanel
@@ -918,18 +1005,20 @@ export function HomeC({
       projectId={projectId}
       now={now}
       onClose={collapsePanel}
-      onOpenThread={openThread}
+      onOpenThread={openTaskView}
       todosQuery={todosQuery}
     />
   ) : activePane === 'trace' ? (
-    <RunTraceView
-      scope={{ kind: 'coordinator', threadId: chiefThreadId }}
-      runId={trace.runId}
-      stepId={trace.stepId}
-      onSelect={trace.select}
-      onOpenConversation={openConversation}
-      compact={!convPanel.maximized}
-    />
+    <Suspense fallback={<DelayedThreadSkeleton />}>
+      <RunTraceView
+        scope={traceScope}
+        runId={trace.runId}
+        stepId={trace.stepId}
+        onSelect={trace.select}
+        onOpenConversation={openConversation}
+        compact={!convPanel.maximized}
+      />
+    </Suspense>
   ) : activePane === 'memory' ? (
     <div
       data-testid="memory-side-panel"
@@ -959,7 +1048,7 @@ export function HomeC({
         label={panelTitle}
         onDismiss={collapsePanel}
         phoneTab={activePane !== null && SIDE_PANEL_PANES[activePane].phoneTab}
-        maximized={!narrow && convPanel.maximized}
+        maximized={panelMaximized}
         fullWidth={layout.fullWidth}
         hidden={layout.panelHidden}
         preferredWidth={activePane === 'artifact' ? 560 : undefined}
@@ -975,8 +1064,9 @@ export function HomeC({
           files={convPanel.files}
           activePane={activePane}
           activeFileKey={activeFile?.key ?? null}
-          maximized={convPanel.maximized}
+          maximized={panelMaximized}
           narrow={narrow}
+          hideHead={activePane === 'tasks'}
           focusSwitcher={layout.panelHidden ? null : focusSwitcher}
           onSelectFile={selectSideFile}
           onCloseFile={closeSideFile}
@@ -1022,6 +1112,8 @@ export function HomeC({
           <section
             ref={stageRef}
             data-testid="home-c"
+            inert={layout.chatInert}
+            aria-hidden={layout.chatInert || undefined}
             className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
           >
             {artifactChatBar}
@@ -1067,8 +1159,6 @@ export function HomeC({
               />
             )}
           </section>
-          {threadBesidePane}
-          {!threadBesideArtifact && !(sidePanelVisible && convPanel.maximized && !narrow) && thread}
           {workPanel}
         </div>
         {phoneChrome}
@@ -1083,6 +1173,8 @@ export function HomeC({
           ref={stageRef}
           data-testid="home-c"
           data-chat-top={!narrow && banner == null ? 'under-header' : undefined}
+          inert={layout.chatInert}
+          aria-hidden={layout.chatInert || undefined}
           aria-label={t('与 Coordinator 的对话')}
           className={`chat-interactions relative flex min-h-0 min-w-0 flex-1 flex-col pointer-fine:overscroll-none ${layout.chatClass}`}
         >
@@ -1135,11 +1227,17 @@ export function HomeC({
             />
           )}
           {tracing && (
-            <RunTraceDialog
-              scope={{ kind: 'coordinator', threadId: chiefThreadId }}
-              nav={trace}
-              onOpenConversation={openConversation}
-            />
+            <Suspense
+              fallback={
+                <DelayedDialogFallback title={t('运行记录')} size="page" onClose={trace.close} />
+              }
+            >
+              <RunTraceDialog
+                scope={traceScope}
+                nav={trace}
+                onOpenConversation={openConversation}
+              />
+            </Suspense>
           )}
           <ConversationBoundary key={channelKey} resetKey={conversationResetKey}>
             <ChiefConversation
@@ -1188,8 +1286,6 @@ export function HomeC({
             />
           </ConversationBoundary>
         </section>
-        {threadBesidePane}
-        {!threadBesideArtifact && !(sidePanelVisible && convPanel.maximized && !narrow) && thread}
         {workPanel}
       </div>
       {phoneChrome}

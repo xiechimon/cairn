@@ -1,10 +1,7 @@
 import { z } from 'zod';
 
 export const WORKSPACE_SYNC_MAX_FILE_BYTES = 5 * 1024 * 1024;
-export const WORKSPACE_SYNC_MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 export const WORKSPACE_SYNC_MAX_FILES = 500;
-export const WORKSPACE_SYNC_STATE_FILE = '.cairn-sync-state.json';
-
 export function isSafeWorkspaceSyncPath(value: string): boolean {
   if (value.length === 0 || value.length > 1024) return false;
   if (value.includes('\0') || value.includes('\\') || value.startsWith('/')) return false;

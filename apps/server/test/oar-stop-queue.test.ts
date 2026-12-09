@@ -1,0 +1,338 @@
+import { eq } from 'drizzle-orm';
+import { describe, expect, test } from 'vitest';
+import {
+  build as buildTable,
+  message as messageTable,
+  project as projectTable,
+  session as sessionTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
+import { nowMs } from '../src/lib/ids.js';
+import { restartFailedBuild } from '../src/services/build-restart.js';
+import { sendBuildSteer } from '../src/services/build-steer.js';
+import { requestStop, stopActiveStepsForArchive } from '../src/services/build-stop.js';
+import { automaticRetryOwed } from '../src/services/retry-policy.js';
+import { queueTaskMessage } from '../src/services/task-message-queue.js';
+import { getTodo } from '../src/services/todos.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
+
+function insertOarTask(
+  s: TestServer,
+  input: {
+    buildId: string;
+    phase:
+      | 'todo'
+      | 'queued'
+      | 'planning'
+      | 'confirm'
+      | 'building'
+      | 'needs_input'
+      | 'done'
+      | 'failed'
+      | 'stopped'
+      | 'closed';
+    sessionStatus: 'opening' | 'active' | 'warm_idle' | 'disposed' | 'completed' | 'failed';
+    machineId?: string;
+    withBuild?: boolean;
+    spec?: string;
+    localPath?: string;
+  },
+) {
+  const now = nowMs();
+  const machineId = input.machineId ?? insertMachine(s, { name: `runner-${input.buildId}` });
+  const projectId = `project-${input.buildId}`;
+  const todoId = `todo-${input.buildId}`;
+  s.db
+    .insert(projectTable)
+    .values({
+      id: projectId,
+      name: projectId,
+      teamId: s.team.id,
+      repoKind: 'local',
+      localPath: input.localPath ?? '/tmp/project',
+    })
+    .run();
+  s.db
+    .insert(todoTable)
+    .values({
+      id: todoId,
+      teamId: s.team.id,
+      projectId,
+      title: `task ${input.buildId}`,
+      spec: input.spec ?? 'Implement the requested change',
+      phase: input.phase,
+      phaseAt: now,
+      seqNum: 1,
+      latestBuildId: input.buildId,
+    })
+    .run();
+  if (input.withBuild !== false) {
+    s.db
+      .insert(buildTable)
+      .values({
+        id: input.buildId,
+        todoId,
+        withPlan: false,
+        triggerSource: 'user',
+        createdAt: now,
+      })
+      .run();
+  }
+  s.db
+    .insert(sessionTable)
+    .values({
+      id: input.buildId,
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+      machineId,
+      status: input.sessionStatus,
+      runEpoch: 1,
+      nextGlobalSeq: 1,
+      epochCursors: {},
+      checkpointEveryRecords: 1000,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  const events: unknown[] = [];
+  const release = s.machineHub.subscribeMachine(s.team.id, machineId, (event) => {
+    events.push(event);
+  });
+  return { machineId, projectId, todoId, events, release };
+}
+
+function sessionRow(s: TestServer, id: string) {
+  return s.db.select().from(sessionTable).where(eq(sessionTable.id, id)).get();
+}
+
+describe('OAR stop, restart, queue, steer, and retry reconnection', () => {
+  test('requestStop aborts the live OAR worker session and settles the task as stopped', () => {
+    const s = bootServer();
+    const buildId = 'build-stop-active';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const result = requestStop(
+        s.svc,
+        buildId,
+        { discard: true },
+        { actor: 'person', reason: 'stop this task' },
+      );
+
+      expect(result).toEqual({ delegated: false });
+      expect(task.events).toEqual([
+        {
+          type: 'oar.worker.abort',
+          sessionId: buildId,
+          runEpoch: 1,
+          reason: 'stop this task',
+        },
+      ]);
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'failed',
+        closedAt: expect.any(Number),
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+      expect(s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get()).toMatchObject({
+        errorMessage: expect.any(String),
+        stop: expect.objectContaining({ actor: 'person', reason: 'stop this task' }),
+      });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('archive disposes a warm-idle OAR worker session instead of ignoring it', () => {
+    const s = bootServer();
+    const buildId = 'build-archive-warm';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'warm_idle',
+    });
+    try {
+      stopActiveStepsForArchive(s.svc, task.todoId, {
+        actor: 'person',
+        reason: 'archive this task',
+      });
+
+      expect(task.events).toEqual([
+        {
+          type: 'oar.worker.dispose',
+          sessionId: buildId,
+          runEpoch: 1,
+          reason: 'archive this task',
+        },
+      ]);
+      expect(sessionRow(s, buildId)).toMatchObject({
+        status: 'disposed',
+        closedAt: expect.any(Number),
+      });
+      expect(getTodo(s.svc, task.todoId)).toMatchObject({ phase: 'stopped' });
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('restart dispatches a fresh OAR worker session when no legacy step exists', async () => {
+    const s = bootServer();
+    const oldBuildId = 'build-restart-old';
+    const task = insertOarTask(s, {
+      buildId: oldBuildId,
+      phase: 'failed',
+      sessionStatus: 'failed',
+      spec: 'Fix the flaky integration test',
+    });
+    s.db
+      .update(buildTable)
+      .set({ errorMessage: 'temporary runner failure', retryAttempt: 0 })
+      .where(eq(buildTable.id, oldBuildId))
+      .run();
+    try {
+      const oldRow = s.db.select().from(buildTable).where(eq(buildTable.id, oldBuildId)).get();
+      const todoRecord = getTodo(s.svc, task.todoId);
+      expect(oldRow).toBeDefined();
+      expect(todoRecord).not.toBeNull();
+      if (oldRow === undefined || todoRecord === null) throw new Error('missing restart fixture');
+
+      await restartFailedBuild(
+        s.svc,
+        oldRow,
+        todoRecord,
+        {
+          feedback: 'Use the fixed runner image this time',
+          clientMessageId: 'restart-client-1',
+        },
+        'Owner',
+        'person',
+        undefined,
+      );
+
+      const restarted = getTodo(s.svc, task.todoId);
+      expect(restarted).toMatchObject({ phase: 'queued' });
+      expect(restarted?.latestBuildId).not.toBe(oldBuildId);
+      expect(restarted?.latestBuildId).toEqual(expect.any(String));
+      const newBuildId = restarted?.latestBuildId ?? '';
+      expect(sessionRow(s, newBuildId)).toMatchObject({
+        status: 'opening',
+        machineId: task.machineId,
+        kind: 'worker',
+      });
+      expect(task.events).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker',
+          sessionId: newBuildId,
+          runtime: 'antigravity',
+          cwd: '/tmp/project',
+          runEpoch: 1,
+        }),
+      ]);
+      const prompt = (task.events[0] as { prompt?: unknown }).prompt;
+      expect(String(prompt)).toContain('Fix the flaky integration test');
+      expect(String(prompt)).toContain('Use the fixed runner image this time');
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('sendBuildSteer relays a live OAR input and records the user transcript row', async () => {
+    const s = bootServer();
+    const buildId = 'build-steer-live';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const result = await sendBuildSteer(
+        s.svc,
+        buildId,
+        { content: 'Also check the migration rollback', clientMessageId: 'steer-client-1' },
+        { human: true },
+      );
+
+      expect(result).toMatchObject({ conversationId: buildId, delivered: 'steer' });
+      expect(task.events).toEqual([
+        {
+          type: 'oar.worker.input',
+          sessionId: buildId,
+          runEpoch: 1,
+          text: 'Also check the migration rollback',
+          clientMessageId: 'steer-client-1',
+        },
+      ]);
+      expect(
+        s.db.select().from(messageTable).where(eq(messageTable.conversationId, buildId)).all(),
+      ).toEqual([
+        expect.objectContaining({
+          role: 'user',
+          content: 'Also check the migration rollback',
+          clientMessageId: 'steer-client-1',
+        }),
+      ]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('queueTaskMessage enqueues through the live OAR input relay instead of a retired queue stub', async () => {
+    const s = bootServer();
+    const buildId = 'build-queue-live';
+    const task = insertOarTask(s, {
+      buildId,
+      phase: 'building',
+      sessionStatus: 'active',
+    });
+    try {
+      const result = await queueTaskMessage(
+        { ...s.svc, steerOptions: { human: true } },
+        buildId,
+        'Queue this follow-up for the worker',
+        false,
+        'queue-client-1',
+      );
+
+      expect(result).toMatchObject({ conversationId: buildId, delivered: 'steer' });
+      expect(task.events).toEqual([
+        expect.objectContaining({
+          type: 'oar.worker.input',
+          sessionId: buildId,
+          text: 'Queue this follow-up for the worker',
+          clientMessageId: 'queue-client-1',
+        }),
+      ]);
+    } finally {
+      task.release();
+      s.dispose();
+    }
+  });
+
+  test('automatic retry is not owed while the failed build still has a live OAR session', () => {
+    const s = bootServer();
+    const buildId = 'build-retry-live';
+    insertOarTask(s, {
+      buildId,
+      phase: 'failed',
+      sessionStatus: 'active',
+    }).release();
+    try {
+      const row = s.db.select().from(buildTable).where(eq(buildTable.id, buildId)).get();
+      expect(row).toBeDefined();
+      if (row === undefined) throw new Error('missing build fixture');
+      expect(automaticRetryOwed(s.db, { ...row, errorMessage: 'network timeout' })).toBe(false);
+
+      s.db.update(sessionTable).set({ status: 'failed' }).where(eq(sessionTable.id, buildId)).run();
+      expect(automaticRetryOwed(s.db, { ...row, errorMessage: 'network timeout' })).toBe(true);
+    } finally {
+      s.dispose();
+    }
+  });
+});

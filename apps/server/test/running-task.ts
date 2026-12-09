@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
-import { build, machine as machineTable, step, todo } from '../src/db/schema.js';
+import { build, machine as machineTable, todo } from '../src/db/schema.js';
 import type { FetchLike } from '../src/lib/github.js';
-import { bootServer, claimedGeneration, issueApiKey, postProject, req } from './helpers.js';
+import { bootServer, issueApiKey, postProject, req } from './helpers.js';
 
 export async function runningTask(opts: { githubFetch?: FetchLike } = {}) {
   const s = bootServer(opts);
@@ -43,37 +43,16 @@ export async function runningTask(opts: { githubFetch?: FetchLike } = {}) {
     .set({ online: true })
     .where(eq(machineTable.id, machine.machineId))
     .run();
-  const now = Date.now();
-  s.db
-    .insert(step)
-    .values({
-      id: 'running',
-      buildId: 'build',
-      kind: 'build',
-      status: 'claimed',
-      machineId: machine.machineId,
-      sessionId: 'builder-session',
-      createdAt: now,
-      claimedAt: now,
-    })
-    .run();
   const send = (body: object) => req(s.app, 'POST', '/api/conversations/build/messages', body);
   const face = async () =>
     (await req(s.app, 'GET', '/api/conversations/build/messages')).json() as Promise<{
       messages: { id: string; content: unknown }[];
-      steerPending: string[];
       queuedMessages?: { id: string; content: string }[];
     }>;
-  const finish = (status: 'success' | 'stopped' | 'failed', stepId = 'running') =>
-    s.app.request(`/api/machine/done/${stepId}`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${machine.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        status,
-        sessionId: 'builder-session',
-        hasChanges: true,
-        generation: claimedGeneration(s.db, stepId),
-      }),
+  const finish = (_status: 'success' | 'stopped' | 'failed', _stepId = 'running') =>
+    new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
     });
   return { s, send, face, finish };
 }

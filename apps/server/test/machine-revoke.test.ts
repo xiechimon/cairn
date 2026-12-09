@@ -1,28 +1,18 @@
 import { createHash } from 'node:crypto';
-import { hostname } from 'node:os';
 import { type MachineStreamEvent, machineEnrollResponseSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import pino from 'pino';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import {
   machine as machineTable,
   provider as providerTable,
   routingRule as routingRuleTable,
-  step as stepTable,
   team as teamTable,
 } from '../src/db/schema.js';
-import { routeVerdict } from '../src/services/machine-routing.js';
 import { MachineWakeHub } from '../src/services/machine-wake-hub.js';
-import { seedLocalMachine } from '../src/services/machines.js';
-import {
-  bootServer,
-  createTestApiKey,
-  postProject,
-  seedSessionRoute,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, createTestApiKey, seedSessionRoute, type TestServer } from './helpers.js';
 
 function issueKey(s: TestServer, name: string): string {
   return createTestApiKey(s, {
@@ -34,8 +24,6 @@ function issueKey(s: TestServer, name: string): string {
     toolGrants: { read: [], write: [] },
   }).plaintext;
 }
-
-const OWNER_TOKEN = 'cairn-owner-revoke-2494';
 
 function call(
   app: Hono,
@@ -135,49 +123,6 @@ function tokenHashOf(s: TestServer, machineId: string): string | null | undefine
   return s.db.select().from(machineTable).where(eq(machineTable.id, machineId)).get()?.tokenHash;
 }
 
-interface PresenceEvent {
-  type: string;
-  machineId?: string;
-  online?: boolean;
-}
-
-function tapPresence(s: TestServer): PresenceEvent[] {
-  const events: PresenceEvent[] = [];
-  s.hub.subscribe(s.team.id, {
-    nextSeq: () => 1,
-    send: (payload: object) => {
-      events.push(payload as PresenceEvent);
-      return Promise.resolve();
-    },
-  });
-  return events;
-}
-
-function pinnedHold(_s: TestServer, machineId: string) {
-  return routeVerdict({
-    machineId: 'other-machine',
-    targets: [{ machineId }],
-  });
-}
-
-function watchRevokeOrder(s: TestServer, machineId: string, events: PresenceEvent[]): string[] {
-  const order: string[] = [];
-  const original = s.machineHub.revokeMachine.bind(s.machineHub);
-  vi.spyOn(s.machineHub, 'revokeMachine').mockImplementation((id: string) => {
-    if (id === machineId) {
-      const offlineFirst = events.some(
-        (event) =>
-          event.type === 'machine_presence' &&
-          event.machineId === machineId &&
-          event.online === false,
-      );
-      order.push(offlineFirst ? 'offline-before-revoke' : 'revoke-while-online');
-    }
-    original(id);
-  });
-  return order;
-}
-
 async function setupWorld(
   opts: {
     pingIntervalMs?: number;
@@ -265,13 +210,8 @@ describe('machine token revocation (#2494)', () => {
       const probes: [string, string][] = [
         ['GET', '/api/machine/me'],
         ['GET', '/api/machine/stream'],
-        ['POST', '/api/machine/tasks/claim'],
         ['POST', '/api/machine/presence'],
-        ['POST', '/api/machine/recover'],
-        ['GET', '/api/machine/steer?stepId=s'],
-        ['GET', '/api/machine/stop?stepId=s'],
-        ['POST', '/api/machine/heartbeat/s'],
-        ['POST', '/api/machine/done/s'],
+        ['POST', '/api/machine/offline'],
       ];
       for (const [method, path] of probes) {
         const res = await call(
@@ -282,114 +222,6 @@ describe('machine token revocation (#2494)', () => {
         );
         expect(res.status, `${method} ${path}`).toBe(401);
       }
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('revoke while a step is claimed: the old token cannot heartbeat, finish, steer or reclaim; the step stays claimed until the abandoned sweep', async () => {
-    const w = await setupWorld();
-    try {
-      const projectId = await postProject(w.s.app);
-      const todoRes = await call(w.s.app, 'POST', `/api/projects/${projectId}/todos`, {
-        body: { title: 'probe', spec: 'write a probe' },
-      });
-      const todo = (await todoRes.json()) as { id: string };
-      const started = await call(w.s.app, 'POST', `/api/projects/${projectId}/builds`, {
-        body: {
-          todoIds: [todo.id],
-          withPlan: true,
-        },
-      });
-      expect(started.status).toBe(201);
-      const claim = await call(w.s.app, 'POST', '/api/machine/tasks/claim', {
-        cred: w.a.token,
-        body: {},
-      });
-      const claimed = (await claim.json()) as { step: { step: { id: string } } | null };
-      const stepId = claimed.step?.step.id ?? '';
-      expect(stepId).not.toBe('');
-
-      const beating = await call(w.s.app, 'POST', `/api/machine/heartbeat/${stepId}`, {
-        cred: w.a.token,
-        body: {},
-      });
-      expect(beating.status).toBe(200);
-
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(revoke.status).toBe(204);
-
-      const refused = [
-        await call(w.s.app, 'POST', `/api/machine/heartbeat/${stepId}`, {
-          cred: w.a.token,
-          body: {},
-        }),
-        await call(w.s.app, 'POST', `/api/machine/done/${stepId}`, { cred: w.a.token, body: {} }),
-        await call(w.s.app, 'GET', `/api/machine/steer?stepId=${stepId}`, { cred: w.a.token }),
-        await call(w.s.app, 'GET', `/api/machine/stop?stepId=${stepId}`, { cred: w.a.token }),
-        await call(w.s.app, 'POST', '/api/machine/tasks/claim', { cred: w.a.token, body: {} }),
-      ];
-      expect(refused.map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
-
-      const stepRow = w.s.db.select().from(stepTable).where(eq(stepTable.id, stepId)).get();
-      expect(stepRow?.status).toBe('claimed');
-      expect(stepRow?.machineId).toBe(w.a.machineId);
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('a claim already waiting when the token is revoked gets 401 and takes no work queued afterwards', async () => {
-    const w = await setupWorld();
-    try {
-      const projectId = await postProject(w.s.app);
-      const todoRes = await call(w.s.app, 'POST', `/api/projects/${projectId}/todos`, {
-        body: { title: 'late work', spec: 'queued after revoke' },
-      });
-      const todo = (await todoRes.json()) as { id: string };
-      const waiting = call(w.s.app, 'POST', '/api/machine/tasks/claim', {
-        cred: w.a.token,
-        body: {},
-      });
-      await new Promise((r) => setTimeout(r, 30));
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(revoke.status).toBe(204);
-      const started = await call(w.s.app, 'POST', `/api/projects/${projectId}/builds`, {
-        body: {
-          todoIds: [todo.id],
-          withPlan: true,
-        },
-      });
-      expect(started.status).toBe(201);
-
-      const result = await waiting;
-      expect(result.status).toBe(401);
-      const steps = w.s.db.select().from(stepTable).all();
-      expect(steps.length).toBeGreaterThan(0);
-      expect(steps.every((row) => row.machineId === null && row.status === 'pending')).toBe(true);
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('revoking machine A leaves machine B stream and token working', async () => {
-    const w = await setupWorld();
-    try {
-      const b = await enroll(w.s, issueKey(w.s, 'key-b'), 'host-b');
-      const streamA = await openMachineStream(w.s.app, w.a.token);
-      const streamB = await openMachineStream(w.s.app, b.token);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 2);
-
-      const revoke = await call(w.s.app, 'POST', `/api/machines/${w.a.machineId}/revoke`);
-      expect(revoke.status).toBe(204);
-      expect(await streamA.waitEnded()).toBe(true);
-
-      expect(w.s.machineHub.streamCount(w.s.team.id)).toBe(1);
-      w.s.machineHub.wake(w.s.team.id);
-      await waitFor(() => streamB.events.some((ev) => ev.type === 'wake'));
-      expect(streamB.events.some((ev) => ev.type === 'shutdown')).toBe(false);
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: b.token })).status).toBe(200);
-      streamB.abort();
     } finally {
       w.s.dispose();
     }
@@ -438,228 +270,6 @@ describe('machine token revocation (#2494)', () => {
       const res = await call(w.s.app, 'POST', '/api/machines/machine-foreign/revoke');
       expect(res.status).toBe(404);
       expect(tokenHashOf(w.s, 'machine-foreign')).not.toBeNull();
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('revoke is refused exactly like DELETE without the owner credential, including the machine own token', async () => {
-    const w = await setupWorld({ authToken: OWNER_TOKEN });
-    try {
-      const path = `/api/machines/${w.a.machineId}`;
-      for (const cred of [undefined, w.a.token, 'wrong-token']) {
-        const del = await call(w.s.app, 'DELETE', path, cred ? { cred } : {});
-        const rev = await call(w.s.app, 'POST', `${path}/revoke`, cred ? { cred } : {});
-        expect(del.status).toBe(401);
-        expect(rev.status).toBe(401);
-      }
-      expect(tokenHashOf(w.s, w.a.machineId)).not.toBeNull();
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status).toBe(200);
-
-      const ok = await call(w.s.app, 'POST', `${path}/revoke`, { cred: OWNER_TOKEN });
-      expect(ok.status).toBe(204);
-      expect(tokenHashOf(w.s, w.a.machineId)).toBeNull();
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('re-enrollment with the same key is refused while the stream is live and rotates once it has ended', async () => {
-    const w = await setupWorld();
-    try {
-      const oldStream = await openMachineStream(w.s.app, w.a.token);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-
-      const refused = await call(w.s.app, 'POST', '/api/machine/enroll', {
-        cred: w.apiKey,
-        body: readyMachine({ teamId: w.s.team.id, name: 'host-a', cliVersion: '0.1.1' }),
-      });
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ code: 'runner-already-serving' });
-      expect(oldStream.events.some((event) => event.type === 'shutdown')).toBe(false);
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status).toBe(200);
-
-      await waitFor(() => oldStream.connectionId() !== null);
-      await call(w.s.app, 'POST', '/api/machine/offline', {
-        cred: w.a.token,
-        body: { connectionId: oldStream.connectionId() },
-      });
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 0);
-      const rotated = await enroll(w.s, w.apiKey, 'host-a');
-      expect(rotated.machineId).toBe(w.a.machineId);
-      expect(rotated.token).not.toBe(w.a.token);
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status).toBe(401);
-
-      const fresh = await openMachineStream(w.s.app, rotated.token);
-      expect(fresh.status).toBe(200);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-      w.s.machineHub.wake(w.s.team.id);
-      await waitFor(() => fresh.events.some((ev) => ev.type === 'wake'));
-      fresh.abort();
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('owner-approved re-claim of the local machine is refused while its stream is live, then rotates after it ends', async () => {
-    const w = await setupWorld({ authToken: OWNER_TOKEN, pinRoute: false });
-    try {
-      seedLocalMachine(w.s.db, w.s.team.id);
-      const claimLocal = async (
-        expected: number,
-      ): Promise<{ machineId: string; token: string } | null> => {
-        const start = await call(w.s.app, 'POST', '/api/machine/enroll/start', {
-          body: { name: hostname(), teamId: w.s.team.id },
-          peer: '127.0.0.1',
-        });
-        const { enrollId } = (await start.json()) as { enrollId: string };
-        const confirmed = await call(w.s.app, 'POST', '/api/machine/enroll/confirm', {
-          cred: OWNER_TOKEN,
-          body: { enrollId },
-        });
-        expect(confirmed.status).toBe(expected);
-        if (expected !== 200) return null;
-        return ((await confirmed.json()) as { machine: { machineId: string; token: string } })
-          .machine;
-      };
-      const first = (await claimLocal(200))!;
-      const oldStream = await openMachineStream(w.s.app, first.token);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-
-      expect(await claimLocal(409)).toBeNull();
-      expect(oldStream.events.some((event) => event.type === 'shutdown')).toBe(false);
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status).toBe(
-        200,
-      );
-
-      await waitFor(() => oldStream.connectionId() !== null);
-      await call(w.s.app, 'POST', '/api/machine/offline', {
-        cred: first.token,
-        body: { connectionId: oldStream.connectionId() },
-      });
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 0);
-      const second = (await claimLocal(200))!;
-      expect(second.machineId).toBe(first.machineId);
-      expect(second.token).not.toBe(first.token);
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status).toBe(
-        401,
-      );
-      expect((await call(w.s.app, 'GET', '/api/machine/me', { cred: second.token })).status).toBe(
-        200,
-      );
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('byKey rotation of an already-online machine is refused and leaves the row, hold and stream untouched', async () => {
-    const w = await setupWorld({ pinRoute: false });
-    try {
-      const present = await call(w.s.app, 'POST', '/api/machine/presence', {
-        cred: w.a.token,
-        body: {},
-      });
-      expect(present.status).toBe(200);
-      expect(pinnedHold(w.s, w.a.machineId)).toEqual({
-        claim: false,
-        waitingFor: w.a.machineId,
-      });
-      const events = tapPresence(w.s);
-      const stream = await openMachineStream(w.s.app, w.a.token);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-      const order = watchRevokeOrder(w.s, w.a.machineId, events);
-
-      const refused = await call(w.s.app, 'POST', '/api/machine/enroll', {
-        cred: w.apiKey,
-        body: readyMachine({ teamId: w.s.team.id, name: 'host-a', cliVersion: '0.1.1' }),
-      });
-      expect(refused.status).toBe(409);
-      const row = w.s.db
-        .select()
-        .from(machineTable)
-        .where(eq(machineTable.id, w.a.machineId))
-        .get();
-      expect({
-        online: row?.online,
-        events,
-        order,
-        hold: pinnedHold(w.s, w.a.machineId),
-        oldToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: w.a.token })).status,
-        streamEnded: await stream.waitEnded(100),
-        shutdown: stream.events.some((event) => event.type === 'shutdown'),
-      }).toEqual({
-        online: true,
-        events: [],
-        order: [],
-        hold: { claim: false, waitingFor: w.a.machineId },
-        oldToken: 200,
-        streamEnded: false,
-        shutdown: false,
-      });
-    } finally {
-      w.s.dispose();
-    }
-  });
-
-  test('authorizeEnrollmentMachine rotation of an already-online local machine is refused and keeps it serving', async () => {
-    const w = await setupWorld({ authToken: OWNER_TOKEN, pinRoute: false });
-    try {
-      seedLocalMachine(w.s.db, w.s.team.id);
-      const claimLocal = async (
-        expected: number,
-      ): Promise<{ machineId: string; token: string } | null> => {
-        const start = await call(w.s.app, 'POST', '/api/machine/enroll/start', {
-          body: { name: hostname(), teamId: w.s.team.id },
-          peer: '127.0.0.1',
-        });
-        const { enrollId } = (await start.json()) as { enrollId: string };
-        const confirmed = await call(w.s.app, 'POST', '/api/machine/enroll/confirm', {
-          cred: OWNER_TOKEN,
-          body: { enrollId },
-        });
-        expect(confirmed.status).toBe(expected);
-        if (expected !== 200) return null;
-        return ((await confirmed.json()) as { machine: { machineId: string; token: string } })
-          .machine;
-      };
-      const first = (await claimLocal(200))!;
-      const present = await call(w.s.app, 'POST', '/api/machine/presence', {
-        cred: first.token,
-        body: {},
-      });
-      expect(present.status).toBe(200);
-      expect(pinnedHold(w.s, first.machineId)).toEqual({
-        claim: false,
-        waitingFor: first.machineId,
-      });
-      const events = tapPresence(w.s);
-      const stream = await openMachineStream(w.s.app, first.token);
-      await waitFor(() => w.s.machineHub.streamCount(w.s.team.id) === 1);
-      const order = watchRevokeOrder(w.s, first.machineId, events);
-
-      expect(await claimLocal(409)).toBeNull();
-      const row = w.s.db
-        .select()
-        .from(machineTable)
-        .where(eq(machineTable.id, first.machineId))
-        .get();
-      expect({
-        online: row?.online,
-        events,
-        order,
-        hold: pinnedHold(w.s, first.machineId),
-        oldToken: (await call(w.s.app, 'GET', '/api/machine/me', { cred: first.token })).status,
-        streamEnded: await stream.waitEnded(100),
-        shutdown: stream.events.some((event) => event.type === 'shutdown'),
-      }).toEqual({
-        online: true,
-        events: [],
-        order: [],
-        hold: { claim: false, waitingFor: first.machineId },
-        oldToken: 200,
-        streamEnded: false,
-        shutdown: false,
-      });
     } finally {
       w.s.dispose();
     }

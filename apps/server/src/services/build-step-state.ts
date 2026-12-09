@@ -1,10 +1,6 @@
-import type { StepKind } from '@cairn/shared';
-import { ACTIVE_STEP_STATUSES, UNSTARTED_STEP_STATUSES } from '@cairn/shared';
-import { and, desc, eq, inArray, isNotNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { type build, step } from '../db/schema.js';
+import type { build } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
-import { t } from '../lib/ui.js';
 import type { BuildDeps } from './build-core.js';
 import { retryIsParked } from './retry-policy.js';
 
@@ -21,29 +17,10 @@ export function mergingBuildsOf(db: Db): Set<string> {
   return set;
 }
 
-function stepKindInFlight(deps: BuildDeps, buildId: string): StepKind | null {
-  return (
-    deps.db
-      .select({ kind: step.kind })
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, buildId),
-          or(
-            eq(step.status, 'claimed'),
-            and(
-              inArray(step.status, [...UNSTARTED_STEP_STATUSES]),
-              notInArray(step.kind, ['verify', 'review']),
-            ),
-          ),
-        ),
-      )
-      .get()?.kind ?? null
-  );
-}
-
 export function hasActiveStep(deps: BuildDeps, buildId: string): boolean {
-  return mergingBuildsOf(deps.db).has(buildId) || stepKindInFlight(deps, buildId) !== null;
+  // The step table is gone, so no step row can be active. The in-memory merge
+  // registry is the only live activity the server still tracks per build.
+  return mergingBuildsOf(deps.db).has(buildId);
 }
 
 export function assertParkedBuildIdle(deps: BuildDeps, row: BuildRow): void {
@@ -57,44 +34,17 @@ export function assertParkedBuildIdle(deps: BuildDeps, row: BuildRow): void {
     );
 }
 
-export function assertNoMergeStepInFlight(deps: BuildDeps, buildId: string): void {
-  const inFlight = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, buildId),
-        eq(step.kind, 'merge'),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-      ),
-    )
-    .get();
-  if (inFlight) throw new HttpError(409, t('http.merge.step_in_flight'));
+export function assertNoMergeStepInFlight(_deps: BuildDeps, _buildId: string): void {
+  // Merge steps lived in the dropped step table; no merge step can be in
+  // flight, so there is nothing to reject.
 }
 
 export function lastPushedCheckpoint(
-  deps: BuildDeps,
-  buildId: string,
-  opts: { mergeSteps: boolean },
+  _deps: BuildDeps,
+  _buildId: string,
+  _opts: { mergeSteps: boolean },
 ): string | null {
-  return (
-    deps.db
-      .select({ commit: step.checkpointCommit })
-      .from(step)
-      .where(
-        and(
-          eq(step.buildId, buildId),
-          notInArray(step.kind, opts.mergeSteps ? ['review'] : ['review', 'merge']),
-          eq(step.status, 'done'),
-          isNotNull(step.checkpointCommit),
-        ),
-      )
-      .orderBy(
-        desc(
-          sql`coalesce(${step.finishedAt}, ${step.lastHeartbeatAt}, ${step.claimedAt}, ${step.createdAt})`,
-        ),
-        desc(step.createdAt),
-      )
-      .get()?.commit ?? null
-  );
+  // Checkpoint commits were recorded on step rows. The step table is gone, so
+  // no pushed checkpoint can be attested.
+  return null;
 }

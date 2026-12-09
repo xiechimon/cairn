@@ -1,6 +1,7 @@
 import type {
   ChiefNoticeContent,
   CoordinatorCreateTodoParams,
+  CoordinatorDispatchTaskParams,
   GitIdentity,
   SecretBox,
   StopActor,
@@ -10,6 +11,7 @@ import {
   actionByToolName,
   CHIEF_NOTICE_KIND,
   coordinatorCreateTodoParamsSchema,
+  coordinatorDispatchTaskParamsSchema,
   coordinatorUpdateTodoParamsSchema,
   createSkillBodySchema,
   DONE_ANNOUNCEMENT,
@@ -19,6 +21,8 @@ import {
   isMailSecretName,
   isRegisteredMachine,
   isWaitingPhase,
+  oarWorkerDispatchRequestSchema,
+  oarWorkerInputRequestSchema,
   parseScheduleAt,
   parseStoredCapabilities,
   SECRET_NAME_PATTERN,
@@ -42,6 +46,7 @@ import {
   notification,
   project,
   schedule,
+  session,
   todo,
   tokenUsage,
 } from '../db/schema.js';
@@ -54,6 +59,7 @@ import { activeTodoScope } from './active-records.js';
 import { antigravitySubscriptionAllowsRunner } from './antigravity-subscriptions.js';
 import { todoAuthorizesAttachment } from './attachment-authorization.js';
 import { readAttachmentMeta, resolveToolAttachmentId } from './attachments.js';
+import { executeAutomationsTool } from './automations-tool.js';
 import { cancelBuild, requestMerge, stopActiveStepsAfterExit } from './builds.js';
 import {
   addChiefWatch,
@@ -78,7 +84,12 @@ import { showChart, showDiff } from './chief-show.js';
 import { isOwnerTurn } from './chief-store.js';
 import { readSkillDocument, scanTeamSkills } from './computer-skills.js';
 import { readConversationPage } from './conversation-page.js';
-import { citedRequestText, createRequestTodo, updateRequestTodo } from './coordinator-request.js';
+import {
+  citedRequestText,
+  createDispatchTaskTodo,
+  createRequestTodo,
+  updateRequestTodo,
+} from './coordinator-request.js';
 import { coordinatorToolDefs } from './coordinator-tool-defs.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { effectDedupeKey } from './external-effects.js';
@@ -86,8 +97,6 @@ import { addFavoriteModel, resolveCatalogModel } from './favorite-models.js';
 import { isGithubRepoRef, PROJECT_FILES_MAX_LIMIT, readFile, readFiles } from './git.js';
 import { assertGithubConnectionCurrent } from './github-connection.js';
 import { executeGithubReadTool } from './github-reads.js';
-import type { HcService } from './hc-client.js';
-import { isHcDispatchEnabled, startHcThreadBuild } from './hc-task-dispatch.js';
 import { imNotice } from './im/runtime.js';
 import { inspectRun } from './inspect-run.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
@@ -95,7 +104,13 @@ import { defaultMcpConfigPath, listMcpServers } from './mcp-servers.js';
 import { executeMemoryToolForStep } from './memory-corrections.js';
 import { executeMemoryEditTool } from './memory-edit.js';
 import { memoryEditIdOfPrompt } from './memory-edit-turns.js';
+import { executeMemorySearchTool, executeMemoryWriteTool } from './memory-tools-vnext.js';
 import { notifyChiefMessage } from './notifications.js';
+import {
+  dispatchOarWorker,
+  type OarWorkerDispatchDeps,
+  relayOarWorkerInput,
+} from './oar-worker-dispatch.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { listedProjects, projectNotFound, teamProjectsListing } from './personal-space.js';
 import {
@@ -117,15 +132,7 @@ import {
   turnForcesOutboundApproval,
 } from './report-turn.js';
 import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js';
-import {
-  createSchedule,
-  deleteSchedule,
-  isValidTimezone,
-  listSchedules,
-  markStepNoUpdate,
-  recordScheduledDelivery,
-  serverTimezone,
-} from './schedules.js';
+import { isValidTimezone, recordScheduledDelivery, serverTimezone } from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
 import { recordLocalSkillUses } from './skill-lifecycle.js';
 import { assertAgentMayChangeSkill, createLocalSkill, updateLocalSkill } from './skills.js';
@@ -133,7 +140,7 @@ import { listBuildStepRoutes } from './step-route.js';
 import { moveTaskToMachine } from './task-move.js';
 import { namesProject } from './team-memory.js';
 import { startThreadBuild } from './thread-message.js';
-import { getTodo, listTodos, setTodoArchived, setTodoPhase } from './todos.js';
+import { deleteTodo, getTodo, listTodos, setTodoArchived, setTodoPhase } from './todos.js';
 import {
   json,
   optStr,
@@ -158,7 +165,6 @@ export interface ChiefToolDeps extends CommitEffects {
   user: UserRecord;
   vapidKeys?: VapidKeys | null;
   convHub?: ConversationStreamHub;
-  hcService?: HcService | undefined;
   reposDir: string;
   workspacesDir?: string | undefined;
   attachmentsDir: string;
@@ -169,6 +175,7 @@ export interface ChiefToolDeps extends CommitEffects {
   githubBaseFetch?: FetchLike;
   oauthClient?: OAuthClientConfig | null;
   githubApp?: Readonly<{ clientId: string; slug: string }> | null | undefined;
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 const PROJECT_CREATED_NEXT =
@@ -243,6 +250,7 @@ function optBool(params: Params, key: string): boolean | undefined {
 }
 const PROJECT_WRITE_TOOLS = new Set([
   'create_todo',
+  'dispatch_task',
   'split_todo',
   'update_todo',
   'delete_todos',
@@ -252,8 +260,7 @@ const PROJECT_WRITE_TOOLS = new Set([
   'message_todo',
   'update_project',
   'connect_repo',
-  'schedule_todo',
-  'unschedule_todo',
+  'automations',
   'run_builds',
   'run_review',
   'confirm_builds',
@@ -263,6 +270,7 @@ const PROJECT_WRITE_TOOLS = new Set([
   'message_thread',
   'stop_thread',
   'save_memory',
+  'memory_write',
 ]);
 
 function idsOf(params: Params, keys: string[]): string[] {
@@ -300,6 +308,20 @@ function todoProjectRow(db: Db, ctx: ChiefToolCtx, body: CoordinatorCreateTodoPa
   return ensureResearchProject(db, ctx.teamId);
 }
 
+/**
+ * `dispatch_task` may omit provenance entirely: a direct dispatch carries its own prompt
+ * and lands in the team research project unless it names a project.
+ */
+function dispatchTaskProjectRow(db: Db, ctx: ChiefToolCtx, body: CoordinatorDispatchTaskParams) {
+  if (
+    body.projectId !== undefined ||
+    body.messageIds !== undefined ||
+    body.sourceTodoId !== undefined
+  )
+    return todoProjectRow(db, ctx, body);
+  return ensureResearchProject(db, ctx.teamId);
+}
+
 const PROJECT_ID_TOOLS: ReadonlySet<string> = new Set(
   coordinatorToolDefs({
     desktopTools: true,
@@ -327,7 +349,8 @@ function requireKnownProjects(db: Db, teamId: string, name: string, params: Para
     ['projectId', PROJECT_ID_TOOLS.has(name) ? params.projectId : undefined, ''],
     ['channel', channel, ' Or pass "main" for the main channel.'],
   ];
-  const created = name === 'create_todo' ? researchProjectId(teamId) : undefined;
+  const created =
+    name === 'create_todo' || name === 'dispatch_task' ? researchProjectId(teamId) : undefined;
   for (const [key, id, main] of given) {
     if (typeof id !== 'string' || id === created) continue;
     if (id === '')
@@ -461,7 +484,6 @@ export async function executeChiefTool(
     vapidKeys: deps.vapidKeys,
     convHub: deps.convHub,
     reposDir: deps.reposDir,
-    hcService: deps.hcService,
     box: deps.box,
     githubAppTokenSocket: deps.githubAppTokenSocket,
     githubAppIdentity: deps.githubAppIdentity,
@@ -473,7 +495,9 @@ export async function executeChiefTool(
     name: 'Coordinator',
     stopActor: 'coordinator',
   };
-  assertToolNotRemoved(name);
+  // message_todo is no longer offered, but its execution arm stays reachable for direct
+  // follow-ups; it now relays to the linked OAR worker session instead of a retired step queue.
+  if (name !== 'message_todo') assertToolNotRemoved(name);
   requireKnownProjects(db, ctx.teamId, name, params);
   requireUnarchivedTargets(db, ctx.teamId, name, params);
   if (isRouterTool(name)) return executeRouterTool(deps, ctx, name, params);
@@ -506,6 +530,15 @@ export async function executeChiefTool(
       ...result,
       note: '没有执行任何改动。审批卡已发给用户；只有用户在卡片上批准后服务端才会执行。告诉用户在等批准，然后结束本轮。',
     });
+  }
+  if (name === 'automations') {
+    return json(
+      executeAutomationsTool(svc as never, params, {
+        teamId: ctx.teamId,
+        createdBy: `coordinator:${ctx.threadId}`,
+        currentThreadId: ctx.threadId,
+      }),
+    );
   }
   switch (name) {
     case 'projects': {
@@ -690,9 +723,6 @@ export async function executeChiefTool(
           ...(m.status !== null ? { status: m.status } : {}),
         })),
       );
-    }
-    case 'schedules': {
-      return json(listSchedules({ db, hub: deps.hub }, ctx.teamId));
     }
     case 'docs': {
       const projectId = str(params, 'projectId');
@@ -1018,7 +1048,7 @@ export async function executeChiefTool(
       const body = parseWith(coordinatorCreateTodoParamsSchema, params, 'params');
       const untrustedTurn = turnForcesOutboundApproval(db, turnPrompt);
       const parked = untrustedTurn || body.start === false;
-      const record = db.transaction(() => {
+      const { record, buildId } = db.transaction(() => {
         const projectRow = todoProjectRow(db, ctx, body);
         const created = createRequestTodo(
           svc,
@@ -1038,7 +1068,18 @@ export async function executeChiefTool(
             projectName: projectRow.name,
             threadId: ctx.threadId,
           });
-        return created;
+        if (parked) return { record: created, buildId: null as string | null };
+        const startedBuildId = startThreadBuild(
+          svc,
+          requireTeamTodo(db, created.id, ctx.teamId),
+          {
+            origin: 'coordinator',
+            actor: 'Coordinator',
+          },
+          undefined,
+          { withPlan: body.withPlan },
+        );
+        return { record: created, buildId: startedBuildId };
       });
       if (parked)
         return json({
@@ -1051,38 +1092,6 @@ export async function executeChiefTool(
             ? 'Created but not started: this turn carries outside content, so only the owner starts the task. Tell the owner it is waiting for them.'
             : 'Created and parked, not started: it sits in 待开始 until open_thread or the owner starts it. Say so instead of starting it now.',
         });
-      if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-        const startedHc = await startHcThreadBuild(
-          { ...svc, hcService: deps.hcService },
-          requireTeamTodo(db, record.id, ctx.teamId),
-          {
-            origin: 'coordinator',
-            actor: 'Coordinator',
-          },
-        );
-        const started = getTodo(svc, record.id);
-        return json({
-          ...record,
-          ...started,
-          link: taskLink(record.id, started?.title ?? record.title),
-          sourceBuildId: ctx.chiefId,
-          buildId: startedHc.buildId,
-          terminalTarget: startedHc.terminalTarget,
-          harness: startedHc.harness,
-          withPlan: false,
-          note: 'Started directly in an hc terminal (phase: building). Check threads or needs_you for live OSC 7501 status, or use message_thread to steer.',
-        });
-      }
-      const buildId = startThreadBuild(
-        svc,
-        requireTeamTodo(db, record.id, ctx.teamId),
-        {
-          origin: 'coordinator',
-          actor: 'Coordinator',
-        },
-        undefined,
-        { withPlan: body.withPlan },
-      );
       const started = getTodo(svc, record.id);
       const withPlan = body.withPlan === true && (started?.output ?? record.output) === 'code';
       return json({
@@ -1098,6 +1107,146 @@ export async function executeChiefTool(
             : withPlan
               ? 'Queued for planning first (phase: queued, withPlan: true). It will draft a plan for owner confirmation before code edits run.'
               : 'Arranged: waiting for a runner to pick it up (phase: queued). Workspace setup has not finished and may still fail; tell the owner it is arranged and will start shortly, not that it is running, and never call it queued.',
+      });
+    }
+    case 'dispatch_task': {
+      const body = parseWith(coordinatorDispatchTaskParamsSchema, params, 'params');
+      const untrustedTurn = turnForcesOutboundApproval(db, turnPrompt);
+      const parked = untrustedTurn || body.status === 'backlog';
+      const oar = deps.oarWorkers?.();
+      if (!parked && oar === undefined)
+        throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      if (body.clientMessageId !== undefined && !parked) {
+        const existing = db
+          .select()
+          .from(session)
+          .where(
+            and(
+              eq(session.teamId, ctx.teamId),
+              eq(session.kind, 'worker'),
+              eq(session.dispatchClientMessageId, body.clientMessageId),
+            ),
+          )
+          .get();
+        const existingTodo =
+          existing === undefined
+            ? undefined
+            : db.select().from(todo).where(eq(todo.latestBuildId, existing.id)).get();
+        const record = existingTodo === undefined ? null : getTodo(svc, existingTodo.id);
+        if (record !== null && existing !== undefined) {
+          return json({
+            id: record.id,
+            seqNum: record.seqNum,
+            title: record.title,
+            projectId: record.projectId,
+            phase: 'running',
+            latestBuildId: existing.id,
+            oarSessionId: existing.id,
+            workerSessionId: existing.id,
+            ...(existing.machineId !== null ? { machineId: existing.machineId } : {}),
+            link: taskLink(record.id, record.title),
+            note: 'This clientMessageId already dispatched a worker and linked this task; reused it instead of creating a second task.',
+          });
+        }
+      }
+      const projectRow = dispatchTaskProjectRow(db, ctx, body);
+      const output = body.output ?? (projectRow.repoKind === null ? 'info' : 'code');
+      const createdBy = ownerTurn ? ctx.userId : ctx.chiefAgentId;
+      const provenance = body.messageIds !== undefined || body.sourceTodoId !== undefined;
+      const created = provenance
+        ? createRequestTodo(
+            svc,
+            ctx,
+            {
+              projectId: projectRow.id,
+              title: body.title,
+              messageIds: body.messageIds,
+              sourceTodoId: body.sourceTodoId,
+              quotes: body.quotes,
+              output,
+            },
+            {
+              createdBy,
+              ownerId: ctx.userId,
+              turnOrigin: turnOriginOfStep(db, ctx.stepId),
+            },
+          )
+        : createDispatchTaskTodo(svc, ctx, {
+            projectId: projectRow.id,
+            title: body.title,
+            prompt: body.prompt,
+            output,
+            createdBy,
+            ownerId: ctx.userId,
+            turnOrigin: turnOriginOfStep(db, ctx.stepId),
+          });
+      const now = nowMs();
+      db.update(todo)
+        .set({
+          sourceBuildId: ctx.chiefId,
+          v: created.v + 1,
+          ...(parked ? {} : { phase: 'building', phaseAt: now, lastRunAt: now }),
+        })
+        .where(eq(todo.id, created.id))
+        .run();
+      const linked = getTodo(svc, created.id) ?? created;
+      if (!untrustedTurn)
+        addChiefWatch(deps, {
+          teamId: ctx.teamId,
+          todo: linked,
+          projectName: projectRow.name,
+          threadId: ctx.threadId,
+        });
+      if (parked)
+        return json({
+          id: linked.id,
+          seqNum: linked.seqNum,
+          title: linked.title,
+          projectId: linked.projectId,
+          phase: linked.phase,
+          link: taskLink(linked.id, linked.title),
+          note: untrustedTurn
+            ? 'Created but not started: this turn carries outside content, so only the owner starts the task. Tell the owner it is waiting for them.'
+            : 'Created and parked in Up next; no worker was dispatched. It starts later with open_thread or when the owner starts it.',
+        });
+      if (oar === undefined) throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      let dispatched: Awaited<ReturnType<typeof dispatchOarWorker>>;
+      try {
+        dispatched = await dispatchOarWorker(oar, {
+          prompt: body.prompt,
+          cwd: body.cwd ?? projectRow.localPath ?? '/tmp',
+          ...(body.machineId !== undefined ? { machineId: body.machineId } : {}),
+          ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
+          projectId: projectRow.id,
+          parentChiefThreadId: ctx.threadId,
+        });
+      } catch (error) {
+        try {
+          removeChiefWatches(deps, ctx.teamId, [linked.id]);
+          deleteTodo(svc, linked.id);
+        } catch {
+          // Keep the dispatch error: a failed cleanup must not hide what the Runner said.
+        }
+        throw error;
+      }
+      db.update(todo)
+        .set({ latestBuildId: dispatched.workerSessionId, v: linked.v + 1 })
+        .where(eq(todo.id, linked.id))
+        .run();
+      const updated = getTodo(svc, linked.id) ?? linked;
+      deps.hub.publishTodoDoc(ctx.teamId, updated);
+      return json({
+        id: updated.id,
+        seqNum: updated.seqNum,
+        title: updated.title,
+        projectId: updated.projectId,
+        phase: 'running',
+        latestBuildId: dispatched.workerSessionId,
+        oarSessionId: dispatched.workerSessionId,
+        workerSessionId: dispatched.workerSessionId,
+        machineId: dispatched.machineId,
+        link: taskLink(updated.id, updated.title),
+        note: 'Dispatched to the Runner and In progress. When the worker finishes or fails the Coordinator is woken with the result and reports to the owner.',
       });
     }
     case 'update_todo': {
@@ -1177,21 +1326,10 @@ export async function executeChiefTool(
         unarchived.push(id);
         if (owned.phase !== 'closed') continue;
         try {
-          if (deps.hcService !== undefined && isHcDispatchEnabled(process.env, deps.hcService)) {
-            await startHcThreadBuild(
-              { ...svc, hcService: deps.hcService },
-              requireTeamTodo(db, id, ctx.teamId),
-              {
-                origin: 'coordinator',
-                actor: 'Coordinator',
-              },
-            );
-          } else {
-            startThreadBuild(svc, requireTeamTodo(db, id, ctx.teamId), {
-              origin: 'coordinator',
-              actor: 'Coordinator',
-            });
-          }
+          startThreadBuild(svc, requireTeamTodo(db, id, ctx.teamId), {
+            origin: 'coordinator',
+            actor: 'Coordinator',
+          });
           started.push(id);
         } catch (error) {
           notStarted[id] = error instanceof Error ? error.message : String(error);
@@ -1349,73 +1487,6 @@ export async function executeChiefTool(
       }
       return json({ deleted });
     }
-    case 'schedule_todo': {
-      const todoId = optStr(params, 'todoId');
-      const kind = str(params, 'kind') as 'once' | 'hourly' | 'daily' | 'weekly';
-      const prompt = optStr(params, 'prompt');
-      const tz = optStr(params, 'tz') ?? coordinatorTimezone(db, ctx.chiefId);
-      const at = localTimeAt(params, tz);
-      if (todoId !== undefined) {
-        const row = requireTeamTodo(db, todoId, ctx.teamId);
-        const record = createSchedule(
-          { db, hub: deps.hub },
-          {
-            teamId: ctx.teamId,
-            projectId: row.projectId,
-            todoId,
-            kind,
-            at,
-            tz,
-            ...(prompt !== undefined ? { prompt } : {}),
-            createdBy: ctx.userId,
-          },
-        );
-        return json(record);
-      }
-      if (prompt === undefined || prompt.trim() === '') {
-        throw new HttpError(400, 'invalid params.prompt: required when todoId is omitted');
-      }
-      const record = createSchedule(
-        { db, hub: deps.hub },
-        {
-          teamId: ctx.teamId,
-          chiefThreadId: ctx.threadId,
-          kind,
-          at,
-          tz,
-          prompt: prompt.trim(),
-          createdBy: ctx.userId,
-        },
-      );
-      return json(record);
-    }
-    case 'unschedule_todo': {
-      const todoId = optStr(params, 'todoId');
-      const scheduleId = optStr(params, 'scheduleId');
-      if ((todoId !== undefined) === (scheduleId !== undefined)) {
-        throw new HttpError(400, 'pass either todoId or scheduleId');
-      }
-      if (scheduleId !== undefined) {
-        const removed = deleteSchedule(
-          { db, hub: deps.hub, user: deps.user },
-          scheduleId,
-          ctx.teamId,
-        );
-        if (!removed) throw new HttpError(404, `schedule ${scheduleId} not found`);
-        return json({ scheduleId, removed: 1 });
-      }
-      if (todoId === undefined) throw new HttpError(400, 'pass either todoId or scheduleId');
-      requireTeamTodo(db, todoId, ctx.teamId);
-      const rows = db
-        .select()
-        .from(schedule)
-        .where(and(eq(schedule.todoId, todoId), eq(schedule.teamId, ctx.teamId)))
-        .all();
-      for (const r of rows)
-        deleteSchedule({ db, hub: deps.hub, user: deps.user }, r.id, ctx.teamId);
-      return json({ todoId, removed: rows.length });
-    }
-
     case 'cancel_builds': {
       const buildIds = strArr(params, 'buildIds');
       const reason = str(params, 'reason');
@@ -1553,6 +1624,42 @@ export async function executeChiefTool(
       }
       return json({ notified: true });
     }
+    case 'memory_search': {
+      if (deps.dataDir === undefined)
+        throw new HttpError(409, 'markdown memory store is unavailable');
+      if (ctx.chiefAgentId === null)
+        throw new HttpError(409, 'no coordinator routing rule — memory has no store');
+      return json(
+        executeMemorySearchTool(
+          {
+            db,
+            dataDir: deps.dataDir,
+            teamId: ctx.teamId,
+            agentId: ctx.chiefAgentId,
+            projectId: ctx.turnScopeProjectId ?? null,
+          },
+          params,
+        ),
+      );
+    }
+    case 'memory_write': {
+      if (deps.dataDir === undefined)
+        throw new HttpError(409, 'markdown memory store is unavailable');
+      if (ctx.chiefAgentId === null)
+        throw new HttpError(409, 'no coordinator routing rule — memory has no store');
+      return json(
+        executeMemoryWriteTool(
+          {
+            db,
+            dataDir: deps.dataDir,
+            teamId: ctx.teamId,
+            agentId: ctx.chiefAgentId,
+            projectId: ctx.turnScopeProjectId ?? null,
+          },
+          { ...params, actor: 'coordinator', protectOwnerRule: false },
+        ),
+      );
+    }
     case 'save_memory':
     case 'update_memory':
     case 'delete_memory':
@@ -1602,29 +1709,52 @@ export async function executeChiefTool(
       removeChiefWatches(deps, ctx.teamId, todoIds);
       return json({ unwatched: todoIds });
     }
-    case 'wakes': {
-      const row = db.select().from(chief).where(eq(chief.id, ctx.chiefId)).get();
-      return json(row?.wakes ?? []);
-    }
-    case 'set_wake': {
-      const wake = setChiefWake(deps, ctx.teamId, {
-        at: localTimeAt(params, coordinatorTimezone(db, ctx.chiefId)),
-        ...(optStr(params, 'note') ? { note: optStr(params, 'note') } : {}),
-        ...(optStr(params, 'todoId') ? { todoId: optStr(params, 'todoId') } : {}),
-        threadId: ctx.threadId,
-      });
-      return json(wake);
-    }
-    case 'clear_wake': {
-      const ok = clearChiefWake(deps, ctx.teamId, str(params, 'wakeId'));
-      return json({ cleared: ok });
-    }
-    case 'schedule_no_update': {
-      const reason = optStr(params, 'reason');
-      if (reason !== undefined && reason.length > 1000) {
-        throw new HttpError(400, 'invalid params.reason: expected at most 1000 characters');
+    case 'message_todo': {
+      const todoId = str(params, 'todoId');
+      const row = requireTeamTodo(db, todoId, ctx.teamId);
+      const text = optStr(params, 'text') ?? optStr(params, 'content');
+      if (text === undefined || text.trim() === '') {
+        throw new HttpError(400, 'invalid params.text: expected non-empty text');
       }
-      return json(markStepNoUpdate(db, ctx.stepId, reason));
+      const worker =
+        row.latestBuildId === null
+          ? undefined
+          : db
+              .select()
+              .from(session)
+              .where(
+                and(
+                  eq(session.id, row.latestBuildId),
+                  eq(session.teamId, ctx.teamId),
+                  eq(session.kind, 'worker'),
+                ),
+              )
+              .get();
+      if (worker === undefined) {
+        throw new HttpError(410, 'message_todo was removed under D60. Use message_thread.');
+      }
+      const oar = deps.oarWorkers?.();
+      if (oar === undefined) throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      const clientMessageId = optStr(params, 'clientMessageId');
+      return json(
+        await relayOarWorkerInput(oar, worker.id, {
+          text,
+          ...(clientMessageId !== undefined ? { clientMessageId } : {}),
+        }),
+      );
+    }
+    case 'dispatch_oar_worker': {
+      const oar = deps.oarWorkers?.();
+      if (oar === undefined) throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      const body = parseWith(oarWorkerDispatchRequestSchema, params, 'params');
+      return json(await dispatchOarWorker(oar, { ...body, parentChiefThreadId: ctx.threadId }));
+    }
+    case 'send_oar_worker_input': {
+      const oar = deps.oarWorkers?.();
+      if (oar === undefined) throw new HttpError(503, 'OAR worker dispatch is unavailable.');
+      const sessionId = str(params, 'sessionId');
+      const body = parseWith(oarWorkerInputRequestSchema, params, 'params');
+      return json(await relayOarWorkerInput(oar, sessionId, body));
     }
 
     default:
@@ -1726,7 +1856,6 @@ function buildDeps(deps: ChiefToolDeps) {
     user: deps.user,
     vapidKeys: deps.vapidKeys,
     convHub: deps.convHub,
-    hcService: deps.hcService,
     reposDir: deps.reposDir,
     box: deps.box,
     skillsDir: deps.skillsDir,
@@ -1747,6 +1876,7 @@ export interface WorkerMemoryCtx {
   projectId: string | null;
   buildId: string;
   attachmentsDir: string;
+  dataDir?: string | undefined;
   teamScoped?: boolean;
   stepId?: string;
 }
@@ -1758,6 +1888,36 @@ export async function executeWorkerMemoryTool(
   params: Params,
 ): Promise<string> {
   switch (name) {
+    case 'memory_search':
+      if (ctx.dataDir === undefined)
+        throw new HttpError(409, 'markdown memory store is unavailable');
+      return json(
+        executeMemorySearchTool(
+          {
+            db,
+            dataDir: ctx.dataDir,
+            teamId: ctx.teamId,
+            agentId: ctx.agentId,
+            projectId: ctx.projectId,
+          },
+          params,
+        ),
+      );
+    case 'memory_write':
+      if (ctx.dataDir === undefined)
+        throw new HttpError(409, 'markdown memory store is unavailable');
+      return json(
+        executeMemoryWriteTool(
+          {
+            db,
+            dataDir: ctx.dataDir,
+            teamId: ctx.teamId,
+            agentId: ctx.agentId,
+            projectId: ctx.projectId,
+          },
+          { ...params, actor: 'worker', protectOwnerRule: false },
+        ),
+      );
     case 'save_memory':
     case 'update_memory':
     case 'delete_memory':

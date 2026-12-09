@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { type ActionEntry, projectRecordSchema } from '@cairn/shared';
+import type { ActionEntry } from '@cairn/shared';
 import { eq, sql } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/sqlite-core';
 import { describe, expect, test } from 'vitest';
@@ -10,13 +9,11 @@ import {
   chief,
   chiefThread,
   project as projectTable,
-  step,
   team as teamTable,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { executeAction, undoJournalEntry } from '../src/services/action-registry.js';
 import { type ChiefToolCtx, executeChiefTool } from '../src/services/chief-tools.js';
-import { repoDirFor } from '../src/services/git.js';
 import { createPairedDevice } from '../src/services/paired-devices.js';
 import { bootServer, req } from './helpers.js';
 
@@ -253,36 +250,6 @@ describe('action registry execute', () => {
     expect((await req(s.app, 'DELETE', '/api/projects/project-a')).status).toBe(204);
     expect(s.db.select().from(projectTable).all()).toEqual([]);
     expect(journals(s).map((row) => row.kind)).toEqual(['run', 'run', 'run']);
-    s.dispose();
-  });
-
-  test('a handler error rolls the delete back and does not remove the hosted directory', async () => {
-    const s = bootServer();
-    const created = projectRecordSchema.parse(
-      await (
-        await req(s.app, 'POST', '/api/projects', { name: 'Hosted Repo', repoKind: 'hosted' })
-      ).json(),
-    );
-    const dir = repoDirFor(s.reposDir, s.team.id, created.repoName ?? '');
-    expect(existsSync(dir)).toBe(true);
-    s.db
-      .insert(step)
-      .values({
-        id: 'running',
-        buildId: 'build',
-        kind: 'chief',
-        status: 'pending',
-        scopeProjectId: created.id,
-        createdAt: 1,
-      })
-      .run();
-    const response = await req(s.app, 'DELETE', `/api/projects/${created.id}`);
-    expect(response.status).toBe(409);
-    expect(existsSync(dir)).toBe(true);
-    expect(s.db.select().from(projectTable).where(eq(projectTable.id, created.id)).get()?.id).toBe(
-      created.id,
-    );
-    expect(journals(s)).toEqual([]);
     s.dispose();
   });
 

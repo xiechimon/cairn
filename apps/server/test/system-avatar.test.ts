@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { prepareCoordinatorImage } from '../src/coordinator/runtime/images.js';
 import { user as userTable } from '../src/db/schema.js';
 import { fillSystemAvatar } from '../src/services/system-avatar.js';
 import { bootServer, req } from './helpers.js';
@@ -144,17 +143,14 @@ describe('server OS account avatar fallback', () => {
     },
   );
 
-  test('a dimension-bearing corrupt photo does not break later Coordinator images', async () => {
+  test('a dimension-bearing corrupt photo does not break later avatar reads', async () => {
     writeFileSync(join(home, '.face'), png.subarray(0, 40));
     const owner = { avatarUrl: null as string | null };
     await fillSystemAvatar(owner);
     expect(owner.avatarUrl).toBeNull();
-    const result = await prepareCoordinatorImage(png.toString('base64'), 'image/png');
-    expect(result.mimeType).toBe('image/png');
-    expect(await sharp(Buffer.from(result.data, 'base64')).metadata()).toMatchObject({
-      width: 317,
-      height: 179,
-    });
+    writeFileSync(join(home, '.face'), png);
+    await fillSystemAvatar(owner);
+    expect(owner.avatarUrl).toMatch(/^data:image\/(webp|jpeg|png);base64,/);
   });
 
   test('Linux falls through an invalid .face to its own AccountsService icon', async () => {

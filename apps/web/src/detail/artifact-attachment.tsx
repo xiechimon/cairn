@@ -1,17 +1,21 @@
 import { attachmentExtOf } from '@cairn/shared';
 import { cn } from 'cn';
 import { Maximize2 } from 'lucide-react';
-import { useCallback, useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useArtifactOf } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { artifactTargetOf } from '../board/artifact/artifact-route.js';
 import { PdfCover } from '../board/artifact/viewers/pdf-viewer.js';
+import { FRAME_SANDBOX } from '../board/design/design-frame.js';
+import { injectBeforeBodyEnd, withPreviewCsp } from '../board/design/srcdoc.js';
+import { useAttachmentFiles } from '../board/file-data.js';
 import { attachmentUrl, OpenFileContext } from '../board/file-pane.js';
 import { FileGlyph } from '../components/file-glyph.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { Button } from '../components/ui/button.js';
 import { useI18n } from '../i18n/provider.js';
+import { safeSessionStorage } from '../safe-storage.js';
 import {
   attachmentDisplayExt,
   attachmentIdFromKey,
@@ -19,12 +23,226 @@ import {
 } from './attachment-chip.js';
 
 const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov']);
+const HTML_EXTS = new Set(['html', 'htm']);
+const INLINE_HTML_MIN_HEIGHT = 320;
+const INLINE_HTML_DEFAULT_HEIGHT = 560;
+const INLINE_HTML_MAX_HEIGHT = 12000;
+const INLINE_HTML_HEIGHT_PREFIX = 'cairn.inline-html-height.';
+const INLINE_HTML_DOC_PREFIX = 'cairn.inline-html-doc.';
+const INLINE_HTML_DOC_KEYS_INDEX = 'cairn.inline-html-doc-keys';
+const INLINE_HTML_DOC_MAX_ENTRIES = 4;
+const INLINE_HTML_DOC_MAX_BYTES = 262_144;
+const inlineHtmlHeightCache = new Map<string, number>();
+const inlineHtmlDocCache = new Map<string, string>();
+
+function clampInlineHtmlHeight(height: number): number {
+  return Math.min(INLINE_HTML_MAX_HEIGHT, Math.max(INLINE_HTML_MIN_HEIGHT, Math.round(height)));
+}
+
+function readCachedInlineHtmlHeight(attachmentKey: string): number | null {
+  const mem = inlineHtmlHeightCache.get(attachmentKey);
+  if (mem !== undefined) return mem;
+  try {
+    const raw = safeSessionStorage()?.getItem(`${INLINE_HTML_HEIGHT_PREFIX}${attachmentKey}`);
+    if (raw == null) return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed <= 0) return null;
+    const clamped = clampInlineHtmlHeight(parsed);
+    inlineHtmlHeightCache.set(attachmentKey, clamped);
+    return clamped;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedInlineHtmlHeight(attachmentKey: string, height: number): void {
+  inlineHtmlHeightCache.set(attachmentKey, height);
+  try {
+    safeSessionStorage()?.setItem(`${INLINE_HTML_HEIGHT_PREFIX}${attachmentKey}`, String(height));
+  } catch (error) {
+    console.debug('cairn: recoverable operation failed', error);
+  }
+}
+
+function readCachedInlineHtmlDoc(attachmentKey: string): string | null {
+  const mem = inlineHtmlDocCache.get(attachmentKey);
+  if (mem !== undefined) return mem;
+  try {
+    const raw = safeSessionStorage()?.getItem(`${INLINE_HTML_DOC_PREFIX}${attachmentKey}`);
+    if (raw == null || raw === '') return null;
+    inlineHtmlDocCache.set(attachmentKey, raw);
+    return raw;
+  } catch (error) {
+    console.debug('cairn: recoverable operation failed', error);
+    return null;
+  }
+}
+
+function writeCachedInlineHtmlDoc(attachmentKey: string, html: string): void {
+  if (html.length > INLINE_HTML_DOC_MAX_BYTES) return;
+  inlineHtmlDocCache.set(attachmentKey, html);
+  try {
+    const storage = safeSessionStorage();
+    if (storage === null) return;
+    const rawKeys = storage.getItem(INLINE_HTML_DOC_KEYS_INDEX);
+    let keys: string[] = [];
+    if (rawKeys !== null) {
+      try {
+        const parsed = JSON.parse(rawKeys) as unknown;
+        if (Array.isArray(parsed)) {
+          keys = parsed.filter((k): k is string => typeof k === 'string');
+        }
+      } catch (error) {
+        console.debug('cairn: recoverable operation failed', error);
+      }
+    }
+    const nextKeys = [...keys.filter((k) => k !== attachmentKey), attachmentKey];
+    while (nextKeys.length > INLINE_HTML_DOC_MAX_ENTRIES) {
+      const evicted = nextKeys.shift();
+      if (evicted !== undefined) {
+        storage.removeItem(`${INLINE_HTML_DOC_PREFIX}${evicted}`);
+        inlineHtmlDocCache.delete(evicted);
+      }
+    }
+    storage.setItem(`${INLINE_HTML_DOC_PREFIX}${attachmentKey}`, html);
+    storage.setItem(INLINE_HTML_DOC_KEYS_INDEX, JSON.stringify(nextKeys));
+  } catch (error) {
+    console.debug('cairn: recoverable operation failed', error);
+  }
+}
 
 const MEDIA_FRAME =
   'block max-h-[min(28rem,60dvh)] max-w-full rounded-(--radius-tile) shadow-(--e1) bg-(--surface-1)';
 
 export function isVideoAttachmentKey(key: string, name = ''): boolean {
   return VIDEO_EXTS.has(attachmentDisplayExt(key, name));
+}
+
+export function isHtmlAttachmentKey(key: string, name = ''): boolean {
+  return HTML_EXTS.has(attachmentDisplayExt(key, name));
+}
+
+function withInlineHeightBridge(html: string, token: string): string {
+  const tokenJson = JSON.stringify(token);
+  const fitStyle =
+    '<style data-cairn-inline-fit>html,body{height:auto !important;min-height:0 !important;overflow:hidden !important;}</style>';
+  const script = `<script>(function(){var T=${tokenJson},raf=0,last=0,curScale=1,ignoreRo=false;function post(){raf=0;var d=document.documentElement,b=document.body;if(!b)return;if(d)d.style.zoom='';var sw=Math.max(b.scrollWidth,d?d.scrollWidth:0);var cw=window.innerWidth||(d?d.clientWidth:0);var cs=getComputedStyle(b);var mt=parseFloat(cs.marginTop)||0;var mb=parseFloat(cs.marginBottom)||0;var rawH=Math.max(b.scrollHeight,b.offsetHeight,b.getBoundingClientRect().height)+mt+mb;var scale=cw>0&&sw>cw+4?Math.max(0.45,cw/sw):1;if(d&&scale<0.995){d.style.zoom=String(scale);}if(Math.abs(scale-curScale)>0.004){curScale=scale;ignoreRo=true;requestAnimationFrame(function(){ignoreRo=false;});}var h=Math.ceil(rawH*scale);if(h>0&&h!==last){last=h;window.parent.postMessage({type:'cairn-inline-html-height',token:T,height:h},'*');}}function sched(){if(!raf)raf=requestAnimationFrame(post);}window.addEventListener('load',post);window.addEventListener('resize',sched);if(document.fonts&&document.fonts.ready){document.fonts.ready.then(sched);}if(typeof ResizeObserver!=='undefined'&&document.body){new ResizeObserver(function(){if(ignoreRo)return;sched();}).observe(document.body);}if(typeof MutationObserver!=='undefined'&&document.body){new MutationObserver(sched).observe(document.body,{childList:true,subtree:true,attributes:true});}window.addEventListener('click',function(){setTimeout(sched,0);},true);setTimeout(post,60);setTimeout(post,240);})();</script>`;
+  return withPreviewCsp(injectBeforeBodyEnd(html, `${fitStyle}${script}`));
+}
+
+function HtmlPrototypeAttachment({
+  name,
+  attachmentKey,
+  active,
+  openFile,
+}: {
+  name: string;
+  attachmentKey: string;
+  active: boolean;
+  openFile: ((target: { name: string; key: string }) => void) | undefined;
+}) {
+  const { t } = useI18n();
+  const { live } = useLiveData();
+  const artifact = useArtifactOf(attachmentIdFromKey(attachmentKey), live).data;
+  const displayFileName = artifact?.fileName ?? name;
+  const open =
+    openFile === undefined
+      ? undefined
+      : () => openFile({ name: displayFileName, key: attachmentKey });
+  const files = useAttachmentFiles(attachmentKey, { name: displayFileName });
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const bridgeToken = useId();
+  const [height, setHeight] = useState(
+    () => readCachedInlineHtmlHeight(attachmentKey) ?? INLINE_HTML_DEFAULT_HEIGHT,
+  );
+  const fetchedHtml = files.text.data;
+  useEffect(() => {
+    if (fetchedHtml !== undefined) {
+      writeCachedInlineHtmlDoc(attachmentKey, fetchedHtml);
+    }
+  }, [attachmentKey, fetchedHtml]);
+  const rawHtml = fetchedHtml ?? readCachedInlineHtmlDoc(attachmentKey) ?? undefined;
+  const srcdoc = useMemo(
+    () => (rawHtml === undefined ? null : withInlineHeightBridge(rawHtml, bridgeToken)),
+    [rawHtml, bridgeToken],
+  );
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      const data = event.data as { type?: unknown; token?: unknown; height?: unknown } | null;
+      if (
+        data?.type !== 'cairn-inline-html-height' ||
+        data.token !== bridgeToken ||
+        typeof data.height !== 'number' ||
+        !Number.isFinite(data.height)
+      ) {
+        return;
+      }
+      const next = clampInlineHtmlHeight(data.height);
+      writeCachedInlineHtmlHeight(attachmentKey, next);
+      setHeight(next);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [attachmentKey, bridgeToken]);
+
+  if (files.text.isError) {
+    return <ArtifactCard name={name} attachmentKey={attachmentKey} active={active} onOpen={open} />;
+  }
+
+  return (
+    <div
+      data-testid="chat-artifact-html"
+      data-immersive-html="true"
+      data-active={active || undefined}
+      className={cn(
+        'group/html relative my-2 w-full overflow-hidden rounded-2xl border border-border/80 bg-card shadow-(--e2)',
+        active && 'ring-1 ring-(--text-tertiary)',
+      )}
+    >
+      {open !== undefined && (
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
+          {artifact != null && artifact.versionSeq > 1 && (
+            <span className="rounded-md border border-border/70 bg-card/95 px-2 py-1 text-caption text-content-secondary tabular-nums shadow-(--e1)">
+              {t('第 {n} 版', { n: artifact.versionSeq })}
+            </span>
+          )}
+          <IconTooltip
+            label={t('在面板打开')}
+            side="bottom"
+            trigger={
+              <Button
+                variant="secondary"
+                size="icon-sm"
+                data-testid="chat-artifact-html-open"
+                onClick={open}
+                className="size-8 rounded-lg border border-border/70 bg-card/95 text-content-secondary shadow-(--e1) hover:bg-card hover:text-foreground"
+              />
+            }
+          >
+            <Maximize2 aria-hidden className="size-3.5" />
+          </IconTooltip>
+        </div>
+      )}
+      {srcdoc === null && files.text.isPending ? (
+        <div className="w-full animate-pulse bg-(--surface-1)" style={{ height }} />
+      ) : srcdoc === null ? (
+        <div className="w-full bg-(--surface-1)" style={{ height }} />
+      ) : (
+        <iframe
+          ref={iframeRef}
+          title={displayFileName}
+          sandbox={FRAME_SANDBOX}
+          scrolling="no"
+          srcDoc={srcdoc}
+          data-testid="chat-artifact-html-frame"
+          className="block w-full overflow-hidden border-0 bg-canvas"
+          style={{ height }}
+        />
+      )}
+    </div>
+  );
 }
 
 function VideoAttachment({
@@ -109,6 +327,16 @@ export function ArtifactAttachment({
   }
   if (isVideoAttachmentKey(attachmentKey, name)) {
     return <VideoAttachment src={src} name={name} open={open} />;
+  }
+  if (isHtmlAttachmentKey(attachmentKey, name)) {
+    return (
+      <HtmlPrototypeAttachment
+        name={name}
+        attachmentKey={attachmentKey}
+        active={active}
+        openFile={openFile}
+      />
+    );
   }
   return <ArtifactCard name={name} attachmentKey={attachmentKey} active={active} onOpen={open} />;
 }

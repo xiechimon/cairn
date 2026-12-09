@@ -20,6 +20,7 @@ const RESULTS_READ_WHOLE: ReadonlySet<string> = new Set([
   SHOW_CHART_TOOL,
   SUBAGENT_TOOL_NAME,
   'create_todo',
+  'dispatch_task',
   'message_todo',
   'archive_todos',
   'attachment',

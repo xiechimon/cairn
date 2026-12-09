@@ -6,7 +6,7 @@ import type { StepKind } from './step.js';
 import { topModelSchema } from './top-models.js';
 import { workPolicyRecordSchema } from './work-policy.js';
 
-export const ROUTE_USES = ['coordinator', 'session', 'review', 'compaction'] as const;
+export const ROUTE_USES = ['coordinator', 'session', 'review'] as const;
 export type RouteUse = (typeof ROUTE_USES)[number];
 export const routeUseSchema = z.enum(ROUTE_USES);
 

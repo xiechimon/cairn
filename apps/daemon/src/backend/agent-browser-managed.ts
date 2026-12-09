@@ -8,17 +8,15 @@ import { BRAND } from '@cairn/shared';
 import { toolInstallRoot } from '../runtime-homes.js';
 import {
   createManagedRuntime,
+  DOWNLOAD_TIMEOUT_MS,
+  MAX_DOWNLOAD_BYTES,
   type ManagedRuntime,
   type ManagedRuntimeChannel,
   type ManagedRuntimeOptions,
   type ManagedRuntimeRelease,
-} from './managed-runtime.js';
-import {
-  DOWNLOAD_TIMEOUT_MS,
-  MAX_DOWNLOAD_BYTES,
   runVersionValidation,
   safeFetch,
-} from './runtime-channels.js';
+} from './managed-runtime.js';
 
 const exec = promisify(execFile);
 

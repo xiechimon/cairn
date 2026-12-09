@@ -25,8 +25,6 @@ import {
   machine,
   memoryCorrection,
   schedule,
-  step,
-  stopPending,
   todo,
   todoGithubLabel,
   todoTransition,
@@ -587,8 +585,6 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
       .all()
       .map((r) => r.id);
     if (buildIds.length > 0) {
-      db.delete(stopPending).where(inArray(stopPending.conversationId, buildIds)).run();
-      db.delete(step).where(inArray(step.buildId, buildIds)).run();
       db.delete(memoryCorrection).where(inArray(memoryCorrection.buildId, buildIds)).run();
     }
     db.delete(schedule).where(eq(schedule.todoId, id)).run();

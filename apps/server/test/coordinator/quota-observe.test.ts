@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { routeOf } from '../../src/coordinator/credentials.js';
 import { providerBinding } from '../../src/coordinator/provider-binding.js';
-import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
 import { claudeSubscription } from '../../src/db/schema.js';
+import { createLightweightModels } from '../../src/services/lightweight-model.js';
 import { createProvider } from '../../src/services/providers.js';
 import { bootServer, insertClaudeSubscription, req, type TestServer } from '../helpers.js';
 
@@ -79,19 +79,17 @@ async function runCoordinatorTurn(s: TestServer, fetchImpl: typeof globalThis.fe
   );
   if (route === null) throw new Error('anthropic route missing');
   const binding = providerBinding({ db: s.db, box: s.secretBox }, s.team.id, route);
-  const models = createCoordinatorModels();
+  const models = createLightweightModels();
   models.useProvider(binding.config, binding.resolveKey, binding.observe);
   const model = models.models.getModel('anthropic', 'claude-haiku-5-5');
   if (model === undefined) throw new Error('model missing');
-  const reply = await models.models
-    .streamSimple(
-      model,
-      { messages: [{ role: 'user', content: 'hi', timestamp: 1 }] },
-      {
-        fetch: fetchImpl,
-      },
-    )
-    .result();
+  const reply = await models.models.completeSimple(
+    model,
+    { messages: [{ role: 'user', content: 'hi', timestamp: 1 }] },
+    {
+      fetch: fetchImpl,
+    },
+  );
   if (reply.stopReason === 'error') throw new Error(`turn failed: ${reply.errorMessage ?? ''}`);
 }
 

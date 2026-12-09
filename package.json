@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.5.1",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "concurrently -n web,server,daemon -c blue,magenta,green \"pnpm dev:web\" \"pnpm dev:server\" \"pnpm dev:daemon\"",
@@ -20,6 +20,7 @@
     "lint": "biome ci .",
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",
+    "check:oar-zero-stale": "node scripts/oar-zero-stale-scan.mjs --strict",
     "spec:parse": "node scripts/spec-parse-gate.mjs",
     "format": "biome format --write ."
   },

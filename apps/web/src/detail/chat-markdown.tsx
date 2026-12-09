@@ -33,7 +33,7 @@ import {
   type TaskItem,
   type TaskState,
 } from '../lib/markdown.js';
-import { ArtifactAttachment } from './artifact-attachment.js';
+import { ArtifactAttachment, isHtmlAttachmentKey } from './artifact-attachment.js';
 import { attachmentIdFromKey, COMPOSER_CHIP_LABEL } from './attachment-chip.js';
 import { type CodeToken, useCodeTokens } from './code-highlight.js';
 import { MermaidBlock } from './mermaid-block.js';
@@ -348,7 +348,7 @@ function MarkdownListItem({
 
 function AttachmentBlock({ name, attachmentKey }: { name: string; attachmentKey: string }) {
   return (
-    <div className="chat-md-attachment">
+    <div className="chat-md-attachment w-full">
       <ArtifactAttachment name={name} attachmentKey={attachmentKey} />
     </div>
   );
@@ -562,10 +562,12 @@ function CodeBlock({ lang, name, text }: { lang?: string; name?: string; text: s
 const REPLY_TEXT_CLS =
   'w-fit max-w-full rounded-sm text-pretty [overflow-wrap:anywhere] data-reply-highlight:bg-(--reply-bubble-highlight) data-reply-highlight:outline-4 data-reply-highlight:outline-solid data-reply-highlight:outline-(--reply-bubble-highlight)';
 
-const isDiffFence = (group: ChatBubbleGroup) =>
+const isFullWidthBlock = (group: ChatBubbleGroup) =>
   group.blocks.length === 1 &&
-  group.blocks[0]?.kind === 'code' &&
-  (group.blocks[0].lang === 'diff' || group.blocks[0].lang === 'patch');
+  ((group.blocks[0]?.kind === 'code' &&
+    (group.blocks[0].lang === 'diff' || group.blocks[0].lang === 'patch')) ||
+    (group.blocks[0]?.kind === 'attachment' &&
+      isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
 
 type ReplySurface = (children: ReactNode, run: BubbleRun | undefined) => ReactNode;
 
@@ -598,27 +600,27 @@ function ReplyGroup({
       {footer}
     </>
   );
+  const fullWidth = !group.bubble && isFullWidthBlock(group);
   if (surface !== undefined && group.bubble)
     return (
       <div
         className={cn(
           'relative max-w-full',
-          group.bubble ? 'w-fit' : isDiffFence(group) ? 'w-full' : 'w-fit',
+          group.bubble ? 'w-fit' : fullWidth ? 'w-full' : 'w-fit',
         )}
         data-slot="reply-block"
         data-bubble={group.bubble ? 'true' : 'false'}
+        data-full-width={fullWidth ? 'true' : undefined}
       >
         {surface(content, run)}
       </div>
     );
   return (
     <div
-      className={cn(
-        'relative max-w-full',
-        group.bubble ? 'w-fit' : isDiffFence(group) ? 'w-full' : 'w-fit',
-      )}
+      className={cn('relative max-w-full', group.bubble ? 'w-fit' : fullWidth ? 'w-full' : 'w-fit')}
       data-slot="reply-block"
       data-bubble={group.bubble ? 'true' : 'false'}
+      data-full-width={fullWidth ? 'true' : undefined}
     >
       {content}
     </div>

@@ -15,13 +15,13 @@ import {
   REVIEW_REJECT_PROMPT_SHAPE,
   SESSION_REWORK_BRIEF,
   type TaskSource,
+  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
   type TranscriptUserOrigin,
-  transcriptPromptRowId,
   wrappedBy,
 } from '@cairn/shared';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, message, step, todo } from '../db/schema.js';
+import { build, message, todo } from '../db/schema.js';
 
 const UPDATE_CHUNK = 400;
 
@@ -123,13 +123,6 @@ export function backfillTranscriptOrigins(db: Db): Record<TranscriptUserOrigin, 
     .innerJoin(todo, eq(todo.id, build.todoId))
     .where(and(eq(message.role, 'user'), isNull(message.origin)))
     .all();
-  const promptRowIds = new Set(
-    db
-      .select({ id: step.id, buildId: step.buildId })
-      .from(step)
-      .all()
-      .map((row) => `${row.buildId}/${transcriptPromptRowId(row.id)}`),
-  );
   const taskTextsByConversation = new Map<string, string[]>();
   const idsByOrigin = new Map<TranscriptUserOrigin, string[]>([
     ['task-prompt', []],
@@ -145,7 +138,9 @@ export function backfillTranscriptOrigins(db: Db): Record<TranscriptUserOrigin, 
     const origin = legacyOrigin({
       text: userRowText(row.content),
       taskTexts,
-      promptRow: promptRowIds.has(`${row.conversationId}/${row.id}`),
+      // Prompt rows kept the shared prefix when the step table was retired, so the message id
+      // itself now identifies them.
+      promptRow: row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX),
     });
     idsByOrigin.get(origin)?.push(row.id);
   }

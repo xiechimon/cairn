@@ -1,25 +1,15 @@
-import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { createCoordinatorServerApi } from '../src/coordinator/server-api.js';
 import {
   build as buildTable,
-  coordinatorConversation,
   machine as machineTable,
-  step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import { sendChiefMessage } from '../src/services/chief.js';
-import {
-  consumeCoordinatorInput,
-  pullCoordinatorInput,
-  queueCoordinatorInput,
-} from '../src/services/coordinator-inputs.js';
-import { AGENT_ID, H, ownerTodo, registerChiefHarness, relay, toolDeps } from './chief-harness.js';
-import { insertMachine, postProject, req, seedPolicy } from './helpers.js';
+import { AGENT_ID, H, ownerTodo, registerChiefHarness, relay } from './chief-harness.js';
+import { insertMachine, req } from './helpers.js';
 
 registerChiefHarness();
 
@@ -27,7 +17,7 @@ describe('create_todo provenance', () => {
   test('create_todo lands the owner words verbatim + provenance createdBy/sourceBuildId/ownerId', async () => {
     const created = (await relay(
       'create_todo',
-      ownerTodo('帮 demo 写一份 CONTRIBUTING.md 贡献指南'),
+      { ...ownerTodo('帮 demo 写一份 CONTRIBUTING.md 贡献指南'), start: false },
       { turnPrompt: '[wake:settle] provenance=watch:test\nTask completed' },
     )) as {
       id: string;
@@ -46,31 +36,8 @@ describe('create_todo provenance', () => {
   });
 });
 
-describe('open_thread dispatch', () => {
-  test('create_todo starts one session step triggered by the chief and queues the todo (#903, task stall class 3)', async () => {
-    const out = (await relay('create_todo', ownerTodo('写文档'))) as {
-      id: string;
-      buildId: string;
-      phase: string;
-      note: string;
-    };
-    expect(out.phase).toBe('queued');
-    expect(out.note).toContain('arranged');
-    expect(out.note).toMatch(/never call it queued/);
-    expect(out.note).toContain('Workspace setup');
-    const todoRec = { id: out.id };
-    const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, todoRec.id)).get()!;
-    expect(row.phase).toBe('queued');
-    expect(row.latestBuildId).toBe(out.buildId);
-    const build = H.s.db.select().from(buildTable).where(eq(buildTable.id, out.buildId)).get()!;
-    expect(build).toMatchObject({ withPlan: false, triggerSource: 'chief' });
-    const steps = H.s.db.select().from(stepTable).where(eq(stepTable.buildId, out.buildId)).all();
-    expect(steps.map((r) => r.kind)).toEqual(['session']);
-  });
-});
-
 describe('create_todo parking', () => {
-  test('start:false puts the task on the board unstarted, and open_thread starts it later', async () => {
+  test('start:false puts the task on the board unstarted', async () => {
     const created = (await relay('create_todo', {
       ...ownerTodo('先把季度报告放到待办，等我决定再做'),
       start: false,
@@ -82,25 +49,10 @@ describe('create_todo parking', () => {
     expect(H.s.db.select().from(buildTable).where(eq(buildTable.todoId, created.id)).all()).toEqual(
       [],
     );
-    const opened = (await relay('open_thread', { todoId: created.id })) as {
-      buildId: string;
-      phase: string;
-      note: string;
-    };
-    expect(opened.phase).toBe('queued');
-    expect(opened.note).toContain('arranged');
-    expect(opened.note).toContain('Workspace setup');
-    const started = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get()!;
-    expect(started.phase).toBe('queued');
-    expect(started.latestBuildId).toBe(opened.buildId);
   });
 
-  test('with two computers and no name, a started task queues for any computer and a parked one stays unstarted', async () => {
+  test('with two computers and no name a parked task stays unstarted', async () => {
     insertMachine(H.s, { name: 'second' });
-    const started = (await relay('create_todo', ownerTodo('整理季度报告'))) as { id: string };
-    expect(H.s.db.select().from(todoTable).where(eq(todoTable.id, started.id)).get()?.phase).toBe(
-      'queued',
-    );
     const parked = (await relay('create_todo', {
       ...ownerTodo('先把季度报告放到待办'),
       start: false,
@@ -128,6 +80,7 @@ describe('Coordinator platform need', () => {
     const created = (await relay('create_todo', {
       ...ownerTodo('打包 iOS 版本'),
       platform: 'macos',
+      start: false,
     })) as { id: string };
     const overrideOf = () =>
       H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get()?.routeOverride ??
@@ -153,13 +106,13 @@ describe('Coordinator platform need', () => {
 });
 
 describe('Coordinator machine choice', () => {
-  test('create_todo machine pins the task to that machine and still starts it', async () => {
+  test('create_todo machine pins the task to that machine', async () => {
     const machineId = insertMachine(H.s, { name: 'mini' });
     const created = (await relay('create_todo', {
       ...ownerTodo('在 Mac mini 上整理发布脚本'),
       machine: machineId,
+      start: false,
     })) as { id: string; phase: string };
-    expect(created.phase).toBe('queued');
     const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get();
     expect(row?.routeOverride).toEqual({ machineId });
   });
@@ -240,6 +193,7 @@ describe('Coordinator machine choice', () => {
       ...ownerTodo('在 Mac mini 上打包 iOS'),
       machine: macId,
       platform: 'macos',
+      start: false,
     })) as { id: string };
     const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get();
     expect(row?.routeOverride).toEqual({
@@ -249,112 +203,14 @@ describe('Coordinator machine choice', () => {
   });
 });
 
-describe('merge_builds follows explicit user requests', () => {
-  test('a completed hosted delivery stays done while its merge is queued exactly once', async () => {
-    seedPolicy(H.s, 'session', { tools: [...AGENT_TOOL_DEFAULTS] });
-    const projectId = await postProject(H.s.app, 'hosted-delivery', { repoKind: 'hosted' });
-    const delivered = (await relay('create_todo', ownerTodo('交付代码', projectId))) as {
-      id: string;
-      buildId: string;
-    };
-    H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, delivered.id)).run();
-    H.s.db
-      .update(stepTable)
-      .set({ status: 'done', checkpointCommit: 'a'.repeat(40) })
-      .where(eq(stepTable.buildId, delivered.buildId))
-      .run();
-    const params = { buildIds: [delivered.buildId] };
-    await expect(
-      relay('merge_builds', params, {
-        turnPrompt: '[wake:settle] provenance=watch:test\nTask completed',
-      }),
-    ).rejects.toThrow('events cannot merge');
-    expect(await relay('merge_builds', params, { turnPrompt: 'Merge this delivery' })).toEqual({
-      merges: [{ buildId: delivered.buildId, state: 'requested', stepId: expect.any(String) }],
-      note: expect.any(String),
-    });
-    expect(H.s.db.select().from(todoTable).where(eq(todoTable.id, delivered.id)).get()?.phase).toBe(
-      'done',
-    );
-    await expect(
-      relay('merge_builds', params, { turnPrompt: 'Merge this delivery' }),
-    ).rejects.toThrow('合并步');
-    expect(
-      H.s.db
-        .select()
-        .from(stepTable)
-        .where(eq(stepTable.buildId, delivered.buildId))
-        .all()
-        .filter((row) => row.kind === 'merge'),
-    ).toHaveLength(1);
-  });
-
-  test('an owner merge request steered into the running report turn of the finished task merges it', async () => {
-    seedPolicy(H.s, 'session', { tools: [...AGENT_TOOL_DEFAULTS] });
-    const projectId = await postProject(H.s.app, 'steered-delivery', { repoKind: 'hosted' });
-    const delivered = (await relay('create_todo', ownerTodo('交付代码', projectId))) as {
-      id: string;
-      buildId: string;
-    };
-    H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, delivered.id)).run();
-    H.s.db
-      .update(stepTable)
-      .set({ status: 'done', checkpointCommit: 'a'.repeat(40) })
-      .where(eq(stepTable.buildId, delivered.buildId))
-      .run();
-    const settleId = 'settle-turn';
-    H.s.db
-      .insert(stepTable)
-      .values({
-        id: settleId,
-        buildId: H.threadId,
-        kind: 'chief',
-        status: 'claimed',
-        machineId: null,
-        ownerMessageIds: [],
-        prompt: `[wake:settle] provenance=watch:${delivered.id}\nTask completed`,
-        claimedAt: 1,
-        createdAt: 1,
-      })
-      .run();
-    const api = createCoordinatorServerApi(toolDeps());
-    const params = { buildIds: [delivered.buildId] };
-    await expect(api.relayTool(settleId, 'merge_builds', params)).rejects.toThrow(
-      'events cannot merge',
-    );
-    const request = 'Please merge it into the project.';
-    const asked = sendChiefMessage(toolDeps(), H.teamId, {
-      threadId: H.threadId,
-      content: request,
-    }).message.id;
-    const stepRow = (id: string) =>
-      H.s.db.select().from(stepTable).where(eq(stepTable.id, id)).get()!;
-    queueCoordinatorInput(H.s.db, stepRow(settleId), stepRow(asked), request);
-    H.s.db
-      .insert(coordinatorConversation)
-      .values({
-        threadId: H.threadId,
-        conversationId: 'conversation-1',
-        piVersion: '1.5.0',
-        updatedAt: 1,
-      })
-      .run();
-    const input = pullCoordinatorInput(H.s.db, settleId, 'conversation-1');
-    consumeCoordinatorInput(H.s.db, input!.id, 'conversation-1', '5');
-    expect(JSON.parse(await api.relayTool(settleId, 'merge_builds', params))).toEqual({
-      merges: [{ buildId: delivered.buildId, state: 'requested', stepId: expect.any(String) }],
-      note: expect.any(String),
-    });
-    expect(H.s.db.select().from(todoTable).where(eq(todoTable.id, delivered.id)).get()?.phase).toBe(
-      'done',
-    );
-  });
-});
-
 test.each(['Please implement this', '[wake:gate] provenance=test\nReview task'])(
   'records the requesting actor from the coordinator turn: %s',
   async (turnPrompt) => {
-    const created = (await relay('create_todo', ownerTodo('Requested task'), { turnPrompt })) as {
+    const created = (await relay(
+      'create_todo',
+      { ...ownerTodo('Requested task'), start: false },
+      { turnPrompt },
+    )) as {
       createdBy: string | null;
     };
     expect(created.createdBy).toBe(turnPrompt.startsWith('[wake:') ? AGENT_ID : H.userId);
@@ -362,19 +218,29 @@ test.each(['Please implement this', '[wake:gate] provenance=test\nReview task'])
 );
 
 test('a failed todo exposes missingCommand from its build error for task cards', async () => {
-  const out = (await relay('create_todo', ownerTodo('安装依赖并跑测试'))) as {
+  const out = (await relay('create_todo', {
+    ...ownerTodo('安装依赖并跑测试'),
+    start: false,
+  })) as {
     id: string;
-    buildId: string;
   };
   H.s.db
-    .update(buildTable)
-    .set({
+    .insert(buildTable)
+    .values({
+      id: 'build-missing-cmd',
+      todoId: out.id,
+      withPlan: false,
+      triggerSource: 'user',
+      createdAt: Date.now(),
       errorMessage:
         'workspace hook .agents/setup exited 127 — .agents/setup: line 6: pnpm: command not found',
     })
-    .where(eq(buildTable.id, out.buildId))
     .run();
-  H.s.db.update(todoTable).set({ phase: 'failed' }).where(eq(todoTable.id, out.id)).run();
+  H.s.db
+    .update(todoTable)
+    .set({ phase: 'failed', latestBuildId: 'build-missing-cmd' })
+    .where(eq(todoTable.id, out.id))
+    .run();
   const res = await req(H.s.app, 'GET', `/api/tasks?teamId=${H.teamId}`);
   expect(res.status).toBe(200);
   const body = (await res.json()) as {

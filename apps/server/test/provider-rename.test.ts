@@ -8,9 +8,6 @@ import {
   project as projectTable,
   provider as providerTable,
   routingRule,
-  step,
-  stepRoute,
-  stepUsage,
   team as teamTable,
   teamTopModels,
   todo as todoTable,
@@ -19,10 +16,8 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { createProvider, openProviderKey, updateProvider } from '../src/services/providers.js';
-import { writeQuota } from '../src/services/step-groups/quota.js';
 import { writeTopModels } from '../src/services/top-models.js';
 import { bootServer, postProject, req, seedRoute, type TestServer } from './helpers.js';
-import { readStepFixture } from './step-groups-fixture.js';
 
 const servers: TestServer[] = [];
 afterAll(() => {
@@ -62,7 +57,7 @@ function insertOtherTeam(s: TestServer): string {
   return otherTeam;
 }
 
-function seedBuildScope(s: TestServer, projectId: string): { buildId: string; stepId: string } {
+function seedBuildScope(s: TestServer, projectId: string): { buildId: string } {
   const todoId = newRecordId();
   s.db
     .insert(todoTable)
@@ -80,15 +75,10 @@ function seedBuildScope(s: TestServer, projectId: string): { buildId: string; st
     .insert(build)
     .values({ id: buildId, todoId, withPlan: false, triggerSource: 'user', createdAt: 1 })
     .run();
-  const stepId = newRecordId();
-  s.db
-    .insert(step)
-    .values({ id: stepId, buildId, kind: 'build', status: 'done', createdAt: 1 })
-    .run();
-  return { buildId, stepId };
+  return { buildId };
 }
 
-function seedThreadScope(s: TestServer): { threadId: string; stepId: string } {
+function seedThreadScope(s: TestServer): { threadId: string } {
   const chiefId = newRecordId();
   s.db
     .insert(chief)
@@ -109,12 +99,7 @@ function seedThreadScope(s: TestServer): { threadId: string; stepId: string } {
       sessionOpenedAt: 1,
     })
     .run();
-  const stepId = newRecordId();
-  s.db
-    .insert(step)
-    .values({ id: stepId, buildId: threadId, kind: 'chief', status: 'done', createdAt: 1 })
-    .run();
-  return { threadId, stepId };
+  return { threadId };
 }
 
 function providerRow(s: TestServer, providerId: string) {
@@ -157,77 +142,15 @@ describe('provider PATCH rename rewrites every stored reference', () => {
     });
   });
 
-  test('step_route, step fallback and quotaBlock move to the new id', async () => {
+  test('token_usage and chief_turn_usage model keys move, chief threads scoped', async () => {
     const { s, deps } = world();
     const pid = addProvider(s, 'relay-old');
     const projectId = await postProject(s.app, 'rename-proj');
-    const { stepId } = seedBuildScope(s, projectId);
-    s.db.transaction((tx) =>
-      writeQuota(tx, stepId, {
-        fallback: {
-          model: { provider: 'relay-old', modelId: 'glm' },
-          tried: ['relay-old/glm', 'other-provider/m', 'relay-old-x/sub'],
-          zeroUsageRetried: false,
-        },
-        quotaBlock: {
-          kind: 'quota',
-          providerId: 'relay-old',
-          label: null,
-          reason: 'quota',
-          retryAfterMs: null,
-          firstSeenAt: 1,
-          lastAt: 1,
-          attempts: 1,
-          probeAt: 1,
-        },
-      }),
-    );
-    s.db
-      .insert(stepRoute)
-      .values({
-        stepId,
-        teamId: s.team.id,
-        kind: 'build',
-        difficulty: 'standard',
-        provider: 'relay-old',
-        modelId: 'glm',
-        reason: 'test',
-        rejected: [],
-        decidedAt: 1,
-      })
-      .run();
-    updateProvider(deps, s.team.id, pid, { providerId: 'relay-new' });
-    const stored = readStepFixture(s.db, stepId)!;
-    expect(stored.fallback?.model).toEqual({ provider: 'relay-new', modelId: 'glm' });
-    expect(stored.fallback?.tried).toEqual([
-      'relay-new/glm',
-      'other-provider/m',
-      'relay-old-x/sub',
-    ]);
-    expect(stored.quotaBlock?.providerId).toBe('relay-new');
-    expect(s.db.select().from(stepRoute).get()?.provider).toBe('relay-new');
-  });
-
-  test('token_usage, step_usage and chief_turn_usage model keys move, chief threads scoped', async () => {
-    const { s, deps } = world();
-    const pid = addProvider(s, 'relay-old');
-    const projectId = await postProject(s.app, 'rename-proj');
-    const { buildId, stepId } = seedBuildScope(s, projectId);
-    const { threadId, stepId: chiefStepId } = seedThreadScope(s);
+    const { buildId } = seedBuildScope(s, projectId);
+    const { threadId } = seedThreadScope(s);
+    const chiefStepId = newRecordId();
     s.db.insert(tokenUsage).values({ buildId, model: 'relay-old/glm', input: 5, output: 3 }).run();
     s.db.insert(tokenUsage).values({ buildId: threadId, model: 'relay-old/glm-2', input: 7 }).run();
-    s.db
-      .insert(stepUsage)
-      .values({
-        stepId,
-        model: 'relay-old/glm',
-        teamId: s.team.id,
-        buildId,
-        kind: 'build',
-        input: 5,
-        createdAt: 1,
-      })
-      .run();
     s.db
       .insert(chiefTurnUsage)
       .values({
@@ -245,7 +168,6 @@ describe('provider PATCH rename rewrites every stored reference', () => {
       .all()
       .map((r) => r.model);
     expect(tokens.sort()).toEqual(['relay-new/glm', 'relay-new/glm-2']);
-    expect(s.db.select().from(stepUsage).get()?.model).toBe('relay-new/glm');
     expect(s.db.select().from(chiefTurnUsage).get()?.model).toBe('relay-new/glm');
   });
 

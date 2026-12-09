@@ -9,7 +9,6 @@ import {
   chiefMessage,
   message,
   project,
-  step,
   todo,
   todoTransition,
 } from '../../apps/server/src/db/schema.js';
@@ -25,6 +24,7 @@ import { ASSIGNED_MODELS, TrialIncomplete, taskCalls } from './classify.js';
 import {
   askCoordinator,
   attachDaemon,
+  failedTurnCount,
   isEntryPoint,
   openStack,
   priceCalls,
@@ -38,7 +38,6 @@ export const COST_CAP_USD = 1;
 export const WALL_CAP_MS = 25 * 60_000;
 export const MAX_ATTEMPTS = 3;
 export const PROJECT_NAME = 'cairn';
-const WORK_STEP_KINDS: readonly string[] = ['plan', 'build', 'session'];
 const COORDINATOR_TURN_MS = 5 * 60_000;
 const LAND_WAIT_MS = 5 * 60_000;
 const APPROVAL_REQUEST = 'The task you started is finished. Please merge it into the project.';
@@ -416,32 +415,21 @@ export async function runCodeTaskTrial(
         .all()
         .find((row) => row.projectId === projectRow.id);
     const phase = () => todoRow()?.phase ?? null;
-    const buildSteps = () => {
-      const row = todoRow();
-      if (row === undefined) return [];
-      const builds = s.db
-        .select({ id: build.id })
-        .from(build)
-        .where(eq(build.todoId, row.id))
-        .all();
-      if (builds.length === 0) return [];
+    const todoBuilds = () => {
+      const current = todoRow();
+      if (current === undefined) return [];
       return s.db
         .select()
-        .from(step)
-        .where(
-          inArray(
-            step.buildId,
-            builds.map((b) => b.id),
-          ),
-        )
-        .all()
-        .filter((row2) => WORK_STEP_KINDS.includes(row2.kind));
+        .from(build)
+        .where(eq(build.todoId, current.id))
+        .orderBy(asc(build.createdAt))
+        .all();
     };
     const note = () =>
       timeline.push({
         atMs: Math.round(performance.now() - startedAt),
         phase: phase(),
-        buildSteps: buildSteps().length,
+        buildSteps: todoBuilds().length,
       });
     const settled = () => {
       const p = phase();
@@ -454,26 +442,12 @@ export async function runCodeTaskTrial(
     const row = todoRow();
     const buildId = row?.latestBuildId ?? null;
     const mainSha = () => git(projectDir, ['rev-parse', 'main']);
-    const allSteps = () => {
-      if (row === undefined) return [];
-      const builds = s.db
-        .select({ id: build.id })
-        .from(build)
-        .where(eq(build.todoId, row.id))
-        .all();
-      if (builds.length === 0) return [];
-      return s.db
-        .select()
-        .from(step)
-        .where(
-          inArray(
-            step.buildId,
-            builds.map((b) => b.id),
-          ),
-        )
-        .orderBy(asc(step.createdAt))
-        .all();
-    };
+    const threadMessages = s.db
+      .select({ role: chiefMessage.role, content: chiefMessage.content })
+      .from(chiefMessage)
+      .where(eq(chiefMessage.threadId, reply.threadId))
+      .orderBy(asc(chiefMessage.createdAt))
+      .all();
     const afterApproval: Record<string, unknown>[] = [];
     let approval: CodeTaskObservation['approval'] = 'not-needed';
     let approvalReplies: string[] = [];
@@ -485,18 +459,19 @@ export async function runCodeTaskTrial(
         COORDINATOR_TURN_MS,
       );
       approvalReplies = approved.texts;
-      approval = allSteps().some((x) => x.kind === 'merge') ? 'requested' : 'not-requested';
+      approval =
+        recordedToolCalls(threadMessages, 'merge_builds').length > 0
+          ? 'requested'
+          : 'not-requested';
       const seen = new Set<string>();
       const noteAfter = () => {
         const snapshot = {
           phase: phase(),
           mainMoved: mainSha() !== baseline,
-          steps: allSteps().map((x) => ({
-            id: x.id,
-            kind: x.kind,
-            status: x.status,
-            failureCode: x.failureCode,
-            claimCount: x.claimCount,
+          builds: todoBuilds().map((b) => ({
+            id: b.id,
+            failureCode: b.failureCode,
+            createdAt: b.createdAt,
           })),
         };
         const key = JSON.stringify(snapshot);
@@ -516,14 +491,8 @@ export async function runCodeTaskTrial(
           'the landing',
           () => {
             noteAfter();
-            const merges = allSteps().filter((x) => x.kind === 'merge');
             const phaseNow = phase();
-            return (
-              mainSha() !== baseline ||
-              (merges.length > 0 &&
-                merges.every((x) => ['done', 'failed', 'stopped'].includes(x.status)) &&
-                (phaseNow === 'done' || phaseNow === 'failed'))
-            );
+            return mainSha() !== baseline || phaseNow === 'done' || phaseNow === 'failed';
           },
           LAND_WAIT_MS,
         );
@@ -555,32 +524,25 @@ export async function runCodeTaskTrial(
 
     const calls = await stack.tap.calls();
     const costUsd = priceCalls(calls);
-    const steps = buildSteps();
+    const attempts = todoBuilds();
     const failedByCode = new Map<string, number>();
-    for (const failed of steps.filter((x) => x.status === 'failed'))
+    for (const failed of attempts.filter((x) => x.failureCode !== null))
       failedByCode.set(
         failed.failureCode ?? 'unknown',
         (failedByCode.get(failed.failureCode ?? 'unknown') ?? 0) + 1,
       );
-    const threadMessages = s.db
-      .select({ role: chiefMessage.role, content: chiefMessage.content })
-      .from(chiefMessage)
-      .where(eq(chiefMessage.threadId, reply.threadId))
-      .orderBy(asc(chiefMessage.createdAt))
-      .all();
-    const coordinatorSteps = s.db.select().from(step).where(eq(step.buildId, reply.threadId)).all();
     const observation: CodeTaskObservation = {
       todoInProject: row !== undefined,
       createdByToolCall: toolCallNames(threadMessages).includes('create_todo'),
       taskModelCalls: taskCalls(calls).length,
       phase: phase(),
-      attempts: steps.length,
+      attempts: attempts.length,
       sameCauseFailures: Math.max(0, ...failedByCode.values()),
       landedCommits,
       landedPaths,
       hiddenTestsPassed: hidden === null ? null : hidden.passed,
       hiddenTests: c.hiddenTests,
-      failedSteps: coordinatorSteps.filter((x) => x.status === 'failed').length,
+      failedSteps: failedTurnCount(stack),
       approval,
     };
     const buildIds =
@@ -643,16 +605,12 @@ export async function runCodeTaskTrial(
           to: x.toPhase,
           cause: x.cause,
         })),
-        allSteps: allSteps().map((x) => ({
-          id: x.id,
-          buildId: x.buildId,
-          kind: x.kind,
-          status: x.status,
-          failureCode: x.failureCode,
-          claimCount: x.claimCount,
-          createdAt: x.createdAt,
-          claimedAt: x.claimedAt,
-          finishedAt: x.finishedAt,
+        builds: attempts.map((b) => ({
+          id: b.id,
+          todoId: b.todoId,
+          failureCode: b.failureCode,
+          failureDetail: b.failureDetail,
+          createdAt: b.createdAt,
         })),
         buildFailures: buildRows.map((b) => ({
           id: b.id,
@@ -669,13 +627,6 @@ export async function runCodeTaskTrial(
         hiddenOutputTail: hidden?.output ?? null,
         failingTests: hidden === null ? [] : failingTestOutputs(hidden.output),
         landedDiff,
-        buildSteps: steps.map((x) => ({
-          id: x.id,
-          kind: x.kind,
-          status: x.status,
-          failureCode: x.failureCode,
-          claimCount: x.claimCount,
-        })),
         daemonLogTail: daemon.daemonLog().slice(-4000),
         providerCalls: calls.map((x) => ({
           model: x.model,

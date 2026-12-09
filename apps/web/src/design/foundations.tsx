@@ -1,9 +1,9 @@
 import { cn } from 'cn';
+import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import designDoc from '../../DESIGN.md?raw';
 import { BrandGlyph } from '../components/brand-glyph.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
-import { PrGlyph } from '../components/thread/task-pr-line.js';
 import { Button } from '../components/ui/button.js';
 import { writeClipboard } from '../lib/clipboard.js';
 import { docChecks, type GalleryTheme, parseFrontmatter } from './design-doc.js';
@@ -374,6 +374,34 @@ const STATUS_KINDS: readonly GlyphKind[] = [
   'failed',
   'closed',
 ];
+
+const PR_STATE_ICON = {
+  open: GitPullRequest,
+  draft: GitPullRequestDraft,
+  merged: GitMerge,
+  closed: GitPullRequestClosed,
+} as const;
+const PR_GLYPH_TONE = {
+  open: 'text-pr-open',
+  draft: 'text-content-secondary',
+  merged: 'text-pr-merged',
+  closed: 'text-pr-failed',
+} as const;
+const PR_NUDGE: Partial<Record<keyof typeof PR_STATE_ICON, string>> = {
+  draft: '0.5px -0.25px',
+  merged: '1px -1px',
+};
+
+function PrGlyph({ state }: { state: keyof typeof PR_STATE_ICON }) {
+  const Icon = PR_STATE_ICON[state];
+  return (
+    <Icon
+      aria-hidden
+      className={cn('size-4 flex-none stroke-2!', PR_GLYPH_TONE[state])}
+      style={{ translate: PR_NUDGE[state] }}
+    />
+  );
+}
 
 const ALIGNMENT_GLYPHS: readonly { name: string; glyph: ReactNode }[] = [
   ...STATUS_KINDS.map((kind) => ({ name: kind, glyph: <StatusGlyph kind={kind} /> })),

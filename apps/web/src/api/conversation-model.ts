@@ -1,13 +1,13 @@
 import type { ChiefGetResponse, ConversationModel, TopModel } from '@cairn/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { ModelOption } from '../fixtures/records.js';
 import { RESOURCES } from '../fixtures/resources.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { api } from './client.js';
 import { useFrequentModels } from './frequent-models.js';
-import { taskModelQuery, useChief, useModelSources } from './hooks.js';
+import { useChief, useModelSources } from './hooks.js';
 import { toModelOptions } from './mappers.js';
 import { useLiveData } from './provider.js';
 
@@ -122,52 +122,6 @@ export function useThreadModelControl(
   return {
     model,
     noModel,
-    choose: (choice) => save.mutate(choice),
-  };
-}
-
-export function useTaskModelControl(todoId: string, running: boolean): ModelControl | null {
-  const { live } = useLiveData();
-  const qc = useQueryClient();
-  const fixture = useFixtureModel(!live);
-  const { queryKey: key, queryFn } = taskModelQuery(todoId);
-  const query = useQuery({
-    queryKey: key,
-    queryFn,
-    enabled: live,
-  });
-  const wasRunning = useRef(running);
-  useEffect(() => {
-    if (wasRunning.current === running) return;
-    wasRunning.current = running;
-    if (live) void qc.invalidateQueries({ queryKey: ['task-model', todoId] });
-  }, [live, running, qc, todoId]);
-  const save = useMutation({
-    meta: { action: '切换模型' },
-    mutationFn: (choice: TopModel | null) =>
-      api.put<ConversationModel>(`/api/todos/${todoId}/model`, { model: choice }),
-    onMutate: async (choice) => {
-      await qc.cancelQueries({ queryKey: key });
-      const prior = qc.getQueryData<ConversationModel>(key);
-      if (prior !== undefined) qc.setQueryData(key, optimistic(prior, choice));
-      return { prior };
-    },
-    onError: (_error, _choice, context) => {
-      if (context?.prior !== undefined) qc.setQueryData(key, context.prior);
-    },
-    onSuccess: (saved) => qc.setQueryData(key, saved),
-  });
-  if (!live) {
-    return {
-      model: fixture.model,
-      noModel: false,
-      choose: fixture.choose,
-    };
-  }
-  if (query.data === undefined) return null;
-  return {
-    model: query.data,
-    noModel: false,
     choose: (choice) => save.mutate(choice),
   };
 }

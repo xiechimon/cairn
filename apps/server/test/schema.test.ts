@@ -12,27 +12,42 @@ import { MIGRATIONS_FOLDER, openMemoryDb } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { seed } from '../src/db/seed.js';
 
-const SCHEMA_TABLES = [
-  ...DB_TABLES,
-  'step_blocker_handoff',
-  'step_memory_trace',
+const RETIRED_TABLES = [
+  'step',
   'step_quota',
+  'step_subscription',
   'step_schedule',
   'step_schedule_outcome',
-  'step_skill_injection',
-  'step_subscription',
+  'step_memory_trace',
   'step_turn_state',
+  'step_skill_injection',
+  'step_blocker_handoff',
+  'step_usage',
+  'steer_pending',
+  'stop_pending',
+  'queued_message',
+  'step_route',
+];
+
+const SCHEMA_TABLES = [
+  ...DB_TABLES,
   'tool_result',
   'runner_bootstrap_job',
+  'automation_run',
   'computer_skill',
+  'memory_fts_meta',
+  'provider_credential_state',
+  'session',
+  'stream_checkpoint',
 ];
 
 describe('the schema and migration journal (the 01 §6 list)', () => {
-  test('the drizzle schema table-name set includes DB_TABLES and step side tables', () => {
+  test('the drizzle schema table-name set includes DB_TABLES and live extra tables', () => {
     const tables = Object.values(schema).filter((v) => is(v, SQLiteTable));
     const names = tables.map((t) => getTableConfig(t as SQLiteTable).name).sort();
     expect(names).toEqual([...SCHEMA_TABLES].sort());
     expect(names).toHaveLength(SCHEMA_TABLES.length);
+    for (const retired of RETIRED_TABLES) expect(names).not.toContain(retired);
     expect(names).toContain('autonomous_merge_admission');
     expect(names).toContain('chief');
     expect(names).toContain('attachment');

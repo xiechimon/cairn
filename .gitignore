@@ -109,3 +109,7 @@ apps/web/e2e/*-snapshots/*-win32.png
 
 # PR screenshot job artefacts
 .astro
+
+# OAR probe local artifacts
+.cairn-probe-results/
+packages/oar-probes/.ui-probe-dist/

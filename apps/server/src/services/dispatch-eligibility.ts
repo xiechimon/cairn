@@ -20,10 +20,10 @@ import {
   runsLegacyMacSandbox,
   type StepKind,
 } from '@cairn/shared';
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { CODEX_PROVIDER_ID } from '../coordinator/codex-login.js';
 import type { Db } from '../db/client.js';
-import { build, machine, type project, provider, step, todo } from '../db/schema.js';
+import { machine, type project, provider, type todo } from '../db/schema.js';
 import { t } from '../lib/ui.js';
 import { activeAntigravitySource } from './antigravity-subscriptions.js';
 import { hasActiveClaudeSubscription } from './claude-subscriptions.js';
@@ -171,43 +171,10 @@ export function missingCapabilities(
   return capabilityMissingLabels(missingCapabilityItems(machineRow, agentRow.requiredCapabilities));
 }
 
-export function capabilityGatePasses(
-  machineRow: MachineCapabilityFacts,
-  agentRow: { requiredCapabilities: RequiredCapabilities | null | undefined },
-): boolean {
-  return missingCapabilities(machineRow, agentRow).length === 0;
-}
-
-export function unassignedStepReason(kind: StepKind): string {
-  if (kind === 'review') {
-    return 'review step has no review routing rule: add a `review` routing rule in routing settings, then rerun the task.';
-  }
-  return `${kind} step has nothing to run it: add a model provider, a Claude subscription and a Runner with Claude Code, or a Devin subscription and a Runner with Devin, in settings, then rerun the task.`;
-}
-
-export function machineRunningCount(db: Db, machineId: string): number {
-  return db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.machineId, machineId), eq(step.status, 'claimed')))
-    .all().length;
-}
-
-export function projectRunningCount(db: Pick<Db, 'select'>, projectId: string): number {
-  return db
-    .select({ id: step.id })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(
-      and(
-        eq(step.status, 'claimed'),
-        ne(step.kind, 'chief'),
-        eq(todo.projectId, projectId),
-        isNull(todo.archivedAt),
-      ),
-    )
-    .all().length;
+// The `step` table was dropped with the worker-step surface, so no claimed
+// step rows can exist for any machine.
+export function machineRunningCount(_db: Db, _machineId: string): number {
+  return 0;
 }
 
 export function homeMachineRejectReason(
@@ -292,7 +259,7 @@ export function githubPushCapable(
 
 export function requiredGithubPushRepoForStep(input: {
   project: Pick<typeof project.$inferSelect, 'repoKind' | 'githubRepo'> | undefined;
-  step: Pick<typeof step.$inferSelect, 'kind' | 'prompt'>;
+  step: { kind: StepKind; prompt: string | null };
   todo: Pick<typeof todo.$inferSelect, 'output'>;
   agentTools: readonly string[];
 }): string | null {

@@ -67,7 +67,7 @@ export const Composer = () => (
   <div style={{ width: 720 }}>
     <AttachmentGroup>
       <FileRow title="build-104.log" description="18 KB" />
-      <FileRow title="spec-ADR-0021.md" description="6 KB" />
+      <FileRow title="spec-merge-gate.md" description="6 KB" />
       <FileRow state="uploading" title="board.png" description="Uploading · 42%" />
     </AttachmentGroup>
   </div>

@@ -1,11 +1,9 @@
 import { EllipsisVertical, Play, Search, Settings } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Button } from '../components/ui/button.js';
-import { DropdownMenuTrigger } from '../components/ui/dropdown-menu.js';
 import { Kbd } from '../components/ui/kbd.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { MentionInline } from '../overlay/mention-inline.js';
-import { MoreMenu } from '../overlay/more-menu.js';
 import { type SearchContext, SearchPanel, useSearchState } from '../overlay/search-panel.js';
 import { BOARD_FIXTURE, CARD_FACES, MENTION_GROUPS } from './product-fixtures.js';
 import { Cell, Section, Specimen } from './specimen.js';
@@ -123,38 +121,6 @@ function PickersSpecimen() {
   );
 }
 
-function MenusSpecimen() {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
-  return (
-    <Specimen
-      id="menus-and-popovers"
-      title="Menus and popovers"
-      note={last ?? 'MoreMenu, the status menu and the agent picker'}
-      stage="canvas"
-    >
-      <Cell label="MoreMenu">
-        <MoreMenu
-          open={moreOpen}
-          onOpenChange={setMoreOpen}
-          trigger={
-            <DropdownMenuTrigger
-              render={<Button variant="outline" size="icon" aria-label="More" />}
-            >
-              <EllipsisVertical />
-            </DropdownMenuTrigger>
-          }
-          onDelete={() => setLast('Delete')}
-          onComplete={() => setLast('Complete')}
-          canComplete
-          onArchive={() => setLast('Archive')}
-          onDiscard={() => setLast('Discard changes')}
-        />
-      </Cell>
-    </Specimen>
-  );
-}
-
 function ConfirmsSpecimen() {
   const [open, setOpen] = useState<string | null>(null);
   const [last, setLast] = useState<string | null>(null);
@@ -197,7 +163,6 @@ export function ProductOverlaysSection() {
     >
       <SearchSpecimen />
       <PickersSpecimen />
-      <MenusSpecimen />
       <ConfirmsSpecimen />
     </Section>
   );

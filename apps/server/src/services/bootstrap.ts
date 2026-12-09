@@ -6,11 +6,11 @@ import {
   skillRecordSchema,
   tasksQuerySchema,
 } from '@cairn/shared';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { AppContext } from '../context.js';
 import type { Db } from '../db/client.js';
-import { build, machine, project, step, team, todo } from '../db/schema.js';
+import { machine, project, session, team, todo } from '../db/schema.js';
 import { toTeamRecord } from '../db/seed.js';
 import { nowMs } from '../lib/ids.js';
 import { svcOf } from '../routes-helpers.js';
@@ -67,50 +67,51 @@ export function listTeamProjects(
 function runningThreadsByMachine(db: Db, teamId: string): Map<string, MachineRunningThread[]> {
   const rows = db
     .select({
-      machineId: machine.id,
+      machineId: session.machineId,
       threadId: todo.id,
       title: todo.title,
       projectId: todo.projectId,
-      claimedAt: step.claimedAt,
-      lastProgressAt: step.lastProgressAt,
-      createdAt: step.createdAt,
+      startedAt: session.createdAt,
+      lastProgressAt: session.updatedAt,
     })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .innerJoin(machine, eq(step.machineId, machine.id))
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .innerJoin(machine, eq(session.machineId, machine.id))
     .where(
       and(
-        eq(step.status, 'claimed'),
-        ne(step.kind, 'chief'),
+        eq(session.kind, 'worker'),
+        inArray(session.status, ['opening', 'active', 'failed']),
         eq(machine.teamId, teamId),
         eq(todo.teamId, teamId),
         isNull(todo.archivedAt),
       ),
     )
     .all();
-  const grouped = new Map<string, MachineRunningThread[]>();
+  const grouped = new Map<string, Map<string, MachineRunningThread>>();
   for (const row of rows) {
-    const startedAt = row.claimedAt ?? row.createdAt;
-    const lastProgressAt = row.lastProgressAt ?? startedAt;
-    const threads = grouped.get(row.machineId) ?? [];
-    const listed = threads.find((thread) => thread.threadId === row.threadId);
-    if (listed === undefined) {
-      threads.push({
+    if (row.machineId === null) continue;
+    const perMachine = grouped.get(row.machineId) ?? new Map<string, MachineRunningThread>();
+    const existing = perMachine.get(row.threadId);
+    if (existing === undefined) {
+      perMachine.set(row.threadId, {
         threadId: row.threadId,
         title: row.title,
         projectId: row.projectId,
-        startedAt,
-        lastProgressAt,
+        startedAt: row.startedAt,
+        lastProgressAt: row.lastProgressAt,
       });
-      grouped.set(row.machineId, threads);
     } else {
-      listed.startedAt = Math.min(listed.startedAt, startedAt);
-      listed.lastProgressAt = Math.max(listed.lastProgressAt ?? 0, lastProgressAt);
+      existing.startedAt = Math.min(existing.startedAt, row.startedAt);
+      existing.lastProgressAt = Math.max(existing.lastProgressAt ?? 0, row.lastProgressAt);
     }
+    grouped.set(row.machineId, perMachine);
   }
-  for (const threads of grouped.values()) threads.sort((a, b) => a.startedAt - b.startedAt);
-  return grouped;
+  return new Map(
+    [...grouped.entries()].map(([machineId, threads]) => [
+      machineId,
+      [...threads.values()].sort((a, b) => a.startedAt - b.startedAt),
+    ]),
+  );
 }
 
 export function listTeamMachines(ctx: AppContext, teamId: string) {
@@ -176,7 +177,10 @@ export async function buildBootstrapPayload(
   ctx: AppContext,
   opts: { teamId: string; origin: string; includeLocalPath: boolean; canTestConnection: boolean },
 ) {
-  const svc = svcOf(ctx);
+  const svc = {
+    ...svcOf(ctx),
+    homeDir: ctx.homeDir,
+  };
   const keysvc = { db: ctx.db, box: ctx.secretBox };
   const teamRow = ctx.db.select().from(team).where(eq(team.id, ctx.team.id)).get();
   const teams = teamRow === undefined ? [] : [toTeamRecord(teamRow)];

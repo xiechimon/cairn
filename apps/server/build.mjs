@@ -55,8 +55,8 @@ const serverBuildInfoPlugin = {
 
 const banner = [
   '#!/usr/bin/env node',
-  "import { createRequire } from 'node:module';",
-  'const require = createRequire(import.meta.url);',
+  "import { createRequire as __cairnCreateRequire } from 'node:module';",
+  'const require = __cairnCreateRequire(import.meta.url);',
 ].join('\n');
 
 await build({
@@ -66,7 +66,7 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
-  external: ['better-sqlite3'],
+  external: ['better-sqlite3', '@botiverse/oar', '@botiverse/oar/*'],
   plugins: [bundleFormFlag, serverBuildInfoPlugin],
   banner: { js: banner },
   sourcemap: true,
@@ -80,7 +80,7 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
-  external: ['better-sqlite3'],
+  external: ['better-sqlite3', '@botiverse/oar', '@botiverse/oar/*'],
   banner: { js: banner },
   sourcemap: false,
   logLevel: 'info',
@@ -92,9 +92,8 @@ execFileSync(process.execPath, ['--check', resolve(root, 'dist/rehearse-migratio
 });
 
 mkdirSync(resolve(root, 'dist'), { recursive: true });
-const photonRequire = createRequire(
-  createRequire(import.meta.url).resolve('@earendil-works/pi-durable/images'),
-);
+// Photon is a direct server dependency, so resolve its wasm directly.
+const photonRequire = createRequire(import.meta.url);
 copyFileSync(
   photonRequire.resolve('@silvia-odwyer/photon/photon_rs_bg.wasm'),
   resolve(root, 'dist/photon_rs_bg.wasm'),

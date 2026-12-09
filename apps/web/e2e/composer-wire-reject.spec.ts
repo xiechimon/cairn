@@ -3,30 +3,27 @@ import { stubCoordinatorChief } from './helpers.js';
 import { evidenceShot } from './evidence';
 import { expectDraft } from './plain-field';
 
-// Composer wire single source (#625): both composer faces — the detail
-// conversation composer and the chief drawer composer — run the same
+// Composer wire single source (#625): the chief drawer composer runs the
 // useComposerWire send contract. The contract's observable law is the
-// async reject path (#75 detail steer, #631/#635 chief send): Enter sends,
-// a successful send clears the draft, and a rejected send keeps every word
-// in the box (the failure toast belongs to the mutation-owning surface).
+// async reject path (#631/#635 chief send): Enter sends, a successful send
+// clears the draft, and a rejected send keeps every word in the box (the
+// failure toast belongs to the mutation-owning surface).
 //
-// Failure modes pinned here (one test per mode, per face):
-//  1. detail face: steer POST rejected (409, no active step) — the draft
-//     must survive verbatim; a regression here is the pre-#75 lost-words
-//     bug returning through the hook extraction;
-//  2. detail face: steer POST accepted — the draft clears (the success
-//     half of the contract must not be pinned only by its reject half);
-//  3. chief face: send POST rejected (500) — the draft survives and the
-//     surface toasts (#635); the drawer got this law in #631 with its own
-//     copy of the send logic; this pin guards the shared implementation;
-//  4. chief face: send POST accepted — the draft clears.
+// Failure modes pinned here (one test per mode):
+//  1. chief face: send POST rejected (500) — the draft survives as an
+//     unsent bubble and one press retries it (#635);
+//  2. chief face: send POST accepted — the draft clears (the success half
+//     of the contract must not be pinned only by its reject half);
+//  3. chief face: IME composition edges — blur, visibilitychange and
+//     compositioncancel must never strand the composer in a composing
+//     state that swallows Enter.
 //
-// Enter-to-send is pinned on both faces by construction: every test drives
-// the send through the keyboard, not the button.
+// Enter-to-send is pinned by construction: every test drives the send
+// through the keyboard, not the button.
 //
 // Data face = live face stubbed (merge-reject / skills-readonly stubBoot
-// discipline): no ?scenario= means the real API branch; the surfaces under
-// test get their own stubs and every other GET falls through to a 500 the
+// discipline): no ?scenario= means the real API branch; the surface under
+// test gets its own stubs and every other GET falls through to a 500 the
 // app already tolerates (data ?? [] family).
 
 const TEAM_ID = 'team-1';
@@ -52,161 +49,6 @@ async function stubBoot(page: Page) {
     route.fulfill({ json: { unreadThreadIds: [] } }),
   );
 }
-
-// —— detail face: building-phase card, the composer sends a steer ————
-
-const CARD_ID = 'todo-1';
-const BUILD_ID = 'build-1';
-const PROJECT_ID = 'proj-1';
-
-const WIRE_CARD = {
-  id: CARD_ID,
-  teamId: TEAM_ID,
-  projectId: PROJECT_ID,
-  title: '共享 wire 探针',
-  spec: '',
-  phase: 'building',
-  phaseAt: 0,
-  seqNum: 9,
-  orderIndex: 0,
-  assignment: null,
-  agent: null,
-  latestBuildId: BUILD_ID,
-  lastRunAt: 0,
-  hasChanges: false,
-  hasPlan: true,
-  buildHistory: [],
-  sourceTodo: null,
-  v: 1,
-};
-
-const PROJECT = {
-  id: PROJECT_ID,
-  name: 'cairn',
-  teamId: TEAM_ID,
-  repoKind: 'hosted',
-  repoName: 'cairn',
-  githubRepo: null,
-  localPath: null,
-};
-
-const WIRE_BUILD = {
-  id: BUILD_ID,
-  todoId: CARD_ID,
-  withPlan: true,
-  prevPhase: null,
-  triggerSource: 'user',
-  planDocId: null,
-  errorMessage: null,
-  prUrl: null,
-  prNumber: null,
-  diffHash: null,
-  createdAt: 0,
-};
-
-const EMPTY_CONVERSATION = {
-  messages: [],
-  chips: null,
-  historyEpoch: 0,
-  steerPending: [],
-  activeRun: null,
-  nextCursor: null,
-};
-
-async function stubDetailSurface(page: Page) {
-  await page.route(`**/api/teams/${TEAM_ID}/members`, (route) =>
-    route.fulfill({
-      json: [{ id: 'member-user', teamId: TEAM_ID, actorId: USER.id, memberType: 'user', actor: USER }],
-    }),
-  );
-  await page.route('**/api/todos?*', (route) => route.fulfill({ json: [WIRE_CARD] }));
-  await page.route(`**/api/todos/${CARD_ID}`, (route) => route.fulfill({ json: WIRE_CARD }));
-  await page.route('**/api/projects', (route) => route.fulfill({ json: [PROJECT] }));
-  await page.route(`**/api/builds/${BUILD_ID}`, (route) => route.fulfill({ json: WIRE_BUILD }));
-  await page.route(`**/api/builds/${BUILD_ID}/steps`, (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/builds/${BUILD_ID}/plans`, (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/builds/${BUILD_ID}/usage`, (route) => route.fulfill({ json: [] }));
-  await page.route(`**/api/builds/${BUILD_ID}/changes`, (route) =>
-    route.fulfill({ json: { files: [] } }),
-  );
-  await page.route(
-    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`), (route, request) => {
-    if (request.method() !== 'GET') return route.fallback();
-    return route.fulfill({ json: EMPTY_CONVERSATION });
-  });
-}
-
-const DETAIL_DRAFT = '在执行中补一句话';
-
-test('detail face: a rejected steer (409) stays as an unsent bubble and one press retries it', async ({
-  page,
-}) => {
-  await stubBoot(page);
-  await stubDetailSurface(page);
-  let posts = 0;
-  const stored: { id: string; role: 'user'; content: string; createdAt: number; clientMessageId?: string }[] = [];
-  await page.route(
-    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`), (route, request) => {
-    if (request.method() === 'GET')
-      return route.fulfill({ json: { ...EMPTY_CONVERSATION, messages: stored } });
-    if (request.method() !== 'POST') return route.fallback();
-    posts += 1;
-    if (posts === 1) return route.fulfill({ status: 409, json: { error: 'no active step' } });
-    const body = request.postDataJSON() as { content: string; clientMessageId?: string };
-    const message = {
-      id: 'msg-retried',
-      role: 'user' as const,
-      content: body.content,
-      createdAt: Date.now(),
-      ...(body.clientMessageId !== undefined ? { clientMessageId: body.clientMessageId } : {}),
-    };
-    stored.push(message);
-    return route.fulfill({ status: 201, json: { message } });
-  });
-
-  await page.goto(`/app/todo/${CARD_ID}`);
-
-  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
-  await expect(input).toBeVisible();
-  await input.fill(DETAIL_DRAFT);
-  await input.press('Enter');
-
-  await expect.poll(() => posts).toBe(1);
-  await expectDraft(input).toBe('');
-  await expect(page.getByTestId('user-msg-retry')).toHaveText('未发送 · 重试');
-  await expect(
-    page.getByTestId('user-bubble').filter({ hasText: DETAIL_DRAFT }),
-  ).toHaveAttribute('data-delivery', 'failed');
-  await evidenceShot(page, 'detail-reject-stays-in-thread.png');
-
-  await page.getByTestId('user-msg-retry').click();
-  await expect.poll(() => posts).toBe(2);
-  await expect(page.getByTestId('user-msg-retry')).toHaveCount(0);
-  await expect(page.getByTestId('user-bubble').filter({ hasText: DETAIL_DRAFT })).toHaveCount(1);
-});
-
-test('detail face: an accepted steer clears the draft', async ({ page }) => {
-  await stubBoot(page);
-  await stubDetailSurface(page);
-  let posts = 0;
-  await page.route(
-    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`), (route, request) => {
-    if (request.method() !== 'POST') return route.fallback();
-    posts += 1;
-    return route.fulfill({ status: 201, json: { message: { id: 'msg-1' } } });
-  });
-
-  await page.goto(`/app/todo/${CARD_ID}`);
-
-  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
-  await expect(input).toBeVisible();
-  await input.fill(DETAIL_DRAFT);
-  await input.press('Enter');
-
-  await expect.poll(() => posts).toBe(1);
-  await expectDraft(input).toBe('');
-});
-
 
 const CHIEF_DRAFT = '帮我看看这个项目的进展';
 
@@ -341,42 +183,6 @@ test('chief face: window blur and document visibilitychange during IME compositi
   await expectDraft(input).toBe('');
 });
 
-test('detail face: blur during IME composition without compositionend lets subsequent Enter send', async ({
-  page,
-}) => {
-  await stubBoot(page);
-  await stubDetailSurface(page);
-  let posts = 0;
-  await page.route(
-    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`),
-    (route, request) => {
-      if (request.method() !== 'POST') return route.fallback();
-      posts += 1;
-      return route.fulfill({ status: 201, json: { message: { id: 'msg-ime-blur' } } });
-    },
-  );
-
-  await page.goto(`/app/todo/${CARD_ID}`);
-  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
-  await expect(input).toBeVisible();
-  await input.click();
-  await input.fill(DETAIL_DRAFT);
-  await input.evaluate((el) => {
-    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
-  });
-  await input.press('Enter');
-  expect(posts).toBe(0);
-
-  await input.evaluate((el) => {
-    (el as HTMLElement).blur();
-  });
-  await input.click();
-  await input.press('Enter');
-
-  await expect.poll(() => posts).toBe(1);
-  await expectDraft(input).toBe('');
-});
-
 test('chief face: compositioncancel and non-composing input reset stuck composing state', async ({
   page,
 }) => {
@@ -417,35 +223,5 @@ test('chief face: compositioncancel and non-composing input reset stuck composin
   }, CHIEF_DRAFT);
   await input.press('Enter');
   await expect.poll(() => posts).toBe(2);
-  await expectDraft(input).toBe('');
-});
-
-test('detail face: compositioncancel during IME composition lets subsequent Enter send', async ({
-  page,
-}) => {
-  await stubBoot(page);
-  await stubDetailSurface(page);
-  let posts = 0;
-  await page.route(
-    new RegExp(`/api/(conversations/${BUILD_ID}|todos/[^/?]+)/messages(\\?|$)`),
-    (route, request) => {
-      if (request.method() !== 'POST') return route.fallback();
-      posts += 1;
-      return route.fulfill({ status: 201, json: { message: { id: 'msg-ime-cancel' } } });
-    },
-  );
-
-  await page.goto(`/app/todo/${CARD_ID}`);
-  const input = page.locator('[data-testid="composer-card"] [data-compose-target]');
-  await expect(input).toBeVisible();
-  await input.click();
-  await input.fill(DETAIL_DRAFT);
-  await input.evaluate((el) => {
-    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
-    el.dispatchEvent(new CompositionEvent('compositioncancel', { bubbles: true, data: '' }));
-  });
-  await input.press('Enter');
-
-  await expect.poll(() => posts).toBe(1);
   await expectDraft(input).toBe('');
 });

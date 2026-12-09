@@ -324,12 +324,8 @@ test('the dependency files share one comparison and never fall into the shared-s
   assert.deepEqual(result.selection, ['token-gate.spec.ts']);
 });
 
-test('the design doc the gallery imports selects the design specs; the inventory doc selects none', () => {
-  assert.deepEqual(select(['apps/web/DESIGN.md']).selection, [
-    'a11y-axe.spec.ts',
-    'texture-grain.spec.ts',
-  ]);
-  assert.deepEqual(select(['apps/web/src/components/ui/INVENTORY.md']).selection, []);
+test('web test config selects no e2e specs', () => {
+  assert.deepEqual(select(['apps/web/vitest.config.ts']).selection, []);
 });
 
 test('shared web surfaces and the e2e runner itself still run everything', () => {
@@ -578,7 +574,7 @@ test('an app sidebar edit runs the specs that measure a side panel docked beside
   });
   assert.equal(result.full, false);
   for (const spec of [
-    'chief-home-side-chat.spec.ts',
+    'chief-home-tasks-panel.spec.ts',
     'project-conversation.spec.ts',
     'unified-side-panel.spec.ts',
     'sidebar-peek.spec.ts',
@@ -648,7 +644,7 @@ test('additive-only i18n/en.ts edits skip full e2e fallback while edits/deletion
     i18n: () => resAdd,
   });
   assert.equal(selAdd.full, false);
-  assert.deepEqual(selAdd.selection, ['a11y-axe.spec.ts', 'visual-baseline.spec.ts']);
+  assert.deepEqual(selAdd.selection, ['a11y-axe.spec.ts']);
 
   const modified = EN_BASE.replace("hello: 'Hello'", "hello: 'Hi'");
   assert.equal(i18nImpact({ base: EN_BASE, head: modified }).specs, null);
@@ -761,15 +757,6 @@ test('node-only shared modules and visual-surfaces.json avoid full e2e fallback,
   const nodeOnly = select(['packages/shared/src/node/prompt-cache-audit.ts']);
   assert.equal(nodeOnly.full, false);
   assert.deepEqual(nodeOnly.selection, []);
-
-  const surfaces = selectSpecs({
-    paths: ['apps/web/e2e/visual-surfaces.json'],
-    allSpecs: [...ALL_SPECS, 'visual-baseline.spec.ts'],
-    dependencies: () => assert.fail('no dependency change'),
-    workspace: () => workspacePackages(LOCKFILE),
-  });
-  assert.equal(surfaces.full, false);
-  assert.deepEqual(surfaces.selection, ['visual-baseline.spec.ts']);
 
   const narrowedOut = execFileSync(
     process.execPath,

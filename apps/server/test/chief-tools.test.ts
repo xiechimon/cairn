@@ -9,13 +9,12 @@ import {
   chiefMessage,
   machine,
   message,
-  step,
 } from '../src/db/schema.js';
 import { HttpError } from '../src/lib/errors.js';
 import { nowMs } from '../src/lib/ids.js';
 import { coordinatorToolDefs } from '../src/services/coordinator-tool-defs.js';
 import { H, ownerTodo, registerChiefHarness, relay, seedMachineReport } from './chief-harness.js';
-import { insertClaudeSubscription, postProject, req, startLegacyBuild } from './helpers.js';
+import { insertClaudeSubscription, postProject, req } from './helpers.js';
 
 registerChiefHarness();
 
@@ -279,7 +278,17 @@ describe('51-vocabulary relay execution surface (02 section 4.3)', () => {
           spec: 'body',
         })
       ).json()) as { id: string };
-      const buildId = startLegacyBuild(H.s, created.id, { withPlan: false });
+      const buildId = 'probe-build-conversation';
+      H.s.db
+        .insert(build)
+        .values({
+          id: buildId,
+          todoId: created.id,
+          withPlan: false,
+          triggerSource: 'user',
+          createdAt: nowMs(),
+        })
+        .run();
       H.s.db
         .insert(message)
         .values({
@@ -351,6 +360,7 @@ describe('a project name passed where a project id belongs', () => {
         title: 'notes',
         output: 'code',
         ...ownerTodo('整理发布说明'),
+        start: false,
       })) as {
         id: string;
       }
@@ -362,6 +372,7 @@ describe('a project name passed where a project id belongs', () => {
         title: 'notes',
         output: 'code',
         ...ownerTodo('整理发布说明', 'release-notes'),
+        start: false,
       }),
     ],
     ['update_todo', async () => ({ todoId: await boardTask(), projectId: 'release-notes' })],
@@ -476,59 +487,5 @@ describe('create_project', () => {
     expect(row).toBeDefined();
     expect(row?.repoKind).toBeUndefined();
     expect(row?.cloneUrl).toBeUndefined();
-  });
-});
-
-describe('create_todo withPlan gate', () => {
-  test('queues initial plan step with build.withPlan=true when code task requests plan approval', async () => {
-    const created = (await relay('create_todo', {
-      ...ownerTodo('把会话存储迁移到 Redis'),
-      title: 'Migrate session store to Redis',
-      output: 'code',
-      withPlan: true,
-    })) as { id: string; buildId: string | null; withPlan?: boolean };
-    expect(created.buildId).toBeTruthy();
-    expect(created.withPlan).toBe(true);
-    const buildRow = H.s.db.select().from(build).where(eq(build.id, created.buildId!)).get();
-    expect(buildRow?.withPlan).toBe(true);
-    const initialStep = H.s.db.select().from(step).where(eq(step.buildId, created.buildId!)).get();
-    expect(initialStep?.kind).toBe('plan');
-  });
-
-  test('keeps default session step and withPlan=false when omitted or non-code output', async () => {
-    const defaultCode = (await relay('create_todo', {
-      ...ownerTodo('修复按钮对齐问题'),
-      title: 'Fix button alignment',
-      output: 'code',
-    })) as { buildId: string | null; withPlan?: boolean };
-    const defaultBuild = H.s.db
-      .select()
-      .from(build)
-      .where(eq(build.id, defaultCode.buildId!))
-      .get();
-    const defaultStep = H.s.db
-      .select()
-      .from(step)
-      .where(eq(step.buildId, defaultCode.buildId!))
-      .get();
-    expect(defaultCode.withPlan).toBe(false);
-    expect(defaultBuild?.withPlan).toBe(false);
-    expect(defaultStep?.kind).toBe('session');
-
-    const infoWithPlan = (await relay('create_todo', {
-      ...ownerTodo('检查当前构建队列状态'),
-      title: 'Inspect build queue status',
-      output: 'info',
-      withPlan: true,
-    })) as { buildId: string | null; withPlan?: boolean };
-    const infoBuild = H.s.db.select().from(build).where(eq(build.id, infoWithPlan.buildId!)).get();
-    const infoStep = H.s.db
-      .select()
-      .from(step)
-      .where(eq(step.buildId, infoWithPlan.buildId!))
-      .get();
-    expect(infoWithPlan.withPlan).toBe(false);
-    expect(infoBuild?.withPlan).toBe(false);
-    expect(infoStep?.kind).toBe('session');
   });
 });

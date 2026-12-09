@@ -88,7 +88,7 @@ At sync-commit its only non-test references are its own definition
 (`apps/server/src/services/merge-gate/readiness.ts:156`), the shared schema
 (`packages/shared/src/records/merge-gate.ts:326`) and test fixtures; no product code calls
 it, so P1 and P2 describe a function whose result nothing acts on yet. The scheduler and
-chief wiring described in `docs/adr/0021` and `docs/spec/28` has not landed.
+chief wiring described in `docs/spec/28` has not landed.
 
 Open PR #1821 (server(#1794)) adds the first caller: `merge-gate-run.ts` `evaluateMergeGate`,
 run from the ci-loop sweep, records `gate_digest` / `gate_round` / `gate_state` per PR
@@ -104,8 +104,8 @@ that point.
 default head moved (`:21`) — therefore never run in production.
 
 The production local landing is `applyMergeLanding`
-(`apps/server/src/services/machine-merge-landing.ts:20`), called from
-`apps/server/src/services/machine-finish-step.ts:264`. It:
+(`machine-merge-landing.ts:20`), called from
+`machine-finish-step.ts:264`. It:
 
 1. returns early for non-hosted projects (`machine-merge-landing.ts:30-31`);
 2. refuses a non-fast-forward (`:39`);
@@ -126,7 +126,7 @@ stop-on-close. At this head all four properties still pass (685,236 distinct sta
 
 Its coverage record lists `apps/server/src/services/machines.ts`, but the module split
 `c7875358 server(1522): split services/machines.ts by responsibility` moved `tryClaim` /
-`claimStep` into the new `apps/server/src/services/machine-claim.ts`, plus
+`claimStep` into the new `machine-claim.ts`, plus
 `machine-finish-step.ts` and `machine-merge-landing.ts`. The skill's drift check reads only
 its coverage record, so it no longer sees changes to the claim CAS, the finish-step
 ownership re-check, or the landing path. The run at this head reported 45 commits touching

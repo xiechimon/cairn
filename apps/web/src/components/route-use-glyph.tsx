@@ -1,12 +1,11 @@
 import type { RouteUse } from '@cairn/shared';
 import { cn } from 'cn';
-import { Eye, ListChecks, type LucideIcon, Shrink } from 'lucide-react';
+import { Eye, ListChecks, type LucideIcon } from 'lucide-react';
 import { BrandGlyph } from './brand-glyph.js';
 
 const USE_GLYPHS: Record<Exclude<RouteUse, 'coordinator'>, LucideIcon> = {
   session: ListChecks,
   review: Eye,
-  compaction: Shrink,
 };
 
 export function RouteUseGlyph({

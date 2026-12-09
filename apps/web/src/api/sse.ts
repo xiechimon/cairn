@@ -26,7 +26,7 @@ import { resolveCurrentClientId, visibleThreadId } from '../pwa/thread-presence.
 import { safeLocalStorage } from '../safe-storage.js';
 import { activityStore } from './activity.js';
 import { agentTodoStore } from './agent-todo.js';
-import { fetchWithSession, useAuth } from './auth.js';
+import { useAuth } from './auth.js';
 import { api } from './client.js';
 import { computerQueryKeys } from './computer-query-scope.js';
 import { connectionStore } from './connection-state.js';
@@ -41,11 +41,11 @@ import {
 import { invalidateEventQueries, recoverQueries, refreshQueries } from './invalidate.js';
 import { liveThinkingStore } from './live-thinking.js';
 import { thinkingOfContent } from './mappers.js';
-import { cacheMessage, trackQueueConfirmations } from './message-cache.js';
+import { cacheMessage } from './message-cache.js';
 import { notificationDisplayFor } from './notification-display.js';
-import { connect, SSE_SILENCE_WATCHDOG_MS, type StreamTarget } from './sse-connection.js';
+import { connect, type StreamTarget } from './sse-connection.js';
 import { hasInFlightWork } from './sse-guards.js';
-import { streamTargetOf } from './stream-target.js';
+import { requestStreamTicket, streamTargetOf } from './stream-target.js';
 import { applyTeamStreamEvent } from './team-stream-cache.js';
 
 async function streamUrl(path: string): Promise<string | StreamTarget> {
@@ -53,13 +53,7 @@ async function streamUrl(path: string): Promise<string | StreamTarget> {
   if (hasActiveWebRtcRemote()) {
     return { url: path, transport: webRtcStreamTransport };
   }
-  const res = await fetchWithSession('/api/auth/stream-ticket', {
-    method: 'POST',
-    signal: AbortSignal.timeout(SSE_SILENCE_WATCHDOG_MS),
-  });
-  if (res.status === 404 || res.status === 405) return path;
-  if (!res.ok) throw new Error(`Stream ticket request failed: ${res.status}`);
-  return streamTargetOf(path, await res.json());
+  return streamTargetOf(path, await requestStreamTicket());
 }
 
 function withTicket(path: string, ticket: string | null): string {
@@ -95,7 +89,6 @@ export function startTeamStream(
   onReconnecting?: (reconnecting: boolean) => void,
 ): () => void {
   const connection = connectionStore.attach();
-  trackQueueConfirmations(qc);
   const disconnect = connect(
     resolvePath ?? withTicket(`/api/teams/${teamId}/stream`, ticket),
     (ev, attachment) => {
@@ -203,13 +196,6 @@ function reportDeliveryFailed(teamId: string, entityId: string, deliveryId: stri
     .catch((error) => {
       console.debug('cairn: recoverable operation failed', error);
     });
-}
-
-export function dismissNotificationForEntity(entityId: string): void {
-  const tag = deliveredTagsByEntity.get(entityId);
-  if (tag === undefined) return;
-  deliveredTagsByEntity.delete(entityId);
-  desktopNotify()?.dismiss?.(tag);
 }
 
 function syncDeliveredBanners(unreadEntityIds: readonly string[]): void {

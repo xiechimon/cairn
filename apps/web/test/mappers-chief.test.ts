@@ -395,7 +395,7 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
       id: 'm1:task-card',
       projectId: 'p1',
       seq: null,
-      title: null,
+      title: 'Enforce public-content checks',
     });
 
     expect(
@@ -406,7 +406,7 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
       id: 'm1:task-card',
       projectId: 'p1',
       seq: null,
-      title: null,
+      title: 'Enforce public-content checks',
     });
 
     const wakeItems = mapChiefStream([
@@ -451,6 +451,61 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
     expect(failedOrOpen.some((item) => item.kind === 'task-card')).toBe(false);
   });
 
+  test('dispatch_task renders a task-card from the result record and falls back to arguments', () => {
+    const args = { projectId: 'p1', title: 'Dispatch the docs task', spec: 's' };
+
+    expect(
+      mapChiefStream([
+        call('m1', 'dispatch_task', args, {
+          id: 'todo-d1',
+          seqNum: 17,
+          title: 'Docs from dispatch',
+          record: { projectId: 'p-record' },
+        }),
+      ]),
+    ).toContainEqual({
+      kind: 'task-card',
+      todoId: 'todo-d1',
+      id: 'm1:task-card',
+      projectId: 'p-record',
+      seq: 17,
+      title: 'Docs from dispatch',
+    });
+
+    expect(
+      mapChiefStream([
+        call('m2', 'dispatch_task', args, { id: 'todo-d2', record: { projectId: 'p-record' } }),
+      ]),
+    ).toContainEqual({
+      kind: 'task-card',
+      todoId: 'todo-d2',
+      id: 'm2:task-card',
+      projectId: 'p-record',
+      seq: null,
+      title: 'Dispatch the docs task',
+    });
+
+    expect(mapChiefStream([call('m3', 'dispatch_task', args, { id: 'todo-d3' })])).toContainEqual({
+      kind: 'task-card',
+      todoId: 'todo-d3',
+      id: 'm3:task-card',
+      projectId: 'p1',
+      seq: null,
+      title: 'Dispatch the docs task',
+    });
+
+    expect(
+      mapChiefStream([call('m4', 'create_todo', args, { id: 'todo-c1' })]),
+    ).toContainEqual(expect.objectContaining({ kind: 'task-card', todoId: 'todo-c1' }));
+
+    expect(
+      mapChiefStream([
+        call('m5', 'dispatch_task', args, { error: 'no project' }, true),
+        call('m6', 'dispatch_task', args),
+      ]).some((item) => item.kind === 'task-card'),
+    ).toBe(false);
+  });
+
   test('message_todo handoff rows carry distinct ids and skip failed/pending/other calls', () => {
     const items = mapChiefStream([
       call('m1', 'message_todo', { todoId: 'todo-7', content: '再加个暗色' }, [
@@ -468,6 +523,21 @@ describe('segment-row projection, takeover cards, task cards, handoffs, and thre
         call('m3', 'create_todo', { title: 't' }, { id: 'todo-9' }),
       ]).some((item) => item.kind === 'handoff'),
     ).toBe(false);
+  });
+
+  test('deduplicates historical notice-result-<stepId> when chief-msg-<stepId> already exists', () => {
+    const items = mapChiefStream([
+      row('chief-msg-step-dup', 'assistant', [{ type: 'text', text: 'Done' }], 10),
+      row(
+        'notice-result-step-dup',
+        'system',
+        JSON.stringify({ kind: 'chief_notice', message: 'Done', provenance: 'wake' }),
+        11,
+      ),
+    ]);
+    const robots = items.filter((item) => item.kind === 'robot');
+    expect(robots).toHaveLength(1);
+    expect(robots[0]?.id).toBe('chief-msg-step-dup');
   });
 
   test('thread-report lines and quiet event turns', () => {

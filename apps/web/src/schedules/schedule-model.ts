@@ -22,6 +22,7 @@ export interface ScheduleDraft {
   date: string;
   cron: string;
   prompt: string;
+  precheckCommand: string;
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -111,6 +112,7 @@ export function scheduleDraft(
       weekdays === null ? (schedule === null ? '00' : clock.minute) : pad(Number(weekdays[1])),
     cron: schedule?.cron ?? '0 9 * * 1-5',
     prompt: schedule?.prompt ?? '',
+    precheckCommand: schedule?.precheckCommand ?? '',
   };
 }
 
@@ -138,6 +140,7 @@ export function scheduleBody(
     projectId: schedule.projectId,
     tz: schedule.tz,
     prompt: draft.prompt,
+    precheckCommand: draft.precheckCommand.trim() === '' ? null : draft.precheckCommand.trim(),
     enabled: schedule.enabled,
   };
   if (draft.trigger === 'custom') {
@@ -177,13 +180,18 @@ const PAUSE_REASONS: Record<string, string> = {
   'Paused by worker': '执行任务的步骤暂停了它',
   'Paused after 10 consecutive scheduled runs without a human message':
     '连续 10 次定时运行均无人回复，已自动暂停',
+  paused: '已暂停',
+  retry_cap: '连续失败后已自动暂停',
+  human_takeover: '你接管了对话，自动化已暂停',
 };
 
 export function schedulePauseReason(reason: string, t: TFunc): string {
-  const known = PAUSE_REASONS[reason];
+  const trimmed = reason.trim();
+  if (trimmed === '') return t('已暂停');
+  const known = PAUSE_REASONS[trimmed];
   if (known !== undefined) return t(known);
-  if (reason.startsWith('git commit failed')) return t('提交代码时被仓库检查拦下，本轮未能完成');
-  return /\n|error|failed|exit/i.test(reason) ? t('运行出错，已停用') : reason;
+  if (trimmed.startsWith('git commit failed')) return t('提交代码时被仓库检查拦下，本轮未能完成');
+  return /\n|error|failed|exit|timed?\s*out/i.test(trimmed) ? t('运行出错，已停用') : reason;
 }
 
 export function scheduleEnded(schedule: {
@@ -210,10 +218,18 @@ export function toWireSchedule(schedule: DisplaySchedule): ScheduleRecord {
     lastRunAt: schedule.lastRunAt ?? null,
     lastRunStatus: schedule.lastRunStatus ?? null,
     lastRunError: schedule.lastRunError ?? null,
-    triggerSpec: schedule.triggerSpec ?? null,
+    triggerSpec: (schedule.triggerSpec ?? null) as ScheduleRecord['triggerSpec'],
     webhookMasked: schedule.webhookMasked ?? null,
     webhookLastUsedAt: schedule.webhookLastUsedAt ?? null,
     missedRunWindowMs: schedule.missedRunWindowMs ?? null,
+    precheckCommand: schedule.precheckCommand ?? null,
+    precheckTimeoutMs: schedule.precheckTimeoutMs ?? 30_000,
+    consecutiveFailures: schedule.consecutiveFailures ?? 0,
+    retryCount: schedule.retryCount ?? 0,
+    lastTriggerKey: schedule.lastTriggerKey ?? null,
+    lastPrecheckAt: schedule.lastPrecheckAt ?? null,
+    lastPrecheckExitCode: schedule.lastPrecheckExitCode ?? null,
+    lastPrecheckError: schedule.lastPrecheckError ?? null,
     createdAt: schedule.createdAt ?? null,
     thread: schedule.thread ?? null,
   };

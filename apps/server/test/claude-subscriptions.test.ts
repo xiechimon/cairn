@@ -2,12 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
 import pino from 'pino';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  claudeSubscription,
-  machine as machineTable,
-  pairedDevice,
-  step as stepTable,
-} from '../src/db/schema.js';
+import { claudeSubscription, machine as machineTable, pairedDevice } from '../src/db/schema.js';
 import { issueBrowserSession } from '../src/services/browser-session.js';
 import {
   bootServer,
@@ -16,7 +11,6 @@ import {
   req,
   type TestServer,
 } from './helpers.js';
-import { insertStepFixture, type StepFixtureInsert } from './step-groups-fixture.js';
 
 const TOKEN =
   'sk-ant-oat01-subscription-test-private-token-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz';
@@ -558,18 +552,6 @@ describe('switching the enabled Claude subscription', () => {
       .filter((row) => row.enabledAt !== null)
       .map((row) => row.id);
 
-  function runningStep(s: TestServer, subscriptionId: string, id = 'run-1') {
-    insertStepFixture(s.db, {
-      id,
-      buildId: `b-${id}`,
-      kind: 'build',
-      status: 'claimed',
-      claimedAt: 5,
-      createdAt: 4,
-      claudeSubscriptionId: subscriptionId,
-    });
-  }
-
   test('a verified account becomes the only enabled one, the list shows it and no response carries a token', async () => {
     stubClaudeModels();
     const { s, path, first, second } = await twoAccounts();
@@ -612,38 +594,6 @@ describe('switching the enabled Claude subscription', () => {
       error: expect.any(String),
     });
     expect(enabledIds(s)).toEqual([first]);
-  });
-
-  test('a running task on the enabled account blocks the switch, disable and delete and changes nothing', async () => {
-    stubClaudeModels();
-    const { s, path, first, second } = await twoAccounts();
-    runningStep(s, first);
-    runningStep(s, first, 'run-2');
-    for (const [method, url] of [
-      ['POST', `${path}/${second}/enable`],
-      ['POST', `${path}/${first}/disable`],
-      ['DELETE', `${path}/${first}`],
-    ] as const) {
-      const response = await req(s.app, method, url);
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: 'running-tasks', running: 2 });
-    }
-    expect(enabledIds(s)).toEqual([first]);
-    expect(s.db.select().from(claudeSubscription).all()).toHaveLength(2);
-    s.db.update(stepTable).set({ status: 'done' }).run();
-    expect((await req(s.app, 'POST', `${path}/${second}/enable`)).status).toBe(200);
-    expect(enabledIds(s)).toEqual([second]);
-  });
-
-  test('a running task bound to a disabled account does not block enabling it or another account', async () => {
-    stubClaudeModels();
-    const { s, path, first, second } = await twoAccounts();
-    runningStep(s, second);
-    runningStep(s, 'someone-else', 'run-other');
-    const response = await req(s.app, 'POST', `${path}/${second}/enable`);
-    expect(response.status).toBe(200);
-    expect(enabledIds(s)).toEqual([second]);
-    expect(first).not.toBe(second);
   });
 
   test('an expired target is refused and an unknown or foreign id is 404', async () => {
@@ -795,7 +745,7 @@ describe('the subscription list wire carries quota windows and usage stats', () 
       await req(s.app, 'GET', `/api/teams/${s.team.id}/claude-subscriptions`)
     ).json()) as Record<string, unknown>[];
 
-  test('windows, exhausted state, cooldown and usage stats ride the list response', async () => {
+  test('windows, exhausted state and cooldown ride the list response', async () => {
     const s = bootServer();
     const id = insertClaudeSubscription(s);
     const now = Date.now();
@@ -830,60 +780,11 @@ describe('the subscription list wire carries quota windows and usage stats', () 
       })
       .where(eq(claudeSubscription.id, id))
       .run();
-    const steps: StepFixtureInsert[] = [
-      {
-        id: 's-old',
-        buildId: 'b1',
-        kind: 'build',
-        status: 'done',
-        claimedAt: now - 30 * 3_600_000,
-        createdAt: 1,
-        claudeSubscriptionId: id,
-      },
-      {
-        id: 's-done',
-        buildId: 'b2',
-        kind: 'build',
-        status: 'done',
-        claimedAt: now - 2 * 3_600_000,
-        createdAt: 2,
-        claudeSubscriptionId: id,
-      },
-      {
-        id: 's-run',
-        buildId: 'b3',
-        kind: 'build',
-        status: 'claimed',
-        claimedAt: now - 60_000,
-        createdAt: 3,
-        claudeSubscriptionId: id,
-      },
-      {
-        id: 's-queued',
-        buildId: 'b4',
-        kind: 'build',
-        status: 'pending',
-        createdAt: 4,
-        claudeSubscriptionId: id,
-      },
-      {
-        id: 's-elsewhere',
-        buildId: 'b5',
-        kind: 'build',
-        status: 'done',
-        claimedAt: now - 1_000,
-        createdAt: 5,
-        claudeSubscriptionId: 'other-subscription',
-      },
-    ];
-    for (const row of steps) insertStepFixture(s.db, row);
     const [row] = await list(s);
     expect(row).toMatchObject({
       id,
       state: 'exhausted',
       cooldownUntil: resetsAt,
-      lastUsedAt: now - 60_000,
-      stepsLast24h: 2,
       windows: [
         { name: 'five_hour', utilization: 1, resetsAt, observedAt: observed },
         {
@@ -897,7 +798,7 @@ describe('the subscription list wire carries quota windows and usage stats', () 
     s.dispose();
   });
 
-  test('a rejection past its reset reads ok again and a fresh account sends null usage stats', async () => {
+  test('a rejection past its reset reads ok again and a fresh account sends empty windows', async () => {
     const s = bootServer();
     const id = insertClaudeSubscription(s);
     const fresh = insertClaudeSubscription(s, { label: 'Fresh' });
@@ -923,13 +824,9 @@ describe('the subscription list wire carries quota windows and usage stats', () 
     expect(used.state).toBeUndefined();
     expect(used.cooldownUntil).toBeUndefined();
     expect(used.windows).toEqual([]);
-    expect(used.lastUsedAt).toBeNull();
-    expect(used.stepsLast24h).toBeNull();
     const freshRow = byId.get(fresh)!;
     expect(freshRow.state).toBeUndefined();
     expect(freshRow.windows).toEqual([]);
-    expect(freshRow.lastUsedAt).toBeNull();
-    expect(freshRow.stepsLast24h).toBeNull();
     s.dispose();
   });
 });

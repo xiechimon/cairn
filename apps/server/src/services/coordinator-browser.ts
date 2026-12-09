@@ -1,8 +1,8 @@
 import { COMPUTER_BROWSER_TOOLS } from '@cairn/shared';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { computerCall, machine, step } from '../db/schema.js';
-import { browserScopeFor, type ComputerThread, computerThreadOf } from './computer-thread.js';
+import { computerCall, machine } from '../db/schema.js';
+import type { ComputerThread } from './computer-thread.js';
 import { isOwner } from './instance-owner.js';
 
 type MachineRow = typeof machine.$inferSelect;
@@ -41,17 +41,12 @@ export function lastBrowserProducer(
   db: Pick<Db, 'select'>,
   thread: ComputerThread,
 ): BrowserProducer | undefined {
-  const rows = db
+  const row = db
     .select({
       machineId: computerCall.machineId,
-      errorDelivery: computerCall.errorDelivery,
-      computerId: computerCall.computerId,
       params: computerCall.params,
-      kind: step.kind,
-      buildId: step.buildId,
     })
     .from(computerCall)
-    .innerJoin(step, eq(step.id, computerCall.stepId))
     .where(
       and(
         eq(computerCall.teamId, thread.teamId),
@@ -60,19 +55,13 @@ export function lastBrowserProducer(
       ),
     )
     .orderBy(desc(sql`"computer_call"."rowid"`))
-    .limit(100)
-    .all();
-  const wanted = browserScopeFor(thread);
-  for (const row of rows) {
-    const producedIn = computerThreadOf(db, { kind: row.kind, buildId: row.buildId });
-    if (producedIn === null || browserScopeFor(producedIn) !== wanted) continue;
-    const driver = storedBrowserDriver(row.params);
-    return {
-      machineId: row.machineId,
-      agentBrowser: driver === 'agentBrowser',
-    };
-  }
-  return undefined;
+    .limit(1)
+    .get();
+  if (row === undefined) return undefined;
+  return {
+    machineId: row.machineId,
+    agentBrowser: storedBrowserDriver(row.params) === 'agentBrowser',
+  };
 }
 
 function lastAgentBrowserMachine(

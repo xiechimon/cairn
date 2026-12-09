@@ -1,0 +1,81 @@
+import type { HarnessRuntime, StreamViewCheckpoint } from '@cairn/shared';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { team } from './core.js';
+import { epochMs, json } from './helpers.js';
+import { machine } from './machines.js';
+
+export const session = sqliteTable(
+  'session',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    kind: text('kind').$type<'coordinator' | 'worker'>().notNull(),
+    runtime: text('runtime').$type<HarnessRuntime>().notNull(),
+    runtimeSessionId: text('runtimeSessionId'),
+    machineId: text('machineId').references(() => machine.id),
+    parentChiefThreadId: text('parent_chief_thread_id'),
+    dispatchClientMessageId: text('dispatchClientMessageId'),
+    status: text('status')
+      .$type<
+        | 'opening'
+        | 'active'
+        | 'warm_idle'
+        | 'disposed'
+        | 'waiting_approval'
+        | 'waiting_question'
+        | 'needs_attention'
+        | 'rate_limited'
+        | 'parked_offline'
+        | 'completed'
+        | 'failed'
+      >()
+      .notNull()
+      .default('opening'),
+    runEpoch: integer('runEpoch').notNull().default(1),
+    nextGlobalSeq: integer('nextGlobalSeq').notNull().default(1),
+    epochCursors: json<Record<string, number>>('epochCursors').notNull(),
+    checkpointEveryRecords: integer('checkpointEveryRecords').notNull().default(1000),
+    disposeAfterIdleMs: integer('disposeAfterIdleMs'),
+    createdAt: epochMs('createdAt').notNull(),
+    updatedAt: epochMs('updatedAt').notNull(),
+    closedAt: epochMs('closedAt'),
+  },
+  (t) => [
+    index('session_team_kind_status_idx').on(t.teamId, t.kind, t.status),
+    index('session_runtime_session_idx').on(t.runtime, t.runtimeSessionId),
+    index('session_machine_status_idx').on(t.machineId, t.status),
+    index('session_parent_chief_thread_idx').on(t.parentChiefThreadId),
+    uniqueIndex('session_team_kind_dispatch_client_idx').on(
+      t.teamId,
+      t.kind,
+      t.dispatchClientMessageId,
+    ),
+  ],
+);
+
+export const streamCheckpoint = sqliteTable(
+  'stream_checkpoint',
+  {
+    id: text('id').primaryKey(),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id),
+    sessionId: text('sessionId')
+      .notNull()
+      .references(() => session.id),
+    globalSeq: integer('globalSeq').notNull(),
+    viewKind: text('viewKind').$type<StreamViewCheckpoint['viewKind']>().notNull(),
+    state: json<unknown>('state').notNull(),
+    createdAt: epochMs('createdAt').notNull(),
+  },
+  (t) => [
+    uniqueIndex('stream_checkpoint_session_view_globalSeq_idx').on(
+      t.sessionId,
+      t.viewKind,
+      t.globalSeq,
+    ),
+    index('stream_checkpoint_team_session_idx').on(t.teamId, t.sessionId),
+  ],
+);

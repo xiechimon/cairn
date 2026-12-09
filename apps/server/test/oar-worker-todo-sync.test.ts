@@ -1,0 +1,437 @@
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  chiefMessage,
+  chiefThread,
+  coordinatorInput,
+  machine as machineTable,
+  todo as todoTable,
+} from '../src/db/schema.js';
+import { sha256Hex } from '../src/lib/crypto.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
+import { attachOarWorkerFile } from '../src/services/agent-attachments.js';
+import { ensureChief } from '../src/services/chief-store.js';
+import type { ChiefToolCtx, ChiefToolDeps } from '../src/services/chief-tools.js';
+import { executeChiefTool } from '../src/services/chief-tools.js';
+import { readMemoryDocument } from '../src/services/memory-files.js';
+import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { reconcileOpeningWorkerSessions } from '../src/services/oar-worker-dispatch.js';
+import { syncOarWorkerTodoStatus } from '../src/services/oar-worker-todo-sync.js';
+import { ensureResearchProject } from '../src/services/projects.js';
+import { bootServer, insertMachine, type TestServer } from './helpers.js';
+
+const disposables: Array<() => void> = [];
+afterEach(() => {
+  for (const dispose of disposables.splice(0)) dispose();
+});
+
+const THREAD_ID = 'chief-thread-worker-todo-sync';
+
+function toolDeps(s: TestServer): ChiefToolDeps {
+  return {
+    db: s.db,
+    hub: s.hub,
+    machineHub: s.machineHub,
+    box: s.secretBox,
+    user: s.user,
+    reposDir: s.reposDir,
+    attachmentsDir: s.attachmentsDir,
+    skillsDir: s.skillsDir,
+    convHub: s.convHub,
+    oarWorkers: () => oarWorkerDispatchOf(s.ctx),
+  };
+}
+
+function toolCtx(s: TestServer): ChiefToolCtx {
+  return {
+    teamId: s.team.id,
+    userId: s.user.id,
+    chiefId: 'chief-worker-todo-sync',
+    threadId: THREAD_ID,
+    chiefAgentId: null,
+    conversationId: THREAD_ID,
+  };
+}
+
+function seedCoordinatorThread(s: TestServer): void {
+  const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+  const now = Date.now();
+  s.db
+    .insert(chiefThread)
+    .values({
+      id: THREAD_ID,
+      chiefId: chiefRow.id,
+      userId: s.user.id,
+      teamId: s.team.id,
+      title: 'Coordinator',
+      createdAt: now,
+      updatedAt: now,
+      sessionId: '',
+      sessionOpenedAt: now,
+    })
+    .run();
+}
+
+function machineToken(s: TestServer, machineId: string): string {
+  const token = `machine-token-${machineId}`;
+  s.db
+    .update(machineTable)
+    .set({ tokenHash: sha256Hex(token) })
+    .where(eq(machineTable.id, machineId))
+    .run();
+  return token;
+}
+
+function machineHeaders(token: string) {
+  return { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+}
+
+async function appendRecords(
+  s: TestServer,
+  token: string,
+  sessionId: string,
+  records: Array<Record<string, unknown>>,
+) {
+  return s.app.request(`/api/machine/oar/sessions/${sessionId}/append`, {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, runEpoch: 1, records }),
+  });
+}
+
+async function setStatus(s: TestServer, token: string, sessionId: string, status: string) {
+  return s.app.request(`/api/machine/oar/sessions/${sessionId}/status`, {
+    method: 'POST',
+    headers: machineHeaders(token),
+    body: JSON.stringify({ sessionId, status }),
+  });
+}
+
+async function dispatchTask(s: TestServer, machineId: string, title: string) {
+  const text = await executeChiefTool(toolDeps(s), toolCtx(s), 'dispatch_task', {
+    title,
+    prompt: `Do ${title} and report the result.`,
+    machineId,
+  });
+  return JSON.parse(text) as { id: string; workerSessionId: string };
+}
+
+function wakePrompts(s: TestServer): string[] {
+  return s.db
+    .select()
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, THREAD_ID))
+    .all()
+    .map((row) => row.content);
+}
+
+describe('OAR worker lifecycle sync', () => {
+  test('a completed worker moves its todo to done and wakes the Coordinator with the result text', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-complete' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Count the records');
+    expect(s.db.select().from(todoTable).all()[0]?.phase).toBe('building');
+
+    const hubEvents: Array<Record<string, unknown>> = [];
+    const unsubscribe = s.hub.subscribe(s.team.id, {
+      send: async (_payload: object, encoded: string) => {
+        hubEvents.push(JSON.parse(encoded) as Record<string, unknown>);
+      },
+    });
+    disposables.push(unsubscribe);
+
+    const appended = await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'assistant',
+        payload: { text: 'All 42 records are consistent.' },
+      },
+    ]);
+    expect(appended.status).toBe(200);
+
+    const response = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(response.status).toBe(200);
+
+    const row = s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get();
+    expect(row?.phase).toBe('done');
+    const todoEvents = hubEvents.filter((event) => event.type === 'todo');
+    expect(todoEvents.at(-1)).toMatchObject({ doc: { id: task.id, phase: 'done' } });
+
+    const prompts = wakePrompts(s);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Count the records');
+    expect(prompts[0]).toContain(`todo:${task.id}`);
+    expect(prompts[0]).toContain('status=completed');
+    expect(prompts[0]).toContain('All 42 records are consistent.');
+
+    const repeat = await setStatus(s, token, task.workerSessionId, 'completed');
+    expect(repeat.status).toBe(200);
+    expect(wakePrompts(s)).toHaveLength(1);
+
+    const month = new Date().toISOString().slice(0, 7);
+    const journal = readMemoryDocument(
+      s.ctx.dataDir,
+      { teamId: s.team.id, projectId: row?.projectId ?? null },
+      `journal/${month}.md`,
+    );
+    expect(journal?.content).toContain(`sessionId=${task.workerSessionId}`);
+    expect(journal?.content).toContain('All 42 records are consistent.');
+    expect(
+      journal?.content.match(new RegExp(`sessionId=${task.workerSessionId}`, 'g')),
+    ).toHaveLength(1);
+  });
+
+  test('a failed worker moves its todo to failed and wakes the Coordinator with the error', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-failed' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Run the expensive probe');
+    const appended = await appendRecords(s, token, task.workerSessionId, [
+      {
+        oarSeq: 0,
+        at: 1,
+        kind: 'error',
+        payload: {
+          event: 'turn_ended',
+          outcome: 'failed',
+          failure: 'quota',
+          reason: 'usage limit reached for this account',
+        },
+      },
+    ]);
+    expect(appended.status).toBe(200);
+
+    const response = await setStatus(s, token, task.workerSessionId, 'failed');
+    expect(response.status).toBe(200);
+
+    const row = s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get();
+    expect(row?.phase).toBe('failed');
+    const prompts = wakePrompts(s);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('status=failed');
+    expect(prompts[0]).toContain('usage limit reached for this account');
+  });
+
+  test('an active worker keeps its todo In progress and publishes the update', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-active' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    const task = await dispatchTask(s, machineId, 'Watch the build');
+    s.db.update(todoTable).set({ phase: 'queued' }).where(eq(todoTable.id, task.id)).run();
+
+    const hubEvents: Array<Record<string, unknown>> = [];
+    const unsubscribe = s.hub.subscribe(s.team.id, {
+      send: async (_payload: object, encoded: string) => {
+        hubEvents.push(JSON.parse(encoded) as Record<string, unknown>);
+      },
+    });
+    disposables.push(unsubscribe);
+
+    const response = await setStatus(s, token, task.workerSessionId, 'active');
+    expect(response.status).toBe(200);
+
+    const row = s.db.select().from(todoTable).where(eq(todoTable.id, task.id)).get();
+    expect(row?.phase).toBe('building');
+    const todoEvents = hubEvents.filter((event) => event.type === 'todo');
+    expect(todoEvents.at(-1)).toMatchObject({ doc: { id: task.id, phase: 'building' } });
+    expect(wakePrompts(s)).toEqual([]);
+  });
+
+  test('reconciling an opening worker session marks its todo failed', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    insertMachine(s, { name: 'sync-reconcile' });
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const session = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'antigravity',
+    });
+
+    expect(session.status).toBe('opening');
+    const research = ensureResearchProject(s.db, s.team.id);
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-sync-reconcile',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Opening worker',
+        spec: 'Do the work',
+        phase: 'building',
+        phaseAt: Date.now(),
+        seqNum: 1,
+        latestBuildId: session.id,
+      })
+      .run();
+
+    reconcileOpeningWorkerSessions(
+      {
+        db: s.db,
+        machineHub: s.machineHub,
+        store,
+        teamId: s.team.id,
+        hub: s.hub,
+      },
+      { teamId: s.team.id },
+    );
+
+    const row = s.db.select().from(todoTable).where(eq(todoTable.id, 'todo-sync-reconcile')).get();
+    expect(row?.phase).toBe('failed');
+  });
+
+  test('worker completion auto-surfaces worker attach_file deliverables into the Coordinator thread', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    insertMachine(s, { name: 'sync-deliverable' });
+    const store = new OarStreamStore({ db: s.db, streamsDir: join(s.homeDir, 'streams') });
+    const research = ensureResearchProject(s.db, s.team.id);
+    const chiefRow = ensureChief({ db: s.db, hub: s.hub, user: s.user }, s.team.id);
+    const now = Date.now();
+    s.db
+      .insert(chiefThread)
+      .values({
+        id: THREAD_ID,
+        chiefId: chiefRow.id,
+        userId: s.user.id,
+        teamId: s.team.id,
+        title: 'Coordinator',
+        sessionRuntime: 'pi',
+        sessionId: '',
+        sessionOpenedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const workerSession = await store.createSession({
+      teamId: s.team.id,
+      kind: 'worker',
+      runtime: 'pi',
+    });
+    s.db
+      .insert(todoTable)
+      .values({
+        id: 'todo-deliverable-1',
+        teamId: s.team.id,
+        projectId: research.id,
+        title: 'Build HTML prototype',
+        spec: 'Make prototype',
+        phase: 'building',
+        phaseAt: now,
+        seqNum: 1,
+        latestBuildId: workerSession.id,
+      })
+      .run();
+
+    const attached = attachOarWorkerFile(
+      { db: s.db, attachmentsDir: s.attachmentsDir, convHub: s.convHub },
+      {
+        sessionId: workerSession.id,
+        todoId: 'todo-deliverable-1',
+        fileName: 'prototype.html',
+        contentBase64: Buffer.from('<!doctype html><html><body>Hi</body></html>', 'utf8').toString(
+          'base64',
+        ),
+      },
+    );
+
+    await store.append({
+      sessionId: workerSession.id,
+      runEpoch: 1,
+      records: [
+        { oarSeq: 0, at: now + 1, kind: 'assistant', payload: { text: 'Prototype ready.' } },
+      ],
+    });
+
+    await syncOarWorkerTodoStatus(
+      {
+        db: s.db,
+        hub: s.hub,
+        convHub: s.convHub,
+        user: s.user,
+        store,
+      },
+      {
+        id: workerSession.id,
+        teamId: s.team.id,
+        kind: 'worker',
+        parentChiefThreadId: THREAD_ID,
+      },
+      'completed',
+    );
+
+    const surfaced = s.db
+      .select()
+      .from(chiefMessage)
+      .where(eq(chiefMessage.id, `worker-attach-${attached.id}`))
+      .get();
+    expect(surfaced?.role).toBe('assistant');
+    expect(surfaced?.content).toBe(`![prototype.html](attachment:${attached.key})`);
+
+    const wakes = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.threadId, THREAD_ID))
+      .all()
+      .map((r) => r.content);
+    expect(wakes.at(-1)).toContain('prototype.html');
+  });
+
+  test('preserves final turn segment, delivers 6k table intact, and keeps head+tail when >12k', async () => {
+    const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
+    disposables.push(() => s.dispose());
+    seedCoordinatorThread(s);
+    const machineId = insertMachine(s, { name: 'sync-long-report' });
+    const token = machineToken(s, machineId);
+    const release = s.machineHub.subscribeMachine(s.team.id, machineId, () => {});
+    disposables.push(release);
+
+    // Case 1: 6k report after intermediate tool chatter -> chatter excluded, 6k table intact
+    const task1 = await dispatchTask(s, machineId, 'Inspect high-memory processes');
+    const table6k = `| PID | RSS | CMD |\n|---|---|---|\n${'x'.repeat(6000)}\nEND_OF_6K_REPORT`;
+    const app1 = await appendRecords(s, token, task1.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: 'INTERMEDIATE_CHATTER_1' } },
+      { oarSeq: 1, at: 2, kind: 'tool', payload: { phase: 'start', name: 'bash', id: 'tc-1' } },
+      { oarSeq: 2, at: 3, kind: 'tool', payload: { phase: 'end', id: 'tc-1', text: 'ok' } },
+      { oarSeq: 3, at: 4, kind: 'assistant', payload: { text: table6k } },
+    ]);
+    expect(app1.status).toBe(200);
+    await setStatus(s, token, task1.workerSessionId, 'completed');
+    const wake1 = wakePrompts(s).at(-1) ?? '';
+    expect(wake1).not.toContain('INTERMEDIATE_CHATTER_1');
+    expect(wake1).toContain('| PID | RSS | CMD |');
+    expect(wake1).toContain('END_OF_6K_REPORT');
+    expect(wake1).not.toContain('truncated');
+
+    // Case 2: >12k report -> keeps opening header (head) AND conclusion (tail) + inspect_task hint
+    const task2 = await dispatchTask(s, machineId, 'Huge report');
+    const huge = `HEAD_TABLE_START\n${'A'.repeat(13_500)}\nTAIL_CONCLUSION_END`;
+    await appendRecords(s, token, task2.workerSessionId, [
+      { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: huge } },
+    ]);
+    await setStatus(s, token, task2.workerSessionId, 'completed');
+    const wake2 = wakePrompts(s).at(-1) ?? '';
+    expect(wake2).toContain('HEAD_TABLE_START');
+    expect(wake2).toContain('TAIL_CONCLUSION_END');
+    expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);
+  });
+});

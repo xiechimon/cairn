@@ -1,0 +1,629 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import {
+  type AvailableInstallation,
+  antigravityRuntime,
+  type ControlOutcome,
+  claudeRuntime,
+  codexRuntime,
+  createOarSessionLifecycle,
+  createPiRuntime,
+  type DeliverOptions,
+  type DeliverResult,
+  devinRuntime,
+  type InstallationSnapshot,
+  type McpServer,
+  mapOarRawEvent,
+  type OarAppendRecords,
+  type OarReportSessionStatus,
+  type OarRuntimeClient,
+  type OarRuntimeSession,
+  type OarStreamRecordPart,
+  OarStreamRecordPump,
+  type OarWorkerLifecycle,
+  oarSessionOptions,
+  type RawEvent,
+  type Runtime,
+  type SessionOptions,
+  UnsupportedOptionError,
+  type WorkerPersistedState,
+} from '@cairn/oar-runtime';
+import type { HarnessRuntime, OarSessionStatus } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { session } from '../db/schema.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import type {
+  ProviderCredentialStateMachine,
+  ProviderFailureEvidence,
+} from './provider-state-machine.js';
+
+export type CoordinatorHarnessRuntime = Extract<
+  HarnessRuntime,
+  'pi' | 'antigravity' | 'claude' | 'codex' | 'devin'
+>;
+
+export interface CoordinatorRuntimeRegistry {
+  get(runtime: CoordinatorHarnessRuntime): Runtime;
+  has(runtime: string): runtime is CoordinatorHarnessRuntime;
+  list(): readonly CoordinatorHarnessRuntime[];
+}
+
+export interface CreateCoordinatorRuntimeRegistryOptions {
+  /** Override any built-in runtime (used in tests to inject a fake `Runtime`). */
+  readonly overrides?: Partial<Record<CoordinatorHarnessRuntime, Runtime>>;
+  /** Optional Pi runtime factory override; defaults to `createPiRuntime({ execution: 'subprocess' })`. */
+  readonly piRuntime?: Runtime;
+}
+
+/**
+ * OAR runtime registry for the server-local Coordinator.
+ * Pi always runs in subprocess RPC mode and respects `PI_CODING_AGENT_DIR`.
+ */
+export function createCoordinatorRuntimeRegistry(
+  options: CreateCoordinatorRuntimeRegistryOptions = {},
+): CoordinatorRuntimeRegistry {
+  const registry: Record<CoordinatorHarnessRuntime, Runtime> = {
+    pi: options.overrides?.pi ?? options.piRuntime ?? createPiRuntime({ execution: 'subprocess' }),
+    antigravity: options.overrides?.antigravity ?? antigravityRuntime,
+    claude: options.overrides?.claude ?? claudeRuntime,
+    codex: options.overrides?.codex ?? codexRuntime,
+    devin: options.overrides?.devin ?? devinRuntime,
+  };
+
+  return {
+    get(runtime) {
+      return registry[runtime];
+    },
+    has(runtime): runtime is CoordinatorHarnessRuntime {
+      return runtime in registry;
+    },
+    list() {
+      return Object.keys(registry) as CoordinatorHarnessRuntime[];
+    },
+  };
+}
+
+export function createOarRuntimeClient(runtime: Runtime, _label = 'coordinator'): OarRuntimeClient {
+  return {
+    async probeInstallation(): Promise<InstallationSnapshot> {
+      if (!runtime.installation) {
+        return { kind: 'available', version: null } as unknown as AvailableInstallation;
+      }
+      return runtime.installation();
+    },
+    openSession(installation: AvailableInstallation, sessionOpts: SessionOptions) {
+      return runtime.session(installation, sessionOpts);
+    },
+  };
+}
+
+export interface LocalCoordinatorHostAdapter {
+  readonly sessionId: string;
+  readonly append: OarAppendRecords;
+  readonly reportStatus: OarReportSessionStatus;
+}
+
+/**
+ * Direct in-process host adapter for `@cairn/oar-runtime` against `OarStreamStore`.
+ * Never goes through machine HTTP/SSE round-trips (`kind = 'coordinator'`, `machineId = null`).
+ */
+export function createLocalCoordinatorHostAdapter(args: {
+  readonly store: OarStreamStore;
+  readonly sessionId: string;
+}): LocalCoordinatorHostAdapter {
+  return {
+    sessionId: args.sessionId,
+    append: (input) => args.store.append(input),
+    reportStatus: (input) =>
+      args.store.updateSessionStatus({
+        sessionId: input.sessionId,
+        status: input.status as OarSessionStatus,
+        ...(input.runtimeSessionId !== undefined
+          ? { runtimeSessionId: input.runtimeSessionId }
+          : {}),
+      }),
+  };
+}
+
+export interface CoordinatorLifecycleStore {
+  load(sessionId: string): WorkerPersistedState | undefined;
+  save(state: WorkerPersistedState): void;
+}
+
+function lifecycleSnapshotPath(streamsDir: string, sessionId: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-_]*$/.test(sessionId)) {
+    throw new Error(`unsafe stream session id ${sessionId}`);
+  }
+  return join(streamsDir, `${sessionId}.lifecycle.json`);
+}
+
+/**
+ * Durable Coordinator lifecycle state store backed by a 0600 JSON sidecar in `streamsDir`
+ * with fallback reconstruction from the SQLite `session` row after restarts.
+ */
+export function createCoordinatorLifecycleStore(args: {
+  readonly db: Db;
+  readonly streamsDir: string;
+}): CoordinatorLifecycleStore {
+  return {
+    load(sessionId: string): WorkerPersistedState | undefined {
+      const path = lifecycleSnapshotPath(args.streamsDir, sessionId);
+      if (existsSync(path)) {
+        try {
+          const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<WorkerPersistedState>;
+          if (
+            typeof raw.sessionId === 'string' &&
+            typeof raw.nativeSessionId === 'string' &&
+            typeof raw.runEpoch === 'number' &&
+            typeof raw.lastAckedGlobalSeq === 'number' &&
+            typeof raw.nextOarSeq === 'number'
+          ) {
+            return raw as WorkerPersistedState;
+          }
+        } catch {
+          // Fall through to DB reconstruction if the sidecar is unreadable.
+        }
+      }
+      const row = args.db.select().from(session).where(eq(session.id, sessionId)).get();
+      if (!row?.runtimeSessionId) return undefined;
+      const cursor = row.epochCursors[String(row.runEpoch)] ?? -1;
+      const phase =
+        row.status === 'warm_idle'
+          ? 'warm_idle'
+          : row.status === 'disposed'
+            ? 'disposed'
+            : 'active';
+      return {
+        sessionId: row.id,
+        nativeSessionId: row.runtimeSessionId,
+        runEpoch: row.runEpoch,
+        lastAckedGlobalSeq: Math.max(0, row.nextGlobalSeq - 1),
+        nextOarSeq: cursor + 1,
+        phase,
+      };
+    },
+    save(state: WorkerPersistedState): void {
+      const path = lifecycleSnapshotPath(args.streamsDir, state.sessionId);
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      const tmp = `${path}.tmp-${process.pid}`;
+      writeFileSync(tmp, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
+      chmodSync(tmp, 0o600);
+      renameSync(tmp, path);
+    },
+  };
+}
+
+export interface ExtractedProviderFailure {
+  readonly failure: string;
+  readonly credential?: 'missing' | 'rejected' | null;
+  readonly status?: number | null;
+  readonly reason?: string | null;
+  readonly resetsAt?: string | number | null;
+  readonly rateLimitType?: string | null;
+  readonly appealUrl?: string | null;
+  readonly verificationUrl?: string | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function stringField(obj: Record<string, unknown>, key: string): string | undefined {
+  const value = obj[key];
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+function numberField(obj: Record<string, unknown>, key: string): number | undefined {
+  const value = obj[key];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Extract structured provider failure evidence from an OAR `RawEvent` (`turn_ended` failed,
+ * `response` rejected/exited) or an arbitrary thrown error.
+ */
+export function extractProviderFailureFromRawEvent(
+  record: RawEvent,
+): ExtractedProviderFailure | undefined {
+  if (record.kind === 'frame' && record.agentPath.length === 0) {
+    for (const event of record.body.events) {
+      if (event.kind === 'turn_ended' && event.outcome.kind === 'failed') {
+        const outcome = event.outcome as unknown as Record<string, unknown>;
+        const credentialRaw = stringField(outcome, 'credential');
+        const credential =
+          credentialRaw === 'missing' || credentialRaw === 'rejected' ? credentialRaw : undefined;
+        const resetsAtRaw = outcome.resetsAt;
+        const resetsAt =
+          typeof resetsAtRaw === 'string' || typeof resetsAtRaw === 'number'
+            ? resetsAtRaw
+            : undefined;
+        return {
+          failure: stringField(outcome, 'failure') ?? 'provider',
+          ...(credential !== undefined ? { credential } : {}),
+          ...(numberField(outcome, 'status') !== undefined
+            ? { status: numberField(outcome, 'status') }
+            : {}),
+          ...(stringField(outcome, 'reason') !== undefined
+            ? { reason: stringField(outcome, 'reason') }
+            : {}),
+          ...(resetsAt !== undefined ? { resetsAt } : {}),
+          ...(stringField(outcome, 'rateLimitType') !== undefined
+            ? { rateLimitType: stringField(outcome, 'rateLimitType') }
+            : {}),
+          ...(stringField(outcome, 'appealUrl') !== undefined
+            ? { appealUrl: stringField(outcome, 'appealUrl') }
+            : {}),
+          ...(stringField(outcome, 'verificationUrl') !== undefined
+            ? { verificationUrl: stringField(outcome, 'verificationUrl') }
+            : {}),
+        };
+      }
+    }
+    return undefined;
+  }
+  if (record.kind === 'response' && record.body.kind === 'rejected') {
+    return {
+      failure: record.body.code,
+      reason: record.body.reason,
+    };
+  }
+  return undefined;
+}
+
+export function extractProviderFailureFromError(error: unknown): ExtractedProviderFailure {
+  const obj = asRecord(error);
+  const message =
+    error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+  const status = obj ? numberField(obj, 'status') : undefined;
+  const code = obj ? stringField(obj, 'code') : undefined;
+  const failure = obj ? (stringField(obj, 'failure') ?? code ?? 'provider') : 'provider';
+  const credentialRaw = obj ? stringField(obj, 'credential') : undefined;
+  const credential =
+    credentialRaw === 'missing' || credentialRaw === 'rejected' ? credentialRaw : undefined;
+  const appealUrl = obj ? stringField(obj, 'appealUrl') : undefined;
+  const verificationUrl = obj ? stringField(obj, 'verificationUrl') : undefined;
+  const rateLimitType = obj ? stringField(obj, 'rateLimitType') : undefined;
+  const resetsAtRaw = obj?.resetsAt;
+  const resetsAt =
+    typeof resetsAtRaw === 'string' || typeof resetsAtRaw === 'number' ? resetsAtRaw : undefined;
+  return {
+    failure,
+    reason: message,
+    ...(credential !== undefined ? { credential } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+    ...(rateLimitType !== undefined ? { rateLimitType } : {}),
+    ...(appealUrl !== undefined ? { appealUrl } : {}),
+    ...(verificationUrl !== undefined ? { verificationUrl } : {}),
+  };
+}
+
+/**
+ * Latch Coordinator provider failures through the same 4-state `ProviderCredentialStateMachine`
+ * used by Workers (`usage_limit`, `credential_terminal`, `permission_error`, `provider_error`).
+ */
+export function recordCoordinatorProviderFailure(args: {
+  readonly stateMachine: ProviderCredentialStateMachine;
+  readonly provider: string;
+  readonly credentialFingerprint: string;
+  readonly evidence: ExtractedProviderFailure;
+}) {
+  const input: ProviderFailureEvidence = {
+    provider: args.provider,
+    credentialFingerprint: args.credentialFingerprint,
+    failure: args.evidence.failure,
+    ...(args.evidence.credential !== undefined ? { credential: args.evidence.credential } : {}),
+    ...(args.evidence.status !== undefined ? { status: args.evidence.status } : {}),
+    ...(args.evidence.reason !== undefined ? { reason: args.evidence.reason } : {}),
+    ...(args.evidence.resetsAt !== undefined ? { resetsAt: args.evidence.resetsAt } : {}),
+    ...(args.evidence.rateLimitType !== undefined
+      ? { rateLimitType: args.evidence.rateLimitType }
+      : {}),
+    ...(args.evidence.appealUrl !== undefined ? { appealUrl: args.evidence.appealUrl } : {}),
+    ...(args.evidence.verificationUrl !== undefined
+      ? { verificationUrl: args.evidence.verificationUrl }
+      : {}),
+  };
+  return args.stateMachine.recordFailure(input);
+}
+
+export interface CoordinatorSessionOpenOptions {
+  readonly sessionId: string;
+  readonly runtime: CoordinatorHarnessRuntime;
+  readonly registry: CoordinatorRuntimeRegistry;
+  readonly store: OarStreamStore;
+  readonly lifecycleStore: CoordinatorLifecycleStore;
+  readonly cwd: string;
+  readonly model?: string;
+  readonly appendSystemPrompt?: string;
+  readonly mcpServers?: readonly McpServer[];
+  readonly keepaliveTtlMs?: number;
+  readonly forceFreshNativeSession?: boolean;
+  readonly reopenSession?: (
+    nativeSessionId: string,
+    context: {
+      client: OarRuntimeClient;
+      installation: AvailableInstallation;
+      sessionOptions: SessionOptions;
+    },
+  ) => Promise<OarRuntimeSession> | OarRuntimeSession;
+  readonly onRawEvent?: (record: RawEvent) => void;
+  readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
+}
+
+export interface LiveCoordinatorSession {
+  readonly sessionId: string;
+  readonly runtime: CoordinatorHarnessRuntime;
+  readonly runtimeSessionId: string;
+  readonly runEpoch: number;
+  readonly lifecycle: OarWorkerLifecycle;
+  readonly pump: OarStreamRecordPump;
+  readonly recoveredFreshNative?: boolean;
+  prompt(input: string): Promise<ControlOutcome>;
+  deliver(input: string, options?: DeliverOptions): Promise<DeliverResult>;
+  dispose(): Promise<void>;
+  waitForIdle(): Promise<void>;
+}
+
+function isMissingNativeSessionError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return /session.*not found|session\(s\) there for cwd|ENOENT|no session/i.test(msg);
+}
+
+function appendSystemPromptUnsupported(error: unknown): boolean {
+  return error instanceof UnsupportedOptionError && error.option === 'appendSystemPrompt';
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+}
+
+async function openWithAppendFallback(
+  client: OarRuntimeClient,
+  installation: AvailableInstallation,
+  options: SessionOptions,
+  onDrop: (parts: readonly OarStreamRecordPart[]) => void,
+): Promise<OarRuntimeSession> {
+  try {
+    return await client.openSession(installation, options);
+  } catch (error) {
+    if (options.appendSystemPrompt === undefined || !appendSystemPromptUnsupported(error)) {
+      throw error;
+    }
+    onDrop([
+      {
+        at: Date.now(),
+        kind: 'lifecycle',
+        payload: {
+          event: 'append_system_prompt_unsupported',
+          option: 'appendSystemPrompt',
+          reason: messageOf(error),
+        },
+      },
+    ]);
+    const { appendSystemPrompt: _dropped, ...withoutAppend } = options;
+    return client.openSession(installation, withoutAppend);
+  }
+}
+
+/**
+ * Open (or resume across `dispose -> resume` epochs) a local OAR Coordinator session,
+ * wiring `@cairn/oar-runtime` lifecycle + `OarStreamRecordPump` directly to `OarStreamStore`.
+ */
+export async function openCoordinatorOarSession(
+  opts: CoordinatorSessionOpenOptions,
+): Promise<LiveCoordinatorSession> {
+  const runtimeImpl = opts.registry.get(opts.runtime);
+  const client = createOarRuntimeClient(runtimeImpl, opts.runtime);
+  const installationSnapshot = await client.probeInstallation();
+  if (installationSnapshot.kind !== 'available') {
+    throw new Error(
+      `Coordinator runtime ${opts.runtime} is unavailable: ${installationSnapshot.kind}`,
+    );
+  }
+  const installation = installationSnapshot;
+  const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
+  const baseOptions = oarSessionOptions(
+    {
+      cwd: opts.cwd,
+      ...(opts.model !== undefined ? { model: opts.model } : {}),
+      ...(opts.appendSystemPrompt !== undefined
+        ? { appendSystemPrompt: opts.appendSystemPrompt }
+        : {}),
+    },
+    opts.mcpServers,
+  );
+
+  const persistedState = opts.lifecycleStore.load(opts.sessionId);
+  const openDropParts: OarStreamRecordPart[] = [];
+
+  const reopenFn = async (nativeSessionId: string): Promise<OarRuntimeSession> => {
+    if (opts.reopenSession) {
+      return opts.reopenSession(nativeSessionId, {
+        client,
+        installation,
+        sessionOptions: baseOptions,
+      });
+    }
+    const resumeOpts: SessionOptions = {
+      ...baseOptions,
+      resume: nativeSessionId,
+    };
+    return openWithAppendFallback(client, installation, resumeOpts, (parts) =>
+      openDropParts.push(...parts),
+    );
+  };
+
+  let openedSession: OarRuntimeSession;
+  let resumedSession: OarRuntimeSession | undefined;
+  let recoveredFreshNative = false;
+  if (!opts.forceFreshNativeSession && persistedState?.nativeSessionId) {
+    // Re-entering a persisted session: resume into runEpoch + 1 using the persisted nativeSessionId.
+    // If the native session file is missing (for example after migrating cwd to an isolated workspace),
+    // open a fresh native session cleanly and let the supervisor inject a bounded handoff summary.
+    try {
+      openedSession = await reopenFn(persistedState.nativeSessionId);
+      resumedSession = openedSession;
+    } catch (error) {
+      if (!isMissingNativeSessionError(error)) throw error;
+      recoveredFreshNative = true;
+      openedSession = await openWithAppendFallback(client, installation, baseOptions, (parts) =>
+        openDropParts.push(...parts),
+      );
+    }
+  } else {
+    openedSession = await openWithAppendFallback(client, installation, baseOptions, (parts) =>
+      openDropParts.push(...parts),
+    );
+  }
+
+  const effectivePersistedState: WorkerPersistedState | undefined =
+    (opts.forceFreshNativeSession || recoveredFreshNative) && persistedState !== undefined
+      ? {
+          sessionId: opts.sessionId,
+          nativeSessionId: openedSession.id,
+          runEpoch: persistedState.runEpoch + 1,
+          lastAckedGlobalSeq: persistedState.lastAckedGlobalSeq,
+          nextOarSeq: 0,
+          phase: 'active',
+          cleanupPending: false,
+        }
+      : persistedState;
+  if (
+    (opts.forceFreshNativeSession || recoveredFreshNative) &&
+    effectivePersistedState !== undefined
+  ) {
+    opts.lifecycleStore.save(effectivePersistedState);
+  }
+
+  const lifecycle = createOarSessionLifecycle(openedSession, {
+    sessionId: opts.sessionId,
+    ...(effectivePersistedState !== undefined ? { persistedState: effectivePersistedState } : {}),
+    ...(opts.keepaliveTtlMs !== undefined ? { keepaliveTtlMs: opts.keepaliveTtlMs } : {}),
+    reopenSession: async (nativeSessionId) => {
+      if (resumedSession !== undefined && resumedSession.id === nativeSessionId) {
+        return resumedSession;
+      }
+      const reopened = await reopenFn(nativeSessionId);
+      resumedSession = reopened;
+      return reopened;
+    },
+    persist: (state) => {
+      opts.lifecycleStore.save(state);
+    },
+    onTransition: (transition) => {
+      if (transition.to === 'disposed') {
+        void host.reportStatus({
+          sessionId: opts.sessionId,
+          status: 'disposed',
+          runtimeSessionId: transition.nativeSessionId,
+        });
+      } else if (transition.to === 'warm_idle') {
+        void host.reportStatus({
+          sessionId: opts.sessionId,
+          status: 'warm_idle',
+          runtimeSessionId: transition.nativeSessionId,
+        });
+      } else if (transition.to === 'active') {
+        void host.reportStatus({
+          sessionId: opts.sessionId,
+          status: 'active',
+          runtimeSessionId: transition.nativeSessionId,
+        });
+      }
+    },
+  });
+
+  if (lifecycle.phase === 'warm_idle') {
+    lifecycle.reuse();
+  } else if (lifecycle.phase === 'disposed') {
+    await lifecycle.resume({
+      nativeSessionId: openedSession.id,
+      dispose: () => openedSession.dispose(),
+    });
+  }
+
+  const activeSession = resumedSession ?? openedSession;
+  const pump = new OarStreamRecordPump({
+    sessionId: opts.sessionId,
+    runEpoch: lifecycle.runEpoch,
+    append: (appendInput) =>
+      host.append(appendInput).then((response) => {
+        const lastRecord = appendInput.records.at(-1);
+        const ackedNextOarSeq = lastRecord ? lastRecord.oarSeq + 1 : undefined;
+        lifecycle.ack(response.lastGlobalSeq, ackedNextOarSeq);
+        return response;
+      }),
+  });
+
+  const enqueueParts = (parts: readonly OarStreamRecordPart[]): void => {
+    if (parts.length === 0) return;
+    if (lifecycle.phase === 'active') lifecycle.enqueue(parts);
+    pump.enqueue(parts);
+  };
+
+  if (openDropParts.length > 0) {
+    enqueueParts(openDropParts);
+  }
+
+  const unsubscribe = activeSession.rawEvents(
+    (record) => {
+      try {
+        enqueueParts(mapOarRawEvent(record));
+        const providerFailure = extractProviderFailureFromRawEvent(record);
+        if (providerFailure) {
+          opts.onProviderFailure?.(providerFailure);
+        }
+        opts.onRawEvent?.(record);
+      } catch (error) {
+        pump.fail(error);
+      }
+    },
+    { sessionId: activeSession.id, afterSeq: -1 },
+  );
+
+  await pump.waitForIdle();
+  await host.reportStatus({
+    sessionId: opts.sessionId,
+    status: 'active',
+    runtimeSessionId: activeSession.id,
+  });
+
+  return {
+    sessionId: opts.sessionId,
+    runtime: opts.runtime,
+    runtimeSessionId: activeSession.id,
+    runEpoch: lifecycle.runEpoch,
+    lifecycle,
+    pump,
+    ...(recoveredFreshNative ? { recoveredFreshNative: true } : {}),
+    prompt(input: string) {
+      return activeSession.prompt(input);
+    },
+    deliver(input: string, options?: DeliverOptions) {
+      return activeSession.deliver(input, options);
+    },
+    async waitForIdle() {
+      await pump.waitForIdle();
+    },
+    async dispose() {
+      try {
+        await pump.waitForIdle();
+      } finally {
+        unsubscribe();
+        if (lifecycle.phase === 'active') {
+          lifecycle.enterWarmIdle();
+        }
+        await lifecycle.drain();
+        await host.reportStatus({
+          sessionId: opts.sessionId,
+          status: 'disposed',
+          runtimeSessionId: activeSession.id,
+        });
+      }
+    },
+  };
+}

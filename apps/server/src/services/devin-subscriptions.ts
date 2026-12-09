@@ -21,7 +21,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { devinSubscription, machine, stepSubscription } from '../db/schema.js';
+import { devinSubscription, machine } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
@@ -82,7 +82,6 @@ function toRecord(row: Row): DevinSubscription {
 
 const subscriptions = new CliSubscriptionService<Row, DevinSubscription>({
   table: devinSubscription,
-  stepColumn: stepSubscription.devinSubscriptionId,
   notFoundLabel: 'Devin subscription connection',
   toRecord,
 });

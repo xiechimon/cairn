@@ -68,7 +68,7 @@ export function runScheduleNow(deps: BuildDeps, teamId: string, id: string): Sch
         throw new HttpError(409, 'This schedule is already queued to run');
       }
       tx.update(schedule)
-        .set({ nextRunAt: now, retryNotBefore: null })
+        .set({ nextRunAt: now, retryNotBefore: null, lastTriggerKey: `manual:${id}:${now}` })
         .where(eq(schedule.id, id))
         .run();
       clearScheduleDueEvent(tx, id);

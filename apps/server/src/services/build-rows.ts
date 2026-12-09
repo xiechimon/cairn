@@ -1,7 +1,7 @@
 import { BUILD_FAILURE_ROW_KIND, failureReasonKey, systemRowOf } from '@cairn/shared';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { runAfterCommit } from '../db/commit-effects.js';
-import { message, step, todo } from '../db/schema.js';
+import { message, session, todo } from '../db/schema.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { emitRuntimeBuildSpan } from '../runtime-otel.js';
 import type { BuildDeps } from './build-core.js';
@@ -15,7 +15,7 @@ export function hasFailureRow(deps: BuildDeps, buildId: string, reason: string):
   return deps.db
     .select({ content: message.content })
     .from(message)
-    .where(and(eq(message.conversationId, buildId), eq(message.role, 'system')))
+    .where(eq(message.conversationId, buildId))
     .all()
     .some((row) => {
       const parsed = systemRowOf(row.content);
@@ -27,14 +27,12 @@ export function hasFailureRow(deps: BuildDeps, buildId: string, reason: string):
 }
 
 export function roundStart(deps: BuildDeps, buildId: string): number {
-  return (
-    deps.db
-      .select({ at: step.createdAt })
-      .from(step)
-      .where(and(eq(step.buildId, buildId), inArray(step.kind, ['build', 'session', 'plan'])))
-      .orderBy(desc(step.createdAt))
-      .get()?.at ?? 0
-  );
+  const row = deps.db
+    .select({ createdAt: session.createdAt })
+    .from(session)
+    .where(and(eq(session.id, buildId), eq(session.kind, 'worker')))
+    .get();
+  return row?.createdAt ?? 0;
 }
 
 export function finishTodoDone(

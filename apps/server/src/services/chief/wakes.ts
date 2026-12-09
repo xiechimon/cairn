@@ -1,6 +1,5 @@
 import type { ChiefWatch, Phase, ThreadReportContent, TodoRecord } from '@cairn/shared';
 import {
-  ACTIVE_STEP_STATUSES,
   CHIEF_WATCH_REASON_DISPATCH,
   DELIVERABLES_MESSAGE_PREFIX,
   deliverablesMessageSchema,
@@ -17,11 +16,10 @@ import {
   chief,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   message,
   project,
-  queuedMessage,
   schedule,
-  step,
   todo,
 } from '../../db/schema.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
@@ -295,22 +293,6 @@ export function triggerChiefWakes(
     removeChiefWatches(deps, todoRecord.teamId, [todoRecord.id]);
     return;
   }
-  if (
-    todoRecord.archivedAt === null &&
-    todoRecord.latestBuildId !== null &&
-    deps.db
-      .select({ id: queuedMessage.id })
-      .from(queuedMessage)
-      .where(
-        and(
-          eq(queuedMessage.conversationId, todoRecord.latestBuildId),
-          isNull(queuedMessage.error),
-        ),
-      )
-      .get() !== undefined
-  ) {
-    return;
-  }
   const chiefs = deps.db.select().from(chief).where(eq(chief.teamId, todoRecord.teamId)).all();
   const watched = isWatched(chiefs, todoRecord.id);
   const targets = watched
@@ -469,11 +451,13 @@ function enqueueGateWake(
     turnOrigin: 'woken',
     scopeProjectId: record.projectId,
   });
-  if (retry) deps.db.update(step).set({ freshSession: true }).where(eq(step.id, id)).run();
   return id;
 }
 
-export function recoverGateWake(deps: ChiefDeps, failedStep: typeof step.$inferSelect): void {
+export function recoverGateWake(
+  deps: ChiefDeps,
+  failedStep: { id: string; buildId: string; prompt: string | null },
+): void {
   if (parseChiefTrigger(failedStep.prompt) !== 'gate') return;
   const match = /\nGate todo=(\S+) build=(\S*) phase=(confirm) attempt=(0|1)$/.exec(
     failedStep.prompt ?? '',
@@ -536,8 +520,7 @@ export function scheduleChiefThreadTurn(
       const txDeps: ChiefDeps = { ...deps, db: tx, machineHub: undefined };
       const schedRow = tx.select().from(schedule).where(eq(schedule.id, input.scheduleId)).get();
       if (
-        !schedRow ||
-        !schedRow.enabled ||
+        !schedRow?.enabled ||
         schedRow.teamId !== input.teamId ||
         schedRow.chiefThreadId !== input.threadId ||
         schedRow.nextRunAt !== input.expectedNextRunAt
@@ -568,13 +551,12 @@ export function scheduleChiefThreadTurn(
         }
       }
       const activeStep = tx
-        .select({ id: step.id })
-        .from(step)
+        .select({ id: coordinatorInput.id })
+        .from(coordinatorInput)
         .where(
           and(
-            eq(step.buildId, threadRow.id),
-            eq(step.kind, 'chief'),
-            inArray(step.status, [...ACTIVE_STEP_STATUSES]),
+            eq(coordinatorInput.threadId, threadRow.id),
+            inArray(coordinatorInput.state, ['pending', 'consumed']),
           ),
         )
         .get();

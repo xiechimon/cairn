@@ -1,7 +1,14 @@
-import { type ComputerActivity, isBuildStepKind, isChiefConversationId } from '@cairn/shared';
+import type { ComputerActivity } from '@cairn/shared';
 import { and, desc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefThread, type computer, computerCall, step, todo } from '../db/schema.js';
+import {
+  chiefThread,
+  type computer,
+  computerCall,
+  coordinatorInput,
+  session,
+  todo,
+} from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 
 const CALLS_SCANNED = 20;
@@ -14,29 +21,35 @@ export function userOfStep(
   inUse: boolean,
   at: number,
 ): ComputerActivity | null {
-  const owner = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (owner === undefined) return null;
-  if (owner.kind === 'chief') {
-    if (!isChiefConversationId(owner.buildId)) return null;
+  // Coordinator computer calls carry the durable `coordinator_input.stepId`.
+  const input = db
+    .select({ threadId: coordinatorInput.threadId })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, stepId), eq(coordinatorInput.kind, 'initial')))
+    .orderBy(desc(coordinatorInput.createdAt), desc(coordinatorInput.id))
+    .limit(1)
+    .get();
+  if (input !== undefined) {
     const thread = db
       .select({ userId: chiefThread.userId })
       .from(chiefThread)
-      .where(eq(chiefThread.id, owner.buildId))
+      .where(eq(chiefThread.id, input.threadId))
       .get();
     return thread?.userId === userId
-      ? { inUse, title: null, todoId: null, threadId: owner.buildId, at }
+      ? { inUse, title: null, todoId: null, threadId: input.threadId, at }
       : null;
   }
-  if (!isBuildStepKind(owner.kind)) return null;
-  const task = db
+  // OAR worker computer calls may carry the worker session id. The session id
+  // is also the task conversation id (`todo.latestBuildId`) in the cutover.
+  const worker = db
     .select({ id: todo.id, title: todo.title })
-    .from(build)
-    .innerJoin(todo, eq(todo.id, build.todoId))
-    .where(eq(build.id, owner.buildId))
+    .from(session)
+    .innerJoin(todo, eq(todo.latestBuildId, session.id))
+    .where(and(eq(session.id, stepId), eq(session.kind, 'worker')))
     .get();
-  return task === undefined
+  return worker === undefined
     ? null
-    : { inUse, title: task.title, todoId: task.id, threadId: null, at };
+    : { inUse, title: worker.title, todoId: worker.id, threadId: null, at };
 }
 
 function newest(rows: ComputerActivity[]): ComputerActivity | null {

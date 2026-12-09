@@ -525,7 +525,7 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     await expect(coordinator.getByText('ls -la')).toHaveCount(0);
   });
 
-  test('F-R21: segment-order contract (#1003 / ADR 0011 premortem) — each call belongs to the reply after it and opens from its menu, the same in flight and after settle', async ({
+  test('F-R21: segment-order contract (#1003 segment-order premortem) — each call belongs to the reply after it and opens from its menu, the same in flight and after settle', async ({
     page,
   }) => {
 

@@ -3,16 +3,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, test } from 'vitest';
-import { mapTranscript } from '../src/api/mappers.js';
 import { ApprovalHistoryLine } from '../src/chief/approval-card.js';
 import type { ApprovalCardModel } from '../src/chief/approval-card-model.js';
 import { QuestionReceipt } from '../src/chief/question-answered-line.js';
 import type { ChiefQuestionItem } from '../src/chief/question-item.js';
 import { TakeoverCard } from '../src/chief/takeover-card.js';
 import { MessageScroller, MessageScrollerProvider } from '../src/components/ui/message-scroller.js';
-import { Transcript } from '../src/detail/transcript.js';
 import { I18nProvider } from '../src/i18n/provider.js';
-import { NOW, todo } from './helpers.js';
+import { NOW } from './helpers.js';
 
 const APPROVAL_CARD: ApprovalCardModel = {
   kind: 'other',
@@ -109,34 +107,5 @@ describe('conversation style convergence onto NoticeLine', () => {
       }),
     );
     expect(waitingHtml).toContain('data-slot="message-bubble"');
-  });
-
-  test('task transcript lifecycle markers use NoticeLine separators and fold Retry lessons blocks', () => {
-    const retryPrompt = [
-      'Retry after fixing the test timeout.',
-      '',
-      '[Retry lessons]',
-      '- Always wait for idle network state before reading DOM measurements',
-      '- Reuse shared fixture helper instead of inline mock reset',
-    ].join('\n');
-
-    const items = mapTranscript({
-      messages: [
-        { id: 'm-user', role: 'user', content: retryPrompt, createdAt: NOW },
-        { id: 'm-note', role: 'system', content: JSON.stringify({ kind: 'system', text: 'Rework on branch' }), createdAt: NOW + 1 },
-      ],
-      steps: [],
-      build: null,
-      todo: todo(1, 'building'),
-      machineName: null,
-      userName: 'ian',
-    });
-
-    const html = renderInApp(createElement(Transcript, { transcript: items }));
-    expect(html).toContain('data-variant="separator"');
-    expect(html).toContain('data-testid="transcript-step-prompt"');
-    expect(html).toContain('data-testid="failure-marker-detail"');
-    expect(html).toContain('2 条上一轮教训已折叠');
-    expect(html).not.toContain('Always wait for idle network state before reading DOM measurements');
   });
 });

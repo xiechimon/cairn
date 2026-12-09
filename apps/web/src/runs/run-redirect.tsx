@@ -4,9 +4,6 @@ import { useLiveData } from '../api/provider.js';
 import { useRunTrace } from './run-trace-api.js';
 import { TRACE_PARAM, TRACE_RUN_PARAM } from './trace-nav.js';
 
-const TASK_TRACE_PARAM = 'taskTrace';
-const TASK_RUN_PARAM = 'taskRun';
-
 export function RunRedirect() {
   const { runId } = useParams();
   const [params] = useSearchParams();
@@ -17,13 +14,10 @@ export function RunRedirect() {
   const scenario = params.get('scenario');
   if (scenario !== null) next.set('scenario', scenario);
   if (params.get('thread') !== null) next.set('thread', params.get('thread') ?? '');
-  const task = detail.data?.kind === 'task';
-  next.set(task ? TASK_TRACE_PARAM : TRACE_PARAM, '1');
-  if (runId !== undefined) next.set(task ? TASK_RUN_PARAM : TRACE_RUN_PARAM, runId);
-  if (task && detail.data?.todoId !== null && detail.data?.todoId !== undefined) {
-    next.delete('thread');
-    next.set('thread', detail.data.todoId);
-  }
+  // A task trace and a Coordinator trace open the same global RunTrace dialog:
+  // the dialog resolves whichever record the id names.
+  next.set(TRACE_PARAM, '1');
+  if (runId !== undefined) next.set(TRACE_RUN_PARAM, runId);
   if (detail.data?.kind === 'coordinator') {
     if (live && threads.data === undefined) return null;
     const project = (threads.data ?? []).find(

@@ -1,50 +1,30 @@
-import type { Phase } from '@cairn/shared';
-import {
-  ACTIVE_STEP_STATUSES,
-  backgroundTaskMessageId,
-  NOTHING_TO_STOP,
-  STOP_MESSAGE,
-  type StopAttribution,
-  TASK_COMPUTER_OFFLINE,
-  UNSTARTED_STEP_STATUSES,
-} from '@cairn/shared';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { StepKind } from '@cairn/shared';
+import { NOTHING_TO_STOP, STOP_MESSAGE, type StopAttribution } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { runAfterCommit } from '../db/commit-effects.js';
-import {
-  build,
-  message,
-  queuedMessage,
-  steerPending,
-  step,
-  stopPending,
-  todo,
-} from '../db/schema.js';
+import { build, todo } from '../db/schema.js';
 import { HttpError, NotFoundError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import { createServerLogger } from '../lib/logger.js';
-import { emitRuntimeBuildSpan } from '../runtime-otel.js';
 import { type BuildDeps, publishBuild } from './build-core.js';
-import { settleParkedStep } from './build-step-park.js';
 import {
   hasLeftExecution,
   landReservedPhase,
   releaseUnissuedMergeAdmission,
   settleAfterStopPhase,
 } from './build-stop-phase.js';
-import { clearRelayResponsiveness } from './coordinator-relay-responsiveness.js';
-import { isClaimedStepDead } from './dispatch-timeouts.js';
-import { stopHcTask } from './hc-task-dispatch.js';
-import { announceMergeStepOutcome } from './merge-announcement.js';
-import { stopReturnPhase } from './phase.js';
-import { publishStepRow } from './quota-wait.js';
+import {
+  liveWorkerSessionForBuild,
+  liveWorkerSessionForTodo,
+  sendOarWorkerControl,
+  settleOarSessionAfterControl,
+} from './queued-send.js';
 import { automaticRetryOwed } from './retry-policy.js';
-import { finishScheduledStep } from './schedules.js';
 import { setTodoPhase } from './todos.js';
 
 export { hasLeftExecution, landReservedPhase, releaseUnissuedMergeAdmission, settleAfterStopPhase };
 
 type BuildRow = typeof build.$inferSelect;
+type TodoRow = typeof todo.$inferSelect;
 
 function recordStop(db: Db, buildId: string, by: StopAttribution): void {
   db.update(build)
@@ -53,46 +33,65 @@ function recordStop(db: Db, buildId: string, by: StopAttribution): void {
     .run();
 }
 
+function stopLiveOarSession(
+  deps: BuildDeps,
+  todoRow: TodoRow,
+  by: StopAttribution,
+  options: { buildRow?: BuildRow; settleTaskPhase: boolean },
+): boolean {
+  const sessionRow =
+    options.buildRow !== undefined
+      ? liveWorkerSessionForBuild(deps.db, options.buildRow)
+      : liveWorkerSessionForTodo(deps.db, todoRow);
+  if (sessionRow === undefined) return false;
+  const control = sessionRow.status === 'warm_idle' ? 'dispose' : 'abort';
+  sendOarWorkerControl(deps, sessionRow, control, {
+    reason: by.reason,
+    offlineTolerant: true,
+  });
+  settleOarSessionAfterControl(deps.db, sessionRow.id, control);
+  if (options.buildRow !== undefined) {
+    recordStop(deps.db, options.buildRow.id, by);
+    if (options.buildRow.errorMessage === null) {
+      deps.db
+        .update(build)
+        .set({ errorMessage: STOP_MESSAGE })
+        .where(eq(build.id, options.buildRow.id))
+        .run();
+    }
+    const fresh = deps.db.select().from(build).where(eq(build.id, options.buildRow.id)).get();
+    if (fresh) publishBuild(deps, fresh);
+  }
+  if (
+    options.settleTaskPhase &&
+    todoRow.phase !== 'done' &&
+    todoRow.phase !== 'stopped' &&
+    todoRow.phase !== 'closed' &&
+    todoRow.phase !== 'todo'
+  ) {
+    setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
+  }
+  return true;
+}
+
 export function requestStop(
   deps: BuildDeps,
   buildId: string,
-  body: { discard: boolean },
+  _body: { discard: boolean },
   by: StopAttribution,
 ): { delegated: boolean } {
   const { db } = deps;
   const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
   if (!buildRow) throw new NotFoundError(`build ${buildId}`);
-  const active = db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .at(-1);
-  if (!active) {
-    if (cancelScheduledRetry(deps, buildRow, by)) return { delegated: false };
-    throw new HttpError(
-      409,
-      'no active step on this build (stop only applies to running tasks)',
-      NOTHING_TO_STOP,
-    );
-  }
-  recordStop(db, buildId, by);
-  if (active.status === 'pending' || active.status === 'waiting_quota') {
-    applyStoppedStep(deps, active.id);
+  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
+  if (
+    todoRow !== undefined &&
+    stopLiveOarSession(deps, todoRow, by, { buildRow, settleTaskPhase: true })
+  ) {
     return { delegated: false };
   }
-  const now = nowMs();
-  db.insert(stopPending)
-    .values({ conversationId: buildId, stepId: active.id, discard: body.discard, createdAt: now })
-    .onConflictDoUpdate({
-      target: stopPending.conversationId,
-      set: { stepId: active.id, discard: body.discard, createdAt: now },
-    })
-    .run();
-  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (todoRow) deps.machineHub?.stopSignal(todoRow.teamId, active.id);
-  return { delegated: true };
+  if (cancelScheduledRetry(deps, buildRow, by)) return { delegated: false };
+  throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
 }
 
 function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttribution): boolean {
@@ -108,107 +107,22 @@ function cancelScheduledRetry(deps: BuildDeps, buildRow: BuildRow, by: StopAttri
 }
 
 export function requestBackgroundTaskStop(deps: BuildDeps, buildId: string, taskId: string): void {
-  const active = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildId), eq(step.status, 'claimed')))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .at(-1);
-  if (active?.machineId == null)
-    throw new HttpError(409, 'no running step on this build', NOTHING_TO_STOP);
-  const row = deps.db
-    .select({ content: message.content })
-    .from(message)
-    .where(eq(message.id, backgroundTaskMessageId(active.id, taskId)))
-    .get();
-  if ((row?.content as { task?: { status?: string } } | undefined)?.task?.status !== 'running')
-    throw new HttpError(409, 'background task is not running', NOTHING_TO_STOP);
-  if (deps.machineHub?.pushTaskStop(active.machineId, active.id, taskId) !== true)
-    throw new HttpError(
-      409,
-      'the computer running this task is not connected',
-      TASK_COMPUTER_OFFLINE,
-    );
-}
-
-function stopFallbackPhase(db: Db, buildRow: BuildRow): Phase {
-  const lastDone = db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildRow.id), eq(step.status, 'done')))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .at(-1);
-  return stopReturnPhase(lastDone?.kind ?? null);
-}
-
-function landStopPhase(deps: BuildDeps, todoRow: typeof todo.$inferSelect, buildRow: BuildRow) {
-  const target = stopFallbackPhase(deps.db, buildRow);
-  if (todoRow.phase === target) return;
-  setTodoPhase(deps, todoRow.id, target, {}, { cause: 'stop' });
-}
-
-export function applyStoppedStep(deps: BuildDeps, stepId: string): void {
-  const { db } = deps;
-  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!stepRow) throw new NotFoundError(`step ${stepId}`);
-  if (settleParkedStep(deps, stepRow, { status: 'stopped' })) return;
-  releaseUnissuedMergeAdmission(db, stepRow);
-  db.update(step)
-    .set({ status: 'stopped', finishedAt: nowMs(), archiveStop: null })
-    .where(eq(step.id, stepId))
-    .run();
-  clearRelayResponsiveness(db, stepId);
-  finishScheduledStep(deps, stepRow, { status: 'stopped' });
-  db.delete(stopPending).where(eq(stopPending.stepId, stepId)).run();
-  const stoppedRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (stoppedRow) publishStepRow(deps, stoppedRow);
-  const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (!buildRow) return;
-  if (stepRow.kind === 'merge')
-    announceMergeStepOutcome(deps, {
-      stepId,
-      buildId: buildRow.id,
-      outcome: { kind: 'stopped' },
-    });
-  db.update(build).set({ errorMessage: STOP_MESSAGE }).where(eq(build.id, buildRow.id)).run();
-  const cancelledRow = db.select().from(build).where(eq(build.id, buildRow.id)).get();
-  if (cancelledRow) publishBuild(deps, cancelledRow);
-  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (!todoRow) return;
-  const desired = buildRow.afterStopPhase;
-  if (desired === 'done') {
-    settleAfterStopPhase(deps, buildRow.id, () => landReservedPhase(deps, todoRow, 'done'));
-    return;
+  void taskId;
+  const sessionRow = liveWorkerSessionForBuild(deps.db, { id: buildId });
+  if (sessionRow === undefined) {
+    throw new HttpError(409, 'no live OAR execution on this build', NOTHING_TO_STOP);
   }
-  settleAfterStopPhase(deps, buildRow.id);
-  if (stepRow.archiveStop === null && desired === 'keep') return;
-  if (todoRow.latestBuildId !== buildRow.id || hasLeftExecution(todoRow.phase)) return;
-  if (continuesAfterStop(db, buildRow.id)) return;
-  landStopPhase(deps, todoRow, buildRow);
+  sendOarWorkerControl(deps, sessionRow, 'stopTask');
 }
 
-function continuesAfterStop(db: Db, buildId: string): boolean {
-  return (
-    db
-      .select({ id: queuedMessage.id })
-      .from(queuedMessage)
-      .where(
-        and(
-          eq(queuedMessage.conversationId, buildId),
-          eq(queuedMessage.deliverAfterStop, true),
-          isNull(queuedMessage.error),
-        ),
-      )
-      .get() !== undefined
-  );
+export function applyStoppedStep(_deps: BuildDeps, stepId: string): void {
+  void stepId;
 }
 
 export function releaseZombieQueued(
   deps: BuildDeps,
   buildRow: BuildRow,
-  todoRow: typeof todo.$inferSelect,
+  todoRow: TodoRow,
   by: StopAttribution,
 ): void {
   const { db } = deps;
@@ -219,7 +133,7 @@ export function releaseZombieQueued(
   }
   const fresh = db.select().from(build).where(eq(build.id, buildRow.id)).get();
   if (fresh) publishBuild(deps, fresh);
-  landStopPhase(deps, todoRow, buildRow);
+  setTodoPhase(deps, todoRow.id, 'stopped', {}, { cause: 'stop' });
 }
 
 export function cancelBuild(
@@ -229,144 +143,36 @@ export function cancelBuild(
 ): 'stopped' | 'delegated' | 'released' | 'not-found' {
   const { db } = deps;
   const buildRow = db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!buildRow) return 'not-found';
-  const boundTodo = db
-    .select({ teamId: todo.teamId })
-    .from(todo)
-    .where(eq(todo.id, buildRow.todoId))
-    .get();
-  if (boundTodo && deps.hcService?.getTaskBinding(boundTodo.teamId, buildRow.todoId)) {
-    const hcService = deps.hcService;
-    void stopHcTask(
-      { ...deps, hcService },
-      { teamId: boundTodo.teamId, taskId: buildRow.todoId },
-    ).catch((err: unknown) => {
-      createServerLogger([], { name: 'build-stop' }).warn(
-        { err, todoId: buildRow.todoId },
-        'failed to stop bound hc terminal',
-      );
-    });
-  }
-  const active = db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .at(-1);
-  if (!active) {
+  if (buildRow) {
     const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
     if (!todoRow) return 'released';
+    if (stopLiveOarSession(deps, todoRow, by, { buildRow, settleTaskPhase: true })) {
+      return 'stopped';
+    }
     releaseZombieQueued(deps, buildRow, todoRow, by);
     return 'released';
   }
-  recordStop(db, buildId, by);
-  if (active.status === 'pending' || active.status === 'waiting_quota') {
-    applyStoppedStep(deps, active.id);
-    runAfterCommit(deps, 'emitRuntimeBuildSpan', () =>
-      emitRuntimeBuildSpan(deps.db, buildId, 'cancelled'),
-    );
+  const todoRow = db.select().from(todo).where(eq(todo.latestBuildId, buildId)).get();
+  if (todoRow && stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true })) {
     return 'stopped';
   }
-  const now = nowMs();
-  db.insert(stopPending)
-    .values({ conversationId: buildId, stepId: active.id, discard: true, createdAt: now })
-    .onConflictDoUpdate({
-      target: stopPending.conversationId,
-      set: { stepId: active.id, discard: true, createdAt: now },
-    })
-    .run();
-  const todoRow = db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (todoRow) deps.machineHub?.stopSignal(todoRow.teamId, active.id);
-  runAfterCommit(deps, 'emitRuntimeBuildSpan', () =>
-    emitRuntimeBuildSpan(deps.db, buildId, 'cancelled'),
-  );
-  return 'delegated';
+  return 'not-found';
 }
 
-export function stopStepKeepPhase(deps: BuildDeps, stepId: string): void {
-  const { db } = deps;
-  const stepRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!stepRow) throw new NotFoundError(`step ${stepId}`);
-  if (stepRow.archiveStop !== null) {
-    applyStoppedStep(deps, stepId);
-    return;
-  }
-  releaseUnissuedMergeAdmission(db, stepRow);
-  db.update(step)
-    .set({ status: 'stopped', finishedAt: nowMs(), archiveStop: null })
-    .where(eq(step.id, stepId))
-    .run();
-  clearRelayResponsiveness(db, stepId);
-  finishScheduledStep(deps, stepRow, { status: 'stopped' });
-  db.delete(stopPending).where(eq(stopPending.stepId, stepId)).run();
-  const stoppedRow = db.select().from(step).where(eq(step.id, stepId)).get();
-  if (stoppedRow) publishStepRow(deps, stoppedRow);
-  const buildRow = db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
-  if (!buildRow) return;
-  if (stepRow.kind === 'merge')
-    announceMergeStepOutcome(deps, {
-      stepId,
-      buildId: buildRow.id,
-      outcome: { kind: 'stopped' },
-    });
-  db.update(build).set({ errorMessage: STOP_MESSAGE }).where(eq(build.id, buildRow.id)).run();
-  const cancelledRow = db.select().from(build).where(eq(build.id, buildRow.id)).get();
-  if (cancelledRow) publishBuild(deps, cancelledRow);
+export function stopStepKeepPhase(_deps: BuildDeps, stepId: string): void {
+  void stepId;
 }
 
-export function endDeadBuildTurn(deps: BuildDeps, buildId: string, now: number = nowMs()): boolean {
-  const head = deps.db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildId), eq(step.status, 'claimed')))
-    .orderBy(asc(step.createdAt), sql`rowid`)
-    .all()
-    .at(-1);
-  if (head === undefined || !isClaimedStepDead(deps.db, deps.machineHub, head, now)) return false;
-  const buildRow = deps.db.select().from(build).where(eq(build.id, buildId)).get();
-  if (!buildRow) return false;
-  const todoRow = deps.db.select().from(todo).where(eq(todo.id, buildRow.todoId)).get();
-  if (
-    !todoRow ||
-    todoRow.archivedAt !== null ||
-    todoRow.latestBuildId !== buildId ||
-    todoRow.phase === 'closed'
-  ) {
-    return false;
-  }
-  stopStepKeepPhase(deps, head.id);
-  deps.db
-    .delete(steerPending)
-    .where(and(eq(steerPending.conversationId, buildId), eq(steerPending.stepId, head.id)))
-    .run();
-  deps.machineHub?.stopSignal(todoRow.teamId, head.id);
-  deps.machineHub?.wake(todoRow.teamId);
-  return true;
+export function endDeadBuildTurn(
+  _deps: BuildDeps,
+  _buildId: string,
+  _now: number = nowMs(),
+): boolean {
+  return false;
 }
 
-export function stopUnclaimedGateSteps(
-  deps: BuildDeps,
-  buildId: string,
-): (typeof step.$inferSelect)['kind'][] {
-  const rows = deps.db
-    .select()
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, buildId),
-        inArray(step.status, [...UNSTARTED_STEP_STATUSES]),
-        inArray(step.kind, ['verify', 'review']),
-      ),
-    )
-    .all();
-  for (const row of rows) {
-    const finishedAt = nowMs();
-    deps.db.update(step).set({ status: 'stopped', finishedAt }).where(eq(step.id, row.id)).run();
-    finishScheduledStep(deps, row, { status: 'stopped' });
-    publishStepRow(deps, { ...row, status: 'stopped', finishedAt });
-  }
-  return rows.map((r) => r.kind);
+export function stopUnclaimedGateSteps(_deps: BuildDeps, _buildId: string): StepKind[] {
+  return [];
 }
 
 export type StopAndMarkDoneResult = { state: 'ready' } | { state: 'stopping' };
@@ -392,21 +198,9 @@ export function stopActiveStepsForArchive(
   todoId: string,
   by: StopAttribution,
 ): void {
-  const rows = deps.db
-    .select({ stepRow: step, teamId: todo.teamId })
-    .from(step)
-    .innerJoin(build, eq(step.buildId, build.id))
-    .innerJoin(todo, eq(build.todoId, todo.id))
-    .where(and(eq(todo.id, todoId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .all();
-  for (const buildId of new Set(rows.map((r) => r.stepRow.buildId)))
-    recordStop(deps.db, buildId, by);
-  for (const { stepRow, teamId } of rows) {
-    deps.db.update(step).set({ archiveStop: 'requested' }).where(eq(step.id, stepRow.id)).run();
-    deps.db.delete(stopPending).where(eq(stopPending.stepId, stepRow.id)).run();
-    if (stepRow.status !== 'claimed') applyStoppedStep(deps, stepRow.id);
-    else deps.machineHub?.stopSignal(teamId, stepRow.id);
-  }
+  const todoRow = deps.db.select().from(todo).where(eq(todo.id, todoId)).get();
+  if (!todoRow) return;
+  stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: true });
 }
 
 function prepareStopFor(
@@ -419,35 +213,7 @@ function prepareStopFor(
   const todoRow = db.select().from(todo).where(eq(todo.id, todoId)).get();
   if (!todoRow) throw new NotFoundError(`todo ${todoId}`);
   if (todoRow.latestBuildId == null) return { state: 'ready' };
-  const buildId = todoRow.latestBuildId;
-  if (after === 'exit') settleAfterStopPhase(deps, buildId);
-  const active = db
-    .select()
-    .from(step)
-    .where(and(eq(step.buildId, buildId), inArray(step.status, [...ACTIVE_STEP_STATUSES])))
-    .orderBy(asc(step.createdAt))
-    .all()
-    .at(-1);
-  if (!active) return { state: 'ready' };
-  recordStop(db, buildId, by);
-  if (active.status === 'pending' || active.status === 'waiting_quota') {
-    stopStepKeepPhase(deps, active.id);
-    return { state: 'ready' };
-  }
-  const now = nowMs();
-  db.transaction(() => {
-    db.update(build)
-      .set({ afterStopPhase: after === 'done' ? 'done' : 'keep' })
-      .where(eq(build.id, buildId))
-      .run();
-    db.insert(stopPending)
-      .values({ conversationId: buildId, stepId: active.id, discard: true, createdAt: now })
-      .onConflictDoUpdate({
-        target: stopPending.conversationId,
-        set: { stepId: active.id, discard: true, createdAt: now },
-      })
-      .run();
-  });
-  deps.machineHub?.stopSignal(todoRow.teamId, active.id);
-  return { state: 'stopping' };
+  if (after === 'exit') settleAfterStopPhase(deps, todoRow.latestBuildId);
+  stopLiveOarSession(deps, todoRow, by, { settleTaskPhase: false });
+  return { state: 'ready' };
 }

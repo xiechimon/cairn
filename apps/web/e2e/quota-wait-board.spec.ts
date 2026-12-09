@@ -16,11 +16,6 @@ test('the quota notice above the composer names the relay lane and the event typ
   await expect(banner).toContainText('额度恢复前，这些任务停在原处');
 });
 
-test('side chat status says `额度用完` not `运行中`', async ({ page }) => {
-  await page.goto('/app/todo/quota-waiting-1?scenario=quota-wait');
-  await expect(page.getByTestId('side-chat-status')).toContainText('额度用完');
-});
-
 test('no-suspend baseline: the 01 scenario home has zero quota banners (legacy zero regression)', async ({ page }) => {
   await page.goto('/app?scenario=01');
   await expect(page.getByTestId('home-c')).toBeVisible();

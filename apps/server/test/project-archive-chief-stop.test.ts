@@ -1,21 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chief, chiefThread, project, step, stopPending } from '../src/db/schema.js';
+import { chief, chiefThread, coordinatorInput, project } from '../src/db/schema.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
 import { isServerBusy } from '../src/services/server-version.js';
 import { bootServer, insertMachine, req } from './helpers.js';
 
-function seedProjectWithChiefTurns(
+function seedProjectWithPendingTurn(
   s: ReturnType<typeof bootServer>,
-  opts: {
-    projectId: string;
-    threadId: string;
-    claimedStepId?: string;
-    claimedAt?: number;
-    lastHeartbeatAt?: number;
-    pendingStepId?: string;
-    waitingQuotaStepId?: string;
-  },
+  opts: { projectId: string; threadId: string; pendingInputId?: string },
 ) {
   const now = Date.now();
   s.db
@@ -56,110 +48,53 @@ function seedProjectWithChiefTurns(
       pendingSessionResumeAt: null,
       toolDefHashes: {},
       toolResultHashes: {},
-      activeRun: opts.claimedStepId !== undefined ? { phase: 'thinking' } : null,
+      activeRun: null,
     })
     .run();
 
-  if (opts.claimedStepId !== undefined) {
+  if (opts.pendingInputId !== undefined) {
     s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
-        id: opts.claimedStepId,
-        buildId: opts.threadId,
-        kind: 'chief',
-        status: 'claimed',
-        machineId: null,
-        claimedAt: opts.claimedAt ?? now,
-        lastHeartbeatAt: opts.lastHeartbeatAt ?? now,
-        createdAt: now - 200,
-      })
-      .run();
-  }
-  if (opts.pendingStepId !== undefined) {
-    s.db
-      .insert(step)
-      .values({
-        id: opts.pendingStepId,
-        buildId: opts.threadId,
-        kind: 'chief',
-        status: 'pending',
+        id: opts.pendingInputId,
+        threadId: opts.threadId,
+        stepId: opts.pendingInputId,
+        kind: 'initial',
+        state: 'pending',
+        ownerMessageIds: [],
+        content: 'pending turn',
         createdAt: now - 100,
-      })
-      .run();
-  }
-  if (opts.waitingQuotaStepId !== undefined) {
-    s.db
-      .insert(step)
-      .values({
-        id: opts.waitingQuotaStepId,
-        buildId: opts.threadId,
-        kind: 'chief',
-        status: 'waiting_quota',
-        createdAt: now - 50,
       })
       .run();
   }
 }
 
-describe('archiving a project stops its active chief turns', () => {
-  test('POST /api/projects/:id/archive stops pending, waiting_quota, and dead claimed chief steps and signals live claimed steps', async () => {
-    const s = bootServer();
-    const machineEvents: unknown[] = [];
-    s.machineHub.subscribe(s.team.id, (event) => machineEvents.push(event));
+function inputState(s: ReturnType<typeof bootServer>, id: string) {
+  return s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, id)).get()?.state;
+}
 
-    seedProjectWithChiefTurns(s, {
+describe('archiving a project stops its queued chief turns', () => {
+  test('POST /api/projects/:id/archive stops pending chief turns', async () => {
+    const s = bootServer();
+    seedProjectWithPendingTurn(s, {
       projectId: 'proj-live',
       threadId: 'thread-live',
-      claimedStepId: 'step-live-claimed',
-      pendingStepId: 'step-live-pending',
-      waitingQuotaStepId: 'step-live-quota',
-    });
-
-    const staleAt = Date.now() - 120_000;
-    seedProjectWithChiefTurns(s, {
-      projectId: 'proj-dead',
-      threadId: 'thread-dead',
-      claimedStepId: 'step-dead-claimed',
-      claimedAt: staleAt,
-      lastHeartbeatAt: staleAt,
+      pendingInputId: 'input-live-pending',
     });
 
     const liveRes = await req(s.app, 'POST', '/api/projects/proj-live/archive');
     expect(liveRes.status).toBe(200);
-
-    expect(s.db.select().from(step).where(eq(step.id, 'step-live-pending')).get()?.status).toBe(
-      'stopped',
-    );
-    expect(s.db.select().from(step).where(eq(step.id, 'step-live-quota')).get()?.status).toBe(
-      'stopped',
-    );
-    expect(
-      s.db.select().from(stopPending).where(eq(stopPending.stepId, 'step-live-claimed')).get(),
-    ).toMatchObject({ stepId: 'step-live-claimed', discard: false });
-    expect(machineEvents).toContainEqual({ type: 'stop', stepId: 'step-live-claimed' });
-
-    const deadRes = await req(s.app, 'POST', '/api/projects/proj-dead/archive');
-    expect(deadRes.status).toBe(200);
-    expect(s.db.select().from(step).where(eq(step.id, 'step-dead-claimed')).get()?.status).toBe(
-      'stopped',
-    );
-    expect(
-      s.db.select().from(chiefThread).where(eq(chiefThread.id, 'thread-dead')).get()?.activeRun,
-    ).toBeNull();
+    expect(inputState(s, 'input-live-pending')).toBe('released');
     s.dispose();
   });
 
   test('Coordinator archive_project tool stops project chief turns without stopping the global thread', async () => {
     const s = bootServer();
     insertMachine(s);
-    const staleAt = Date.now() - 120_000;
-    seedProjectWithChiefTurns(s, {
+    seedProjectWithPendingTurn(s, {
       projectId: 'proj-tool',
       threadId: 'thread-proj-tool',
-      claimedStepId: 'step-proj-dead',
-      claimedAt: staleAt,
-      lastHeartbeatAt: staleAt,
-      pendingStepId: 'step-proj-pending',
+      pendingInputId: 'input-proj-pending',
     });
     const chiefId = s.db.select().from(chief).where(eq(chief.teamId, s.team.id)).get()!.id;
     s.db
@@ -180,18 +115,19 @@ describe('archiving a project stops its active chief turns', () => {
         pendingSessionResumeAt: null,
         toolDefHashes: {},
         toolResultHashes: {},
-        activeRun: { phase: 'thinking' },
+        activeRun: null,
       })
       .run();
     s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
-        id: 'step-global-claimed',
-        buildId: 'thread-global',
-        kind: 'chief',
-        status: 'claimed',
-        claimedAt: Date.now(),
-        lastHeartbeatAt: Date.now(),
+        id: 'input-global-pending',
+        threadId: 'thread-global',
+        stepId: 'input-global-pending',
+        kind: 'initial',
+        state: 'pending',
+        ownerMessageIds: [],
+        content: 'global turn',
         createdAt: Date.now(),
       })
       .run();
@@ -216,21 +152,14 @@ describe('archiving a project stops its active chief turns', () => {
       { projectId: 'proj-tool' },
     );
     expect(JSON.parse(raw)).toMatchObject({ status: 'executed' });
-    expect(s.db.select().from(step).where(eq(step.id, 'step-proj-dead')).get()?.status).toBe(
-      'stopped',
-    );
-    expect(s.db.select().from(step).where(eq(step.id, 'step-proj-pending')).get()?.status).toBe(
-      'stopped',
-    );
-    expect(s.db.select().from(step).where(eq(step.id, 'step-global-claimed')).get()?.status).toBe(
-      'claimed',
-    );
+    expect(inputState(s, 'input-proj-pending')).toBe('released');
+    expect(inputState(s, 'input-global-pending')).toBe('pending');
     s.dispose();
   });
 
-  test('undoing an unarchive re-archives the project and stops active chief turns', async () => {
+  test('undoing an unarchive re-archives the project and stops queued chief turns', async () => {
     const s = bootServer();
-    seedProjectWithChiefTurns(s, {
+    seedProjectWithPendingTurn(s, {
       projectId: 'proj-undo',
       threadId: 'thread-undo',
     });
@@ -243,17 +172,17 @@ describe('archiving a project stops its active chief turns', () => {
     }[];
     const unarchiveJournal = journalRows.find((r) => r.actionId === 'project.unarchive')!;
 
-    const staleAt = Date.now() - 120_000;
     s.db
-      .insert(step)
+      .insert(coordinatorInput)
       .values({
-        id: 'step-undo-dead',
-        buildId: 'thread-undo',
-        kind: 'chief',
-        status: 'claimed',
-        claimedAt: staleAt,
-        lastHeartbeatAt: staleAt,
-        createdAt: staleAt,
+        id: 'input-undo-pending',
+        threadId: 'thread-undo',
+        stepId: 'input-undo-pending',
+        kind: 'initial',
+        state: 'pending',
+        ownerMessageIds: [],
+        content: 'undo turn',
+        createdAt: Date.now(),
       })
       .run();
     s.db
@@ -265,9 +194,7 @@ describe('archiving a project stops its active chief turns', () => {
 
     const undoRes = await req(s.app, 'POST', `/api/actions/journal/${unarchiveJournal.id}/undo`);
     expect(undoRes.status).toBe(200);
-    expect(s.db.select().from(step).where(eq(step.id, 'step-undo-dead')).get()?.status).toBe(
-      'stopped',
-    );
+    expect(inputState(s, 'input-undo-pending')).toBe('released');
     expect(isServerBusy(s.db)).toBe(false);
     s.dispose();
   });

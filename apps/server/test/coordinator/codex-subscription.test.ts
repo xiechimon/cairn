@@ -4,9 +4,9 @@ import { zstdDecompressSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeTestTempDir, releaseTestTempDir } from '../../../../scripts/test-tmpdir.mjs';
 import { coordinatorApiKey, coordinatorProviders } from '../../src/coordinator/credentials.js';
-import { createCoordinatorModels } from '../../src/coordinator/runtime/models.js';
 import { routingRule } from '../../src/db/schema.js';
 import { setCoordinatorInServer } from '../../src/services/coordinator-context.js';
+import { createLightweightModels } from '../../src/services/lightweight-model.js';
 import { createProvider } from '../../src/services/providers.js';
 import { bootServer } from '../helpers.js';
 
@@ -40,16 +40,19 @@ afterEach(() => {
 
 describe('Codex subscription credential for the in-server Coordinator', () => {
   it('maps the keyless openai-codex provider onto the pi-ai Codex responses API', () => {
-    const models = createCoordinatorModels();
-    models.useStepProvider({
-      kind: 'http',
-      providerId: 'openai-codex',
-      label: 'Codex',
-      api: 'openai-responses',
-      authHeader: true,
-      compat: {},
-      models: [{ id: 'gpt-6.1-sol', name: 'gpt-6.1-sol' }],
-    });
+    const models = createLightweightModels();
+    models.useProvider(
+      {
+        kind: 'http',
+        providerId: 'openai-codex',
+        label: 'Codex',
+        api: 'openai-responses',
+        authHeader: true,
+        compat: {},
+        models: [{ id: 'gpt-6.1-sol', name: 'gpt-6.1-sol' }],
+      },
+      () => null,
+    );
     expect(models.models.getModel('openai-codex', 'gpt-6.1-sol')).toMatchObject({
       api: 'openai-codex-responses',
       baseUrl: 'https://chatgpt.com/backend-api',
@@ -65,17 +68,19 @@ describe('Codex subscription credential for the in-server Coordinator', () => {
   ])(
     'sends supported reasoning for $modelId at $reasoning',
     async ({ modelId, reasoning, expected }) => {
-      const models = createCoordinatorModels();
-      models.useStepProvider({
-        kind: 'http',
-        providerId: 'openai-codex',
-        api: 'openai-responses',
-        models: [{ id: modelId, name: modelId }],
-      });
+      const models = createLightweightModels();
       const payload = Buffer.from(
         JSON.stringify({ 'https://api.openai.com/auth': { chatgpt_account_id: 'test' } }),
       ).toString('base64url');
-      await models.setApiKey('openai-codex', `test.${payload}.test`);
+      models.useProvider(
+        {
+          kind: 'http',
+          providerId: 'openai-codex',
+          api: 'openai-responses',
+          models: [{ id: modelId, name: modelId }],
+        },
+        () => `test.${payload}.test`,
+      );
       let requestBody: { reasoning?: { effort?: string } } | undefined;
       await models.models
         .streamSimple(
@@ -109,7 +114,7 @@ describe('Codex subscription credential for the in-server Coordinator', () => {
   );
 
   it('passes subscription credentials as the API key required by the Codex stream', async () => {
-    const models = createCoordinatorModels();
+    const models = createLightweightModels();
     const token = jwt(Math.floor(Date.now() / 1000) + 3600);
     models.useProvider(
       {

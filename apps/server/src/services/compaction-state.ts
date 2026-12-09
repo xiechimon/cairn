@@ -5,16 +5,23 @@ import {
   COMPACTION_ROW_KIND,
   compactionRowContentSchema,
 } from '@cairn/shared';
-import { and, asc, desc, eq, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
-import type { CompactionEvidence } from '../coordinator/runtime/compaction.js';
+import { and, asc, desc, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chief, chiefMessage, chiefThread, coordinatorEntry, todo } from '../db/schema.js';
+import { chief, chiefMessage, chiefThread, todo } from '../db/schema.js';
 
 const STATE_MAX_CHARS = 1_500;
 const RUNNING_TASKS_MAX = 8;
 const WATCHES_MAX = 8;
 const QUESTIONS_MAX = 4;
 const QUESTION_SCAN_ROWS = 200;
+
+export interface CompactionEvidence {
+  threadId: string;
+  firstKept: string;
+  entries: number;
+  reason: string;
+  summaryChars: number;
+}
 
 function pendingQuestionOf(content: unknown) {
   let parsed: unknown = null;
@@ -159,15 +166,8 @@ export function recordCompactionMarker(
   return id;
 }
 
-function boundaryOf(db: Db, threadId: string, firstKept: string): number | null {
-  const rows = db
-    .select({ createdAt: chiefMessage.createdAt })
-    .from(coordinatorEntry)
-    .innerJoin(chiefMessage, eq(chiefMessage.id, coordinatorEntry.chiefMessageId))
-    .where(and(eq(coordinatorEntry.threadId, threadId), eq(coordinatorEntry.entryId, firstKept)))
-    .orderBy(sql`${chiefMessage.createdAt} desc`)
-    .all();
-  return rows[0]?.createdAt ?? null;
+function boundaryOf(_db: Db, _threadId: string, _firstKept: string): number | null {
+  return null;
 }
 
 export function compactionMarkerOf(content: unknown): {

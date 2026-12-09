@@ -1,7 +1,7 @@
 import { imPlatformOfTranscriptRow } from '@cairn/shared';
-import { and, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { imConnection, imTurnOrigin, step, todo } from '../../db/schema.js';
+import { coordinatorInput, imConnection, imTurnOrigin, todo } from '../../db/schema.js';
 import { nowMs } from '../../lib/ids.js';
 import { REPORT_PROVENANCE_PREFIX, turnProvenance } from '../turn-provenance.js';
 
@@ -24,16 +24,13 @@ function imChatOfTodo(db: Db, todoId: string): ChatOrigin | null {
     return null;
   }
   const asking = db
-    .select({ prompt: step.prompt })
-    .from(step)
+    .select({ content: coordinatorInput.content })
+    .from(coordinatorInput)
     .where(
-      and(
-        eq(step.kind, 'chief'),
-        sql`exists (select 1 from json_each(${step.ownerMessageIds}) where value = ${imMessageId})`,
-      ),
+      sql`exists (select 1 from json_each(${coordinatorInput.ownerMessageIds}) where value = ${imMessageId})`,
     )
     .get();
-  const match = IM_PROVENANCE_RE.exec(turnProvenance(asking?.prompt ?? null) ?? '');
+  const match = IM_PROVENANCE_RE.exec(turnProvenance(asking?.content ?? null) ?? '');
   if (match === null) return null;
   const [, connId = '', chatKey = ''] = match;
   const connection = db

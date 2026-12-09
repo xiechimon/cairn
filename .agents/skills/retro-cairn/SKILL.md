@@ -14,4 +14,4 @@ Canonical name `retro-cairn` (avoids personal `retro` shadowing). Trigger before
 5. Intercepts count as caught; recurrences climb from codebase again.
 6. Summarize caught errors and safeguards in wrap-up.
 
-Design taste corrections: read `references/learn-taste/README.md` (`emilkowalski/skills@64eb3deb9a5fbfa041faf783e0bc3fd635872e9c`, MIT `references/LICENSE`) and add an `M` row + spec (or `H` row + shot) in the owning surface doc or `apps/web/DESIGN.md`. Ask before changing design decisions or protected paths; ship via `AGENTS.md`.
+Design taste corrections: read `references/learn-taste/README.md` (`emilkowalski/skills@64eb3deb9a5fbfa041faf783e0bc3fd635872e9c`, MIT `references/LICENSE`) and capture concrete regressions cleanly. Ask before changing design decisions or protected paths; ship via `AGENTS.md`.

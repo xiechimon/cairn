@@ -1,4 +1,3 @@
-import semver from 'semver';
 import { z } from 'zod';
 import {
   CAPACITY_PATTERN,
@@ -84,15 +83,6 @@ export function runtimeUpdateRequired(rawError: string): RuntimeUpdateRequired |
     current: match[2] ?? null,
     required: match[3],
   };
-}
-
-export function runtimeReportSatisfies(
-  current: string | null | undefined,
-  required: string,
-): boolean {
-  const version = semver.coerce(current ?? '')?.version;
-  const floor = semver.coerce(required)?.version;
-  return version !== undefined && floor !== undefined && semver.gte(version, floor);
 }
 
 export function failureEndsStepNow(rawError: string): boolean {

@@ -172,7 +172,7 @@ describe('a research report the Coordinator delivered shows once, inside its not
     expect(reports.has(bubble('n-reworked')!)).toBe(false);
   });
 
-  test('a report asked for in this conversation shows under its conclusion, not under the reply that dispatched it', () => {
+  test('a report asked for in this conversation stays under the reply that dispatched it', () => {
     const [dispatch, conclusion] = mapChiefStream([
       {
         id: 'a-asked',
@@ -188,8 +188,8 @@ describe('a research report the Coordinator delivered shows once, inside its not
       new Map([['asked', research('b-asked')]]),
       new Set(),
     );
-    expect(placed.get(conclusion!)).toEqual(['asked']);
-    expect(placed.has(dispatch!)).toBe(false);
+    expect(placed.get(dispatch!)).toEqual(['asked']);
+    expect(placed.has(conclusion!)).toBe(false);
   });
 });
 

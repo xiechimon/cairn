@@ -21,9 +21,10 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { build, chief, chiefThread, machine, type step, todo } from '../db/schema.js';
+import { build, chief, chiefThread, machine, todo } from '../db/schema.js';
 import { HttpError, parseWith } from '../lib/errors.js';
 import { attachWorkerFile } from './agent-attachments.js';
+import { executeAutomationsTool } from './automations-tool.js';
 import { NotFoundError } from './builds.js';
 import { messageProvenance } from './chief.js';
 import {
@@ -49,7 +50,7 @@ import {
 import { projectOfTodo } from './git.js';
 import { resolveProjectGithubLabelIds } from './github-labels.js';
 import { forwardComputerCall } from './machine-computer.js';
-import { isChiefConversation, type MachineDeps, ownedStepRow } from './machines.js';
+import { isChiefConversation, type MachineDeps, ownedStepRow, type StepRow } from './machines.js';
 import { mcpConnectorDepsOf } from './mcp-servers.js';
 import { stepScopeProjectId } from './picked-project.js';
 import {
@@ -68,7 +69,6 @@ import {
 import { holdSecretRequest } from './secret-requests.js';
 import { createLocalSkill, updateLocalSkill } from './skills.js';
 import { stepNamesTask } from './task-naming.js';
-import { executeThreadScheduleTool, isThreadScheduleTool } from './thread-schedule-tools.js';
 import { updateAutonomousTodo } from './todos.js';
 import { previewToolResult, readToolResult } from './tool-result-preview.js';
 import {
@@ -191,7 +191,7 @@ interface RelayToolContext {
   readonly deps: MachineDeps;
   readonly machineId: string | null;
   readonly stepId: string;
-  readonly row: typeof step.$inferSelect;
+  readonly row: StepRow;
   readonly toolCallId?: string | undefined;
   readonly signal?: AbortSignal | undefined;
   readonly runnerTokenHash?: string | null | undefined;
@@ -291,21 +291,21 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
   },
   {
     id: 'thread-schedule',
-    matches: (name, stepKind) => stepKind !== 'chief' && isThreadScheduleTool(name),
+    matches: (name, stepKind) => stepKind !== 'chief' && name === 'automations',
     async execute(call) {
       assertRestrictedToolAllowed(call);
-      if (!isThreadScheduleTool(call.name)) {
-        throw new HttpError(400, `unknown schedule tool ${call.name}`);
+      if (call.name !== 'automations') {
+        throw new HttpError(400, `unknown automation tool ${call.name}`);
       }
       const { deps, row } = call.context;
       const { todoRow } = requireClaimedWorkerTarget(call);
-      return executeThreadScheduleTool(
-        deps,
-        todoRow,
-        `worker:${row.id}`,
-        call.name,
-        call.args,
-        row.id,
+      return JSON.stringify(
+        executeAutomationsTool(deps as never, call.args, {
+          teamId: todoRow.teamId,
+          createdBy: `worker:${row.id}`,
+          currentTodoId: todoRow.id,
+          workerOnly: true,
+        }),
       );
     },
   },
@@ -392,7 +392,6 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
             skillsDir: deps.skillsDir,
             dataDir: deps.dataDir,
             ...(deps.convHub !== undefined ? { convHub: deps.convHub } : {}),
-            ...(deps.hcService !== undefined ? { hcService: deps.hcService } : {}),
             ...(deps.mcpConfigPath !== undefined ? { mcpConfigPath: deps.mcpConfigPath } : {}),
             ...(deps.githubFetch !== undefined ? { githubFetch: deps.githubFetch } : {}),
             ...(deps.githubBaseFetch !== undefined
@@ -400,6 +399,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
               : {}),
             ...(deps.oauthClient !== undefined ? { oauthClient: deps.oauthClient } : {}),
             ...(deps.githubApp !== undefined ? { githubApp: deps.githubApp } : {}),
+            oarWorkers: deps.oarWorkers,
           },
           {
             teamId: threadRow.teamId,
@@ -511,6 +511,7 @@ const RELAY_TOOL_NAMESPACES: readonly RelayToolNamespace<RelayToolContext>[] = [
           buildId: row.buildId,
           stepId: row.id,
           attachmentsDir: deps.attachmentsDir,
+          dataDir: deps.dataDir,
         },
         call.name,
         call.args,
@@ -561,7 +562,7 @@ export async function executeRelayToolCall(
   });
 }
 
-export function steeredFromAnotherScope(deps: MachineDeps, row: typeof step.$inferSelect): boolean {
+export function steeredFromAnotherScope(deps: MachineDeps, row: StepRow): boolean {
   const scope = stepScopeProjectId(row);
   return steeredMessageScopes(deps.db, row).some((projectId) => projectId !== scope);
 }

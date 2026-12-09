@@ -1,8 +1,6 @@
 import type {
   ArtifactAnchor,
-  BlockerHandoffRecord,
   BuildStop,
-  ChiefMemoryTrace,
   DesignCommentStatus,
   DesignRect,
   DesignStyle,
@@ -15,15 +13,11 @@ import type {
   PrPanelState,
   RetryFailureClass,
   RetryReasonCode,
-  SkillInjectionRecord,
   StepActivity,
   StepFailureCode,
   StepFailureDetail,
-  StepKind,
-  StepPromptOrigin,
   TranscriptUserOrigin,
   TriggerSource,
-  TurnOrigin,
 } from '@cairn/shared';
 import { sql } from 'drizzle-orm';
 import {
@@ -35,6 +29,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
+import { chiefThread } from './chief.js';
 import { team, todo } from './core.js';
 import { bool, epochMs, json, type MessageFileSource } from './helpers.js';
 
@@ -120,138 +115,18 @@ export interface StepStallMeta {
   failureMessage?: string;
 }
 
-export const step = sqliteTable(
-  'step',
-  {
-    id: text('id').primaryKey(),
-    buildId: text('buildId').notNull(),
-    kind: text('kind').$type<StepKind>().notNull(),
-    machineId: text('machineId'),
-    status: text('status')
-      .$type<'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota'>()
-      .notNull()
-      .default('pending'),
-    archiveStop: text('archiveStop').$type<'requested' | 'acknowledged' | null>(),
-    stallState: json<StepStallMeta>('stallState'),
-    sessionId: text('sessionId'),
-    checkpointCommit: text('checkpointCommit'),
-    claimedAt: epochMs('claimedAt'),
-    lastHeartbeatAt: epochMs('lastHeartbeatAt'),
-    lastProgressAt: epochMs('lastProgressAt'),
-    finishedAt: epochMs('finishedAt'),
-    prompt: text('prompt'),
-    turnOrigin: text('turnOrigin').$type<TurnOrigin>(),
-    promptOrigin: json<StepPromptOrigin>('promptOrigin'),
-    scopeProjectId: text('scopeProjectId'),
-    ownerMessageIds: json<string[]>('ownerMessageIds'),
-    ownerSaid: text('ownerSaid'),
-    byPerson: bool('byPerson').notNull().default(false),
-    freshSession: bool('freshSession').notNull().default(false),
-    holdReason: text('holdReason'),
-    holdUntil: epochMs('holdUntil'),
-    holdCount: integer('holdCount').notNull().default(0),
-    claimCount: integer('claimCount').notNull().default(0),
-    failureCode: text('failureCode').$type<StepFailureCode | null>(),
-    mcpGrant: json<string[]>('mcpGrant'),
-    claimedRepo: text('claimedRepo'),
-    claimedRepoId: integer('claimedRepoId'),
-    targetMachineId: text('targetMachineId'),
-    routedFromMachineId: text('routedFromMachineId'),
-    routedReason: text('routedReason').$type<'offline' | 'busy' | null>(),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [
-    index('step_status_kind_idx').on(t.status, t.kind),
-    index('step_buildId_status_idx').on(t.buildId, t.status),
-    index('step_build_kind_created_idx').on(t.buildId, t.kind, t.createdAt),
-    index('step_kind_idx').on(t.kind),
-    index('step_merge_finished_idx').on(t.kind, t.status, t.finishedAt),
-  ],
-);
-
-export const stepQuota = sqliteTable('step_quota', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  quotaBlock: json<QuotaWaitRow>('quotaBlock'),
-  fallback: json<StepFallbackRow>('fallback'),
-  ranModel: json<StepRanModel>('ranModel'),
-});
-
-export const stepSubscription = sqliteTable('step_subscription', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  claudeSubscriptionId: text('claudeSubscriptionId'),
-  devinSubscriptionId: text('devinSubscriptionId'),
-  antigravitySubscriptionId: text('antigravitySubscriptionId'),
-});
-
-export const stepSchedule = sqliteTable('step_schedule', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  scheduleId: text('scheduleId'),
-  scheduledBy: text('scheduledBy'),
-});
-
-export const stepScheduleOutcome = sqliteTable('step_schedule_outcome', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  noUpdate: bool('noUpdate').notNull(),
-});
-
-export const stepMemoryTrace = sqliteTable('step_memory_trace', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  memoryTrace: json<ChiefMemoryTrace>('memoryTrace').notNull(),
-});
-
-export const stepTurnState = sqliteTable('step_turn_state', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  body: text('body').notNull(),
-});
-
 export const toolResult = sqliteTable(
   'tool_result',
   {
     id: text('id').primaryKey().notNull(),
     threadId: text('threadId').notNull(),
-    stepId: text('stepId')
-      .notNull()
-      .references(() => step.id, { onDelete: 'cascade' }),
+    stepId: text('stepId').notNull(),
     toolName: text('toolName').notNull(),
     body: text('body').notNull(),
     createdAt: integer('createdAt').notNull(),
   },
   (t) => [index('tool_result_thread_idx').on(t.threadId)],
 );
-
-export const stepSkillInjection = sqliteTable('step_skill_injection', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  skillInjection: json<SkillInjectionRecord>('skillInjection').notNull(),
-});
-
-export const stepBlockerHandoff = sqliteTable('step_blocker_handoff', {
-  stepId: text('stepId')
-    .primaryKey()
-    .notNull()
-    .references(() => step.id, { onDelete: 'cascade' }),
-  blockerHandoff: json<BlockerHandoffRecord>('blockerHandoff').notNull(),
-});
 
 export const message = sqliteTable(
   'message',
@@ -273,38 +148,6 @@ export const message = sqliteTable(
     index('message_conversationId_idx').on(t.conversationId),
   ],
 );
-
-export const queuedMessage = sqliteTable(
-  'queued_message',
-  {
-    id: text('id').primaryKey(),
-    conversationId: text('conversationId')
-      .notNull()
-      .references(() => build.id, { onDelete: 'cascade' }),
-    content: text('content').notNull(),
-    deliverAfterStop: integer('deliverAfterStop', { mode: 'boolean' }).notNull().default(false),
-    error: text('error'),
-    sentByAgent: integer('sentByAgent', { mode: 'boolean' }),
-    clientMessageId: text('clientMessageId'),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [index('queued_message_conversation_idx').on(t.conversationId, t.createdAt)],
-);
-
-export const steerPending = sqliteTable('steer_pending', {
-  conversationId: text('conversationId').primaryKey(),
-  stepId: text('stepId').notNull(),
-  content: text('content').notNull(),
-  sentAt: epochMs('sentAt'),
-  createdAt: epochMs('createdAt').notNull(),
-});
-
-export const stopPending = sqliteTable('stop_pending', {
-  conversationId: text('conversationId').primaryKey(),
-  stepId: text('stepId').notNull(),
-  discard: bool('discard').notNull(),
-  createdAt: epochMs('createdAt').notNull(),
-});
 
 export const plan = sqliteTable('plan', {
   id: text('id').primaryKey(),
@@ -505,9 +348,10 @@ export const designVersion = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    todoId: text('todoId')
-      .notNull()
-      .references(() => todo.id, { onDelete: 'cascade' }),
+    todoId: text('todoId').references(() => todo.id, { onDelete: 'cascade' }),
+    threadId: text('threadId').references(() => chiefThread.id, { onDelete: 'cascade' }),
+    /** `todoId` for task artifacts, `thread:<threadId>` for Coordinator-thread artifacts. */
+    scopeKey: text('scopeKey').notNull(),
     fileName: text('fileName').notNull(),
     seq: integer('seq').notNull(),
     attachmentId: text('attachmentId').notNull(),
@@ -517,7 +361,7 @@ export const designVersion = sqliteTable(
     createdBy: text('createdBy').notNull(),
     createdAt: epochMs('createdAt').notNull(),
   },
-  (t) => [uniqueIndex('design_version_page_seq_idx').on(t.todoId, t.fileName, t.seq)],
+  (t) => [uniqueIndex('design_version_scope_seq_idx').on(t.scopeKey, t.fileName, t.seq)],
 );
 
 export const designComment = sqliteTable(
@@ -527,9 +371,10 @@ export const designComment = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    todoId: text('todoId')
-      .notNull()
-      .references(() => todo.id, { onDelete: 'cascade' }),
+    todoId: text('todoId').references(() => todo.id, { onDelete: 'cascade' }),
+    threadId: text('threadId').references(() => chiefThread.id, { onDelete: 'cascade' }),
+    /** `todoId` for task artifacts, `thread:<threadId>` for Coordinator-thread artifacts. */
+    scopeKey: text('scopeKey').notNull(),
     fileName: text('fileName').notNull(),
     versionId: text('versionId')
       .notNull()
@@ -554,8 +399,8 @@ export const designComment = sqliteTable(
     updatedAt: epochMs('updatedAt').notNull(),
   },
   (t) => [
-    uniqueIndex('design_comment_page_pin_idx').on(t.todoId, t.fileName, t.pin),
-    index('design_comment_status_idx').on(t.todoId, t.status),
+    uniqueIndex('design_comment_scope_pin_idx').on(t.scopeKey, t.fileName, t.pin),
+    index('design_comment_status_idx').on(t.scopeKey, t.status),
   ],
 );
 
@@ -566,9 +411,10 @@ export const designShare = sqliteTable(
     teamId: text('teamId')
       .notNull()
       .references(() => team.id),
-    todoId: text('todoId')
-      .notNull()
-      .references(() => todo.id, { onDelete: 'cascade' }),
+    todoId: text('todoId').references(() => todo.id, { onDelete: 'cascade' }),
+    threadId: text('threadId').references(() => chiefThread.id, { onDelete: 'cascade' }),
+    /** `todoId` for task artifacts, `thread:<threadId>` for Coordinator-thread artifacts. */
+    scopeKey: text('scopeKey').notNull(),
     fileName: text('fileName').notNull(),
     token: text('token').notNull(),
     createdBy: text('createdBy').notNull(),
@@ -577,7 +423,9 @@ export const designShare = sqliteTable(
   },
   (t) => [
     uniqueIndex('design_share_token_idx').on(t.token),
-    uniqueIndex('design_share_live_idx').on(t.todoId, t.fileName).where(sql`"revokedAt" IS NULL`),
+    uniqueIndex('design_share_scope_live_idx')
+      .on(t.scopeKey, t.fileName)
+      .where(sql`"revokedAt" IS NULL`),
   ],
 );
 
@@ -597,30 +445,4 @@ export const tokenUsage = sqliteTable(
     costTotal: real('costTotal'),
   },
   (t) => [primaryKey({ columns: [t.buildId, t.model] })],
-);
-
-export const stepUsage = sqliteTable(
-  'step_usage',
-  {
-    stepId: text('stepId').notNull(),
-    model: text('model').notNull(),
-    teamId: text('teamId').notNull(),
-    buildId: text('buildId').notNull(),
-    kind: text('kind').$type<StepKind>().notNull(),
-    input: integer('input').notNull().default(0),
-    output: integer('output').notNull().default(0),
-    cacheRead: integer('cacheRead').notNull().default(0),
-    cacheWrite: integer('cacheWrite').notNull().default(0),
-    cacheWrite1h: integer('cacheWrite1h').notNull().default(0),
-    mirroredTokens: integer('mirroredTokens').notNull().default(0),
-    contextTokens: integer('contextTokens'),
-    contextWindow: integer('contextWindow'),
-    compactAt: integer('compactAt'),
-    createdAt: epochMs('createdAt').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.stepId, t.model] }),
-    index('step_usage_team_created_idx').on(t.teamId, t.createdAt),
-    index('step_usage_build_model_idx').on(t.buildId, t.model),
-  ],
 );

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { enqueueTaskSend, taskOutbox, unlandedTaskBubbles } from '../src/board/task-outbox.js';
 import { createOutbox } from '../src/chief/outbox.js';
 import { markErrorSurfaced } from '../src/lib/mutation-error-report.js';
 import { useComposerWire } from '../src/overlay/composer-wire.js';
@@ -83,26 +82,4 @@ test('a rejected send is reported once, and keeps the text for a retry', async (
   expect(toastError).toHaveBeenCalledExactlyOnceWith('Send failed. Try again.', unreported);
   expect(first.onDraftChange).not.toHaveBeenCalled();
   expect(second.onDraftChange).not.toHaveBeenCalled();
-});
-
-test('a reply that only queues on the server shows as sending until the server has it', async () => {
-  let accept = () => {};
-  const key = enqueueTaskSend({
-    account: null,
-    todoId: 'todo-queued',
-    buildId: 'build-1',
-    text: 'hold this',
-    mode: 'queue',
-    deliver: () =>
-      new Promise((resolve) => {
-        accept = () => resolve({ threadId: 'build-1', messageId: null });
-      }),
-    onFailed: () => {},
-  });
-  const bubbles = () => unlandedTaskBubbles(taskOutbox.entries(), 'todo-queued', new Set());
-  await settled();
-  expect(bubbles()).toMatchObject([{ outboxKey: key, text: 'hold this', delivery: 'sending' }]);
-  accept();
-  await settled();
-  expect(bubbles()).toEqual([]);
 });

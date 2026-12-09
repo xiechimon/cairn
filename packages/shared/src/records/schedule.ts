@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { automationFilterSchema, automationWaitSpecSchema } from '../automations.js';
 import { epochMs, phaseSchema, recordId } from './common.js';
 
 export const scheduleKindSchema = z.enum([
@@ -15,9 +16,18 @@ export type ScheduleKind = z.infer<typeof scheduleKindSchema>;
 export const scheduleEventTopicSchema = z.enum(['todo.build.completed']);
 export type ScheduleEventTopic = z.infer<typeof scheduleEventTopicSchema>;
 
-export const scheduleTriggerSpecSchema = z.strictObject({
-  topic: scheduleEventTopicSchema,
-});
+export const scheduleTriggerSpecSchema = z
+  .strictObject({
+    topic: scheduleEventTopicSchema.optional(),
+    filter: automationFilterSchema.optional(),
+    wait: automationWaitSpecSchema.optional(),
+  })
+  .refine(
+    (spec) => spec.topic !== undefined || spec.filter !== undefined || spec.wait !== undefined,
+    {
+      message: 'triggerSpec requires topic, filter or wait',
+    },
+  );
 export type ScheduleTriggerSpec = z.infer<typeof scheduleTriggerSpecSchema>;
 
 export const scheduleTodoEmbedSchema = z.object({
@@ -42,6 +52,8 @@ const scheduleInputSchema = z.object({
   prompt: z.string().optional(),
   enabled: z.boolean().optional(),
   missedRunWindowMs: z.number().int().positive().optional(),
+  precheckCommand: z.string().trim().min(1).max(4000).nullable().optional(),
+  precheckTimeoutMs: z.number().int().positive().max(120_000).optional(),
 });
 
 export const createScheduleBodySchema = z
@@ -66,7 +78,7 @@ export const createScheduleBodySchema = z
     }),
     scheduleInputSchema.extend({
       kind: z.literal('webhook'),
-      triggerSpec: z.never().optional(),
+      triggerSpec: scheduleTriggerSpecSchema.optional(),
       at: z.null().optional(),
       cron: z.never().optional(),
     }),
@@ -124,7 +136,7 @@ export const updateScheduleBodySchema = z
     }),
     updateScheduleInputSchema.extend({
       kind: z.literal('webhook'),
-      triggerSpec: z.never().optional(),
+      triggerSpec: scheduleTriggerSpecSchema.optional(),
       at: z.null().optional(),
       cron: z.never().optional(),
       rotateWebhook: z.boolean().optional(),
@@ -167,6 +179,14 @@ export const scheduleRecordSchema = z.object({
   lastRunStatus: z.string().nullable(),
   lastRunError: z.string().nullable().optional(),
   pausedReason: z.string().nullable(),
+  precheckCommand: z.string().nullable(),
+  precheckTimeoutMs: z.number().int(),
+  consecutiveFailures: z.number().int().nonnegative(),
+  retryCount: z.number().int().nonnegative(),
+  lastTriggerKey: z.string().nullable(),
+  lastPrecheckAt: epochMs.nullable(),
+  lastPrecheckExitCode: z.number().int().nullable(),
+  lastPrecheckError: z.string().nullable(),
   triggerSpec: scheduleTriggerSpecSchema.nullable(),
   webhookMasked: z.string().nullable(),
   webhookLastUsedAt: epochMs.nullable(),

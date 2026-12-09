@@ -1,10 +1,16 @@
+import type { StepKind } from '@cairn/shared';
 import { and, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { actionProposal, chiefMessage, type step } from '../db/schema.js';
+import { actionProposal, chiefMessage } from '../db/schema.js';
 import { askQuestionContentOf, proposalIdOfCard } from './chief-question-store.js';
 import { workerQuestionRows } from './worker-question-store.js';
 
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  buildId: string;
+  kind: StepKind;
+  claimedAt: number | null;
+  createdAt: number;
+};
 
 export function pendingPermissionWaitIds(db: Db, row: StepRow): string[] {
   const cutoff = (row.claimedAt ?? row.createdAt) - 1_000;

@@ -1,0 +1,264 @@
+import { act, createElement, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { OpenTaskContext, useOpenTaskClick } from '../src/board/open-task-context.js';
+import { TasksPaneBody, TaskStreamView } from '../src/board/task-stream-view.js';
+import type { TodoRecord } from '../src/fixtures/records.js';
+import { I18nProvider } from '../src/i18n/provider.js';
+import { oarSessionIdOfTodo } from '../src/oar/session-link.js';
+import type {
+  OarWorkerStreamController,
+  OarWorkerStreamControllerOptions,
+} from '../src/oar/stream-controller.js';
+import { installPresenceDom } from './presence-dom.js';
+
+/** Leaf UI is stubbed so the wiring test runs on the tiny presence DOM. */
+const captured: {
+  openThread?: (id: string) => void;
+  back?: () => void;
+  sessionId?: string;
+  view?: 'list' | 'stream';
+} = {};
+
+vi.mock('../src/board/tasks-panel.js', () => ({
+  TasksPanel: ({ onOpenThread }: { onOpenThread: (id: string) => void }) => {
+    captured.openThread = onOpenThread;
+    captured.view = 'list';
+    return createElement('div', { 'data-testid': 'task-list' }, 'Task list');
+  },
+}));
+
+vi.mock('../src/oar/worker-stream-panel.js', () => ({
+  OarWorkerStreamPanel: ({ sessionId }: { sessionId: string }) => {
+    captured.sessionId = sessionId;
+    captured.view = 'stream';
+    return createElement(
+      'div',
+      { 'data-testid': 'oar-worker-stream-panel', 'data-session-id': sessionId },
+      'Worker stream',
+    );
+  },
+}));
+
+vi.mock('../src/components/ui/button.js', () => ({
+  Button: ({
+    onClick,
+    children,
+    render,
+    ...props
+  }: {
+    onClick?: () => void;
+    children?: unknown;
+    render?: { type: unknown; props: Record<string, unknown> };
+    'data-testid'?: string;
+  }) => {
+    if (props['data-testid'] === 'task-stream-back') captured.back = onClick;
+    if (render !== undefined) {
+      return createElement(render.type as never, { ...render.props, ...props }, children as never);
+    }
+    return createElement('button', props, children as never);
+  },
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const roots: Root[] = [];
+
+afterEach(async () => {
+  await act(async () => {
+    while (roots.length > 0) roots.pop()?.unmount();
+  });
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function todo(overrides: Partial<TodoRecord> = {}): TodoRecord {
+  return {
+    id: 'todo-1',
+    teamId: 'team-1',
+    projectId: 'p1',
+    title: 'Docs from dispatch',
+    spec: 'Write the docs',
+    phase: 'building',
+    phaseAt: 1,
+    seqNum: 7,
+    orderIndex: 0,
+    assignment: null,
+    agent: null,
+    latestBuildId: null,
+    lastRunAt: null,
+    hasChanges: false,
+    hasPlan: false,
+    buildHistory: [],
+    sourceTodo: null,
+    v: 1,
+    ...overrides,
+  } as TodoRecord;
+}
+
+function fakeController(options: OarWorkerStreamControllerOptions): OarWorkerStreamController {
+  return {
+    getState: () => ({
+      sessionId: options.sessionId,
+      status: 'live',
+      afterSeq: 0,
+      records: [],
+      items: [],
+      error: null,
+    }),
+    subscribe: () => () => {},
+    sendInput: async (text) => ({ clientMessageId: `m-${text.length}` }),
+    close: () => {},
+    dispose: () => {},
+  };
+}
+
+function providers(children: unknown): unknown {
+  return createElement(I18nProvider, {
+    initialLocale: 'zh',
+    children: createElement(MemoryRouter, {
+      initialEntries: ['/app'],
+      children: children as never,
+    }),
+  });
+}
+
+function panelProps(item: TodoRecord) {
+  return {
+    entries: [{ todo: item, section: 'working' as const }],
+    questions: [],
+    projectId: null,
+    now: 2,
+    onClose: () => {},
+    onOpenQuestion: () => {},
+    onAddTask: async () => 'saved' as const,
+    machines: [],
+    hosted: true,
+  };
+}
+
+describe('task side panel stream', () => {
+  test('reads the OAR session id safely from a task without widening its type', () => {
+    expect(oarSessionIdOfTodo(todo({ latestBuildId: 'build-1' }))).toBe('build-1');
+    expect(
+      oarSessionIdOfTodo(
+        todo({ latestBuildId: 'build-1', oarSessionId: 'session-9' } as Partial<TodoRecord>),
+      ),
+    ).toBe('session-9');
+    expect(oarSessionIdOfTodo(todo())).toBeNull();
+    expect(oarSessionIdOfTodo(null)).toBeNull();
+    expect(oarSessionIdOfTodo({})).toBeNull();
+  });
+
+  test('renders one compact header with back, title and a RunTrace detail link', () => {
+    const html = renderToStaticMarkup(
+      providers(
+        createElement(TaskStreamView, {
+          todo: todo({ latestBuildId: 'session-1' }),
+          onBack: () => {},
+          createController: fakeController,
+        }),
+      ) as never,
+    );
+    expect(html).toContain('data-testid="task-stream-panel"');
+    expect(html).toContain('data-session-id="session-1"');
+    expect(html).toContain('data-testid="oar-worker-stream-panel"');
+    expect(html).toContain('data-testid="task-stream-trace-link"');
+    expect(html).toContain('data-testid="run-trace-link"');
+    expect(html).toContain('href="/app?trace=1&amp;run=session-1"');
+    expect(html).not.toContain('href="/app/runs/session-1"');
+    expect(html).not.toContain('href="/oar/sessions/session-1"');
+    expect(html).not.toContain('data-testid="task-stream-session-link"');
+    expect(html.match(/data-testid="task-stream-back"/g)).toHaveLength(1);
+    expect(html).toContain('>返回<');
+    expect(html).toContain('Docs from dispatch');
+  });
+
+  test('a parked task without a session shows a quiet title and status instead of a panel', () => {
+    const html = renderToStaticMarkup(
+      providers(
+        createElement(TaskStreamView, {
+          todo: todo({ phase: 'todo', latestBuildId: null }),
+          onBack: () => {},
+        }),
+      ) as never,
+    );
+    expect(html).toContain('data-testid="task-stream-waiting"');
+    expect(html).toContain('Docs from dispatch');
+    expect(html).toContain('待开始');
+    expect(html).not.toContain('data-testid="task-stream-trace-link"');
+    expect(html).not.toContain('data-testid="oar-worker-stream-panel"');
+  });
+
+  test('a chat task mention hands the task to the side panel handler', () => {
+    const openTask = vi.fn();
+    let handler: ReturnType<typeof useOpenTaskClick> | undefined;
+    function Probe() {
+      handler = useOpenTaskClick('todo-1');
+      return null;
+    }
+    renderToStaticMarkup(
+      createElement(OpenTaskContext.Provider, { value: openTask }, createElement(Probe)),
+    );
+    const preventDefault = vi.fn();
+    handler?.({
+      defaultPrevented: false,
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+      preventDefault,
+    } as unknown as Parameters<NonNullable<typeof handler>>[0]);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(openTask).toHaveBeenCalledWith('todo-1');
+  });
+
+  test('clicking a task opens the worker stream with its session id and back returns to the list', async () => {
+    const installed = installPresenceDom();
+    const host = installed.host;
+    const doc = (installed as unknown as { doc: { createElement: (tag: string) => unknown } }).doc;
+    const createDomElement = doc.createElement.bind(doc);
+    doc.createElement = ((tag: string) => {
+      const element = createDomElement(tag) as unknown as {
+        attributes: Map<string, string>;
+        removeAttribute?: (key: string) => void;
+      };
+      element.removeAttribute = (key: string) => {
+        element.attributes.delete(key);
+      };
+      return element;
+    }) as typeof doc.createElement;
+
+    const item = todo({ latestBuildId: 'session-1' });
+    function Host() {
+      const [openedTaskId, setOpenedTaskId] = useState<string | null>(null);
+      return createElement(TasksPaneBody, {
+        todos: [item],
+        openedTaskId,
+        onOpenTask: setOpenedTaskId,
+        panel: panelProps(item),
+      });
+    }
+
+    const root = createRoot(host as HTMLElement);
+    roots.push(root);
+    await act(async () => {
+      root.render(providers(createElement(Host)) as never);
+    });
+    expect(captured.openThread).toBeTypeOf('function');
+
+    await act(async () => {
+      captured.openThread?.(item.id);
+    });
+    expect(captured.sessionId).toBe('session-1');
+    expect(captured.view).toBe('stream');
+
+    await act(async () => {
+      captured.back?.();
+    });
+    expect(captured.view).toBe('list');
+  });
+});

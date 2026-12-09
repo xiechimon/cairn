@@ -11,10 +11,11 @@ import {
   type ThreadMessageResult,
 } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
-import { build, chiefMessage, step, todo } from '../db/schema.js';
+import { build, chiefMessage, todo } from '../db/schema.js';
 import { HttpError, taskArchived } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import { tidyText } from '../lib/tidy-text.js';
+import { pauseAutomationsOnHumanTakeover } from './automation-pipeline.js';
 import {
   applyBuildStepAction,
   type BuildDeps,
@@ -34,12 +35,6 @@ import {
   replayAfterConflict,
 } from './client-message.js';
 import { effectDedupeKey } from './external-effects.js';
-import {
-  isHcDispatchEnabled,
-  isHcTerminalGoneError,
-  messageHcTask,
-  startHcThreadBuild,
-} from './hc-task-dispatch.js';
 import { assertProjectWritable } from './project-writable.js';
 import {
   nestedLedgerId,
@@ -69,14 +64,11 @@ function stepActionAttribution(
   return origin.origin === 'user' ? [undefined, 'person'] : [origin.actor, 'coordinator'];
 }
 
-function hasClaimedStep(deps: BuildDeps, buildId: string): boolean {
-  return (
-    deps.db
-      .select({ id: step.id })
-      .from(step)
-      .where(and(eq(step.buildId, buildId), eq(step.status, 'claimed')))
-      .get() !== undefined
-  );
+function hasClaimedStep(_deps: BuildDeps, _buildId: string): boolean {
+  // A build no longer has a legacy claimed `step` row; worker execution runs through OAR
+  // sessions, which this thread-level seam does not observe. Treat the build as idle here and
+  // let the caller fall back to the persisted task phase.
+  return false;
 }
 
 function storedDelivery(
@@ -260,12 +252,6 @@ function commitStoppedRestart(
     replacing?.commit();
     claimClientMessage(deps.db, row.id, body.clientMessageId);
     const conversationId = startThreadBuild(deps, row, origin, body.content);
-    if (origin.origin === 'user' && deps.sentByAgent !== true)
-      deps.db
-        .update(step)
-        .set({ ownerSaid: body.content })
-        .where(eq(step.buildId, conversationId))
-        .run();
     result = { todoId: row.id, conversationId, delivered: 'restart' };
     completeClientMessage(deps.db, row.id, body.clientMessageId, result);
     return insertCoordinatorMarker(deps, row, body, result, origin);
@@ -371,73 +357,8 @@ export async function messageThreadAsUser(
       TASK_CLOSED,
     );
   assertProjectWritable(deps.db, row.teamId, row.projectId);
-  if (deps.hcService !== undefined) {
-    const hcService = deps.hcService;
-    const existingBinding = hcService.getTaskBinding(teamId, todoId) ?? null;
-    if (existingBinding !== null) {
-      try {
-        await messageHcTask({ ...deps, hcService }, { teamId, taskId: todoId, text: body.content });
-        const result: ThreadMessageResult = {
-          todoId: row.id,
-          conversationId: row.latestBuildId ?? row.id,
-          delivered: 'steer',
-        };
-        try {
-          recordInCoordinator(
-            deps,
-            row,
-            body,
-            { conversationId: result.conversationId, delivered: result.delivered },
-            origin,
-          );
-        } catch (error) {
-          return replayAfterConflict<ThreadMessageResult>(
-            deps.db,
-            row.id,
-            body.clientMessageId,
-            error,
-          );
-        }
-        return result;
-      } catch (err: unknown) {
-        if (!(isHcDispatchEnabled(process.env, hcService) && isHcTerminalGoneError(err))) {
-          throw err;
-        }
-      }
-    }
-    if (isHcDispatchEnabled(process.env, hcService)) {
-      if (row.latestBuildId === null && existingBinding === null) {
-        throw new HttpError(409, `thread #${row.seqNum} has not started yet`);
-      }
-      const { buildId: newBuildId } = await startHcThreadBuild(
-        { ...deps, hcService },
-        row,
-        origin,
-        body.content,
-      );
-      const result: ThreadMessageResult = {
-        todoId: row.id,
-        conversationId: newBuildId,
-        delivered: 'restart',
-      };
-      try {
-        recordInCoordinator(
-          deps,
-          row,
-          body,
-          { conversationId: newBuildId, delivered: 'restart' },
-          origin,
-        );
-      } catch (error) {
-        return replayAfterConflict<ThreadMessageResult>(
-          deps.db,
-          row.id,
-          body.clientMessageId,
-          error,
-        );
-      }
-      return result;
-    }
+  if (origin.origin === 'user') {
+    pauseAutomationsOnHumanTakeover(deps.db, { teamId, todoId: row.id });
   }
   if (row.latestBuildId === null) {
     throw new HttpError(409, `thread #${row.seqNum} has not started yet`);

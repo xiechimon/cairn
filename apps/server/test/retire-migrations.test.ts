@@ -12,6 +12,15 @@ const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.j
   entries: { idx: number; tag: string; when: number }[];
 };
 
+// The step tables are physically dropped by `0310_retire_step_tables`; migrations
+// that still assert `step` row behaviour must stop just before it.
+const RETIRE_STEP_TAG = journal.entries.find((entry) =>
+  entry.tag.endsWith('_retire_step_tables'),
+)?.tag;
+const PRE_RETIRE_STEP_TAG =
+  journal.entries[journal.entries.findIndex((entry) => entry.tag === RETIRE_STEP_TAG) - 1]?.tag ??
+  '';
+
 function findTag(suffix: string): { tag: string; prevTag: string } {
   const index = journal.entries.findIndex((entry) => entry.tag.endsWith(suffix));
   expect(index, `missing migration ${suffix}`).toBeGreaterThan(0);
@@ -158,9 +167,9 @@ describe('retired schema migrations', () => {
     withMigratedDb(
       'cairn-retire-chief-digest-',
       prevTag,
-      (sqlite) => {
+      (sqlite, directory) => {
         seedDigest(sqlite);
-        migrateAll(sqlite);
+        migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG);
         expect(tableNames(sqlite)).not.toContain('chief_summary');
         for (const kept of ['chief', 'chief_thread', 'chief_message', 'chief_turn_usage']) {
           expect(tableNames(sqlite)).toContain(kept);
@@ -187,10 +196,10 @@ describe('retired schema migrations', () => {
     withMigratedDb(
       'cairn-retire-chief-digest-abort-',
       prevTag,
-      (sqlite) => {
+      (sqlite, directory) => {
         seedDigest(sqlite);
         sqlite.exec('DROP TABLE chief_summary');
-        expect(() => migrateAll(sqlite)).toThrow();
+        expect(() => migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG)).toThrow();
         expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       },
       true,

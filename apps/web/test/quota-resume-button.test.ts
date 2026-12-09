@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import { quotaNoticeInfo } from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, scheduledRetryMeta, scheduledRetryPhrase } from '../src/board/retry-copy.js';
 import { taskRowCopy } from '../src/board/tasks-sections.js';
-import { threadActionOf } from '../src/board/thread-actions.js';
 import { quotaResumeArmed } from '../src/board/use-quota-resume.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { EN } from '../src/i18n/en.js';
@@ -41,10 +40,6 @@ describe('quota 到点继续', () => {
     expect(taskRowCopy({ todo, section: 'working' }).what).toEqual(
       quotaResumePhrase('quota', AT),
     );
-    expect(threadActionOf(todo, false)).toBe('quota-resume');
-    expect(
-      threadActionOf(held({ quotaWait: { ...held().quotaWait!, kind: 'capacity' } }), true),
-    ).not.toBe('quota-resume');
     expect(quotaResumeArmed(todo)).toBe(false);
   });
 

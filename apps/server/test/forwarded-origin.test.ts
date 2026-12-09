@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { forwardedOrigin } from '../src/lib/forwarded-origin.js';
 
-const direct = 'http://127.0.0.1:8787/api/machine/upload-urls/s1';
-const viaServe = 'http://box.example.ts.net/api/machine/upload-urls/s1';
+const direct = 'http://127.0.0.1:8787/api/machine/me';
+const viaServe = 'http://box.example.ts.net/api/machine/me';
 
 describe('forwardedOrigin', () => {
   test('a loopback proxy that terminated TLS yields the https origin it was reached at', () => {

@@ -1,4 +1,4 @@
-import type { AutomaticRetryRow, RetryReasonCode, TodoRetryState } from '@cairn/shared';
+import type { TodoRetryState } from '@cairn/shared';
 import type { TodoRecord } from '../fixtures/records.js';
 import { activeLocale } from '../i18n/locale.js';
 import { dateTimeFormat } from '../lib/date-format.js';
@@ -97,35 +97,6 @@ export function scheduledRetryMeta(
     key: '第 {attempt} 次 · 下次 {time}',
     params: { time: formatRetryWhen(retry.nextRetryAt), attempt: retry.attempt },
   };
-}
-
-export function scheduledFailureHeadline(reasonCode: RetryReasonCode): RetryPhrase {
-  switch (reasonCode) {
-    case 'network':
-      return { key: '网络中断' };
-    case 'server_error':
-      return { key: '服务商暂时异常' };
-    case 'runner_disconnect':
-      return { key: '执行机连接中断' };
-    case 'runtime_exited':
-      return { key: '运行环境意外退出' };
-    case 'runtime_startup_timeout':
-      return { key: '运行环境启动超时' };
-    case 'stream_timeout':
-      return { key: '模型响应超时' };
-    case 'silent_no_op':
-      return { key: '本轮未返回结果' };
-    case 'quota':
-      return { key: '额度已用尽' };
-    case 'rate_limit':
-      return { key: '已触发限流' };
-    default:
-      return { key: '本步异常结束' };
-  }
-}
-
-export function automaticRetryRowHeadline(row: AutomaticRetryRow): RetryPhrase {
-  return scheduledFailureHeadline(row.reasonCode);
 }
 
 export function parkedRetryCopy(retry: Extract<TodoRetryState, { state: 'parked' }>): {
@@ -237,9 +208,4 @@ export function todoRetryPhrase(todo: TodoRecord): RetryPhrase | null {
   return todo.retry.state === 'scheduled'
     ? scheduledRetryPhrase(todo.retry)
     : parkedRetryCopy(todo.retry).title;
-}
-
-export function canRetryNow(todo: TodoRecord): boolean {
-  if (todo.archivedAt != null) return false;
-  return todo.phase === 'failed' || todo.quotaWait != null || todo.waitingOn?.on === 'quota';
 }

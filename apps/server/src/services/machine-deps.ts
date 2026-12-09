@@ -1,6 +1,15 @@
-import type { GitIdentity, StepRecord, TranscriptUserOrigin, UserRecord } from '@cairn/shared';
+import type {
+  GitIdentity,
+  StepFailureCode,
+  StepKind,
+  StepPromptOrigin,
+  StepRecord,
+  TranscriptUserOrigin,
+  TurnOrigin,
+  UserRecord,
+} from '@cairn/shared';
 import { isChiefConversationId, redactPostContent, stripSystemReminder } from '@cairn/shared';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   type CommitEffects,
@@ -11,10 +20,11 @@ import {
 import {
   build,
   chiefThread,
+  coordinatorInput,
   type MessageFileSource,
+  mcpConnector,
   message,
   type StepStallMeta,
-  step,
   todo,
 } from '../db/schema.js';
 import { NotFoundError } from '../lib/errors.js';
@@ -23,17 +33,56 @@ import { nowMs } from '../lib/ids.js';
 import type { KeySecretBox } from '../lib/secret-box.js';
 import { includingArchived } from './active-records.js';
 import { upsertChiefMessage } from './chief-store.js';
+import { coordinatorTurnRow } from './coordinator-inputs.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { publicFileSourceRow, resolveFileSource } from './file-source.js';
-import type { HcService } from './hc-client.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import type { MailReader } from './mail-imap.js';
 import type { SendMail } from './mail-smtp.js';
 import type { McpOAuthState } from './mcp-servers.js';
+import type { OarWorkerDispatchDeps } from './oar-worker-dispatch.js';
 import type { OAuthClientConfig } from './oauth.js';
 import type { VapidKeys } from './push.js';
 import { profileForStep as profileForStepRoute } from './routing-rules.js';
-import { readSkillInjection } from './step-groups/skill-injection.js';
+
+// The legacy `step` table was physically dropped (0310_retire_step_tables.sql).
+// Live OAR code no longer persists step rows, so this structural type keeps the
+// shape that legacy callers read without importing the retired table definition.
+export type StepRow = {
+  id: string;
+  buildId: string;
+  kind: StepKind;
+  machineId: string | null;
+  status: 'pending' | 'claimed' | 'done' | 'failed' | 'stopped' | 'waiting_quota';
+  archiveStop: 'requested' | 'acknowledged' | null;
+  stallState: StepStallMeta | null;
+  sessionId: string | null;
+  checkpointCommit: string | null;
+  claimedAt: number | null;
+  lastHeartbeatAt: number | null;
+  lastProgressAt: number | null;
+  finishedAt: number | null;
+  prompt: string | null;
+  turnOrigin: TurnOrigin | null;
+  promptOrigin: StepPromptOrigin | null;
+  scopeProjectId: string | null;
+  ownerMessageIds: string[] | null;
+  ownerSaid: string | null;
+  byPerson: boolean;
+  freshSession: boolean;
+  holdReason: string | null;
+  holdUntil: number | null;
+  holdCount: number;
+  claimCount: number;
+  failureCode: StepFailureCode | null;
+  mcpGrant: string[] | null;
+  claimedRepo: string | null;
+  claimedRepoId: number | null;
+  targetMachineId: string | null;
+  routedFromMachineId: string | null;
+  routedReason: 'offline' | 'busy' | null;
+  createdAt: number;
+};
 
 export function isChiefConversation(id: string): boolean {
   return isChiefConversationId(id);
@@ -56,7 +105,6 @@ export interface MachineDeps extends CommitEffects {
   dataDir?: string | undefined;
   mcpConfigPath?: string;
   convHub?: ConversationStreamHub;
-  hcService?: HcService | undefined;
   githubFetch?: FetchLike;
   githubBaseFetch?: FetchLike;
   oauthFetch?: FetchLike;
@@ -66,6 +114,7 @@ export interface MachineDeps extends CommitEffects {
   mailSend?: SendMail;
   mailRead?: MailReader;
   mcpOAuthState?: McpOAuthState;
+  oarWorkers?: (() => OarWorkerDispatchDeps) | undefined;
 }
 
 const DEFERRED_SIGNALS = new Set(['wake', 'steerSignal', 'stopSignal']);
@@ -120,19 +169,9 @@ export function withPublishFencedTransaction<D extends EffectHubs & CommitEffect
 }
 
 export function publishStepStatus(deps: MachineDeps, stepId: string): void {
-  if (!deps.convHub) return;
-  const row = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!row) return;
-  deps.convHub.publishStep(row.buildId, {
-    id: row.id,
-    buildId: row.buildId,
-    kind: row.kind,
-    machineId: row.machineId,
-    createdAt: row.createdAt,
-    status: row.status,
-    checkpointCommit: row.checkpointCommit,
-    skillInjection: readSkillInjection(deps.db, row.id).skillInjection,
-  });
+  // The legacy `step` table is retired; there is no row left to publish.
+  void deps;
+  void stepId;
 }
 
 export function profileForStep(
@@ -143,12 +182,53 @@ export function profileForStep(
   return profileForStepRoute(deps.db, todoRow, kind);
 }
 
-export function ownedStepRow(deps: MachineDeps, machineId: string | null, stepId: string) {
+export function ownedStepRow(deps: MachineDeps, machineId: string | null, stepId: string): StepRow {
   deps.assertClaim?.();
-  const row = deps.db.select().from(step).where(eq(step.id, stepId)).get();
-  if (!row) throw new NotFoundError(`step ${stepId}`);
-  if (row.machineId !== machineId) throw new NotFoundError(`step ${stepId} (not yours)`);
-  return row;
+  if (machineId !== null) {
+    // Remote worker claims still used the legacy `step` table, which is retired.
+    throw new NotFoundError(`step ${stepId}`);
+  }
+  // In-server Coordinator turns live on the `coordinator_input` queue. Resolve the
+  // current attempt: the latest `initial` row for this step that is still live —
+  // `pending` until its receipt lands, `consumed` after the user entry commits
+  // (which is the normal mid-turn state, so consumed must stay allowed). A
+  // `released` row is terminal (failed, aborted, or steered away), and an older
+  // attempt for the same step is superseded, so neither may authorize a
+  // tool / ask / workspace relay once the turn is gone.
+  const input = deps.db
+    .select()
+    .from(coordinatorInput)
+    .where(
+      and(
+        eq(coordinatorInput.stepId, stepId),
+        eq(coordinatorInput.kind, 'initial'),
+        inArray(coordinatorInput.state, ['pending', 'consumed']),
+      ),
+    )
+    .orderBy(desc(coordinatorInput.createdAt), sql`rowid desc`)
+    .get();
+  if (input === undefined) throw new NotFoundError(`step ${stepId}`);
+  const thread = deps.db
+    .select({ projectId: chiefThread.projectId, teamId: chiefThread.teamId })
+    .from(chiefThread)
+    .where(eq(chiefThread.id, input.threadId))
+    .get();
+  // The claim's connector grant lived on the retired step row; the live turn row
+  // derives it from the team's connected HTTP connectors, like `claimHead` does.
+  const mcpGrant =
+    thread === undefined
+      ? null
+      : deps.db
+          .select({ slug: mcpConnector.slug })
+          .from(mcpConnector)
+          .where(and(eq(mcpConnector.teamId, thread.teamId), eq(mcpConnector.transport, 'http')))
+          .all()
+          .map((row) => row.slug);
+  return coordinatorTurnRow(input, thread, {
+    status: 'claimed',
+    claimedAt: input.createdAt,
+    mcpGrant,
+  });
 }
 
 export function ownedStep(deps: MachineDeps, machineId: string | null, stepId: string) {
@@ -159,7 +239,7 @@ export function ownedStep(deps: MachineDeps, machineId: string | null, stepId: s
 
 export function stepTeamId(
   deps: Pick<MachineDeps, 'db'>,
-  stepRow: typeof step.$inferSelect,
+  stepRow: Pick<StepRow, 'buildId'>,
 ): string | null {
   const { db } = deps;
   if (isChiefConversation(stepRow.buildId)) {
@@ -298,7 +378,7 @@ export function upsertChiefRow(
 export const PROGRESS_WRITE_INTERVAL_MS = 30_000;
 
 export function stepMessageCreatedAt(
-  stepRow: Pick<typeof step.$inferSelect, 'buildId' | 'claimedAt' | 'createdAt'>,
+  stepRow: Pick<StepRow, 'buildId' | 'claimedAt' | 'createdAt'>,
   rawCreatedAt: number,
 ): number {
   if (isChiefConversation(stepRow.buildId)) return rawCreatedAt;
@@ -329,33 +409,18 @@ export function clearedStallMeta(meta: StepStallMeta | null | undefined): {
 
 export function markStepProgress(
   db: Db,
-  row: Pick<typeof step.$inferSelect, 'id' | 'status' | 'lastProgressAt' | 'stallState'>,
+  row: Pick<StepRow, 'id' | 'status' | 'lastProgressAt' | 'stallState'>,
   now: number = nowMs(),
 ): void {
-  if (row.status !== 'claimed') return;
-  const cleaned = clearedStallMeta(row.stallState);
-  const dueProgress =
-    row.lastProgressAt === null || now - row.lastProgressAt >= PROGRESS_WRITE_INTERVAL_MS;
-  if (!dueProgress && !cleaned.changed) return;
-  db.update(step)
-    .set({
-      ...(dueProgress ? { lastProgressAt: now } : {}),
-      ...(cleaned.changed ? { stallState: cleaned.value } : {}),
-    })
-    .where(eq(step.id, row.id))
-    .run();
+  // The legacy `step` table is retired; progress no longer persists anywhere.
+  void db;
+  void row;
+  void now;
 }
 
 export function touchStepProgress(db: Db, stepId: string, now: number = nowMs()): void {
-  const row = db
-    .select({
-      id: step.id,
-      status: step.status,
-      lastProgressAt: step.lastProgressAt,
-      stallState: step.stallState,
-    })
-    .from(step)
-    .where(eq(step.id, stepId))
-    .get();
-  if (row !== undefined) markStepProgress(db, row, now);
+  // The legacy `step` table is retired; progress no longer persists anywhere.
+  void db;
+  void stepId;
+  void now;
 }

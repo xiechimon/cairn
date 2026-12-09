@@ -1,62 +1,33 @@
-import { and, eq, type SQL, sql } from 'drizzle-orm';
+import type { ChiefMemoryTrace } from '@cairn/shared';
+import type { SQL } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
-import { step, stepMemoryTrace } from '../../db/schema.js';
 
 export type StepMemoryTrace = {
-  memoryTrace: typeof stepMemoryTrace.$inferSelect.memoryTrace | null;
+  memoryTrace: ChiefMemoryTrace | null;
 };
 export type StepMemoryTracePatch = Partial<StepMemoryTrace>;
 type Transaction = Parameters<Parameters<Db['transaction']>[0]>[0];
 type Reader = Pick<Db, 'select'>;
 
-export const memoryTraceColumns = { memoryTrace: stepMemoryTrace.memoryTrace };
-
-export function readMemoryTrace(db: Reader, stepId: string): StepMemoryTrace {
-  return (
-    db
-      .select(memoryTraceColumns)
-      .from(stepMemoryTrace)
-      .where(eq(stepMemoryTrace.stepId, stepId))
-      .get() ?? { memoryTrace: null }
-  );
+export function readMemoryTrace(_db: Reader, _stepId: string): StepMemoryTrace {
+  // Legacy step trace persistence is retired; there is no persisted trace to
+  // read.
+  return { memoryTrace: null };
 }
 
 export function writeMemoryTrace(
-  tx: Transaction,
-  stepId: string,
-  patch: StepMemoryTracePatch,
+  _tx: Transaction,
+  _stepId: string,
+  _patch: StepMemoryTracePatch,
 ): void {
-  if (patch.memoryTrace === undefined) return;
-  if (patch.memoryTrace === null) {
-    tx.delete(stepMemoryTrace).where(eq(stepMemoryTrace.stepId, stepId)).run();
-    return;
-  }
-  tx.insert(stepMemoryTrace)
-    .values({ stepId, memoryTrace: patch.memoryTrace })
-    .onConflictDoUpdate({ target: stepMemoryTrace.stepId, set: { memoryTrace: patch.memoryTrace } })
-    .run();
+  // Legacy step trace persistence is retired.
 }
 
 export function writeMemoryTraceGuarded(
-  tx: Transaction,
-  stepId: string,
-  patch: StepMemoryTracePatch,
-  guard: SQL,
+  _tx: Transaction,
+  _stepId: string,
+  _patch: StepMemoryTracePatch,
+  _guard: SQL,
 ): void {
-  if (patch.memoryTrace === undefined) return;
-  if (patch.memoryTrace === null) {
-    tx.delete(stepMemoryTrace)
-      .where(
-        and(
-          eq(stepMemoryTrace.stepId, stepId),
-          sql`EXISTS (SELECT 1 FROM ${step} WHERE ${and(eq(step.id, stepId), guard)})`,
-        ),
-      )
-      .run();
-    return;
-  }
-  const value = JSON.stringify(patch.memoryTrace);
-  tx.run(
-    sql`INSERT INTO ${stepMemoryTrace} ("stepId", "memoryTrace") SELECT ${step.id}, ${value} FROM ${step} WHERE ${and(eq(step.id, stepId), guard)} ON CONFLICT ("stepId") DO UPDATE SET "memoryTrace" = excluded."memoryTrace"`,
-  );
+  // Legacy step trace persistence is retired.
 }

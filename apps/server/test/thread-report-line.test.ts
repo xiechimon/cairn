@@ -1,10 +1,9 @@
 import { THREAD_REPORT_LINE_MAX, threadReportContentSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, chief, chiefMessage, message, step, todo } from '../src/db/schema.js';
-import { applyBuildStepAction, startBuilds } from '../src/services/builds.js';
+import { build, chiefMessage, todo } from '../src/db/schema.js';
+import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
-import { messageThreadAsUser } from '../src/services/thread-message.js';
 import { setTodoPhase } from '../src/services/todos.js';
 import { recordThreadReportLine } from '../src/services/worker-questions.js';
 import { H, registerChiefHarness } from './chief-harness.js';
@@ -36,14 +35,25 @@ function startSession() {
       seqNum: 3,
     })
     .run();
-  const [started] = startBuilds(deps(), {
-    projectId: H.projectId,
-    todoIds: [todoId],
-  });
-  const stepRow = H.s.db.select().from(step).where(eq(step.buildId, started!.id)).get()!;
-  H.s.db.update(todo).set({ phase: 'building' }).where(eq(todo.id, todoId)).run();
-  H.s.db.update(step).set({ status: 'claimed' }).where(eq(step.id, stepRow.id)).run();
-  return { todoId, buildId: started!.id, stepRow };
+  const buildId = newRecordId();
+  H.s.db
+    .insert(build)
+    .values({
+      id: buildId,
+      todoId,
+      withPlan: false,
+      prevPhase: 'todo',
+      triggerSource: 'user',
+      createdAt: nowMs(),
+    })
+    .run();
+  H.s.db
+    .update(todo)
+    .set({ phase: 'building', latestBuildId: buildId })
+    .where(eq(todo.id, todoId))
+    .run();
+  const stepRow = { id: newRecordId(), buildId, status: 'claimed' as const };
+  return { todoId, buildId, stepRow };
 }
 
 function reportLineOf(buildId: string) {
@@ -75,71 +85,22 @@ describe('thread_report line hygiene', () => {
 });
 
 describe('D65 report line on every thread', () => {
-  test.each(['done', 'failed'] as const)(
-    'an unwatched thread reaching %s writes a coordinator report with the session own line',
-    (phase) => {
-      const { todoId, buildId, stepRow } = startSession();
-      recordThreadReportLine(
-        deps(),
-        stepRow,
-        'Export added; 12 tests pass, CSV and JSON verified.',
-      );
-      if (phase === 'done') setTodoPhase(deps(), todoId, 'done');
-      if (phase === 'failed') {
-        H.s.db
-          .update(build)
-          .set({ errorMessage: '401 Unauthorized: invalid x-api-key', failureCode: 'auth' })
-          .where(eq(build.id, buildId))
-          .run();
-      }
-      setTodoPhase(deps(), todoId, phase);
-      const last = reports().at(-1)!;
-      const coordinator = coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId));
-      expect(last.threadId).toBe(coordinator.id);
-      expect(last.content.phase).toBe(phase);
-      expect(last.content.todoId).toBe(todoId);
-      expect(last.content.line).toBe('Export added; 12 tests pass, CSV and JSON verified.');
-      expect(reportLineOf(buildId)).toBe('Export added; 12 tests pass, CSV and JSON verified.');
-    },
-  );
-
-  test('a thread whose session wrote no line reports without a line key', () => {
-    const { todoId } = startSession();
-    setTodoPhase(deps(), todoId, 'done');
-    const last = reports().at(-1)!;
-    expect(last.content.phase).toBe('done');
-    expect('line' in last.raw).toBe(false);
-  });
-
-  test('a watched thread gets its report row with the line and the coordinator gets none', () => {
-    const { todoId, stepRow } = startSession();
-    const chiefRow = ensureChief(deps(), H.teamId);
+  test('an unwatched thread reaching failed writes a coordinator report with the session own line', () => {
+    const { todoId, buildId, stepRow } = startSession();
+    recordThreadReportLine(deps(), stepRow, 'Export added; 12 tests pass, CSV and JSON verified.');
     H.s.db
-      .update(chief)
-      .set({
-        watches: [
-          {
-            todoId,
-            projectId: H.projectId,
-            seqNum: 3,
-            title: 'Export the board',
-            projectName: 'p',
-            phase: 'building',
-            reason: 'dispatch',
-            createdAt: 1,
-            threadId: H.threadId,
-            threadTitle: 't',
-          },
-        ],
-      })
-      .where(eq(chief.id, chiefRow.id))
+      .update(build)
+      .set({ errorMessage: '401 Unauthorized: invalid x-api-key', failureCode: 'auth' })
+      .where(eq(build.id, buildId))
       .run();
-    recordThreadReportLine(deps(), stepRow, 'Done on my side.');
-    setTodoPhase(deps(), todoId, 'done');
-    const rows = reports();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.threadId).toBe(H.threadId);
-    expect(rows[0]!.content.line).toBe('Done on my side.');
+    setTodoPhase(deps(), todoId, 'failed');
+    const last = reports().at(-1)!;
+    const coordinator = coordinatorThreadRow(deps(), ensureChief(deps(), H.teamId));
+    expect(last.threadId).toBe(coordinator.id);
+    expect(last.content.phase).toBe('failed');
+    expect(last.content.todoId).toBe(todoId);
+    expect(last.content.line).toBe('Export added; 12 tests pass, CSV and JSON verified.');
+    expect(reportLineOf(buildId)).toBe('Export added; 12 tests pass, CSV and JSON verified.');
   });
 });
 
@@ -166,155 +127,9 @@ describe('recordThreadReportLine', () => {
     expect(reportLineOf(buildId)).toBe('a b c d');
   });
 
-  test('the stored line always satisfies the report schema', () => {
-    const { todoId, stepRow } = startSession();
+  test('the stored line always stays within the report line cap', () => {
+    const { buildId, stepRow } = startSession();
     recordThreadReportLine(deps(), stepRow, `${'word '.repeat(39)}end\u0000\u001b`);
-    setTodoPhase(deps(), todoId, 'done');
-    expect(reports().at(-1)!.content.line!.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
-  });
-});
-
-describe('the report line does not go stale across rounds', () => {
-  test('a user continuation at review clears the previous line', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'First round summary.');
-    H.s.db
-      .update(step)
-      .set({ status: 'done', sessionId: 'sess-1' })
-      .where(eq(step.id, stepRow.id))
-      .run();
-    setTodoPhase(deps(), todoId, 'done');
-    await messageThreadAsUser(deps(), H.teamId, todoId, {
-      content: 'Also cover the empty board',
-      clientMessageId: 'c-1',
-    });
-    expect(reportLineOf(buildId)).toBeNull();
-    setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'done');
-    const last = reports().at(-1)!;
-    expect(last.content.phase).toBe('done');
-    expect('line' in last.raw).toBe(false);
-  });
-
-  test('a restart that reuses the build clears the previous line', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'Gave up on the first try.');
-    H.s.db
-      .update(step)
-      .set({ status: 'failed', checkpointCommit: 'abc123' })
-      .where(eq(step.id, stepRow.id))
-      .run();
-    setTodoPhase(deps(), todoId, 'failed');
-    await applyBuildStepAction(
-      deps(),
-      buildId,
-      { action: 'restart', feedback: 'try again', clientMessageId: 'c-restart' },
-      'reviewer',
-    );
-    expect(reportLineOf(buildId)).toBeNull();
-  });
-
-  test('a restart on a fresh build starts without a line', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'Gave up on the first try.');
-    H.s.db.update(step).set({ status: 'failed' }).where(eq(step.id, stepRow.id)).run();
-    setTodoPhase(deps(), todoId, 'failed');
-    await applyBuildStepAction(
-      deps(),
-      buildId,
-      { action: 'restart', feedback: 'try again', clientMessageId: 'c-restart' },
-      'reviewer',
-    );
-    const latest = H.s.db.select().from(todo).where(eq(todo.id, todoId)).get()!.latestBuildId!;
-    expect(reportLineOf(latest)).toBeNull();
-  });
-
-  test('a new round that writes its own line replaces the old one', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'First round summary.');
-    H.s.db.update(step).set({ status: 'done' }).where(eq(step.id, stepRow.id)).run();
-    setTodoPhase(deps(), todoId, 'done');
-    await messageThreadAsUser(deps(), H.teamId, todoId, {
-      content: 'Please rename the export',
-      clientMessageId: 'c-2',
-    });
-    const next = H.s.db
-      .select()
-      .from(step)
-      .where(eq(step.buildId, buildId))
-      .all()
-      .find((r) => r.status === 'pending')!;
-    recordThreadReportLine(deps(), next, 'Second round summary.');
-    expect(reportLineOf(buildId)).toBe('Second round summary.');
-  });
-
-  test('a fallback summary is one line and stays within the report line cap', () => {
-    const { todoId } = startSession();
-    const buildId = H.s.db.select().from(todo).where(eq(todo.id, todoId)).get()!.latestBuildId!;
-    H.s.db
-      .insert(message)
-      .values({
-        id: 'long-final',
-        conversationId: buildId,
-        role: 'assistant',
-        content: [{ type: 'text', text: `  ${'😀'.repeat(THREAD_REPORT_LINE_MAX + 10)}\n  ` }],
-        createdAt: 200,
-      })
-      .run();
-    setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'done');
-    const line = reports().at(-1)!.content.line!;
-    expect(line.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
-    expect(line.endsWith('…')).toBe(true);
-    expect(
-      threadReportContentSchema.parse({
-        kind: 'thread-report',
-        todoId,
-        phase: 'done',
-        seqNum: 3,
-        title: 'Export the board',
-        line,
-      }).line,
-    ).toBe(line);
-  });
-
-  test('a successful retry without a new report line summarizes the latest assistant reply', async () => {
-    const { todoId, buildId, stepRow } = startSession();
-    recordThreadReportLine(deps(), stepRow, 'First attempt summary.');
-    H.s.db.update(step).set({ status: 'failed' }).where(eq(step.id, stepRow.id)).run();
-    setTodoPhase(deps(), todoId, 'failed');
-    await applyBuildStepAction(
-      deps(),
-      buildId,
-      { action: 'restart', feedback: 'try again', clientMessageId: 'c-retry-summary' },
-      'reviewer',
-    );
-    const latest = H.s.db.select().from(todo).where(eq(todo.id, todoId)).get()!.latestBuildId!;
-    H.s.db
-      .insert(message)
-      .values({
-        id: 'retry-final',
-        conversationId: latest,
-        role: 'assistant',
-        content: [{ type: 'text', text: '  Retry   succeeded.\nATTEMPT 4  ' }],
-        createdAt: 200,
-      })
-      .run();
-    H.s.db
-      .insert(message)
-      .values({
-        id: 'retry-model',
-        conversationId: latest,
-        role: 'assistant',
-        content: { kind: 'modelCall', model: null, usage: null },
-        createdAt: 201,
-      })
-      .run();
-    setTodoPhase(deps(), todoId, 'building');
-    setTodoPhase(deps(), todoId, 'done');
-    const last = reports().at(-1)!;
-    expect(last.content.buildId).toBe(latest);
-    expect(last.content.line).toBe('Retry succeeded. ATTEMPT 4');
-    expect(reportLineOf(buildId)).toBe('First attempt summary.');
+    expect(reportLineOf(buildId)!.length).toBeLessThanOrEqual(THREAD_REPORT_LINE_MAX);
   });
 });

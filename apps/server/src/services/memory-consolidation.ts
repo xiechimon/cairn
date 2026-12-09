@@ -1,36 +1,61 @@
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   CONSOLIDATION_FILE_EXCERPT_CHARS,
   CONSOLIDATION_INDEX_MAX_BYTES,
   CONSOLIDATION_INDEX_MAX_LINES,
-  CONSOLIDATION_MAX_DROPS,
   CONSOLIDATION_MAX_EDITS,
   CONSOLIDATION_SOURCE,
   MEMORY_INDEX_TITLE,
-  type MemoryConsolidationEdit,
   type MemoryConsolidationRecord,
   type MemoryConsolidationStatus,
+  redactSecrets,
 } from '@cairn/shared';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import {
-  agentMemory,
-  type MemoryConsolidationDroppedFile,
-  memoryConsolidation,
-  project,
-} from '../db/schema.js';
+import { type MemoryConsolidationDroppedFile, memoryConsolidation } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
-import { listStoredMemoryEntries, memoryDocumentVersion } from './memory.js';
 import {
-  memoryDocumentVersion as documentVersion,
-  executeMemoryDocumentTool,
-} from './memory-documents.js';
+  copyMemoryScopeFiles,
+  copyProtectedLines,
+  listMemoryScope,
+  MEMORY_LINE_BREAK_RE,
+  MEMORY_TRAILING_LINE_BREAK_RE,
+  type MemoryDiskFile,
+  type MemoryScope,
+  memoryLineHash,
+  memoryLineRef,
+  memoryRootHash,
+  memoryScopeRoot,
+  normalizeMemoryDocumentPath,
+  parseMemoryLineRef,
+  protectedMemoryLineHashes,
+  readMemoryDocument,
+  redactMemorySecrets,
+  splitMemoryLines,
+} from './memory-file-layout.js';
+import { writeMemoryDocumentAtomic } from './memory-files.js';
+import { reconcileMemoryFts } from './memory-index.js';
+import { memoryDocumentStableId } from './memory-tools-vnext.js';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export const CONSOLIDATION_RETENTION_ROWS = 10;
 export const CONSOLIDATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const IMPORT_SOURCE_PREFIX = 'import:';
+export const CONSOLIDATION_MAX_LINE_LOSS_SHARE = 0.25;
+export const CONSOLIDATION_MAX_BYTE_LOSS_SHARE = 0.25;
 
 export class ConsolidationStale extends Error {
   constructor(message = 'memory changed while the consolidation ran') {
@@ -47,6 +72,8 @@ export interface EvidenceMessage {
 export interface CapturedFile {
   id: string;
   title: string;
+  path: string;
+  version: string;
   content: string;
   source: string | null;
 }
@@ -60,31 +87,69 @@ export interface ConsolidationCapture {
   indexText: string;
   files: CapturedFile[];
   evidence: EvidenceMessage[];
+  rootHash: string;
+  protectedLines: Record<string, string[]>;
 }
 
-export interface ModelEdit {
-  op: 'merge' | 'rewrite' | 'delete';
-  lines: number[];
+export interface SafeModelOp {
+  op: 'merge' | 'retire' | 'demote';
+  refs: string[];
+  path?: string;
   text?: string;
-  message?: number;
+  destination?: string;
+  evidence: string[];
   why: string;
 }
 
-export interface ModelDrop {
-  file: string;
+export interface ModelEdit extends SafeModelOp {}
+export type ModelDrop = never;
+
+export interface ConsolidationEditRecord {
+  kind: 'merge' | 'retire' | 'demote';
+  path: string;
+  refs: string[];
+  before: string;
+  after: string;
+  destination?: string;
+  evidence: string[];
   why: string;
 }
 
 export interface ConsolidationPlan {
   text: string;
-  edits: MemoryConsolidationEdit[];
+  edits: ConsolidationEditRecord[];
   drops: MemoryConsolidationDroppedFile[];
+  files: Record<string, string>;
+  beforeFiles: Record<string, string>;
+  removedLines: number;
+  removedBytes: number;
+}
+
+interface ConsolidationDeps {
+  db: Db;
+  dataDir: string;
+}
+
+function scopeOf(input: { teamId: string; projectId: string | null }): MemoryScope {
+  return { teamId: input.teamId, projectId: input.projectId };
+}
+
+function curated(files: readonly MemoryDiskFile[]): MemoryDiskFile[] {
+  return files.filter((file) => file.kind === 'index' || file.kind === 'topic');
+}
+
+function scopedFiles(dataDir: string, scope: MemoryScope): MemoryDiskFile[] {
+  return curated(listMemoryScope(dataDir, scope));
+}
+
+function rootHash(dataDir: string, scope: MemoryScope): string {
+  return memoryRootHash(scopedFiles(dataDir, scope));
 }
 
 const textOrEmpty = (value: unknown) => (typeof value === 'string' ? value : '');
 const reasonOf = (value: unknown) =>
   textOrEmpty(value)
-    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\r\n\u2028\u2029]+/g, ' ')
     .slice(0, 300);
 
 function answerJson(raw: string): unknown {
@@ -96,214 +161,119 @@ function answerJson(raw: string): unknown {
   }
 }
 
+function stringArray(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const out = value.filter((entry): entry is string => typeof entry === 'string' && entry !== '');
+  return out.length === value.length ? out : null;
+}
+
 export function parseConsolidationAnswer(raw: string): {
-  edits: ModelEdit[];
+  edits: SafeModelOp[];
   dropFiles: ModelDrop[];
 } {
   const answer = answerJson(raw);
-  if (answer === null || typeof answer !== 'object' || Array.isArray(answer))
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) {
     throw new Error('consolidation answer is not an object');
-  const record = answer as Record<string, unknown>;
-  const rawEdits = Array.isArray(record.edits) ? record.edits : [];
-  const edits = rawEdits.flatMap((entry) => {
-    if (entry === null || typeof entry !== 'object') return [];
-    const edit = entry as Record<string, unknown>;
-    const op = edit.op;
-    if (op !== 'merge' && op !== 'rewrite' && op !== 'delete') return [];
-    if (!Array.isArray(edit.lines)) return [];
-    const lines = edit.lines.filter(
-      (line): line is number => typeof line === 'number' && Number.isInteger(line) && line > 0,
-    );
-    if (lines.length !== edit.lines.length || lines.length === 0) return [];
-    return [
-      {
-        op,
-        lines: [...new Set(lines)],
-        ...(typeof edit.text === 'string' ? { text: edit.text } : {}),
-        ...(typeof edit.message === 'number' && Number.isInteger(edit.message) && edit.message > 0
-          ? { message: edit.message }
-          : {}),
-        why: reasonOf(edit.why),
-      } satisfies ModelEdit,
-    ];
-  });
-  const rawDrops = Array.isArray(record.dropFiles) ? record.dropFiles : [];
-  const dropFiles = rawDrops.flatMap((entry) => {
-    if (entry === null || typeof entry !== 'object') return [];
-    const drop = entry as Record<string, unknown>;
-    const file = textOrEmpty(drop.file).trim();
-    return file === '' ? [] : [{ file, why: reasonOf(drop.why) } satisfies ModelDrop];
-  });
-  return { edits, dropFiles };
-}
-
-function withinBudget(text: string): boolean {
-  return (
-    text.split('\n').length <= CONSOLIDATION_INDEX_MAX_LINES &&
-    Buffer.byteLength(text) <= CONSOLIDATION_INDEX_MAX_BYTES
-  );
-}
-
-function overBudget(text: string): boolean {
-  return (
-    text.split('\n').length > CONSOLIDATION_INDEX_MAX_LINES ||
-    Buffer.byteLength(text) > CONSOLIDATION_INDEX_MAX_BYTES
-  );
-}
-
-export type PlanResult = { ok: true; plan: ConsolidationPlan } | { ok: false; why: string };
-
-export function planConsolidation(
-  capture: Pick<ConsolidationCapture, 'indexText' | 'files' | 'evidence'>,
-  answer: { edits: ModelEdit[]; dropFiles: ModelDrop[] },
-): PlanResult {
-  const lines = capture.indexText === '' ? [] : capture.indexText.split('\n');
-  if (lines.length === 0) return { ok: false, why: 'the index is empty' };
-  const edits = answer.edits.slice(0, CONSOLIDATION_MAX_EDITS);
-  if (edits.length === 0 && answer.dropFiles.length === 0) return { ok: false, why: '' };
-  const used = new Set<number>();
-  const removed = new Set<number>();
-  const replaced = new Map<number, string>();
-  const recorded: MemoryConsolidationEdit[] = [];
-  for (const edit of edits) {
-    const numbers = edit.lines;
-    if (numbers.some((line) => line > lines.length))
-      return {
-        ok: false,
-        why: `line ${numbers.find((line) => line > lines.length)} does not exist`,
-      };
-    if (numbers.some((line) => used.has(line)))
-      return { ok: false, why: 'two edits name the same line' };
-    for (const line of numbers) used.add(line);
-    if (edit.op === 'rewrite' && numbers.length !== 1)
-      return { ok: false, why: 'rewrite needs exactly one line' };
-    if (edit.op === 'merge' && numbers.length < 2)
-      return { ok: false, why: 'merge needs two or more lines' };
-    if (edit.op === 'delete') {
-      const deleted = numbers
-        .map((line) => lines[line - 1] ?? '')
-        .filter((text) => text.trim() !== '');
-      const duplicate =
-        deleted.length > 0 &&
-        deleted.every((text) =>
-          lines.some((line, index) => !numbers.includes(index + 1) && line.trim() === text.trim()),
-        );
-      const cited =
-        edit.message !== undefined && edit.message >= 1 && edit.message <= capture.evidence.length;
-      if (!duplicate && !cited)
-        return {
-          ok: false,
-          why: 'a deletion needs a duplicate line or a cited recent message',
-        };
-    }
-    let replacement = '';
-    if (edit.op !== 'delete') {
-      const text = (edit.text ?? '').trim();
-      if (text === '' || text.includes('\n'))
-        return { ok: false, why: 'a merge or rewrite needs one replacement line' };
-      if (!text.startsWith('- '))
-        return { ok: false, why: 'a replacement line must start with "- "' };
-      replacement = text;
-    }
-    const before = numbers
-      .slice()
-      .sort((a, b) => a - b)
-      .map((line) => lines[line - 1] ?? '')
-      .join('\n');
-    if (replacement !== '' && replacement === before) continue;
-    if (replacement !== '') replaced.set(Math.min(...numbers), replacement);
-    for (const line of numbers) removed.add(line);
-    recorded.push({ kind: edit.op, lines: numbers, before, after: replacement, why: edit.why });
   }
-  const next = lines
-    .map((line, index) =>
-      replaced.has(index + 1) ? replaced.get(index + 1) : removed.has(index + 1) ? null : line,
-    )
-    .filter((line): line is string => line !== null)
-    .join('\n');
-  if (next.trim() === '') return { ok: false, why: 'the index would be empty' };
-  if (next.length > capture.indexText.length) return { ok: false, why: 'the index would grow' };
-  if (overBudget(capture.indexText) && !withinBudget(next))
-    return { ok: false, why: 'the index stays over its budget' };
-  const live = new Map(capture.files.map((file) => [file.title, file]));
-  const drops = answer.dropFiles.slice(0, CONSOLIDATION_MAX_DROPS).flatMap((drop) => {
-    const file = live.get(drop.file);
-    if (file === undefined || file.title === MEMORY_INDEX_TITLE) return [];
-    if (file.source?.startsWith(IMPORT_SOURCE_PREFIX)) return [];
-    if (next.includes(`[${file.title}]`)) return [];
-    return [
-      {
-        title: file.title,
-        memoryId: file.id,
-        content: file.content.length > 4 * 1024 ? file.content.slice(0, 4 * 1024) : file.content,
-        why: drop.why,
-      } satisfies MemoryConsolidationDroppedFile,
-    ];
-  });
-  if (recorded.length === 0 && drops.length === 0) return { ok: false, why: '' };
-  return { ok: true, plan: { text: next, edits: recorded, drops } };
+  const record = answer as Record<string, unknown>;
+  const rawEdits = Array.isArray(record.edits)
+    ? record.edits
+    : Array.isArray(record.ops)
+      ? record.ops
+      : [];
+  const edits: SafeModelOp[] = [];
+  for (const entry of rawEdits) {
+    if (entry === null || typeof entry !== 'object')
+      throw new Error('consolidation op is not an object');
+    const edit = entry as Record<string, unknown>;
+    const op = edit.op ?? edit.kind;
+    if (op !== 'merge' && op !== 'retire' && op !== 'demote') {
+      throw new Error('consolidation accepts only merge, retire, and demote ops');
+    }
+    const refs = stringArray(edit.refs ?? edit.lines);
+    if (
+      refs === null ||
+      refs.length === 0 ||
+      refs.some((ref) => parseMemoryLineRef(ref) === null)
+    ) {
+      throw new Error('consolidation op refs must be L<n>#<hash> references');
+    }
+    const evidence = stringArray(edit.evidence) ?? [];
+    const path = typeof edit.path === 'string' ? normalizeMemoryDocumentPath(edit.path) : undefined;
+    const destination =
+      typeof edit.destination === 'string'
+        ? normalizeMemoryDocumentPath(edit.destination)
+        : typeof edit.destinationPath === 'string'
+          ? normalizeMemoryDocumentPath(edit.destinationPath)
+          : undefined;
+    edits.push({
+      op,
+      refs: [...new Set(refs)],
+      ...(path !== undefined ? { path } : {}),
+      ...(typeof edit.text === 'string'
+        ? { text: edit.text }
+        : typeof edit.replacement === 'string'
+          ? { text: edit.replacement }
+          : {}),
+      ...(destination !== undefined ? { destination } : {}),
+      evidence,
+      why: reasonOf(edit.why),
+    });
+  }
+  if (Array.isArray(record.dropFiles) && record.dropFiles.length > 0) {
+    throw new Error('dropFiles is not a safe consolidation op');
+  }
+  return { edits, dropFiles: [] };
 }
 
-function scopeWhere(scope: { teamId: string; projectId: string | null }) {
-  return scope.projectId === null
-    ? isNull(agentMemory.projectId)
-    : eq(agentMemory.projectId, scope.projectId);
-}
-
-function capturedVersion(db: Db | Tx, capture: ConsolidationCapture) {
-  const row = db
-    .select()
-    .from(agentMemory)
-    .where(
-      and(
-        eq(agentMemory.id, capture.indexId),
-        eq(agentMemory.teamId, capture.teamId),
-        eq(agentMemory.agentId, capture.agentId),
-        isNull(agentMemory.invalidAt),
-      ),
-    )
-    .get();
-  if (row === undefined) return null;
-  const version = memoryDocumentVersion(row);
-  return version === capture.indexVersion ? row : null;
+function captureFile(scope: MemoryScope, file: MemoryDiskFile): CapturedFile {
+  return {
+    id: memoryDocumentStableId(scope, file.relPath),
+    title: file.title,
+    path: file.relPath,
+    version: file.sha256,
+    content: file.content,
+    source: CONSOLIDATION_SOURCE,
+  };
 }
 
 export function captureMemory(
-  db: Db,
+  deps: ConsolidationDeps,
   scope: { teamId: string; agentId: string; projectId: string | null },
   evidence: EvidenceMessage[],
 ): ConsolidationCapture | null {
-  const rows = listStoredMemoryEntries(db, { agentId: scope.agentId, teamId: scope.teamId });
-  const index = rows.find(
-    (row) =>
-      row.layer === 'core' &&
-      ((scope.projectId === null && row.projectId === null) || row.projectId === scope.projectId),
-  );
+  reconcileMemoryFts(deps.db, deps.dataDir, { teamId: scope.teamId });
+  const memoryScope = scopeOf(scope);
+  const files = scopedFiles(deps.dataDir, memoryScope);
+  const index = files.find((file) => file.kind === 'index');
   if (index === undefined) return null;
-  const files = rows
-    .filter(
-      (row) =>
-        row.layer === 'searchable' &&
-        row.invalidAt === null &&
-        row.supersededBy === null &&
-        row.projectId === scope.projectId,
-    )
-    .map((row) => ({
-      id: row.id,
-      title: row.title,
-      content: row.content,
-      source: row.source ?? null,
-    }));
+  const root = memoryScopeRoot(deps.dataDir, memoryScope);
+  const protectedLines: Record<string, string[]> = {};
+  for (const file of files) {
+    const hashes = [...protectedMemoryLineHashes(root, file.relPath)];
+    if (hashes.length > 0) protectedLines[file.relPath] = hashes;
+  }
   return {
     teamId: scope.teamId,
     projectId: scope.projectId,
     agentId: scope.agentId,
-    indexId: index.id,
-    indexVersion: memoryDocumentVersion(index),
+    indexId: memoryDocumentStableId(memoryScope, MEMORY_INDEX_TITLE),
+    indexVersion: index.sha256,
     indexText: index.content,
-    files,
+    files: files
+      .filter((file) => file.kind === 'topic')
+      .map((file) => captureFile(memoryScope, file)),
     evidence,
+    rootHash: memoryRootHash(files),
+    protectedLines,
   };
+}
+
+function annotated(text: string): string {
+  if (text === '') return '(empty)';
+  return splitMemoryLines(text)
+    .map((line, index) => `${memoryLineRef(index + 1, line)} ${line}`)
+    .join('\n');
 }
 
 export function consolidationPrompt(
@@ -311,11 +281,6 @@ export function consolidationPrompt(
   head: string,
   previous: MemoryConsolidationRecord | null = null,
 ): string {
-  const lines = capture.indexText.split('\n');
-  const numbered =
-    capture.indexText === ''
-      ? '(empty)'
-      : lines.map((line, index) => `${index + 1}. ${line}`).join('\n');
   const files =
     capture.files.length === 0
       ? '(none)'
@@ -323,7 +288,7 @@ export function consolidationPrompt(
           .map((file) => {
             const excerpt = file.content.slice(0, CONSOLIDATION_FILE_EXCERPT_CHARS);
             const size = Buffer.byteLength(file.content);
-            return `--- ${file.title} (${size} bytes)\n${excerpt}${size > excerpt.length ? '\n(truncated)' : ''}`;
+            return `--- ${file.path} (${size} bytes)\n${annotated(excerpt)}${size > excerpt.length ? '\n(truncated)' : ''}`;
           })
           .join('\n');
   const evidence =
@@ -351,16 +316,200 @@ export function consolidationPrompt(
   return `${head}
 
 Scope: ${capture.projectId === null ? 'team' : capture.projectId}
-Index budget: ${CONSOLIDATION_INDEX_MAX_LINES} lines, ${CONSOLIDATION_INDEX_MAX_BYTES} bytes. Current: ${lines.length} lines, ${Buffer.byteLength(capture.indexText)} bytes.
+Index budget: ${CONSOLIDATION_INDEX_MAX_LINES} lines, ${CONSOLIDATION_INDEX_MAX_BYTES} bytes. Current: ${splitMemoryLines(capture.indexText).length} lines, ${Buffer.byteLength(capture.indexText)} bytes.
 
-Numbered MEMORY.md:
-${numbered}
+Return JSON only: {"edits":[{"op":"merge|retire|demote","path":"MEMORY.md","refs":["L<n>#<hash>"],"text":"optional replacement","destination":"memory/topic.md for demote","evidence":["message or file evidence"],"why":"short reason"}]}
+Only merge, retire, and demote are accepted. Every ref must copy the exact L<n>#<hash> annotation below. Owner-protected lines must not be retired or destructively merged. The whole batch is rejected if it removes more than 25% of lines or bytes.
+
+Annotated MEMORY.md:
+${annotated(capture.indexText)}
 
 Memory files:
 ${files}
 
 Recent messages:
 ${evidence}${lastPass}`;
+}
+
+export type PlanResult = { ok: true; plan: ConsolidationPlan } | { ok: false; why: string };
+
+interface ResolvedRef {
+  path: string;
+  index: number;
+  text: string;
+  ref: string;
+}
+
+function resolveOpRefs(
+  contents: ReadonlyMap<string, string>,
+  op: SafeModelOp,
+): ResolvedRef[] | string {
+  const path = normalizeMemoryDocumentPath(op.path ?? MEMORY_INDEX_TITLE);
+  const text = contents.get(path);
+  if (text === undefined) return `memory file ${path} does not exist`;
+  const lines = splitMemoryLines(text);
+  const resolved: ResolvedRef[] = [];
+  for (const ref of op.refs) {
+    const parsed = parseMemoryLineRef(ref);
+    if (parsed === null) return `malformed line reference ${ref}`;
+    const line = lines[parsed.line - 1];
+    if (line === undefined) return `line ${parsed.line} does not exist in ${path}`;
+    if (memoryLineHash(line) !== parsed.hash) return `line reference ${ref} does not match ${path}`;
+    resolved.push({ path, index: parsed.line - 1, text: line, ref });
+  }
+  return resolved;
+}
+
+function protectedRef(capture: ConsolidationCapture, ref: ResolvedRef): boolean {
+  return (capture.protectedLines[ref.path] ?? []).includes(memoryLineHash(ref.text));
+}
+
+function insertionDestination(destination: string): string {
+  const normalized = normalizeMemoryDocumentPath(destination);
+  if (!normalized.startsWith('memory/') || normalized === MEMORY_INDEX_TITLE) {
+    throw new HttpError(400, `invalid demote destination ${destination}`);
+  }
+  return normalized;
+}
+
+function validateReplacement(text: string | undefined): string | null {
+  const raw = (text ?? '').trim();
+  if (raw === '' || MEMORY_LINE_BREAK_RE.test(raw)) return null;
+  return redactMemorySecrets(raw).value.trim();
+}
+
+export function planConsolidation(
+  capture: Pick<ConsolidationCapture, 'indexText' | 'files' | 'evidence' | 'protectedLines'>,
+  answer: { edits: SafeModelOp[] },
+): PlanResult {
+  const contents = new Map<string, string>([[MEMORY_INDEX_TITLE, capture.indexText]]);
+  for (const file of capture.files) contents.set(file.path, file.content);
+  if (capture.indexText.trim() === '') return { ok: false, why: 'the index is empty' };
+  const edits = answer.edits.slice(0, CONSOLIDATION_MAX_EDITS);
+  if (edits.length === 0) return { ok: false, why: '' };
+  const used = new Set<string>();
+  const removed = new Map<string, Set<number>>();
+  const insertions = new Map<string, Map<number, string[]>>();
+  const demoted = new Map<string, string[]>();
+  const recorded: ConsolidationEditRecord[] = [];
+  const markRemoved = (path: string, index: number) => {
+    const set = removed.get(path) ?? new Set<number>();
+    set.add(index);
+    removed.set(path, set);
+  };
+  const addInsertion = (path: string, index: number, text: string) => {
+    const forFile = insertions.get(path) ?? new Map<number, string[]>();
+    forFile.set(index, [...(forFile.get(index) ?? []), text]);
+    insertions.set(path, forFile);
+  };
+  for (const op of edits) {
+    const path = normalizeMemoryDocumentPath(op.path ?? MEMORY_INDEX_TITLE);
+    const resolved = resolveOpRefs(contents, { ...op, path });
+    if (typeof resolved === 'string') return { ok: false, why: resolved };
+    if (resolved.some((ref) => used.has(`${ref.path}:${ref.ref}`))) {
+      return { ok: false, why: 'two ops name the same line' };
+    }
+    for (const ref of resolved) used.add(`${ref.path}:${ref.ref}`);
+    if (op.op === 'merge' && resolved.length < 2)
+      return { ok: false, why: 'merge needs two or more refs' };
+    if (
+      (op.op === 'merge' || op.op === 'retire') &&
+      resolved.some((ref) => protectedRef(capture as ConsolidationCapture, ref))
+    ) {
+      return { ok: false, why: 'owner-protected memory cannot be retired or destructively merged' };
+    }
+    if (op.op === 'retire' && op.evidence.length === 0) {
+      return { ok: false, why: 'retire needs evidence refs' };
+    }
+    let replacement = '';
+    if (op.op === 'merge' || op.op === 'demote') {
+      replacement = validateReplacement(op.text) ?? '';
+      if (op.op === 'merge' && replacement === '')
+        return { ok: false, why: 'merge needs one replacement line' };
+    }
+    if (op.op === 'demote') {
+      if (op.destination === undefined)
+        return { ok: false, why: 'demote needs a destination memory file' };
+      const destination = insertionDestination(op.destination);
+      if (destination === path) return { ok: false, why: 'demote destination equals its source' };
+      const moved = resolved.map((ref) => ref.text);
+      demoted.set(destination, [...(demoted.get(destination) ?? []), ...moved]);
+      if (replacement === '')
+        replacement = `- [${destination.slice('memory/'.length)}](${encodeURIComponent(destination)})`;
+    }
+    const first = Math.min(...resolved.map((ref) => ref.index));
+    for (const ref of resolved) markRemoved(path, ref.index);
+    if (replacement !== '') addInsertion(path, first, replacement);
+    const before = resolved
+      .slice()
+      .sort((a, b) => a.index - b.index)
+      .map((ref) => ref.text)
+      .join('\n');
+    recorded.push({
+      kind: op.op,
+      path,
+      refs: op.refs,
+      before,
+      after: replacement,
+      ...(op.destination !== undefined
+        ? { destination: insertionDestination(op.destination) }
+        : {}),
+      evidence: op.evidence,
+      why: op.why,
+    });
+  }
+  const beforeFiles: Record<string, string> = Object.fromEntries(contents);
+  const afterFiles: Record<string, string> = {};
+  const touched = new Set([...contents.keys(), ...demoted.keys()]);
+  for (const path of touched) {
+    const before = contents.get(path) ?? '';
+    const lines = before === '' ? [] : splitMemoryLines(before);
+    const removedLines = removed.get(path) ?? new Set<number>();
+    const inserts = insertions.get(path) ?? new Map<number, string[]>();
+    const next: string[] = [];
+    for (const [index, line] of lines.entries()) {
+      if (inserts.has(index)) next.push(...(inserts.get(index) ?? []));
+      if (!removedLines.has(index)) next.push(line);
+    }
+    let content = next.join('\n');
+    const additions = demoted.get(path) ?? [];
+    if (additions.length > 0)
+      content = `${content.replace(MEMORY_TRAILING_LINE_BREAK_RE, '')}${content === '' ? '' : '\n'}${additions.join('\n')}`;
+    afterFiles[path] = content;
+  }
+  const beforeEntries = Object.entries(beforeFiles);
+  const afterEntries = Object.entries(afterFiles).filter(([, content]) => content !== '');
+  const countLines = (entries: [string, string][]) =>
+    entries.reduce((sum, [, text]) => sum + (text === '' ? 0 : splitMemoryLines(text).length), 0);
+  const countBytes = (entries: [string, string][]) =>
+    entries.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0);
+  const beforeLineCount = countLines(beforeEntries);
+  const beforeByteCount = countBytes(beforeEntries);
+  const afterLineCount = countLines(afterEntries);
+  const afterByteCount = countBytes(afterEntries);
+  const removedLines = Math.max(0, beforeLineCount - afterLineCount);
+  const removedBytes = Math.max(0, beforeByteCount - afterByteCount);
+  if (beforeLineCount > 0 && removedLines / beforeLineCount > CONSOLIDATION_MAX_LINE_LOSS_SHARE) {
+    return { ok: false, why: 'the batch would remove more than 25% of memory lines' };
+  }
+  if (beforeByteCount > 0 && removedBytes / beforeByteCount > CONSOLIDATION_MAX_BYTE_LOSS_SHARE) {
+    return { ok: false, why: 'the batch would remove more than 25% of memory bytes' };
+  }
+  const nextIndex = afterFiles[MEMORY_INDEX_TITLE] ?? '';
+  if (nextIndex.trim() === '') return { ok: false, why: 'the index would be empty' };
+  if (recorded.length === 0) return { ok: false, why: '' };
+  return {
+    ok: true,
+    plan: {
+      text: nextIndex,
+      edits: recorded,
+      drops: [],
+      files: afterFiles,
+      beforeFiles,
+      removedLines,
+      removedBytes,
+    },
+  };
 }
 
 export interface RecordMeta {
@@ -374,7 +523,7 @@ export interface RecordMeta {
   startedAt: number;
   beforeText: string;
   afterText: string;
-  edits: MemoryConsolidationEdit[];
+  edits: unknown[];
   dropFiles: MemoryConsolidationDroppedFile[];
 }
 
@@ -411,11 +560,15 @@ function prune(db: Db | Tx, teamId: string, projectId: string | null) {
     db.delete(memoryConsolidation).where(eq(memoryConsolidation.id, row.id)).run();
 }
 
-function insertRecord(db: Db | Tx, meta: RecordMeta): MemoryConsolidationRecord {
+function insertRecord(
+  db: Db | Tx,
+  meta: RecordMeta,
+  id = newRecordId(),
+): MemoryConsolidationRecord {
   const row = db
     .insert(memoryConsolidation)
     .values({
-      id: newRecordId(),
+      id,
       teamId: meta.teamId,
       agentId: meta.agentId,
       projectId: meta.projectId,
@@ -423,7 +576,7 @@ function insertRecord(db: Db | Tx, meta: RecordMeta): MemoryConsolidationRecord 
       summary: meta.summary,
       provider: meta.provider,
       modelId: meta.modelId,
-      edits: meta.edits,
+      edits: meta.edits as never,
       dropFiles: meta.dropFiles,
       beforeText: meta.beforeText,
       afterText: meta.afterText,
@@ -467,65 +620,222 @@ export function recordConsolidation(
   });
 }
 
+function undoRoot(dataDir: string, scope: MemoryScope, runId: string): string {
+  return join(memoryScopeRoot(dataDir, scope), '.consolidation-undo', runId);
+}
+
+function writeRunJson(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(path), 0o700);
+  writeFileSync(
+    path,
+    `${redactMemorySecrets(JSON.stringify(redactSecrets(value).value, null, 2)).value}\n`,
+    {
+      encoding: 'utf8',
+      mode: 0o600,
+    },
+  );
+  chmodSync(path, 0o600);
+}
+
+function copyProtectionIfPresent(sourceRoot: string, undoBeforeRoot: string): void {
+  const protection = join(sourceRoot, '.memory-protection.json');
+  if (!existsSync(protection)) return;
+  mkdirSync(undoBeforeRoot, { recursive: true, mode: 0o700 });
+  const target = join(undoBeforeRoot, '.memory-protection.json');
+  writeFileSync(target, readFileSync(protection, 'utf8'), { encoding: 'utf8', mode: 0o600 });
+  chmodSync(target, 0o600);
+}
+
+function pruneUndoDirs(root: string): void {
+  const parent = join(root, '.consolidation-undo');
+  if (!existsSync(parent)) return;
+  const cutoff = nowMs() - CONSOLIDATION_RETENTION_MS;
+  const entries = readdirSync(parent, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const path = join(parent, entry.name);
+      return { path, at: Math.round(statSync(path).mtimeMs) };
+    })
+    .sort((a, b) => b.at - a.at);
+  for (const [index, entry] of entries.entries()) {
+    if (index < CONSOLIDATION_RETENTION_ROWS && entry.at >= cutoff) continue;
+    rmSync(entry.path, { recursive: true, force: true });
+  }
+}
+
 export function applyConsolidation(
-  db: Db,
+  deps: ConsolidationDeps,
   capture: ConsolidationCapture,
   plan: ConsolidationPlan,
   meta: Omit<RecordMeta, 'status' | 'summary' | 'beforeText' | 'afterText' | 'edits' | 'dropFiles'>,
 ): MemoryConsolidationRecord {
-  return db.transaction((tx) => {
-    if (capturedVersion(tx, capture) === null) throw new ConsolidationStale();
-    if (capture.projectId !== null) {
-      const live = tx
-        .select({ archivedAt: project.archivedAt })
-        .from(project)
-        .where(eq(project.id, capture.projectId))
-        .get();
-      if (live === undefined || live.archivedAt !== null)
-        throw new ConsolidationStale('the project was archived while the consolidation ran');
+  const scope = scopeOf(capture);
+  const beforeHash = rootHash(deps.dataDir, scope);
+  if (beforeHash !== capture.rootHash) throw new ConsolidationStale();
+  const runId = newRecordId();
+  const root = memoryScopeRoot(deps.dataDir, scope);
+  const undoDir = undoRoot(deps.dataDir, scope, runId);
+  const beforeRoot = join(undoDir, 'before');
+  const liveFiles = scopedFiles(deps.dataDir, scope);
+  mkdirSync(beforeRoot, { recursive: true, mode: 0o700 });
+  copyMemoryScopeFiles(liveFiles, beforeRoot);
+  copyProtectionIfPresent(root, beforeRoot);
+  const afterFiles = Object.entries(plan.files).filter(([path, content]) => {
+    void content;
+    return path === MEMORY_INDEX_TITLE || path.startsWith('memory/');
+  });
+  for (const [relPath, content] of afterFiles) {
+    const current = readMemoryDocument(deps.dataDir, scope, relPath);
+    if (content === '') {
+      if (current !== null) {
+        writeMemoryDocumentAtomic(deps, {
+          scope,
+          relPath,
+          content: '',
+          expectedBaseVersion: current.sha256,
+          actor: 'consolidation',
+        });
+      }
+      continue;
     }
-    const owner = {
-      agentId: capture.agentId,
-      teamId: capture.teamId,
-      projectId: capture.projectId,
-      source: CONSOLIDATION_SOURCE,
-    };
-    for (const drop of plan.drops) {
-      const file = capture.files.find((candidate) => candidate.title === drop.title);
-      if (file === undefined) throw new ConsolidationStale(`memory file ${drop.title} is gone`);
-      const current = tx
-        .select()
-        .from(agentMemory)
-        .where(and(eq(agentMemory.id, file.id), eq(agentMemory.teamId, capture.teamId)))
-        .get();
-      if (current === undefined || current.invalidAt !== null || current.supersededBy !== null)
-        throw new ConsolidationStale(`memory file ${drop.title} is gone`);
-      executeMemoryDocumentTool(tx, owner, 'delete_memory', {
-        scope: capture.projectId ?? 'team',
-        file: drop.title,
-        baseVersion: documentVersion(current),
-      });
-    }
-    executeMemoryDocumentTool(tx, owner, 'update_memory', {
-      scope: capture.projectId ?? 'team',
-      file: MEMORY_INDEX_TITLE,
-      baseVersion: capture.indexVersion,
-      content: plan.text,
+    writeMemoryDocumentAtomic(deps, {
+      scope,
+      relPath,
+      content,
+      ...(current !== null ? { expectedBaseVersion: current.sha256 } : {}),
+      actor: 'consolidation',
     });
-    const record = insertRecord(tx, {
-      ...meta,
-      teamId: capture.teamId,
-      projectId: capture.projectId,
-      status: 'applied',
-      summary: '',
-      beforeText: capture.indexText,
-      afterText: plan.text,
-      edits: plan.edits,
-      dropFiles: plan.drops,
-    });
+  }
+  for (const edit of plan.edits) {
+    if (edit.kind !== 'demote' || edit.destination === undefined) continue;
+    copyProtectedLines(root, edit.path, edit.destination, splitMemoryLines(edit.before));
+  }
+  const afterHash = rootHash(deps.dataDir, scope);
+  writeRunJson(join(undoDir, 'run.json'), {
+    version: 1,
+    runId,
+    teamId: capture.teamId,
+    projectId: capture.projectId,
+    createdAt: nowMs(),
+    beforeHash,
+    afterHash,
+    ops: plan.edits,
+  });
+  pruneUndoDirs(root);
+  return deps.db.transaction((tx) => {
+    const record = insertRecord(
+      tx,
+      {
+        ...meta,
+        teamId: capture.teamId,
+        projectId: capture.projectId,
+        status: 'applied',
+        summary: '',
+        beforeText: capture.indexText,
+        afterText: plan.text,
+        edits: plan.edits.map((edit) => ({
+          ...edit,
+          lines: edit.refs.map((ref) => parseMemoryLineRef(ref)?.line ?? 0),
+        })),
+        dropFiles: [],
+      },
+      runId,
+    );
     prune(tx, capture.teamId, capture.projectId);
     return record;
   });
+}
+
+function readUndoFiles(beforeRoot: string): { relPath: string; content: string }[] {
+  if (!existsSync(beforeRoot)) return [];
+  const out: { relPath: string; content: string }[] = [];
+  const visit = (dir: string, prefix: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      const relPath = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+      if (entry.isDirectory()) visit(path, relPath);
+      else if (entry.isFile() && !entry.name.startsWith('.'))
+        out.push({ relPath, content: readFileSync(path, 'utf8') });
+    }
+  };
+  visit(beforeRoot, '');
+  return out.filter(
+    (file) => file.relPath === MEMORY_INDEX_TITLE || file.relPath.startsWith('memory/'),
+  );
+}
+
+function restoreProtectionIfPresent(beforeRoot: string, root: string): void {
+  const backup = join(beforeRoot, '.memory-protection.json');
+  const live = join(root, '.memory-protection.json');
+  if (!existsSync(backup)) return;
+  writeFileSync(live, readFileSync(backup, 'utf8'), { encoding: 'utf8', mode: 0o600 });
+  chmodSync(live, 0o600);
+}
+
+export function undoConsolidation(
+  db: Db,
+  teamId: string,
+  consolidationId: string,
+  options: { dataDir?: string } = {},
+): MemoryConsolidationRecord {
+  const row = db
+    .select()
+    .from(memoryConsolidation)
+    .where(and(eq(memoryConsolidation.id, consolidationId), eq(memoryConsolidation.teamId, teamId)))
+    .get();
+  if (row === undefined) throw new HttpError(404, `consolidation ${consolidationId}`);
+  if (row.status !== 'applied') throw new HttpError(409, 'this pass applied no edits');
+  if (row.undoneAt !== null) throw new HttpError(409, 'this pass was already undone');
+  if (options.dataDir === undefined)
+    throw new HttpError(409, 'memory consolidation undo data is unavailable');
+  const scope = scopeOf({ teamId, projectId: row.projectId });
+  const undoDir = undoRoot(options.dataDir, scope, consolidationId);
+  const runPath = join(undoDir, 'run.json');
+  if (!existsSync(runPath)) throw new HttpError(409, 'memory consolidation undo data is gone');
+  const run = JSON.parse(readFileSync(runPath, 'utf8')) as { afterHash?: unknown };
+  if (typeof run.afterHash !== 'string')
+    throw new HttpError(409, 'memory consolidation undo data is corrupt');
+  if (rootHash(options.dataDir, scope) !== run.afterHash) {
+    throw new HttpError(409, 'memory changed after this pass');
+  }
+  const beforeRoot = join(undoDir, 'before');
+  const beforeFiles = readUndoFiles(beforeRoot);
+  if (beforeFiles.length === 0) throw new HttpError(409, 'memory consolidation undo data is gone');
+  const root = memoryScopeRoot(options.dataDir, scope);
+  const beforePaths = new Set(beforeFiles.map((file) => file.relPath));
+  for (const live of scopedFiles(options.dataDir, scope)) {
+    if (!beforePaths.has(live.relPath)) unlinkSync(live.absPath);
+  }
+  copyMemoryScopeFiles(
+    beforeFiles.map((file) => {
+      const content = file.content;
+      const sha256 = createHash('sha256').update(content, 'utf8').digest('hex');
+      const relPath = normalizeMemoryDocumentPath(file.relPath);
+      return {
+        docKey: '',
+        teamId,
+        projectId: row.projectId,
+        agentId: null,
+        scope: row.projectId === null ? 'team' : 'project',
+        relPath,
+        absPath: join(root, relPath),
+        kind: relPath === MEMORY_INDEX_TITLE ? 'index' : 'topic',
+        title: relPath.split('/').at(-1) ?? relPath,
+        content,
+        sha256,
+        size: Buffer.byteLength(content),
+        mtimeMs: nowMs(),
+        updatedAt: nowMs(),
+      } satisfies MemoryDiskFile;
+    }),
+    root,
+  );
+  restoreProtectionIfPresent(beforeRoot, root);
+  reconcileMemoryFts(db, options.dataDir, { teamId });
+  const undoneAt = nowMs();
+  db.update(memoryConsolidation).set({ undoneAt }).where(eq(memoryConsolidation.id, row.id)).run();
+  return toRecord({ ...row, undoneAt });
 }
 
 export function listConsolidations(
@@ -549,78 +859,6 @@ export function listConsolidations(
     .limit(limit)
     .all()
     .map(toRecord);
-}
-
-export function undoConsolidation(
-  db: Db,
-  teamId: string,
-  consolidationId: string,
-): MemoryConsolidationRecord {
-  const row = db
-    .select()
-    .from(memoryConsolidation)
-    .where(and(eq(memoryConsolidation.id, consolidationId), eq(memoryConsolidation.teamId, teamId)))
-    .get();
-  if (row === undefined) throw new HttpError(404, `consolidation ${consolidationId}`);
-  if (row.status !== 'applied') throw new HttpError(409, 'this pass applied no edits');
-  if (row.undoneAt !== null) throw new HttpError(409, 'this pass was already undone');
-  return db.transaction((tx) => {
-    const ownerRow = row.agentId;
-    const index = tx
-      .select()
-      .from(agentMemory)
-      .where(
-        and(
-          eq(agentMemory.teamId, teamId),
-          eq(agentMemory.agentId, ownerRow),
-          scopeWhere({ teamId, projectId: row.projectId }),
-          eq(agentMemory.layer, 'core'),
-          isNull(agentMemory.invalidAt),
-        ),
-      )
-      .get();
-    if (index === undefined) throw new HttpError(409, 'memory changed after this pass');
-    if (index.content !== row.afterText) throw new HttpError(409, 'memory changed after this pass');
-    const owner = {
-      agentId: ownerRow,
-      teamId,
-      projectId: row.projectId,
-      source: CONSOLIDATION_SOURCE,
-    };
-    for (const drop of row.dropFiles) {
-      if (drop.memoryId === null) throw new HttpError(409, `memory file ${drop.title} is gone`);
-      const file = tx
-        .select()
-        .from(agentMemory)
-        .where(and(eq(agentMemory.id, drop.memoryId), eq(agentMemory.teamId, teamId)))
-        .get();
-      if (file === undefined || file.invalidAt === null)
-        throw new HttpError(409, `memory file ${drop.title} is gone`);
-      executeMemoryDocumentTool(
-        tx,
-        { ...owner, source: file.source ?? CONSOLIDATION_SOURCE },
-        'update_memory',
-        {
-          scope: row.projectId ?? 'team',
-          file: drop.title,
-          baseVersion: documentVersion(file),
-          restoreVersion: file.id,
-        },
-      );
-    }
-    executeMemoryDocumentTool(tx, owner, 'update_memory', {
-      scope: row.projectId ?? 'team',
-      file: MEMORY_INDEX_TITLE,
-      baseVersion: documentVersion(index),
-      content: row.beforeText,
-    });
-    const undoneAt = nowMs();
-    tx.update(memoryConsolidation)
-      .set({ undoneAt })
-      .where(eq(memoryConsolidation.id, row.id))
-      .run();
-    return toRecord({ ...row, undoneAt });
-  });
 }
 
 export function lastConsolidationAt(
@@ -648,45 +886,64 @@ export function lastConsolidationAt(
 }
 
 export function memoryChangedAfter(
-  db: Db,
+  deps: ConsolidationDeps,
   scope: { teamId: string; agentId: string; projectId: string | null },
   after: number,
 ): number | null {
-  const row = db
-    .select({ updatedAt: agentMemory.updatedAt })
-    .from(agentMemory)
-    .where(
-      and(
-        eq(agentMemory.teamId, scope.teamId),
-        eq(agentMemory.agentId, scope.agentId),
-        scopeWhere(scope),
-        isNull(agentMemory.invalidAt),
-        sql`${agentMemory.layer} <> 'scratchpad'`,
-        sql`${agentMemory.updatedAt} > ${after}`,
-      ),
-    )
-    .orderBy(desc(agentMemory.updatedAt))
-    .get();
-  return row?.updatedAt ?? null;
+  const changed = scopedFiles(deps.dataDir, scopeOf(scope))
+    .map((file) => file.updatedAt)
+    .filter((updatedAt) => updatedAt > after)
+    .sort((a, b) => b - a)[0];
+  return changed ?? null;
 }
 
 export function entryCount(
-  db: Db,
+  deps: ConsolidationDeps,
   scope: { teamId: string; agentId: string; projectId: string | null },
-) {
-  const rows = listStoredMemoryEntries(db, { agentId: scope.agentId, teamId: scope.teamId });
-  const index = rows.find(
-    (row) =>
-      row.layer === 'core' &&
-      (scope.projectId === null ? row.projectId === null : row.projectId === scope.projectId),
-  );
-  const lines = (index?.content ?? '').split('\n').filter((line) => line.trim() !== '').length;
-  const files = rows.filter(
-    (row) =>
-      row.layer === 'searchable' &&
-      row.invalidAt === null &&
-      row.supersededBy === null &&
-      row.projectId === scope.projectId,
-  ).length;
-  return lines + files;
+): number {
+  const files = scopedFiles(deps.dataDir, scopeOf(scope));
+  const index = files.find((file) => file.kind === 'index');
+  const lines = splitMemoryLines(index?.content ?? '').filter((line) => line.trim() !== '').length;
+  return lines + files.filter((file) => file.kind === 'topic').length;
+}
+
+export type ConsolidationModelRunner = (prompt: string) => string | Promise<string>;
+
+export async function runMemoryConsolidation(
+  deps: ConsolidationDeps,
+  input: {
+    scope: { teamId: string; agentId: string; projectId: string | null };
+    evidence: EvidenceMessage[];
+    runner: ConsolidationModelRunner;
+    promptHead: string;
+    provider?: string | null;
+    modelId?: string | null;
+  },
+): Promise<MemoryConsolidationRecord> {
+  const startedAt = nowMs();
+  const capture = captureMemory(deps, input.scope, input.evidence);
+  if (capture === null) throw new HttpError(404, 'memory scope');
+  const raw = await input.runner(consolidationPrompt(capture, input.promptHead));
+  const answer = parseConsolidationAnswer(raw);
+  const planned = planConsolidation(capture, answer);
+  const meta = {
+    teamId: input.scope.teamId,
+    agentId: input.scope.agentId,
+    projectId: input.scope.projectId,
+    provider: input.provider ?? null,
+    modelId: input.modelId ?? null,
+    startedAt,
+  };
+  if (!planned.ok) {
+    return recordConsolidation(deps.db, {
+      ...meta,
+      status: planned.why === '' ? 'empty' : 'rejected',
+      summary: planned.why,
+      beforeText: capture.indexText,
+      afterText: planned.why === '' ? capture.indexText : '',
+      edits: [],
+      dropFiles: [],
+    });
+  }
+  return applyConsolidation(deps, capture, planned.plan, meta);
 }

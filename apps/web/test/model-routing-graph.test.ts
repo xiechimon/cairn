@@ -81,7 +81,7 @@ describe('routing targets and the rule graph', () => {
       rules: [
         rule('coordinator', 'claude-code', 'claude-opus-5-5'),
         rule('review', 'openai-codex', 'gpt-6.1-sol'),
-        rule('compaction', 'deleted-provider', 'glm-5.3'),
+        rule('session', 'deleted-provider', 'glm-5.3'),
       ],
       policies: [],
     };
@@ -90,10 +90,25 @@ describe('routing targets and the rule graph', () => {
       groups[0]?.nodes.map((node) => [node.id, node.target ?? null, node.broken, node.tag]),
     ).toEqual([
       ['coordinator', 'subscription:main', false, 'claude-opus-5-5'],
+      ['session', null, true, 'glm-5.3'],
       ['review', 'provider:rec-codex', false, 'GPT-6.1 Sol'],
-      ['compaction', null, true, 'glm-5.3'],
     ]);
     expect(groups.map((group) => group.label)).toEqual(['Coordinator 与任务']);
+  });
+
+  test('a stale compaction rule in settings is not drawn as a routing slot', () => {
+    const stale = {
+      id: 'r-stale',
+      use: 'compaction',
+      provider: 'deleted-provider',
+      modelId: 'glm-5.3',
+    } as unknown as RoutingRuleRecord;
+    const settings: TeamRoutingSettings = {
+      rules: [rule('coordinator', 'claude-code', 'claude-opus-5-5'), stale],
+      policies: [],
+    };
+    const groups = ruleGraphGroups(settings, targets, options, t);
+    expect(groups[0]?.nodes.map((node) => node.id)).toEqual(['coordinator']);
   });
 
   test('the all-Claude-models node is drawn only while a project runs on Claude Code', () => {

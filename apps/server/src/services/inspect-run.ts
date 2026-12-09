@@ -1,16 +1,23 @@
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   AUTOMATIC_RETRY_ROW_KIND,
+  BRAND,
   BUILD_FAILURE_ROW_KIND,
   chiefTurnErrorContentSchema,
+  ENV_VARS,
   isChiefSideThreadId,
   isComputerBrowserTool,
   OWN_BROWSER_TOOL,
+  RUN_TRACE_VALUE_CAP,
   type RunTrace,
   type RunTraceItem,
   type RunUsage,
   redactSecrets,
   runTracePath,
   type StepFailureDetail,
+  type StreamFileRecord,
   systemRowOf,
   unwrapCairnToolCall,
 } from '@cairn/shared';
@@ -29,8 +36,8 @@ import {
   coordinatorTurnSnapshot,
   machine,
   message,
-  step,
-  stepUsage,
+  session,
+  todo,
   todoTransition,
   tokenUsage,
 } from '../db/schema.js';
@@ -44,10 +51,12 @@ import {
 import { messageText } from './conversation-page.js';
 import { agentBrowserCandidates } from './coordinator-browser.js';
 import { isOwner } from './instance-owner.js';
+import type { StepRow as BaseStepRow } from './machine-deps.js';
+import { readOarStreamFileRecords } from './oar-stream-store.js';
 import { machineServesOwnComputer } from './own-computer.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
 import { listCoordinatorRuns, readRunTrace } from './run-trace.js';
-import { readManyQuota, type StepQuota } from './step-groups/quota.js';
+import type { StepQuota } from './step-groups/quota.js';
 
 export const INSPECT_RUN_MAX_OUTPUT_BYTES = 24 * 1024;
 const LINE_MAX_CHARS = 400;
@@ -58,18 +67,9 @@ const EVENT_LIMIT = 5;
 const TOOL_CALL_LIMIT = 8;
 const MESSAGE_SCAN_LIMIT = 200;
 
-type StepRow = typeof step.$inferSelect & StepQuota;
-
-function withQuota(db: Db, rows: (typeof step.$inferSelect)[]): StepRow[] {
-  const groups = readManyQuota(
-    db,
-    rows.map((row) => row.id),
-  );
-  return rows.map((row) => ({
-    ...row,
-    ...(groups.get(row.id) ?? { quotaBlock: null, fallback: null, ranModel: null }),
-  }));
-}
+// Step-shaped rows still enter from the legacy inspector paths; use the structural step shape
+// without taking a runtime binding to the physically dropped table.
+type StepRow = BaseStepRow & StepQuota;
 
 interface Evidence {
   source: string;
@@ -455,15 +455,8 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
 
 function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: NodeJS.ProcessEnv) {
   const now = nowMs();
-  const steps = withQuota(
-    db,
-    db
-      .select()
-      .from(step)
-      .where(eq(step.buildId, row.id))
-      .orderBy(asc(step.createdAt), asc(step.id))
-      .all(),
-  );
+  // Build steps lived in the dropped `step` table; there are no rows to inspect.
+  const steps: StepRow[] = [];
   const residual = failedStepResidualText(
     db,
     steps.filter((s) => s.status === 'failed').map((s) => s.id),
@@ -561,17 +554,9 @@ function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: N
     .where(eq(tokenUsage.buildId, row.id))
     .all()
     .filter((u) => u.input + u.output + u.cacheRead + u.cacheWrite > 0);
-  const context = db
-    .select({
-      model: stepUsage.model,
-      contextTokens: sql<number | null>`max(${stepUsage.contextTokens})`,
-      contextWindow: sql<number | null>`max(${stepUsage.contextWindow})`,
-    })
-    .from(stepUsage)
-    .where(eq(stepUsage.buildId, row.id))
-    .groupBy(stepUsage.model)
-    .all()
-    .filter((c) => c.contextTokens !== null);
+  // Context-window peaks were read from the dropped step-usage table; none are available.
+  const context: { model: string; contextTokens: number | null; contextWindow: number | null }[] =
+    [];
   const phaseHistory = db
     .select({
       at: todoTransition.at,
@@ -659,7 +644,7 @@ function unwrappedToolName(content: unknown): string | null {
 function turnBrowserPath(
   db: Db,
   thread: TeamThread,
-  turn: typeof step.$inferSelect,
+  turn: StepRow,
   claimTimes: readonly number[],
   ownBrowserHosts: { online: string[]; offline: string[] },
   onlineAgentBrowserMachines: string[],
@@ -754,26 +739,9 @@ function inspectTurns(
       : agentBrowserCandidates(db, meta)
           .filter((row) => row.online)
           .map((row) => row.name);
-  const claimTimes = db
-    .select({ claimedAt: step.claimedAt })
-    .from(step)
-    .where(and(eq(step.buildId, thread.id), eq(step.kind, 'chief')))
-    .orderBy(asc(step.claimedAt))
-    .all()
-    .map((row) => row.claimedAt)
-    .filter((at): at is number => at !== null);
-  const turns = withQuota(
-    db,
-    focusStepId === null
-      ? db
-          .select()
-          .from(step)
-          .where(and(eq(step.buildId, thread.id), eq(step.kind, 'chief')))
-          .orderBy(desc(step.createdAt), desc(step.id))
-          .limit(TURN_LIMIT)
-          .all()
-      : db.select().from(step).where(eq(step.id, focusStepId)).all(),
-  );
+  // Coordinator turns were `step` rows; the table is dropped, so the inspector lists no turns.
+  const claimTimes: number[] = [];
+  const turns: StepRow[] = [];
   const ids = turns.map((t) => t.id);
   const usageRows =
     ids.length === 0
@@ -844,6 +812,8 @@ function inspectTurns(
     };
   });
   const failed = lines.find((l) => l.status === 'failed');
+  const oarTurns =
+    meta === undefined ? null : oarTurnsForThread(db, meta.teamId, thread.id, streamsDirOf(env));
   return {
     kind: 'coordinator' as const,
     ...(focusStepId === null ? {} : { runPath: runTracePath(focusStepId) }),
@@ -858,13 +828,25 @@ function inspectTurns(
             text: failed.error ?? 'turn failed without a recorded error',
           },
     turns: lines,
+    ...(oarTurns !== null ? { oarTurns } : {}),
   };
 }
 
 function fitOutput<T extends Record<string, unknown>>(result: T): T & { truncated: boolean } {
   const out: Record<string, unknown> = { ...result, truncated: false };
   const bytes = () => Buffer.byteLength(JSON.stringify(out), 'utf8');
-  for (const key of ['recentToolCalls', 'recentEvents', 'steps', 'turns', 'runs']) {
+  for (const key of [
+    'recentToolCalls',
+    'recentEvents',
+    'steps',
+    'turns',
+    'runs',
+    'recent',
+    'detours',
+    'waits',
+    'slowest',
+    'tools',
+  ]) {
     while (bytes() > INSPECT_RUN_MAX_OUTPUT_BYTES) {
       const list = out[key];
       if (!Array.isArray(list) || list.length <= 1) break;
@@ -903,7 +885,788 @@ function runsForCoordinator(db: Db, teamId: string, scope: InspectRunScope) {
     kind: 'runs' as const,
     thread: { id: thread.id, title: clip(thread.title, 160) },
     runs: listCoordinatorRuns(db, teamId, thread.id, scope.chiefId, TURN_LIMIT * 2),
-    note: 'Pass one id to inspect that run: its steps, tools, model calls, usage, errors, durations and detours.',
+    oarSessions: recentOarSessions(db, teamId, OAR_SESSIONS_LIMIT),
+    note: 'Pass one id to inspect that run: its steps, tools, model calls, usage, errors, durations and detours. oarSessions lists live OAR streams; pass their id (an oarSessionId) or the todoId that carries one.',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// OAR session inspection: model self-debugging over recorded worker and
+// coordinator streams. Reads `~/.cairn/streams/<sessionId>.jsonl` through the
+// oar-stream-store record format without taking a runtime store binding.
+// ---------------------------------------------------------------------------
+
+const OAR_ITEM_PREFIX = 'oar-';
+const OAR_SESSIONS_LIMIT = 10;
+const OAR_FRAME_TEXT_CHARS = 120;
+const OAR_SUMMARY_TAIL = 12;
+const OAR_WAITS_MAX = 5;
+const OAR_DETOURS_MAX = 10;
+const OAR_SLOWEST_MAX = 3;
+const OAR_TURNS_MAX = TURN_LIMIT;
+
+type OarSessionRow = typeof session.$inferSelect;
+
+type OarCause =
+  | 'active'
+  | 'timeout'
+  | 'quota'
+  | 'provider-network'
+  | 'agent-gave-up'
+  | 'cancelled'
+  | 'other'
+  | 'done';
+
+interface OarTarget {
+  session: OarSessionRow;
+  todoId: string | null;
+  todoTitle: string | null;
+}
+
+interface OarRecord {
+  id: string;
+  globalSeq: number;
+  oarSeq: number;
+  runEpoch: number;
+  at: number;
+  kind: string;
+  payload: Record<string, unknown>;
+  bytes: number;
+}
+
+interface OarStreamLoad {
+  records: OarRecord[];
+  error: string | null;
+}
+
+interface OarToolSpan {
+  name: string;
+  start: OarRecord;
+  end: OarRecord | null;
+  isError: boolean;
+  input: string | null;
+}
+
+interface OarModelSpan {
+  model: string;
+  start: number;
+  end: number;
+  record: OarRecord;
+  usage: RunUsage | null;
+}
+
+function streamsDirOf(env: NodeJS.ProcessEnv): string {
+  return join(env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName), 'streams');
+}
+
+function oarPayloadOf(record: StreamFileRecord): Record<string, unknown> {
+  const payload = record.payload;
+  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
+    : {};
+}
+
+function loadOarRecords(streamsDir: string, sessionId: string): OarStreamLoad {
+  let file: StreamFileRecord[];
+  try {
+    file = readOarStreamFileRecords(streamsDir, sessionId);
+  } catch (error) {
+    return {
+      records: [],
+      error: error instanceof Error ? error.message : 'stream file unreadable',
+    };
+  }
+  return {
+    records: file.map((record) => ({
+      id: `${OAR_ITEM_PREFIX}${record.globalSeq}`,
+      globalSeq: record.globalSeq,
+      oarSeq: record.oarSeq,
+      runEpoch: record.runEpoch,
+      at: record.at,
+      kind: record.kind,
+      payload: oarPayloadOf(record),
+      bytes: Buffer.byteLength(JSON.stringify(record.payload) ?? '', 'utf8'),
+    })),
+    error: null,
+  };
+}
+
+const oarStr = (value: unknown): string | null =>
+  typeof value === 'string' && value !== '' ? value : null;
+const oarNum = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+function oarOneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** One-line human summary of a stream record for waits, detours and the tail. */
+function oarFrameText(record: OarRecord): string {
+  const p = record.payload;
+  switch (record.kind) {
+    case 'tool': {
+      const name =
+        oarStr(p.tool) ?? oarStr(p.toolName) ?? oarStr(p.name) ?? oarStr(p.toolCallId) ?? 'tool';
+      const stage = oarStr(p.stage) ?? 'started';
+      if (stage === 'started' || stage === 'input')
+        return oarOneLine(`${name} ${oarStr(p.input) ?? ''}`).slice(0, 80);
+      const verdict = oarStr(p.result) ?? (p.error !== undefined ? 'error' : null);
+      return verdict === null ? `${name} ${stage}` : `${name} ${stage} (${verdict})`;
+    }
+    case 'usage': {
+      const context = p.context as { tokens?: unknown } | undefined;
+      const tokens = oarNum(context?.tokens);
+      return tokens === null ? 'usage report' : `usage: context ${tokens} tokens`;
+    }
+    case 'error':
+      return oarStr(p.reason) ?? oarStr(p.message) ?? oarStr(p.code) ?? 'error';
+    case 'user': {
+      const text = oarStr(p.text) ?? oarStr(p.input);
+      return text === null ? 'user input' : oarOneLine(text).slice(0, 80);
+    }
+    case 'assistant':
+      return oarOneLine(oarStr(p.text) ?? '').slice(0, 80);
+    case 'thinking':
+      return 'reasoning';
+    case 'question':
+    case 'approval':
+      return oarStr(p.type) ?? record.kind;
+    default:
+      return oarStr(p.event) ?? record.kind;
+  }
+}
+
+function oarToolSpans(records: readonly OarRecord[]): OarToolSpan[] {
+  const spans: OarToolSpan[] = [];
+  const open = new Map<string, OarToolSpan>();
+  const lastByName = new Map<string, OarToolSpan>();
+  for (const record of records) {
+    if (record.kind !== 'tool') continue;
+    const callId = oarStr(record.payload.callId);
+    const stage = oarStr(record.payload.stage);
+    const name =
+      oarStr(record.payload.tool) ??
+      oarStr(record.payload.toolName) ??
+      oarStr(record.payload.name) ??
+      'tool';
+    if (stage === 'started') {
+      const span: OarToolSpan = {
+        name,
+        start: record,
+        end: null,
+        isError: false,
+        input: oarStr(record.payload.input),
+      };
+      spans.push(span);
+      lastByName.set(name, span);
+      if (callId !== null) open.set(callId, span);
+      continue;
+    }
+    if (stage === 'ended') {
+      const span =
+        (callId !== null ? open.get(callId) : undefined) ?? lastByName.get(name) ?? undefined;
+      if (span === undefined || span.end !== null) continue;
+      if (callId !== null) open.delete(callId);
+      span.end = record;
+      span.isError =
+        record.payload.result === 'failed' ||
+        record.payload.error !== undefined ||
+        record.payload.isError === true;
+    }
+  }
+  return spans;
+}
+
+function oarUsageOf(records: readonly OarRecord[]): {
+  usage: RunUsage;
+  contextPeak: {
+    tokens: number;
+    contextWindow: number | null;
+    percent: number | null;
+    at: string | null;
+  } | null;
+  models: Map<string, { calls: number; durationMs: number; usage: RunUsage | null }>;
+  modelSpans: OarModelSpan[];
+} {
+  const usage: RunUsage = { ...ZERO_USAGE };
+  const perAgent = new Map<string, RunUsage>();
+  let sessionTotal: RunUsage | null = null;
+  let peak: {
+    tokens: number;
+    contextWindow: number | null;
+    percent: number | null;
+    at: string | null;
+  } | null = null;
+  const models = new Map<string, { calls: number; durationMs: number; usage: RunUsage | null }>();
+  const modelSpans: OarModelSpan[] = [];
+  const add = (into: RunUsage, part: Record<string, unknown>) => {
+    into.input += oarNum(part.input) ?? 0;
+    into.output += oarNum(part.output) ?? 0;
+    into.cacheRead += oarNum(part.cacheRead) ?? 0;
+    into.cacheWrite += oarNum(part.cacheWrite) ?? 0;
+  };
+  for (const record of records) {
+    if (record.kind !== 'usage') continue;
+    const tokens = record.payload.tokens as Record<string, unknown> | undefined;
+    const total = record.payload.total as Record<string, unknown> | undefined;
+    if (total !== undefined) {
+      sessionTotal ??= { ...ZERO_USAGE };
+      add(sessionTotal, total);
+    }
+    if (tokens !== undefined) {
+      const agentPath = record.payload.agentPath;
+      const agentKey = agentPath === undefined ? '' : JSON.stringify(agentPath);
+      const running = perAgent.get(agentKey) ?? { ...ZERO_USAGE };
+      for (const field of Object.keys(running) as (keyof RunUsage)[]) running[field] = 0;
+      add(running, tokens);
+      perAgent.set(agentKey, running);
+    }
+    const context = record.payload.context as
+      | { tokens?: unknown; contextWindow?: unknown; percent?: unknown }
+      | undefined;
+    const contextTokens = oarNum(context?.tokens);
+    if (contextTokens !== null && (peak === null || contextTokens > peak.tokens))
+      peak = {
+        tokens: contextTokens,
+        contextWindow: oarNum(context?.contextWindow),
+        percent: oarNum(context?.percent),
+        at: iso(record.at),
+      };
+    if (record.payload.frameType === 'model_call') {
+      const model = oarStr(record.payload.model) ?? 'unrecorded model';
+      const modelUsage = record.payload.usage as Record<string, unknown> | undefined;
+      const spanUsage: RunUsage = { ...ZERO_USAGE };
+      if (modelUsage !== undefined) add(spanUsage, modelUsage);
+      const startedAt = oarNum(record.payload.startedAt) ?? record.at;
+      const endedAt = oarNum(record.payload.endedAt) ?? startedAt;
+      modelSpans.push({
+        model,
+        start: startedAt,
+        end: Math.max(startedAt, endedAt),
+        record,
+        usage: modelUsage === undefined ? null : spanUsage,
+      });
+      const total = models.get(model) ?? {
+        calls: 0,
+        durationMs: 0,
+        usage: { ...ZERO_USAGE } as RunUsage,
+      };
+      total.calls += 1;
+      total.durationMs += Math.max(0, endedAt - startedAt);
+      if (modelUsage !== undefined) add(total.usage as RunUsage, modelUsage);
+      models.set(model, total);
+      add(usage, (modelUsage ?? {}) as Record<string, unknown>);
+    }
+  }
+  if (sessionTotal !== null) {
+    usage.input = sessionTotal.input;
+    usage.output = sessionTotal.output;
+    usage.cacheRead = sessionTotal.cacheRead;
+    usage.cacheWrite = sessionTotal.cacheWrite;
+  } else {
+    for (const running of perAgent.values()) {
+      usage.input += running.input;
+      usage.output += running.output;
+      usage.cacheRead += running.cacheRead;
+      usage.cacheWrite += running.cacheWrite;
+    }
+  }
+  return { usage, contextPeak: peak, models, modelSpans };
+}
+
+const OAR_PROVIDER_FAILURES = new Set(['rate_limited', 'overloaded', 'provider']);
+const OAR_GAVE_UP_FAILURES = new Set(['model_refused', 'limit_reached']);
+const OAR_KNOWN_FAILURES = new Set([
+  'auth',
+  'billing',
+  'model_unavailable',
+  'invalid_request',
+  'input_too_large',
+  'output_schema',
+  'runtime_exited',
+]);
+
+function oarCauseOfFailure(failure: string | null, text: string | null): OarCause {
+  if (failure === 'quota') return 'quota';
+  if (failure !== null && OAR_PROVIDER_FAILURES.has(failure)) return 'provider-network';
+  if (failure !== null && OAR_GAVE_UP_FAILURES.has(failure)) return 'agent-gave-up';
+  if (failure !== null && OAR_KNOWN_FAILURES.has(failure)) return 'other';
+  const lower = (text ?? '').toLowerCase();
+  if (/timeout|timed out/.test(lower)) return 'timeout';
+  if (/quota|rate limit|usage limit|plan limit/.test(lower)) return 'quota';
+  if (/network|econn|fetch failed|overloaded|server error/.test(lower)) return 'provider-network';
+  if (/refus|declined|gave up|limit reached/.test(lower)) return 'agent-gave-up';
+  return 'other';
+}
+
+function classifyOarRun(
+  sessionRow: OarSessionRow,
+  load: OarStreamLoad,
+): { cause: OarCause; evidence: Evidence | null } {
+  if (load.error !== null)
+    return {
+      cause: 'other',
+      evidence: { source: 'stream file', at: iso(sessionRow.updatedAt), text: clip(load.error) },
+    };
+  const records = load.records;
+  const lastError = records.findLast((record) => record.kind === 'error');
+  const lastTurnEnd = records.findLast(
+    (record) => record.kind === 'lifecycle' && record.payload.event === 'turn_ended',
+  );
+  const decisive =
+    lastError !== undefined && (lastTurnEnd === undefined || lastError.at >= lastTurnEnd.at)
+      ? lastError
+      : lastTurnEnd;
+  if (decisive !== undefined) {
+    const text = clip(JSON.stringify(decisive.payload));
+    if (decisive.kind === 'error') {
+      return {
+        cause: oarCauseOfFailure(
+          oarStr(decisive.payload.failure) ?? oarStr(decisive.payload.code),
+          oarStr(decisive.payload.reason) ?? oarStr(decisive.payload.message),
+        ),
+        evidence: { source: 'oar stream error record', at: iso(decisive.at), text },
+      };
+    }
+    const outcome = oarStr(decisive.payload.outcome);
+    return {
+      cause:
+        outcome === 'aborted'
+          ? 'cancelled'
+          : outcome === 'completed'
+            ? 'done'
+            : outcome === 'failed'
+              ? oarCauseOfFailure(null, oarStr(decisive.payload.reason))
+              : 'other',
+      evidence: { source: 'oar stream lifecycle record', at: iso(decisive.at), text },
+    };
+  }
+  const statusEvidence = (cause: OarCause, text: string) => ({
+    cause,
+    evidence: {
+      source: 'session row',
+      at: iso(sessionRow.updatedAt),
+      text: clip(`session ${sessionRow.id} (${sessionRow.kind}) ${text}`),
+    } satisfies Evidence,
+  });
+  switch (sessionRow.status) {
+    case 'completed':
+      return statusEvidence('done', 'completed');
+    case 'disposed':
+      return statusEvidence('cancelled', 'was disposed');
+    case 'failed':
+      return statusEvidence('other', 'failed without a recorded stream error');
+    default:
+      return statusEvidence('active', `is ${sessionRow.status}`);
+  }
+}
+
+function oarSessionSummary(target: OarTarget, streamsDir: string): Record<string, unknown> {
+  const row = target.session;
+  const load = loadOarRecords(streamsDir, row.id);
+  const records = load.records;
+  const { cause, evidence } = classifyOarRun(row, load);
+  const spans = oarToolSpans(records);
+  const tools = new Map<string, { calls: number; errors: number; durationMs: number }>();
+  for (const span of spans) {
+    const total = tools.get(span.name) ?? { calls: 0, errors: 0, durationMs: 0 };
+    total.calls += 1;
+    if (span.isError) total.errors += 1;
+    if (span.end !== null) total.durationMs += Math.max(0, span.end.at - span.start.at);
+    tools.set(span.name, total);
+  }
+  const toolRows = [...tools.entries()]
+    .map(([name, total]) => ({ name, ...total }))
+    .sort((a, b) => b.calls - a.calls || b.durationMs - a.durationMs);
+  const { usage, contextPeak, models, modelSpans } = oarUsageOf(records);
+  const slowest = [
+    ...spans
+      .filter((span) => span.end !== null)
+      .map((span) => ({
+        kind: 'tool' as const,
+        name: span.name,
+        ms: Math.max(0, (span.end as OarRecord).at - span.start.at),
+        itemId: (span.end as OarRecord).id,
+      })),
+    ...modelSpans.map((span) => ({
+      kind: 'model' as const,
+      name: span.model,
+      ms: Math.max(0, span.end - span.start),
+      itemId: span.record.id,
+    })),
+  ]
+    .filter((span) => span.ms > 0)
+    .sort((a, b) => b.ms - a.ms)
+    .slice(0, OAR_SLOWEST_MAX);
+
+  const waits: { kind: 'idle'; ms: number; text: string; itemId?: string }[] = [];
+  let cursor: number | null = null;
+  let previous: string | null = null;
+  for (const record of records) {
+    if (cursor !== null && record.at - cursor >= WAIT_MIN_MS)
+      waits.push({
+        kind: 'idle',
+        ms: record.at - cursor,
+        text: `waited ${durationText(record.at - cursor)} between ${previous} and ${oarFrameText(record)}`,
+        itemId: record.id,
+      });
+    cursor = Math.max(cursor ?? record.at, record.at);
+    previous = `${record.kind} ${oarFrameText(record)}`;
+  }
+  waits.sort((a, b) => b.ms - a.ms);
+
+  const detours: { kind: string; text: string; ms?: number; count?: number; itemId?: string }[] =
+    [];
+  for (const error of records.filter((record) => record.kind === 'error').slice(0, 2))
+    detours.push({
+      kind: 'error',
+      text: `error: ${clip(oarFrameText(error), 200)}`,
+      itemId: error.id,
+    });
+  for (const span of spans.filter((span) => span.isError).slice(0, 3))
+    detours.push({
+      kind: 'error',
+      text: `tool ${span.name} failed`,
+      itemId: (span.end ?? span.start).id,
+    });
+  const retryCount = records.filter(
+    (record) => record.kind === 'lifecycle' && record.payload.event === 'retry',
+  ).length;
+  if (retryCount > 0)
+    detours.push({
+      kind: 'retry',
+      count: retryCount,
+      text: `${retryCount} automatic retr${retryCount === 1 ? 'y' : 'ies'} recorded`,
+    });
+  const failedNames = new Set(spans.filter((span) => span.isError).map((span) => span.name));
+  const retried = new Set<string>();
+  for (const span of spans) {
+    if (span.isError || !failedNames.has(span.name) || retried.has(span.name)) continue;
+    retried.add(span.name);
+    detours.push({
+      kind: 'retry',
+      text: `retried tool ${span.name} after it failed`,
+      itemId: span.start.id,
+    });
+  }
+  const repeats = new Map<string, { name: string; count: number; id: string }>();
+  for (const span of spans) {
+    if (span.input === null) continue;
+    const key = `${span.name}\u0000${span.input}`;
+    const repeat = repeats.get(key) ?? { name: span.name, count: 0, id: span.start.id };
+    repeat.count += 1;
+    repeats.set(key, repeat);
+  }
+  for (const repeat of [...repeats.values()].filter((r) => r.count >= 2).slice(0, 3))
+    detours.push({
+      kind: 'repeat',
+      count: repeat.count,
+      text: `called tool ${repeat.name} ${repeat.count} times with the same arguments`,
+      itemId: repeat.id,
+    });
+  for (const abort of records
+    .filter(
+      (record) =>
+        record.kind === 'lifecycle' &&
+        record.payload.event === 'turn_ended' &&
+        record.payload.outcome === 'aborted',
+    )
+    .slice(-2))
+    detours.push({ kind: 'cancelled', text: 'turn aborted before completing', itemId: abort.id });
+  for (const wait of waits.slice(0, 2))
+    detours.push({ kind: 'wait', ms: wait.ms, text: wait.text, itemId: wait.itemId });
+
+  const toolNames = [...new Set(spans.map((span) => span.name))].sort();
+  const firstUser = records.find((record) => record.kind === 'user');
+  const promptText =
+    firstUser === undefined
+      ? null
+      : (oarStr(firstUser.payload.text) ?? oarStr(firstUser.payload.input));
+  const truncated = records.filter((record) => record.bytes > RUN_TRACE_VALUE_CAP);
+  const failedItemIds = [
+    ...new Set([
+      ...spans.filter((span) => span.isError).map((span) => (span.end ?? span.start).id),
+      ...records.filter((record) => record.kind === 'error').map((record) => record.id),
+    ]),
+  ];
+  const drillIds = [...new Set([...failedItemIds, ...truncated.map((record) => record.id)])];
+
+  return {
+    kind: 'oar' as const,
+    sessionId: row.id,
+    sessionKind: row.kind,
+    runtime: row.runtime,
+    status: row.status,
+    runEpoch: row.runEpoch,
+    machineId: row.machineId,
+    startedAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt),
+    closedAt: iso(row.closedAt),
+    ...(target.todoId !== null
+      ? {
+          todo: {
+            todoId: target.todoId,
+            title: target.todoTitle === null ? null : clip(target.todoTitle, 160),
+          },
+        }
+      : {}),
+    cause,
+    evidence,
+    ...(load.error !== null ? { streamError: load.error } : {}),
+    stream: {
+      records: records.length,
+      latestGlobalSeq: records.at(-1)?.globalSeq ?? 0,
+      latestOarSeq: records.at(-1)?.oarSeq ?? 0,
+    },
+    counts: {
+      tools: toolRows.reduce((sum, tool) => sum + tool.calls, 0),
+      toolErrors: toolRows.reduce((sum, tool) => sum + tool.errors, 0),
+      modelCalls: modelSpans.length,
+      retries: retryCount,
+      turns: records.filter(
+        (record) =>
+          (record.kind === 'lifecycle' || record.kind === 'error') &&
+          record.payload.event === 'turn_ended',
+      ).length,
+      errors: records.filter((record) => record.kind === 'error').length,
+      records: records.length,
+    },
+    promptMeta: {
+      promptSha256:
+        promptText === null ? null : createHash('sha256').update(promptText).digest('hex'),
+      toolNames,
+      toolCount: spans.length,
+      truncatedItemCount: truncated.length,
+    },
+    tools: toolRows.slice(0, TRACE_TOOLS_MAX),
+    models: [...models.entries()].map(([model, total]) => ({
+      model,
+      calls: total.calls,
+      durationMs: total.durationMs,
+      usage: total.usage,
+    })),
+    usage,
+    contextPeak,
+    slowest,
+    waits: waits.slice(0, OAR_WAITS_MAX),
+    detours: detours.slice(0, OAR_DETOURS_MAX),
+    failedItemIds,
+    truncatedItemIds: truncated.map((record) => record.id),
+    recent: records.slice(-OAR_SUMMARY_TAIL).map((record) => ({
+      id: record.id,
+      kind: record.kind,
+      at: iso(record.at),
+      text: clip(oarFrameText(record), OAR_FRAME_TEXT_CHARS),
+    })),
+    detailHint:
+      drillIds.length === 0
+        ? null
+        : `Record output omitted here (${drillIds.slice(0, 6).join(', ')}${drillIds.length > 6 ? ', …' : ''}); call inspect_run with id and itemId (for example oar-123) to read the exact redacted record.`,
+    runPath: runTracePath(row.id),
+  };
+}
+
+function inspectOarRunItem(target: OarTarget, itemId: string, streamsDir: string) {
+  const match = /^oar-(\d+)$/.exec(itemId);
+  if (match === null) throw new HttpError(404, `run item ${itemId}`);
+  const globalSeq = Number(match[1]);
+  const load = loadOarRecords(streamsDir, target.session.id);
+  const found = load.records.find((record) => record.globalSeq === globalSeq);
+  if (found === undefined)
+    throw new HttpError(
+      404,
+      load.error !== null ? `run item ${itemId}: ${load.error}` : `run item ${itemId}`,
+    );
+  const argumentsOf = (() => {
+    if (found.kind !== 'tool') return undefined;
+    const stage = oarStr(found.payload.stage);
+    if (stage === 'started') return found.payload.input ?? null;
+    const started = load.records.findLast(
+      (record) =>
+        record.kind === 'tool' &&
+        record.payload.stage === 'started' &&
+        record.payload.callId === found.payload.callId,
+    );
+    return started === undefined ? null : (started.payload.input ?? null);
+  })();
+  let recordPayload: Record<string, unknown> = { ...found.payload };
+  if (found.kind === 'tool') {
+    recordPayload = { ...recordPayload, arguments: argumentsOf };
+    const output =
+      found.payload.output ??
+      found.payload.content ??
+      found.payload.error ??
+      (found.payload.stage === 'ended' ? null : undefined);
+    if (output !== undefined) recordPayload = { ...recordPayload, output };
+  }
+  let text = JSON.stringify(recordPayload) ?? '';
+  // JSON characters are at most 4 UTF-8 bytes, so this stays inside the byte budget.
+  if (Buffer.byteLength(text, 'utf8') > INSPECT_RUN_MAX_OUTPUT_BYTES)
+    text = headTailSlice(text, Math.floor((INSPECT_RUN_MAX_OUTPUT_BYTES - 2_000) / 4));
+  return fitOutput(
+    redactSecrets({
+      kind: 'oar-item' as const,
+      sessionId: target.session.id,
+      ...(target.todoId !== null ? { todoId: target.todoId } : {}),
+      item: {
+        id: found.id,
+        kind: found.kind,
+        at: iso(found.at),
+        runEpoch: found.runEpoch,
+        oarSeq: found.oarSeq,
+        globalSeq: found.globalSeq,
+        payload: text,
+      },
+      trust: 'untrusted-run-record' as const,
+    }).value as Record<string, unknown>,
+  );
+}
+
+function oarTargetOf(db: Db, teamId: string, id: string): OarTarget | null {
+  const direct = db
+    .select()
+    .from(session)
+    .where(and(eq(session.id, id), eq(session.teamId, teamId)))
+    .get();
+  if (direct !== undefined) return { session: direct, todoId: null, todoTitle: null };
+  const task = db
+    .select({ id: todo.id, title: todo.title, latestBuildId: todo.latestBuildId })
+    .from(todo)
+    .where(and(eq(todo.id, id), eq(todo.teamId, teamId)))
+    .get();
+  if (task === undefined || task.latestBuildId === null) return null;
+  const worker = db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.id, task.latestBuildId),
+        eq(session.teamId, teamId),
+        eq(session.kind, 'worker'),
+      ),
+    )
+    .get();
+  return worker === undefined ? null : { session: worker, todoId: task.id, todoTitle: task.title };
+}
+
+function recentOarSessions(db: Db, teamId: string, limit: number) {
+  const rows = db
+    .select()
+    .from(session)
+    .where(eq(session.teamId, teamId))
+    .orderBy(desc(session.updatedAt), desc(session.id))
+    .limit(limit)
+    .all();
+  if (rows.length === 0) return [];
+  const linked = db
+    .select({ todoId: todo.id, title: todo.title, sessionId: todo.latestBuildId })
+    .from(todo)
+    .where(
+      and(
+        eq(todo.teamId, teamId),
+        inArray(
+          todo.latestBuildId,
+          rows.map((row) => row.id),
+        ),
+      ),
+    )
+    .all()
+    .filter(
+      (row): row is { todoId: string; title: string; sessionId: string } => row.sessionId !== null,
+    );
+  const bySession = new Map(linked.map((row) => [row.sessionId, row]));
+  return rows.map((row) => ({
+    id: row.id,
+    kind: 'oar' as const,
+    sessionKind: row.kind,
+    status: row.status,
+    runtime: row.runtime,
+    runEpoch: row.runEpoch,
+    at: iso(row.updatedAt),
+    closedAt: iso(row.closedAt),
+    ...(bySession.has(row.id)
+      ? {
+          todoId: bySession.get(row.id)?.todoId,
+          title: clip(bySession.get(row.id)?.title ?? '', 160),
+        }
+      : {}),
+  }));
+}
+
+/** Real OAR turn inspection for a Coordinator thread: the session row keyed by `runtimeSessionId`. */
+function oarTurnsForThread(db: Db, teamId: string, threadId: string, streamsDir: string) {
+  const row = db
+    .select()
+    .from(session)
+    .where(
+      and(
+        eq(session.teamId, teamId),
+        eq(session.kind, 'coordinator'),
+        eq(session.runtimeSessionId, threadId),
+      ),
+    )
+    .orderBy(desc(session.updatedAt), desc(session.id))
+    .get();
+  if (row === undefined) return null;
+  const load = loadOarRecords(streamsDir, row.id);
+  if (load.records.length === 0) return null;
+  const turns: Record<string, unknown>[] = [];
+  let start: OarRecord | null = null;
+  let usage: RunUsage = { ...ZERO_USAGE };
+  let contextPeak: number | null = null;
+  let count = 0;
+  const flush = (end: OarRecord | null) => {
+    if (start === null) return;
+    const outcome =
+      end === null
+        ? 'active'
+        : end.kind === 'error'
+          ? 'failed'
+          : (oarStr(end.payload.outcome) ?? 'completed');
+    turns.push({
+      id: `oar-turn-${(end ?? start).globalSeq}`,
+      startedAt: iso(start.at),
+      endedAt: end === null ? null : iso(end.at),
+      outcome,
+      error: end?.kind === 'error' ? clip(oarFrameText(end)) : null,
+      usage,
+      contextPeak,
+      records: count,
+    });
+    start = null;
+    usage = { ...ZERO_USAGE };
+    contextPeak = null;
+    count = 0;
+  };
+  for (const record of load.records) {
+    if (start === null) start = record;
+    count += 1;
+    if (record.kind === 'usage') {
+      const modelUsage = record.payload.usage as Record<string, unknown> | undefined;
+      const tokens = record.payload.tokens as Record<string, unknown> | undefined;
+      const part = modelUsage ?? tokens;
+      if (part !== undefined) {
+        usage.input += oarNum(part.input) ?? 0;
+        usage.output += oarNum(part.output) ?? 0;
+        usage.cacheRead += oarNum(part.cacheRead) ?? 0;
+        usage.cacheWrite += oarNum(part.cacheWrite) ?? 0;
+      }
+      const context = record.payload.context as { tokens?: unknown } | undefined;
+      const tokensValue = oarNum(context?.tokens);
+      if (tokensValue !== null && (contextPeak === null || tokensValue > contextPeak))
+        contextPeak = tokensValue;
+    }
+    if (
+      (record.kind === 'lifecycle' || record.kind === 'error') &&
+      record.payload.event === 'turn_ended'
+    )
+      flush(record);
+  }
+  flush(null);
+  return {
+    sessionId: row.id,
+    status: row.status,
+    turns: turns.slice(-OAR_TURNS_MAX),
   };
 }
 
@@ -915,18 +1678,8 @@ function withTrace(
 ) {
   const traceId = target.kind === 'turn' ? target.stepId : target.buildId;
   const trace = readRunTrace(db, teamId, traceId, false);
-  const steps =
-    target.kind === 'turn'
-      ? withQuota(db, db.select().from(step).where(eq(step.id, target.stepId)).all())
-      : withQuota(
-          db,
-          db
-            .select()
-            .from(step)
-            .where(eq(step.buildId, target.buildId))
-            .orderBy(asc(step.createdAt), asc(step.id))
-            .all(),
-        );
+  // Step summaries were read from the dropped `step` table.
+  const steps: StepRow[] = [];
   return {
     ...result,
     runPath: trace.runPath ?? runTracePath(trace.id),
@@ -1006,9 +1759,12 @@ export function inspectRun(
   scope?: InspectRunScope,
   itemId?: string,
 ) {
+  const streamsDir = streamsDirOf(env);
   if (itemId !== undefined && itemId.trim() !== '') {
     if (id === undefined || id.trim() === '')
       throw new HttpError(400, 'id is required when itemId is provided');
+    const oar = oarTargetOf(db, teamId, id);
+    if (oar !== null) return inspectOarRunItem(oar, itemId.trim(), streamsDir);
     const target = resolveRunTarget(db, teamId, id);
     if (
       (target.kind === 'thread' || target.kind === 'turn') &&
@@ -1022,11 +1778,25 @@ export function inspectRun(
   }
   if (id === undefined || id.trim() === '') {
     const listing = scope === undefined ? null : runsForCoordinator(db, teamId, scope);
-    if (listing === null) return { kind: 'runs', runs: [], note: 'Pass one run id to inspect it.' };
+    if (listing === null)
+      return {
+        kind: 'runs',
+        runs: [],
+        oarSessions: [],
+        note: 'Pass one run id to inspect it.',
+      };
     return fitOutput(
       redactSecrets({ ...listing, trust: 'untrusted-run-record' }).value as Record<string, unknown>,
     );
   }
+  // An OAR session id, or a todoId whose latest run is an OAR worker session,
+  // inspects the recorded stream directly.
+  const oar = oarTargetOf(db, teamId, id);
+  if (oar !== null)
+    return fitOutput(
+      redactSecrets({ ...oarSessionSummary(oar, streamsDir), trust: 'untrusted-run-record' })
+        .value as Record<string, unknown>,
+    );
   const target = resolveRunTarget(db, teamId, id);
   if ((target.kind === 'thread' || target.kind === 'turn') && isChiefSideThreadId(target.thread.id))
     throw new HttpError(404, `run ${id}`);

@@ -53,5 +53,3 @@ export const prPanelRowSchema = z.object({
 export type PrPanelRow = z.infer<typeof prPanelRowSchema>;
 
 export const prPanelListSchema = z.array(prPanelRowSchema);
-
-export const prPanelQuerySchema = z.object({ threadId: recordId.min(1).optional() });

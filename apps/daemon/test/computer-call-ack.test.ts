@@ -9,7 +9,14 @@ import { createComputerDispatcher } from '../src/computer/dispatch.js';
 import type { HostScreen } from '../src/computer/host-screen.js';
 import type { ComputerProvider } from '../src/computer/provider.js';
 import { MachineApiError, MachineClient } from '../src/machine-client.js';
-import { boot, FakeMachineApi, waitFor } from './machine-loop-harness.js';
+
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for predicate');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 
 type Ack = (callId: string, acknowledgement: string) => Promise<MachineComputerFramesResponse>;
 
@@ -203,20 +210,5 @@ describe('the runner side of the acknowledgement', () => {
         acknowledgement: 'runner-process-1',
       },
     ]);
-  });
-
-  test('a runner that acknowledges says so in its presence report', async () => {
-    class AckingApi extends FakeMachineApi {
-      async acknowledgeComputerCall() {
-        return { ok: true as const, cancelled: false };
-      }
-    }
-    const booted = await boot({
-      api: new AckingApi(),
-      capabilitiesProbe: () => ({ mcpServers: [], skills: [] }),
-    });
-    await waitFor(() => booted.api.presenceBodies.length > 0);
-    const reported = booted.api.presenceBodies.at(-1) as { capabilities?: Record<string, unknown> };
-    expect(reported.capabilities?.computerCallAck).toBe(true);
   });
 });

@@ -540,7 +540,6 @@ test('an external cancellation without a replacement read settles recovery inste
     messages: [],
     chips: null,
     historyEpoch: 0,
-    steerPending: [],
     activeRun: null,
     nextCursor: 'cursor-1',
   };

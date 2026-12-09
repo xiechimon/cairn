@@ -11,7 +11,6 @@ import {
   type ComputerTool,
   computerImageSchema,
   formatOwnBrowserSetup,
-  isCoordinatorWorkspaceTool,
   OWN_BROWSER_COMMANDS_MAX_CHARS,
   OWN_BROWSER_TOOL,
   OWN_COMPUTER_TOOL_NAMES,
@@ -35,7 +34,6 @@ import {
   type BrowserToolResult,
   runAgentBrowserTool,
 } from './agent-browser.js';
-import type { CoordinatorWorkspaceRunner } from './coordinator-workspace.js';
 import { DesktopAccessibility } from './desktop-accessibility.js';
 import { DesktopScreen } from './desktop-screen.js';
 import { FRAME_POST_TIMEOUT_MS, FramePoster, isTerminalPostError } from './frame-poster.js';
@@ -61,7 +59,6 @@ export const NO_COMPUTER_PROVIDER_MESSAGE = 'This machine has no computer provid
 export const NO_COMPUTER_SCOPE_MESSAGE = 'The call names no computer';
 export const NO_COMPUTER_GRANT_MESSAGE =
   'The server did not stamp a computer grant on this call, so it was not run; update the Cairn server';
-export const FILE_TRUNCATED_MARKER = '\n[file truncated]';
 export const BROWSER_TRUNCATED_MARKER = '\n[browser output truncated]';
 export const COMPUTER_FRAME_ERROR_MAX_CHARS = 4096;
 
@@ -150,7 +147,6 @@ export interface ComputerDispatcherOptions {
   agentBrowserExec?: AgentBrowserExec;
   userIdle?: UserIdleGate;
   stepTreeMarkers?: ReadonlyMap<string, string>;
-  coordinatorWorkspace?: CoordinatorWorkspaceRunner;
 }
 
 export interface ComputerDispatcher {
@@ -442,14 +438,6 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     );
   }
 
-  function boundWorkspaceText(text: string): string {
-    if (text.length <= COMPUTER_FRAME_TEXT_MAX_CHARS) return text;
-    return (
-      text.slice(0, COMPUTER_FRAME_TEXT_MAX_CHARS - FILE_TRUNCATED_MARKER.length) +
-      FILE_TRUNCATED_MARKER
-    );
-  }
-
   function boundBrowserError(message: string): string {
     if (message.length <= COMPUTER_FRAME_ERROR_MAX_CHARS) return message;
     return (
@@ -727,53 +715,7 @@ export function createComputerDispatcher(options: ComputerDispatcherOptions): Co
     }
   }
 
-  async function handleCoordinatorWorkspace(
-    call: ComputerCall,
-    controller: AbortController,
-  ): Promise<void> {
-    const runner = options.coordinatorWorkspace;
-    if (runner === undefined || !isCoordinatorWorkspaceTool(call.tool)) {
-      await refuse(call, NO_COMPUTER_PROVIDER_MESSAGE);
-      return;
-    }
-    if (call.deadlineAt - now() <= FINAL_FRAME_MARGIN_MS) {
-      await refuse(call, 'Too little time was left before the call deadline, so nothing ran');
-      return;
-    }
-    const tool = call.tool;
-    const poster = posterFor(call, controller);
-    let outcome: Awaited<ReturnType<CoordinatorWorkspaceRunner>>;
-    try {
-      outcome = await runner({ ...call, tool }, controller.signal);
-    } catch (error) {
-      await poster.finish({
-        kind: 'error',
-        message: boundBrowserError(error instanceof Error ? error.message : String(error)),
-        delivery: 'not_delivered',
-      });
-      return;
-    }
-    if (tool === 'bash' && outcome.isError && outcome.exitCode === undefined) {
-      await poster.finish({
-        kind: 'error',
-        message: boundWorkspaceText(outcome.text),
-        delivery: 'unknown',
-      });
-      return;
-    }
-    await poster.finish({
-      kind: 'done',
-      text: boundWorkspaceText(outcome.text),
-      ...(outcome.exitCode !== undefined ? { exitCode: outcome.exitCode } : {}),
-      ...(outcome.images !== undefined ? { images: outcome.images } : {}),
-    });
-  }
-
   async function handle(call: ComputerCall, controller: AbortController): Promise<void> {
-    if (isCoordinatorWorkspaceTool(call.tool)) {
-      await handleCoordinatorWorkspace(call, controller);
-      return;
-    }
     if (call.tool === 'stage_attachment') {
       await handleStageAttachment(call, controller);
       return;

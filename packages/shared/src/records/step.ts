@@ -16,14 +16,8 @@ export const stepKindSchema = z.enum([
 ]);
 export type StepKind = z.infer<typeof stepKindSchema>;
 
-export const SECRET_STEP_KINDS: readonly StepKind[] = ['build', 'session', 'merge'];
-
 export function isBuildStepKind(kind: StepKind): boolean {
   return kind === 'build' || kind === 'session';
-}
-
-export function stepTakesSecrets(kind: StepKind): boolean {
-  return SECRET_STEP_KINDS.includes(kind);
 }
 
 export const stepRecordSchema = z.object({
@@ -176,13 +170,6 @@ export const STEP_ACTIVITY_PHASES = [
 ] as const;
 export const stepActivityPhaseSchema = z.enum(STEP_ACTIVITY_PHASES);
 export type StepActivityPhase = z.infer<typeof stepActivityPhaseSchema>;
-
-export const PROGRESS_ACTIVITY_PHASES: readonly StepActivityPhase[] = [
-  'thinking',
-  'responding',
-  'tool',
-  'compacting',
-];
 
 export const STALL_AFTER_MS = 15 * 60_000;
 

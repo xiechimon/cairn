@@ -126,6 +126,7 @@ export interface BackupServiceOptions {
   dbPath: string;
   statusPath: string;
   skillsDir?: string;
+  streamsDir?: string;
   backupsDir?: string;
   sqlite: Database.Database;
   encryptionKeyEnv?: string | null;
@@ -219,6 +220,33 @@ function copyDirectoryTree(srcDir: string, destDir: string, fileMode?: number): 
       if (fileMode !== undefined) chmodSync(dest, fileMode);
     }
   }
+}
+
+function installDirectoryAtomically(srcDir: string, destDir: string): void {
+  const parentDir = dirname(destDir);
+  const suffix = `${process.pid}-${randomBytes(4).toString('hex')}`;
+  const stagedDest = join(parentDir, `.${basename(destDir)}.restore-${suffix}`);
+  mkdirSync(parentDir, { recursive: true, mode: 0o700 });
+  try {
+    mkdirSync(stagedDest, { mode: 0o700 });
+    copyDirectoryTree(srcDir, stagedDest, 0o600);
+    chmodSync(stagedDest, 0o700);
+  } catch (error) {
+    // The previous directory has not been touched yet, so a failed copy leaves it intact.
+    rmSync(stagedDest, { recursive: true, force: true });
+    throw error;
+  }
+  const previousDest = join(parentDir, `.${basename(destDir)}.previous-${suffix}`);
+  const hadPrevious = existsSync(destDir);
+  if (hadPrevious) renameSync(destDir, previousDest);
+  try {
+    renameSync(stagedDest, destDir);
+  } catch (error) {
+    if (hadPrevious) renameSync(previousDest, destDir);
+    rmSync(stagedDest, { recursive: true, force: true });
+    throw error;
+  }
+  if (hadPrevious) rmSync(previousDest, { recursive: true, force: true });
 }
 
 function parseSnapshotSummary(raw: string, expectedId: string): BackupSnapshotSummary | null {
@@ -325,6 +353,7 @@ function installVerifiedDirIntoDataDir(
   dataDir: string,
   dbPath: string,
   skillsDir?: string,
+  streamsDir?: string,
   keepHost = false,
 ): void {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -353,6 +382,11 @@ function installVerifiedDirIntoDataDir(
   if (skillsDir !== undefined && existsSync(skillsSrc)) {
     rmSync(skillsDir, { recursive: true, force: true });
     copyDirectoryTree(skillsSrc, skillsDir);
+  }
+
+  const streamsSrc = join(stagedDir, 'streams');
+  if (streamsDir !== undefined && existsSync(streamsSrc)) {
+    installDirectoryAtomically(streamsSrc, streamsDir);
   }
 
   if (!keepHost) {
@@ -794,6 +828,7 @@ export function restoreBackupArchiveToDir(input: {
   targetDataDir: string;
   targetDbPath?: string;
   targetSkillsDir?: string;
+  targetStreamsDir?: string;
 }): BackupManifest {
   assertSnapshotId(input.snapshotId);
   const tarGz = decryptBackupPayload(input.encryptedArchive, input.encryptionKey, input.snapshotId);
@@ -810,6 +845,7 @@ export function restoreBackupArchiveToDir(input: {
       input.targetDataDir,
       input.targetDbPath ?? join(input.targetDataDir, 'server.db'),
       input.targetSkillsDir,
+      input.targetStreamsDir,
     );
     return manifest;
   } finally {
@@ -821,6 +857,7 @@ export function applyPendingRestoreIfAny(
   dataDir: string,
   dbPath: string,
   skillsDir?: string,
+  streamsDir?: string,
   logger?: { info(obj: unknown, msg?: string): void; warn(obj: unknown, msg?: string): void },
 ): string | null {
   const markerPath = join(dataDir, RESTORE_MARKER);
@@ -862,6 +899,7 @@ export function applyPendingRestoreIfAny(
     dataDir,
     dbPath,
     skillsDir,
+    streamsDir,
     record.keepHost === true,
   );
   rmSync(markerPath, { force: true });
@@ -1052,6 +1090,9 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       }
       if (options.skillsDir !== undefined) {
         copyDirectoryTree(options.skillsDir, join(stagingDir, 'skills'), 0o600);
+      }
+      if (options.streamsDir !== undefined) {
+        copyDirectoryTree(options.streamsDir, join(stagingDir, 'streams'), 0o600);
       }
       for (const fileName of DATA_FILES) {
         if (!includeHostIdentity && EXPORT_EXCLUDED_PATHS.includes(fileName)) continue;

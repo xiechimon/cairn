@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { machine } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { t } from '../lib/ui.js';
 
 export const DEAD_TURN_MS = 45_000;
 export const ABANDONED_CLAIM_QUARANTINE_LIMIT = 3;
@@ -63,13 +62,4 @@ export function quotaHoldBackoffMs(holdCount: number): number {
   if (step <= 1) return firstHold;
   if (step < 3) return secondHold;
   return thirdHold;
-}
-
-export function quotaHoldNote(message: string, retryAt: number): string {
-  const when = new Date(retryAt).toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  return t('http.dispatch.quota_hold', { message, when });
 }

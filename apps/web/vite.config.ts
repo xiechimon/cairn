@@ -72,10 +72,22 @@ function whiteboardFonts(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), previewApiReject(), whiteboardFonts()],
-  build:
-    mode === 'fixture'
-      ? { rollupOptions: { input: { main: 'index.html', design: 'design.html' } } }
-      : {},
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/') ||
+            id.includes('/node_modules/scheduler/')
+          ) {
+            return 'react-vendor';
+          }
+        },
+      },
+      ...(mode === 'fixture' ? { input: { main: 'index.html', design: 'design.html' } } : {}),
+    },
+  },
   resolve: {
     alias: [
       { find: '@', replacement: fileURLToPath(new URL('./src', import.meta.url)) },

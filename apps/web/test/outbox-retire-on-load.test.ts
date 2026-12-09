@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mapChiefStream, mapTranscript } from '../src/api/mappers.js';
-import {
-  failedTaskOutbox,
-  unlandedTaskBubbles,
-} from '../src/board/task-outbox.js';
+import { mapChiefStream } from '../src/api/mappers.js';
 import {
   createOutbox,
   type Deliver,
@@ -74,13 +70,10 @@ describe('outbox clientMessageId retirement on server load', () => {
       [sendingKey, 'q-1'],
       [failedKey, 'msg-rollover'],
     ]);
-    expect(unlandedTaskBubbles(box.entries(), 'todo-1', new Set(), knownClientIds)).toEqual([]);
-    expect(unlandedTaskBubbles(box.entries(), 'todo-2', new Set(), knownClientIds)).toEqual([]);
 
     box.landKnown(knownClientIds);
     expect(box.sentKey('q-1')).toBe(sendingKey);
     expect(box.sentKey('msg-rollover')).toBe(failedKey);
-    expect(failedTaskOutbox(box.entries(), 'todo-2')).toEqual([]);
 
     box.settle('build-1', new Set(['q-1']), (e) => e.task?.todoId === 'todo-1');
     box.settle('build-new', new Set(['msg-rollover']), (e) => e.task?.todoId === 'todo-2');
@@ -99,53 +92,6 @@ describe('outbox clientMessageId retirement on server load', () => {
     expect(
       unlandedItems(box.entries(), 'chief-1', new Set(), 'chief-1', null, knownClientIds),
     ).toEqual([]);
-
-    const taskItems = mapTranscript({
-      messages: [
-        {
-          id: 'srv-task-1',
-          role: 'user',
-          content: 'follow up',
-          createdAt: 10,
-          origin: 'user',
-          clientMessageId: 'cm-task-1',
-        },
-      ],
-      hasEarlier: false,
-      steps: [],
-      build: null,
-      todo: {
-        id: 'todo-1',
-        teamId: 'team-1',
-        projectId: 'project-1',
-        title: 'Task',
-        spec: '',
-        phase: 'done',
-        phaseAt: 10,
-        seqNum: 1,
-        orderIndex: 0,
-        assignment: null,
-        agent: null,
-        latestBuildId: 'build-1',
-        lastRunAt: 10,
-        hasChanges: false,
-        hasPlan: false,
-        buildHistory: [],
-        sourceTodo: null,
-        v: 1,
-      },
-      machineName: null,
-      userName: 'Owner',
-      liveThinking: '',
-      activity: null,
-      agentTodo: null,
-      pageTodo: null,
-    });
-    expect(taskItems.find((item) => item.kind === 'user')).toMatchObject({
-      kind: 'user',
-      id: 'srv-task-1',
-      outboxKey: 'cm-task-1',
-    });
 
     const chiefItems = mapChiefStream([
       {

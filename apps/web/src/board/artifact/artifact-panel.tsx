@@ -171,17 +171,18 @@ function ArtifactTab({
   const inline = isInlineArtifactKey(target.key);
   const artifactQ = useArtifactOf(attachmentIdFromKey(target.key), live && !inline);
   const artifact = inline ? null : (artifactQ.data ?? null);
-  const todoQ = useTodo(artifact?.todoId ?? '', live && artifact !== null);
+  const todoArtifact = artifact !== null && artifact.todoId !== '' ? artifact : null;
+  const todoQ = useTodo(todoArtifact?.todoId ?? '', live && todoArtifact !== null);
   const readOnly = inline || todoQ.data?.archivedAt != null;
   if (live && !inline && artifactQ.isPending) {
     return <DelayedArtifactFrame testId="artifact-loading" mode="panel" />;
   }
-  if (artifact?.kind === 'page') {
+  if (todoArtifact?.kind === 'page') {
     return (
       <PageArtifact
-        todoId={artifact.todoId}
-        fileName={artifact.fileName}
-        openedVersionId={artifact.versionId}
+        todoId={todoArtifact.todoId}
+        fileName={todoArtifact.fileName}
+        openedVersionId={todoArtifact.versionId}
         readOnly={readOnly}
         sendComments={sendComments}
       />
@@ -190,7 +191,7 @@ function ArtifactTab({
   return (
     <FileArtifact
       target={target}
-      artifact={artifact}
+      artifact={todoArtifact}
       readOnly={readOnly}
       sendComments={sendComments}
     />

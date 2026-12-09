@@ -46,26 +46,6 @@ for (const width of [360, 390]) {
       expect(overflow).toBeLessThanOrEqual(0);
     });
 
-    test('M3 detail: compact header controls and 44px composer controls', async ({ page }) => {
-      await page.goto(DETAIL_REVIEW);
-      const headControls: Locator[] = [
-        page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }),
-        page.getByTestId('side-chat').getByRole('button', { name: '关闭' }),
-      ];
-      for (const control of headControls) {
-        const box = (await control.boundingBox()) as { height: number };
-        expect(box.height, `${control} height`).toBe(32);
-      }
-      for (const cls of ['.composer-tool', '.composer-send']) {
-        const box = (await page.locator(cls).first().boundingBox()) as { height: number };
-        expect(box.height, `${cls} 高度`).toBeGreaterThanOrEqual(44);
-      }
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      );
-      expect(overflow).toBeLessThanOrEqual(0);
-    });
-
     test('M5 搜索面板：整面板留在视口内，Esc 可关', async ({ page }) => {
       await page.goto('/app');
       await page.keyboard.press('Control+k');
@@ -107,14 +87,6 @@ for (const width of [360, 390]) {
         });
         expect(report, url).toEqual([]);
       }
-    });
-
-    test('M7 completion leaves no merge dialog on a narrow screen', async ({ page }) => {
-      await page.goto(DETAIL_REVIEW);
-      await page.getByTestId('side-chat').getByRole('button', { name: '更多操作…' }).click();
-      await expect(page.getByRole('menuitem', { name: '完成' })).toBeDisabled();
-      await expect(page.getByRole('dialog', { name: '完成任务' })).toHaveCount(0);
-      await expect(page.getByTestId('side-chat')).toBeVisible();
     });
   });
 }

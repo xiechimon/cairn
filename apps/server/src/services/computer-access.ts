@@ -1,7 +1,14 @@
 import { chiefIdFormat, isChiefConversationId } from '@cairn/shared';
-import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chief, chiefThread, computer, type computerCall, step, user } from '../db/schema.js';
+import {
+  chief,
+  chiefThread,
+  computer,
+  type computerCall,
+  coordinatorInput,
+  user,
+} from '../db/schema.js';
 
 export type ComputerRow = typeof computer.$inferSelect;
 
@@ -34,28 +41,34 @@ export function computerCallOwnerUserId(
   db: Db,
   call: typeof computerCall.$inferSelect,
 ): string | undefined {
-  const owners = db
+  // In-server Coordinator turns are durable in `coordinator_input`; their
+  // `stepId` is the identity carried by computer calls. Resolve exactly one
+  // canonical owner and keep every mismatch fail-closed.
+  const input = db
+    .select({ threadId: coordinatorInput.threadId })
+    .from(coordinatorInput)
+    .where(and(eq(coordinatorInput.stepId, call.stepId), eq(coordinatorInput.kind, 'initial')))
+    .orderBy(desc(coordinatorInput.createdAt), desc(coordinatorInput.id))
+    .limit(2)
+    .all();
+  if (input.length !== 1) return undefined;
+  const threadId = input[0]?.threadId;
+  if (threadId === undefined || !isChiefConversationId(threadId)) return undefined;
+  const owner = db
     .select({
       userId: chief.userId,
       chiefId: chief.id,
       chiefTeamId: chief.teamId,
       threadUserId: chiefThread.userId,
       threadTeamId: chiefThread.teamId,
-      threadId: chiefThread.id,
-      kind: step.kind,
     })
-    .from(step)
-    .innerJoin(chiefThread, eq(chiefThread.id, step.buildId))
+    .from(chiefThread)
     .innerJoin(chief, eq(chief.id, chiefThread.chiefId))
     .innerJoin(user, eq(user.id, chief.userId))
-    .where(eq(step.id, call.stepId))
-    .all();
-  if (owners.length !== 1) return undefined;
-  const owner = owners[0];
+    .where(eq(chiefThread.id, threadId))
+    .get();
   if (
-    !owner?.userId ||
-    owner.kind !== 'chief' ||
-    !isChiefConversationId(owner.threadId) ||
+    owner === undefined ||
     owner.chiefTeamId !== call.teamId ||
     owner.threadTeamId !== call.teamId ||
     owner.threadUserId !== owner.userId ||

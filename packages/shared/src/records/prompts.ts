@@ -201,21 +201,6 @@ export function appendDecisionsNote(
 export const ANSWERS_CONTINUE_PROMPT =
   'Your questions have been answered; the answers are in this message. Continue the task with them.';
 
-export function renderAnswers(answers: readonly { requestId: string; text: string }[]): string {
-  return answers
-    .map((answer) => `Answer to your question ${answer.requestId}:\n${answer.text}`)
-    .join('\n\n');
-}
-
-export function appendAnswers(
-  prompt: string,
-  answers: readonly { requestId: string; text: string }[],
-): string {
-  const rendered = renderAnswers(answers);
-  if (rendered === '') return prompt;
-  return prompt === '' ? rendered : `${prompt}\n\n${rendered}`;
-}
-
 export const TRANSCRIPT_PROMPT_ROW_ID_PREFIX = 'user-';
 
 export function transcriptPromptRowId(stepId: string): string {
@@ -441,23 +426,6 @@ export const MERGED_PR_GUARD_PROMPT_SHAPE = {
   head: '已合并 PR 守卫：本任务此前已有已合并的 PR #',
   tail: '。不要再开新的 Pull Request——该 PR 已把改动合入默认分支，再开就是重复交付；本步及后续步都不要调用 gh pr create，如确有改动，在会话分支上提交并推送即可。',
 } as const;
-
-export function buildMergedPrGuardInstruction(input: {
-  prNumber: number;
-  prUrl: string | null;
-}): string {
-  const url = input.prUrl !== null ? `（${input.prUrl}）` : '';
-  return `${MERGED_PR_GUARD_PROMPT_SHAPE.head}${input.prNumber}${url}${MERGED_PR_GUARD_PROMPT_SHAPE.tail}`;
-}
-
-export function appendMergedPrGuard(
-  prompt: string,
-  input: { prNumber: number; prUrl: string | null },
-): string {
-  if (prompt.includes(MERGED_PR_GUARD_PROMPT_SHAPE.head)) return prompt;
-  const instruction = buildMergedPrGuardInstruction(input);
-  return prompt === '' ? instruction : `${prompt}\n${instruction}`;
-}
 
 const OVERLAP_LOOKUP = [
   'Before planning, creating a ticket, starting a build, or opening a PR, check open issues, open PRs, and PRs merged in the last 7 days using title and body terms, including alternative wording for the same ask.',

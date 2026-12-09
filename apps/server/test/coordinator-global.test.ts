@@ -1,11 +1,11 @@
-import { and, eq, isNull, like, not } from 'drizzle-orm';
+import { and, asc, eq, isNull, like, not } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
 import {
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   project as projectTable,
   schedule as scheduleTable,
-  step as stepTable,
   team as teamTable,
   todo as todoTable,
 } from '../src/db/schema.js';
@@ -106,11 +106,11 @@ function seedThread(id: string, over: { archivedAt?: number; projectId?: string 
 function chiefPrompts(threadId: string): string[] {
   return H.s.db
     .select()
-    .from(stepTable)
-    .where(eq(stepTable.buildId, threadId))
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, threadId))
+    .orderBy(asc(coordinatorInput.createdAt))
     .all()
-    .filter((s) => s.kind === 'chief')
-    .map((s) => s.prompt ?? '');
+    .map((s) => s.content);
 }
 
 async function archive(projectId: string) {
@@ -274,52 +274,6 @@ describe('Coordinator page cursor and project tags', () => {
     expect(past.nextCursor).toBeNull();
   });
 
-  test('rows written during a turn carry that turn project, even with another turn queued', async () => {
-    const site = await postProject(H.s.app, 'cairn-site');
-    const a = ((await (await sendToCoordinator('plan demo', H.projectId)).json()) as SendReply)
-      .message.id;
-    const b = ((await (await sendToCoordinator('plan the site', site)).json()) as SendReply).message
-      .id;
-    const status = (id: string, value: 'claimed' | 'done') =>
-      H.s.db
-        .update(stepTable)
-        .set({ status: value, claimedAt: Date.now() })
-        .where(eq(stepTable.id, id))
-        .run();
-    status(a, 'claimed');
-    upsertChiefMessage(H.s.db, {
-      id: `user-${a}`,
-      threadId: H.threadId,
-      role: 'user',
-      content: 'p',
-      createdAt: Date.now() + 10,
-    });
-    upsertChiefMessage(H.s.db, {
-      id: 'reply-a',
-      threadId: H.threadId,
-      role: 'assistant',
-      content: 'r',
-      createdAt: Date.now() + 11,
-    });
-    status(a, 'done');
-    await new Promise((resolve) => setTimeout(resolve, 2));
-    status(b, 'claimed');
-    upsertChiefMessage(H.s.db, {
-      id: 'reply-b',
-      threadId: H.threadId,
-      role: 'assistant',
-      content: 'r',
-      createdAt: Date.now() + 12,
-    });
-    const page = await readCoordinator();
-    const tags = new Map(page.messages.map((m) => [m.id, m.projectId]));
-    expect(tags.get(a)).toBe(H.projectId);
-    expect(tags.get(`user-${a}`)).toBe(H.projectId);
-    expect(tags.get('reply-a')).toBe(H.projectId);
-    expect(tags.get(b)).toBe(site);
-    expect(tags.get('reply-b')).toBe(site);
-  });
-
   test('rows of a wake turn stay untagged even after a later tagged user message', async () => {
     const wake = enqueueChiefStep(H.s.svc, H.threadId, {
       prompt: 'gate facts',
@@ -327,11 +281,6 @@ describe('Coordinator page cursor and project tags', () => {
       provenance: 'watch:test',
       ownerMessageIds: [],
     });
-    H.s.db
-      .update(stepTable)
-      .set({ status: 'claimed', claimedAt: Date.now() })
-      .where(eq(stepTable.id, wake))
-      .run();
     await sendToCoordinator('meanwhile, demo', H.projectId);
     upsertChiefMessage(H.s.db, {
       id: 'wake-reply',
@@ -357,13 +306,7 @@ describe('Coordinator page cursor and project tags', () => {
   });
 
   test('rows written between turns are not attributed to the finished turn, and explicit null stays null', async () => {
-    const a = ((await (await sendToCoordinator('plan demo', H.projectId)).json()) as SendReply)
-      .message.id;
-    H.s.db
-      .update(stepTable)
-      .set({ status: 'done', claimedAt: Date.now(), finishedAt: Date.now() })
-      .where(eq(stepTable.id, a))
-      .run();
+    await sendToCoordinator('plan demo', H.projectId);
     upsertChiefMessage(H.s.db, {
       id: 'wake-report',
       threadId: H.threadId,
@@ -389,7 +332,10 @@ describe('Coordinator page cursor and project tags', () => {
   });
 
   test('a worker report carries its task project', async () => {
-    const created = (await relay('create_todo', ownerTodo('watched'))) as { id: string };
+    const created = (await relay('create_todo', {
+      ...ownerTodo('watched'),
+      start: false,
+    })) as { id: string };
     await relay('watch_todos', { todoIds: [created.id] });
     H.s.db.update(todoTable).set({ phase: 'done' }).where(eq(todoTable.id, created.id)).run();
     const deps = { db: H.s.db, hub: H.s.hub, user: H.s.user };
@@ -513,8 +459,11 @@ describe('archived projects stay read-only for the Coordinator', () => {
     expect(chiefPrompts(old)).toEqual([]);
   });
 
-  test('archive_todos ends an unfinished task as archived, unarchive_todos reopens it, unknown ids are skipped', async () => {
-    const created = (await relay('create_todo', ownerTodo('put away'))) as { id: string };
+  test('archive_todos ends an unfinished task as archived, unarchive_todos unarchives it, unknown ids are skipped', async () => {
+    const created = (await relay('create_todo', {
+      ...ownerTodo('put away'),
+      start: false,
+    })) as { id: string };
     const out = (await relay('archive_todos', { todoIds: [created.id, 'nope'] })) as {
       archived: string[];
       skipped: string[];
@@ -526,17 +475,17 @@ describe('archived projects stay read-only for the Coordinator', () => {
     expect(archived?.phase).toBe('closed');
     const back = (await relay('unarchive_todos', { todoIds: [created.id] })) as {
       unarchived: string[];
-      started: string[];
     };
     expect(back.unarchived).toEqual([created.id]);
-    expect(back.started).toEqual([created.id]);
     const reopened = getTodo({ db: H.s.db }, created.id);
     expect(reopened?.archivedAt).toBeNull();
-    expect(reopened?.phase).toBe('queued');
   });
 
   test('Coordinator tool writes targeting an archived project are refused; reads still work', async () => {
-    const created = (await relay('create_todo', ownerTodo('kept'))) as { id: string };
+    const created = (await relay('create_todo', {
+      ...ownerTodo('kept'),
+      start: false,
+    })) as { id: string };
     await archive(H.projectId);
     await expect(relay('create_todo', ownerTodo('new'))).rejects.toThrow(/archived/);
     await expect(relay('archive_todos', { todoIds: [created.id] })).rejects.toThrow(/archived/);
@@ -551,12 +500,15 @@ describe('archived projects stay read-only for the Coordinator', () => {
       relay('save_memory', { scope: H.projectId, file: 't', content: 'c' }),
     ).rejects.toThrow(/archived/);
     const other = await postProject(H.s.app, 'cairn-site');
-    const otherTodo = (await relay('create_todo', ownerTodo('other', other))) as { id: string };
+    const otherTodo = (await relay('create_todo', {
+      ...ownerTodo('other', other),
+      start: false,
+    })) as { id: string };
     await expect(
       relay('update_todo', { todoId: otherTodo.id, projectId: H.projectId }),
     ).rejects.toThrow(/archived/);
     const row = H.s.db.select().from(todoTable).where(eq(todoTable.id, created.id)).get();
-    expect([row?.title, row?.phase]).toEqual(['kept', 'queued']);
+    expect([row?.title, row?.phase]).toEqual(['kept', 'todo']);
     const listed = (await relay('todos', { projectId: H.projectId })) as unknown;
     expect(JSON.stringify(listed)).toContain(created.id);
   });

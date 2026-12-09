@@ -37,7 +37,7 @@ const REMINDER_SKILL_KEYWORDS = [
   'alarm',
 ];
 
-const REMINDER_TOOL_HINT = 'set_wake（到点回头核实汇报）/ schedule_todo（定时重跑任务）';
+const REMINDER_TOOL_HINT = 'automations（到点回头核实或定时重跑任务）';
 
 function matchReminderSkills(installed: RouteSkillRef[]): RouteSkillRef[] {
   return installed

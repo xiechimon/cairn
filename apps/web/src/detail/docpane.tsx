@@ -1,13 +1,7 @@
-import type { DiffFileContent } from '@cairn/shared';
 import { cn } from 'cn';
 import { useMemo } from 'react';
-import { useBuildChangeFile } from '../api/hooks.js';
-import { useLiveData } from '../api/provider.js';
-import { Button } from '../components/ui/button.js';
-import { Empty } from '../components/ui/empty.js';
-import type { DiffFile, DocBlock, DocSegment } from '../fixtures/records.js';
+import type { DiffFile } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
-import { Segments } from './segments.js';
 import { computeHunkWordDiff } from './word-diff.js';
 
 const HUNK_RANGE = /^@@ -(\d+)(?:,(\d+))? /;
@@ -41,48 +35,27 @@ const WORD_SKIN: Record<string, string> = {
   del: 'bg-(--diff-del-word-bg)',
 };
 
-type FullFileView =
-  | { kind: 'hidden' }
-  | { kind: 'loading' }
-  | { kind: 'error' }
-  | { kind: 'binary' }
-  | { kind: 'text'; content: string };
+type FullFileView = { kind: 'hidden' } | { kind: 'binary' } | { kind: 'text'; content: string };
 
-function deriveFullFileView(
-  fetchLive: boolean,
-  showFull: boolean,
-  fixtureContent: string | null,
-  file: { isError: boolean; data: DiffFileContent | undefined },
-): FullFileView {
+function deriveFullFileView(showFull: boolean, fixtureContent: string | null): FullFileView {
   if (!showFull) return { kind: 'hidden' };
-  if (!fetchLive) {
-    return fixtureContent !== null ? { kind: 'text', content: fixtureContent } : { kind: 'binary' };
-  }
-  if (file.isError) return { kind: 'error' };
-  if (file.data === undefined) return { kind: 'loading' };
-  return file.data.encoding === 'base64'
-    ? { kind: 'binary' }
-    : { kind: 'text', content: file.data.content };
+  return fixtureContent !== null ? { kind: 'text', content: fixtureContent } : { kind: 'binary' };
 }
 
 export function DiffFileBody({
   file,
-  buildId,
   showFull,
   wrap = false,
   glance = false,
 }: {
   file: DiffFile;
-  buildId: string | null;
+  buildId?: string | null;
   showFull: boolean;
   wrap?: boolean;
   glance?: boolean;
 }) {
   const { t } = useI18n();
-  const { live } = useLiveData();
-  const fetchLive = live && buildId != null;
-  const fullQ = useBuildChangeFile(buildId, showFull ? file.path : null, fetchLive);
-  const full = deriveFullFileView(fetchLive, showFull, file.fullContent ?? null, fullQ);
+  const full = deriveFullFileView(showFull, file.fullContent ?? null);
   const wordDiffs = useMemo(
     () => file.hunks.map((hunk) => computeHunkWordDiff(hunk.lines)),
     [file.hunks],
@@ -198,109 +171,11 @@ export function DiffFileBody({
             ))}
         </div>
       )}
-      {(full.kind === 'loading' || full.kind === 'error' || full.kind === 'binary') && (
+      {full.kind === 'binary' && (
         <div className="flex items-center gap-2 py-2 pr-3 pl-18 font-mono text-code leading-4 text-(--text-tertiary)">
-          <span>
-            {full.kind === 'loading'
-              ? t('加载中…')
-              : full.kind === 'error'
-                ? t('文件加载失败')
-                : t('二进制文件暂不支持预览')}
-          </span>
-          {full.kind === 'error' && (
-            <Button
-              variant="ghost"
-              size="xs"
-              className="h-6 px-2 text-meta"
-              onClick={() => void fullQ.refetch()}
-            >
-              {t('重试')}
-            </Button>
-          )}
+          <span>{t('二进制文件暂不支持预览')}</span>
         </div>
       )}
     </>
-  );
-}
-
-function docBlockClass(kind: string, first: boolean): string {
-  const base = 'text-card-title break-words text-(--foreground)';
-  if (kind === 'para') return `${base}${first ? '' : ' mt-2'}`;
-  if (kind === 'bullet') return `${base} relative mt-1 pl-4`;
-  return `${base} ${first ? 'mt-0' : 'mt-6'} mb-1.5 text-meta font-medium text-(--text-tertiary)`;
-}
-
-function inlineCodeMarkdown(text: string): string {
-  if (!text.includes('`')) return `\`${text}\``;
-  return `\`\` ${text} \`\``;
-}
-
-function docSegmentToMarkdown(seg: DocSegment): string {
-  let out: string;
-  if (seg.style === 'break') return '\n';
-  if (seg.style === 'code' || seg.style === 'link') out = inlineCodeMarkdown(seg.text);
-  else if (seg.style === 'strong') out = `**${seg.text}**`;
-  else if (seg.style === 'anchor') {
-    const label = seg.strong === true ? `**${seg.text}**` : seg.text;
-    out = seg.href !== undefined ? `[${label}](${seg.href})` : label;
-  } else if (seg.style === 'attachment') {
-    out = seg.attachmentKey != null ? `[${seg.text}](${seg.attachmentKey})` : seg.text;
-  } else out = seg.text;
-  if (seg.del === true) out = `~~${out}~~`;
-  if (seg.em === true) out = `*${out}*`;
-  return out;
-}
-
-export function docBlocksToMarkdown(doc: readonly DocBlock[]): string {
-  if (doc.length === 0) return '';
-  const parts: string[] = [];
-  for (let i = 0; i < doc.length; i++) {
-    const block = doc[i];
-    if (block === undefined) continue;
-    const text = block.segments.map(docSegmentToMarkdown).join('');
-    const rendered =
-      block.kind === 'head'
-        ? `## ${text}`
-        : block.kind === 'bullet'
-          ? `- ${text.replaceAll('\n', '\n  ')}`
-          : text;
-    if (i > 0) {
-      const prev = doc[i - 1];
-      parts.push(prev?.kind === 'bullet' && block.kind === 'bullet' ? '\n' : '\n\n');
-    }
-    parts.push(rendered);
-  }
-  return parts.join('');
-}
-
-export function DocPane({ doc }: { doc: DocBlock[] | undefined }) {
-  const { t } = useI18n();
-  return (
-    <section className="doc-pane flex min-h-0 flex-1 flex-col" data-testid="doc-pane">
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="px-3.5 pt-2 pb-4" data-testid="doc-body">
-          {doc == null ? (
-            <Empty className="h-24 flex-none p-0 text-meta text-(--text-tertiary)">
-              {t('暂无方案')}
-            </Empty>
-          ) : (
-            doc.map((block, i) => (
-              <p
-                key={i}
-                className={cn(`doc-block--${block.kind}`, docBlockClass(block.kind, i === 0))}
-              >
-                {block.kind === 'bullet' && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-2.5 left-1 size-1 rounded-full bg-(--text-tertiary)"
-                  />
-                )}
-                <Segments segments={block.segments} codeClassName="doc-code" />
-              </p>
-            ))
-          )}
-        </div>
-      </div>
-    </section>
   );
 }

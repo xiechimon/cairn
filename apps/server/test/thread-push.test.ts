@@ -4,26 +4,16 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import webpush from 'web-push';
 import {
   build,
-  gateState,
   plan,
   project,
   pushDigestItem,
   pushSubscription,
   schedule,
-  step,
   todo,
 } from '../src/db/schema.js';
-import {
-  applyStepFailure,
-  applyStoppedStep,
-  finishTodoDone,
-  prepareStopForDone,
-} from '../src/services/builds.js';
 import { upsertMessage } from '../src/services/machine-deps.js';
-import { createScheduler } from '../src/services/scheduler.js';
 import { createTodo, getTodo, setTodoPhase } from '../src/services/todos.js';
 import { bootServer, req } from './helpers.js';
-import { insertStepFixture } from './step-groups-fixture.js';
 
 function world(
   input: { triggerSource?: TriggerSource; sourceKind?: TodoSourceKind; userStarted?: boolean } = {},
@@ -96,42 +86,14 @@ afterEach(() => vi.restoreAllMocks());
 
 const sources = [null, 'github-issue', 'github-issue-self'] as const;
 const terminalCases = (['user', 'chief', 'schedule'] as const).flatMap((triggerSource) =>
-  sources.flatMap((sourceKind) =>
-    [true, false].map((retriesExhausted) => ({ triggerSource, sourceKind, retriesExhausted })),
-  ),
+  sources.map((sourceKind) => ({ triggerSource, sourceKind })),
 );
-
-function exhaustRetries(s: ReturnType<typeof world>): void {
-  s.db
-    .update(build)
-    .set({
-      prevPhase: 'failed',
-      retryParkReason: 'auth',
-      errorMessage: 'Task parked: authentication failed. Open the task to see the error.',
-    })
-    .where(eq(build.id, 'build'))
-    .run();
-}
 
 describe('terminal thread push routing (#1784: push only when a human is needed)', () => {
   test.each(terminalCases)(
-    'done never pushes: $triggerSource / $sourceKind',
+    'failed never pushes to the person, the Coordinator owns it: $triggerSource / $sourceKind',
     ({ triggerSource, sourceKind }) => {
       const s = world({ triggerSource, ...(sourceKind ? { sourceKind } : {}) });
-      const send = vi
-        .spyOn(webpush, 'sendNotification')
-        .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-      finishTodoDone(s.svc, s.record.id, 'build');
-      expect(send).not.toHaveBeenCalled();
-      expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
-    },
-  );
-
-  test.each(terminalCases)(
-    'failed never pushes to the person, the Coordinator owns it: $triggerSource / $sourceKind / exhausted=$retriesExhausted',
-    ({ triggerSource, sourceKind, retriesExhausted }) => {
-      const s = world({ triggerSource, ...(sourceKind ? { sourceKind } : {}) });
-      if (retriesExhausted) exhaustRetries(s);
       const send = vi
         .spyOn(webpush, 'sendNotification')
         .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
@@ -157,96 +119,6 @@ describe('terminal thread push routing (#1784: push only when a human is needed)
     expect(send).not.toHaveBeenCalled();
     expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
   });
-
-  test('a failure another member scheduled does not push to this user', () => {
-    const s = world();
-    exhaustRetries(s);
-    insertStepFixture(s.db, {
-      id: 'other',
-      buildId: 'build',
-      kind: 'build',
-      status: 'failed',
-      scheduledBy: 'someone-else',
-      createdAt: Date.now(),
-    });
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    setTodoPhase(s.svc, s.record.id, 'failed');
-    expect(send).not.toHaveBeenCalled();
-  });
-});
-
-test('a one-shot user schedule completing does not push (#1784)', () => {
-  const s = world({ triggerSource: 'schedule', userStarted: false });
-  s.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, s.record.id)).run();
-  s.db
-    .insert(schedule)
-    .values({
-      id: 'once',
-      teamId: s.team.id,
-      projectId: 'project',
-      todoId: s.record.id,
-      kind: 'once',
-      at: Date.now() - 1,
-      nextRunAt: Date.now() - 1,
-      tz: 'UTC',
-      createdBy: s.user.id,
-    })
-    .run();
-  const scheduler = createScheduler(s.svc, { tickMs: 15_000 });
-  scheduler.tick();
-  scheduler.stop();
-  s.db.delete(schedule).where(eq(schedule.id, 'once')).run();
-  const current = s.db.select().from(todo).where(eq(todo.id, s.record.id)).get();
-  if (current?.latestBuildId == null) throw new Error('Missing scheduled build');
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-  setTodoPhase(s.svc, s.record.id, 'building');
-  finishTodoDone(s.svc, s.record.id, current.latestBuildId);
-  expect(send).not.toHaveBeenCalled();
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
-});
-
-test('manual completion does not push to its operator', async () => {
-  const s = world();
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-  expect((await req(s.app, 'PATCH', `/api/todos/${s.record.id}`, { phase: 'done' })).status).toBe(
-    200,
-  );
-  expect((await req(s.app, 'PATCH', `/api/todos/${s.record.id}`, { phase: 'done' })).status).toBe(
-    200,
-  );
-  expect(send).not.toHaveBeenCalled();
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
-});
-
-test('completion reserved until a claimed step stops does not push to its operator', () => {
-  const s = world();
-  s.db
-    .insert(step)
-    .values({
-      id: 'claimed',
-      buildId: 'build',
-      kind: 'build',
-      status: 'claimed',
-      createdAt: Date.now(),
-    })
-    .run();
-  const send = vi
-    .spyOn(webpush, 'sendNotification')
-    .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-  expect(prepareStopForDone(s.svc, s.record.id, { actor: 'person', reason: 'test stop' })).toEqual({
-    state: 'stopping',
-  });
-  expect(send).not.toHaveBeenCalled();
-  applyStoppedStep(s.svc, 'claimed');
-  applyStoppedStep(s.svc, 'claimed');
-  expect(send).not.toHaveBeenCalled();
-  expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
 });
 
 describe('human attention push', () => {
@@ -309,30 +181,6 @@ describe('human attention push', () => {
     upsertMessage(s.svc, row);
     upsertMessage(s.svc, row);
     expect(send).not.toHaveBeenCalled();
-    setTodoPhase(s.svc, s.record.id, 'done');
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  test('an unattended failure whose error requests a human goes to the Coordinator, not a push', () => {
-    const s = world({ triggerSource: 'schedule', userStarted: false });
-    s.db
-      .insert(step)
-      .values({
-        id: 'step',
-        buildId: 'build',
-        kind: 'build',
-        status: 'claimed',
-        createdAt: Date.now(),
-      })
-      .run();
-    const row = s.db.select().from(step).where(eq(step.id, 'step')).get();
-    if (!row) throw new Error('Missing step');
-    const send = vi
-      .spyOn(webpush, 'sendNotification')
-      .mockResolvedValue({ statusCode: 201, body: '', headers: {} });
-    applyStepFailure(s.svc, row, '转人工处理: blocked on an owner decision');
-    expect(send).not.toHaveBeenCalled();
-    expect(s.db.select().from(pushDigestItem).all()).toHaveLength(0);
   });
 });
 

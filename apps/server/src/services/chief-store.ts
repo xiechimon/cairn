@@ -5,12 +5,11 @@ import {
   mailSharedTranscript,
   newChiefThreadId,
   redactPostContent,
-  TRANSCRIPT_PROMPT_ROW_ID_PREFIX,
 } from '@cairn/shared';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import type { CommitEffects } from '../db/commit-effects.js';
-import { chief, chiefMessage, chiefThread, type MessageFileSource, step } from '../db/schema.js';
+import { chief, chiefMessage, chiefThread, type MessageFileSource } from '../db/schema.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { HttpError } from '../lib/errors.js';
 import { newUuidv7, nowMs } from '../lib/ids.js';
@@ -19,7 +18,6 @@ import { chiefRowOf, existingCoordinatorThread } from './chief-rows.js';
 import type { ConversationStreamHub, TeamStreamHub } from './events.js';
 import { resolveFileSource } from './file-source.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
-import { stepScopeProjectId } from './picked-project.js';
 import { chiefRemoteTools } from './routing-rules.js';
 
 export interface ChiefDeps extends CommitEffects {
@@ -132,22 +130,15 @@ export function coordinatorThreadRow(deps: ChiefDeps, chiefRow: ChiefRow): Threa
 }
 
 function writingTurnProjectId(db: Db, row: { id: string; threadId: string }): string | null {
-  const turn = row.id.startsWith(TRANSCRIPT_PROMPT_ROW_ID_PREFIX)
-    ? db
-        .select({ prompt: step.prompt, scopeProjectId: step.scopeProjectId })
-        .from(step)
-        .where(eq(step.id, row.id.slice(TRANSCRIPT_PROMPT_ROW_ID_PREFIX.length)))
-        .get()
-    : db
-        .select({ prompt: step.prompt, scopeProjectId: step.scopeProjectId })
-        .from(step)
-        .where(
-          and(eq(step.buildId, row.threadId), eq(step.kind, 'chief'), eq(step.status, 'claimed')),
-        )
-        .orderBy(desc(step.claimedAt), sql`rowid desc`)
-        .limit(1)
-        .get();
-  return turn === undefined ? null : stepScopeProjectId(turn);
+  // The per-turn scope used to live on the retired step row; the thread's project is the
+  // surviving attribution for messages written without an explicit project.
+  return (
+    db
+      .select({ projectId: chiefThread.projectId })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, row.threadId))
+      .get()?.projectId ?? null
+  );
 }
 
 function scrubMailFenceContent(content: unknown): unknown {

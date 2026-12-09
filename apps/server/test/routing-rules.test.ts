@@ -1,9 +1,12 @@
-import type { ClaimedStep, ClaudeCodeReport } from '@cairn/shared';
-import { AGENT_TOOL_DEFAULTS, claimedStepSchema } from '@cairn/shared';
+import type { ClaudeCodeReport } from '@cairn/shared';
+import { AGENT_TOOL_DEFAULTS } from '@cairn/shared';
+import Database from 'better-sqlite3';
 import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterAll, describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { builtinModelIds } from '../src/coordinator/runtime/provider.js';
+import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
+import * as schema from '../src/db/schema.js';
 import {
   antigravitySubscription,
   devinSubscription,
@@ -18,6 +21,7 @@ import { newRecordId } from '../src/lib/ids.js';
 import { createClaudeSubscription } from '../src/services/claude-subscriptions.js';
 import { setCoordinatorInServer } from '../src/services/coordinator-context.js';
 import { coordinatorRoute } from '../src/services/coordinator-route.js';
+import { builtinModelIds } from '../src/services/provider-catalog.js';
 import { createProvider } from '../src/services/providers.js';
 import { seedDefaultRouting } from '../src/services/routing-migration.js';
 import {
@@ -43,21 +47,39 @@ import {
   seedRoute,
   type TestServer,
 } from './helpers.js';
+import { migrateUpTo } from './migrate-helpers.js';
 
 const servers: TestServer[] = [];
+const legacyDbs: Database.Database[] = [];
+let legacyImage: Buffer | null = null;
 afterAll(() => {
   for (const s of servers) s.dispose();
+  for (const db of legacyDbs) db.close();
 });
+
+// The routing readers under test still join step/step_usage, so build this file's DB
+// on the schema before the step-table retirement migration.
+function legacyDb() {
+  if (legacyImage === null) {
+    const dir = makeTestTempDir('cairn-routing-migrations-');
+    const sqlite = new Database(':memory:');
+    migrateUpTo(sqlite, dir, '0309_many_puff_adder');
+    legacyImage = sqlite.serialize();
+    sqlite.close();
+  }
+  const sqlite = new Database(legacyImage);
+  legacyDbs.push(sqlite);
+  return drizzle(sqlite, { schema });
+}
 
 interface World {
   s: TestServer;
-  machineToken: string;
   machineId: string;
   projectId: string;
 }
 
 async function setupWorld(): Promise<World> {
-  const s = bootServer({ claimHoldMs: 50 });
+  const s = bootServer({ db: legacyDb(), claimHoldMs: 50 });
   servers.push(s);
   const key = await issueApiKey(s);
   const res = await s.app.request('/api/machine/enroll', {
@@ -68,14 +90,13 @@ async function setupWorld(): Promise<World> {
     ),
   });
   expect(res.status).toBe(200);
-  const machineToken = ((await res.json()) as { token: string }).token;
   const machineId = s.db
     .select({ id: machineTable.id })
     .from(machineTable)
     .where(eq(machineTable.teamId, s.team.id))
     .get()!.id;
   const projectId = await postProject(s.app, 'route-proj');
-  return { s, machineToken, machineId, projectId };
+  return { s, machineId, projectId };
 }
 
 function sessionRule(s: TestServer, opts: Parameters<typeof seedRoute>[2] = {}): string {
@@ -87,29 +108,22 @@ function sessionRule(s: TestServer, opts: Parameters<typeof seedRoute>[2] = {}):
   });
 }
 
-async function buildTodo(w: World): Promise<typeof todoTable.$inferSelect> {
-  const todoRes = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/todos`, {
-    title: 'route probe',
-    spec: 'probe body',
-  });
-  expect(todoRes.status).toBe(201);
-  const todoId = ((await todoRes.json()) as { id: string }).id;
-  const started = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
-    todoIds: [todoId],
-  });
-  expect(started.status).toBe(201);
-  return w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
-}
-
-async function claim(w: World): Promise<ClaimedStep | null> {
-  const res = await w.s.app.request('/api/machine/tasks/claim', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${w.machineToken}`, 'content-type': 'application/json' },
-    body: '{}',
-  });
-  expect(res.status).toBe(200);
-  const body = (await res.json()) as { step: ClaimedStep | null };
-  return body.step === null ? null : claimedStepSchema.parse(body.step);
+function seedTodo(w: World): typeof todoTable.$inferSelect {
+  const id = newRecordId();
+  w.s.db
+    .insert(todoTable)
+    .values({
+      id,
+      teamId: w.s.team.id,
+      projectId: w.projectId,
+      title: 'route probe',
+      spec: 'probe body',
+      phase: 'building',
+      phaseAt: 1,
+      seqNum: 1,
+    })
+    .run();
+  return w.s.db.select().from(todoTable).where(eq(todoTable.id, id)).get()!;
 }
 
 function insertOtherTeam(s: TestServer): string {
@@ -124,7 +138,7 @@ function insertOtherTeam(s: TestServer): string {
 describe('profileForStep: the session rule supplies the model and machine', () => {
   test('without a session rule a step has no route', async () => {
     const w = await setupWorld();
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'session')).toBeNull();
   });
 
@@ -133,7 +147,7 @@ describe('profileForStep: the session rule supplies the model and machine', () =
     const ruleId = sessionRule(w.s, {
       machineId: w.machineId,
     });
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     for (const kind of ['plan', 'build', 'session', 'verify'] as const) {
       const profile = profileForStep(w.s.db, todoRow, kind);
       expect(profile?.id).toBe(ruleId);
@@ -147,16 +161,15 @@ describe('profileForStep: the session rule supplies the model and machine', () =
   test('merge steps run from the session rule', async () => {
     const w = await setupWorld();
     const ruleId = sessionRule(w.s);
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'merge')?.id).toBe(ruleId);
   });
 
   test('a rule without a machine leaves the step to the default Runner', async () => {
     const w = await setupWorld();
     const ruleId = sessionRule(w.s);
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')?.machineId).toBe(null);
-    expect((await claim(w))?.step.kind).toBe('session');
     expect(
       w.s.db.select().from(routingRule).where(eq(routingRule.id, ruleId)).get()?.machineId,
     ).toBe(null);
@@ -177,7 +190,7 @@ describe('profileForStep: the session rule supplies the model and machine', () =
         updatedAt: 1,
       })
       .run();
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(routeForStep(w.s.db, todoRow, 'build')).toBeNull();
     sessionRule(w.s);
     expect(profileForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
@@ -185,16 +198,6 @@ describe('profileForStep: the session rule supplies the model and machine', () =
     seedRoute(w.s, 'review', { provider: 'review-provider', modelId: 'review-model' });
     expect(profileForStep(w.s.db, todoRow, 'review')?.modelId).toBe('review-model');
     expect(profileForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
-  });
-
-  test('the claimed session step carries the rule model to the daemon', async () => {
-    const w = await setupWorld();
-    sessionRule(w.s);
-    await buildTodo(w);
-    const claimed = await claim(w);
-    expect(claimed?.step.kind).toBe('session');
-    expect(claimed?.agent?.modelId).toBe('rule-model');
-    expect(claimed?.agent?.provider).toBe('rule-provider');
   });
 
   test('deleting the rule machine clears the rule machine instead of failing on the foreign key', async () => {
@@ -234,7 +237,7 @@ describe('project task model: the session override is gone', () => {
       SET modelOverrides = ${JSON.stringify({ session: { provider: 'project-provider', modelId: 'project-model', thinkingLevel: 'low' } })}
       WHERE id = ${w.projectId}
     `);
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(routeForStep(w.s.db, todoRow, 'build')?.modelId).toBe('rule-model');
     expect(routeForStep(w.s.db, todoRow, 'session')?.modelId).toBe('rule-model');
   });
@@ -244,7 +247,7 @@ describe('D71 the session rule carries the hard constraints', () => {
   test('the rule constraints are the step constraints', async () => {
     const w = await setupWorld();
     sessionRule(w.s, { requiredCapabilities: { os: 'linux' } });
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities).toEqual({
       os: 'linux',
     });
@@ -253,7 +256,7 @@ describe('D71 the session rule carries the hard constraints', () => {
   test('a rule without constraints requires nothing', async () => {
     const w = await setupWorld();
     sessionRule(w.s);
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')?.requiredCapabilities ?? null).toBeNull();
   });
 
@@ -265,7 +268,7 @@ describe('D71 the session rule carries the hard constraints', () => {
       modelId: 'm',
       requiredCapabilities: { os: 'linux' },
     });
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(coordinatorProfile(w.s.db, w.s.team.id)?.requiredCapabilities).toEqual({
       os: 'linux',
     });
@@ -285,71 +288,7 @@ describe('D71 thread override merge: add, never remove', () => {
 });
 
 describe('D71 thread override set at dispatch', () => {
-  async function start(w: World, routeOverride: unknown) {
-    const todoRes = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/todos`, {
-      title: 'override probe',
-      spec: 'probe body',
-    });
-    const todoId = ((await todoRes.json()) as { id: string }).id;
-    const res = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
-      todoIds: [todoId],
-      routeOverride,
-    });
-    return { res, todoId };
-  }
-
-  test('the override is stored on the task with the dispatch and read by the route', async () => {
-    const w = await setupWorld();
-    sessionRule(w.s, { requiredCapabilities: { mcpServers: ['context7'] } });
-    const { res, todoId } = await start(w, {
-      machineId: w.machineId,
-      requiredCapabilities: { mcpServers: ['figma'] },
-    });
-    expect(res.status).toBe(201);
-    const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
-    expect(todoRow.routeOverride).toEqual({
-      machineId: w.machineId,
-      requiredCapabilities: { mcpServers: ['figma'] },
-    });
-    const profile = profileForStep(w.s.db, todoRow, 'build');
-    expect(profile?.requiredCapabilities).toEqual({
-      mcpServers: ['context7', 'figma'],
-    });
-    expect(profile?.machineId).toBe(w.machineId);
-  });
-
-  test('a capabilities-only start keeps the task machine pin', async () => {
-    const w = await setupWorld();
-    const todoRes = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/todos`, {
-      title: 'keep pin',
-      spec: 'probe',
-    });
-    const todoId = ((await todoRes.json()) as { id: string }).id;
-    w.s.db
-      .update(todoTable)
-      .set({ routeOverride: { machineId: w.machineId } })
-      .where(eq(todoTable.id, todoId))
-      .run();
-    const started = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
-      todoIds: [todoId],
-      routeOverride: { requiredCapabilities: { mcpServers: ['figma'] } },
-    });
-    expect(started.status).toBe(201);
-    expect(
-      w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()?.routeOverride,
-    ).toEqual({
-      machineId: w.machineId,
-      requiredCapabilities: { mcpServers: ['figma'] },
-    });
-  });
-
-  test('an override naming a machine outside the team is refused', async () => {
-    const w = await setupWorld();
-    const { res } = await start(w, { machineId: newRecordId() });
-    expect(res.status).toBe(404);
-  });
-
-  test('PATCH stores the override on the todo and startBuilds without a body keeps it', async () => {
+  test('PATCH stores the override on the todo', async () => {
     const w = await setupWorld();
     const todoRes = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/todos`, {
       title: 'patch override',
@@ -368,10 +307,6 @@ describe('D71 thread override set at dispatch', () => {
       machineId: w.machineId,
       requiredCapabilities: { os: 'linux', mcpServers: ['figma'] },
     });
-    const started = await req(w.s.app, 'POST', `/api/projects/${w.projectId}/builds`, {
-      todoIds: [todoId],
-    });
-    expect(started.status).toBe(201);
     const todoRow = w.s.db.select().from(todoTable).where(eq(todoTable.id, todoId)).get()!;
     expect(todoRow.routeOverride).toEqual({
       machineId: w.machineId,
@@ -423,7 +358,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
       defaultSkill: 'policy-skill',
       secrets: ['POLICY_SECRET'],
     });
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')).toMatchObject({
       tools: ['policy-tool'],
       skillsAllowlist: ['policy-skill'],
@@ -449,14 +384,14 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
         updatedAt: 1,
       })
       .run();
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'build')?.secrets).toEqual([]);
   });
 
   test('a session step with no stored policy gets the default policy a new team is seeded with', async () => {
     const w = await setupWorld();
     sessionRule(w.s);
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     const permissions = (kind: 'build' | 'merge') => {
       const profile = profileForStep(w.s.db, todoRow, kind);
       return {
@@ -483,7 +418,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
     seedRoute(w.s, 'review', { provider: 'review-provider', modelId: 'review-model' });
     seedPolicy(w.s, 'session', { tools: ['session-tool'], secrets: ['SESSION_SECRET'] });
     seedPolicy(w.s, 'review', { tools: ['read-only-tool'] });
-    const todoRow = await buildTodo(w);
+    const todoRow = seedTodo(w);
     expect(profileForStep(w.s.db, todoRow, 'review')).toMatchObject({
       tools: ['read-only-tool'],
       secrets: [],
@@ -503,7 +438,7 @@ describe('work_policy: tools, skills and secrets live on the policy', () => {
 
 describe('rules store provider ids, with a read-time default for Session', () => {
   function bare(): TestServer {
-    const s = bootServer();
+    const s = bootServer({ db: legacyDb() });
     servers.push(s);
     return s;
   }

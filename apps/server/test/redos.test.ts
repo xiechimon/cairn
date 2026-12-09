@@ -1,6 +1,5 @@
 import { PICKED_PROJECT_OPEN } from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { splitPreviousSummary } from '../src/coordinator/runtime/compaction.js';
 import { titleClosesAnIssue } from '../src/services/build-github-merge.js';
 import { slugifyRepoName } from '../src/services/git.js';
 import { hasCheckPointerText } from '../src/services/memory-corrections.js';
@@ -10,12 +9,7 @@ import { pickedProjectIdOf } from '../src/services/picked-project.js';
 const BOUND_MS = 1_500;
 const N = 160_000;
 
-function userTurn(content: string): Parameters<typeof splitPreviousSummary>[0] {
-  return [{ role: 'user', content, timestamp: 0 }];
-}
-
 const hostile: [string, () => unknown][] = [
-  ['unclosed summary blocks', () => splitPreviousSummary(userTurn('<summary>\n'.repeat(N / 3)))],
   ['merge title keywords', () => titleClosesAnIssue('fix:'.repeat(N / 4))],
   ['repository slug dots', () => slugifyRepoName(`a${'.'.repeat(N)}x`)],
   ['model tag', () => canonicalModelId(`${'['.repeat(N)}x`)],

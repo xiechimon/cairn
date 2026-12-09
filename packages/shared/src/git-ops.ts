@@ -67,8 +67,6 @@ export interface BoundGitCredentials extends GitCredentials {
 
 export type GitCredentialSource = 'integration' | 'machine';
 
-export const GITHUB_ACCESS_TOKEN_USERNAME = 'x-access-token';
-
 export interface CommitIdentity {
   name: string;
   email: string;

@@ -1,19 +1,9 @@
 import { notificationRecordSchema } from '@cairn/shared';
 import { and, eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { build, notification, schedule, step, todo } from '../src/db/schema.js';
-import * as builds from '../src/services/builds.js';
-import { createSchedule } from '../src/services/schedules.js';
-import { writeSchedule } from '../src/services/step-groups/schedule.js';
+import { build, notification, todo } from '../src/db/schema.js';
 import { setTodoPhase } from '../src/services/todos.js';
-import {
-  bootServer,
-  insertMachine,
-  openStream,
-  postProject,
-  req,
-  seedSessionRoute,
-} from './helpers.js';
+import { bootServer, openStream, postProject, req } from './helpers.js';
 
 async function world() {
   const s = bootServer();
@@ -21,11 +11,23 @@ async function world() {
   const created = (await (
     await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title: 'Thread', spec: '' })
   ).json()) as { id: string };
-  insertMachine(s);
-  builds.startBuilds(s.svc, {
-    projectId,
-    todoIds: [created.id],
-  });
+  const buildId = `build-${created.id}`;
+  s.db
+    .insert(build)
+    .values({
+      id: buildId,
+      todoId: created.id,
+      withPlan: false,
+      prevPhase: 'todo',
+      triggerSource: 'user',
+      createdAt: Date.now(),
+    })
+    .run();
+  s.db
+    .update(todo)
+    .set({ phase: 'queued', latestBuildId: buildId })
+    .where(eq(todo.id, created.id))
+    .run();
   return { ...s, projectId, todoId: created.id };
 }
 
@@ -47,6 +49,30 @@ const listUnread = async (w: World, teamId = w.team.id) =>
 
 const post = (w: World, action: 'read' | 'unread', entityId = w.todoId, teamId = w.team.id) =>
   req(w.app, 'POST', `/api/teams/${teamId}/notifications/${entityId}/${action}`);
+
+function insertOwnNotification(
+  w: World,
+  over: Partial<typeof notification.$inferInsert> = {},
+): void {
+  w.db
+    .insert(notification)
+    .values({
+      id: `${w.user.id}:${w.todoId}`,
+      teamId: w.team.id,
+      userId: w.user.id,
+      type: 'todo_done',
+      entityId: w.todoId,
+      entityRef: { title: 'Thread', projectId: null, seqNum: null },
+      agentName: 'x',
+      agentAvatarUrl: null,
+      snippet: null,
+      readAt: null,
+      createdAt: Date.now(),
+      channels: ['in_app'],
+      ...over,
+    })
+    .run();
+}
 
 function insertForeignNotification(w: World, over: Partial<typeof notification.$inferInsert>) {
   w.db
@@ -70,14 +96,6 @@ function insertForeignNotification(w: World, over: Partial<typeof notification.$
 }
 
 describe('phase entry upserts an unread notification', () => {
-  test('entering done', async () => {
-    const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
-    expect(rowOf(w)).toMatchObject({ type: 'todo_done', readAt: null, teamId: w.team.id });
-    expect(await listUnread(w)).toEqual([w.todoId]);
-  });
-
   test('entering failed notifies no one: the Coordinator owns failures', async () => {
     const w = await world();
     setTodoPhase(w.svc, w.todoId, 'building');
@@ -114,64 +132,10 @@ describe('phase entry upserts an unread notification', () => {
   });
 });
 
-describe('a scheduled run finishing upserts an unread notification', () => {
-  async function scheduled(kind: 'cron' | 'once' = 'cron') {
-    const w = await world();
-    const machineId = insertMachine(w);
-    seedSessionRoute(w, { provider: 'p', modelId: 'm', machineId });
-    const buildRow = w.db.select().from(build).where(eq(build.todoId, w.todoId)).get()!;
-    const stepRow = w.db.select().from(step).where(eq(step.buildId, buildRow.id)).get()!;
-    w.db.update(todo).set({ phase: 'done' }).where(eq(todo.id, w.todoId)).run();
-    const saved = createSchedule(w.svc, {
-      teamId: w.team.id,
-      createdBy: `worker:${stepRow.id}`,
-      todoId: w.todoId,
-      prompt: 'Check again',
-      tz: 'UTC',
-      ...(kind === 'cron'
-        ? { kind, cron: '*/15 * * * *' }
-        : { kind, at: Math.ceil((Date.now() + 900_000) / 900_000) * 900_000 }),
-    });
-    w.db.update(schedule).set({ lastRunStepId: stepRow.id }).where(eq(schedule.id, saved.id)).run();
-    w.db.transaction((tx) => writeSchedule(tx, stepRow.id, { scheduleId: saved.id }));
-    return { w, stepId: stepRow.id };
-  }
-
-  test('completed', async () => {
-    const { w, stepId } = await scheduled();
-    builds.completeStep(w.svc, stepId);
-    expect(rowOf(w)).toMatchObject({ type: 'schedule_run', readAt: null });
-    expect(await listUnread(w)).toEqual([w.todoId]);
-  });
-
-  test('completed once-schedule retains its notification and history', async () => {
-    const { w, stepId } = await scheduled('once');
-    builds.completeStep(w.svc, stepId);
-    expect(rowOf(w)).toMatchObject({ type: 'schedule_run', readAt: null });
-    expect(w.db.select().from(schedule).get()?.lastRunStatus).toBe('completed');
-  });
-
-  test('failed carries the reason', async () => {
-    const { w, stepId } = await scheduled();
-    const stepRow = w.db.select().from(step).where(eq(step.id, stepId)).get()!;
-    builds.applyStepFailure(w.svc, stepRow, 'connection reset');
-    expect(rowOf(w)).toMatchObject({ type: 'schedule_run', readAt: null });
-    expect(rowOf(w)?.snippet).toContain('connection reset');
-  });
-
-  test('a step that is not the schedule latest run creates nothing', async () => {
-    const { w, stepId } = await scheduled();
-    w.db.update(schedule).set({ lastRunStepId: 'someone-else' }).run();
-    builds.completeStep(w.svc, stepId);
-    expect(rowOf(w)).toBeUndefined();
-  });
-});
-
 describe('GET notifications', () => {
   test('lists only the requested team and signed-in user, unread only', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     insertForeignNotification(w, {});
     insertForeignNotification(w, {
       id: 'user-other:row',
@@ -197,8 +161,7 @@ describe('GET notifications', () => {
 describe('POST read / unread', () => {
   test('read flips readAt, drops the id from the list and returns the record', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     const res = await post(w, 'read');
     expect(res.status).toBe(200);
     const body = notificationRecordSchema.parse(await res.json());
@@ -209,8 +172,7 @@ describe('POST read / unread', () => {
 
   test('read is idempotent and keeps the first readAt', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     expect(rowOf(w)?.readAt).toBeNull();
     await post(w, 'read');
     const readAt = rowOf(w)?.readAt;
@@ -221,8 +183,7 @@ describe('POST read / unread', () => {
 
   test('unread clears readAt on an existing row', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     await post(w, 'read');
     const res = await post(w, 'unread');
     expect(res.status).toBe(200);
@@ -262,8 +223,7 @@ describe('POST read / unread', () => {
 
   test('unknown team is 404 for both routes', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     expect((await post(w, 'read', w.todoId, 'nope')).status).toBe(404);
     expect((await post(w, 'unread', w.todoId, 'nope')).status).toBe(404);
     expect(rowOf(w)?.readAt).toBeNull();
@@ -287,8 +247,7 @@ describe('POST read / unread', () => {
 
   test('read publishes the updated record to the team stream', async () => {
     const w = await world();
-    setTodoPhase(w.svc, w.todoId, 'building');
-    setTodoPhase(w.svc, w.todoId, 'done');
+    insertOwnNotification(w);
     const stream = await openStream(w.app, w.team.id);
     try {
       await post(w, 'read');

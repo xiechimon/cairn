@@ -12,7 +12,6 @@ import {
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import {
-  ACTIVE_STEP_STATUSES,
   type BuildChangesPlainFolderState,
   conversationBranch,
   type DiffFileContent,
@@ -36,14 +35,13 @@ import {
 import { protectedFolderReason } from '@cairn/shared/plain-folder-path';
 import { repositoryCacheRefPrefix } from '@cairn/shared/repo-cache';
 import { parsePatch } from 'diff';
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import {
   build as buildTable,
   hostedCleanupOutbox,
   message as messageTable,
   project,
-  step as stepTable,
   todo as todoTable,
 } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -1186,13 +1184,8 @@ function readPlainFolderBuildState(
     }
   }
   if (state === undefined) return undefined;
-  const activeSteps = db
-    .select({ prompt: stepTable.prompt })
-    .from(stepTable)
-    .where(
-      and(eq(stepTable.buildId, buildId), inArray(stepTable.status, [...ACTIVE_STEP_STATUSES])),
-    )
-    .all();
+  // Undo-pending came from the prompt of an active `step` row; that table is dropped.
+  const activeSteps: { prompt: string | null }[] = [];
   const undoPending = activeSteps.some(
     (s) => parseLocalFolderActionInstruction(s.prompt)?.action === 'undo',
   );

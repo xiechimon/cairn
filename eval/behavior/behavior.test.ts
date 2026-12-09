@@ -1,6 +1,10 @@
-import { toolCallRecordSchema } from '@cairn/shared';
+import {
+  CHIEF_TURN_STOPPED_KIND,
+  dropMailFence,
+  shortEvent,
+  toolCallRecordSchema,
+} from '@cairn/shared';
 import { describe, expect, test } from 'vitest';
-import { seedMessageText } from '../../apps/server/src/coordinator/runtime/seed.js';
 import { compareBehaviorRuns } from './compare.js';
 import { gradeBehaviorTrial, summarizeBehaviorRun } from './grader.js';
 import {
@@ -21,6 +25,49 @@ import {
   behaviorPillarSchema,
   caseShapeProblems,
 } from './schema.js';
+
+function blocksText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (!Array.isArray(value)) return '';
+  return value
+    .flatMap((block) =>
+      block !== null &&
+      typeof block === 'object' &&
+      'text' in block &&
+      typeof block.text === 'string'
+        ? [block.text]
+        : [],
+    )
+    .join('\n');
+}
+
+function seedMessageText(row: {
+  id: string;
+  role: string;
+  content: string;
+}): { role: 'user' | 'assistant'; text: string } | null {
+  let content: unknown;
+  try {
+    content = JSON.parse(row.content);
+  } catch {
+    content = row.content;
+  }
+  if (content !== null && typeof content === 'object' && !Array.isArray(content)) {
+    return (content as { kind?: unknown }).kind === CHIEF_TURN_STOPPED_KIND
+      ? { role: 'assistant', text: '[Turn stopped]' }
+      : null;
+  }
+  let role: 'user' | 'assistant';
+  let text = blocksText(content).trim();
+  if (text === '' || text.startsWith('{')) return null;
+  if (row.role === 'assistant') role = 'assistant';
+  else if (row.role === 'user') {
+    role = 'user';
+    text = shortEvent(text, row.id) ?? text;
+  } else return null;
+  text = dropMailFence(text);
+  return text === '' ? null : { role, text };
+}
 
 function makeObs(
   testCase: BehaviorCase,
@@ -744,7 +791,6 @@ describe('seeding helpers for history, faults and a connected computer', () => {
         id: row.id,
         role: row.role,
         content: typeof row.content === 'string' ? row.content : JSON.stringify(row.content),
-        createdAt: row.createdAt,
       }),
     );
     expect(rendered.slice(0, 3)).toEqual([

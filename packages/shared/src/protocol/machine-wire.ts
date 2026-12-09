@@ -4,7 +4,6 @@ import { agentTodoReportSchema } from '../agent-todo.js';
 import { ANTIGRAVITY_TOKEN_REGEX } from '../antigravity-subscription.js';
 import { backgroundTaskSchema } from '../background-task.js';
 import { MACHINE_DEVICE_KEY_PATTERN, MACHINE_TOKEN_PATTERN } from '../brand.js';
-import { claudeRateLimitReportSchema } from '../records/claude-rate-limit.js';
 import { epochMs, recordId } from '../records/common.js';
 import { hostKeySchema, machineRecordSchema } from '../records/machine.js';
 import { antigravityModelSchema, GITHUB_PUSH_MAX_REPOS } from '../records/machine-capabilities.js';
@@ -18,6 +17,12 @@ import { providerFailureSchema } from '../records/provider.js';
 import { reviewVerdictSchema } from '../records/review.js';
 import { MAX_COMPUTER_SKILL_FILES, MAX_COMPUTER_SKILLS } from '../records/skill.js';
 import { stepActivityReportSchema, stepRecordSchema } from '../records/step.js';
+import {
+  harnessRuntimeSchema,
+  oarSessionStatusSchema,
+  oarWorkerDispatchRequestSchema,
+  oarWorkerInputRequestSchema,
+} from '../records/stream.js';
 import { verifyVerdictSchema } from '../records/verify.js';
 import { skillInjectionFactsSchema } from '../skill-injection-check.js';
 import {
@@ -25,7 +30,7 @@ import {
   stepFailureCodeSchema,
   stepFailureDetailSchema,
 } from '../task-failure.js';
-import { machineToolRelayBodySchema, machineToolRelayResponseSchema } from './chief-tools.js';
+import { machineToolRelayBodySchema } from './chief-tools.js';
 import {
   CLAIM_PAYLOAD_VERSION,
   type ClaimedStep,
@@ -430,8 +435,38 @@ export type AntigravityRemoteLoginFailReason = z.infer<
   typeof antigravityRemoteLoginFailReasonSchema
 >;
 
+export const machineOarWorkerEventSchema = z.object({
+  type: z.literal('oar.worker'),
+  sessionId: recordId,
+  runtime: harnessRuntimeSchema,
+  prompt: oarWorkerDispatchRequestSchema.shape.prompt,
+  cwd: oarWorkerDispatchRequestSchema.shape.cwd,
+  runEpoch: z.number().int().positive(),
+  clientMessageId: oarWorkerDispatchRequestSchema.shape.clientMessageId,
+  appendSystemPrompt: z.string().min(1).optional(),
+});
+export type MachineOarWorkerEvent = z.infer<typeof machineOarWorkerEventSchema>;
+
+export const machineOarWorkerInputEventSchema = z.object({
+  type: z.literal('oar.worker.input'),
+  sessionId: recordId,
+  runEpoch: z.number().int().positive(),
+  text: oarWorkerInputRequestSchema.shape.text,
+  clientMessageId: oarWorkerInputRequestSchema.shape.clientMessageId,
+});
+export type MachineOarWorkerInputEvent = z.infer<typeof machineOarWorkerInputEventSchema>;
+
+export const machineOarSessionStatusBodySchema = z.object({
+  sessionId: recordId,
+  status: oarSessionStatusSchema,
+  runtimeSessionId: z.string().min(1).optional(),
+});
+export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
+
 export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
+  machineOarWorkerEventSchema,
+  machineOarWorkerInputEventSchema,
   z.object({ type: z.literal('hello'), connectionId: z.string().min(1).max(64) }),
   z.object({ type: z.literal('shutdown') }),
   z.object({ type: z.literal('steer'), stepId: recordId }),
@@ -580,8 +615,6 @@ export const machineHeartbeatBodySchema = z.object({
 });
 export type MachineHeartbeatBody = z.infer<typeof machineHeartbeatBodySchema>;
 
-export const machineHeartbeatResponseSchema = machineOkResponseSchema;
-
 export const machineTranscriptDeltaBodySchema = z.object({
   kind: z.literal('transcript_delta'),
   text: z.string(),
@@ -628,11 +661,6 @@ export const machineToolBodySchema = z.union([
   machineTranscriptRowBodySchema,
   machineAgentTodoBodySchema,
   machineBackgroundTaskBodySchema,
-]);
-
-export const machineToolResponseSchema = z.union([
-  machineOkResponseSchema,
-  machineToolRelayResponseSchema,
 ]);
 
 export const mcpConnectorEndpointSchema = z.object({
@@ -699,9 +727,6 @@ export const transcriptUploadSchema = z.object({
 });
 export type TranscriptUpload = z.infer<typeof transcriptUploadSchema>;
 
-export const SESSION_FILE_NAME = 'session.jsonl';
-export const SESSION_JSONL_MAX_BYTES = 10 * 1024 * 1024;
-
 export const machineSessionResponseSchema = z.object({
   stepId: recordId,
   content: z.string(),
@@ -753,8 +778,6 @@ export const machineDoneBodySchema = z.object({
   unpushedCommits: z.number().int().nonnegative().nullable().optional(),
 });
 export type MachineDoneBody = z.infer<typeof machineDoneBodySchema>;
-export const machineDoneResponseSchema = machineOkResponseSchema;
-
 export const CHANGES_DIFF_MAX_BYTES = 512 * 1024;
 
 export const machineSkillsManifestResponseSchema = z.object({
@@ -827,6 +850,52 @@ export type MachineLocaleResponse = z.infer<typeof machineLocaleResponseSchema>;
 export const MACHINE_WIRE_EXTENSIONS = [
   {
     method: 'POST',
+    path: '/api/machine/oar/sessions',
+    reason: '[design] OAR runner-created stream session metadata boundary',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/append',
+    reason: '[design] OAR runner append of epoch-scoped stream records for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/questions',
+    reason: '[design] OAR runner host-tool ask_user_question relay for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/approvals',
+    reason: '[design] OAR runner host-tool approval relay for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/attachments',
+    reason: '[design] OAR runner host-tool attach_file upload for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/attachments',
+    reason: '[design] OAR runner session-scoped attachment upload',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/checkpoint',
+    reason: '[design] OAR runner write of a view checkpoint for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/sessions/{id}/status',
+    reason:
+      '[design] OAR runner lifecycle status and native runtime session report for its owned session',
+  },
+  {
+    method: 'POST',
+    path: '/api/machine/oar/runtimes/antigravity',
+    reason: '[design] OAR runner Antigravity runtime usage/auth telemetry relay',
+  },
+  {
+    method: 'POST',
     path: '/api/machine/enroll/confirm',
     reason: '[设计] W4 #285 浏览器授权流完成面（授权页用户确认；capability=enrollId）',
   },
@@ -877,56 +946,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
   },
   {
     method: 'GET',
-    path: '/api/machine/steer',
-    reason: '[设计] W3 steer 拉取-确认（06 册 D9；claimed 步单槽 pending，?stepId=）',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/steer/ack',
-    reason:
-      '[design] #1938 steer delivery ack: the chief keeps a steered message queued until the daemon reports it reached the live session (?stepId=); #3512 the optional body {answerIds, via: poll | steer | session-start} is the only way an answer is marked delivered',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/stop',
-    reason: '[设计] M7 #308 stop 拉取-确认（停止钮单槽 pending，?stepId=；steer 同律）',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/ask/{stepId}',
-    reason:
-      '[设计] #1049 结构化问答阻塞通道（ask_user 升级；requestId 幂等 + hold 长轮询 ~70s 到期回 pending；响应 machineAskResponseSchema）',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/skills/{stepId}',
-    reason:
-      '[设计] XMON-109 S1 技能分发清单（spec 14 daemon 注入契约的 S2 消费位；#920 改清单 + 按需拉：selection all/whitelist + 逐文件 sizeBytes/sha256；响应 machineSkillsManifestResponseSchema）',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/skills/{stepId}/file',
-    reason:
-      '[设计] #920 技能单文件按需拉取（?dirName=&path=；raw bytes application/octet-stream；清单外/白名单外/逃逸形一律 404 不泄存在性）',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/attachment/{stepId}/{attachmentId}',
-    reason:
-      '[设计] #730 daemon 侧图片附件下载（ownedStep + team 归属 + ready 闸；base64 载荷响应 machineAttachmentResponseSchema）',
-  },
-  {
-    method: 'PUT',
-    path: '/api/machine/upload/{uploadId}',
-    reason: '[设计] upload-urls 预签名落地（self-host 无对象存储）；一次性 uploadId',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/session/{stepId}',
-    reason: '[设计] #1512 按 stepId 取回步收尾上传的原始会话 JSONL（session.jsonl）',
-  },
-  {
-    method: 'GET',
     path: '/api/machine/computer/{callId}/attachment',
     reason:
       '[design] Stage an uploaded chat attachment onto the owner computer for a live stage_attachment computer call (docs/design/coordinator-inline-files.md)',
@@ -961,51 +980,6 @@ export const MACHINE_WIRE_EXTENSIONS = [
     reason:
       '[design] Exchange a signed challenge for a short-lived Runner access token (docs/design/runner-short-lived-credentials.md)',
   },
-  {
-    method: 'GET',
-    path: '/api/machine/workspaces/{conversationId}/manifest',
-    reason:
-      '[design] Fetch latest incremental sync manifest for a non-repo conversation folder (docs/design/seamless-runner-switch-2026-12.md)',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspaces/{conversationId}/missing-blobs',
-    reason:
-      '[design] Query which SHA-256 content blobs are not yet present in the server conversation sync store',
-  },
-  {
-    method: 'PUT',
-    path: '/api/machine/workspaces/{conversationId}/blobs/{digest}',
-    reason:
-      '[design] Upload one SHA-256 verified content blob (<=5 MiB) before committing a workspace manifest',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/workspaces/{conversationId}/blobs/{digest}',
-    reason: '[design] Download one SHA-256 content blob referenced by a workspace manifest',
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspaces/{conversationId}/commit',
-    reason:
-      '[design] Atomically commit an updated conversation workspace manifest guarded by monotonic expectedVersion (409 on stale conflict)',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/workspaces/{conversationId}/wip-bundle/meta',
-    reason: '[design] Read the monotonic WIP checkpoint metadata for a GitHub repo conversation',
-  },
-  {
-    method: 'PUT',
-    path: '/api/machine/workspaces/{conversationId}/wip-bundle',
-    reason:
-      '[design] Upload an incremental WIP git bundle for a GitHub repo conversation guarded by monotonic expectedVersion (409 on stale conflict)',
-  },
-  {
-    method: 'GET',
-    path: '/api/machine/workspaces/{conversationId}/wip-bundle',
-    reason: '[design] Download the latest WIP git bundle for a GitHub repo conversation',
-  },
 ] as const;
 
 export const MACHINE_WIRE = [
@@ -1036,25 +1010,6 @@ export const MACHINE_WIRE = [
   },
   {
     method: 'POST',
-    path: '/api/machine/rate-limit',
-    request: claudeRateLimitReportSchema,
-    response: machineOkResponseSchema,
-  },
-  { method: 'POST', path: '/api/machine/recover', response: machineRecoverResponseSchema },
-  {
-    method: 'POST',
-    path: '/api/machine/tasks/claim',
-    request: machineClaimBodySchema,
-    response: machineClaimResponseSchema,
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/workspaces/reclaimable',
-    request: machineWorkspaceReclaimBodySchema,
-    response: machineWorkspaceReclaimResponseSchema,
-  },
-  {
-    method: 'POST',
     path: '/api/machine/computer-skills',
     request: machineComputerSkillsReportBodySchema,
     response: machineComputerSkillsReportResponseSchema,
@@ -1068,33 +1023,8 @@ export const MACHINE_WIRE = [
   { method: 'GET', path: '/api/machine/stream', response: machineStreamEventSchema },
   {
     method: 'POST',
-    path: '/api/machine/heartbeat/{stepId}',
-    request: machineHeartbeatBodySchema,
-    response: machineHeartbeatResponseSchema,
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/tool/{stepId}',
-    request: machineToolBodySchema,
-    response: machineToolResponseSchema,
-  },
-  { method: 'GET', path: '/api/machine/token/{stepId}', response: machineTokenResponseSchema },
-  {
-    method: 'POST',
-    path: '/api/machine/upload-urls/{stepId}',
-    request: machineUploadUrlsBodySchema,
-    response: machineUploadUrlsResponseSchema,
-  },
-  {
-    method: 'POST',
     path: '/api/machine/computer/{callId}',
     request: machineComputerFramesBodySchema,
     response: machineComputerFramesResponseSchema,
-  },
-  {
-    method: 'POST',
-    path: '/api/machine/done/{stepId}',
-    request: machineDoneBodySchema,
-    response: machineDoneResponseSchema,
   },
 ] as const;

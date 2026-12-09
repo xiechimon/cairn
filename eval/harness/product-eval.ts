@@ -43,7 +43,7 @@ import {
 } from './product-tasks.js';
 import {
   type BrokeredModel,
-  createScriptedArm,
+  runScriptedTurn,
   seedBrokeredRoute,
   seedProjects,
   seedStubRoute,
@@ -321,28 +321,28 @@ async function runAmbiguousCoordinatorTask(
     }
     const world = task.world ?? { projects: [], script: [] };
     const projectIds = await seedProjects(s, world.projects);
-    const scripted = options.brokered ? null : createScriptedArm(world.script, projectIds);
 
-    coordinator = startCoordinator({
-      machine: {
-        db: s.db,
-        hub: s.hub,
-        machineHub: s.machineHub,
-        box: s.secretBox,
-        user: s.user,
-        vapidKeys: s.vapidKeys,
-        reposDir: s.reposDir,
-        attachmentsDir: s.attachmentsDir,
-        skillsDir: s.skillsDir,
-        convHub: s.convHub,
-      },
-      storageDir,
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
-      heartbeatMs: 1_000,
-      tickMs: 3_600_000,
-      stopPollMs: 50,
-      ...(scripted === null ? {} : { fixedProviders: scripted.fixedProviders }),
-    });
+    if (options.brokered) {
+      coordinator = startCoordinator({
+        machine: {
+          db: s.db,
+          hub: s.hub,
+          machineHub: s.machineHub,
+          box: s.secretBox,
+          user: s.user,
+          vapidKeys: s.vapidKeys,
+          reposDir: s.reposDir,
+          attachmentsDir: s.attachmentsDir,
+          skillsDir: s.skillsDir,
+          convHub: s.convHub,
+        },
+        storageDir,
+        logger: { info: () => {}, warn: () => {}, error: () => {} },
+        heartbeatMs: 1_000,
+        tickMs: 3_600_000,
+        stopPollMs: 50,
+      });
+    }
 
     const sent = await req(s.app, 'POST', `/api/teams/${teamId}/chief/threads`, {
       content: task.prompt,
@@ -351,8 +351,12 @@ async function runAmbiguousCoordinatorTask(
       throw new Error(`chief thread creation failed: ${sent.status}`);
     }
     const { thread } = (await sent.json()) as { thread: { id: string } };
-    coordinator.wake(thread.id);
-    await coordinator.idle();
+    if (coordinator !== undefined) {
+      coordinator.wake(thread.id);
+      await coordinator.idle();
+    } else {
+      await runScriptedTurn(s, teamId, thread.id, world.script, projectIds);
+    }
 
     const builds = s.db.select().from(buildTable).all();
     const todos = s.db.select().from(todoTable).all();

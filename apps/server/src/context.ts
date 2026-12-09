@@ -12,16 +12,17 @@ import type { StreamTicketBook } from './services/browser-session.js';
 import type { CodexDeviceState } from './services/codex-device-login.js';
 import type { ConversationStreamHub, TeamStreamHub } from './services/events.js';
 import type { GithubConnectionDeviceAttempt } from './services/github-connection-device.js';
-import type { HcClient, HcService } from './services/hc-client.js';
 import type { ImService } from './services/im/core.js';
 import type { LocalApiController } from './services/local-api.js';
 import type { EnrollmentEntry } from './services/machine-enrollment.js';
-import type { PendingUpload } from './services/machine-uploads.js';
 import type { MachineWakeHub } from './services/machine-wake-hub.js';
 import type { MailConnector } from './services/mail-connector.js';
 import type { MailReader } from './services/mail-imap.js';
 import type { SendMail } from './services/mail-smtp.js';
 import type { GithubAppRegistration, McpOAuthState } from './services/mcp-servers.js';
+import type { OarCoordinatorSupervisor } from './services/oar-coordinator-supervisor.js';
+import type { OarHandoffSummarize } from './services/oar-session-handoff.js';
+import type { OarStreamStore } from './services/oar-stream-store.js';
 import type { McpOAuthRelayFlow, OAuthClientConfig, OAuthStateEntry } from './services/oauth.js';
 import type { PageThumbnails } from './services/page-thumbnails.js';
 import type { VapidKeys } from './services/push.js';
@@ -68,7 +69,6 @@ export interface AppContext {
   mailRead?: MailReader;
   pingIntervalMs: number;
   claimHoldMs: number;
-  uploads: Map<string, PendingUpload>;
   streamTickets: StreamTicketBook;
   enrollments: Map<string, EnrollmentEntry>;
   reposDir: string;
@@ -85,6 +85,10 @@ export interface AppContext {
   skillSourcesPath: string;
   homeDir: string;
   dataDir: string;
+  oarStreamStore?: OarStreamStore;
+  oarCoordinatorSupervisor?: OarCoordinatorSupervisor;
+  /** Test/harness override for the handoff compaction summarizer; production resolves the Coordinator compaction model. */
+  oarHandoffSummarize?: OarHandoffSummarize;
   skillImportFetch?: SkillImportFetch;
   skillImportTimeoutMs?: number;
   skillTrash?: (path: string) => string;
@@ -113,7 +117,5 @@ export interface AppContext {
   mcpFetch?: typeof fetch;
   mcpOAuthState: McpOAuthState;
   mcpGithubApp?: GithubAppRegistration;
-  hcClient?: HcClient;
-  hcService?: HcService;
   logger?: Logger;
 }

@@ -3,13 +3,6 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { computerSkillContentHash } from '@cairn/shared/computer-skill-files';
 import { afterAll, describe, expect, test } from 'vitest';
-import {
-  build as buildTable,
-  machine as machineTable,
-  project as projectTable,
-  step as stepTable,
-  todo as todoTable,
-} from '../src/db/schema.js';
 import { bootServer, issueApiKey, type TestServer } from './helpers.js';
 
 const disposables: (() => void)[] = [];
@@ -128,60 +121,6 @@ describe('skills on every computer', () => {
     const scanned = scanTeamSkills(s.svc, { strict: true });
     expect(scanned.map((k) => k.id)).toEqual(['shared-skill']);
     expect(scanned[0]?.dirName).toBe('shared-skill');
-  });
-
-  test('a task on a different computer gets the skill and every file through the manifest', async () => {
-    const s = world();
-    const mac = await enroll(s, 'macbook');
-    const mini = await enroll(s, 'mini');
-    await publish(s, mac, [skillFolder('deploy-notes', 'from the macbook')], 1000);
-    s.db.insert(projectTable).values({ id: 'p1', name: 'p', teamId: s.team.id }).run();
-    s.db
-      .insert(todoTable)
-      .values({
-        id: 't1',
-        teamId: s.team.id,
-        projectId: 'p1',
-        title: 't',
-        phase: 'building' as 'todo',
-        phaseAt: 1,
-        seqNum: 1,
-        latestBuildId: 'b1',
-      })
-      .run();
-    s.db
-      .insert(buildTable)
-      .values({ id: 'b1', todoId: 't1', withPlan: false, triggerSource: 'user', createdAt: 1 })
-      .run();
-    s.db
-      .insert(stepTable)
-      .values({
-        id: 'step-1',
-        buildId: 'b1',
-        kind: 'build',
-        machineId: mini.machineId,
-        createdAt: 2,
-        status: 'claimed',
-      })
-      .run();
-    const get = (path: string) =>
-      s.app.request(path, { headers: { authorization: `Bearer ${mini.token}` } });
-    const manifestRes = await get('/api/machine/skills/step-1');
-    expect(manifestRes.status).toBe(200);
-    const manifest = (await manifestRes.json()) as {
-      selection: string;
-      skills: { id: string; dirName: string; files: { path: string }[] }[];
-    };
-    expect(manifest.selection).toBe('all');
-    expect(manifest.skills.map((k) => k.id)).toEqual(['deploy-notes']);
-    expect(manifest.skills[0]?.files.map((f) => f.path).sort()).toEqual([
-      'SKILL.md',
-      'notes/extra.md',
-    ]);
-    const fileRes = await get('/api/machine/skills/step-1/file?dirName=deploy-notes&path=SKILL.md');
-    expect(fileRes.status).toBe(200);
-    expect(await fileRes.text()).toContain('from the macbook');
-    expect(s.db.select().from(machineTable).all()).toHaveLength(2);
   });
 
   test('the same name on two computers: the newest modification wins', async () => {

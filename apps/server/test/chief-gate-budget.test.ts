@@ -1,12 +1,10 @@
 import { CHIEF_REMOTE_TOOLS } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { expect, test } from 'vitest';
-import { build, chiefMessage, message, plan, project, step, todo } from '../src/db/schema.js';
+import { build, chiefMessage, message, project, todo } from '../src/db/schema.js';
 import { addChiefWatch } from '../src/services/chief.js';
-import { reconcileOwners } from '../src/services/owner.js';
 import { getTodo } from '../src/services/todos.js';
 import { H, registerChiefHarness, relay } from './chief-harness.js';
-import { finishStepForClaim, insertMachine } from './helpers.js';
 
 registerChiefHarness();
 
@@ -46,10 +44,6 @@ function seedGate() {
     threadId: H.threadId,
   });
   return { deps, record };
-}
-
-function gateSteps() {
-  return H.s.db.select().from(step).where(eq(step.buildId, H.threadId)).all();
 }
 
 test.each(['chief', 'build'] as const)(

@@ -1,4 +1,6 @@
 import type {
+  AutomationRunStatus,
+  AutomationTriggerKind,
   NotificationType,
   ScheduleKind,
   ScheduleTriggerSpec,
@@ -39,6 +41,14 @@ export const schedule = sqliteTable(
     lastRunStepId: text('lastRunStepId'),
     retryNotBefore: epochMs('retryNotBefore'),
     pausedReason: text('pausedReason'),
+    precheckCommand: text('precheckCommand'),
+    precheckTimeoutMs: integer('precheckTimeoutMs').notNull().default(30_000),
+    consecutiveFailures: integer('consecutiveFailures').notNull().default(0),
+    retryCount: integer('retryCount').notNull().default(0),
+    lastTriggerKey: text('lastTriggerKey'),
+    lastPrecheckAt: epochMs('lastPrecheckAt'),
+    lastPrecheckExitCode: integer('lastPrecheckExitCode'),
+    lastPrecheckError: text('lastPrecheckError'),
     createdBy: text('createdBy').notNull(),
   },
   (t) => [
@@ -49,6 +59,46 @@ export const schedule = sqliteTable(
     check(
       'schedule_target_xor',
       sql`((${t.todoId} IS NOT NULL AND ${t.chiefThreadId} IS NULL) OR (${t.todoId} IS NULL AND ${t.chiefThreadId} IS NOT NULL))`,
+    ),
+  ],
+);
+
+export const automationRun = sqliteTable(
+  'automation_run',
+  {
+    id: text('id').primaryKey(),
+    scheduleId: text('scheduleId')
+      .notNull()
+      .references(() => schedule.id, { onDelete: 'cascade' }),
+    teamId: text('teamId')
+      .notNull()
+      .references(() => team.id, { onDelete: 'cascade' }),
+    threadId: text('threadId'),
+    triggerKind: text('triggerKind').$type<AutomationTriggerKind>().notNull(),
+    triggerKey: text('triggerKey'),
+    status: text('status').$type<AutomationRunStatus>().notNull(),
+    precheckExitCode: integer('precheckExitCode'),
+    precheckOutput: text('precheckOutput'),
+    tokensUsed: integer('tokensUsed').notNull().default(0),
+    causedByAutomationId: text('causedByAutomationId'),
+    error: text('error'),
+    sessionId: text('sessionId'),
+    createdAt: epochMs('createdAt').notNull(),
+    startedAt: epochMs('startedAt'),
+    finishedAt: epochMs('finishedAt'),
+  },
+  (t) => [
+    index('automation_run_schedule_created_idx').on(t.scheduleId, t.createdAt),
+    uniqueIndex('automation_run_schedule_trigger_unique')
+      .on(t.scheduleId, t.triggerKey)
+      .where(sql`${t.triggerKey} is not null`),
+    check(
+      'automation_run_trigger_kind',
+      sql`${t.triggerKind} in ('schedule', 'webhook', 'event', 'timeout', 'manual')`,
+    ),
+    check(
+      'automation_run_status',
+      sql`${t.status} in ('accepted', 'skipped_precheck', 'skipped_filter', 'duplicate', 'started', 'no_update', 'completed', 'failed', 'paused_retry_cap', 'paused_human_takeover', 'timed_out')`,
     ),
   ],
 );

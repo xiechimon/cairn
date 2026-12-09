@@ -102,24 +102,13 @@ async function world(page: Page, options: { coordinator?: Row[]; task?: Row[]; l
       })();
     }
     if (path === `/api/todos/${TASK.id}`) return json(TASK_DONE);
-    if (path === `/api/builds/${BUILD}`) return json(BUILD_RECORD);
-    if (path === `/api/builds/${BUILD}/gate`) return json({ state: null });
-    if (path === `/api/builds/${BUILD}/changes`) return json({ files: [] });
-    if (path === `/api/builds/${BUILD}/steps`) {
-      return json([
-        { id: 'step-1', buildId: BUILD, machineId: 'm-ready', status: 'done', kind: 'build', createdAt: NOW - 100_000, checkpointCommit: null, skillInjection: null },
-      ]);
-    }
-    if (path === `/api/conversations/${BUILD}/messages`) {
-      return json({ messages: task.rows, chips: null, historyEpoch: 0, steerPending: [], activeRun: null, nextCursor: null });
-    }
     return undefined;
   });
   return { calls, state, task, answer };
 }
 
 interface Surface {
-  name: 'task' | 'Coordinator';
+  name: 'Coordinator';
   url: string;
   conversation: string;
   root: (page: Page) => Locator;
@@ -128,14 +117,6 @@ interface Surface {
 }
 
 const SURFACES: Surface[] = [
-  {
-    name: 'task',
-    url: `/app/todo/${TASK.id}`,
-    conversation: BUILD,
-    root: (page) => page.getByTestId('transcript-col'),
-    message: (root) => root.getByTestId('agent-text').filter({ hasText: 'Saved the write-up' }),
-    seed: (rows) => ({ task: rows }),
-  },
   {
     name: 'Coordinator',
     url: '/app',

@@ -1,14 +1,7 @@
 import type { GithubRepoRef } from '@cairn/shared';
-import {
-  ACTIVE_STEP_STATUSES,
-  conversationBranch,
-  MERGE_ANNOUNCEMENT,
-  nextIndexFinder,
-  type StepKind,
-  type UiKey,
-} from '@cairn/shared';
-import { and, eq, inArray, notInArray } from 'drizzle-orm';
-import { type build, step, todo } from '../db/schema.js';
+import { conversationBranch, MERGE_ANNOUNCEMENT, nextIndexFinder } from '@cairn/shared';
+import { eq } from 'drizzle-orm';
+import { type build, todo } from '../db/schema.js';
 import { HttpError, NotFoundError, taskArchived } from '../lib/errors.js';
 import {
   type GithubMergeResult,
@@ -38,16 +31,6 @@ import { insertGateAnnouncement, insertMessageRow } from './transcript.js';
 type BuildRow = typeof build.$inferSelect;
 type TodoRow = typeof todo.$inferSelect;
 
-const STEP_KIND_KEY: Record<StepKind, UiKey> = {
-  plan: 'http.step_kind.plan',
-  build: 'http.step_kind.build',
-  session: 'http.step_kind.session',
-  merge: 'http.step_kind.merge',
-  chief: 'http.step_kind.chief',
-  review: 'http.step_kind.review',
-  verify: 'http.step_kind.verify',
-};
-
 function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; failed: boolean } {
   const todoRow = deps.db.select().from(todo).where(eq(todo.id, row.todoId)).get();
   if (!todoRow) throw new NotFoundError(`todo ${row.todoId}`);
@@ -60,20 +43,6 @@ function apiMergeGate(deps: BuildDeps, row: BuildRow): { todoRow: TodoRow; faile
   }
   if (todoRow.latestBuildId !== row.id) {
     throw new HttpError(409, t('http.merge.stale_build', { pr: String(row.prNumber) }));
-  }
-  const busy = deps.db
-    .select({ kind: step.kind })
-    .from(step)
-    .where(
-      and(
-        eq(step.buildId, row.id),
-        inArray(step.status, [...ACTIVE_STEP_STATUSES]),
-        notInArray(step.kind, ['review', 'verify']),
-      ),
-    )
-    .get()?.kind;
-  if (busy !== undefined) {
-    throw new HttpError(409, t('http.merge.busy_step', { kind: t(STEP_KIND_KEY[busy]) }));
   }
   return { todoRow, failed };
 }

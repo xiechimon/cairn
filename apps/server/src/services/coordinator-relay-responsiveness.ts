@@ -10,10 +10,14 @@ import {
 } from '@cairn/shared';
 import type { Db } from '../db/client.js';
 import { databaseIdentity } from '../db/identity.js';
-import type { step } from '../db/schema.js';
-import { readSchedule } from './step-groups/schedule.js';
 
-type StepRow = typeof step.$inferSelect;
+type StepRow = {
+  id: string;
+  buildId: string;
+  kind: string;
+  prompt: string | null;
+  claimedAt: number | null;
+};
 
 interface RelayResponsivenessState {
   claimedAt: number;
@@ -56,11 +60,15 @@ function isUserChiefPrompt(prompt: string | null): boolean {
   return !isChannelGreetingPrompt(prompt);
 }
 
-function isInteractiveRunnerChiefStep(db: Db, stepRow: StepRow, machineId: string | null): boolean {
+function isInteractiveRunnerChiefStep(
+  _db: Db,
+  stepRow: StepRow,
+  machineId: string | null,
+): boolean {
   if (machineId === null) return false;
   if (stepRow.kind !== 'chief' || !isChiefConversationId(stepRow.buildId)) return false;
   if (!isUserChiefPrompt(stepRow.prompt)) return false;
-  return readSchedule(db, stepRow.id).scheduleId === null;
+  return true;
 }
 
 function createInitialState(stepRow: StepRow, now: number): RelayResponsivenessState {
@@ -106,10 +114,6 @@ export function trackRelayResponsivenessClaim(
     return;
   }
   store.set(stepRow.id, createInitialState(stepRow, now));
-}
-
-export function hasTrackedRelayStep(db: Db, stepId: string): boolean {
-  return relayStateByDb.get(databaseIdentity(db))?.has(stepId) ?? false;
 }
 
 export function clearRelayResponsiveness(db: Db, stepId: string): void {

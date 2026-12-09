@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, test } from 'vitest';
 import { QuotaNotice, quotaNoticeInfo, type QuotaNoticeInfo } from '../src/board/quota-notice.js';
 import { formatRetryWhen, quotaResumePhrase, quotaWaitWhen, todoRetryPhrase } from '../src/board/retry-copy.js';
-import { statusLineMeta } from '../src/board/side-chat.js';
 import type { TodoRecord } from '../src/fixtures/records.js';
 import { setActiveLocale } from '../src/i18n/locale.js';
 import { I18nProvider } from '../src/i18n/provider.js';
@@ -193,18 +192,6 @@ describe('formatRetryWhen, quotaResumePhrase, and quota wait wording', () => {
     const phrase = todoRetryPhrase(held());
     expect(phrase?.key).toBe('额度用完 · {model} · {time} 恢复');
     expect(phrase?.params?.model).toBe('claude-sonnet-5-5');
-  });
-
-  it('the task-detail line says the model and time without repeating the wait word the status already carries', () => {
-    const meta = statusLineMeta({
-      todo: held(),
-      platformWait: null,
-      now: WAIT_NOW,
-      updates: null,
-      t,
-    });
-    expect(meta).toBe(`claude-sonnet-5-5 · ${formatRetryWhen(WAIT_NOW + 60_000)} 恢复`);
-    expect(meta).not.toContain('额度用完');
   });
 
   it('a wait without a reported model still says when it resumes', () => {

@@ -31,19 +31,6 @@ export function coordinatorSearch(search: string): string {
   return query === '' ? '' : `?${query}`;
 }
 
-export function useOpenCoordinatorThread(): (threadId: string) => void {
-  const navigate = useNavigate();
-  const { search } = useLocation();
-  return useCallback(
-    (threadId: string) => {
-      const params = keptParams(search);
-      params.set('chief', threadId);
-      navigate({ pathname: '/app', search: `?${params.toString()}` });
-    },
-    [navigate, search],
-  );
-}
-
 export function useOpenComposer(): (projectId?: string | null) => void {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();

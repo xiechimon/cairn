@@ -52,7 +52,7 @@ import { type BubbleRun, bubbleRuns } from './bubble-runs.js';
 import { ChiefStreamRow, chiefStreamRowKey, chiefStreamRowKeys } from './chief-message-rows.js';
 import { ChiefConnectionBanner, ChiefOutageBanner } from './chief-outage-banner.js';
 import { QuestionArrivals } from './chief-question.js';
-import { foldTaskCards, placeReportCards, todoGlanceOf } from './chief-task-refs.js';
+import { foldTaskCards, todoGlanceOf } from './chief-task-refs.js';
 import { CompactionDialogHost } from './compaction-dialog.js';
 import { serverDraftBinding } from './composer-binding.js';
 import { ComposerSurface, type ComposerSurfaceHandle } from './composer-surface.js';
@@ -85,7 +85,7 @@ import { VirtualStream } from './virtual-stream.js';
 
 const SCROLLER_ROOT_CLS = 'h-auto min-h-0 min-w-0 flex-1 pointer-fine:overscroll-none';
 const SCROLLER_CONTENT_CLS =
-  'mx-auto flex w-full max-w-chat-gutter min-w-0 flex-col justify-end gap-0 overflow-x-clip px-4 pt-8 in-data-[chat-top=under-header]:pt-20 [overflow-wrap:anywhere]';
+  'mx-auto flex w-full max-w-[68rem] min-w-0 flex-col justify-end gap-0 overflow-x-clip px-4 pt-8 in-data-[chat-top=under-header]:pt-20 [overflow-wrap:anywhere] [&_[data-slot=message-scroller-item]]:mx-auto [&_[data-slot=message-scroller-item]]:w-full [&_[data-slot=message-scroller-item]]:max-w-chat-gutter [&_[data-slot=message-scroller-item]:has([data-immersive-html=true])]:max-w-[66rem]';
 
 const VISIBLE_ITEM_STYLE: CSSProperties = { contentVisibility: 'visible' };
 
@@ -95,16 +95,13 @@ interface StreamLayout {
   pinned: number[];
   runs: BubbleRun[];
   started: ReadonlyMap<GroupedRow['item'], readonly string[]>;
-  reports: ReadonlyMap<GroupedRow['item'], readonly string[]>;
   dividers: (number | null)[];
   lastAt: number | null;
 }
 
 function layoutStream(
   list: readonly StreamRow[],
-  glances: ReadonlyMap<string, TodoGlance>,
   previousAt: number | null,
-  reportSeen: Set<string>,
   cardFailure: string | null,
   focusMessageId: string | null = null,
 ): StreamLayout {
@@ -122,7 +119,6 @@ function layoutStream(
     ),
     runs: bubbleRuns(grouped, previousAt, { cardFailure, startedBy }),
     started: startedBy,
-    reports: placeReportCards(grouped, startedBy, glances, reportSeen),
     dividers,
     lastAt,
   };
@@ -619,27 +615,12 @@ export function ChiefConversation({
     connected && chief.outage == null && queueWait === null ? (failure?.id ?? null) : null;
   const dayEarlier = day?.earlier ?? 0;
   const [earlierLayout, streamLayout] = useMemo(() => {
-    const reportSeen = new Set<string>();
-    const before = layoutStream(
-      shownRows.slice(0, dayEarlier),
-      glances,
-      null,
-      reportSeen,
-      cardFailure,
-      focusMessageId,
-    );
+    const before = layoutStream(shownRows.slice(0, dayEarlier), null, cardFailure, focusMessageId);
     return [
       before,
-      layoutStream(
-        shownRows.slice(dayEarlier),
-        glances,
-        before.lastAt,
-        reportSeen,
-        cardFailure,
-        focusMessageId,
-      ),
+      layoutStream(shownRows.slice(dayEarlier), before.lastAt, cardFailure, focusMessageId),
     ] as const;
-  }, [shownRows, glances, dayEarlier, cardFailure, focusMessageId]);
+  }, [shownRows, dayEarlier, cardFailure, focusMessageId]);
   const focusStreamIndex = useMemo(() => {
     if (focusMessageId === null || focusMessageId === '') return null;
     const index = streamLayout.grouped.findIndex(
@@ -716,7 +697,6 @@ export function ChiefConversation({
     i: number,
     run: BubbleRun | undefined,
     started: readonly string[] | undefined,
-    reports: readonly string[] | undefined,
   ) => (
     <ChiefStreamRow
       item={item}
@@ -730,7 +710,6 @@ export function ChiefConversation({
       joinsNext={run?.joinsNext === true}
       continuesChannel={run?.continuesChannel === true}
       {...(started !== undefined ? { started } : {})}
-      {...(reports !== undefined ? { reports } : {})}
       glancesReady={glancesReady}
     />
   );
@@ -765,13 +744,7 @@ export function ChiefConversation({
             <TimeDivider at={at} className="mt-5" />
           </MessageScrollerItem>
         )}
-        {row(
-          entry.item,
-          entry.i,
-          layout.runs[n],
-          layout.started.get(entry.item),
-          layout.reports.get(entry.item),
-        )}
+        {row(entry.item, entry.i, layout.runs[n], layout.started.get(entry.item))}
         {quickAfter !== undefined && entry.item === quickAfter && quickReplies}
       </>
     );

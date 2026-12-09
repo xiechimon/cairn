@@ -102,4 +102,36 @@ describe('side panel head', () => {
     expect(count(html, 'side-panel-maximize')).toBe(1);
     expect(count(html, 'side-panel-close')).toBe(1);
   });
+
+  it('suppresses the outer header when hideHead is true while rendering children', () => {
+    const noop = () => {};
+    const html = renderToStaticMarkup(
+      h(I18nProvider, {
+        initialLocale: 'zh',
+        children: h(
+          TooltipProvider,
+          null,
+          h(SidePanelTabBar, {
+            files: FILES,
+            activePane: 'tasks',
+            activeFileKey: null,
+            maximized: false,
+            narrow: false,
+            hideHead: true,
+            onSelectFile: noop,
+            onCloseFile: noop,
+            onCloseOtherFiles: noop,
+            onToggleMaximized: noop,
+            onCollapse: noop,
+            children: h('div', { 'data-testid': 'merged-child' }, 'Tasks'),
+          }),
+        ),
+      }),
+    );
+    expect(count(html, 'side-panel-head')).toBe(0);
+    expect(count(html, 'side-panel-title')).toBe(0);
+    expect(count(html, 'side-panel-maximize')).toBe(0);
+    expect(count(html, 'side-panel-close')).toBe(0);
+    expect(count(html, 'merged-child')).toBe(1);
+  });
 });

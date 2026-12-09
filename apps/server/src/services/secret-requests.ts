@@ -9,7 +9,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { project, secret, step } from '../db/schema.js';
+import { project, secret } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { COMPUTER_HANDOFF_POLL_MS, pause } from './computer-handoff.js';
 import { listedProjects, projectNotFound } from './personal-space.js';
@@ -86,13 +86,9 @@ export async function holdSecretRequest(
     for (;;) {
       if (entry.outcome === 'saved') return secretRequestSaved(name, scope);
       if (entry.outcome === 'cancelled') return SECRET_REQUEST_CANCELLED;
-      const current = db
-        .select({ status: step.status })
-        .from(step)
-        .where(eq(step.id, input.stepId))
-        .get();
-      if (current?.status !== 'claimed' || opts.signal?.aborted === true)
-        return SECRET_REQUEST_NOT_SAVED;
+      // The step table that used to prove the asking turn was still claimed is retired; the
+      // caller's abort signal is now the only liveness edge this hold can observe.
+      if (opts.signal?.aborted === true) return SECRET_REQUEST_NOT_SAVED;
       await pause(pollMs, opts.signal);
     }
   } finally {

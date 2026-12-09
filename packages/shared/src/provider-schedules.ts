@@ -1,30 +1,4 @@
-const CAIRN_SCHEDULE_TOOLS = new Set([
-  'get_schedule',
-  'list_schedules',
-  'schedule_create',
-  'schedule_no_update',
-  'schedule_update',
-  'schedule_pause',
-  'schedule_clear',
-  'schedule_todo',
-  'schedules',
-  'set_wake',
-  'unschedule_todo',
-]);
-
-export const PROVIDER_SCHEDULE_DENY_TOOLS = [
-  'CronCreate',
-  'CronDelete',
-  'CronList',
-  'ScheduleWakeup',
-  'RemoteTrigger',
-  'Workflow',
-  'create_cron_job',
-  'update_cron_job',
-  'delete_cron_job',
-  'get_cron_job',
-  'list_cron_jobs',
-] as const;
+const CAIRN_SCHEDULE_TOOLS = new Set(['automations']);
 
 const CREATE_TOOLS = new Set([
   'croncreate',

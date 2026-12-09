@@ -42,6 +42,7 @@ import { resolveScenario } from '../fixtures/scenario.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
+import { truncateMiddle } from '../lib/truncate-middle.js';
 import { RouteDialog, RouteDialogCloseProvider } from '../overlay/route-dialog.js';
 import {
   defaultItem,
@@ -738,6 +739,11 @@ function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTrace
   const stats = traceStats(trace, items);
   const modelsText = [...new Set(trace.models.map(modelLabel))].join(' · ');
   const cache = stats.cacheHit === null ? '' : ` · ${t('缓存命中 {n}%', { n: stats.cacheHit })}`;
+  const contextPeak = items.reduce(
+    (peak, item) =>
+      item.kind === 'compaction' && item.preTokens !== null ? Math.max(peak, item.preTokens) : peak,
+    0,
+  );
   return (
     <div
       className="flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-content-secondary tabular-nums"
@@ -779,6 +785,12 @@ function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTrace
                     t('吞吐'),
                     stats.tokensPerSecond === null ? t('未记录') : `${stats.tokensPerSecond} tok/s`,
                   ],
+                  ...(contextPeak > 0
+                    ? ([[t('峰值上下文'), contextPeak.toLocaleString('en-US')]] as [
+                        string,
+                        ReactNode,
+                      ][])
+                    : []),
                   [t('未缓存输入'), String(stats.usage.input)],
                   [t('缓存读'), String(stats.usage.cacheRead)],
                   [t('缓存写'), String(stats.usage.cacheWrite)],
@@ -788,6 +800,48 @@ function TurnFacts({ trace, items }: { trace: RunTrace; items: readonly RunTrace
             </PopoverContent>
           </Popover>
         </>
+      )}
+    </div>
+  );
+}
+
+/** The prompt/system metadata layer: recorded prompt hash, tool surface and truncation count. */
+function PromptMeta({ trace }: { trace: RunTrace }) {
+  const { t } = useI18n();
+  const meta = trace.promptMeta;
+  const [open, setOpen] = useState(false);
+  const detailsId = useId();
+  if (meta === undefined) return null;
+  const rows: [string, ReactNode][] = [];
+  if (meta.promptSha256 !== null)
+    rows.push([
+      t('提示词哈希'),
+      <span title={meta.promptSha256}>{truncateMiddle(meta.promptSha256, 16)}</span>,
+    ]);
+  rows.push([t('工具调用'), meta.toolCount.toLocaleString('en-US')]);
+  if (meta.toolNames.length > 0) rows.push([t('工具'), meta.toolNames.join(' · ')]);
+  if (meta.truncatedItemCount > 0)
+    rows.push([t('截断记录'), meta.truncatedItemCount.toLocaleString('en-US')]);
+  return (
+    <div className="flex flex-col">
+      <Button
+        variant="ghost"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        data-testid="run-trace-prompt-meta"
+        className="h-7 min-h-7 w-full justify-start gap-1.5 rounded-md px-2 text-meta font-normal text-content-tertiary hover:bg-(--hover-1) hover:text-foreground"
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn('size-3.5 flex-none transition-transform', open && 'rotate-90')}
+        />
+        <span>{t('提示词元数据')}</span>
+      </Button>
+      {open && (
+        <div id={detailsId} className="px-2 pb-1">
+          <Facts rows={rows} />
+        </div>
       )}
     </div>
   );
@@ -856,13 +910,9 @@ export function RunTraceView({
   const latest = ledger[0]?.id ?? null;
   const activeId = selectedId ?? (runId === null ? latest : runId === TRACE_NONE ? null : runId);
   const detail = useRunTrace(activeId);
-  const trace =
-    detail.data !== undefined &&
-    (scope.kind === 'coordinator'
-      ? detail.data.kind === 'coordinator' && detail.data.threadId === scope.threadId
-      : detail.data.kind === 'task' && detail.data.todoId === scope.todoId)
-      ? detail.data
-      : null;
+  // The fetched trace must be the requested run; its kind may differ from the
+  // scope when the link points at an OAR session or another task's record.
+  const trace = detail.data !== undefined && detail.data.id === activeId ? detail.data : null;
 
   useEffect(() => {
     onLoadedTrace?.(trace);
@@ -1201,6 +1251,7 @@ export function RunTraceView({
                   </span>
                 </div>
                 <TurnFacts trace={trace} items={items} />
+                <PromptMeta trace={trace} />
                 <DurationStrip
                   items={items}
                   selectedId={selected?.id ?? null}

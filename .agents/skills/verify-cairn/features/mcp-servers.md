@@ -39,7 +39,7 @@ Preconditions:
    ```
 
 - The probe's assertion surfaces: the API JSON (slugs/transport/credentialKeys projection + key values absent + the three write verbs 404), SQLite (the `mcp_server` table does not exist), the UI (rows render as config key names (`[data-testid="resource-row"][data-mcp]` rows + exact in-row text nodes), both `[data-testid="resource-new"]` and in-row `button` are 0) + screenshots.
-- The execution surface (the daemon resolving slugs and really connecting to an external MCP server) has no UI-stack recipe — the canonical source = `integration/test/m4b-mcp-e2e.test.ts` (real server + real daemon + stub LLM + an external MCP started inside the test); running that integration test is this surface's evidence; the assertions include a real `mcp__demo__echo` call, the dead-endpoint connect-failed row, the ghost-slug not-in-config row, and the loaded-from row.
+- The legacy daemon MCP E2E test was retired during OAR vNext Stage 1B-1 cleanup (to be replaced when the OAR Runner MCP bridge lands); past coverage included real external MCP echo calls, dead-endpoint errors, ghost-slug rows, and loaded-from reporting.
 
 ## Gotchas
 

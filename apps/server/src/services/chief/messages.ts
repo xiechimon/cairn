@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { chiefMessage, chiefThread } from '../../db/schema.js';
 import { HttpError } from '../../lib/errors.js';
 import { newRecordId, nowMs } from '../../lib/ids.js';
+import { pauseAutomationsOnHumanTakeover } from '../automation-pipeline.js';
 import { askQuestionContentOf } from '../chief-question-store.js';
 import { answerQuestion, answerQuestionsWith } from '../chief-questions.js';
 import { existingCoordinatorThread } from '../chief-rows.js';
@@ -167,6 +168,12 @@ export function submitChiefMessage(
         .set({ updatedAt: now })
         .where(eq(chiefThread.id, threadRow.id))
         .run();
+      if (origin === 'user') {
+        pauseAutomationsOnHumanTakeover(deps.db, {
+          teamId,
+          chiefThreadId: threadRow.id,
+        });
+      }
       const closed =
         origin === 'user'
           ? answerQuestionsWith(deps, threadRow.id, message.projectId, message)

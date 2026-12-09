@@ -17,6 +17,7 @@ import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import { databaseIdentity } from '../db/identity.js';
 import { dueEvent, externalEffect, notification, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { isStrictNoop } from '../lib/noop.js';
 import { pendingQuestionInThread, questionNoticeText } from './chief-question-store.js';
 import type { TeamStreamHub } from './events.js';
 import {
@@ -404,10 +405,27 @@ export function routeNotificationDelivery(
   deps: NotificationRoutingDeps,
   record: NotificationRecord,
   deliveryId: string,
-  options?: { skipAwayDispatch?: boolean },
+  options?: { skipAwayDispatch?: boolean; isDirectUserTurn?: boolean },
 ): { record: NotificationRecord; delivery: NotificationDelivery } {
   const now = nowMs();
   const rootDb = databaseIdentity(deps.db);
+  if (
+    record.notice === null &&
+    isStrictNoop(record.snippet, { isDirectUserTurn: options?.isDirectUserTurn })
+  ) {
+    deleteAwayDueEvent(deps.db, record.id);
+    rootDb
+      .update(notification)
+      .set({
+        deliveryId,
+        deliveryStatus: 'suppressed',
+        deliveryTarget: null,
+        deliveryDueAt: null,
+      })
+      .where(and(eq(notification.id, record.id), eq(notification.deliveryId, deliveryId)))
+      .run();
+    return { record, delivery: { id: deliveryId, targetClientId: null } };
+  }
   const imOriginActive =
     isChiefConversationId(record.entityId) && imHasActiveOrigin(record.entityId, deps.db);
   if (imOriginActive) {

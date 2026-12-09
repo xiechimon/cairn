@@ -162,7 +162,7 @@ export function IdentitySection() {
         title="Route use glyphs"
         note="One glyph per model use on the Models page"
       >
-        {(['coordinator', 'session', 'review', 'compaction'] as const).map((use) => (
+        {(['coordinator', 'session', 'review'] as const).map((use) => (
           <Cell key={use} label={use}>
             <RouteUseGlyph use={use} />
           </Cell>

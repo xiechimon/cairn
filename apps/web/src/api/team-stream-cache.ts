@@ -1,5 +1,4 @@
 import {
-  buildRecordSchema,
   type NotificationRecord,
   notificationRecordSchema,
   projectUpdatedEventSchema,
@@ -8,7 +7,6 @@ import {
   todoRecordSchema,
 } from '@cairn/shared';
 import type { QueryClient } from '@tanstack/react-query';
-import { type HcTaskBinding, hcTaskBindingQueryKey } from './hc.js';
 import { invalidateEventQueries, patchQueryData } from './invalidate.js';
 import { hasPendingTodoPatch, holdTodoPatch, withPendingTodoPatch } from './todo-freshness.js';
 
@@ -160,18 +158,6 @@ export function applyTeamStreamEvent(
       );
       break;
     }
-    case 'build': {
-      const { data: doc } = buildRecordSchema.safeParse(ev.doc);
-      if (doc === undefined) break;
-      void invalidateEventQueries(qc, {
-        type: 'build',
-        teamId,
-        doc,
-        projectId: typeof ev.projectId === 'string' ? ev.projectId : undefined,
-        parent: cachedTodo(qc, teamId, doc.todoId),
-      });
-      break;
-    }
     case 'notification': {
       const { data: record } = notificationRecordSchema.safeParse(ev.notification);
       if (record === undefined || record.teamId !== teamId) break;
@@ -197,22 +183,6 @@ export function applyTeamStreamEvent(
         teamId,
         projectId: data.projectId,
       });
-      break;
-    }
-    case 'hc_task':
-    case 'hc_report': {
-      const candidate = ev.binding;
-      if (
-        typeof candidate !== 'object' ||
-        candidate === null ||
-        typeof (candidate as { taskId?: unknown }).taskId !== 'string' ||
-        typeof (candidate as { terminalTarget?: unknown }).terminalTarget !== 'string'
-      ) {
-        break;
-      }
-      const binding = candidate as HcTaskBinding;
-      if (typeof binding.teamId === 'string' && binding.teamId !== teamId) break;
-      qc.setQueryData<HcTaskBinding>(hcTaskBindingQueryKey(teamId, binding.taskId), binding);
       break;
     }
   }

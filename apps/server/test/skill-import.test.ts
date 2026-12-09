@@ -11,29 +11,17 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import {
-  type ClaimedStep,
   MAX_SKILL_FILE_BYTES,
-  machineSkillsManifestResponseSchema,
   skillGithubCandidatesResponseSchema,
   skillRecordSchema,
 } from '@cairn/shared';
 import type { Hono } from 'hono';
 import { afterAll, describe, expect, test } from 'vitest';
-import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { pairedDevice, skillAudit } from '../src/db/schema.js';
-import { issueBrowserSession } from '../src/services/browser-session.js';
+import { skillAudit } from '../src/db/schema.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
 import { readSkillSource, writeSkillSource } from '../src/services/skill-source-store.js';
-import {
-  bootServer,
-  issueApiKey,
-  postProject,
-  redeemTestPairing,
-  req,
-  seedSessionRoute,
-  type TestServer,
-} from './helpers.js';
+import { bootServer, redeemTestPairing, req, type TestServer } from './helpers.js';
 
 const roots: string[] = [];
 function makeRoot(): string {
@@ -1055,62 +1043,6 @@ describe('POST /api/teams/{id}/skills/{sid}/refresh', () => {
       expect(res.status).toBe(200);
       expect(skillRecordSchema.parse(await res.json())).toMatchObject({ description: '第 2 版' });
       expect(readFileSync(join(skillsDir, 'url-refresh', 'SKILL.md'), 'utf8')).toContain('第 2 版');
-    } finally {
-      s.dispose();
-    }
-  });
-});
-
-describe('refresh and the machine-wire listing (the #920 handoff)', () => {
-  test('M1: after refresh the same id has a new sha256 (the listing is rescanned per request -- the root cause of the new view)', async () => {
-    const skillsDir = makeRoot();
-    const skillSourcesPath = join(makeRoot(), 'skill-sources.json');
-    const source = makeSourceDir({ 'SKILL.md': skillMd('dist-skill', 'v1'), 'helper.md': 'h1\n' });
-    const s = bootServer({ skillsDir, skillSourcesPath, claimHoldMs: 250 });
-    try {
-      await req(s.app, 'POST', `/api/teams/${s.team.id}/skills/import`, { localPath: source });
-      const key = await issueApiKey(s);
-      const enroll = await call(s.app, 'POST', '/api/machine/enroll', {
-        cred: key,
-        body: readyMachine({ teamId: s.team.id, name: 'import-dist', cliVersion: '0.1.0' }),
-      });
-      expect(enroll.status).toBe(200);
-      const { token } = (await enroll.json()) as { token: string };
-      seedSessionRoute(s, { provider: 'p', modelId: 'm', skillsAllowlist: ['dist-skill'] });
-
-      const projectId = await postProject(s.app);
-      const todoRes = await call(s.app, 'POST', `/api/projects/${projectId}/todos`, {
-        body: { title: '', spec: '干活\n\n现在的情况：没技能' },
-      });
-      const { id: todoId } = (await todoRes.json()) as { id: string };
-      await call(s.app, 'POST', `/api/projects/${projectId}/builds`, {
-        body: { todoIds: [todoId] },
-      });
-      const claim = await call(s.app, 'POST', '/api/machine/tasks/claim', {
-        cred: token,
-        body: {},
-      });
-      const { step } = (await claim.json()) as { step: ClaimedStep | null };
-      if (!step) throw new Error('no step claimed');
-      const manifestGet = () =>
-        call(s.app, 'GET', `/api/machine/skills/${step.step.id}`, { cred: token });
-      const before = machineSkillsManifestResponseSchema.parse(await (await manifestGet()).json());
-      expect(before.skills.map((sk) => sk.id)).toEqual(['dist-skill']);
-      const beforeEntry = before.skills[0]!.files.find((f) => f.path === 'SKILL.md')!;
-
-      writeFileSync(join(source, 'SKILL.md'), skillMd('dist-skill', 'v2', '更长的正文内容\n'));
-      const refreshed = await req(
-        s.app,
-        'POST',
-        `/api/teams/${s.team.id}/skills/dist-skill/refresh`,
-        {},
-      );
-      expect(refreshed.status).toBe(200);
-      const after = machineSkillsManifestResponseSchema.parse(await (await manifestGet()).json());
-      expect(after.skills[0]).toMatchObject({ id: 'dist-skill', dirName: 'dist-skill' });
-      const afterEntry = after.skills[0]!.files.find((f) => f.path === 'SKILL.md')!;
-      expect(afterEntry.sha256).not.toBe(beforeEntry.sha256);
-      expect(afterEntry.sizeBytes).toBeGreaterThan(beforeEntry.sizeBytes);
     } finally {
       s.dispose();
     }

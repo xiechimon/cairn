@@ -1,12 +1,13 @@
 import { WORKSPACE_FILE_CWD, workspaceFileInstanceSchema } from '@cairn/shared';
 import { and, eq, gte } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { computerCall, type MessageFileSource, type step } from '../db/schema.js';
+import { computerCall, type MessageFileSource } from '../db/schema.js';
 import { messageFileReferences } from './message-file-references.js';
 
 export type { MessageFileSource };
 
-type OwnedStep = Pick<typeof step.$inferSelect, 'id' | 'claimedAt' | 'machineId'>;
+/** The legacy runner row fields this module needs; the dropped `step` table no longer backs it. */
+type OwnedStep = { id: string; claimedAt: number | null; machineId: string | null };
 
 /** Whether a stored source can authorize a read: a named runner plus its opaque workspace token. */
 export function eligibleFileSource(

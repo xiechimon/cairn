@@ -42,9 +42,6 @@ export const TOOL_BTN_CLS =
 export const SEND_BTN_CLS =
   'ml-auto size-7 cursor-pointer rounded-(--radius-control) border-0 bg-transparent text-(--text-tertiary) hover:bg-(--menu-hover) hover:text-(--text-secondary) dark:hover:bg-(--menu-hover) aria-expanded:bg-transparent';
 export const SEND_ON_CLS = 'text-foreground hover:text-foreground dark:hover:text-foreground';
-export const STOP_CLS =
-  'text-foreground hover:bg-(--menu-hover) hover:text-foreground dark:hover:bg-(--menu-hover)';
-export const STOP_GLYPH_CLS = 'size-2.5 rounded-(--cds-radius-xs) bg-current';
 export const SEND_ICON_CLS = 'size-4.5';
 export const ROUND_HIT_CLS =
   'group/round -mx-1.5 -mt-1 -mb-2 size-11 flex-none cursor-pointer rounded-full border-0 bg-transparent p-0 text-foreground hover:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent';

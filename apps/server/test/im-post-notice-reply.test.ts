@@ -1,6 +1,11 @@
 import { asc, desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { chiefMessage, imConnection, imPairingRequest, step } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  coordinatorInput,
+  imConnection,
+  imPairingRequest,
+} from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { createOrGetQuestion } from '../src/services/chief-questions.js';
 import { executeChiefTool } from '../src/services/chief-tools.js';
@@ -97,22 +102,47 @@ afterEach(async () => {
   s.dispose();
 });
 
-const latestStep = () =>
+type Turn = Omit<typeof coordinatorInput.$inferSelect, 'kind'> & {
+  buildId: string;
+  kind: 'chief';
+  status: string;
+  claimedAt: number | null;
+  prompt: string | null;
+};
+
+const asTurn = (row: typeof coordinatorInput.$inferSelect): Turn => ({
+  ...row,
+  buildId: row.threadId,
+  kind: 'chief',
+  status: row.state === 'consumed' ? 'claimed' : 'pending',
+  claimedAt: row.state === 'consumed' ? row.createdAt : null,
+  prompt: row.content,
+});
+
+const latestTurn = (): Turn =>
+  asTurn(
+    s.db
+      .select()
+      .from(coordinatorInput)
+      .orderBy(desc(coordinatorInput.createdAt), asc(coordinatorInput.id))
+      .get()!,
+  );
+
+const claimTurn = (id: string, _at = nowMs()): void => {
   s.db
-    .select()
-    .from(step)
-    .where(eq(step.kind, 'chief'))
-    .orderBy(desc(step.createdAt), asc(step.id))
-    .get()!;
+    .update(coordinatorInput)
+    .set({ state: 'consumed', entryId: `entry-${id}` })
+    .where(eq(coordinatorInput.id, id))
+    .run();
+};
 
 describe('IM final assistant reply after mid-turn notify_user', () => {
   test('delivers final plain assistant answer after a mid-turn notify_user acknowledgement', async () => {
     const session = sessions[0]!;
     const conn = s.db.select().from(imConnection).get()!;
     session.handlers.onMessage(inbound('55', 'check running tasks'));
-    const turn = latestStep();
-    const t0 = nowMs();
-    s.db.update(step).set({ status: 'claimed', claimedAt: t0 }).where(eq(step.id, turn.id)).run();
+    const turn = latestTurn();
+    claimTurn(turn.id);
 
     const provenance = `im:slack:${conn.id}:777`;
     await executeChiefTool(
@@ -163,8 +193,7 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
         createdAt: nowMs() + 20,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, turn.id)).run();
-    const settled = s.db.select().from(step).where(eq(step.id, turn.id)).get()!;
+    const settled: Turn = { ...turn, status: 'done' };
     service.runtime.turnFinished(settled);
 
     await vi.waitFor(() => expect(session.sent).toHaveLength(2));
@@ -184,12 +213,8 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
     const provenance = `im:slack:${conn.id}:777`;
 
     session.handlers.onMessage(inbound('55', 'duplicate check'));
-    const dupTurn = latestStep();
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() })
-      .where(eq(step.id, dupTurn.id))
-      .run();
+    const dupTurn = latestTurn();
+    claimTurn(dupTurn.id);
     await executeChiefTool(
       {
         db: s.db,
@@ -226,19 +251,17 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
         createdAt: nowMs() + 10,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, dupTurn.id)).run();
-    service.runtime.turnFinished(s.db.select().from(step).where(eq(step.id, dupTurn.id)).get()!);
+    const settledDup: Turn = { ...dupTurn, status: 'done' };
+    service.runtime.turnFinished(settledDup);
     await new Promise((r) => setTimeout(r, 20));
     expect(session.sent).toHaveLength(1);
 
     session.sent.splice(0);
     session.handlers.onMessage(inbound('55', 'ask card check'));
-    const cardTurn = s.db.select().from(step).where(eq(step.status, 'pending')).get()!;
-    s.db
-      .update(step)
-      .set({ status: 'claimed', claimedAt: nowMs() + 20 })
-      .where(eq(step.id, cardTurn.id))
-      .run();
+    const cardTurn = asTurn(
+      s.db.select().from(coordinatorInput).where(eq(coordinatorInput.state, 'pending')).get()!,
+    );
+    claimTurn(cardTurn.id);
     createOrGetQuestion(
       { db: s.db, convHub: s.convHub, hub: s.hub, user: s.user },
       {
@@ -265,8 +288,8 @@ describe('IM final assistant reply after mid-turn notify_user', () => {
         createdAt: nowMs() + 30,
       },
     );
-    s.db.update(step).set({ status: 'done' }).where(eq(step.id, cardTurn.id)).run();
-    service.runtime.turnFinished(s.db.select().from(step).where(eq(step.id, cardTurn.id)).get()!);
+    const settledCard: Turn = { ...cardTurn, status: 'done' };
+    service.runtime.turnFinished(settledCard);
     await new Promise((r) => setTimeout(r, 20));
     expect(session.sent).toHaveLength(1);
     expect(chiefMessage).toBeDefined();

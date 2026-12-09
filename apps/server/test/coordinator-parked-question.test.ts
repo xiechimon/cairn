@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import { chiefMessage, chiefThread, step as stepTable } from '../src/db/schema.js';
+import { chiefMessage, chiefThread, coordinatorInput } from '../src/db/schema.js';
 import { proposeAction } from '../src/services/action-proposals.js';
 import {
   ASK_CLOSED_BY_MESSAGE_REASON,
@@ -14,6 +14,7 @@ import {
   holdForQuestion,
 } from '../src/services/chief-questions.js';
 import { hasEarlierLiveChiefStep } from '../src/services/chief-turns.js';
+import { coordinatorTurnRow } from '../src/services/coordinator-inputs.js';
 import { finishCoordinatorTurn } from '../src/services/coordinator-steps.js';
 import { H, registerChiefHarness, toolDeps } from './chief-harness.js';
 import { postProject, req } from './helpers.js';
@@ -39,9 +40,9 @@ async function askFromProjectTurn(projectId: string, ageMs: number, questions = 
   expect(res.status).toBe(201);
   const stepId = ((await res.json()) as { message: { id: string } }).message.id;
   H.s.db
-    .update(stepTable)
-    .set({ status: 'claimed', claimedAt: Date.now() - ageMs - 500 })
-    .where(eq(stepTable.id, stepId))
+    .update(coordinatorInput)
+    .set({ state: 'consumed', entryId: '0', createdAt: Date.now() - ageMs - 1000 })
+    .where(eq(coordinatorInput.id, stepId))
     .run();
   createOrGetQuestion(
     { db: H.s.db },
@@ -49,7 +50,7 @@ async function askFromProjectTurn(projectId: string, ageMs: number, questions = 
   );
   H.s.db
     .update(chiefMessage)
-    .set({ createdAt: Date.now() - ageMs - 1 })
+    .set({ projectId, createdAt: Date.now() - ageMs - 1 })
     .where(eq(chiefMessage.id, 'ask-q'))
     .run();
   H.s.db
@@ -62,9 +63,9 @@ async function askFromProjectTurn(projectId: string, ageMs: number, questions = 
 
 function finishTurn(stepId: string) {
   H.s.db
-    .update(stepTable)
-    .set({ status: 'done', finishedAt: Date.now() })
-    .where(eq(stepTable.id, stepId))
+    .update(coordinatorInput)
+    .set({ state: 'released', entryId: null })
+    .where(eq(coordinatorInput.id, stepId))
     .run();
   cancelPendingQuestions({ db: H.s.db }, H.threadId, 'the turn ended');
   H.s.db.update(chiefThread).set({ activeRun: null }).where(eq(chiefThread.id, H.threadId)).run();
@@ -86,10 +87,16 @@ function questionRow() {
 function chiefSteps() {
   return H.s.db
     .select()
-    .from(stepTable)
-    .where(eq(stepTable.buildId, H.threadId))
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.threadId, H.threadId))
     .all()
-    .filter((s) => s.kind === 'chief');
+    .map((input) => ({
+      id: input.id,
+      buildId: input.threadId,
+      status: input.state === 'consumed' ? ('claimed' as const) : ('pending' as const),
+      prompt: input.content,
+      ownerMessageIds: input.ownerMessageIds,
+    }));
 }
 
 async function answer() {
@@ -161,13 +168,19 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
       projectId: site,
     });
     const next = ((await res.json()) as { message: { id: string } }).message.id;
-    const row = H.s.db.select().from(stepTable).where(eq(stepTable.id, next)).get();
-    if (!row) throw new Error('turn missing');
+    const nextInput = H.s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.id, next))
+      .get();
+    if (!nextInput) throw new Error('turn missing');
+    const thread = H.s.db.select().from(chiefThread).where(eq(chiefThread.id, H.threadId)).get()!;
+    const row = coordinatorTurnRow(nextInput, thread, { status: 'pending' });
     expect(hasEarlierLiveChiefStep(H.s.db, row)).toBe(false);
     finishTurn(next);
-    expect(H.s.db.select().from(stepTable).where(eq(stepTable.id, next)).get()?.status).toBe(
-      'done',
-    );
+    expect(
+      H.s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, next)).get()?.state,
+    ).toBe('released');
     expect(questionRow().content.status).toBe('pending');
   });
 
@@ -341,13 +354,16 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     await holdForQuestion({ db: H.s.db }, { threadId: H.threadId, requestId: 'ask-q', holdMs: 0 });
     finishTurn(asker);
     H.s.db
-      .insert(stepTable)
+      .insert(coordinatorInput)
       .values({
         id: 'later-wake',
-        buildId: H.threadId,
-        kind: 'chief',
-        status: 'done',
-        claimedAt: Date.now() - 1000,
+        threadId: H.threadId,
+        stepId: 'later-wake',
+        kind: 'initial',
+        state: 'consumed',
+        entryId: '0',
+        ownerMessageIds: [],
+        content: 'later wake',
         createdAt: Date.now() - 1000,
       })
       .run();
@@ -436,27 +452,37 @@ describe('ask_user parks instead of holding the one Coordinator thread', () => {
     test(`stopping a turn via ${mode} cancels parked ordinary and plain questions while keeping approval cards`, async () => {
       const { asker, choiceAsker, approval } = await seedParkedQuestionsAndApproval();
       if (mode === 'finishCoordinatorTurn') {
-        const stepRow = H.s.db.select().from(stepTable).where(eq(stepTable.id, choiceAsker)).get()!;
+        const input = H.s.db
+          .select()
+          .from(coordinatorInput)
+          .where(eq(coordinatorInput.id, choiceAsker))
+          .get()!;
+        const thread = H.s.db
+          .select()
+          .from(chiefThread)
+          .where(eq(chiefThread.id, H.threadId))
+          .get()!;
+        const stepRow = coordinatorTurnRow(input, thread, { status: 'claimed' });
         finishCoordinatorTurn({ ...toolDeps(), attachmentsDir: H.s.attachmentsDir }, stepRow, {
           status: 'stopped',
           sessionId: 'sess-1',
         });
       } else {
         H.s.db
-          .update(stepTable)
-          .set({ status: 'done', finishedAt: Date.now() })
-          .where(eq(stepTable.id, asker))
+          .update(coordinatorInput)
+          .set({ state: 'released', entryId: null })
+          .where(eq(coordinatorInput.id, asker))
           .run();
         H.s.db
-          .update(stepTable)
-          .set({ status: 'pending' })
-          .where(eq(stepTable.id, choiceAsker))
+          .update(coordinatorInput)
+          .set({ state: 'pending', entryId: null })
+          .where(eq(coordinatorInput.id, choiceAsker))
           .run();
         const stopRes = await req(
           H.s.app,
           'POST',
           `/api/teams/${H.teamId}/chief/threads/${H.threadId}/stop`,
-          {},
+          { messageId: choiceAsker },
         );
         expect(stopRes.status).toBe(200);
         expect(await stopRes.json()).toEqual({ delegated: false });

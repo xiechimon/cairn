@@ -1,7 +1,14 @@
 import type { TaskRequest } from '@cairn/shared';
 import { desc, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { chiefMessage, imConnection, imTurnOrigin, project, step, todo } from '../src/db/schema.js';
+import {
+  chiefMessage,
+  coordinatorInput,
+  imConnection,
+  imTurnOrigin,
+  project,
+  todo,
+} from '../src/db/schema.js';
 import { newRecordId, nowMs } from '../src/lib/ids.js';
 import { enqueueOwnershipWake } from '../src/services/chief/wakes.js';
 import { addChiefWatch, triggerChiefWakes } from '../src/services/chief.js';
@@ -96,7 +103,7 @@ beforeEach(async () => {
   await service.decidePairingRequest(s.team.id, request.id, 'approved');
   await vi.waitFor(() => expect(sent.length).toBeGreaterThanOrEqual(1));
   sent.splice(0);
-  s.db.delete(step).run();
+  s.db.delete(coordinatorInput).run();
   s.db.insert(project).values({ id: 'proj-research', teamId: s.team.id, name: '调研' }).run();
 });
 
@@ -105,15 +112,35 @@ afterEach(async () => {
   await service.shutdown();
 });
 
-function finishTurn(stepId: string): void {
-  s.db.update(step).set({ status: 'claimed', claimedAt: nowMs() }).where(eq(step.id, stepId)).run();
-  const row = s.db.select().from(step).where(eq(step.id, stepId)).get()!;
-  finishCoordinatorTurn(machineDeps(), row, { status: 'success' });
+type TurnInput = typeof coordinatorInput.$inferSelect;
+
+const latestTurnInput = (): TurnInput =>
+  s.db.select().from(coordinatorInput).orderBy(desc(coordinatorInput.createdAt)).get()!;
+
+function turnStepRow(row: TurnInput) {
+  return {
+    id: row.id,
+    buildId: row.threadId,
+    kind: 'chief',
+    status: 'claimed',
+    machineId: null,
+    prompt: row.content,
+    ownerMessageIds: row.ownerMessageIds,
+    claimedAt: row.createdAt,
+    createdAt: row.createdAt,
+    finishedAt: null,
+    holdReason: null,
+  } as unknown as Parameters<typeof finishCoordinatorTurn>[1];
+}
+
+function finishTurn(turnId: string): void {
+  const row = s.db.select().from(coordinatorInput).where(eq(coordinatorInput.id, turnId)).get()!;
+  finishCoordinatorTurn(machineDeps(), turnStepRow(row), { status: 'success' });
 }
 
 function taskCitingIm(fromIm: boolean): { todoId: string; threadId: string } {
   live()?.onMessage(inbound('在调研项目里建一个任务：查 Hermes Agent 最新版本号，做完告诉我'));
-  const asking = s.db.select().from(step).orderBy(desc(step.createdAt)).get()!;
+  const asking = latestTurnInput();
   const imRowId = asking.ownerMessageIds?.[0] ?? '';
   finishTurn(asking.id);
   sent.splice(0);
@@ -123,7 +150,7 @@ function taskCitingIm(fromIm: boolean): { todoId: string; threadId: string } {
       {
         source: {
           kind: 'chat',
-          threadId: asking.buildId,
+          threadId: asking.threadId,
           messageId: fromIm ? imRowId : 'web-message-1',
           span: 'whole',
         },
@@ -166,12 +193,12 @@ function taskCitingIm(fromIm: boolean): { todoId: string; threadId: string } {
     teamId: s.team.id,
     todo: record,
     projectName: '调研',
-    threadId: asking.buildId,
+    threadId: asking.threadId,
   });
-  return { todoId, threadId: asking.buildId };
+  return { todoId, threadId: asking.threadId };
 }
 
-const latestWake = () => s.db.select().from(step).orderBy(desc(step.createdAt)).get()!;
+const latestWake = () => latestTurnInput();
 const originOf = (stepId: string) =>
   s.db.select().from(imTurnOrigin).where(eq(imTurnOrigin.stepId, stepId)).get();
 
@@ -243,15 +270,19 @@ describe('a task asked for in WeChat reports back to that chat', () => {
     const { todoId } = taskCitingIm(true);
     triggerChiefWakes(s.svc, getTodo(s.svc, todoId)!, 'done');
     const wake = latestWake();
-    expect(wake.status).toBe('pending');
+    expect(wake.state).toBe('pending');
     live()?.onMessage(inbound('还有一件事：顺便看看 OpenClaw'));
-    const wakeAfter = s.db.select().from(step).where(eq(step.id, wake.id)).get()!;
-    expect(wakeAfter.prompt).not.toContain('OpenClaw');
+    const wakeAfter = s.db
+      .select()
+      .from(coordinatorInput)
+      .where(eq(coordinatorInput.id, wake.id))
+      .get()!;
+    expect(wakeAfter.content).not.toContain('OpenClaw');
     const own = s.db
       .select()
-      .from(step)
+      .from(coordinatorInput)
       .all()
-      .filter((row) => row.prompt?.includes('OpenClaw'));
+      .filter((row) => row.content.includes('OpenClaw'));
     expect(own).toHaveLength(1);
     expect(own[0]?.id).not.toBe(wake.id);
   });
@@ -266,12 +297,12 @@ describe('a task asked for in WeChat reports back to that chat', () => {
 
   test('citing the turn prompt row creates the task from the WeChat message it carried', () => {
     live()?.onMessage(inbound('在调研项目里建一个任务：查 Hermes Agent 最新版本号'));
-    const asking = s.db.select().from(step).orderBy(desc(step.createdAt)).get()!;
+    const asking = latestTurnInput();
     const imRowId = asking.ownerMessageIds?.[0] ?? '';
     expect(imRowId).toMatch(/^im-wechat-/);
     const created = createRequestTodo(
       s.svc,
-      { teamId: s.team.id, threadId: asking.buildId, turnMessageIds: [imRowId] },
+      { teamId: s.team.id, threadId: asking.threadId, turnMessageIds: [imRowId] },
       {
         projectId: 'proj-research',
         title: '查 Hermes Agent 最新版本号',
@@ -281,7 +312,7 @@ describe('a task asked for in WeChat reports back to that chat', () => {
     );
     expect(created.projectId).toBe('proj-research');
     expect(created.request?.segments.map((segment) => segment.source)).toEqual([
-      { kind: 'chat', threadId: asking.buildId, messageId: imRowId, span: 'whole' },
+      { kind: 'chat', threadId: asking.threadId, messageId: imRowId, span: 'whole' },
     ]);
     expect(created.request?.segments[0]?.text).toBe(
       '在调研项目里建一个任务：查 Hermes Agent 最新版本号',

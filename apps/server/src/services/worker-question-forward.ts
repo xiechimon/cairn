@@ -1,9 +1,10 @@
 import { ASK_USER_QUESTION_KIND, type AskUserQuestionContent } from '@cairn/shared';
-import { and, desc, eq, lte } from 'drizzle-orm';
-import { chiefMessage, message, step, type todo } from '../db/schema.js';
+import { eq } from 'drizzle-orm';
+import { chiefMessage, chiefThread, type todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { announceQuestion, type ChiefQuestionDeps } from './chief-questions.js';
-import { type ChiefDeps, coordinatorThreadRow, ensureChief } from './chief-store.js';
+import type { ChiefDeps } from './chief-store.js';
+import { resolveOarTargetThread } from './oar-control-plane-hooks.js';
 import {
   FORWARD_CONTEXT_PREFIX,
   forwardCardId,
@@ -19,11 +20,27 @@ export function forwardWorkerQuestions(deps: ChiefDeps & ChiefQuestionDeps, row:
     (question) => question.content.status === 'pending',
   );
   if (pending.length === 0) return;
-  const threadId = coordinatorThreadRow(deps, ensureChief(deps, row.teamId)).id;
+  const targetThread = resolveOarTargetThread(deps, { teamId: row.teamId, sessionId: buildId });
+  const threadId = targetThread.id;
   for (const question of pending) {
     const cardId = forwardCardId(question.id);
-    if (deps.db.select().from(chiefMessage).where(eq(chiefMessage.id, cardId)).get() !== undefined)
+    const existing = deps.db
+      .select({ threadId: chiefMessage.threadId, archivedAt: chiefThread.archivedAt })
+      .from(chiefMessage)
+      .leftJoin(chiefThread, eq(chiefMessage.threadId, chiefThread.id))
+      .where(eq(chiefMessage.id, cardId))
+      .get();
+    if (existing !== undefined) {
+      if (existing.threadId !== threadId && existing.archivedAt !== null) {
+        deps.db
+          .update(chiefMessage)
+          .set({ threadId, projectId: targetThread.projectId ?? null })
+          .where(eq(chiefMessage.id, cardId))
+          .run();
+        announceQuestion(deps, threadId, cardId);
+      }
       continue;
+    }
     const now = nowMs();
     const attachments = attachmentsBefore(deps, buildId, question.createdAt);
     const contextId = `${FORWARD_CONTEXT_PREFIX}${question.id}`;
@@ -77,21 +94,10 @@ export function forwardWorkerQuestions(deps: ChiefDeps & ChiefQuestionDeps, row:
 }
 
 function attachmentsBefore(deps: ChiefDeps, buildId: string, askedAt: number): string | null {
-  const asking = deps.db
-    .select({ id: step.id })
-    .from(step)
-    .where(and(eq(step.buildId, buildId), lte(step.createdAt, askedAt)))
-    .orderBy(desc(step.createdAt))
-    .get();
-  if (asking === undefined) return null;
-  const posted = deps.db
-    .select({ content: message.content })
-    .from(message)
-    .where(
-      and(eq(message.id, `attachment-output-${asking.id}`), eq(message.conversationId, buildId)),
-    )
-    .get();
-  return typeof posted?.content === 'string' && posted.content.trim() !== ''
-    ? posted.content
-    : null;
+  // The legacy `step` table is retired, so the asking turn's id (used to locate
+  // its attachment output row) can no longer be resolved.
+  void deps;
+  void buildId;
+  void askedAt;
+  return null;
 }

@@ -55,7 +55,10 @@ export function MessageMeta({
   return (
     <>
       {placement === 'beside' ? (
-        <div className="relative w-fit max-w-full" data-slot="message-anchor">
+        <div
+          className="relative w-fit max-w-full has-[[data-full-width=true]]:w-full"
+          data-slot="message-anchor"
+        >
           {children}
           {tools}
         </div>

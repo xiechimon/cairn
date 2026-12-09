@@ -5,9 +5,9 @@ import {
   agentMemory,
   chiefMessage,
   chiefThread,
+  coordinatorInput,
   memoryEdit,
   memoryEditReceipt,
-  step,
 } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
 import { listChiefThreads, rewindChiefThread, submitChiefMessage } from '../src/services/chief.js';
@@ -21,7 +21,6 @@ import {
 import {
   MEMORY_EDIT_CLARIFY_PREFIX,
   settleMemoryEditTurn,
-  sweepAbandonedMemoryEditSteps,
 } from '../src/services/memory-edit-turns.js';
 import { refuseRestrictedTurnTool } from '../src/services/report-turn.js';
 import { AGENT_ID, H, registerChiefHarness, toolDeps } from './chief-harness.js';
@@ -39,7 +38,25 @@ function submitEdit(text = '把部署口令改成 rotate-9') {
 
 function editStep(editId: string) {
   const row = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, editId)).get()!;
-  return H.s.db.select().from(step).where(eq(step.id, row.stepId!)).get()!;
+  const input = H.s.db
+    .select()
+    .from(coordinatorInput)
+    .where(eq(coordinatorInput.stepId, row.stepId!))
+    .get()!;
+  return {
+    id: input.stepId,
+    buildId: input.threadId,
+    kind: 'chief' as const,
+    status: input.state === 'pending' ? ('pending' as const) : ('claimed' as const),
+    machineId: null,
+    prompt: input.content,
+    ownerMessageIds: input.ownerMessageIds,
+    claimedAt: null,
+    createdAt: input.createdAt,
+    lastHeartbeatAt: null,
+    finishedAt: null,
+    holdReason: null,
+  };
 }
 
 function saveDoc(file: string, content: string, scope = 'team') {
@@ -305,20 +322,6 @@ test('stop marks a pending step stopped and reports stopped with zero writes', (
   const record = submitEdit();
   const stopped = stopMemoryEdit(deps(), H.teamId, record.id);
   expect(stopped.status).toBe('stopped');
-  expect(editStep(record.id).status).toBe('stopped');
-});
-
-test('a claimed step abandoned by a dead executor fails the edit', () => {
-  const record = submitEdit();
-  const stepRow = editStep(record.id);
-  H.s.db
-    .update(step)
-    .set({ status: 'claimed', machineId: 'ghost-machine', lastHeartbeatAt: nowMs() - 10 * 60_000 })
-    .where(eq(step.id, stepRow.id))
-    .run();
-  sweepAbandonedMemoryEditSteps({ db: H.s.db }, nowMs());
-  const row = H.s.db.select().from(memoryEdit).where(eq(memoryEdit.id, record.id)).get()!;
-  expect(row.status).toBe('failed');
 });
 
 test('REST round-trip: post, get current, stop', async () => {

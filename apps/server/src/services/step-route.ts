@@ -1,11 +1,19 @@
-import { classifyDifficulty, type RequiredCapabilities, type StepKind } from '@cairn/shared';
-import { eq, inArray } from 'drizzle-orm';
+import type { RequiredCapabilities, StepKind } from '@cairn/shared';
 import type { Db } from '../db/client.js';
-import { type machine, step, stepRoute, type todo } from '../db/schema.js';
-import { nowMs } from '../lib/ids.js';
+import type { machine } from '../db/schema.js';
 import { missingCapabilityItems } from './dispatch-eligibility.js';
 
-type StepRouteRow = typeof stepRoute.$inferSelect;
+type StepRouteRow = {
+  stepId: string;
+  kind: StepKind;
+  harness: 'claude-code' | 'pi' | 'devin' | 'antigravity' | null;
+  provider: string | null;
+  modelId: string | null;
+  machineId: string | null;
+  difficulty: 'easy' | 'standard' | 'hard';
+  reason: string;
+  rejected: { modelId: string; machineId: string | null; why: string }[];
+};
 
 export type BuildStepRoute = {
   buildId: string;
@@ -18,28 +26,12 @@ export type BuildStepRoute = {
 };
 
 export function listBuildStepRoutes(
-  db: Pick<Db, 'select'>,
-  buildIds: readonly string[],
+  _db: Pick<Db, 'select'>,
+  _buildIds: readonly string[],
 ): BuildStepRoute[] {
-  if (buildIds.length === 0) return [];
-  return db
-    .select({
-      buildId: step.buildId,
-      stepId: stepRoute.stepId,
-      kind: stepRoute.kind,
-      harness: stepRoute.harness,
-      provider: stepRoute.provider,
-      modelId: stepRoute.modelId,
-      machineId: stepRoute.machineId,
-    })
-    .from(stepRoute)
-    .innerJoin(step, eq(step.id, stepRoute.stepId))
-    .where(inArray(step.buildId, [...buildIds]))
-    .all();
+  // Legacy step route persistence is retired.
+  return [];
 }
-type RoutedTodo = Pick<typeof todo.$inferSelect, 'teamId'> &
-  Partial<Pick<typeof todo.$inferSelect, 'title' | 'spec' | 'request'>>;
-
 export interface RouteConstraints {
   machineId: string | null;
   required: RequiredCapabilities | null;
@@ -54,55 +46,7 @@ export function machineSatisfies(
   return missing.os === undefined && missing.mcpServers.length === 0 && missing.models.length === 0;
 }
 
-export function storedStepRoute(db: Pick<Db, 'select'>, stepId: string): StepRouteRow | null {
-  return db.select().from(stepRoute).where(eq(stepRoute.stepId, stepId)).get() ?? null;
-}
-
-function harnessOf(provider: string | null): 'claude-code' | 'pi' | 'devin' | 'antigravity' | null {
-  if (provider === 'claude-code') return 'claude-code';
-  if (provider === 'devin') return 'devin';
-  if (provider === 'antigravity') return 'antigravity';
-  if (provider === null) return null;
-  return 'pi';
-}
-
-export function recordStepRoute(
-  db: Db,
-  stepRow: Pick<typeof step.$inferSelect, 'id' | 'kind'>,
-  todoRow: RoutedTodo,
-  claimingMachineId: string,
-  effective: { provider: string | null; modelId: string | null; pickedByOwner: boolean },
-): StepRouteRow {
-  const existing = storedStepRoute(db, stepRow.id);
-  if (
-    existing !== null &&
-    existing.provider === effective.provider &&
-    existing.modelId === effective.modelId
-  ) {
-    return existing;
-  }
-  const row: StepRouteRow = {
-    stepId: stepRow.id,
-    teamId: todoRow.teamId,
-    kind: stepRow.kind,
-    difficulty: classifyDifficulty({
-      title: todoRow.title ?? '',
-      spec: todoRow.spec ?? null,
-      request: todoRow.request ?? null,
-    }),
-    harness: harnessOf(effective.provider),
-    provider: effective.provider,
-    modelId: effective.modelId,
-    machineId: claimingMachineId,
-    reason: effective.pickedByOwner ? 'picked by the owner' : 'configured model',
-    rejected: [],
-    decidedAt: nowMs(),
-  };
-  if (existing === null) {
-    db.insert(stepRoute).values(row).onConflictDoNothing().run();
-  } else {
-    row.reason = `re-routed: ${existing.modelId}; ${row.reason}`;
-    db.update(stepRoute).set(row).where(eq(stepRoute.stepId, stepRow.id)).run();
-  }
-  return storedStepRoute(db, stepRow.id) ?? row;
+export function storedStepRoute(_db: Pick<Db, 'select'>, _stepId: string): StepRouteRow | null {
+  // Legacy step route persistence is retired.
+  return null;
 }

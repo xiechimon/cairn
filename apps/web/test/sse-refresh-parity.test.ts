@@ -1,10 +1,10 @@
-import { type BuildRecord, type ComputerRecord, todoRecordSchema } from '@cairn/shared';
+import { type ComputerRecord, todoRecordSchema } from '@cairn/shared';
 import { QueryClient, QueryClientProvider, type QueryKey, QueryObserver } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { refreshQueriesOnGateClose, STREAM_REFRESH_QUIET_MS } from '../src/api/invalidate.js';
-import { cacheMessage, moveQueueToReplacement } from '../src/api/message-cache.js';
+import { cacheMessage } from '../src/api/message-cache.js';
 import { SSE_BIZ_SILENCE_BASE_MS } from '../src/api/sse-connection.js';
 import { startConversationStream, startTeamStream } from '../src/api/sse.js';
 import { applyTeamStreamEvent, optimisticTodo } from '../src/api/team-stream-cache.js';
@@ -29,36 +29,28 @@ const doc = todoRecordSchema.parse({
   ...todo(1, 'building'), teamId: team, projectId: 'project-a', createdBy: null, ownerId: null,
   latestBuildId: buildId, sourceBuildId: null, sourceKind: null, sourceRef: null,
 });
-const build: BuildRecord = {
-  id: buildId, todoId: doc.id, withPlan: true, prevPhase: null, triggerSource: 'user',
-  planDocId: null, errorMessage: null, prUrl: null, prNumber: null, diffHash: null, createdAt: 1,
-  reportAttachmentId: 'attachment',
-};
 const request = { id: 'request', role: 'user', content: 'Check the plan', createdAt: 1 };
 const reply = { id: 'reply', role: 'assistant', content: 'The plan is ready', createdAt: 2 };
-const pages = (messages: object[], queuedMessages: object[] = []) => ({
-  pages: [{ messages, queuedMessages }], pageParams: [null],
+const pages = (messages: object[]) => ({
+  pages: [{ messages }], pageParams: [null],
 });
 const keys = {
   session: ['session'], schedules: ['schedules'], board: ['todos', team], archived: ['todos', team, 'archived'],
   tasks: ['tasks', team], otherTasks: ['tasks', 'team-2'], detail: ['todo', doc.id], design: ['design', doc.id],
-  build: ['build', buildId], steps: ['steps', buildId], plans: ['plans', buildId], otherPlans: ['plans', 'build-b'],
-  changes: ['changes', buildId], usage: ['usage', buildId], transcript: ['messages', buildId, 'pages'],
+  usage: ['usage', buildId], transcript: ['messages', buildId, 'pages'],
   target: ['messages', 'build-next', 'pages'], chiefTranscript: ['messages', chief, 'pages'],
   chiefThreads: ['chiefThreads', team], otherChiefThreads: ['chiefThreads', 'team-2'],
   chiefThread: ['chiefThread', team, chief],
   chief: ['chief', team, chief], otherChief: ['chief', team, 'chief-b'], notifications: ['notifications', team],
   projects: ['projects', team],
   machines: ['machines', team], computers: ['computers', team, 1], otherComputers: ['computers', 'team-2', 1],
-  routing: ['model-routing', team], project: ['projectBuilds', 'project-a'], search: ['search', doc.title],
+  routing: ['model-routing', team], search: ['search', doc.title],
 } satisfies Record<string, QueryKey>;
 type Key = keyof typeof keys;
 const all = Object.keys(keys) as Key[];
 const lists = ['board', 'archived', 'tasks'] as const;
-const plans = ['plans', 'otherPlans'] as const;
-const work = ['build', 'steps', 'changes', ...plans] as const;
 const oldReconcile = [
-  ...lists, 'otherTasks', 'detail', 'schedules', ...work, 'notifications', 'chiefThreads',
+  ...lists, 'otherTasks', 'detail', 'schedules', 'notifications', 'chiefThreads',
   'chiefThread', 'otherChiefThreads', 'chief', 'otherChief', 'projects', 'machines', 'transcript',
   'target', 'chiefTranscript', 'computers',
 ] as const;
@@ -75,7 +67,7 @@ function observe(pending = false): void {
       : key === 'notifications' ? { unreadThreadIds: [] }
       : key === 'detail' ? doc
       : key === 'chiefTranscript' ? pages([request])
-      : key === 'transcript' ? pages([], [{ id: 'queued', createdAt: 1 }])
+      : key === 'transcript' ? pages([])
       : key === 'target' ? pages([])
       : [];
     qc.setQueryData(keys[key], value);
@@ -147,7 +139,7 @@ const matrix: {
     hello();
   } },
   { event: 'business silence with work in flight → stream projections and computers', base: oldReconcile,
-    now: [...oldReconcile, 'usage', 'design', 'project', 'search', 'routing'],
+    now: [...oldReconcile, 'usage', 'design', 'search', 'routing'],
     better: 'Also recover dependent stream-backed projections without refreshing session data.', fire: async () => {
       cleanup.push(startTeamStream(team, qc));
       const stream = hello();
@@ -156,20 +148,16 @@ const matrix: {
       stream.push({ type: 'ping' });
       await vi.advanceTimersByTimeAsync(1);
     } },
-  { event: 'todo frame → schedules, plans, design, steps, transcript and loaded board lists',
-    base: [...lists, ...plans, 'design', 'steps', 'transcript', 'schedules'],
-    now: [...lists, ...plans, 'design', 'steps', 'transcript', 'schedules', 'detail', 'project', 'search'],
-    better: 'Read back authoritative row, project and search data rather than relying on a partial patch.',
+  { event: 'todo frame → schedules, design, transcript and loaded board lists',
+    base: [...lists, 'design', 'transcript', 'schedules'],
+    now: [...lists, 'design', 'transcript', 'schedules', 'detail', 'search'],
+    better: 'Read back authoritative row and search data rather than relying on a partial patch.',
     fire: () => {
       const frame = { type: 'todo', doc: { ...doc, v: doc.v + 1 } };
       applyTeamStreamEvent(qc, team, frame);
       reads.length = 0;
       return applyTeamStreamEvent(qc, team, { ...frame, doc: { ...frame.doc, v: frame.doc.v + 1 } });
     } },
-  { event: 'build frame → steps, todo, its plans and design', base: ['steps', 'detail', 'plans', 'design'],
-    now: ['steps', 'detail', 'plans', 'design', ...lists, 'build', 'changes', 'transcript', 'project'],
-    better: 'Read authoritative build, report and list data instead of displaying an unversioned frame.',
-    fire: () => applyTeamStreamEvent(qc, team, { type: 'build', doc: build, projectId: doc.projectId }) },
   { event: 'notification → team Coordinator list and record', base: ['chiefThreads', 'chief', 'otherChief'],
     now: ['chiefThreads', 'chief', 'otherChief', 'notifications'],
     better: 'Also reconcile the patched unread count with the server.', fire: () => applyTeamStreamEvent(qc, team, {
@@ -198,20 +186,20 @@ const matrix: {
       if (setHeld === undefined) throw new Error('Control did not render');
       setHeld(checked);
     } })),
-  { event: 'task message with rollover → source and destination transcripts, plans and todo',
-    base: ['transcript', 'target', ...plans, 'detail'],
-    now: ['transcript', 'target', ...plans, 'detail', 'design'],
+  { event: 'task message with rollover → source and destination transcripts and todo',
+    base: ['transcript', 'target', 'detail'],
+    now: ['transcript', 'target', 'detail', 'design'],
     better: 'Refresh task artifact metadata when a task message arrives.',
     fire: () => conversation(buildId, { type: 'message', conversationId: 'build-next', message: reply }) },
-  { event: 'Coordinator message → transcript, plans and Tasks',
-    base: ['chiefTranscript', ...plans, 'tasks', 'otherTasks'],
+  { event: 'Coordinator message → transcript and Tasks',
+    base: ['chiefTranscript', 'tasks', 'otherTasks'],
     fire: () => conversation(chief, { type: 'message', message: reply }, false) },
-  { event: 'task step → build, steps, changes, plans, usage and todo', base: [...work, 'usage', 'detail'],
-    now: [...work, 'usage', 'detail', 'design'],
+  { event: 'task step → todo and design', base: ['detail'],
+    now: ['detail', 'design'],
     better: 'Refresh task artifact metadata when a task step updates.',
     fire: () => conversation(buildId, { type: 'step', step: { status: 'claimed' } }) },
   ...(['pending', 'claimed', 'done', 'failed', 'stopped'] as const).flatMap((status) => [true, false].map((modern) => {
-    const base: Key[] = [...plans, 'chiefThreads', 'otherChiefThreads'];
+    const base: Key[] = ['chiefThreads', 'otherChiefThreads'];
     if (status !== 'pending') base.push('chiefTranscript');
     if (status === 'claimed') base.push('chief', 'otherChief');
     if (status !== 'pending' && status !== 'claimed') base.push('chief', 'otherChief');
@@ -222,8 +210,6 @@ const matrix: {
   })),
   { event: 'optimistic task patch → cancel todo, board and Tasks prefixes', base: ['detail', ...lists],
     effect: 'cancel', fire: async () => (await optimisticTodo(qc, team, doc.id, { title: 'Renamed' })).settle() },
-  { event: 'queued message rollover → cancel source and target reads', base: ['transcript', 'target'],
-    effect: 'cancel', fire: () => moveQueueToReplacement(qc, buildId, 'build-next') },
   { event: 'saved user message cache patch → cancel its earlier read', base: ['transcript'],
     effect: 'cancel', fire: () => cacheMessage(qc, buildId, request) },
 ];

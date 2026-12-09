@@ -12,15 +12,7 @@ import {
 } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { describe, expect, test } from 'vitest';
-import {
-  chiefMessage,
-  mailAccount,
-  mailRule,
-  notification,
-  step,
-  todo,
-  user,
-} from '../src/db/schema.js';
+import { chiefMessage, mailAccount, mailRule, notification, todo, user } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
 import { runWithLocale } from '../src/lib/request-locale.js';
 import { coordinatorThreadRow, ensureChief } from '../src/services/chief.js';
@@ -245,18 +237,6 @@ describe('server notice localization', () => {
       const convertedNotice = (suffix: string, claimedAt: number) => {
         const stepId = `step-convert-${suffix}`;
         s.db
-          .insert(step)
-          .values({
-            id: stepId,
-            buildId: threadRow.id,
-            kind: 'chief',
-            status: 'claimed',
-            claimedAt,
-            createdAt: claimedAt - 1000,
-            prompt: 'send the weekly digest',
-          })
-          .run();
-        s.db
           .insert(chiefMessage)
           .values({
             id: `call-convert-${suffix}`,
@@ -277,8 +257,15 @@ describe('server notice localization', () => {
             createdAt: claimedAt + 10,
           })
           .run();
-        const stepRow = s.db.select().from(step).where(eq(step.id, stepId)).get();
-        convertProviderSchedules(deps, stepRow!, 'devin', claimedAt + 20);
+        const stepRow = {
+          id: stepId,
+          buildId: threadRow.id,
+          kind: 'chief',
+          claimedAt,
+          createdAt: claimedAt - 1000,
+          scopeProjectId: null,
+        } as unknown as Parameters<typeof convertProviderSchedules>[1];
+        convertProviderSchedules(deps, stepRow, 'devin', claimedAt + 20);
         return String(
           s.db
             .select({ content: chiefMessage.content })

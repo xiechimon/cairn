@@ -118,6 +118,67 @@ describe('foldTaskCards', () => {
       foldTaskCards(list).startedBy.get(reply),
     );
   });
+
+  test('a later completion report never steals the card from the message that dispatched it', () => {
+    const earlier: ChiefStreamItem = { kind: 'robot', id: 'r0', seconds: '', markdown: 'Earlier.' };
+    const dispatch: ChiefStreamItem = {
+      kind: 'robot',
+      id: 'r1',
+      seconds: '',
+      markdown: 'Dispatching.',
+    };
+    const completion: ChiefStreamItem = {
+      kind: 'robot',
+      id: 'r2',
+      seconds: '',
+      markdown: 'Done.',
+      report: { todoId: 'a1', buildId: 'b1' },
+    };
+    const before = rows(user, earlier, dispatch, card('a1'));
+    const after = rows(user, earlier, dispatch, card('a1'), completion);
+
+    const foldedBefore = foldTaskCards(before);
+    expect(foldedBefore.rows.map((row) => row.item.kind)).toEqual(['user', 'robot', 'robot']);
+    expect(foldedBefore.startedBy.get(dispatch)).toEqual(['a1']);
+    expect(foldedBefore.startedBy.has(earlier)).toBe(false);
+
+    const foldedAfter = foldTaskCards(after);
+    expect(foldedAfter.rows.map((row) => row.item.kind)).toEqual([
+      'user',
+      'robot',
+      'robot',
+      'robot',
+    ]);
+    expect(foldedAfter.startedBy.get(dispatch)).toEqual(['a1']);
+    expect(foldedAfter.startedBy.has(completion)).toBe(false);
+  });
+
+  test('a completion wake after a streaming dispatch row keeps the card on the dispatch row', () => {
+    const earlier: ChiefStreamItem = { kind: 'robot', id: 'r0', seconds: '', markdown: 'Earlier.' };
+    const dispatch: ChiefStreamItem = { kind: 'streaming', label: '正在派发任务' };
+    const wake: ChiefStreamItem = {
+      kind: 'robot',
+      id: 'r2',
+      seconds: '',
+      markdown: 'Worker finished.',
+      report: { todoId: 'a1', buildId: 'b1' },
+    };
+    const before = rows(user, earlier, dispatch, card('a1'));
+    const after = rows(user, earlier, dispatch, card('a1'), wake);
+
+    expect(foldTaskCards(before).startedBy.get(dispatch)).toEqual(['a1']);
+    const foldedAfter = foldTaskCards(after);
+    expect(foldedAfter.startedBy.get(dispatch)).toEqual(['a1']);
+    expect(foldedAfter.startedBy.has(wake)).toBe(false);
+  });
+
+  test('a later reply in the same turn never steals a card that already has a dispatching message', () => {
+    const dispatch: ChiefStreamItem = { kind: 'robot', id: 'r1', seconds: '', markdown: 'Sent.' };
+    const later: ChiefStreamItem = { kind: 'robot', id: 'r2', seconds: '', markdown: 'Also.' };
+    const folded = foldTaskCards(rows(user, dispatch, card('a1'), later));
+    expect(folded.startedBy.get(dispatch)).toEqual(['a1']);
+    expect(folded.startedBy.has(later)).toBe(false);
+  });
 });
 
 describe('task-ref-signal', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { reviewVerdictSchema } from '../src/index.js';
 
-describe('ADR 0026 review questions', () => {
+describe('review questions', () => {
   test('review output retains both answers and rejects non-boolean answers', () => {
     const verdict = {
       conclusion: 'Reviewed',

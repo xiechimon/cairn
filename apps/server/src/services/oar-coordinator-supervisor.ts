@@ -1,0 +1,923 @@
+import { join } from 'node:path';
+import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
+import { redactSecrets, type UserRecord } from '@cairn/shared';
+import { and, desc, eq } from 'drizzle-orm';
+import type { Logger } from 'pino';
+import type { Db } from '../db/client.js';
+import { chiefMessage, chiefThread, session } from '../db/schema.js';
+import { HttpError, notFound } from '../lib/errors.js';
+import { nowMs } from '../lib/ids.js';
+import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
+import type { TeamStreamHub } from './events.js';
+import { readMemoryDocument } from './memory-files.js';
+import { buildOarAppendSystemPrompt } from './oar-control-plane-hooks.js';
+import {
+  type CoordinatorMcpDeps,
+  type CoordinatorMcpMount,
+  mountCoordinatorMcpServers,
+} from './oar-coordinator-mcp.js';
+import {
+  type CoordinatorHarnessRuntime,
+  type CoordinatorLifecycleStore,
+  type CoordinatorRuntimeRegistry,
+  createCoordinatorLifecycleStore,
+  createCoordinatorRuntimeRegistry,
+  createOarRuntimeClient,
+  type ExtractedProviderFailure,
+  extractProviderFailureFromError,
+  extractProviderFailureFromRawEvent,
+  type LiveCoordinatorSession,
+  openCoordinatorOarSession,
+  recordCoordinatorProviderFailure,
+} from './oar-coordinator-runtime.js';
+import type { OarStreamStore } from './oar-stream-store.js';
+import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
+
+export type CoordinatorTurnKind =
+  | 'user'
+  | 'worker_completion'
+  | 'ask_user_followup'
+  | 'automation_wake';
+
+export interface CoordinatorTurnInput {
+  readonly teamId: string;
+  readonly threadId: string;
+  readonly kind: CoordinatorTurnKind;
+  readonly prompt: string;
+  readonly messageId?: string;
+  readonly projectId?: string | null;
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly provider?: string;
+  readonly model?: string;
+  readonly credentialFingerprint?: string;
+  readonly cwd?: string;
+}
+
+export interface CoordinatorTurnResult {
+  readonly sessionId: string;
+  readonly runtimeSessionId: string;
+  readonly runEpoch: number;
+  readonly status: 'completed' | 'failed' | 'aborted';
+  readonly assistantText: string;
+  readonly error?: string;
+}
+
+export type AppendSystemPromptLoader = (args: {
+  readonly teamId: string;
+  readonly threadId: string;
+  readonly projectId: string | null;
+}) => Promise<string | null> | string | null;
+
+export interface OarCoordinatorSupervisorDeps {
+  readonly db: Db;
+  readonly store: OarStreamStore;
+  readonly streamsDir: string;
+  readonly attachmentsDir: string;
+  readonly machineHub: CoordinatorMcpDeps['machineHub'];
+  readonly convHub?: CoordinatorMcpDeps['convHub'];
+  readonly hub?: TeamStreamHub;
+  readonly user?: UserRecord;
+  readonly dataDir?: string;
+  readonly stateMachine?: ProviderCredentialStateMachine;
+  readonly registry?: CoordinatorRuntimeRegistry;
+  readonly lifecycleStore?: CoordinatorLifecycleStore;
+  readonly defaultRuntime?: CoordinatorHarnessRuntime;
+  readonly defaultCwd?: string;
+  readonly socketDirectory?: string;
+  readonly keepaliveTtlMs?: number;
+  readonly logger?: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'info'>>;
+  readonly loadAppendSystemPrompt?: AppendSystemPromptLoader;
+  readonly mcpPorts?: Pick<
+    CoordinatorMcpDeps,
+    'memorySearch' | 'memoryWrite' | 'automations' | 'remoteRunnerProxy' | 'externalMcpServers'
+  >;
+}
+
+interface QueuedTurn {
+  readonly id: string;
+  readonly messageId: string | undefined;
+  readonly kind: CoordinatorTurnKind;
+  readonly prompt: string;
+  readonly resolve: (result: CoordinatorTurnResult) => void;
+  readonly reject: (error: unknown) => void;
+}
+
+interface ManagedThreadSession {
+  readonly teamId: string;
+  readonly threadId: string;
+  readonly projectId: string | null;
+  readonly model: string | undefined;
+  readonly cwd: string;
+  readonly sessionId: string;
+  readonly runtime: CoordinatorHarnessRuntime;
+  live: LiveCoordinatorSession;
+  pendingHandoff: boolean;
+  mcpMount: CoordinatorMcpMount;
+  readonly rawEventListeners: Set<(record: RawEvent) => void>;
+  readonly providerFailureListeners: Set<(evidence: ExtractedProviderFailure) => void>;
+  inFlight: {
+    readonly messageId: string | undefined;
+    readonly abort: (reason: string) => void;
+  } | null;
+  readonly queue: QueuedTurn[];
+  processingQueue: boolean;
+}
+
+export function isThinkingSignatureMismatchError(error: string | undefined): boolean {
+  if (!error) return false;
+  return (
+    /invalid\s+`?signature`?\s+in\s+`?thinking`?\s+block/i.test(error) ||
+    /bound to a different conversation/i.test(error) ||
+    /prefix_mismatch_behavior/i.test(error)
+  );
+}
+
+function extractMessageText(rawContent: unknown): string | null {
+  let parsed: unknown = rawContent;
+  if (typeof rawContent === 'string') {
+    const trimmed = rawContent.trim();
+    if (trimmed === '') return null;
+    try {
+      parsed = JSON.parse(trimmed) as unknown;
+    } catch {
+      return trimmed;
+    }
+  }
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+  if (Array.isArray(parsed)) {
+    const text = parsed
+      .map((block) =>
+        block !== null &&
+        typeof block === 'object' &&
+        'text' in block &&
+        typeof (block as { text?: unknown }).text === 'string'
+          ? (block as { text: string }).text
+          : '',
+      )
+      .join('\n')
+      .trim();
+    return text === '' ? null : text;
+  }
+  return null;
+}
+
+function buildHandoffSummaryForThread(db: Db, threadId: string): string | null {
+  const rows = db
+    .select({
+      role: chiefMessage.role,
+      content: chiefMessage.content,
+    })
+    .from(chiefMessage)
+    .where(eq(chiefMessage.threadId, threadId))
+    .orderBy(desc(chiefMessage.createdAt))
+    .limit(12)
+    .all()
+    .reverse();
+
+  const lines: string[] = [];
+  let totalChars = 0;
+  for (const row of rows) {
+    if (row.role === 'system') continue;
+    const text = extractMessageText(row.content);
+    if (text === null) continue;
+    const redacted = String(redactSecrets(text).value ?? '').trim();
+    if (redacted === '') continue;
+    const capped = redacted.length > 1200 ? `${redacted.slice(0, 1200)}…` : redacted;
+    const entry = `${row.role === 'user' ? 'User' : 'Assistant'}: ${capped}`;
+    if (totalChars + entry.length > 10_000) break;
+    lines.push(entry);
+    totalChars += entry.length;
+  }
+  if (lines.length === 0) return null;
+  return [
+    '[Conversation handoff summary — prior turns before runtime session refresh]',
+    ...lines,
+    '[End handoff summary]',
+  ].join('\n');
+}
+
+function formatTurnPrompt(input: CoordinatorTurnInput): string {
+  switch (input.kind) {
+    case 'user':
+      return input.prompt;
+    case 'worker_completion':
+      return `[worker_completion]\n${input.prompt}`;
+    case 'ask_user_followup':
+      return `[ask_user_followup]\n${input.prompt}`;
+    case 'automation_wake':
+      return `[automation_wake]\n${input.prompt}\n(If there is nothing actionable to report to the user, reply with exact \`<noop/>\`.)`;
+  }
+}
+
+const COORDINATOR_PROTOCOL_PROMPT = [
+  '## Cairn Coordinator',
+  'You are the Cairn Coordinator: understand the user’s goal, delegate repository inspection, coding, prototyping, and verification asynchronously to Workers via `dispatch_task`, and give concise, honest summaries when they report back.',
+].join('\n');
+
+const MEMORY_PROMPT_MAX_LINES = 200;
+const MEMORY_PROMPT_MAX_BYTES = 25 * 1024;
+
+function boundMemoryPrompt(raw: string): string {
+  const redacted = String(redactSecrets(raw).value ?? '').trim();
+  if (redacted === '') return '';
+  const lines = redacted.split(/\r\n|\r|\n/).slice(0, MEMORY_PROMPT_MAX_LINES);
+  let out = lines.join('\n');
+  if (Buffer.byteLength(out, 'utf8') > MEMORY_PROMPT_MAX_BYTES) {
+    out = Buffer.from(out, 'utf8').subarray(0, MEMORY_PROMPT_MAX_BYTES).toString('utf8');
+  }
+  return out;
+}
+
+function defaultAppendSystemPromptLoader(db: Db, dataDir?: string): AppendSystemPromptLoader {
+  return ({ teamId, projectId }) => {
+    const sections: string[] = [COORDINATOR_PROTOCOL_PROMPT];
+    if (dataDir) {
+      const teamMem = readMemoryDocument(dataDir, { teamId, projectId: null }, 'MEMORY.md');
+      if (teamMem !== null) {
+        const bounded = boundMemoryPrompt(teamMem.content);
+        if (bounded !== '') {
+          sections.push(`## Team Memory (MEMORY.md)\n${bounded}`);
+        }
+      }
+      if (projectId !== null) {
+        const projMem = readMemoryDocument(dataDir, { teamId, projectId }, 'MEMORY.md');
+        if (projMem !== null) {
+          const bounded = boundMemoryPrompt(projMem.content);
+          if (bounded !== '') {
+            sections.push(`## Project Memory (MEMORY.md)\n${bounded}`);
+          }
+        }
+      }
+    }
+    const built = buildOarAppendSystemPrompt(db, {
+      teamId,
+      agentId: null,
+      projectId,
+    });
+    if (built.appendSystemPrompt !== null) {
+      sections.push(built.appendSystemPrompt);
+    }
+    return sections.join('\n\n');
+  };
+}
+
+export class OarCoordinatorSupervisor {
+  private readonly registry: CoordinatorRuntimeRegistry;
+  private readonly lifecycleStore: CoordinatorLifecycleStore;
+  private readonly defaultRuntime: CoordinatorHarnessRuntime;
+  private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
+  private readonly threads = new Map<string, ManagedThreadSession>();
+
+  constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
+    this.registry = deps.registry ?? createCoordinatorRuntimeRegistry();
+    this.lifecycleStore =
+      deps.lifecycleStore ??
+      createCoordinatorLifecycleStore({ db: deps.db, streamsDir: deps.streamsDir });
+    this.defaultRuntime = deps.defaultRuntime ?? 'pi';
+    this.loadAppendSystemPrompt =
+      deps.loadAppendSystemPrompt ?? defaultAppendSystemPromptLoader(deps.db, deps.dataDir);
+  }
+
+  hasSession(threadId: string): boolean {
+    if (this.threads.has(threadId)) return true;
+    const row = this.deps.db
+      .select({ id: session.id, status: session.status })
+      .from(session)
+      .where(and(eq(session.kind, 'coordinator'), eq(session.dispatchClientMessageId, threadId)))
+      .get();
+    return row !== undefined && row.status !== 'completed' && row.status !== 'failed';
+  }
+
+  hasActiveTurn(threadId: string): boolean {
+    const managed = this.threads.get(threadId);
+    return managed?.inFlight !== null && managed?.inFlight !== undefined;
+  }
+
+  hasQueuedMessage(threadId: string, messageId: string): boolean {
+    const managed = this.threads.get(threadId);
+    if (!managed) return false;
+    return managed.queue.some((item) => item.messageId === messageId);
+  }
+
+  getThreadSessionId(threadId: string): string | undefined {
+    const managed = this.threads.get(threadId);
+    if (managed) return managed.sessionId;
+    return this.deps.db
+      .select({ id: session.id })
+      .from(session)
+      .where(and(eq(session.kind, 'coordinator'), eq(session.dispatchClientMessageId, threadId)))
+      .get()?.id;
+  }
+
+  private async ensureManagedSession(input: {
+    readonly teamId: string;
+    readonly threadId: string;
+    readonly projectId?: string | null;
+    readonly runtime?: CoordinatorHarnessRuntime;
+    readonly model?: string;
+    readonly cwd?: string;
+    readonly onRawEvent?: (record: RawEvent) => void;
+    readonly onProviderFailure?: (evidence: ExtractedProviderFailure) => void;
+  }): Promise<ManagedThreadSession> {
+    const existing = this.threads.get(input.threadId);
+    if (existing) {
+      return existing;
+    }
+
+    const runtime = input.runtime ?? this.defaultRuntime;
+    const created = await this.deps.store.createSessionIfAbsent({
+      teamId: input.teamId,
+      kind: 'coordinator',
+      runtime,
+      parentChiefThreadId: input.threadId,
+      dispatchClientMessageId: input.threadId,
+    });
+    const sessionId = created.session.id;
+    if (!created.created && created.session.parentChiefThreadId === null) {
+      this.deps.db
+        .update(session)
+        .set({ parentChiefThreadId: input.threadId })
+        .where(eq(session.id, sessionId))
+        .run();
+    }
+    const socketDirectory = this.deps.socketDirectory ?? join(this.deps.streamsDir, '.host-tools');
+    const cwd =
+      input.cwd ??
+      this.deps.defaultCwd ??
+      ensureCoordinatorWorkspace(this.deps.streamsDir, input.threadId);
+
+    const mcpMount = await mountCoordinatorMcpServers({
+      db: this.deps.db,
+      store: this.deps.store,
+      machineHub: this.deps.machineHub,
+      ...(this.deps.convHub !== undefined ? { convHub: this.deps.convHub } : {}),
+      ...(this.deps.hub !== undefined ? { hub: this.deps.hub } : {}),
+      ...(this.deps.user !== undefined ? { user: this.deps.user } : {}),
+      ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+      teamId: input.teamId,
+      sessionId,
+      threadId: input.threadId,
+      projectId: input.projectId ?? null,
+      attachmentsDir: this.deps.attachmentsDir,
+      defaultCwd: cwd,
+      socketDirectory,
+      ...(this.deps.logger !== undefined ? { logger: this.deps.logger } : {}),
+      ...(this.deps.mcpPorts ?? {}),
+    });
+
+    const appendSystemPrompt = await this.loadAppendSystemPrompt({
+      teamId: input.teamId,
+      threadId: input.threadId,
+      projectId: input.projectId ?? null,
+    });
+
+    const threadRawListeners = new Set<(record: RawEvent) => void>();
+    const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
+    try {
+      const live = await openCoordinatorOarSession({
+        sessionId,
+        runtime,
+        registry: this.registry,
+        store: this.deps.store,
+        lifecycleStore: this.lifecycleStore,
+        cwd,
+        ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+        mcpServers: mcpMount.mcpServers,
+        ...(this.deps.keepaliveTtlMs !== undefined
+          ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
+          : {}),
+        onRawEvent: (record) => {
+          for (const fn of threadRawListeners) fn(record);
+        },
+        onProviderFailure: (evidence) => {
+          for (const fn of threadFailureListeners) fn(evidence);
+        },
+      });
+      const activeManaged: ManagedThreadSession = {
+        teamId: input.teamId,
+        threadId: input.threadId,
+        projectId: input.projectId ?? null,
+        model: input.model,
+        cwd,
+        sessionId,
+        runtime,
+        live,
+        pendingHandoff: live.recoveredFreshNative === true,
+        mcpMount,
+        rawEventListeners: threadRawListeners,
+        providerFailureListeners: threadFailureListeners,
+        inFlight: null,
+        queue: [],
+        processingQueue: false,
+      };
+      this.threads.set(input.threadId, activeManaged);
+      this.deps.logger?.info?.(
+        {
+          event: 'oar_coordinator_session_opened',
+          sessionId,
+          threadId: input.threadId,
+          runtime,
+          ...(input.model !== undefined ? { model: input.model } : {}),
+          mcpTools: mcpMount.tools.map((t) => t.name),
+          appendSystemPromptChars: appendSystemPrompt?.length ?? 0,
+          streamFile: join(this.deps.streamsDir, `${sessionId}.jsonl`),
+        },
+        'opened OAR coordinator session',
+      );
+      return activeManaged;
+    } catch (error) {
+      await mcpMount.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Run a Coordinator turn (user message, worker completion wake, ask_user follow-up,
+   * or automation wake). Queues cleanly if a turn is already in flight on the thread.
+   */
+  async runTurn(input: CoordinatorTurnInput): Promise<CoordinatorTurnResult> {
+    const existing = this.threads.get(input.threadId);
+    if (existing && (existing.inFlight !== null || existing.processingQueue)) {
+      return new Promise<CoordinatorTurnResult>((resolve, reject) => {
+        existing.queue.push({
+          id: input.messageId ?? `turn-${nowMs()}-${existing.queue.length}`,
+          messageId: input.messageId,
+          kind: input.kind,
+          prompt: input.prompt,
+          resolve,
+          reject,
+        });
+      });
+    }
+    const managed = await this.ensureManagedSession(input);
+    if (managed.inFlight !== null || managed.processingQueue) {
+      return new Promise<CoordinatorTurnResult>((resolve, reject) => {
+        managed.queue.push({
+          id: input.messageId ?? `turn-${nowMs()}-${managed.queue.length}`,
+          messageId: input.messageId,
+          kind: input.kind,
+          prompt: input.prompt,
+          resolve,
+          reject,
+        });
+      });
+    }
+    return this.executeTurn(managed, input);
+  }
+
+  /**
+   * Enqueue a turn without awaiting completion (useful for testing `withdraw` / `steer`
+   * against a queued message while another turn is in flight).
+   */
+  enqueueTurn(input: CoordinatorTurnInput): Promise<CoordinatorTurnResult> {
+    return this.runTurn(input);
+  }
+
+  private async executeTurn(
+    managed: ManagedThreadSession,
+    input: CoordinatorTurnInput,
+  ): Promise<CoordinatorTurnResult> {
+    const promptText = formatTurnPrompt(input);
+    const provider = input.provider ?? managed.runtime;
+    const credentialFingerprint = input.credentialFingerprint ?? `${input.teamId}:${provider}`;
+    let assistantText = '';
+    let terminalStatus: 'completed' | 'failed' | 'aborted' | undefined;
+    let terminalError: string | undefined;
+
+    let resolveDone!: () => void;
+    let done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+
+    const onRaw = (record: RawEvent): void => {
+      if (record.kind === 'frame' && record.agentPath.length === 0) {
+        for (const event of record.body.events) {
+          if (event.kind === 'text_delta') {
+            assistantText += event.text;
+          } else if (event.kind === 'turn_ended') {
+            if (event.outcome.kind === 'completed') {
+              terminalStatus ??= 'completed';
+            } else if (event.outcome.kind === 'aborted') {
+              terminalStatus ??= 'aborted';
+            } else {
+              terminalStatus ??= 'failed';
+              terminalError ??= `${event.outcome.failure}: ${event.outcome.reason}`;
+            }
+            resolveDone();
+          } else if (event.kind === 'input_dropped') {
+            terminalStatus ??= 'failed';
+            terminalError ??= event.reason;
+            resolveDone();
+          }
+        }
+      } else if (record.kind === 'response') {
+        if (record.body.kind === 'rejected') {
+          terminalStatus ??= 'failed';
+          terminalError ??= `${record.body.code}: ${record.body.reason}`;
+          resolveDone();
+        } else if (record.body.kind === 'exited' || record.body.kind === 'released') {
+          terminalStatus ??= 'failed';
+          terminalError ??= record.body.reason ?? `runtime ${record.body.kind}`;
+          resolveDone();
+        }
+      }
+    };
+
+    const onFailure = (evidence: ExtractedProviderFailure): void => {
+      if (isThinkingSignatureMismatchError(evidence.reason ?? undefined)) {
+        return;
+      }
+      if (this.deps.stateMachine) {
+        recordCoordinatorProviderFailure({
+          stateMachine: this.deps.stateMachine,
+          provider,
+          credentialFingerprint,
+          evidence,
+        });
+      }
+    };
+
+    managed.rawEventListeners.add(onRaw);
+    managed.providerFailureListeners.add(onFailure);
+
+    managed.inFlight = {
+      messageId: input.messageId,
+      abort: (reason) => {
+        if (terminalStatus === undefined) {
+          terminalStatus = 'aborted';
+          terminalError = reason;
+          resolveDone();
+        }
+      },
+    };
+
+    try {
+      let nextPrompt = promptText;
+      if (managed.pendingHandoff) {
+        managed.pendingHandoff = false;
+        const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
+        if (handoff) nextPrompt = `${handoff}\n\n[Current message]\n${promptText}`;
+      }
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const outcome = await managed.live.prompt(nextPrompt);
+        if (outcome.kind === 'rejected') {
+          terminalStatus = 'failed';
+          terminalError = `${outcome.code}: ${outcome.reason}`;
+          if (attempt === 0 && isThinkingSignatureMismatchError(terminalError)) {
+            // Fall through to self-healing below.
+          } else if (this.deps.stateMachine) {
+            recordCoordinatorProviderFailure({
+              stateMachine: this.deps.stateMachine,
+              provider,
+              credentialFingerprint,
+              evidence: { failure: outcome.code, reason: outcome.reason },
+            });
+          }
+          resolveDone();
+        }
+        await done;
+        await managed.live.waitForIdle();
+
+        if (
+          attempt === 0 &&
+          terminalStatus === 'failed' &&
+          assistantText.trim() === '' &&
+          isThinkingSignatureMismatchError(terminalError)
+        ) {
+          this.deps.logger?.warn?.(
+            {
+              event: 'oar_coordinator_thinking_mismatch_handoff',
+              sessionId: managed.sessionId,
+              threadId: managed.threadId,
+              previousRuntimeSessionId: managed.live.runtimeSessionId,
+            },
+            'Anthropic thinking signature mismatch on resumed session; opening fresh native session with bounded handoff',
+          );
+          await managed.live.dispose().catch(() => {});
+          const appendSystemPrompt = await this.loadAppendSystemPrompt({
+            teamId: managed.teamId,
+            threadId: managed.threadId,
+            projectId: managed.projectId,
+          });
+          managed.live = await openCoordinatorOarSession({
+            sessionId: managed.sessionId,
+            runtime: managed.runtime,
+            registry: this.registry,
+            store: this.deps.store,
+            lifecycleStore: this.lifecycleStore,
+            cwd: managed.cwd,
+            ...(managed.model !== undefined ? { model: managed.model } : {}),
+            ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
+            mcpServers: managed.mcpMount.mcpServers,
+            ...(this.deps.keepaliveTtlMs !== undefined
+              ? { keepaliveTtlMs: this.deps.keepaliveTtlMs }
+              : {}),
+            forceFreshNativeSession: true,
+            onRawEvent: (record) => {
+              for (const fn of managed.rawEventListeners) fn(record);
+            },
+            onProviderFailure: (evidence) => {
+              for (const fn of managed.providerFailureListeners) fn(evidence);
+            },
+          });
+          assistantText = '';
+          terminalStatus = undefined;
+          terminalError = undefined;
+          done = new Promise<void>((resolve) => {
+            resolveDone = resolve;
+          });
+          const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
+          nextPrompt = handoff ? `${handoff}\n\n[Current message]\n${promptText}` : promptText;
+          continue;
+        }
+        break;
+      }
+
+      return {
+        sessionId: managed.sessionId,
+        runtimeSessionId: managed.live.runtimeSessionId,
+        runEpoch: managed.live.runEpoch,
+        status: terminalStatus ?? 'completed',
+        assistantText,
+        ...(terminalError !== undefined ? { error: terminalError } : {}),
+      };
+    } catch (error) {
+      if (this.deps.stateMachine) {
+        recordCoordinatorProviderFailure({
+          stateMachine: this.deps.stateMachine,
+          provider,
+          credentialFingerprint,
+          evidence: extractProviderFailureFromError(error),
+        });
+      }
+      throw error;
+    } finally {
+      managed.rawEventListeners.delete(onRaw);
+      managed.providerFailureListeners.delete(onFailure);
+      managed.inFlight = null;
+      void this.drainQueue(managed);
+    }
+  }
+
+  private async drainQueue(managed: ManagedThreadSession): Promise<void> {
+    if (managed.processingQueue || managed.inFlight !== null) return;
+    managed.processingQueue = true;
+    try {
+      while (managed.queue.length > 0 && managed.inFlight === null) {
+        const next = managed.queue.shift();
+        if (!next) break;
+        try {
+          const result = await this.executeTurn(managed, {
+            teamId: managed.teamId,
+            threadId: managed.threadId,
+            kind: next.kind,
+            prompt: next.prompt,
+            ...(next.messageId !== undefined ? { messageId: next.messageId } : {}),
+          });
+          next.resolve(result);
+        } catch (error) {
+          next.reject(error);
+        }
+      }
+    } finally {
+      managed.processingQueue = false;
+    }
+  }
+
+  /** Stop the active Coordinator turn on `threadId` and flush the stream. */
+  async stopTurn(threadId: string, _messageId?: string): Promise<{ delegated: boolean }> {
+    const managed = this.threads.get(threadId);
+    if (!managed || managed.inFlight === null) {
+      throw new HttpError(409, 'no chief turn in flight (Coordinator 当前没有在回复)');
+    }
+    managed.inFlight.abort('Stopped by owner');
+    await this.disposeThreadSession(threadId);
+    return { delegated: true };
+  }
+
+  /** Steer a queued/new message into the currently running OAR Coordinator turn. */
+  async steerMessage(
+    threadId: string,
+    messageId: string,
+    explicitText?: string,
+  ): Promise<{ steered: boolean }> {
+    const managed = this.threads.get(threadId);
+    if (!managed || managed.inFlight === null) return { steered: false };
+
+    let text = explicitText;
+    const queuedIndex = managed.queue.findIndex((item) => item.messageId === messageId);
+    if (queuedIndex >= 0) {
+      const [queued] = managed.queue.splice(queuedIndex, 1);
+      if (queued) {
+        text ??= queued.prompt;
+        queued.resolve({
+          sessionId: managed.sessionId,
+          runtimeSessionId: managed.live.runtimeSessionId,
+          runEpoch: managed.live.runEpoch,
+          status: 'completed',
+          assistantText: '',
+        });
+      }
+    }
+    if (text === undefined) {
+      const msg = this.deps.db
+        .select({ content: chiefMessage.content })
+        .from(chiefMessage)
+        .where(and(eq(chiefMessage.id, messageId), eq(chiefMessage.threadId, threadId)))
+        .get();
+      text = typeof msg?.content === 'string' ? msg.content : undefined;
+    }
+    if (text === undefined) return { steered: false };
+
+    const result = await managed.live.deliver(text, { inputId: messageId });
+    return { steered: result.landed !== 'rejected' };
+  }
+
+  /** Withdraw a queued (not yet started) message before the Coordinator reads it. */
+  async withdrawMessage(threadId: string, messageId: string): Promise<{ ok: true }> {
+    const managed = this.threads.get(threadId);
+    if (!managed) {
+      throw new HttpError(409, 'the turn for this message already ended');
+    }
+    if (managed.inFlight?.messageId === messageId) {
+      throw new HttpError(409, 'Coordinator already read this message');
+    }
+    const index = managed.queue.findIndex((item) => item.messageId === messageId);
+    if (index < 0) {
+      throw new HttpError(409, 'the turn for this message already ended');
+    }
+    const [removed] = managed.queue.splice(index, 1);
+    removed?.resolve({
+      sessionId: managed.sessionId,
+      runtimeSessionId: managed.live.runtimeSessionId,
+      runEpoch: managed.live.runEpoch,
+      status: 'aborted',
+      assistantText: '',
+      error: 'withdrawn',
+    });
+    this.deps.db.delete(chiefMessage).where(eq(chiefMessage.id, messageId)).run();
+    return { ok: true };
+  }
+
+  /**
+   * Rewind check/teardown: refuses while a turn is in flight, disposes any live
+   * OAR session so the next turn resumes cleanly without stale in-memory context.
+   */
+  async prepareRewind(teamId: string, threadId: string): Promise<void> {
+    const thread = this.deps.db
+      .select()
+      .from(chiefThread)
+      .where(and(eq(chiefThread.id, threadId), eq(chiefThread.teamId, teamId)))
+      .get();
+    if (!thread) throw notFound(`chief thread ${threadId}`);
+    if (this.hasActiveTurn(threadId)) {
+      throw new HttpError(409, 'chief thread turn in flight (回合中不 rewind)');
+    }
+    await this.disposeThreadSession(threadId);
+  }
+
+  async disposeThreadSession(threadId: string): Promise<void> {
+    const managed = this.threads.get(threadId);
+    if (!managed) return;
+    this.threads.delete(threadId);
+    try {
+      await managed.live.dispose();
+    } finally {
+      await managed.mcpMount.close();
+    }
+  }
+
+  async disposeAll(): Promise<void> {
+    for (const threadId of [...this.threads.keys()]) {
+      await this.disposeThreadSession(threadId);
+    }
+  }
+}
+
+export interface NoToolsOarTurnOptions {
+  readonly prompt: string;
+  readonly cwd?: string;
+  readonly model?: string;
+  readonly timeoutMs?: number;
+  readonly appendSystemPrompt?: string;
+  readonly runtime?: CoordinatorHarnessRuntime;
+  readonly registry?: CoordinatorRuntimeRegistry;
+  readonly runtimeOverride?: Runtime;
+}
+
+export interface NoToolsOarTurnResult {
+  readonly assistantText: string;
+  readonly runtimeSessionId: string;
+  readonly status: 'completed' | 'failed' | 'aborted';
+  readonly error?: string;
+}
+
+/**
+ * Stateless, no-tools OAR turn helper for nightly memory consolidation.
+ * Opens a fresh OAR session with `mcpServers: []`, runs one prompt, collects the
+ * assistant text, and disposes the session cleanly.
+ */
+export async function runNoToolsOarTurn(
+  options: NoToolsOarTurnOptions,
+): Promise<NoToolsOarTurnResult> {
+  const registry = options.registry ?? createCoordinatorRuntimeRegistry();
+  const runtime = options.runtimeOverride ?? registry.get(options.runtime ?? 'pi');
+  const client = createOarRuntimeClient(runtime, 'memory-consolidation');
+  const installation = await client.probeInstallation();
+  if (installation.kind !== 'available') {
+    throw new Error(`No-tools OAR runtime is unavailable: ${installation.kind}`);
+  }
+  const sessionOptions = {
+    cwd: options.cwd ?? process.cwd(),
+    mcpServers: [] as McpServer[],
+    ...(options.model !== undefined ? { model: options.model } : {}),
+    ...(options.appendSystemPrompt !== undefined
+      ? { appendSystemPrompt: options.appendSystemPrompt }
+      : {}),
+  };
+  const oarSession = await client.openSession(installation, sessionOptions);
+  let assistantText = '';
+  let status: 'completed' | 'failed' | 'aborted' = 'completed';
+  let error: string | undefined;
+
+  let resolveDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const unsubscribe = oarSession.rawEvents(
+    (record) => {
+      const failure = extractProviderFailureFromRawEvent(record);
+      if (failure && error === undefined) {
+        error = `${failure.failure}: ${failure.reason ?? 'turn failed'}`;
+      }
+      if (record.kind === 'frame' && record.agentPath.length === 0) {
+        for (const event of record.body.events) {
+          if (event.kind === 'text_delta') {
+            assistantText += event.text;
+          } else if (event.kind === 'turn_ended') {
+            if (event.outcome.kind === 'completed') {
+              status = 'completed';
+            } else if (event.outcome.kind === 'aborted') {
+              status = 'aborted';
+            } else {
+              status = 'failed';
+              error ??= `${event.outcome.failure}: ${event.outcome.reason}`;
+            }
+            resolveDone();
+          } else if (event.kind === 'input_dropped') {
+            status = 'failed';
+            error ??= event.reason;
+            resolveDone();
+          }
+        }
+      } else if (record.kind === 'response') {
+        if (record.body.kind === 'rejected') {
+          status = 'failed';
+          error ??= `${record.body.code}: ${record.body.reason}`;
+          resolveDone();
+        } else if (record.body.kind === 'exited' || record.body.kind === 'released') {
+          status = 'failed';
+          error ??= record.body.reason ?? `runtime ${record.body.kind}`;
+          resolveDone();
+        }
+      }
+    },
+    { sessionId: oarSession.id, afterSeq: -1 },
+  );
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        if (error === undefined) {
+          status = 'aborted';
+          error = `no-tools turn timed out after ${options.timeoutMs}ms`;
+        }
+        resolveDone();
+      }, options.timeoutMs);
+      timer.unref?.();
+    }
+    const outcome = await oarSession.prompt(options.prompt);
+    if (outcome.kind === 'rejected') {
+      status = 'failed';
+      error = `${outcome.code}: ${outcome.reason}`;
+      resolveDone();
+    }
+    await done;
+    return {
+      assistantText,
+      runtimeSessionId: oarSession.id,
+      status,
+      ...(error !== undefined ? { error } : {}),
+    };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    unsubscribe();
+    await oarSession.dispose();
+  }
+}

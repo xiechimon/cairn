@@ -1102,12 +1102,6 @@ html:has([data-slot="demo-banner"]) .app-drawer {
     box-shadow: none;
   }
 
-  html[data-narrow-chrome] .board-sheet .side-panel[data-testid="side-chat-panel"] {
-    z-index: calc(var(--z-narrow-chrome) + 1);
-    padding-top: var(--titlebar-safe-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-
   html[data-narrow-chrome] .board-sheet .side-panel[data-testid="artifact-panel"],
   html[data-narrow-chrome] [data-testid="artifact-panel"] {
     position: fixed;
@@ -1612,10 +1606,7 @@ html:not(.light)
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-drag::before,
 :root[data-shell="mac-desktop"]:not([data-fullscreen]) .desktop-titlebar-overlay::before,
 :root[data-shell="mac-desktop"][data-narrow-chrome]:not([data-fullscreen])
-  :is(
-    .board-sheet .side-panel[data-testid="side-chat-panel"],
-    [data-testid="artifact-panel"]
-  )::before {
+  [data-testid="artifact-panel"]::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
