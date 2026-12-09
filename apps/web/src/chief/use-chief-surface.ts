@@ -33,7 +33,7 @@ import {
   useSession,
   useWarmConversationMessages,
 } from '../api/hooks.js';
-import { liveThinkingStore } from '../api/live-thinking.js';
+import { liveTextStore, liveThinkingStore } from '../api/live-thinking.js';
 import { mapChief } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
 import { useConversationStream } from '../api/sse.js';
@@ -406,9 +406,13 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   const liveThinking = useSyncExternalStore(liveThinkingStore.subscribe, () =>
     activeThreadId !== null ? liveThinkingStore.getVisible(activeThreadId, knownChiefIds) : '',
   );
+  const liveText = useSyncExternalStore(liveTextStore.subscribe, () =>
+    activeThreadId !== null ? liveTextStore.getVisible(activeThreadId, knownChiefIds) : '',
+  );
   useEffect(() => {
     if (activeThreadId !== null) {
       liveThinkingStore.prune(activeThreadId, knownChiefIds);
+      liveTextStore.prune(activeThreadId, knownChiefIds);
     }
   }, [activeThreadId, knownChiefIds]);
   const activity = useSyncExternalStore(activityStore.subscribe, () =>
@@ -424,17 +428,26 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
   );
   const liveChief = useMemo(() => {
     if (!live || !chiefQ.data) return null;
-    return {
-      ...mapChief(chiefQ.data, {
-        threads: mappedThreads,
-        activeThreadId: activeThread?.id ?? null,
-        messages: chiefMessages,
-        liveThinking,
-        activity,
-        hasEarlier,
-      }),
+    const mapped = mapChief(chiefQ.data, {
+      threads: mappedThreads,
+      activeThreadId: activeThread?.id ?? null,
+      messages: chiefMessages,
+      liveThinking,
+      activity,
       hasEarlier,
-    };
+    });
+    if (liveText === '') return { ...mapped, hasEarlier };
+    const baseStream = mapped.stream ?? [];
+    const idx = baseStream.findLastIndex(
+      (item) => item.kind === 'streaming' && item.blocked !== true,
+    );
+    const stream =
+      idx >= 0
+        ? baseStream.map((item, i) =>
+            i === idx && item.kind === 'streaming' ? { ...item, text: liveText } : item,
+          )
+        : [...baseStream, { kind: 'streaming' as const, label: '正在回复…', text: liveText }];
+    return { ...mapped, stream, hasEarlier };
   }, [
     live,
     chiefQ.data,
@@ -443,6 +456,7 @@ export function useChiefSurface(fixture: FixtureSet, deepLink: ChiefDeepLink): C
     chiefMessages,
     hasEarlier,
     liveThinking,
+    liveText,
     activity,
   ]);
   const outbox = useSyncExternalStore(chiefOutbox.subscribe, chiefOutbox.entries);

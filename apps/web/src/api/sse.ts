@@ -39,7 +39,7 @@ import {
   subscribeConversation,
 } from './conversation-subscriptions.js';
 import { invalidateEventQueries, recoverQueries, refreshQueries } from './invalidate.js';
-import { liveThinkingStore } from './live-thinking.js';
+import { liveTextStore, liveThinkingStore } from './live-thinking.js';
 import { thinkingOfContent } from './mappers.js';
 import { cacheMessage } from './message-cache.js';
 import { notificationDisplayFor } from './notification-display.js';
@@ -395,6 +395,7 @@ function connectConversation(
   let disposed = false;
   const resync = () => {
     businessRevision++;
+    liveTextStore.clear(conversationId);
     liveThinkingStore.clear(conversationId);
     activityStore.clear(conversationId);
     agentTodoStore.clear(conversationId);
@@ -403,6 +404,9 @@ function connectConversation(
     onEvent: (ev, legacy, teamId) => {
       businessRevision++;
       switch (ev.type) {
+        case 'text_delta':
+          if (!legacy) liveTextStore.append(conversationId, ev.text as string);
+          break;
         case 'thinking_delta':
           if (!legacy) liveThinkingStore.append(conversationId, ev.text as string);
           break;
@@ -410,6 +414,7 @@ function connectConversation(
           if (legacy) break;
           const activity = (ev as ConversationActivityEvent).activity;
           if (activity.resetLive === true) {
+            liveTextStore.clear(conversationId);
             liveThinkingStore.clear(conversationId);
           }
           activityStore.set(conversationId, activity);
@@ -430,8 +435,11 @@ function connectConversation(
             ev.deliveredQueue,
           ).data;
           if (!legacy) {
-            if (row.role === 'assistant' && thinkingOfContent(row.content) !== null) {
-              liveThinkingStore.noteSettled(conversationId, row.id);
+            if (row.role === 'assistant') {
+              liveTextStore.noteSettled(conversationId, row.id);
+              if (thinkingOfContent(row.content) !== null) {
+                liveThinkingStore.noteSettled(conversationId, row.id);
+              }
             }
           }
           void invalidateEventQueries(
@@ -480,7 +488,10 @@ function connectConversation(
       }
     },
     onResync: resync,
-    inFlight: () => hasInFlightWork(qc) || liveThinkingStore.get(conversationId) !== '',
+    inFlight: () =>
+      hasInFlightWork(qc) ||
+      liveThinkingStore.get(conversationId) !== '' ||
+      liveTextStore.get(conversationId) !== '',
     reconcile: async (refetch) => {
       const revision = businessRevision;
       const before = qc.getQueryState(messagesKey)?.dataUpdateCount;
@@ -495,6 +506,7 @@ function connectConversation(
         read.data?.pages[0]?.activeRun !== null
       )
         return;
+      liveTextStore.clear(conversationId);
       liveThinkingStore.clear(conversationId);
       activityStore.clear(conversationId);
       agentTodoStore.clear(conversationId);

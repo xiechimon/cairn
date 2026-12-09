@@ -434,6 +434,7 @@ export type TranscriptItem =
       seconds?: number;
       startedAt?: number;
       label: string;
+      text?: string;
       labelVars?: Record<string, string | number>;
       outputTokens?: number;
       blocked?: true;
@@ -748,6 +749,7 @@ export type ChiefStreamItem =
       seconds?: number;
       startedAt?: number;
       label: string;
+      text?: string;
       tools?: ChiefToolRow[];
       labelVars?: Record<string, string | number>;
       signalAt?: number;

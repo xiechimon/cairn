@@ -40,6 +40,10 @@ function createLiveThinkingStore(): LiveThinkingStore {
   };
 
   const emitOnNextFrame = (): void => {
+    if (typeof requestAnimationFrame === 'undefined') {
+      emit();
+      return;
+    }
     if (appendFrame !== null) return;
     appendFrame = requestAnimationFrame(() => {
       appendFrame = null;
@@ -121,3 +125,4 @@ function createLiveThinkingStore(): LiveThinkingStore {
 }
 
 export const liveThinkingStore = createLiveThinkingStore();
+export const liveTextStore = createLiveThinkingStore();

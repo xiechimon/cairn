@@ -520,9 +520,6 @@ importers:
       docx-preview:
         specifier: ^0.4.1
         version: 0.4.1
-      ghostty-web:
-        specifier: 0.4.0
-        version: 0.4.0
       lucide-react:
         specifier: ^1.52.0
         version: 1.52.0(@types/react@19.3.0)(react@19.3.0)

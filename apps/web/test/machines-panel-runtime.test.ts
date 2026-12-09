@@ -147,6 +147,7 @@ describe('machine-scoped manual terminal surface', () => {
       createElement(OarInspectorShellPanel, {
         runners: [{ id: 'machine-42', label: 'Mac mini' }],
         state: 'closed',
+        defaultOpen: true,
         labels: {
           title: '手动终端',
           runnerLabel: '执行机',
@@ -165,7 +166,7 @@ describe('machine-scoped manual terminal surface', () => {
     expect(html).toContain('data-testid="oar-shell-terminal-host"');
   });
 
-  test('machines-panel wires the three views, the ghostty adapter and the runtime hook', () => {
+  test('machines-panel wires the three views, the xterm adapter and the runtime hook', () => {
     const source = readFileSync(
       resolve(import.meta.dirname, '../src/board/machines-panel.tsx'),
       'utf8',

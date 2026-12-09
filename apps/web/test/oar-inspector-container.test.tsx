@@ -300,6 +300,7 @@ describe('OarInspectorContainer default lazy panels for every tab', () => {
         shellPanelProps: {
           runners: [{ id: 'r1', label: 'Mac mini' }],
           state: 'connected',
+          defaultOpen: true,
         },
       }),
     );

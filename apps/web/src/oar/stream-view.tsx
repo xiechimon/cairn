@@ -1,7 +1,8 @@
 import type { ApprovalDecision, AskUserAnswer } from '@cairn/shared';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from 'cn';
 import { Ban, CircleCheck } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ApprovalCard, ApprovalHistoryLine } from '../chief/approval-card.js';
 import { approvalCardOf, approvalChoiceLabel } from '../chief/approval-card-model.js';
 import { QuestionReceipt } from '../chief/question-answered-line.js';
@@ -822,6 +823,89 @@ function streamWindowSize(value: number | undefined): number {
   return Math.floor(value);
 }
 
+function findScrollContainer(node: HTMLElement | null): HTMLElement | null {
+  let current = node?.parentElement ?? null;
+  while (current !== null) {
+    const { overflowY } = getComputedStyle(current);
+    if (overflowY === 'auto' || overflowY === 'scroll') return current;
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function entryKeyOf(entry: StreamEntry): string {
+  return entry.kind === 'steps'
+    ? `steps-${entry.firstIndex}`
+    : keyOf(entry.row.item, entry.row.index);
+}
+
+function entryIndexOf(entry: StreamEntry): number {
+  return entry.kind === 'steps' ? entry.firstIndex : entry.row.index;
+}
+
+function VirtualizedOarEntries({
+  entries,
+  displayMode,
+  scrollElement,
+  onQuestionAnswer,
+  onQuestionCancel,
+  onApprovalDecision,
+}: {
+  entries: readonly StreamEntry[];
+  displayMode: OarStreamDisplayMode;
+  scrollElement: HTMLElement;
+  onQuestionAnswer?: OarStreamViewProps['onQuestionAnswer'];
+  onQuestionCancel?: OarStreamViewProps['onQuestionCancel'];
+  onApprovalDecision?: OarStreamViewProps['onApprovalDecision'];
+}) {
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => scrollElement,
+    estimateSize: () => 96,
+    getItemKey: (index) => {
+      const entry = entries[index];
+      return entry === undefined ? index : entryKeyOf(entry);
+    },
+    overscan: 6,
+    gap: displayMode === 'worker' ? 8 : 16,
+  });
+
+  return (
+    <div
+      data-testid="oar-stream-virtual-list"
+      className="relative w-full min-w-0"
+      style={{ height: virtualizer.getTotalSize() }}
+    >
+      {virtualizer.getVirtualItems().map((virtualItem) => {
+        const entry = entries[virtualItem.index];
+        if (entry === undefined) return null;
+        return (
+          <div
+            key={virtualItem.key}
+            data-index={virtualItem.index}
+            data-oar-index={entryIndexOf(entry)}
+            ref={virtualizer.measureElement}
+            className="absolute top-0 left-0 w-full min-w-0"
+            style={{ transform: `translateY(${virtualItem.start}px)` }}
+          >
+            {entry.kind === 'steps' ? (
+              <StepGroupRow rows={entry.rows} displayMode={displayMode} />
+            ) : (
+              <OarStreamItemView
+                item={entry.row.item}
+                displayMode={displayMode}
+                onQuestionAnswer={onQuestionAnswer}
+                onQuestionCancel={onQuestionCancel}
+                onApprovalDecision={onApprovalDecision}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function OarStreamView({
   items,
   displayMode = 'coordinator',
@@ -837,6 +921,16 @@ export function OarStreamView({
   onApprovalDecision,
 }: OarStreamViewProps) {
   const { t } = useI18n();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [scrollElement, setScrollElement] = useState<HTMLElement | null>(null);
+  const updateScrollElement = useCallback(() => {
+    const found = findScrollContainer(rootRef.current);
+    setScrollElement((prev) => (prev === found ? prev : found));
+  }, []);
+  useLayoutEffect(() => {
+    updateScrollElement();
+  }, [updateScrollElement]);
+
   const rawList = Array.isArray(items) ? items : [];
   // Streaming chunks become one bubble per turn before the window is applied,
   // so a multi-delta reply never renders as several tiny bubbles and never
@@ -850,8 +944,16 @@ export function OarStreamView({
   const start = olderLoaded || list.length <= limit ? 0 : list.length - limit;
   const visible = start === 0 ? list : list.slice(start);
   const showOlder = hasOlder || loadingOlder;
+  const entries = groupStreamRows(
+    visible.flatMap((item, offset) => {
+      const index = start + offset;
+      return isConversationItem(item) ? [{ item, index }] : [];
+    }),
+    displayMode === 'worker',
+  );
   return (
     <div
+      ref={rootRef}
       data-testid="oar-stream-view"
       data-display-mode={displayMode}
       className={cn(
@@ -874,37 +976,32 @@ export function OarStreamView({
           </Button>
         </div>
       ) : null}
-      {groupStreamRows(
-        visible.flatMap((item, offset) => {
-          const index = start + offset;
-          return isConversationItem(item) ? [{ item, index }] : [];
-        }),
-        displayMode === 'worker',
-      ).map((entry) => {
-        if (entry.kind === 'steps') {
-          return (
-            <div
-              key={`steps-${entry.firstIndex}`}
-              data-oar-index={entry.firstIndex}
-              className="min-w-0"
-            >
+      {scrollElement !== null ? (
+        <VirtualizedOarEntries
+          entries={entries}
+          displayMode={displayMode}
+          scrollElement={scrollElement}
+          onQuestionAnswer={onQuestionAnswer}
+          onQuestionCancel={onQuestionCancel}
+          onApprovalDecision={onApprovalDecision}
+        />
+      ) : (
+        entries.map((entry) => (
+          <div key={entryKeyOf(entry)} data-oar-index={entryIndexOf(entry)} className="min-w-0">
+            {entry.kind === 'steps' ? (
               <StepGroupRow rows={entry.rows} displayMode={displayMode} />
-            </div>
-          );
-        }
-        const { row } = entry;
-        return (
-          <div key={keyOf(row.item, row.index)} data-oar-index={row.index} className="min-w-0">
-            <OarStreamItemView
-              item={row.item}
-              displayMode={displayMode}
-              onQuestionAnswer={onQuestionAnswer}
-              onQuestionCancel={onQuestionCancel}
-              onApprovalDecision={onApprovalDecision}
-            />
+            ) : (
+              <OarStreamItemView
+                item={entry.row.item}
+                displayMode={displayMode}
+                onQuestionAnswer={onQuestionAnswer}
+                onQuestionCancel={onQuestionCancel}
+                onApprovalDecision={onApprovalDecision}
+              />
+            )}
           </div>
-        );
-      })}
+        ))
+      )}
     </div>
   );
 }

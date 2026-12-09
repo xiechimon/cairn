@@ -776,6 +776,36 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         </MessageScrollerItem>
       );
     }
+    if (item.text !== undefined && item.text !== '') {
+      return (
+        <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
+          <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
+            <MessageContent
+              ref={morphRowRef}
+              className={BUBBLE_COL_CLS}
+              data-testid="chief-msg-col"
+            >
+              <TaskTrunk todoIds={started} live ready={glancesReady} />
+              <div
+                data-testid="chief-streaming-text"
+                className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
+              >
+                <ChatMarkdown
+                  text={item.text}
+                  bubbles
+                  run={runAttr(joinsPrev || started.length > 0, joinsNext)}
+                  surface={(children, surfaceRun) => (
+                    <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
+                      {children}
+                    </MessageBubble>
+                  )}
+                />
+              </div>
+            </MessageContent>
+          </Message>
+        </MessageScrollerItem>
+      );
+    }
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
         <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">

@@ -7,13 +7,13 @@ import {
 } from '@tanstack/react-virtual';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { useReaderLeft, useSetReaderLeft } from '../chief/reader-follow.js';
 import { FOLLOW_THRESHOLD } from '../components/chat/jump-to-latest.js';
 import {
   useMessageScroller,
   useMessageScrollerScrollable,
 } from '../components/ui/message-scroller.js';
 import { safeSessionStorage } from '../safe-storage.js';
-import { useReaderLeft, useSetReaderLeft } from './reader-follow.js';
 
 const ESTIMATED_ROW_HEIGHT = 120;
 const OVERSCAN = 4;

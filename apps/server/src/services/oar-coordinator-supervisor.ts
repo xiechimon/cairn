@@ -517,6 +517,7 @@ export class OarCoordinatorSupervisor {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
             assistantText += event.text;
+            this.deps.convHub?.publishTextDelta(managed.threadId, event.text);
           } else if (event.kind === 'usage') {
             this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {

@@ -1,5 +1,7 @@
 import { cn } from 'cn';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { Button } from '../components/ui/button.js';
 
 export type OarShellConnectionState = 'connecting' | 'connected' | 'closed' | 'error';
 
@@ -8,7 +10,7 @@ export interface OarShellRunner {
   label: string;
 }
 
-/** Port for a terminal implementation (ghostty-web primary, xterm fallback). */
+/** Port for a terminal implementation (`@xterm/xterm` primary). */
 export interface OarTerminalAdapter {
   mount(container: HTMLElement): void;
   dispose(): void;
@@ -183,6 +185,8 @@ export interface OarInspectorShellPanelLabels {
   connected: string;
   closed: string;
   error: string;
+  expand?: string;
+  collapse?: string;
 }
 
 export interface OarInspectorShellPanelProps {
@@ -193,6 +197,11 @@ export interface OarInspectorShellPanelProps {
   fallbackAdapter?: OarTerminalAdapterFactory;
   /** Controlled state for fixture/static rendering; the hook drives it live. */
   state?: OarShellConnectionState;
+  /** Controlled drawer open state; omit for uncontrolled disclosure. */
+  open?: boolean;
+  /** Initial drawer open state when uncontrolled. Defaults to false (collapsed). */
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   labels?: Partial<OarInspectorShellPanelLabels>;
   className?: string;
 }
@@ -206,6 +215,8 @@ const DEFAULT_LABELS: OarInspectorShellPanelLabels = {
   connected: 'Connected',
   closed: 'Closed',
   error: 'Cannot connect to the manual shell',
+  expand: 'Show raw terminal',
+  collapse: 'Hide raw terminal',
 };
 
 const STATE_CLASS: Record<OarShellConnectionState, string> = {
@@ -228,11 +239,17 @@ export function OarInspectorShellPanel({
   loadAdapter,
   fallbackAdapter,
   state: controlledState,
+  open: controlledOpen,
+  defaultOpen = false,
+  onOpenChange,
   labels: labelOverrides,
   className,
 }: OarInspectorShellPanelProps) {
   const labels = mergeLabels(labelOverrides);
   const [internalRunnerId, setInternalRunnerId] = useState<string | null>(null);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const drawerId = useId();
+  const open = controlledOpen ?? internalOpen;
 
   const activeRunnerId =
     selectedRunnerId !== undefined
@@ -240,7 +257,7 @@ export function OarInspectorShellPanel({
       : (internalRunnerId ?? runners[0]?.id ?? null);
 
   const mount = useManualShellMount({
-    runnerId: runners.length === 0 ? null : activeRunnerId,
+    runnerId: open && runners.length > 0 ? activeRunnerId : null,
     loadAdapter,
     fallbackAdapter,
   });
@@ -252,18 +269,44 @@ export function OarInspectorShellPanel({
     onSelectRunner?.(id);
   };
 
+  const toggleOpen = () => {
+    const next = !open;
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
+
   return (
     <div
       data-testid="oar-inspector-shell-panel"
       data-status={state}
+      data-open={open ? 'true' : 'false'}
       className={cn(
         'flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card text-foreground shadow-(--e1)',
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2">
-        <span className="flex-none text-ui font-medium">{labels.title}</span>
-        {runners.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={open ? drawerId : undefined}
+          data-testid="oar-shell-toggle"
+          onClick={toggleOpen}
+          className="h-7 min-w-0 gap-1.5 px-1.5 text-ui font-medium text-foreground pointer-coarse:min-h-11"
+        >
+          <ChevronRight
+            aria-hidden="true"
+            strokeWidth={1.75}
+            className={cn('size-4 flex-none text-content-secondary', open && 'rotate-90')}
+          />
+          <span className="truncate">{labels.title}</span>
+        </Button>
+        <span className="text-caption text-content-tertiary">
+          {open ? labels.collapse : labels.expand}
+        </span>
+        {open && runners.length > 0 && (
           <fieldset className="m-0 ml-auto inline-flex min-w-0 items-center gap-0.5 rounded-md border-0 bg-secondary p-0.5">
             <legend className="sr-only">{labels.runnerLabel}</legend>
             {runners.map((runner) => (
@@ -285,30 +328,34 @@ export function OarInspectorShellPanel({
         )}
       </div>
 
-      {runners.length === 0 ? (
-        <div
-          data-testid="oar-shell-empty"
-          className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
-        >
-          {labels.emptyRunners}
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div
-            data-testid="oar-shell-status"
-            role="status"
-            className={cn('px-3 pt-2 text-caption', STATE_CLASS[state])}
-          >
-            {labels[state]}
-          </div>
-          <div className="relative m-2 min-h-24 flex-1 overflow-hidden rounded-md border border-border bg-(--surface-1)">
+      {open && (
+        <div id={drawerId} data-testid="oar-shell-drawer" className="flex min-h-0 flex-1 flex-col">
+          {runners.length === 0 ? (
             <div
-              ref={mount.containerRef}
-              data-testid="oar-shell-terminal-host"
-              title={labels.terminalTitle}
-              className="absolute inset-0"
-            />
-          </div>
+              data-testid="oar-shell-empty"
+              className="flex min-h-24 flex-1 items-center justify-center px-4 py-8 text-center text-ui text-content-tertiary"
+            >
+              {labels.emptyRunners}
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div
+                data-testid="oar-shell-status"
+                role="status"
+                className={cn('px-3 pt-2 text-caption', STATE_CLASS[state])}
+              >
+                {labels[state]}
+              </div>
+              <div className="relative m-2 min-h-48 flex-1 overflow-hidden rounded-md border border-border bg-(--surface-1)">
+                <div
+                  ref={mount.containerRef}
+                  data-testid="oar-shell-terminal-host"
+                  title={labels.terminalTitle}
+                  className="absolute inset-0"
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

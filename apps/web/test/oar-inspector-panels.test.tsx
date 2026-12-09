@@ -339,9 +339,18 @@ const RUNNERS: readonly OarShellRunner[] = [
 ];
 
 describe('OarInspectorShellPanel manual shell states', () => {
-  test('renders a runner selector with the first runner active by default', () => {
-    const html = renderShell({ runners: RUNNERS, state: 'connected' });
+  test('renders collapsed by default as an emergency terminal drawer', () => {
+    const html = renderShell({ runners: RUNNERS, state: 'closed' });
+    expect(html).toContain('data-open="false"');
+    expect(html).toContain('data-testid="oar-shell-toggle"');
+    expect(count(html, 'oar-shell-terminal-host')).toBe(0);
+    expect(count(html, 'oar-shell-runner')).toBe(0);
+  });
 
+  test('renders a runner selector with the first runner active by default when expanded', () => {
+    const html = renderShell({ runners: RUNNERS, state: 'connected', defaultOpen: true });
+
+    expect(html).toContain('data-open="true"');
     expect(html).toContain('data-status="connected"');
     expect(count(html, 'oar-shell-runner')).toBe(2);
     expect(tagOf(html, 'data-runner-id="r1"')).toContain('aria-pressed="true"');
@@ -350,7 +359,7 @@ describe('OarInspectorShellPanel manual shell states', () => {
   });
 
   test('respects a controlled runner selection', () => {
-    const html = renderShell({ runners: RUNNERS, selectedRunnerId: 'r2' });
+    const html = renderShell({ runners: RUNNERS, selectedRunnerId: 'r2', defaultOpen: true });
     expect(tagOf(html, 'data-runner-id="r2"')).toContain('aria-pressed="true"');
   });
 
@@ -362,14 +371,18 @@ describe('OarInspectorShellPanel manual shell states', () => {
       error: 'Cannot connect to the manual shell',
     } as const;
     for (const [state, text] of Object.entries(expected)) {
-      const html = renderShell({ runners: RUNNERS, state: state as keyof typeof expected });
+      const html = renderShell({
+        runners: RUNNERS,
+        state: state as keyof typeof expected,
+        defaultOpen: true,
+      });
       expect(html).toContain(`data-status="${state}"`);
       expect(textOf(html, 'oar-shell-status')).toBe(text);
     }
   });
 
   test('shows an empty state instead of a terminal when no runner exists', () => {
-    const html = renderShell({ runners: [] });
+    const html = renderShell({ runners: [], defaultOpen: true });
     expect(html).toContain('data-testid="oar-shell-empty"');
     expect(html).toContain('No runners available');
     expect(count(html, 'oar-shell-terminal-host')).toBe(0);

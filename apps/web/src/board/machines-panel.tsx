@@ -311,7 +311,7 @@ const LINE_INK: Record<CardLine['kind'], string> = {
 /**
  * One machine's interactive surface. Each tab owns its own component tree;
  * leaving the terminal tab (or closing the surface) disposes that machine's
- * ghostty instance through the shell panel lifecycle. No CUA decorations are
+ * xterm instance through the shell panel lifecycle. No CUA decorations are
  * layered over the existing screen or browser components.
  */
 function MachineSurface({
