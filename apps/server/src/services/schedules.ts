@@ -8,6 +8,7 @@ import type {
   UserRecord,
 } from '@cairn/shared';
 import {
+  AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES,
   classifyStepFailure,
   isChiefSideThreadId,
   isProviderOutage,
@@ -1021,10 +1022,27 @@ export function settleScheduledOarOutcome(
       .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
       .run();
   } else {
+    const errText = input.error ?? 'OAR worker session failed';
+    const at = nowMs();
+    const consecutiveFailures = row.consecutiveFailures + 1;
+    const transient = ['network', 'capacity', 'quota'].includes(classifyStepFailure(errText));
+    const retryCount = transient ? row.retryCount + 1 : row.retryCount;
+    const paused = consecutiveFailures >= AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+    const backoffMs = Math.min(60 * 60_000, 60_000 * 5 ** (consecutiveFailures - 1));
     db.update(schedule)
       .set({
+        consecutiveFailures,
+        retryCount,
         lastRunStatus: 'failed',
-        lastRunError: input.error ?? 'OAR worker session failed',
+        lastRunError: errText,
+        ...(paused
+          ? {
+              enabled: false,
+              nextRunAt: null,
+              retryNotBefore: null,
+              pausedReason: 'retry_cap',
+            }
+          : { retryNotBefore: at + backoffMs }),
       })
       .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
       .run();

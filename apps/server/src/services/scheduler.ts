@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { machineOarWorkerInputEventSchema, type Scheduler, WAITING_PHASES } from '@cairn/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -98,11 +100,17 @@ function resolveScheduleOarCwd(
     repoName: string | null;
   },
   reposDir: string | undefined,
+  workspacesDir: string | undefined,
 ): string {
   const local = projectRow.localPath?.trim();
   if (local) return local;
   if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
     return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
+  }
+  if ((projectRow.repoKind === null || projectRow.repoKind === 'none') && workspacesDir) {
+    const dir = join(workspacesDir, 'projects', projectRow.id);
+    mkdirSync(dir, { recursive: true });
+    return dir;
   }
   throw new HttpError(
     409,
@@ -360,7 +368,10 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
-      const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir);
+      const wsDir =
+        (deps as { workspacesDir?: string; workspacesDirOf?: () => string }).workspacesDir ??
+        (deps as { workspacesDirOf?: () => string }).workspacesDirOf?.();
+      const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir, wsDir);
       const profile = profileForStep(deps.db, todoRow, 'session');
       const targetMachineId =
         todoRow.routeOverride?.machineId ?? profile?.machineId ?? worker?.machineId ?? undefined;

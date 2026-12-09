@@ -395,6 +395,7 @@ export function bootServer(
         machineHub,
         convHub,
         user,
+        reposDir,
         skillsDir,
         homeDir,
         dataDir,
@@ -543,11 +544,12 @@ export function redeemTestPairing(app: Hono, code: string, name: string): Promis
 export async function postProject(
   app: Hono,
   name = 'demo',
-  opts: { repoKind?: ProjectRepoKind } = {},
+  opts: { repoKind?: ProjectRepoKind; localPath?: string } = {},
 ): Promise<string> {
   const res = await req(app, 'POST', '/api/projects', {
     name,
     ...(opts.repoKind !== undefined ? { repoKind: opts.repoKind } : {}),
+    ...(opts.localPath !== undefined ? { localPath: opts.localPath } : {}),
   });
   if (res.status !== 201) throw new Error(`postProject: ${res.status}`);
   const body = (await res.json()) as { id: string };

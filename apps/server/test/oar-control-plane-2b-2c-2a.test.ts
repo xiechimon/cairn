@@ -383,6 +383,45 @@ describe('2C: scheduler OAR targetIsBusy, real cwd/machineId, and lastRunStatus 
       .get();
     expect(settledSched?.lastRunStatus).toBe('completed');
     expect(settledSched?.lastRunError).toBeNull();
+
+    // Consecutive OAR worker failures increment consecutiveFailures, apply exponential backoff, and circuit-break at 3
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const failSess = await store.createSession({
+        teamId: server.team.id,
+        kind: 'worker',
+        runtime: 'antigravity',
+        machineId,
+      });
+      await store.updateSessionStatus({ sessionId: failSess.id, status: 'active' });
+      server.db
+        .update(schedule)
+        .set({ lastRunStatus: 'started', lastRunStepId: failSess.id })
+        .where(eq(schedule.id, 'sched-busy'))
+        .run();
+      const failRes = await server.app.request(`/api/machine/oar/sessions/${failSess.id}/status`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${mToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ sessionId: failSess.id, status: 'failed' }),
+      });
+      expect(failRes.status).toBe(200);
+      const afterFail = server.db
+        .select()
+        .from(schedule)
+        .where(eq(schedule.id, 'sched-busy'))
+        .get();
+      expect(afterFail?.consecutiveFailures).toBe(attempt);
+      if (attempt < 3) {
+        expect(afterFail?.enabled).toBe(true);
+        expect(afterFail?.retryNotBefore).toBeGreaterThan(Date.now());
+      } else {
+        expect(afterFail?.enabled).toBe(false);
+        expect(afterFail?.pausedReason).toBe('retry_cap');
+        expect(afterFail?.retryNotBefore).toBeNull();
+      }
+    }
   });
 });
 
@@ -643,6 +682,93 @@ describe('2A: coalesced parallel worker completion wakes & 5 edge guards', () =>
     expect(wakeSpy).toHaveBeenCalledTimes(1);
 
     await new Promise((r) => setTimeout(r, 120));
+    expect(wakeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  test('3+ concurrent watched siblings hold coalesce window across middle completions and wake once', () => {
+    const server = bootServer({ authToken: OWNER_TOKEN });
+    const threadId = 'thread-2a-three-siblings';
+    const chiefRow = setupThread(server, threadId);
+    const wakeSpy = vi.fn();
+    setCoordinatorWake(wakeSpy);
+
+    for (const idx of [2, 3]) {
+      server.db
+        .insert(todo)
+        .values({
+          id: `todo-3sib-${idx}`,
+          teamId: server.team.id,
+          projectId: `proj-${threadId}`,
+          title: `Sibling ${idx}`,
+          phase: 'building',
+          phaseAt: Date.now(),
+          seqNum: idx,
+          latestBuildId: `sess-3sib-${idx}`,
+        })
+        .run();
+      addChiefWatch(chiefDepsOf(server), {
+        teamId: server.team.id,
+        todo: server.db
+          .select()
+          .from(todo)
+          .where(eq(todo.id, `todo-3sib-${idx}`))
+          .get() as never,
+        projectName: 'P',
+        threadId,
+      });
+    }
+
+    const w1 = enqueueCoalescedWorkerWake(
+      { ...chiefDepsOf(server), wakeCoalesceMs: 250 },
+      threadId,
+      {
+        todoId: 'todo-3sib-1',
+        sessionId: 'sess-3sib-1',
+        status: 'completed',
+        body: 'Sibling 1 done',
+      },
+    );
+    expect(w1.deferredMs).toBe(250);
+    expect(wakeSpy).toHaveBeenCalledTimes(0);
+
+    // Sibling 2 finishes while Sibling 3 is STILL active: must fold AND keep waiting!
+    const remainingWatches = (
+      server.db.select().from(chief).where(eq(chief.id, chiefRow.id)).get()?.watches ?? []
+    ).filter((w) => w.todoId !== 'todo-3sib-2');
+    server.db
+      .update(chief)
+      .set({ watches: remainingWatches })
+      .where(eq(chief.id, chiefRow.id))
+      .run();
+
+    const w2 = enqueueCoalescedWorkerWake(
+      { ...chiefDepsOf(server), wakeCoalesceMs: 250 },
+      threadId,
+      {
+        todoId: 'todo-3sib-2',
+        sessionId: 'sess-3sib-2',
+        status: 'completed',
+        body: 'Sibling 2 done',
+      },
+    );
+    expect(w2.folded).toBe(true);
+    expect(w2.deferredMs).toBe(250);
+    expect(wakeSpy).toHaveBeenCalledTimes(0);
+
+    // Sibling 3 (last active sibling) finishes: must fold AND flush immediately once!
+    server.db.update(chief).set({ watches: [] }).where(eq(chief.id, chiefRow.id)).run();
+    const w3 = enqueueCoalescedWorkerWake(
+      { ...chiefDepsOf(server), wakeCoalesceMs: 250 },
+      threadId,
+      {
+        todoId: 'todo-3sib-3',
+        sessionId: 'sess-3sib-3',
+        status: 'completed',
+        body: 'Sibling 3 done',
+      },
+    );
+    expect(w3.folded).toBe(true);
+    expect(w3.deferredMs).toBe(0);
     expect(wakeSpy).toHaveBeenCalledTimes(1);
   });
 });

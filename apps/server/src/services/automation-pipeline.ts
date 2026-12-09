@@ -704,10 +704,32 @@ export function settleAutomationRun(
       .where(eq(schedule.id, run.scheduleId))
       .run();
   } else {
-    db.update(schedule)
-      .set({ lastRunStatus: 'failed', lastRunError: input.error ?? 'automation run failed' })
-      .where(eq(schedule.id, run.scheduleId))
-      .run();
+    const errText = input.error ?? 'automation run failed';
+    const schedRow = db.select().from(schedule).where(eq(schedule.id, run.scheduleId)).get();
+    if (schedRow !== undefined) {
+      const consecutiveFailures = schedRow.consecutiveFailures + 1;
+      const transient = ['network', 'capacity', 'quota'].includes(classifyStepFailure(errText));
+      const retryCount = transient ? schedRow.retryCount + 1 : schedRow.retryCount;
+      const paused = consecutiveFailures >= AUTOMATION_PAUSE_AFTER_CONSECUTIVE_FAILURES;
+      const backoffMs = Math.min(60 * 60_000, 60_000 * 5 ** (consecutiveFailures - 1));
+      db.update(schedule)
+        .set({
+          consecutiveFailures,
+          retryCount,
+          lastRunStatus: 'failed',
+          lastRunError: errText,
+          ...(paused
+            ? {
+                enabled: false,
+                nextRunAt: null,
+                retryNotBefore: null,
+                pausedReason: AUTOMATION_RETRY_CAP_REASON,
+              }
+            : { retryNotBefore: at + backoffMs }),
+        })
+        .where(eq(schedule.id, run.scheduleId))
+        .run();
+    }
   }
   return {
     status,

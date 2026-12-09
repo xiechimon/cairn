@@ -334,7 +334,7 @@ export function enqueueCoalescedWorkerWake(
     wakeCoordinator(threadId);
   };
 
-  if (siblingsActive && wasIdle && coalesceMs > 0) {
+  if (siblingsActive && (wasIdle || pendingCoalesceTimers.has(threadId)) && coalesceMs > 0) {
     if (!pendingCoalesceTimers.has(threadId)) {
       runAfterCommit(deps, 'wakeCoordinatorCoalesce', () => {
         if (pendingCoalesceTimers.has(threadId)) return;
