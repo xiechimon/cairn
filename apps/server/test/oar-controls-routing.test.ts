@@ -73,7 +73,9 @@ async function appendRecords(
 }
 
 async function linkedTodo(s: TestServer, sessionId: string, title = 'OAR controlled task') {
-  const projectId = await postProject(s.app, `oar-controls-${title}`);
+  const projectId = await postProject(s.app, `oar-controls-${title}`, {
+    localPath: '/tmp/cairn-schedule-test',
+  });
   const response = await req(s.app, 'POST', `/api/projects/${projectId}/todos`, {
     title,
     spec: 'exercise the OAR control plane',

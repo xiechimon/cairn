@@ -18,7 +18,9 @@ async function setup() {
   const machineId = insertMachine(server);
   server.machineHub.subscribeMachine(server.team.id, machineId, () => {});
   servers.push(server);
-  const projectId = await postProject(server.app, 'Schedule archive');
+  const projectId = await postProject(server.app, 'Schedule archive', {
+    localPath: '/tmp/cairn-schedule-test',
+  });
   const createTodo = async (title: string) => {
     const created = await req(server.app, 'POST', `/api/projects/${projectId}/todos`, {
       title,

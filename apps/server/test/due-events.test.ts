@@ -267,7 +267,9 @@ describe('due events (#2502)', () => {
 
   test('a once schedule due at T fires from the single timer within 1s of T', async () => {
     const server = boot();
-    const projectId = await postProject(server.app, 'due-schedule');
+    const projectId = await postProject(server.app, 'due-schedule', {
+      localPath: '/tmp/cairn-schedule-test',
+    });
     const created = (await (
       await req(server.app, 'POST', `/api/projects/${projectId}/todos`, {
         title: 'due once',
@@ -299,7 +301,9 @@ describe('due events (#2502)', () => {
 
   test('a future retryNotBefore is not replaced by the older nextRunAt', async () => {
     const server = boot();
-    const projectId = await postProject(server.app, 'retry-schedule');
+    const projectId = await postProject(server.app, 'retry-schedule', {
+      localPath: '/tmp/cairn-schedule-test',
+    });
     const created = (await (
       await req(server.app, 'POST', `/api/projects/${projectId}/todos`, {
         title: 'retry once',
@@ -351,7 +355,9 @@ describe('due events (#2502)', () => {
   test('a once schedule steers an in-progress worker instead of arming immediately again', async () => {
     const server = boot();
     seedSessionRoute(server);
-    const projectId = await postProject(server.app, 'busy-schedule');
+    const projectId = await postProject(server.app, 'busy-schedule', {
+      localPath: '/tmp/cairn-schedule-test',
+    });
     const created = (await (
       await req(server.app, 'POST', `/api/projects/${projectId}/todos`, {
         title: 'busy once',

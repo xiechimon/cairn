@@ -37,7 +37,9 @@ afterEach(() => {
 
 async function withTodo(title = '每天巡检 r3-lifecycle') {
   const s = boot();
-  const projectId = await postProject(s.app, 'r3-lifecycle');
+  const projectId = await postProject(s.app, 'r3-lifecycle', {
+    localPath: '/tmp/cairn-schedule-test',
+  });
   const todoDoc = todoRecordSchema.parse(
     await (
       await req(s.app, 'POST', `/api/projects/${projectId}/todos`, { title, spec: '巡检 README' })
