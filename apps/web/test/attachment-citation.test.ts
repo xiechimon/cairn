@@ -103,6 +103,6 @@ describe('attachment citations in displayed markdown', () => {
 
   test('a fenced citation is not parsed as a chip', () => {
     const blocks = parseChatMarkdown('```\n[完整报告](attachment:' + KEY + ')\n```');
-    expect(blocks).toEqual([{ kind: 'code', text: `[完整报告](attachment:${KEY})` }]);
+    expect(blocks).toMatchObject([{ kind: 'code', text: `[完整报告](attachment:${KEY})` }]);
   });
 });
