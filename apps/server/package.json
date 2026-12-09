@@ -40,6 +40,7 @@
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
+    "tar": "8.0.2",
     "web-push": "^3.6.7",
     "ws": "8.23.1"
   },

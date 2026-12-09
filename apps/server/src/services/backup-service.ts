@@ -55,11 +55,23 @@ const CLOUD_LOCAL_CACHE_COUNT = 2;
 const DEFAULT_MIN_FREE_BYTES = 512 * 1024 * 1024;
 const DATA_DIRS = ['attachments', 'repos'] as const;
 const DATA_FILES = ['environment-id', 'vapid.json', 'secretbox.key'] as const;
-const EXPORT_EXCLUDED_PATHS: readonly string[] = ['environment-id', 'secretbox.key', 'vapid.json'];
-const HOST_IDENTITY_FILES: readonly string[] = ['environment-id', 'secretbox.key', 'vapid.json'];
 const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
 const OAUTH_CIPHER_PREFIX = 'oauth-personal:';
 const BOUND_OAUTH_CIPHER_PREFIX = `${OAUTH_CIPHER_PREFIX}v2:`;
+
+const RESEAL_TABLE_SPECS = [
+  { table: 'provider', idCol: 'id', cipherCols: ['apiKeyCipher'] },
+  {
+    table: 'github_connection',
+    idCol: 'teamId',
+    cipherCols: ['accessTokenCipher', 'refreshTokenCipher'],
+  },
+  { table: 'claude_subscription', idCol: 'id', cipherCols: ['tokenCipher'] },
+  { table: 'devin_subscription', idCol: 'id', cipherCols: ['tokenCipher'] },
+  { table: 'antigravity_subscription', idCol: 'id', cipherCols: ['tokenCipher'] },
+  { table: 'mcp_connector', idCol: 'id', cipherCols: ['valuesCipher', 'oauthCipher'] },
+  { table: 'im_connection', idCol: 'id', cipherCols: ['secretCipher'] },
+] as const;
 
 interface BackupManifest {
   version: 1;
@@ -67,11 +79,7 @@ interface BackupManifest {
   createdAt: number;
   kind: BackupSnapshotKind;
   files: Record<string, string>;
-  counts: {
-    projects: number;
-    todos: number;
-    messages: number;
-  };
+  counts: { projects: number; todos: number; messages: number };
 }
 
 interface PendingRestoreRecord {
@@ -143,9 +151,7 @@ export interface BackupServiceOptions {
 }
 
 function assertSnapshotId(id: string): string {
-  if (!isValidBackupSnapshotId(id)) {
-    throw new BackupNotFoundError(id);
-  }
+  if (!isValidBackupSnapshotId(id)) throw new BackupNotFoundError(id);
   return id;
 }
 
@@ -185,14 +191,33 @@ function verifySqliteIntegrity(path: string): void {
   }
 }
 
+function vacuumSqliteInto(db: Database.Database, destPath: string): void {
+  db.prepare('VACUUM INTO ?').run(destPath);
+  verifySqliteIntegrity(destPath);
+}
+
+function removeWalSidecars(dbFilePath: string): void {
+  for (const suffix of ['-wal', '-shm']) {
+    rmSync(`${dbFilePath}${suffix}`, { force: true });
+  }
+}
+
+function checkpointAndVerifySqlite(rw: Database.Database, dbFilePath: string): void {
+  try {
+    rw.pragma('wal_checkpoint(TRUNCATE)');
+    rw.pragma('journal_mode = DELETE');
+  } finally {
+    rw.close();
+  }
+  removeWalSidecars(dbFilePath);
+  verifySqliteIntegrity(dbFilePath);
+}
+
 function readDbCounts(path: string): { projects: number; todos: number; messages: number } {
   const ro = new Database(path, { readonly: true });
   try {
     const count = (table: string): number => {
-      const exists = ro
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
-        .get(table);
-      if (exists === undefined) return 0;
+      if (!hasSqliteTable(ro, table)) return 0;
       const row = ro.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number };
       return Number(row.n ?? 0);
     };
@@ -292,8 +317,7 @@ function verifyExtractedSnapshot(dir: string, expectedSnapshotId: string): Backu
   const extractedEntries = collectDirectoryEntries(resolvedDir).filter(
     (entry) => entry.path !== 'manifest.json',
   );
-  const manifestKeys = Object.keys(manifest.files);
-  if (extractedEntries.length !== manifestKeys.length) {
+  if (extractedEntries.length !== Object.keys(manifest.files).length) {
     throw new Error('backup archive contains unmanifested or missing files');
   }
   for (const entry of extractedEntries) {
@@ -310,8 +334,7 @@ function verifyExtractedSnapshot(dir: string, expectedSnapshotId: string): Backu
     if (!existsSync(target)) {
       throw new Error(`backup archive is missing file: ${relPath}`);
     }
-    const actualHash = sha256Hex(readFileSync(target));
-    if (actualHash !== expectedHash) {
+    if (sha256Hex(readFileSync(target)) !== expectedHash) {
       throw new Error(`checksum mismatch for ${relPath}`);
     }
   }
@@ -331,23 +354,6 @@ function verifyExtractedSnapshot(dir: string, expectedSnapshotId: string): Backu
   return manifest;
 }
 
-function removeWalSidecars(dbFilePath: string): void {
-  for (const suffix of ['-wal', '-shm']) {
-    rmSync(`${dbFilePath}${suffix}`, { force: true });
-  }
-}
-
-function finalizeStagedSqlite(dbFilePath: string): void {
-  const rw = new Database(dbFilePath);
-  try {
-    rw.pragma('wal_checkpoint(TRUNCATE)');
-    rw.pragma('journal_mode = DELETE');
-  } finally {
-    rw.close();
-  }
-  removeWalSidecars(dbFilePath);
-}
-
 function installVerifiedDirIntoDataDir(
   stagedDir: string,
   dataDir: string,
@@ -362,20 +368,11 @@ function installVerifiedDirIntoDataDir(
   removeWalSidecars(dbPath);
   copyAtomic(join(stagedDir, 'server.db'), dbPath, 0o600);
 
-  const coordDest = join(dataDir, 'coordinator');
-  rmSync(coordDest, { recursive: true, force: true });
-  const coordSrc = join(stagedDir, 'coordinator');
-  if (existsSync(coordSrc)) {
-    copyDirectoryTree(coordSrc, coordDest, 0o600);
-  }
-
-  for (const dirName of DATA_DIRS) {
+  for (const dirName of ['coordinator', ...DATA_DIRS] as const) {
     const dest = join(dataDir, dirName);
     rmSync(dest, { recursive: true, force: true });
     const src = join(stagedDir, dirName);
-    if (existsSync(src)) {
-      copyDirectoryTree(src, dest, 0o600);
-    }
+    if (existsSync(src)) copyDirectoryTree(src, dest, 0o600);
   }
 
   const skillsSrc = join(stagedDir, 'skills');
@@ -392,9 +389,7 @@ function installVerifiedDirIntoDataDir(
   if (!keepHost) {
     for (const fileName of DATA_FILES) {
       const src = join(stagedDir, fileName);
-      if (existsSync(src)) {
-        copyAtomic(src, join(dataDir, fileName), 0o600);
-      }
+      if (existsSync(src)) copyAtomic(src, join(dataDir, fileName), 0o600);
     }
   }
 }
@@ -407,17 +402,10 @@ function hasSqliteTable(db: Database.Database, name: string): boolean {
 }
 
 function unwrapCipherPrefix(raw: string): { prefix: string; envelope: string } {
-  if (raw.startsWith(BOUND_OAUTH_CIPHER_PREFIX)) {
-    return {
-      prefix: BOUND_OAUTH_CIPHER_PREFIX,
-      envelope: raw.slice(BOUND_OAUTH_CIPHER_PREFIX.length),
-    };
-  }
-  if (raw.startsWith(OAUTH_CIPHER_PREFIX)) {
-    return {
-      prefix: OAUTH_CIPHER_PREFIX,
-      envelope: raw.slice(OAUTH_CIPHER_PREFIX.length),
-    };
+  for (const prefix of [BOUND_OAUTH_CIPHER_PREFIX, OAUTH_CIPHER_PREFIX]) {
+    if (raw.startsWith(prefix)) {
+      return { prefix, envelope: raw.slice(prefix.length) };
+    }
   }
   return { prefix: '', envelope: raw };
 }
@@ -443,13 +431,21 @@ function resealAllTables(
 ): number {
   let updated = 0;
 
-  if (hasSqliteTable(rw, 'provider')) {
+  for (const spec of RESEAL_TABLE_SPECS) {
+    if (!hasSqliteTable(rw, spec.table)) continue;
+    const colsSql = spec.cipherCols.join(', ');
+    const whereSql = spec.cipherCols.map((c) => `${c} IS NOT NULL`).join(' OR ');
+    const setSql = spec.cipherCols.map((c) => `${c} = ?`).join(', ');
     const rows = rw
-      .prepare('SELECT id, apiKeyCipher FROM provider WHERE apiKeyCipher IS NOT NULL')
-      .all() as Array<{ id: string; apiKeyCipher: string }>;
-    const stmt = rw.prepare('UPDATE provider SET apiKeyCipher = ? WHERE id = ?');
+      .prepare(`SELECT ${spec.idCol}, ${colsSql} FROM ${spec.table} WHERE ${whereSql}`)
+      .all() as Array<Record<string, string | null>>;
+    const stmt = rw.prepare(`UPDATE ${spec.table} SET ${setSql} WHERE ${spec.idCol} = ?`);
     for (const row of rows) {
-      stmt.run(resealCipherValue(row.apiKeyCipher, sourceBox, targetBox), row.id);
+      const nextVals = spec.cipherCols.map((col) => {
+        const val = row[col] ?? null;
+        return val === null ? null : resealCipherValue(val, sourceBox, targetBox);
+      });
+      stmt.run(...nextVals, row[spec.idCol]);
       updated += 1;
     }
   }
@@ -488,86 +484,6 @@ function resealAllTables(
     }
   }
 
-  if (hasSqliteTable(rw, 'github_connection')) {
-    const rows = rw
-      .prepare('SELECT teamId, accessTokenCipher, refreshTokenCipher FROM github_connection')
-      .all() as Array<{
-      teamId: string;
-      accessTokenCipher: string;
-      refreshTokenCipher: string | null;
-    }>;
-    const stmt = rw.prepare(
-      'UPDATE github_connection SET accessTokenCipher = ?, refreshTokenCipher = ? WHERE teamId = ?',
-    );
-    for (const row of rows) {
-      stmt.run(
-        resealCipherValue(row.accessTokenCipher, sourceBox, targetBox),
-        row.refreshTokenCipher === null
-          ? null
-          : resealCipherValue(row.refreshTokenCipher, sourceBox, targetBox),
-        row.teamId,
-      );
-      updated += 1;
-    }
-  }
-
-  for (const table of ['claude_subscription', 'devin_subscription'] as const) {
-    if (!hasSqliteTable(rw, table)) continue;
-    const rows = rw.prepare(`SELECT id, tokenCipher FROM ${table}`).all() as Array<{
-      id: string;
-      tokenCipher: string;
-    }>;
-    const stmt = rw.prepare(`UPDATE ${table} SET tokenCipher = ? WHERE id = ?`);
-    for (const row of rows) {
-      stmt.run(resealCipherValue(row.tokenCipher, sourceBox, targetBox), row.id);
-      updated += 1;
-    }
-  }
-
-  if (hasSqliteTable(rw, 'antigravity_subscription')) {
-    const rows = rw
-      .prepare('SELECT id, tokenCipher FROM antigravity_subscription WHERE tokenCipher IS NOT NULL')
-      .all() as Array<{ id: string; tokenCipher: string }>;
-    const stmt = rw.prepare('UPDATE antigravity_subscription SET tokenCipher = ? WHERE id = ?');
-    for (const row of rows) {
-      stmt.run(resealCipherValue(row.tokenCipher, sourceBox, targetBox), row.id);
-      updated += 1;
-    }
-  }
-
-  if (hasSqliteTable(rw, 'mcp_connector')) {
-    const rows = rw
-      .prepare(
-        'SELECT id, valuesCipher, oauthCipher FROM mcp_connector WHERE valuesCipher IS NOT NULL OR oauthCipher IS NOT NULL',
-      )
-      .all() as Array<{ id: string; valuesCipher: string | null; oauthCipher: string | null }>;
-    const stmt = rw.prepare(
-      'UPDATE mcp_connector SET valuesCipher = ?, oauthCipher = ? WHERE id = ?',
-    );
-    for (const row of rows) {
-      stmt.run(
-        row.valuesCipher === null
-          ? null
-          : resealCipherValue(row.valuesCipher, sourceBox, targetBox),
-        row.oauthCipher === null ? null : resealCipherValue(row.oauthCipher, sourceBox, targetBox),
-        row.id,
-      );
-      updated += 1;
-    }
-  }
-
-  if (hasSqliteTable(rw, 'im_connection')) {
-    const rows = rw.prepare('SELECT id, secretCipher FROM im_connection').all() as Array<{
-      id: string;
-      secretCipher: string;
-    }>;
-    const stmt = rw.prepare('UPDATE im_connection SET secretCipher = ? WHERE id = ?');
-    for (const row of rows) {
-      stmt.run(resealCipherValue(row.secretCipher, sourceBox, targetBox), row.id);
-      updated += 1;
-    }
-  }
-
   return updated;
 }
 
@@ -575,11 +491,10 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   let cleared = 0;
 
   if (hasSqliteTable(rw, 'provider')) {
-    const rows = rw
-      .prepare('SELECT id, apiKeyCipher FROM provider WHERE apiKeyCipher IS NOT NULL')
-      .all() as Array<{ id: string; apiKeyCipher: string }>;
     const stmt = rw.prepare('UPDATE provider SET apiKeyCipher = NULL WHERE id = ?');
-    for (const row of rows) {
+    for (const row of rw
+      .prepare('SELECT id, apiKeyCipher FROM provider WHERE apiKeyCipher IS NOT NULL')
+      .all() as Array<{ id: string; apiKeyCipher: string }>) {
       if (!canOpenCipher(row.apiKeyCipher, targetBox)) {
         stmt.run(row.id);
         cleared += 1;
@@ -588,19 +503,18 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   }
 
   if (hasSqliteTable(rw, 'secret')) {
-    const rows = rw
-      .prepare(
-        'SELECT id, valueCipher, usernameCipher FROM secret WHERE valueCipher IS NOT NULL OR usernameCipher IS NOT NULL',
-      )
-      .all() as Array<{ id: string; valueCipher: string | null; usernameCipher: string | null }>;
     const stmt = rw.prepare(
       'UPDATE secret SET valueCipher = NULL, usernameCipher = NULL, envSeal = NULL WHERE id = ?',
     );
-    for (const row of rows) {
-      const valueBroken = row.valueCipher !== null && !canOpenCipher(row.valueCipher, targetBox);
-      const userBroken =
-        row.usernameCipher !== null && !canOpenCipher(row.usernameCipher, targetBox);
-      if (valueBroken || userBroken) {
+    for (const row of rw
+      .prepare(
+        'SELECT id, valueCipher, usernameCipher FROM secret WHERE valueCipher IS NOT NULL OR usernameCipher IS NOT NULL',
+      )
+      .all() as Array<{ id: string; valueCipher: string | null; usernameCipher: string | null }>) {
+      if (
+        (row.valueCipher !== null && !canOpenCipher(row.valueCipher, targetBox)) ||
+        (row.usernameCipher !== null && !canOpenCipher(row.usernameCipher, targetBox))
+      ) {
         stmt.run(row.id);
         cleared += 1;
       }
@@ -608,18 +522,17 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   }
 
   if (hasSqliteTable(rw, 'github_connection')) {
-    const rows = rw
+    const delStmt = rw.prepare('DELETE FROM github_connection WHERE teamId = ?');
+    const clearRefreshStmt = rw.prepare(
+      'UPDATE github_connection SET refreshTokenCipher = NULL WHERE teamId = ?',
+    );
+    for (const row of rw
       .prepare('SELECT teamId, accessTokenCipher, refreshTokenCipher FROM github_connection')
       .all() as Array<{
       teamId: string;
       accessTokenCipher: string;
       refreshTokenCipher: string | null;
-    }>;
-    const delStmt = rw.prepare('DELETE FROM github_connection WHERE teamId = ?');
-    const clearRefreshStmt = rw.prepare(
-      'UPDATE github_connection SET refreshTokenCipher = NULL WHERE teamId = ?',
-    );
-    for (const row of rows) {
+    }>) {
       if (!canOpenCipher(row.accessTokenCipher, targetBox)) {
         delStmt.run(row.teamId);
         cleared += 1;
@@ -635,12 +548,11 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
 
   for (const table of ['claude_subscription', 'devin_subscription'] as const) {
     if (!hasSqliteTable(rw, table)) continue;
-    const rows = rw.prepare(`SELECT id, tokenCipher FROM ${table}`).all() as Array<{
+    const delStmt = rw.prepare(`DELETE FROM ${table} WHERE id = ?`);
+    for (const row of rw.prepare(`SELECT id, tokenCipher FROM ${table}`).all() as Array<{
       id: string;
       tokenCipher: string;
-    }>;
-    const delStmt = rw.prepare(`DELETE FROM ${table} WHERE id = ?`);
-    for (const row of rows) {
+    }>) {
       if (!canOpenCipher(row.tokenCipher, targetBox)) {
         delStmt.run(row.id);
         cleared += 1;
@@ -649,16 +561,15 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   }
 
   if (hasSqliteTable(rw, 'antigravity_subscription')) {
-    const rows = rw
-      .prepare(
-        'SELECT id, tokenCipher, runnerId FROM antigravity_subscription WHERE tokenCipher IS NOT NULL',
-      )
-      .all() as Array<{ id: string; tokenCipher: string; runnerId: string | null }>;
     const clearTokenStmt = rw.prepare(
       'UPDATE antigravity_subscription SET tokenCipher = NULL WHERE id = ?',
     );
     const delStmt = rw.prepare('DELETE FROM antigravity_subscription WHERE id = ?');
-    for (const row of rows) {
+    for (const row of rw
+      .prepare(
+        'SELECT id, tokenCipher, runnerId FROM antigravity_subscription WHERE tokenCipher IS NOT NULL',
+      )
+      .all() as Array<{ id: string; tokenCipher: string; runnerId: string | null }>) {
       if (!canOpenCipher(row.tokenCipher, targetBox)) {
         if (row.runnerId !== null) clearTokenStmt.run(row.id);
         else delStmt.run(row.id);
@@ -668,15 +579,14 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   }
 
   if (hasSqliteTable(rw, 'mcp_connector')) {
-    const rows = rw
-      .prepare(
-        'SELECT id, valuesCipher, oauthCipher FROM mcp_connector WHERE valuesCipher IS NOT NULL OR oauthCipher IS NOT NULL',
-      )
-      .all() as Array<{ id: string; valuesCipher: string | null; oauthCipher: string | null }>;
     const stmt = rw.prepare(
       'UPDATE mcp_connector SET valuesCipher = ?, oauthCipher = ? WHERE id = ?',
     );
-    for (const row of rows) {
+    for (const row of rw
+      .prepare(
+        'SELECT id, valuesCipher, oauthCipher FROM mcp_connector WHERE valuesCipher IS NOT NULL OR oauthCipher IS NOT NULL',
+      )
+      .all() as Array<{ id: string; valuesCipher: string | null; oauthCipher: string | null }>) {
       const clearValues = row.valuesCipher !== null && !canOpenCipher(row.valuesCipher, targetBox);
       const clearOauth = row.oauthCipher !== null && !canOpenCipher(row.oauthCipher, targetBox);
       if (clearValues || clearOauth) {
@@ -691,14 +601,13 @@ function scrubUnreadableTables(rw: Database.Database, targetBox: KeySecretBox): 
   }
 
   if (hasSqliteTable(rw, 'im_connection')) {
-    const rows = rw.prepare('SELECT id, secretCipher FROM im_connection').all() as Array<{
-      id: string;
-      secretCipher: string;
-    }>;
     const stmt = rw.prepare(
       "UPDATE im_connection SET secretCipher = ?, status = 'expired', statusDetail = 'Credentials excluded from portable export — reconnect to re-enter credentials on this host.', pollOffset = NULL WHERE id = ?",
     );
-    for (const row of rows) {
+    for (const row of rw.prepare('SELECT id, secretCipher FROM im_connection').all() as Array<{
+      id: string;
+      secretCipher: string;
+    }>) {
       if (!canOpenCipher(row.secretCipher, targetBox)) {
         stmt.run(targetBox.seal('{}'), row.id);
         cleared += 1;
@@ -721,9 +630,9 @@ function reconcileStagedCredentials(
     try {
       createKeyfileSecretBox(stagedKeyPath);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Invalid secretbox.key inside backup archive.';
-      throw new BackupImportInvalidError(message);
+      throw new BackupImportInvalidError(
+        error instanceof Error ? error.message : 'Invalid secretbox.key inside backup archive.',
+      );
     }
     return { resealedCredentials: 0, clearedCredentials: 0 };
   }
@@ -734,9 +643,9 @@ function reconcileStagedCredentials(
     try {
       sourceBox = createKeyfileSecretBox(stagedKeyPath);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Invalid secretbox.key inside backup archive.';
-      throw new BackupImportInvalidError(message);
+      throw new BackupImportInvalidError(
+        error instanceof Error ? error.message : 'Invalid secretbox.key inside backup archive.',
+      );
     }
   }
 
@@ -744,29 +653,24 @@ function reconcileStagedCredentials(
   let resealedCredentials = 0;
   let clearedCredentials = 0;
   try {
-    const tx = rw.transaction(() => {
+    rw.transaction(() => {
       if (sourceBox !== null) {
         try {
           resealedCredentials = resealAllTables(rw, sourceBox, targetBox);
         } catch (error) {
-          const message =
+          throw new BackupImportInvalidError(
             error instanceof Error
               ? `Archive credentials could not be opened with archive keyfile: ${error.message}`
-              : 'Archive credentials could not be opened with archive keyfile.';
-          throw new BackupImportInvalidError(message);
+              : 'Archive credentials could not be opened with archive keyfile.',
+          );
         }
       } else {
         clearedCredentials = scrubUnreadableTables(rw, targetBox);
       }
-    });
-    tx();
-    rw.pragma('wal_checkpoint(TRUNCATE)');
-    rw.pragma('journal_mode = DELETE');
+    })();
   } finally {
-    rw.close();
+    checkpointAndVerifySqlite(rw, stagedDbPath);
   }
-  removeWalSidecars(stagedDbPath);
-  verifySqliteIntegrity(stagedDbPath);
   return { resealedCredentials, clearedCredentials };
 }
 
@@ -801,13 +705,9 @@ function pauseStagedConnectors(stagedDbPath: string): {
         )
         .run().changes;
     }
-    rw.pragma('wal_checkpoint(TRUNCATE)');
-    rw.pragma('journal_mode = DELETE');
   } finally {
-    rw.close();
+    checkpointAndVerifySqlite(rw, stagedDbPath);
   }
-  removeWalSidecars(stagedDbPath);
-  verifySqliteIntegrity(stagedDbPath);
   return { pausedImConnections, pausedSchedules, pausedMailAccounts };
 }
 
@@ -832,13 +732,12 @@ export function restoreBackupArchiveToDir(input: {
 }): BackupManifest {
   assertSnapshotId(input.snapshotId);
   const tarGz = decryptBackupPayload(input.encryptedArchive, input.encryptionKey, input.snapshotId);
-  const entries = unpackTarGz(tarGz);
   const staging = join(
     input.targetDataDir,
     `.restore-verify-${process.pid}-${randomBytes(4).toString('hex')}`,
   );
   try {
-    extractEntriesToDir(entries, staging);
+    extractEntriesToDir(unpackTarGz(tarGz), staging);
     const manifest = verifyExtractedSnapshot(staging, input.snapshotId);
     installVerifiedDirIntoDataDir(
       staging,
@@ -954,19 +853,18 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
   async function listSnapshots(): Promise<BackupSnapshotSummary[]> {
     const byId = new Map<string, BackupSnapshotSummary>();
-    for (const snap of listLocalSnapshots()) {
-      byId.set(snap.id, snap);
-    }
+    for (const snap of listLocalSnapshots()) byId.set(snap.id, snap);
     if (objectStore !== null) {
       try {
         const keys = await objectStore.listObjects(objectPrefix);
-        const metaKeys = keys.filter(
-          (k) =>
-            k.startsWith(objectPrefix) &&
-            k.endsWith(META_EXT) &&
-            !k.slice(objectPrefix.length).includes('/'),
-        );
-        for (const key of metaKeys) {
+        for (const key of keys) {
+          if (
+            !key.startsWith(objectPrefix) ||
+            !key.endsWith(META_EXT) ||
+            key.slice(objectPrefix.length).includes('/')
+          ) {
+            continue;
+          }
           const expectedId = basename(key, META_EXT);
           if (!isValidBackupSnapshotId(expectedId) || byId.has(expectedId)) continue;
           const raw = await objectStore.getObject(key);
@@ -1025,13 +923,11 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
   async function pruneRetention(): Promise<void> {
     const localLimit = objectStore === null ? retentionCount : CLOUD_LOCAL_CACHE_COUNT;
-    const locals = listLocalSnapshots();
-    for (const stale of locals.slice(localLimit)) {
+    for (const stale of listLocalSnapshots().slice(localLimit)) {
       removeLocalSnapshot(stale.id);
     }
     if (objectStore !== null) {
-      const all = await listSnapshots();
-      for (const stale of all.slice(retentionCount)) {
+      for (const stale of (await listSnapshots()).slice(retentionCount)) {
         await objectStore.deleteObject(remoteArchiveKey(stale.id)).catch(() => {});
         await objectStore.deleteObject(remoteMetaKey(stale.id)).catch(() => {});
       }
@@ -1041,9 +937,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
   async function readEncryptedSnapshot(snapshotId: string): Promise<Buffer> {
     const validId = assertSnapshotId(snapshotId);
     const localPath = localArchivePath(validId);
-    if (existsSync(localPath)) {
-      return readFileSync(localPath);
-    }
+    if (existsSync(localPath)) return readFileSync(localPath);
     if (objectStore !== null) {
       const remote = await objectStore.getObject(remoteArchiveKey(validId));
       if (remote !== null) return remote;
@@ -1051,21 +945,19 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     throw new BackupNotFoundError(validId);
   }
 
-  async function buildSnapshotBundle(
+  function buildSnapshotBundle(
     id: string,
     startedAt: number,
     kind: BackupSnapshotKind,
     includeHostIdentity: boolean,
-  ): Promise<{ manifest: BackupManifest; tarGz: Buffer }> {
+  ): { manifest: BackupManifest; tarGz: Buffer } {
     const stagingDir = join(backupsDir, `.staging-${id}`);
     try {
       ensureDiskSpace();
       mkdirSync(stagingDir, { recursive: true, mode: 0o700 });
 
       const serverDbDest = join(stagingDir, 'server.db');
-      await options.sqlite.backup(serverDbDest);
-      finalizeStagedSqlite(serverDbDest);
-      verifySqliteIntegrity(serverDbDest);
+      vacuumSqliteInto(options.sqlite, serverDbDest);
 
       const coordSrc = join(options.dataDir, 'coordinator');
       if (existsSync(coordSrc)) {
@@ -1074,14 +966,11 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
         for (const file of readdirSync(coordSrc)) {
           if (!file.endsWith('.sqlite')) continue;
           const srcDb = new Database(join(coordSrc, file), { readonly: true });
-          const destPath = join(coordDest, file);
           try {
-            await srcDb.backup(destPath);
+            vacuumSqliteInto(srcDb, join(coordDest, file));
           } finally {
             srcDb.close();
           }
-          finalizeStagedSqlite(destPath);
-          verifySqliteIntegrity(destPath);
         }
       }
 
@@ -1094,11 +983,10 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       if (options.streamsDir !== undefined) {
         copyDirectoryTree(options.streamsDir, join(stagingDir, 'streams'), 0o600);
       }
-      for (const fileName of DATA_FILES) {
-        if (!includeHostIdentity && EXPORT_EXCLUDED_PATHS.includes(fileName)) continue;
-        const src = join(options.dataDir, fileName);
-        if (existsSync(src)) {
-          copyAtomic(src, join(stagingDir, fileName), 0o600);
+      if (includeHostIdentity) {
+        for (const fileName of DATA_FILES) {
+          const src = join(options.dataDir, fileName);
+          if (existsSync(src)) copyAtomic(src, join(stagingDir, fileName), 0o600);
         }
       }
 
@@ -1115,10 +1003,13 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
         files,
         counts: readDbCounts(serverDbDest),
       };
-      const manifestBuf = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
       const tarGz = packTarGz([
         ...dataEntries,
-        { path: 'manifest.json', content: manifestBuf, mode: 0o600 },
+        {
+          path: 'manifest.json',
+          content: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'),
+          mode: 0o600,
+        },
       ]);
       return { manifest, tarGz };
     } finally {
@@ -1130,9 +1021,8 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     const startedAt = now();
     const id = formatSnapshotId(startedAt);
     try {
-      const { tarGz } = await buildSnapshotBundle(id, startedAt, kind, true);
+      const { tarGz } = buildSnapshotBundle(id, startedAt, kind, true);
       const encrypted = encryptBackupPayload(tarGz, encryptionKey, id);
-
       const summary: BackupSnapshotSummary = {
         id,
         createdAt: startedAt,
@@ -1164,6 +1054,39 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     }
   }
 
+  function commitPendingRestore(
+    snapshotId: string,
+    stagedDir: string,
+    keepHost?: boolean,
+  ): boolean {
+    const marker: PendingRestoreRecord = {
+      version: 1,
+      snapshotId,
+      stagedDir,
+      createdAt: now(),
+      ...(keepHost !== undefined ? { keepHost } : {}),
+    };
+    writeAtomic(
+      join(options.dataDir, RESTORE_MARKER),
+      `${JSON.stringify(marker, null, 2)}\n`,
+      0o600,
+    );
+    restorePending = true;
+    const restarting = options.onRestart !== undefined;
+    if (options.onRestart !== undefined) {
+      setTimeout(() => options.onRestart?.(), 250).unref();
+    }
+    return restarting;
+  }
+
+  function cleanupFailedStaging(stagedDir: string): void {
+    rmSync(stagedDir, { recursive: true, force: true });
+    const stagedParent = join(options.dataDir, '.restore-staged');
+    if (existsSync(stagedParent) && readdirSync(stagedParent).length === 0) {
+      rmSync(stagedParent, { recursive: true, force: true });
+    }
+  }
+
   async function runBackup(kind: BackupSnapshotKind = 'manual'): Promise<BackupSnapshotSummary> {
     if (inProgress || restorePending) throw new BackupInProgressError();
     inProgress = true;
@@ -1191,14 +1114,12 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     buffer: Buffer;
     snapshotId: string;
   }> {
-    if (inProgress || restorePending) {
-      throw new BackupInProgressError();
-    }
+    if (inProgress || restorePending) throw new BackupInProgressError();
     inProgress = true;
     try {
       const startedAt = now();
       const snapshotId = formatSnapshotId(startedAt);
-      const { tarGz } = await buildSnapshotBundle(snapshotId, startedAt, 'manual', false);
+      const { tarGz } = buildSnapshotBundle(snapshotId, startedAt, 'manual', false);
       const dateStamp = new Date(startedAt).toISOString().slice(0, 10);
       return {
         filename: `cairn-backup-${dateStamp}.tar.gz`,
@@ -1212,9 +1133,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
   async function prepareRestore(snapshotId: string): Promise<BackupRestoreResult> {
     const validId = assertSnapshotId(snapshotId);
-    if (inProgress || restorePending) {
-      throw new BackupInProgressError();
-    }
+    if (inProgress || restorePending) throw new BackupInProgressError();
     inProgress = true;
     const stagedDir = join(
       options.dataDir,
@@ -1229,33 +1148,14 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       verifyExtractedSnapshot(stagedDir, validId);
 
       const undoSnapshot = await runBackupUnlocked('pre-restore');
-      const marker: PendingRestoreRecord = {
-        version: 1,
-        snapshotId: validId,
-        stagedDir,
-        createdAt: now(),
-      };
-      writeAtomic(
-        join(options.dataDir, RESTORE_MARKER),
-        `${JSON.stringify(marker, null, 2)}\n`,
-        0o600,
-      );
-      restorePending = true;
-      const restarting = options.onRestart !== undefined;
-      if (options.onRestart !== undefined) {
-        setTimeout(() => options.onRestart?.(), 250).unref();
-      }
+      const restarting = commitPendingRestore(validId, stagedDir);
       return {
         restoredId: validId,
         undoBackupId: undoSnapshot.id,
         restarting,
       };
     } catch (error) {
-      rmSync(stagedDir, { recursive: true, force: true });
-      const stagedParent = join(options.dataDir, '.restore-staged');
-      if (existsSync(stagedParent) && readdirSync(stagedParent).length === 0) {
-        rmSync(stagedParent, { recursive: true, force: true });
-      }
+      cleanupFailedStaging(stagedDir);
       throw error;
     } finally {
       inProgress = false;
@@ -1266,9 +1166,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
     archive: Buffer | Readable,
     importOptions: BackupImportOptions = {},
   ): Promise<BackupImportResult> {
-    if (inProgress || restorePending) {
-      throw new BackupInProgressError();
-    }
+    if (inProgress || restorePending) throw new BackupInProgressError();
     if (Buffer.isBuffer(archive) && (archive.length === 0 || archive.length > MAX_IMPORT_BYTES)) {
       throw new BackupImportInvalidError(
         'Backup archive is empty or exceeds maximum allowed size.',
@@ -1287,27 +1185,19 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       try {
         await extractTarGzStreamToDir(archive, stagedDir, { maxCompressedBytes: MAX_IMPORT_BYTES });
         const manifestPath = join(stagedDir, 'manifest.json');
-        if (!existsSync(manifestPath)) {
-          throw new Error('backup archive is missing manifest.json');
-        }
+        if (!existsSync(manifestPath)) throw new Error('backup archive is missing manifest.json');
         const rawManifest = parseManifest(readFileSync(manifestPath, 'utf8'));
         manifest = verifyExtractedSnapshot(stagedDir, rawManifest.id);
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Invalid or corrupted backup archive.';
-        throw new BackupImportInvalidError(message);
+        throw new BackupImportInvalidError(
+          error instanceof Error ? error.message : 'Invalid or corrupted backup archive.',
+        );
       }
 
       const stagedDbPath = join(stagedDir, 'server.db');
-      let pausedImConnections = 0;
-      let pausedSchedules = 0;
-      let pausedMailAccounts = 0;
-      if (pauseExternalConnectors) {
-        const paused = pauseStagedConnectors(stagedDbPath);
-        pausedImConnections = paused.pausedImConnections;
-        pausedSchedules = paused.pausedSchedules;
-        pausedMailAccounts = paused.pausedMailAccounts;
-      }
+      const paused = pauseExternalConnectors
+        ? pauseStagedConnectors(stagedDbPath)
+        : { pausedImConnections: 0, pausedSchedules: 0, pausedMailAccounts: 0 };
 
       const { resealedCredentials, clearedCredentials } = reconcileStagedCredentials(
         stagedDir,
@@ -1317,7 +1207,7 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
       );
 
       if (keepHost) {
-        for (const relPath of HOST_IDENTITY_FILES) {
+        for (const relPath of DATA_FILES) {
           rmSync(join(stagedDir, relPath), { force: true });
           delete manifest.files[relPath];
         }
@@ -1335,40 +1225,18 @@ export function createBackupService(options: BackupServiceOptions): BackupServic
 
       ensureDiskSpace();
       const undoSnapshot = await runBackupUnlocked('pre-restore');
-      const marker: PendingRestoreRecord = {
-        version: 1,
-        snapshotId: manifest.id,
-        stagedDir,
-        createdAt: now(),
-        keepHost,
-      };
-      writeAtomic(
-        join(options.dataDir, RESTORE_MARKER),
-        `${JSON.stringify(marker, null, 2)}\n`,
-        0o600,
-      );
-      restorePending = true;
-      const restarting = options.onRestart !== undefined;
-      if (options.onRestart !== undefined) {
-        setTimeout(() => options.onRestart?.(), 250).unref();
-      }
+      const restarting = commitPendingRestore(manifest.id, stagedDir, keepHost);
       return {
         importedId: manifest.id,
         undoBackupId: undoSnapshot.id,
         restarting,
-        pausedImConnections,
-        pausedSchedules,
-        pausedMailAccounts,
+        ...paused,
         resealedCredentials,
         clearedCredentials,
         counts: manifest.counts,
       };
     } catch (error) {
-      rmSync(stagedDir, { recursive: true, force: true });
-      const stagedParent = join(options.dataDir, '.restore-staged');
-      if (existsSync(stagedParent) && readdirSync(stagedParent).length === 0) {
-        rmSync(stagedParent, { recursive: true, force: true });
-      }
+      cleanupFailedStaging(stagedDir);
       throw error;
     } finally {
       inProgress = false;

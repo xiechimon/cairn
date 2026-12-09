@@ -366,6 +366,9 @@ importers:
       micromark-extension-gfm:
         specifier: 3.0.0
         version: 3.0.0
+      tar:
+        specifier: 8.0.2
+        version: 8.0.2
       web-push:
         specifier: ^3.6.7
         version: 3.6.7(supports-color@10.2.2)
