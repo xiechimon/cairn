@@ -544,3 +544,66 @@ test('checkRemote waits past disabled pair-new-device and supports blocked/empty
     );
   });
 });
+
+test('seedEveryTable succeeds cleanly on a post-0310 DB without step tables', () => {
+  const scratch = makeTestTempDir('post-install-post0310-');
+  const path = join(scratch, 'server.db');
+  try {
+    const db = new DatabaseSync(path);
+    db.exec(`
+      CREATE TABLE team (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL);
+      CREATE TABLE project (id TEXT PRIMARY KEY NOT NULL, teamId TEXT NOT NULL REFERENCES team(id), name TEXT NOT NULL);
+    `);
+    db.close();
+    const result = seedEveryTable(path, 'oar');
+    assert.equal(result.seeded, 2);
+    assert.deepEqual(result.skipped, []);
+    assert.equal(result.stepSamples, null);
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});
+
+test('assertStepSamples passes after 0310_retire_step_tables drops all step tables, and throws on partial drops', () => {
+  const scratch = makeTestTempDir('post-install-retire0310-');
+  const path = join(scratch, 'server.db');
+  try {
+    const db = new DatabaseSync(path);
+    db.exec(`CREATE TABLE agent_memory (layer TEXT);
+      CREATE TABLE step (id TEXT PRIMARY KEY NOT NULL,
+        quotaBlock TEXT, fallback TEXT, ranModel TEXT,
+        claudeSubscriptionId TEXT, devinSubscriptionId TEXT, antigravitySubscriptionId TEXT,
+        scheduleId TEXT, scheduledBy TEXT, memoryTrace TEXT, skillInjection TEXT, blockerHandoff TEXT);`);
+    db.close();
+    const seeded = seedEveryTable(path, 'retire');
+    const upgraded = new DatabaseSync(path);
+    upgraded.exec(
+      readFileSync(
+        new URL('../../apps/server/drizzle/0272_step_side_tables.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    upgraded.close();
+    smoke.assertStepSamples(path, seeded.stepSamples);
+
+    const partial = new DatabaseSync(path);
+    partial.exec('DROP TABLE step_quota;');
+    partial.close();
+    assert.throws(
+      () => smoke.assertStepSamples(path, seeded.stepSamples),
+      /no such table: step_quota/,
+    );
+
+    const retired = new DatabaseSync(path);
+    retired.exec(
+      readFileSync(
+        new URL('../../apps/server/drizzle/0310_retire_step_tables.sql', import.meta.url),
+        'utf8',
+      ),
+    );
+    retired.close();
+    smoke.assertStepSamples(path, seeded.stepSamples);
+  } finally {
+    releaseTestTempDir(scratch);
+  }
+});

@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { _electron as electron } from '@playwright/test';
 import {
@@ -124,9 +124,6 @@ if (process.env.CAIRN_SMOKE_ISOLATED_SESSION !== '1') {
 function runnerProcesses() {
   return matchingPids(`${appRoot}/${RUNNER_ENTRY}`).join('\n');
 }
-
-const serverProcesses = () =>
-  matchingPids(`${appRoot}/${SERVER_ENTRY}`).filter((pid) => isServerHelper(commandOf(pid)));
 
 const trayDriverBuild = compileTrayDriver();
 trayDriverBuild.catch(() => {});
@@ -1784,9 +1781,20 @@ try {
   assert.equal(reachable, false, 'the server outlived the app');
   assert.equal(runnerProcesses(), '', 'the local Runner outlived the app');
 
-  console.log('pre-abrupt lingering app pids:', matchingPids(`^${appRoot}/`));
+  const abruptRootDir = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-abrupt-smoke-')));
+  const abruptAppRoot = join(abruptRootDir, 'Cairn.app');
+  const abruptUserData = join(abruptRootDir, 'userData');
+  mkdirSync(abruptUserData, { recursive: true });
+  execFileSync('/usr/bin/ditto', [builtAppSnapshot, abruptAppRoot]);
+  const abruptServerProcesses = () =>
+    matchingPids(`${abruptAppRoot}/${SERVER_ENTRY}`).filter((pid) =>
+      isServerHelper(commandOf(pid)),
+    );
+  const abruptRunnerProcesses = () => matchingPids(`${abruptAppRoot}/${RUNNER_ENTRY}`).join('\n');
+
   const abrupt = await electron.launch({
-    executablePath: join(resolve(appPath), 'Contents', 'MacOS', 'Cairn'),
+    executablePath: join(abruptAppRoot, 'Contents', 'MacOS', 'Cairn'),
+    args: [`--user-data-dir=${abruptUserData}`],
     timeout: LAUNCH_TIMEOUT_MS,
   });
   const abruptChild = abrupt.process();
@@ -1811,16 +1819,15 @@ try {
           return `(read error: ${e instanceof Error ? e.message : String(e)})`;
         }
       };
-      const supportDir = join(homedir(), 'Library', 'Application Support', 'Cairn');
       console.error('abrupt mainWindow failed:', {
         exitCode: abruptChild.exitCode,
         signalCode: abruptChild.signalCode,
         abruptServerPids: serverPids(abruptChild.pid),
-        lingeringAppPids: matchingPids(`^${appRoot}/`),
+        lingeringAppPids: matchingPids(`^${abruptAppRoot}/`),
         abruptOut,
         abruptErr,
-        serverLogTail: readTail(join(supportDir, 'logs', 'server.log')),
-        updateLogTail: readTail(join(supportDir, 'update.log')),
+        serverLogTail: readTail(join(abruptUserData, 'logs', 'server.log')),
+        updateLogTail: readTail(join(abruptUserData, 'update.log')),
       });
       throw err;
     }
@@ -1844,9 +1851,9 @@ try {
           () => true,
         );
         if (
-          serverProcesses().length === 0 &&
+          abruptServerProcesses().length === 0 &&
           unreachable &&
-          matchingPids(`${appRoot}/${NATIVE_TRAY_HELPER}`).length === 0
+          matchingPids(`${abruptAppRoot}/${NATIVE_TRAY_HELPER}`).length === 0
         )
           return true;
         await new Promise((wake) => setTimeout(wake, 500));
@@ -1854,14 +1861,15 @@ try {
       return false;
     })();
     assert.equal(drained, true, 'the server or the native tray helper outlived a killed app');
-    assert.equal(runnerProcesses(), '', 'the local Runner outlived a killed app');
+    assert.equal(abruptRunnerProcesses(), '', 'the local Runner outlived a killed app');
     console.log('abrupt kill: server and Runner died with the app');
   } finally {
-    for (const pid of matchingPids(`^${appRoot}/`)) {
+    for (const pid of matchingPids(`^${abruptAppRoot}/`)) {
       try {
         process.kill(Number(pid), 'SIGKILL');
       } catch {}
     }
+    rmSync(abruptRootDir, { recursive: true, force: true });
   }
 
   await verifyRemoteUpdate({ appRoot: builtAppSnapshot, screenshotPath });

@@ -27,9 +27,6 @@ const STRINGS = {
     paste: '粘贴',
     copy: '拷贝',
     lookUp: '查询“',
-    start: '开始',
-    handedToCoordinator: (title) => `已交给 Coordinator：${title}`,
-    handedToastTitle: '已交给 Coordinator 编排',
     unknownVersion: '未知版本',
     devVersion: '开发版',
   },
@@ -42,9 +39,6 @@ const STRINGS = {
     paste: 'Paste',
     copy: 'Copy',
     lookUp: 'Look Up “',
-    start: 'Start',
-    handedToCoordinator: (title) => `Handed to the Coordinator: ${title}`,
-    handedToastTitle: 'Handed to the Coordinator',
     unknownVersion: 'Unknown version',
     devVersion: 'Dev',
   },
@@ -435,13 +429,16 @@ export function seedEveryTable(dbPath, label = `smoke-${Date.now()}`) {
         checks: checkLiterals(t.sql ?? ''),
       });
     }
+    const hasLegacyStep = info.has('step');
     // A marker distinguishes expanded databases from legacy ones, not table presence.
-    for (const [name, sample] of Object.entries(STEP_GROUP_SAMPLES)) {
-      const table = marker ? name : 'step';
-      const columns = info.get(table)?.cols.map((col) => col.name) ?? [];
-      for (const column of marker ? ['stepId', ...Object.keys(sample)] : Object.keys(sample)) {
-        if (!columns.includes(column))
-          throw new Error(`required smoke column ${table}.${column} missing`);
+    if (hasLegacyStep) {
+      for (const [name, sample] of Object.entries(STEP_GROUP_SAMPLES)) {
+        const table = marker ? name : 'step';
+        const columns = info.get(table)?.cols.map((col) => col.name) ?? [];
+        for (const column of marker ? ['stepId', ...Object.keys(sample)] : Object.keys(sample)) {
+          if (!columns.includes(column))
+            throw new Error(`required smoke column ${table}.${column} missing`);
+        }
       }
     }
     const deps = new Map(
@@ -525,33 +522,39 @@ export function seedEveryTable(dbPath, label = `smoke-${Date.now()}`) {
           skipped.push(`${name}: ${error.message}`);
         }
       }
-      for (const [name, sample] of Object.entries(marker ? STEP_GROUP_SAMPLES : {})) {
-        const row = inserted.get(name);
-        for (const [column, value] of Object.entries(sample)) {
-          if (
-            info.get(name).cols.some((col) => col.name === column) &&
-            row?.get(column) !== value
-          ) {
-            throw new Error(`required smoke sample ${name}.${column} missing or changed`);
+      if (hasLegacyStep) {
+        for (const [name, sample] of Object.entries(marker ? STEP_GROUP_SAMPLES : {})) {
+          const row = inserted.get(name);
+          for (const [column, value] of Object.entries(sample)) {
+            if (
+              info.get(name).cols.some((col) => col.name === column) &&
+              row?.get(column) !== value
+            ) {
+              throw new Error(`required smoke sample ${name}.${column} missing or changed`);
+            }
           }
         }
+        const step = inserted.get('step');
+        if (!step?.get('id')) throw new Error('required smoke step missing');
+        const absentId = `${step.get('id')}-absent`;
+        const stepCols = info.get('step').cols;
+        const cloneCols = stepCols.filter((col) => col.name !== 'id');
+        const legacyColumns = new Set(Object.values(STEP_GROUP_SAMPLES).flatMap(Object.keys));
+        db.prepare(
+          `INSERT INTO step (id${cloneCols.map((c) => `, ${JSON.stringify(c.name)}`).join('')}) SELECT ?${cloneCols.map((c) => `, ${!marker && legacyColumns.has(c.name) ? 'NULL' : JSON.stringify(c.name)}`).join('')} FROM step WHERE id = ?`,
+        ).run(absentId, step.get('id'));
+        inserted.set('__step_samples', { presentId: step.get('id'), absentId });
       }
-      const step = inserted.get('step');
-      if (!step?.get('id')) throw new Error('required smoke step missing');
-      const absentId = `${step.get('id')}-absent`;
-      const stepCols = info.get('step').cols;
-      const cloneCols = stepCols.filter((col) => col.name !== 'id');
-      const legacyColumns = new Set(Object.values(STEP_GROUP_SAMPLES).flatMap(Object.keys));
-      db.prepare(
-        `INSERT INTO step (id${cloneCols.map((c) => `, ${JSON.stringify(c.name)}`).join('')}) SELECT ?${cloneCols.map((c) => `, ${!marker && legacyColumns.has(c.name) ? 'NULL' : JSON.stringify(c.name)}`).join('')} FROM step WHERE id = ?`,
-      ).run(absentId, step.get('id'));
-      inserted.set('__step_samples', { presentId: step.get('id'), absentId });
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
       throw error;
     }
-    return { seeded: inserted.size - 1, skipped, stepSamples: inserted.get('__step_samples') };
+    return {
+      seeded: hasLegacyStep ? inserted.size - 1 : inserted.size,
+      skipped,
+      stepSamples: hasLegacyStep ? inserted.get('__step_samples') : null,
+    };
   } finally {
     db.close();
   }
@@ -573,6 +576,13 @@ export function assertStepSamples(dbPath, samples) {
   if (!samples?.presentId || !samples?.absentId) throw new Error('missing step smoke expectations');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
+    const legacyNames = ['step', ...Object.keys(STEP_GROUP_SAMPLES)];
+    const existingLegacy = db
+      .prepare(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (${legacyNames.map(() => '?').join(', ')})`,
+      )
+      .all(...legacyNames);
+    if (existingLegacy.length === 0) return;
     for (const [table, values] of Object.entries(STEP_GROUP_SAMPLES)) {
       const columns = Object.keys(values);
       const query = db.prepare(
@@ -1009,80 +1019,21 @@ async function checkStartTaskEcho(page, ctx) {
     `Coordinator stream leaked synthetic start-task prompt: ${streamText}`,
   );
 
-  await page.goto(`${ctx.base}/app?thread=${todo.id}`, { waitUntil: 'domcontentloaded' });
-  const sideChat = page.getByRole('complementary', { name: todo.title });
-  await sideChat.waitFor({ timeout: UI_WAIT_MS });
-  const expectedNote = STRINGS[ctx.lang].handedToCoordinator(todo.title);
-  await sideChat
-    .getByTestId('transcript-note')
-    .filter({ hasText: expectedNote })
-    .first()
-    .waitFor({ timeout: UI_WAIT_MS });
-  const sideText = await sideChat.innerText();
+  await page.goto(`${ctx.base}/app?pane=tasks&task=${todo.id}`, { waitUntil: 'domcontentloaded' });
+  const taskStreamView = page.getByTestId('task-stream-view');
+  await taskStreamView.waitFor({ timeout: UI_WAIT_MS });
+  const taskTitle = await taskStreamView.getByTestId('task-stream-title').innerText();
   assert.ok(
-    !sideText.includes(`#${todo.seqNum}`),
-    `Task thread leaked #${todo.seqNum}: ${sideText}`,
+    taskTitle.includes(todo.title),
+    `Task stream view title "${taskTitle}" missing "${todo.title}"`,
+  );
+  const taskStreamText = await taskStreamView.innerText();
+  assert.ok(
+    !taskStreamText.includes(`#${todo.seqNum}`) && !taskStreamText.includes('编排请求'),
+    `Task thread leaked #${todo.seqNum} or synthetic prompt: ${taskStreamText}`,
   );
 
-  const machines = await api(ctx, 'GET', `/api/teams/${ctx.teamId}/machines`);
-  const onlineMachines = (machines.machines ?? machines).filter((m) => m.online === true);
-  if (onlineMachines.length <= 1) {
-    let orchestrateCalls = 0;
-    const routePattern = `**/api/todos/${todo.id}/orchestrate`;
-    const routeHandler = async (route, request) => {
-      if (request.method() !== 'POST') return route.fallback();
-      orchestrateCalls += 1;
-      return route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          thread: {
-            id: ctx.threadId,
-            chiefId: 'chief-smoke',
-            userId: 'u-smoke',
-            teamId: ctx.teamId,
-            title: 'Coordinator',
-            createdAt: now - 60_000,
-            updatedAt: Date.now(),
-            lastTurnAt: null,
-            session: { runtime: 'pi', id: '', openedAt: now - 60_000 },
-            pendingSessionResumeAt: null,
-            toolDefHashes: {},
-            toolResultHashes: {},
-            activeRun: { phase: 'chief' },
-            turnQueue: null,
-            orchestration: { todoId: todo.id, state: 'queued', error: null },
-          },
-          message: {
-            id: 'smoke-orch-click',
-            role: 'user',
-            origin: 'synthetic',
-            content: buildStartTaskSeedPrompt(todo),
-            createdAt: Date.now(),
-          },
-        }),
-      });
-    };
-    await page.route(routePattern, routeHandler);
-    try {
-      const startBtn = sideChat.getByRole('button', { name: STRINGS[ctx.lang].start });
-      await startBtn.waitFor({ timeout: UI_WAIT_MS });
-      await startBtn.click();
-      const deadline = Date.now() + UI_WAIT_MS;
-      while (orchestrateCalls === 0 && Date.now() < deadline) await delay(100);
-      assert.equal(orchestrateCalls, 1, 'expected Start button to trigger mocked orchestrate POST');
-      await delay(200);
-      const toastCount = await page
-        .locator('[data-sonner-toast]')
-        .filter({ hasText: STRINGS[ctx.lang].handedToastTitle })
-        .count();
-      assert.equal(toastCount, 0, 'in-thread Start must not emit redundant orchestration toast');
-    } finally {
-      await page.unroute(routePattern, routeHandler);
-    }
-  }
-
-  return `suppressed "开始任务 #${todo.seqNum}" in Coordinator and rendered "${expectedNote}"`;
+  return `suppressed "开始任务 #${todo.seqNum}" in Coordinator and opened task view for "${todo.title}"`;
 }
 
 async function assertNarrowSettingsTitlebar(page, base, lang) {
