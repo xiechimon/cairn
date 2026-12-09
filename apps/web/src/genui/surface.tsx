@@ -5,6 +5,7 @@
  * in-progress input, matching the host-owned state the runtime promises.
  */
 import { Fragment, type ReactNode, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
+import { t } from '../i18n/index.js';
 import { useGenuiCapabilities } from './capabilities-context.js';
 import { GENUI_CATALOG } from './catalog.js';
 import {
@@ -31,7 +32,7 @@ function GenuiErrorView({ diagnostics }: { diagnostics: GenuiDiagnostic[] }) {
       className="rounded-lg bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive"
       role="alert"
     >
-      <div>This block could not be rendered.</div>
+      <div>{t('该模块无法渲染。')}</div>
       {diagnostics.map((diagnostic, index) => (
         <div key={index}>
           {diagnostic.phase}: {diagnostic.message}

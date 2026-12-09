@@ -22,6 +22,7 @@ import {
 import { Separator } from '../components/ui/separator.js';
 import { Switch } from '../components/ui/switch.js';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.js';
+import { t } from '../i18n/index.js';
 
 export type GenuiProps = Record<string, unknown> & { children?: ReactNode };
 export type GenuiRenderer = (props: GenuiProps) => ReactNode;
@@ -294,7 +295,7 @@ function GenuiMock({ children, w, h, pad, gap, 'aria-label': ariaLabel }: GenuiP
       fill="currentColor"
       className="block max-w-full text-muted-foreground"
       role="img"
-      aria-label={str(ariaLabel, 'wireframe')}
+      aria-label={str(ariaLabel, t('线框图'))}
     >
       <rect
         x={P}
@@ -437,7 +438,7 @@ function GenuiSelect({ items, value, onValueChange, placeholder, disabled }: Gen
       onValueChange={(v) => fn(onValueChange)(v)}
       disabled={bool(disabled)}
     >
-      <SelectTrigger size="sm" aria-label={str(placeholder, 'select')}>
+      <SelectTrigger size="sm" aria-label={str(placeholder, t('选择'))}>
         <SelectValue placeholder={str(placeholder)} />
       </SelectTrigger>
       <SelectContent>
