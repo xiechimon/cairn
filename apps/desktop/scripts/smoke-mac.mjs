@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { _electron as electron } from '@playwright/test';
 import {
@@ -1784,13 +1784,47 @@ try {
   assert.equal(reachable, false, 'the server outlived the app');
   assert.equal(runnerProcesses(), '', 'the local Runner outlived the app');
 
+  console.log('pre-abrupt lingering app pids:', matchingPids(`^${appRoot}/`));
   const abrupt = await electron.launch({
     executablePath: join(resolve(appPath), 'Contents', 'MacOS', 'Cairn'),
     timeout: LAUNCH_TIMEOUT_MS,
   });
   const abruptChild = abrupt.process();
+  let abruptOut = '';
+  let abruptErr = '';
+  const appendTail = (prev, chunk) => (prev + chunk.toString()).slice(-8192);
+  abruptChild.stdout?.on('data', (d) => {
+    abruptOut = appendTail(abruptOut, d);
+  });
+  abruptChild.stderr?.on('data', (d) => {
+    abruptErr = appendTail(abruptErr, d);
+  });
   try {
-    const abruptOrigin = new URL((await mainWindow(abrupt, LAUNCH_TIMEOUT_MS)).url()).origin;
+    let abruptWindow;
+    try {
+      abruptWindow = await mainWindow(abrupt, LAUNCH_TIMEOUT_MS);
+    } catch (err) {
+      const readTail = (p) => {
+        try {
+          return existsSync(p) ? readFileSync(p, 'utf8').slice(-4096) : '(missing)';
+        } catch (e) {
+          return `(read error: ${e instanceof Error ? e.message : String(e)})`;
+        }
+      };
+      const supportDir = join(homedir(), 'Library', 'Application Support', 'Cairn');
+      console.error('abrupt mainWindow failed:', {
+        exitCode: abruptChild.exitCode,
+        signalCode: abruptChild.signalCode,
+        abruptServerPids: serverPids(abruptChild.pid),
+        lingeringAppPids: matchingPids(`^${appRoot}/`),
+        abruptOut,
+        abruptErr,
+        serverLogTail: readTail(join(supportDir, 'logs', 'server.log')),
+        updateLogTail: readTail(join(supportDir, 'update.log')),
+      });
+      throw err;
+    }
+    const abruptOrigin = new URL(abruptWindow.url()).origin;
     const spawned = await (async () => {
       const deadline = Date.now() + 15_000;
       while (Date.now() < deadline) {

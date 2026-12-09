@@ -234,8 +234,10 @@ export function runAutomationPrecheck(input: {
       finish(null, error.message);
     });
     child.on('close', (code, signal) => {
-      if (timedOut) finish(null, `precheck timed out after ${timeoutMs}ms`);
-      else if (signal !== null && code === null) finish(null, `precheck terminated by ${signal}`);
+      if (timedOut) {
+        killProcessGroup(child, 'SIGKILL');
+        finish(null, `precheck timed out after ${timeoutMs}ms`);
+      } else if (signal !== null && code === null) finish(null, `precheck terminated by ${signal}`);
       else finish(code);
     });
     const timer = setTimeout(() => {

@@ -101,14 +101,13 @@ test('live dispatch keeps zero CLS, never remounts trunk, and opens on click @mo
   expect((await lines.nth(1).boundingBox())?.height).toBe(28);
 
   await emit(page, { type: 'text_delta', text: replyText });
-  // OAR vNext shows a live reply bubble for the in-flight streamed text.
-  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
+  await expect(home.getByTestId('chief-reply')).toHaveCount(0);
   expect(await offsetFrom(userBubble, trunk)).toBe(trunkOffset);
 
   const answer: Row = { id: 'answer', role: 'assistant', content: replyText, createdAt: 40 };
   messages.push(answer);
   await emit(page, { type: 'message', message: answer });
-  await expect(home.getByTestId('chief-reply')).toHaveCount(2); // greeting + settled reply
+  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
   running = false;
   await emit(page, { type: 'step', step: { id: 'ask', status: 'done' } });
   await expect(home.getByTestId('typing-dots')).toHaveCount(0);

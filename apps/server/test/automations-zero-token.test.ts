@@ -410,10 +410,15 @@ describe('hostile-input hardening: filter ReDoS, dot-paths, precheck, and noop',
     const orphanPid = Number(readFileSync(pidFile, 'utf8').trim());
     expect(Number.isInteger(orphanPid) && orphanPid > 0).toBe(true);
     let alive = true;
-    try {
-      process.kill(orphanPid, 0);
-    } catch {
-      alive = false;
+    const reapDeadline = Date.now() + 1_000;
+    while (Date.now() < reapDeadline) {
+      try {
+        process.kill(orphanPid, 0);
+      } catch {
+        alive = false;
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 20));
     }
     expect(alive).toBe(false);
   });

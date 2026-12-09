@@ -123,9 +123,8 @@ for (const scheme of ['light', 'dark'] as const) {
     const stream = await openRun(page, 1440, scheme);
     await page.mouse.move(0, 0);
     await expect(stream.getByTestId('chief-time-divider'), 'no time line under an hour').toHaveCount(0);
-    // OAR vNext adds a synthetic greeting bubble before the run replies.
     await expect(stream.locator('[data-slot="message-bubble"][data-side="coordinator"]')).toHaveCount(
-      RUN.length + 2,
+      RUN.length + 1,
     );
 
     for (const [n, { id }] of RUN.entries()) {

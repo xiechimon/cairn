@@ -231,24 +231,23 @@ test.describe('Coordinator markdown face (fixture, #650)', () => {
 
     const msgs = page.getByTestId('chief-stream').getByTestId('chief-msg');
 
-    // OAR vNext prepends a synthetic greeting row.
-    await expect(msgs).toHaveCount(4);
+    await expect(msgs).toHaveCount(3);
 
-    const final = msgs.nth(2);
+    const final = msgs.nth(1);
     const finalFoot = final.locator('[data-slot="message-meta"]');
     await final.getByTestId('chief-reply').hover();
     await expect(finalFoot.getByTestId('message-copy')).toBeVisible();
     await expect(finalFoot.getByTestId('chief-msg-reply')).toHaveCount(0);
     await expect(finalFoot).not.toContainText('完成');
 
-    const working = msgs.nth(3);
+    const working = msgs.nth(2);
     await expect(working.getByTestId('typing-dots')).toBeVisible();
     await expect(working.getByTestId('chief-reply')).toHaveCount(0);
     await expect(working.locator('[data-slot="message-meta"]')).toHaveCount(0);
   });
 
   test('F-R6/R8: user row is the flat sand bubble with no avatar, chat body scrollable', async ({ page }) => {
-    const userRow = page.getByTestId('chief-stream').getByTestId('chief-msg').nth(1);
+    const userRow = page.getByTestId('chief-stream').getByTestId('chief-msg').first();
 
     await expect(userRow.locator('img')).toHaveCount(0);
     await expect(userRow.locator('> svg')).toHaveCount(0);
@@ -382,7 +381,7 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
   }) => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     const coordinator = await boot(page);
-    const firstUser = coordinator.getByTestId('chief-msg').nth(1);
+    const firstUser = coordinator.getByTestId('chief-msg').first();
     const tools = firstUser.locator('[data-slot="message-meta"]');
     await firstUser.getByTestId('chief-bubble').hover();
     await expect(tools.getByTestId('chief-msg-reply')).toHaveCount(0);
@@ -399,11 +398,11 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     const coordinator = await boot(page);
 
     const items = coordinator.locator('[data-slot="message-scroller-item"]');
-    await expect(items).toHaveCount(5);
-    await expect(items.nth(1)).toHaveAttribute('data-message-id', 'm1');
-    await expect(items.nth(2)).toHaveAttribute('data-message-id', 'm2');
-    await expect(items.nth(3)).toHaveAttribute('data-message-id', 'm3');
-    await expect(items.nth(4)).toHaveAttribute('data-message-id', 'm9');
+    await expect(items).toHaveCount(4);
+    await expect(items.nth(0)).toHaveAttribute('data-message-id', 'm1');
+    await expect(items.nth(1)).toHaveAttribute('data-message-id', 'm2');
+    await expect(items.nth(2)).toHaveAttribute('data-message-id', 'm3');
+    await expect(items.nth(3)).toHaveAttribute('data-message-id', 'm9');
   });
 
   test('F-R16: single-paragraph plain-text bubble geometry does not drift (one-line pill); multi-block bubble first/last block margin trimming works', async ({
@@ -486,7 +485,7 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
     await expect(coordinator.getByRole('button', { name: '展开思考' })).toHaveCount(0);
     await expect(coordinator.locator('pre')).toHaveCount(0);
     await expect(coordinator).toContainText('先看现状');
-    await expect(coordinator.getByTestId('chief-msg')).toHaveCount(4);
+    await expect(coordinator.getByTestId('chief-msg')).toHaveCount(3);
 
     await expect(coordinator.locator('.chief-msg', { hasText: 'todo_write' })).toHaveCount(0);
     const live = coordinator.getByTestId('chief-msg').last();
@@ -581,12 +580,11 @@ test.describe('Coordinator user-bubble markdown face (live mock, #742)', () => {
 
     const rows = coordinator.locator('.chief-msg, [data-testid="chief-msg"]');
     const expectFolded = async () => {
-      await expect(rows).toHaveCount(5);
-      await expect(rows.nth(0)).toContainText('你想让我做什么');
-      await expect(rows.nth(1)).toContainText('派一下凭证链路验证');
-      await expect(rows.nth(2)).toContainText('先看现状');
-      await expect(rows.nth(3)).toContainText('再核对补发语义');
-      await expect(rows.nth(4)).toContainText('最后收口票');
+      await expect(rows).toHaveCount(4);
+      await expect(rows.nth(0)).toContainText('派一下凭证链路验证');
+      await expect(rows.nth(1)).toContainText('先看现状');
+      await expect(rows.nth(2)).toContainText('再核对补发语义');
+      await expect(rows.nth(3)).toContainText('最后收口票');
       await expect(coordinator).not.toContainText('先盘点凭证面');
       await expect(coordinator.getByTestId('chief-turn-tools')).toHaveCount(0);
       await expect(coordinator.getByText('todo_write')).toHaveCount(0);

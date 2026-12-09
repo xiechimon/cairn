@@ -42,8 +42,7 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     await expect.poll(() => sent).toEqual(['看板拖完卡片计数不对']);
     const home = page.getByTestId('home-c');
     await expect(home.getByTestId('chief-stream')).toContainText('看板拖完卡片计数不对');
-    // OAR vNext keeps the greeting as the first stream row after the first send.
-    await expect(home.getByTestId('chief-stream')).toContainText('你想让我做什么？');
+    await expect(home.getByTestId('chief-stream')).not.toContainText('你想让我做什么？');
     await expect(home.getByTestId('chief-quick-reply')).toHaveCount(0);
     const block = home.getByTestId('chief-composer-block');
     await expect(block).toBeVisible();
