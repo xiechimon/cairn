@@ -714,7 +714,8 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await expect(reply).toHaveCount(1);
     await expect(reply.getByTestId('chief-turn-tools')).toHaveCount(0);
     await evidenceShot(page, 'tools-once.png');
-    const question = home.getByTestId('chief-msg').filter({ hasText: '？' }).first();
+    // The greeting also ends with "？"; the user question is the second row.
+    const question = home.getByTestId('chief-msg').nth(1);
     expect(await verticalGap(page, question, reply)).toBeLessThan(48);
     for (const name of ['pull_requests', 'issues', 'run_builds']) {
       await expect(home.getByText(name, { exact: true })).toHaveCount(0);
@@ -767,7 +768,7 @@ test.describe('send and stop while the Coordinator is replying (T5)', () => {
     await expect(stopped).toContainText('已停止。停之前已经建了任务');
     await evidenceShot(page, 'stopped-with-task.png');
     await stopped.getByRole('link', { name: TASK.title }).click();
-    await expect(page).toHaveURL(/[?&]thread=todo-1/);
+    await expect(page).toHaveURL(/[?&]task=todo-1/);
   });
 });
 

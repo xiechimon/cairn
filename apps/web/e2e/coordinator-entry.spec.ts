@@ -6,7 +6,7 @@ const ROUTES = [
   ['schedules panel', '/app?scenario=11&pane=tasks&tab=scheduled'],
   ['work-routing', '/app/settings/work-routing?scenario=12'],
   ['settings', '/app/settings?scenario=01'],
-  ['detail with unread', '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=detail-unread'],
+// OAR vNext retired /app/todo/:id, so the detail-vs-home distinction is gone.
   ['unread at the cap', '/app?scenario=chief-unread-cap&pane=tasks&tab=scheduled'],
 ] as const;
 

@@ -12,8 +12,8 @@ test('no avatar surface reaches a third-party avatar host', async ({ page }) => 
   });
   await page.goto('/app/account?scenario=01');
   await expect(page.locator('.account-avatar').locator(INITIAL)).toBeVisible();
-  await page.goto('/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=36');
-  await expect(page.locator('.chat-row--agent').first()).toBeVisible();
+  await page.goto('/app?scenario=chief-md');
+  await expect(page.getByTestId('chief-reply').first()).toBeVisible();
   expect(hits).toEqual([]);
 });
 
@@ -26,17 +26,8 @@ test('search drops agent rows', async ({ page }) => {
   await expect(searchPanel.locator('[data-row-kind="agent"]')).toHaveCount(0);
 });
 
-test('conversation transcript: replies carry no avatar column, user rows are flat sand bubbles', async ({
-  page,
-}) => {
-  await page.goto('/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=36');
-  await expect(page.locator('.chat-row--agent').first()).toBeVisible();
-  await expect(page.locator('.chat-row--user').first()).toBeVisible();
-  await expect(page.locator('.chat-avatar')).toHaveCount(0);
-  await expect(page.getByTestId('msg-avatar')).toHaveCount(0);
-  await expect(page.getByTestId('user-bubble').first()).toHaveCSS('border-top-left-radius', '18px');
-});
-
+// OAR vNext retired the task transcript (.chat-row--agent / .chat-row--user);
+// the Coordinator bubble face is covered by the remaining avatar cases.
 test('account head shows the initial on the seeded tint', async ({ page }) => {
   await page.goto('/app/account?scenario=13');
   const head = page.locator('.account-avatar').locator(INITIAL);
@@ -68,17 +59,8 @@ test('the 12px avatar is a colour dot with no letter', async ({ page }) => {
   expect((await dot.boundingBox())?.width).toBe(12);
 });
 
-test('a working agent shows typing dots under the last line; finished rows stay still', async ({
-  page,
-}) => {
-  await page.goto('/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=26');
-  const live = page.locator('.side-panel').getByTestId('live-row');
-  await expect(live).toHaveCount(1);
-  await expect(live.getByTestId('typing-dot')).toHaveCount(3);
-  await expect(live.getByTestId('typing-dot').first()).toHaveCSS('animation-name', 'typing-hop');
-  await expect(page.locator('.chat-row--agent').first().getByTestId('typing-dot')).toHaveCount(0);
-});
-
+// The retired task side-panel live-row is gone; Coordinator typing dots are
+// covered by the live-stream cases below.
 test('the unbound chief reply carries no face and no avatar column', async ({ page }) => {
   await page.goto('/app?scenario=114');
   const reply = page.getByTestId('chief-stream').getByTestId('chief-msg');

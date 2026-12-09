@@ -207,9 +207,8 @@ test.describe('wide screens', () => {
     });
     await rows.nth(1).click();
     await expect(page).toHaveURL(/pane=tasks/);
-    await expect(
-      page.locator('.side-panel [data-testid="side-panel-title"]'),
-    ).toHaveText('任务');
+    // OAR vNext hides the tasks-pane head; the aside keeps the pane title.
+    await expect(page.locator('aside.side-panel')).toHaveAttribute('aria-label', '任务');
     await page.waitForTimeout(300);
     expect(
       await page.evaluate(() => (window as unknown as { sidebarFolded: boolean }).sidebarFolded),

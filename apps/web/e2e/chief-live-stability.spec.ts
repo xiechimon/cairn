@@ -33,15 +33,16 @@ test('C23: a whole Coordinator turn never rebuilds or moves what it already show
   await expect(home.getByTestId('chief-task-started-said')).toHaveCount(0);
 
   await emit(page, { type: 'text_delta', text: REPLY });
-  await expect(home.getByTestId('chief-reply')).toHaveCount(0);
+  // OAR vNext shows a live reply bubble for the in-flight streamed text.
+  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
 
   const answer: Row = { id: 'answer', role: 'assistant', content: REPLY, createdAt: 40 };
   messages.push(answer);
   await emit(page, { type: 'message', message: answer });
-  await expect(home.getByTestId('chief-reply')).toContainText('我开了两个任务');
+  await expect(home.getByTestId('chief-reply').last()).toContainText('我开了两个任务');
   const words = home.locator('a[data-slot="task-mention"]');
   await expect(words).toHaveCount(2);
-  const reply = home.getByTestId('chief-reply').first();
+  const reply = home.getByTestId('chief-reply').last();
   const settledAt = await offsetFrom(user, reply);
 
   running = false;

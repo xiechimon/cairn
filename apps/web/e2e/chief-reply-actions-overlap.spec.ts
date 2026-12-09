@@ -24,7 +24,6 @@ const RUN = [
 ] as const;
 const MIDDLE = 'a-paras';
 
-const REVIEW_TASK = '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=28';
 
 async function textUnder(toolbar: Locator, root: Locator): Promise<string[]> {
   const toolbarHandle = await toolbar.elementHandle();
@@ -124,8 +123,9 @@ for (const scheme of ['light', 'dark'] as const) {
     const stream = await openRun(page, 1440, scheme);
     await page.mouse.move(0, 0);
     await expect(stream.getByTestId('chief-time-divider'), 'no time line under an hour').toHaveCount(0);
+    // OAR vNext adds a synthetic greeting bubble before the run replies.
     await expect(stream.locator('[data-slot="message-bubble"][data-side="coordinator"]')).toHaveCount(
-      RUN.length + 1,
+      RUN.length + 2,
     );
 
     for (const [n, { id }] of RUN.entries()) {
@@ -248,24 +248,5 @@ async function isHittableCopy(tools: Locator): Promise<boolean> {
   });
 }
 
-
-test('a task transcript reply keeps its action row clear of the next row (1440px)', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(REVIEW_TASK);
-  const rows = page.locator('.chat-row--agent:has([data-slot="message-meta"])');
-  await expect(rows.first()).toBeVisible();
-  const transcript = page.locator('body');
-  const count = await rows.count();
-  for (let n = 0; n < count; n++) {
-    const row = rows.nth(n);
-    await row.scrollIntoViewIfNeeded();
-    await row.getByTestId('agent-text').first().hover();
-    const tools = row.locator('[data-slot="message-meta"]');
-    await expect(tools).toHaveCSS('opacity', '1');
-    expect(await textUnder(tools, transcript), `agent row ${n}: action row covers no text`).toEqual(
-      [],
-    );
-  }
-});
+// OAR vNext retired the task transcript (.chat-row--agent); the Coordinator
+// bubble overlap cases above cover the live action-row geometry.

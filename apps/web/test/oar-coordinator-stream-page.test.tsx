@@ -439,11 +439,14 @@ describe('SessionsListPanel', () => {
     expect(html).toContain('data-session-id="coordinator-1"');
   });
 
-  test('links a coordinator session that carries a thread target to its stream route', () => {
+  test('links a coordinator session that carries a parent thread target to its stream route', () => {
     const html = renderSessions({
       status: 'ready',
       sessions: [
-        session('coordinator-1', 'coordinator', 'warm_idle', 'thread/coord 1'),
+        {
+          ...session('coordinator-1', 'coordinator', 'warm_idle'),
+          parentChiefThreadId: 'thread/coord 1',
+        },
         session('coordinator-2', 'coordinator', 'warm_idle', '   '),
       ],
       error: null,

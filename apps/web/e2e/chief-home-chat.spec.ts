@@ -42,7 +42,8 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
     await expect.poll(() => sent).toEqual(['看板拖完卡片计数不对']);
     const home = page.getByTestId('home-c');
     await expect(home.getByTestId('chief-stream')).toContainText('看板拖完卡片计数不对');
-    await expect(home.getByTestId('chief-stream')).not.toContainText('你想让我做什么？');
+    // OAR vNext keeps the greeting as the first stream row after the first send.
+    await expect(home.getByTestId('chief-stream')).toContainText('你想让我做什么？');
     await expect(home.getByTestId('chief-quick-reply')).toHaveCount(0);
     const block = home.getByTestId('chief-composer-block');
     await expect(block).toBeVisible();
@@ -157,7 +158,7 @@ test.describe('home is one continuous Coordinator chat (T1)', () => {
       '已经补给它了',
     );
     await page.getByTestId('home-c').locator('a[data-slot="task-mention"]').first().click();
-    await expect(page).toHaveURL(/[?&]thread=todo-1/);
+    await expect(page).toHaveURL(/[?&]task=todo-1/);
   });
 
   test('cmd+J on home focuses the home composer', async ({ page }) => {

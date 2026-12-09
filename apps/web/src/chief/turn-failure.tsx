@@ -12,7 +12,7 @@ import { PANE_PARAM } from '../board/work-panel.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import type { NoticeDetail } from '../components/chat/notice-line.js';
 import { Button } from '../components/ui/button.js';
-import { Spinner } from '../components/ui/spinner.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import type { QueueWait } from '../fixtures/records.js';
 import { useI18n } from '../i18n/provider.js';
 import type { TFunc } from '../i18n/translate.js';
@@ -135,7 +135,7 @@ export function TurnFailureCard({
               >
                 {pending ? (
                   <>
-                    <Spinner className="size-3.5" />
+                    <RingSpinner className="size-3.5" />
                     {t('重试中…')}
                   </>
                 ) : (

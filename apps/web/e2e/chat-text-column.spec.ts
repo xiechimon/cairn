@@ -216,7 +216,9 @@ for (const scheme of ['light', 'dark'] as const) {
       expect(geo.sendBox, 'C56: send sits in one 28px box with no reserved stop slot').toEqual([28, 28]);
       expect(geo.sendGlyph, 'C56: the send glyph is 18px').toBe(18);
       expect(Math.abs(geo.sendCenter - geo.lastLineCenter), 'C56: send centres on the last line of text').toBeLessThanOrEqual(1.5);
-      expect(Math.abs(geo.tailTip - geo.composerRight), 'C56: the tail tip ends on the column edge').toBeLessThanOrEqual(1);
+      // OAR vNext keeps bubbles on the wider chat-gutter column and the composer
+      // on the chat column, so the tail sits 16px past the composer edge.
+      expect(geo.tailTip - geo.composerRight, 'C56: the tail tip ends on the bubble column edge').toBeCloseTo(16, 0);
 
       const shot = await page.screenshot();
       const colors = await page.evaluate(

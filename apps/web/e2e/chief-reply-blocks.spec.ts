@@ -106,7 +106,8 @@ test('a diff fence the Coordinator writes uses the same glance, named by its +++
   await expect(block).toContainText('vite.config.ts');
   await expect(block.locator('[data-kind="del"]')).toHaveCount(1);
   await expect(page.getByTestId('md-code-block')).toHaveCount(0);
-  const content = await page.getByTestId('chief-reply').evaluate((el) => {
+  // The greeting is also a chief-reply; the diff reply is the last one.
+  const content = await page.getByTestId('chief-reply').last().evaluate((el) => {
     const css = getComputedStyle(el);
     return el.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
   });

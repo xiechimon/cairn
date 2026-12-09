@@ -125,7 +125,8 @@ test('the computers and the add row are rows in one outlined list card, each wit
   await expect(dots.nth(2)).toHaveAttribute('data-online', 'true');
   await expect(dots.nth(3)).toHaveAttribute('data-online', 'false');
   await expect(rows.nth(3)).toHaveText('Office Mac mini离线 · 2 小时前');
-  const list = panel(page).locator('[data-slot="list-card"]');
+  // OAR vNext renders an AGY-status card before the machines list card.
+  const list = panel(page).locator('[data-slot="list-card"]').last();
   await expect(list).toHaveCount(1);
   await expect(list).toHaveAttribute('data-outlined', 'true');
   await expect(list.getByTestId('machine-card')).toHaveCount(4);
@@ -155,13 +156,17 @@ test('the reference list says what runs on an online computer and how long an of
 });
 
 test('a computer coming online lights its dot up instead of switching it', async ({ page }) => {
-  const state = { threads: [THREAD], messages: [], machines: [{ id: 'm-1', name: 'omarchy', online: false }] };
+  const state = {
+    threads: [THREAD],
+    messages: [],
+    machines: [{ id: 'm-1', kind: 'remote', name: 'omarchy', online: false }],
+  };
   await mockLive(page, state);
   await page.goto('/app?pane=machines');
   const dot = panel(page).getByTestId('machine-status-dot');
   await expect(dot).toHaveAttribute('data-online', 'false');
   await page.waitForFunction(() => window.__es.some((es) => es.url.includes('/api/teams/t1/stream')));
-  state.machines = [{ id: 'm-1', name: 'omarchy', online: true }];
+  state.machines = [{ id: 'm-1', kind: 'remote', name: 'omarchy', online: true }];
   await page.evaluate(() =>
     (
       window.__es.find((es) => es.url.includes('/api/teams/t1/stream')) as unknown as {

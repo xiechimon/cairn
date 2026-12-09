@@ -51,13 +51,13 @@ describe('fluid motion system: unified disclosure & single-chevron rotation', ()
     expect(traceParts).not.toContain('cubic-bezier(0.23,1,0.32,1)');
   });
 
-  test('SidebarProjectGroupHeader, FailureDetailToggle, PrCard, and ProviderConnectionDisclosure rotate a single chevron with Disclosure', () => {
+  test('live disclosure consumers rotate a single chevron and collapse through Disclosure', () => {
     const sidebarProject = read('components/shell/sidebar-project.tsx');
     const sidebar = read('board/sidebar.tsx');
     const noticeLine = read('components/chat/notice-line.tsx');
-    const prCard = read('components/thread/pr-card.tsx');
     const providerDisc = read('resources/provider-connection-disclosure.tsx');
     const approvalCard = read('chief/approval-card.tsx');
+    const skillsPage = read('resources/skills-page.tsx');
 
     expect(sidebarProject).not.toContain('ChevronDown');
     expect(sidebarProject).toContain("expanded && 'rotate-90'");
@@ -67,12 +67,12 @@ describe('fluid motion system: unified disclosure & single-chevron rotation', ()
     expect(noticeLine).toContain("open && 'rotate-180'");
     expect(noticeLine).toContain('<Disclosure open={open}>');
 
-    expect(prCard).toContain('<Disclosure open={open}>');
-
     expect(providerDisc).toContain('ease-(--ease-out-strong)');
     expect(providerDisc).toMatch(/<Disclosure\s+open=\{open\}/);
 
     expect(approvalCard).toContain('<Disclosure');
+    expect(skillsPage).toContain("archivedOpen && 'rotate-90'");
+    expect(skillsPage).toContain('<Disclosure open={archivedOpen}>');
   });
 });
 
@@ -118,7 +118,8 @@ describe('fluid motion system: compositor bars, numbers, mobile tap highlight, a
     const motionCss = read('styles/motion.css');
     const tasksPanel = read('board/tasks-panel.tsx');
     const providerEditors = read('resources/provider-editors.tsx');
-    const queuedCapsules = read('components/queued-capsules.tsx');
+    const sidebar = read('board/sidebar.tsx');
+    const taskRow = read('components/thread/task-row.tsx');
 
     expect(appCss).toContain('-webkit-tap-highlight-color: transparent');
     expect(motionCss).toContain('@keyframes jump-enter');
@@ -128,7 +129,7 @@ describe('fluid motion system: compositor bars, numbers, mobile tap highlight, a
     expect(tasksPanel).toContain('RollNumber');
 
     expect(providerEditors).toContain('text-swap');
-    expect(queuedCapsules).toContain('useArrivals');
-    expect(queuedCapsules).toContain('grow-enter');
+    expect(sidebar).toContain('useArrivals');
+    expect(taskRow).toContain('grow-enter');
   });
 });

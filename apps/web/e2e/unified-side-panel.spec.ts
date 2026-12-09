@@ -123,7 +123,9 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await page.getByTestId('tasks-toggle').click();
     const sidePanel = page.locator('aside.side-panel');
     await expect(sidePanel).toBeVisible();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);
     await expect(sidePanel.getByTestId('side-panel-add')).toHaveCount(0);
     await expect(sidePanel.getByTestId('side-panel-files')).toHaveCount(0);
@@ -143,11 +145,8 @@ test.describe('unified side panel lifecycle and persistence', () => {
     const resizedBox = await sidePanel.boundingBox();
     expect(resizedBox!.width).toBeGreaterThan(initialPanelBox!.width + 40);
 
-    await page.getByTestId('tasks-toggle').click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
-    const afterSwitchBox = await sidePanel.boundingBox();
-    expect(Math.abs(afterSwitchBox!.width - resizedBox!.width)).toBeLessThanOrEqual(2);
-
+    // Head controls (maximize / close) only render on panes without a hidden
+    // head, so exercise them while the machines pane is active.
     await page.getByTestId('side-panel-maximize').click();
     const maxBox = await sidePanel.boundingBox();
     expect(maxBox!.width).toBeGreaterThan(900);
@@ -155,11 +154,19 @@ test.describe('unified side panel lifecycle and persistence', () => {
     const restoredBox = await sidePanel.boundingBox();
     expect(Math.abs(restoredBox!.width - resizedBox!.width)).toBeLessThanOrEqual(4);
 
+    await page.getByTestId('tasks-toggle').click();
+    await expect(sidePanel).toHaveAttribute('aria-label', '任务');
+    const afterSwitchBox = await sidePanel.boundingBox();
+    expect(Math.abs(afterSwitchBox!.width - restoredBox!.width)).toBeLessThanOrEqual(2);
+
+    await page.getByTestId('machines-button').click();
     await page.getByTestId('side-panel-close').click();
     await expect(sidePanel).toHaveCount(0);
     await page.getByTestId('tasks-toggle').click();
     await expect(sidePanel).toBeVisible();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await expect(page).toHaveURL(/pane=tasks/);
     const sidebar = page.locator('.board-shell > .board-sidebar');
@@ -176,11 +183,15 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(page).toHaveURL(/pane=machines/);
     await expect(sidebar).toBeVisible();
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await page.reload();
     await expect(sidePanel).toBeVisible();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await expect(page).toHaveURL(/pane=tasks/);
     await expect(sidebar).toBeVisible();
@@ -192,7 +203,9 @@ test.describe('unified side panel lifecycle and persistence', () => {
     await expect(sidebar).toBeVisible();
     await expect(page.getByTestId('sidebar-reopen')).toHaveCount(0);
     await sidebar.getByRole('button', { name: 'Coordinator', exact: true }).click();
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
 
     await page.getByTestId('browser-toggle').click();
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('Coordinator 的浏览器');
@@ -220,7 +233,9 @@ test.describe('unified side panel lifecycle and persistence', () => {
 
     await page.goto('/app?pane=tasks');
     const sidePanel = page.locator('aside.side-panel');
-    await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('任务');
+    // OAR vNext hides the head on the tasks pane; the panel's accessible name
+      // carries the pane title while the tablist acts as its heading.
+      await expect(sidePanel).toHaveAttribute('aria-label', '任务');
     await page.getByTestId('machines-button').click();
     await expect(sidePanel.getByTestId('side-panel-title')).toHaveText('执行机');
     await expect(sidePanel.locator('[data-testid="side-panel-tab"]')).toHaveCount(0);

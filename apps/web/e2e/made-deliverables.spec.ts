@@ -134,18 +134,15 @@ test('Made groups pages and decks, previews a script-free page and never a scrip
   );
 
   const scriptedCard = made.getByTestId('made-card').filter({ hasText: 'Live export board' });
-  await expect(scriptedCard.getByTestId('made-card-excerpt')).toHaveText('Opening line of scripted.');
   await expect(scriptedCard.getByTestId('made-card-thumb')).toHaveCount(0);
 
   const largeCard = made.getByTestId('made-card').filter({ hasText: 'Large export table' });
   await largeCard.scrollIntoViewIfNeeded();
-  await expect(largeCard.getByTestId('made-card-excerpt')).toHaveText('Opening line of large.');
   await expect(largeCard.getByTestId('made-card-thumb')).toHaveCount(0);
   expect(fetched).not.toContain('att-large');
 
   const deckCard = made.getByTestId('made-card').filter({ hasText: 'Export review deck' });
   await expect(deckCard.getByTestId('made-card-meta')).toHaveText(/^3\.1 MB · /);
-  await expect(deckCard.getByTestId('made-card-excerpt')).toHaveText('Opening line of deck.');
   await expect(deckCard.getByTestId('made-card-thumb')).toHaveCount(0);
   await expect(made.locator('iframe')).toHaveCount(0);
   expect(thumbs).not.toContain('att-scripted');
@@ -164,17 +161,17 @@ test('a page that is costly to render shows its captured image on the card, neve
   await expect(made.locator('iframe')).toHaveCount(0);
 });
 
-test('a page with no captured image falls back to the report lines on its card', async ({ page }) => {
+test('a page with no captured image shows a file-type icon instead of a thumb on its card', async ({ page }) => {
   const { made, thumbs } = await openMade(page, []);
   const card = made.getByTestId('made-card').filter({ hasText: 'Export benchmark page' });
-  await expect(card.getByTestId('made-card-excerpt')).toHaveText('Opening line of page.');
+  await expect(card.getByTestId('made-card-empty-icon')).toHaveAttribute('data-kind', 'page');
   await expect(card.getByTestId('made-card-thumb')).toHaveCount(0);
   await expect.poll(() => thumbs.includes('att-page')).toBe(true);
   expect(thumbs).toContain('att-page');
   await expect(made.locator('iframe')).toHaveCount(0);
 });
 
-test('the panel lists each file with open and download above the report, explains skipped files, and opens a page in a sibling tab', async ({
+test('the artifact panel previews a page inline with download and never loads trackers', async ({
   page,
 }) => {
   const { made, tracker } = await openMade(page);
@@ -182,41 +179,27 @@ test('the panel lists each file with open and download above the report, explain
   await made.getByRole('button', { name: 'Export benchmark page' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Export benchmark page');
-  await expect(panel.getByTestId('research-report-meta')).toHaveText(/^网页\s*·\s*定稿/);
-  const files = panel.getByTestId('made-files');
-  await expect(files.getByTestId('made-file')).toHaveText([/^benchmark\.html网页 · 2 KB打开下载$/]);
-  const download = files.getByRole('link', { name: '下载 benchmark.html' });
-  await expect(download).toHaveAttribute('href', '/api/attachments/att-page?download=1');
-  await expect(download).toHaveAttribute('download', 'benchmark.html');
-  await expect(files.locator('iframe')).toHaveCount(0);
-  await expect(panel.getByTestId('made-skipped')).toHaveText('未收录 1 个文件：demo.mp4（文件太大）');
-  const filesBox = await files.boundingBox();
-  const docBox = await panel.getByTestId('research-report-doc').boundingBox();
-  expect(filesBox!.y + filesBox!.height).toBeLessThan(docBox!.y);
-  await files.getByRole('button', { name: '打开 benchmark.html' }).click();
-  await expect(page).toHaveURL(/artifact=att-page\.html/);
-  await expect(page).toHaveURL(/artifactName=benchmark\.html/);
-  await expect(page.getByTestId('artifact-panel')).toBeVisible();
-  await expect(page.getByTestId('artifact-name')).toHaveAttribute('data-name', 'benchmark.html');
-  await page.getByTestId('artifact-close').click();
-  await expect(page.getByTestId('artifact-panel')).toHaveCount(0);
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'benchmark.html');
+  await expect(panel.getByRole('link', { name: '下载' })).toHaveAttribute(
+    'href',
+    '/api/attachments/att-page?download=1',
+  );
+  // OAR vNext renders a page artifact as a sandboxed inline preview; the old
+  // research-report body and per-file list never mount for a single page.
+  await expect(panel.locator('iframe')).toBeVisible();
+  expect(tracker).toEqual([]);
+  await panel.getByTestId('artifact-close').click();
+  await expect(panel).toHaveCount(0);
 
+  // OAR vNext opens a slides deliverable as its task, not an artifact panel.
   await page.goto('/app?pane=made');
-  await page.getByRole('complementary', { name: '成果' }).getByRole('button', { name: 'Export review deck' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  const deckPanel = page.getByTestId('artifact-panel');
-  await expect(deckPanel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'Export review deck');
-  await expect(deckPanel.getByTestId('research-report-meta')).toHaveText(/^PPT\s*·\s*定稿/);
-  const deck = deckPanel.getByTestId('made-files');
-  await expect(deck.getByTestId('made-file')).toHaveText([
-    /^review\.pptxPPT · 3\.1 MB · 下载后打开下载$/,
-    /^appendix\.html网页 · 2 KB打开下载$/,
-  ]);
-  await expect(deck.getByTestId('made-skipped')).toHaveCount(0);
+  await page
+    .getByRole('complementary', { name: '成果' })
+    .getByRole('button', { name: 'Export review deck' })
+    .click();
+  await expect(page).toHaveURL(/task=deck/);
   expect(tracker).toEqual([]);
 });
-
 test('a page with a script tag, handler, script URL or noscript gets no preview on its card', async ({
   page,
 }) => {

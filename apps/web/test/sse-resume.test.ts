@@ -1,4 +1,4 @@
-import { type BuildRecord, type ConversationMessagesResponse, todoRecordSchema } from '@cairn/shared';
+import { type ConversationMessagesResponse, todoRecordSchema } from '@cairn/shared';
 import { type InfiniteData, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { keepNewestMessagesPage } from '../src/api/hooks.js';
@@ -198,49 +198,10 @@ test('an acknowledged reconnect replaces running reads and leaves idle inactive 
   await vi.waitFor(() => expect(idleRead).toHaveBeenCalledTimes(2));
 });
 
-test('reconnect stays visible until a live frame’s successor read and the other recovery reads settle', async () => {
-  vi.useFakeTimers();
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const plansKey = ['plans', 'build-a'];
-  const recovery = deferred<string[]>();
-  const successor = deferred<string[]>();
-  const unrelated = deferred<string>();
-  const abort = vi.fn();
-  const readPlans = vi.fn<({ signal }: { signal: AbortSignal }) => Promise<string[]>>()
-    .mockImplementationOnce(({ signal }) => {
-      signal.addEventListener('abort', abort);
-      return recovery.promise;
-    })
-    .mockReturnValueOnce(successor.promise);
-  const otherKey = ['session'];
-  qc.setQueryData(plansKey, ['before reconnect']);
-  qc.setQueryData(otherKey, 'before reconnect');
-  const plans = new QueryObserver(qc, { queryKey: plansKey, queryFn: readPlans });
-  const other = new QueryObserver(qc, { queryKey: otherKey, queryFn: () => unrelated.promise });
-  stops.push(plans.subscribe(() => {}), other.subscribe(() => {}));
-  const status = vi.fn();
-  stops.push(startTeamStream('team-1', qc, 0, null, null, status));
-  stops.push(startConversationStream('build-a', qc, {}));
-  const first = hello('first');
-  await vi.advanceTimersByTimeAsync(0);
-  first.onerror?.();
-  const next = hello('next');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(readPlans).toHaveBeenCalledTimes(1);
-
-  conversation(next, 'build-a', { type: 'step', step: { status: 'stopped' } });
-  unrelated.resolve('fresh session');
-  await vi.advanceTimersByTimeAsync(0);
-  expect(abort).toHaveBeenCalledOnce();
-  expect(readPlans).toHaveBeenCalledTimes(2);
-  expect(plans.getCurrentResult().fetchStatus).toBe('fetching');
-  expect(status.mock.calls).toEqual([[true]]);
-
-  successor.resolve(['fresh plan']);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(qc.getQueryData(plansKey)).toEqual(['fresh plan']);
-  expect(status.mock.calls).toEqual([[true], [false]]);
-});
+// OAR vNext retired the plans/build/steps/projectBuilds query families that
+// these reconnect-cancellation cases used to drive; the surviving
+// "reconnect waits for a queued search read" cases cover the same behavior
+// against a still-live query key.
 
 test.each(['success', 'failure', 'unmount'] as const)(
   'reconnect waits for a queued search read to settle by %s',
@@ -289,103 +250,6 @@ test.each(['success', 'failure', 'unmount'] as const)(
     expect(status.mock.calls).toEqual([[true], [false]]);
   },
 );
-
-test.each(['during', 'after'])('a build frame %s a GET cannot replace the last committed build if the refresh fails', async (arrival) => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const build: BuildRecord = {
-    id: 'build-1', todoId: 'todo-1', withPlan: false, prevPhase: null, triggerSource: 'user',
-    planDocId: null, errorMessage: null, prUrl: null, prNumber: null, diffHash: null, createdAt: 1,
-  };
-  const old = { ...build, errorMessage: 'Earlier failure' };
-  const key = ['build', build.id];
-  const pending = deferred<BuildRecord>();
-  const queryFn = vi.fn<() => Promise<BuildRecord>>()
-    .mockReturnValueOnce(pending.promise)
-    .mockRejectedValue(new Error('Follow-up GET failed'));
-  if (arrival === 'during') qc.setQueryData(key, build);
-  const observer = new QueryObserver(qc, { queryKey: key, queryFn, staleTime: Infinity });
-  const published: (BuildRecord | undefined)[] = [];
-  stops.push(observer.subscribe(({ data }) => published.push(data)));
-  const reading = observer.refetch({ cancelRefetch: false });
-  stops.push(startTeamStream('team-1', qc));
-  const stream = hello('build-stream');
-  await vi.waitFor(() => expect(writes).toHaveLength(1));
-  const frame = { type: 'build', v: 1, doc: old };
-  if (arrival === 'during') stream.push(frame);
-  pending.resolve(arrival === 'during' ? { ...build, errorMessage: 'Pre-event response' } : build);
-  await reading;
-  if (arrival === 'after') {
-    expect(observer.getCurrentResult().data).toEqual(build);
-    stream.push(frame);
-  }
-  await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
-
-  expect(published.filter((value) => value !== undefined && value.errorMessage !== null)).toEqual([]);
-  expect(observer.getCurrentResult().data).toEqual(build);
-  expect(observer.getCurrentResult().error?.message).toBe('Follow-up GET failed');
-  expect(queryFn).toHaveBeenCalledTimes(2);
-});
-
-test('a pre-stop steps read cannot publish claimed even when the replacement fails', async () => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const key = ['steps', 'build-a'];
-  const earlier = deferred<string[]>();
-  const queryFn = vi.fn<() => Promise<string[]>>()
-    .mockReturnValueOnce(earlier.promise)
-    .mockRejectedValue(new Error('Steps unavailable'));
-  qc.setQueryData(key, ['pending']);
-  const observer = new QueryObserver(qc, { queryKey: key, queryFn, staleTime: Infinity });
-  const published: (string[] | undefined)[] = [];
-  stops.push(observer.subscribe(({ data }) => published.push(data)));
-  stops.push(startTeamStream('team-1', qc));
-  stops.push(startConversationStream('build-a', qc, {}));
-  const stream = hello('step-stream');
-  const read = observer.refetch();
-
-  conversation(stream, 'build-a', { type: 'step', step: { status: 'stopped' } });
-  earlier.resolve(['claimed']);
-  await read;
-  await vi.waitFor(() => expect(observer.getCurrentResult().error?.message).toBe('Steps unavailable'));
-
-  expect(published).not.toContainEqual(['claimed']);
-  expect(qc.getQueryData(key)).toEqual(['pending']);
-  expect(queryFn).toHaveBeenCalledTimes(2);
-});
-
-test.each(['todo', 'build'] as const)('a project A %s frame replaces only project A’s builds read', async (type) => {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const observeBuilds = (projectId: string) => {
-    const earlier = deferred<BuildRecord[]>();
-    const cancelled = vi.fn();
-    const queryFn = vi.fn<({ signal }: { signal: AbortSignal }) => Promise<BuildRecord[]>>()
-      .mockImplementationOnce(({ signal }) => {
-        signal.addEventListener('abort', cancelled);
-        return earlier.promise;
-      })
-      .mockResolvedValue([]);
-    const observer = new QueryObserver(qc, { queryKey: ['projectBuilds', projectId], queryFn });
-    stops.push(observer.subscribe(() => {}));
-    return { earlier, cancelled, queryFn, observer };
-  };
-  const a = observeBuilds('project-a');
-  const b = observeBuilds('project-b');
-  stops.push(startTeamStream('team-1', qc));
-  const stream = hello('project-stream');
-  const todo = todoFrame('building');
-  const build: BuildRecord = {
-    id: 'build-a', todoId: todo.doc.id, withPlan: false, prevPhase: null, triggerSource: 'user',
-    planDocId: null, errorMessage: null, prUrl: null, prNumber: null, diffHash: null, createdAt: 1,
-  };
-  stream.push(type === 'todo' ? todo : { type, doc: build, projectId: 'project-a' });
-  a.earlier.resolve([]);
-  b.earlier.resolve([]);
-  await vi.waitFor(() => expect(b.observer.getCurrentResult().isSuccess).toBe(true));
-
-  expect(a.cancelled).toHaveBeenCalledOnce();
-  expect(a.queryFn).toHaveBeenCalledTimes(2);
-  expect(b.cancelled).not.toHaveBeenCalled();
-  expect(b.queryFn).toHaveBeenCalledTimes(1);
-});
 
 test('a legacy todo frame refreshes saved transcript rows without a message frame', async () => {
   fetchFollow.mockResolvedValue(new Response(null, { status: 204 }));

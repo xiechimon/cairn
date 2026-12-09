@@ -53,13 +53,12 @@ test('machines rows carry only live controls, no dead inline buttons (#222 shipp
 });
 
 test('composer toolbar drops the `语音输入` button, keeps attachment', async ({ page }) => {
-
-  await page.goto('/app/todo/r8-15?scenario=chain');
-  const toolbar = page.locator('.composer-toolbar');
-  await expect(toolbar).toBeVisible();
-
-  await expect(page.locator('.side-panel button[aria-label="语音输入"]')).toHaveCount(0);
-  await page.locator('.side-panel [data-testid="composer-plus"]').click();
+  // OAR vNext has one unified Coordinator composer (the task-detail toolbar
+  // was retired), so the live surface is the home composer.
+  await page.goto('/app?scenario=home-c');
+  await expect(page.getByTestId('chief-composer-input')).toBeVisible();
+  await expect(page.locator('button[aria-label="语音输入"]')).toHaveCount(0);
+  await page.locator('[data-testid="composer-plus"]:visible').click();
   await expect(page.getByRole('menuitem', { name: '添加附件' })).toBeVisible();
 });
 

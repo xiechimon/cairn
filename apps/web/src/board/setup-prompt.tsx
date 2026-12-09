@@ -8,7 +8,7 @@ import { useModelRouting } from '../api/model-routing.js';
 import { useLiveData } from '../api/provider.js';
 import { COMPOSER_NOTICE_ACTION_CLS, ComposerNotice } from '../components/chat/composer-notice.js';
 import { Button } from '../components/ui/button.js';
-import { Spinner } from '../components/ui/spinner.js';
+import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toastError } from '../components/ui/toaster.js';
 import { localRunnerBridge, localRunnerCapabilityState } from '../desktop-shell.js';
 import { useI18n } from '../i18n/provider.js';
@@ -215,7 +215,7 @@ function MachinePrompt() {
                   .finally(() => setReconnecting(false));
               }}
             >
-              {reconnecting && <Spinner className="size-3.5" />}
+              {reconnecting && <RingSpinner className="size-3.5" />}
               {t(reconnecting ? '正在重新连接…' : '重新连接')}
             </Button>
           ) : runnerCapability === 'needs-update' ? (

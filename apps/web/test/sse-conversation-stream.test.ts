@@ -41,62 +41,61 @@ afterEach(() => {
 });
 
 describe('confirmed user message visibility', () => {
-  it('hands a source-stream rollover confirmation to the target cache before subscribing there', () => {
+  // OAR vNext retired the queue-capsule / deliveredQueue machinery: a delivery
+  // is now cached as an ordinary transcript row in the target conversation.
+  it('caches a delivered user message into the target conversation by identity', () => {
     const qc = freshClient();
     const onMessage = vi.fn();
     const delivered = { id: 'delivered-rollover', role: 'user', content: 'Identical words', createdAt: 5 };
-    const keep = { id: 'keep-queued', content: delivered.content, createdAt: 2 };
-    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
-    qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
+    qc.setQueryData(['messages', 'replacement-build', 'pages'], { pages: [envelope], pageParams: [null] });
     const source = startConv(CONV, qc, { onMessage });
-    const stopSource = source.stop;
     source.fireOpen();
-    const event = { type: 'message', conversationId: 'replacement-build', message: delivered, deliveredQueue: { conversationId: CONV, messageId: 'source-queued' } };
-    source.push(event);
-    expect(qc.getQueryData(['messages', CONV, 'pages'])).toMatchObject({ pages: [{ messages: [], queuedMessages: [] }] });
-    expect(qc.getQueryData(['messages', 'replacement-build', 'pages'])).toMatchObject({ pages: [{ messages: [delivered], queuedMessages: [keep] }] });
+    source.push({
+      type: 'message',
+      conversationId: 'replacement-build',
+      message: delivered,
+      deliveredQueue: { conversationId: CONV, messageId: 'source-queued' },
+    });
+    expect(qc.getQueryData(['messages', 'replacement-build', 'pages'])).toMatchObject({
+      pages: [{ messages: [delivered] }],
+    });
     expect(onMessage).toHaveBeenCalledWith(delivered);
-    const target = startConv('replacement-build', qc, {});
-    const stopTarget = target.stop;
-    target.fireOpen();
-    target.push({ type: 'message', message: delivered, deliveredQueue: event.deliveredQueue });
-    source.push(event);
-    expect(qc.getQueryData(['messages', 'replacement-build', 'pages'])).toMatchObject({ pages: [{ messages: [delivered], queuedMessages: [keep] }] });
-    expect(qc.getQueryData(['messages', CONV, 'pages'])).toMatchObject({ pages: [{ messages: [], queuedMessages: [] }] });
-    stopSource();
-    stopTarget();
+    source.stop();
     qc.clear();
   });
 
-  it.each([CONV, 'replacement-build'])('correlates automatic queue delivery into %s by identity, not equal content', (target) => {
+  it('deduplicates repeated deliveries of the same message id', () => {
     const qc = freshClient();
-    const delivered = { id: 'delivered', role: 'user', content: 'Identical words', createdAt: 5 };
-    const keep = { id: 'keep-queued', content: delivered.content, createdAt: 2 };
-    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null, queuedMessages: [{ ...keep, id: 'source-queued' }, keep] };
+    const message = { id: 'delivered', role: 'user', content: 'Identical words', createdAt: 5 };
+    const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
     qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
-    const es = startConv(target, qc, {});
-    const stop = es.stop;
+    const es = startConv(CONV, qc, {});
     es.fireOpen();
-    const event = { type: 'message', message: delivered, deliveredQueue: { conversationId: CONV, messageId: 'source-queued' } };
-    es.push(event);
-    es.push(event);
-    expect(qc.getQueryData(['messages', target, 'pages'])).toMatchObject({ pages: [{ messages: [delivered], queuedMessages: [keep] }] });
-    stop();
+    es.push({ type: 'message', message });
+    es.push({ type: 'message', message });
+    expect(qc.getQueryData(['messages', CONV, 'pages'])).toMatchObject({
+      pages: [{ messages: [message] }],
+    });
+    es.stop();
     qc.clear();
   });
 
-  it('keeps queued messages out of the delivered transcript and updates the capsule once', () => {
+  it('ignores a queued capsule (deliverAfterStop) on the wire', () => {
     const qc = freshClient();
     const envelope = { messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null };
     qc.setQueryData(['messages', CONV, 'pages'], { pages: [envelope], pageParams: [null] });
-    const es = startStream(qc);
-    const message = { id: 'queued-1', role: 'user', content: 'Wait for the current turn', createdAt: 3, deliverAfterStop: false };
-    es.push({ type: 'message', message });
-    es.push({ type: 'message', message });
+    const es = startConv(CONV, qc, {});
+    es.fireOpen();
+    es.push({
+      type: 'message',
+      message: { id: 'queued-1', role: 'user', content: 'Wait for the current turn', createdAt: 3, deliverAfterStop: false },
+    });
     expect(qc.getQueryData(['messages', CONV, 'pages'])).toEqual({
-      pages: [{ ...envelope, queuedMessages: [{ id: message.id, content: message.content, createdAt: 3 }] }],
+      pages: [envelope],
       pageParams: [null],
     });
+    es.stop();
     qc.clear();
   });
 
@@ -253,16 +252,16 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     qc.clear();
   });
 
-  it('message event (assistant text row): messages/plans invalidated and refetched', () => {
+  it('message event (assistant text row): messages and chief Tasks invalidated', () => {
     const qc = freshClient();
     const messages = ['messages', CONV, 'pages'];
-    const plans = ['plans', CONV];
-    const otherPlans = ['plans', 'build-other'];
+    const tasks = ['tasks', 'team-1'];
+    const otherTasks = ['tasks', 'team-other'];
     qc.setQueryData(messages, {
       pages: [{ messages: [], chips: null, historyEpoch: 0, activeRun: null, nextCursor: null }],
       pageParams: [null],
     });
-    for (const key of [plans, otherPlans]) qc.setQueryData(key, []);
+    for (const key of [tasks, otherTasks]) qc.setQueryData(key, { entries: [] });
     const es = startStream(qc);
     es.push({
       type: 'message',
@@ -270,8 +269,8 @@ describe('existing faces unchanged (failure mode 4; #857 settle-handoff rewrote 
     });
 
     expect(qc.getQueryState(messages)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(plans)?.isInvalidated).toBe(true);
-    expect(qc.getQueryState(otherPlans)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(tasks)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(otherTasks)?.isInvalidated).toBe(true);
   });
 
   it('a Coordinator message refreshes the Tasks read, where its questions are listed', () => {

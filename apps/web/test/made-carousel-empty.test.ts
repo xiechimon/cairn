@@ -12,7 +12,8 @@ describe('S10 empty Made carousel cards show centered file-type icon without lay
     expect(source).toContain('data-kind={emptyKind}');
     expect(source).toContain('size-5.5');
     expect(source).toContain('h-42');
-    expect(source).toContain('line-clamp-3');
+    expect(source).toContain('line-clamp-1');
+    expect(source).toContain('line-clamp-2');
 
     const spec = readFileSync(TASKS_SPEC, 'utf8');
     expect(spec).toContain("toHaveAttribute('data-kind', 'other')");

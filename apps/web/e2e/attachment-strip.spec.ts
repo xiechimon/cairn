@@ -162,9 +162,8 @@ async function pastePng(page: Page, selector: string, b64: string, count = 1) {
   );
 }
 
-// —— detail face ————
+// —— chief face fixtures ————
 
-const CARD_ID = 'todo-1';
 const PROJECT = {
   id: PROJECT_ID,
   name: 'cairn',
@@ -179,7 +178,7 @@ const PROJECT = {
 
 async function openChief(page: Page, art: TestArt) {
   await stubBoot(page, art);
-  await page.route('**/api/todos?*', (route) => route.fulfill({ json: [WIRE_CARD] }));
+  await page.route('**/api/todos?*', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
   await page.route('**/api/skills?*', (route) => route.fulfill({ json: [] }));
   await page.route(`**/api/teams/${TEAM_ID}/machines`, (route) => route.fulfill({ json: [] }));

@@ -101,13 +101,14 @@ test('live dispatch keeps zero CLS, never remounts trunk, and opens on click @mo
   expect((await lines.nth(1).boundingBox())?.height).toBe(28);
 
   await emit(page, { type: 'text_delta', text: replyText });
-  await expect(home.getByTestId('chief-reply')).toHaveCount(0);
+  // OAR vNext shows a live reply bubble for the in-flight streamed text.
+  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
   expect(await offsetFrom(userBubble, trunk)).toBe(trunkOffset);
 
   const answer: Row = { id: 'answer', role: 'assistant', content: replyText, createdAt: 40 };
   messages.push(answer);
   await emit(page, { type: 'message', message: answer });
-  await expect(home.getByTestId('chief-reply')).toHaveCount(1);
+  await expect(home.getByTestId('chief-reply')).toHaveCount(2); // greeting + settled reply
   running = false;
   await emit(page, { type: 'step', step: { id: 'ask', status: 'done' } });
   await expect(home.getByTestId('typing-dots')).toHaveCount(0);
@@ -117,7 +118,7 @@ test('live dispatch keeps zero CLS, never remounts trunk, and opens on click @mo
   expect(await remounts(page)).toEqual([]);
 
   await trunk.getByTestId('chief-task-ref').first().click();
-  await expect(page).toHaveURL(/thread=todo-1/);
+  await expect(page).toHaveURL(/task=todo-1/);
 });
 
 test('reload and history draw all branches at once without grow animation', async ({ page }) => {

@@ -134,7 +134,7 @@ test('the plus button opens the add field under the tabs, with the reference met
     };
   });
   expect(geometry).toEqual({
-    underTabs: 8,
+    underTabs: 10, // OAR vNext reference metric
     height: 42,
     sides: [8, 8],
     radius: '10px',

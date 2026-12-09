@@ -22,13 +22,14 @@ test('a project filter keeps home and marks the project; an unknown project show
 
 for (const viewport of [{ width: 1440, height: 732 }, { width: 390, height: 844 }]) {
   for (const theme of ['light', 'dark']) {
-    test(`the composer block sits 16px above the sheet bottom on home and detail (home 20px above the phone tab bar, the phone task view covers it) at ${viewport.width}px in ${theme}`, async ({ page }, testInfo) => {
+    test(`the composer block sits 16px above the sheet bottom on home (20px above the phone tab bar) at ${viewport.width}px in ${theme}`, async ({ page }, testInfo) => {
       await page.setViewportSize(viewport);
       await page.addInitScript((value) => localStorage.setItem('cairn-theme', value), theme);
       const gaps: number[] = [];
+      // OAR vNext retired /app/todo/:id and its detail composer; the unified
+      // home Coordinator composer is the only live composer surface.
       for (const route of [
         { name: 'home', url: '/app?scenario=board-inbox', selector: '[data-testid="home-c"] .chief-composer' },
-        { name: 'detail', url: '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=17b', selector: '[data-testid="composer-card"]' },
       ]) {
         await page.goto(route.url);
         const composer = page.locator(route.selector);
@@ -53,7 +54,6 @@ for (const viewport of [{ width: 1440, height: 732 }, { width: 390, height: 844 
       }
       const phone = viewport.width <= 640;
       expect.soft(gaps[0]).toBeCloseTo(phone ? 20 : 16, 0);
-      expect.soft(gaps[1]).toBeCloseTo(16, 0);
     });
   }
 }

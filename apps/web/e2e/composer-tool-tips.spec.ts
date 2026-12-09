@@ -1,6 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-const DETAIL = '/app/todo/7ve0iOkQ-JBpSL98zSiGc?scenario=16';
 const CHIEF = '/app?scenario=chief-question';
 
 async function expectTip(page: Page, button: Locator, label: string) {
@@ -10,17 +9,8 @@ async function expectTip(page: Page, button: Locator, label: string) {
   await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0);
 }
 
-test('detail composer tools name themselves on hover', async ({ page }) => {
-  await page.goto(DETAIL);
-  const toolbar = page.getByTestId('composer-toolbar');
-  const plus = page.locator('.side-panel [data-testid="composer-plus"]');
-  await expectTip(page, plus, '更多');
-  await expectTip(page, toolbar.getByRole('button', { name: '停止' }), '停止');
-  await page.locator('.composer-input').fill('one more thing');
-  await expectTip(page, toolbar.getByRole('button', { name: '发送' }), '发送');
-  await plus.click();
-  await expect(page.getByRole('menuitem', { name: '添加附件' })).toBeVisible();
-});
+// OAR vNext retired the task-detail composer; only the unified Coordinator
+// composer remains, so this spec no longer covers a detail-face toolbar.
 
 test('chief composer tools name themselves on hover', async ({ page }) => {
   await page.goto(CHIEF);

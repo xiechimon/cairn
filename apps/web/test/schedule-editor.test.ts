@@ -175,6 +175,7 @@ describe('schedule editor wire values', () => {
       projectId: 'project-1',
       tz: 'UTC',
       prompt: 'Review the release',
+      precheckCommand: null,
       enabled: true,
       kind: 'event',
       triggerSpec: { topic: 'todo.build.completed' },
@@ -213,6 +214,7 @@ describe('schedule editor wire values', () => {
       projectId: 'project-1',
       tz: 'UTC',
       prompt: 'Review the release',
+      precheckCommand: null,
       enabled: true,
       kind: 'webhook',
     });
@@ -272,6 +274,7 @@ describe('schedule editor wire values', () => {
       projectId: null,
       tz: 'Asia/Shanghai',
       prompt: '每天早上 9 点总结竞品',
+      precheckCommand: null,
       enabled: true,
       kind: 'daily',
       at: expect.any(Number),

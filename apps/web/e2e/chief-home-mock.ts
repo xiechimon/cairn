@@ -308,6 +308,17 @@ export async function mockLive(
     if (p === '/api/tasks') return json({ entries: [...(state.tasks ?? []), ...pendingQuestionEntries(state.messages)] });
     if (p === '/api/projects') return json(state.projects ?? [PROJECT]);
     if (p === '/api/teams/t1/machines') return json(state.machines ?? [READY_MACHINE]);
+    // OAR vNext machines pane reads the AGY runtime inventory; the generic
+    // `json([])` fallback would crash its summarizer and blank the pane.
+    if (p === '/api/oar/runtimes/antigravity')
+      return json({
+        installation: { kind: 'unavailable' },
+        capabilities: { kind: 'unavailable' },
+        models: { kind: 'unavailable' },
+        auth: { kind: 'unavailable' },
+        quota: { kind: 'unavailable' },
+        update: { kind: 'unavailable' },
+      });
     if (p === '/api/computers/steps') return json({ steps: [] });
     if (p === '/api/teams/t1/providers') return json({ presets: [], providers: [READY_PROVIDER] });
     if (p === '/api/teams/t1/usage/daily') return json({ days: [], models: [], projects: [] });
