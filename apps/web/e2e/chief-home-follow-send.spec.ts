@@ -517,8 +517,8 @@ for (const width of [1440, 390]) {
     await expect(row(page, 'Test the reply')).toBeVisible();
     await expect.poll(() => page.evaluate((u) => window.__es.some((es) => es.url.includes(u)), streamUrl)).toBe(true);
     await emit(page, { type: 'text_delta', text: answer.content });
-    await expect(row(page, answer.content)).toHaveCount(0);
-    await expect(home(page).getByTestId('typing-dots')).toBeVisible();
+    await expect(home(page).getByTestId('chief-streaming-text')).toContainText(answer.content);
+    await expect(row(page, answer.content)).toHaveCount(1);
     running = false;
     for (let i = 0; i < 4; i++) {
       await emit(page, { type: 'ping' });
