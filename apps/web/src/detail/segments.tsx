@@ -11,6 +11,7 @@ import { MachineName } from '../components/machine-label.js';
 import { type GlyphKind, StatusGlyph } from '../components/status-glyph.js';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../components/ui/tooltip.js';
 import type { DocSegment, Phase } from '../fixtures/records.js';
+import { GENUI_CATALOG } from '../genui/catalog.js';
 import { useI18n } from '../i18n/provider.js';
 import { mentionChipClass } from '../overlay/mention-chip.js';
 import { PHASE_UI } from '../phase.js';
@@ -396,6 +397,13 @@ export function Segments({ segments, codeClassName, breakSlash = false }: Segmen
             )
           ) : seg.style === 'break' ? (
             <br key={j} />
+          ) : seg.style === 'genui-inline' && seg.genuiTag !== undefined ? (
+            <Fragment key={j}>
+              {GENUI_CATALOG[seg.genuiTag]?.({
+                ...(seg.genuiProps ?? {}),
+                ...(seg.genuiText !== undefined ? { children: seg.genuiText } : {}),
+              }) ?? seg.text}
+            </Fragment>
           ) : seg.style === 'mention' ? (
             <MentionChip key={j} seg={seg} />
           ) : seg.style === 'attachment' && seg.attachmentKey != null ? (

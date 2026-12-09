@@ -22,7 +22,7 @@ import type { MachineDeps } from './machine-deps.js';
 import { readServerVersionInfo } from './server-version.js';
 
 const DIAGNOSTIC_CORE_TOOLS = [
-  'create_todo',
+  'dispatch_task',
   'todos',
   'projects',
   'machines',

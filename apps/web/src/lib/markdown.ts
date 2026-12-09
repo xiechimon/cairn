@@ -2,6 +2,7 @@ import { type AgentTodoItem, ATTACHMENT_KEY_SOURCE, workspaceFilePathSchema } fr
 import { Lexer, Marked, type MarkedExtension, type Token, Tokenizer, type Tokens } from 'marked';
 import markedCjkFriendly from 'marked-cjk-friendly';
 import type { DocSegment } from '../fixtures/records.js';
+import { matchGenuiInlineTokens } from '../genui/inline.js';
 import { ATTACHMENT_LINE } from '../overlay/attachment-paste.js';
 import { citationLabel } from './truncate-middle.js';
 
@@ -21,7 +22,14 @@ export type ChatBlock =
   | { kind: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { kind: 'tasks'; items: TaskItem[] }
   | { kind: 'quote'; blocks: ChatBlock[] }
-  | { kind: 'code'; lang?: string; name?: string; text: string }
+  | {
+      kind: 'code';
+      lang?: string;
+      name?: string;
+      text: string;
+      incomplete?: boolean;
+      offset?: number;
+    }
   | { kind: 'attachment'; name: string; key: string }
   | { kind: 'rule' }
   | {
@@ -238,7 +246,17 @@ function linkSegment(target: string, label: string, raw: string, flags: Flags): 
 }
 
 function collectSegments(tokens: Token[], flags: Flags, out: DocSegment[]): void {
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (!token) continue;
+    if (token.type === 'html') {
+      const matched = matchGenuiInlineTokens(tokens, i);
+      if (matched) {
+        out.push(withFlags(matched.segment, flags));
+        i += matched.consumed - 1;
+        continue;
+      }
+    }
     switch (token.type) {
       case 'strong':
         collectSegments((token as Tokens.Strong).tokens, { ...flags, strong: true }, out);
@@ -302,7 +320,9 @@ function mergeText(segments: DocSegment[]): DocSegment[] {
     }
     out.push({ ...seg });
   }
-  return out.filter((seg) => seg.text !== '' || seg.style === 'break');
+  return out.filter(
+    (seg) => seg.text !== '' || seg.style === 'break' || seg.style === 'genui-inline',
+  );
 }
 
 function segmentsOf(tokens: Token[] | undefined): DocSegment[] {
@@ -390,10 +410,25 @@ function listBlocks(list: Tokens.List): ChatBlock[] {
 }
 
 function blocksOf(tokens: Token[]): ChatBlock[] {
-  return tokens.flatMap(blockOf);
+  return tokens.flatMap((token) => blockOf(token));
 }
 
-function blockOf(token: Token): ChatBlock[] {
+function isUnclosedFence(raw: string): boolean {
+  const rawLines = raw.replace(/\n+$/, '').split('\n');
+  const firstLine = rawLines[0] ?? '';
+  const openMarker = FENCE.exec(firstLine)?.[1];
+  if (openMarker === undefined) return false;
+  if (rawLines.length <= 1) return true;
+  const lastLine = rawLines.at(-1) ?? '';
+  const closeMarker = CLOSING_FENCE.exec(lastLine)?.[1];
+  return !(
+    closeMarker !== undefined &&
+    closeMarker[0] === openMarker[0] &&
+    closeMarker.length >= openMarker.length
+  );
+}
+
+function blockOf(token: Token, offset?: number): ChatBlock[] {
   switch (token.type) {
     case 'paragraph':
       return [
@@ -430,12 +465,15 @@ function blockOf(token: Token): ChatBlock[] {
       const titled = FENCE_TITLE.exec(opener);
       const bare = words.slice(1).find((word) => FILE_NAME.test(word));
       const name = titled?.[1] ?? titled?.[2] ?? titled?.[3] ?? bare;
+      const incomplete = code.codeBlockStyle !== 'indented' && isUnclosedFence(code.raw);
       return [
         {
           kind: 'code',
           ...(lang !== '' ? { lang } : {}),
           ...(name !== undefined && name.trim() !== '' ? { name: name.trim() } : {}),
           text: code.text,
+          ...(incomplete ? { incomplete: true } : {}),
+          ...(offset !== undefined ? { offset } : {}),
         },
       ];
     }
@@ -459,8 +497,14 @@ function blockOf(token: Token): ChatBlock[] {
     case 'space':
     case 'def':
       return [];
-    case 'html':
-      return [{ kind: 'para', segments: [{ text: token.raw.trim() }] }];
+    case 'html': {
+      const trimmed = token.raw.trim();
+      const segs = segmentsOf(Lexer.lexInline(trimmed, md.defaults));
+      if (segs.some((seg) => seg.style === 'genui-inline')) {
+        return [{ kind: 'para', segments: segs }];
+      }
+      return [{ kind: 'para', segments: [{ text: trimmed }] }];
+    }
     default:
       return [{ kind: 'para', segments: [{ text: token.raw }] }];
   }
@@ -475,12 +519,17 @@ interface TopBlock {
 function topBlocks(text: string): TopBlock[] {
   const out: TopBlock[] = [];
   let spaced = false;
-  for (const token of md.lexer(normalizeSource(text))) {
+  const normalized = normalizeSource(text);
+  let offset = 0;
+  for (const token of md.lexer(normalized)) {
+    const found = normalized.indexOf(token.raw, offset);
+    const tokenOffset = found === -1 ? offset : found;
+    offset = tokenOffset + token.raw.length;
     if (token.type === 'space') {
       spaced = true;
       continue;
     }
-    const blocks = blockOf(token);
+    const blocks = blockOf(token, tokenOffset);
     const runSources =
       token.type === 'list' && blocks.length > 1
         ? listRuns(token as Tokens.List).map((run) =>

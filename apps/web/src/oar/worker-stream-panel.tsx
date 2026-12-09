@@ -10,6 +10,7 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from '../components/ui/input-group.js';
+import { GenuiCapabilitiesProvider } from '../genui/capabilities-context.js';
 import { useI18n } from '../i18n/provider.js';
 import { randomId } from '../lib/random-id.js';
 import {
@@ -475,15 +476,22 @@ export function OarWorkerStreamPanel({
   }, [onStreamStatus, badge]);
 
   return (
-    <OarWorkerStreamPanelView
-      state={handle.state}
-      draft={composer.draft}
-      sendState={composer.sendState}
-      onDraftChange={composer.setDraft}
-      onSend={composer.submit}
-      onLoadOlder={() => void handle.loadOlder()}
-      rateLimited={rateLimited || streamTerminal === 'rate_limited'}
-      className={className}
-    />
+    <GenuiCapabilitiesProvider
+      sessionId={sessionId}
+      sendPrompt={(prompt) => {
+        void handle.sendInput(prompt);
+      }}
+    >
+      <OarWorkerStreamPanelView
+        state={handle.state}
+        draft={composer.draft}
+        sendState={composer.sendState}
+        onDraftChange={composer.setDraft}
+        onSend={composer.submit}
+        onLoadOlder={() => void handle.loadOlder()}
+        rateLimited={rateLimited || streamTerminal === 'rate_limited'}
+        className={className}
+      />
+    </GenuiCapabilitiesProvider>
   );
 }

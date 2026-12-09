@@ -41,6 +41,7 @@ import {
 import { ThreadUnreadContext, type TodoGlance, TodoGlanceContext } from '../detail/segments.js';
 import { WorkspaceFileConversationContext } from '../detail/workspace-file-link.js';
 import type { ChiefContent, ChiefStreamItem } from '../fixtures/records.js';
+import { GenuiCapabilitiesProvider } from '../genui/capabilities-context.js';
 import { useI18n } from '../i18n/provider.js';
 import { VirtualStream } from '../oar/virtual-stream.js';
 import { uploadMessageAttachments } from '../overlay/attachment-paste.js';
@@ -784,24 +785,35 @@ export function ChiefConversation({
                       >
                         <CardFailureContext.Provider value={cardFailure}>
                           <WorkspaceFileConversationContext.Provider value={chief.threadId ?? null}>
-                            {lead}
-                            {day == null ? (
-                              <VirtualStream
-                                cacheKey={chief.threadId ?? ''}
-                                keys={streamLayout.keys}
-                                pinned={streamLayout.pinned}
-                                focusIndex={focusStreamIndex}
-                                renderRow={(n) => streamEntry(streamLayout, n)}
-                              />
-                            ) : (
-                              <>
-                                <div data-testid="chief-earlier" className="opacity-60">
-                                  {renderRows(earlierLayout)}
-                                </div>
-                                {day.today}
-                                {renderRows(streamLayout)}
-                              </>
-                            )}
+                            <GenuiCapabilitiesProvider
+                              sessionId={chief.threadId ?? 'chief'}
+                              sendPrompt={
+                                onSend == null
+                                  ? undefined
+                                  : (prompt) => {
+                                      void onSend(prompt);
+                                    }
+                              }
+                            >
+                              {lead}
+                              {day == null ? (
+                                <VirtualStream
+                                  cacheKey={chief.threadId ?? ''}
+                                  keys={streamLayout.keys}
+                                  pinned={streamLayout.pinned}
+                                  focusIndex={focusStreamIndex}
+                                  renderRow={(n) => streamEntry(streamLayout, n)}
+                                />
+                              ) : (
+                                <>
+                                  <div data-testid="chief-earlier" className="opacity-60">
+                                    {renderRows(earlierLayout)}
+                                  </div>
+                                  {day.today}
+                                  {renderRows(streamLayout)}
+                                </>
+                              )}
+                            </GenuiCapabilitiesProvider>
                           </WorkspaceFileConversationContext.Provider>
                         </CardFailureContext.Provider>
                       </ReplySourceHighlightContext.Provider>

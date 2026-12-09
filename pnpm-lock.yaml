@@ -490,6 +490,12 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+      acorn:
+        specifier: 8.19.0
+        version: 8.19.0
+      acorn-jsx:
+        specifier: 5.3.2
+        version: 5.3.2(acorn@8.19.0)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -557,9 +563,6 @@ importers:
       '@types/node':
         specifier: 26.6.2
         version: 26.6.2
-      '@types/novnc__novnc':
-        specifier: 1.6.0
-        version: 1.6.0
       '@types/papaparse':
         specifier: ^5.5.2
         version: 5.5.2
@@ -3188,9 +3191,6 @@ packages:
 
   '@types/node@26.6.2':
     resolution: {integrity: sha512-X1P21scMv4zGKLYqjdGjaKa7COa0RKVYYZZN/NfvLQ1JegxFhdhpZG/Lyn8AXx6CDUavKAd11v6BvfpkDByK8g==}
-
-  '@types/novnc__novnc@1.6.0':
-    resolution: {integrity: sha512-kIH/PQACbf9qj6whiSXRKECpyzgs6IFNVsW4wohyqQUZfQHdLhuGRMLi9XEhBiISSh0lKCSbBa7kScuPu9Gk+Q==}
 
   '@types/papaparse@5.5.2':
     resolution: {integrity: sha512-gFnFp/JMzLHCwRf7tQHrNnfhN4eYBVYYI897CGX4MY1tzY9l2aLkVyx2IlKZ/SAqDbB3I1AOZW5gTMGGsqWliA==}
@@ -8957,8 +8957,6 @@ snapshots:
   '@types/node@26.6.2':
     dependencies:
       undici-types: 8.9.0
-
-  '@types/novnc__novnc@1.6.0': {}
 
   '@types/papaparse@5.5.2':
     dependencies:

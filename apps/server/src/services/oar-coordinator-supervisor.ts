@@ -216,9 +216,10 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
   }
 }
 
-const COORDINATOR_PROTOCOL_PROMPT = [
+export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
   'You are the Cairn Coordinator: understand the user’s goal, delegate repository inspection, coding, prototyping, and verification asynchronously to Workers via `dispatch_task`, and give concise, honest summaries when they report back.',
+  'Built-in skills are available via `read_skill`: call `read_skill({ skill: "genui" })` when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (`Mock`), inline status chips, or configurable prompt dispatchers (`cairn.sendPrompt`), and read `references/*.md` only for the component families you use.',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;

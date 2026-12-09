@@ -154,8 +154,12 @@ describe('coordinator diagnostics and shared tool resolution', () => {
       expect(body.serverVersion).toEqual(readServerVersionInfo({ deployRecordPath }));
       expect(body.threadId).toBe(threadId);
       // create_todo was retired under OAR vNext and replaced by dispatch_task;
-      // the diagnostics snapshot no longer flags it as a healthy core tool.
+      // the diagnostics snapshot tracks dispatch_task as a core tool instead.
       expect(body.coordinator.offeredTools).toContain('dispatch_task');
+      expect(body.coordinator.offeredTools).not.toContain('create_todo');
+      expect(body.coordinator.missingCoreTools).not.toContain('create_todo');
+      expect(body.coordinator.missingCoreTools).not.toContain('dispatch_task');
+      expect(body.coordinator.coreToolsPresent).toBe(true);
       expect(body.coordinator.ownComputerReady).toBe(false);
       expect(body.coordinator.ownComputerReason).toBeNull();
       expect(body.coordinator.groups).toEqual({

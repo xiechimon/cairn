@@ -339,7 +339,15 @@ export interface ResourcesContent {
 
 export interface DocSegment {
   text: string;
-  style?: 'code' | 'link' | 'mention' | 'strong' | 'anchor' | 'attachment' | 'break';
+  style?:
+    | 'code'
+    | 'link'
+    | 'mention'
+    | 'strong'
+    | 'anchor'
+    | 'attachment'
+    | 'break'
+    | 'genui-inline';
   href?: string;
   internal?: boolean;
   attachmentKey?: string;
@@ -349,6 +357,9 @@ export interface DocSegment {
   mentionKind?: 'todo' | 'skill' | 'agent' | 'project' | 'machine';
   mentionId?: string;
   workspaceFile?: { path: string; label: string };
+  genuiTag?: string;
+  genuiProps?: Record<string, unknown>;
+  genuiText?: string;
 }
 
 export interface DocBlock {

@@ -20,6 +20,7 @@ import { Checkbox } from '../components/ui/checkbox.js';
 import { DIALOG_PRIMARY_BUTTON, DialogShell } from '../components/ui/dialog-shell.js';
 import { Separator } from '../components/ui/separator.js';
 import type { DocSegment } from '../fixtures/records.js';
+import { GenuiSurface } from '../genui/surface.js';
 import { scrollFadeClassName, useScrollFade } from '../hooks/use-scroll-fade.js';
 import { useI18n } from '../i18n/provider.js';
 import { ChiefExpand } from '../icons/index.js';
@@ -365,9 +366,11 @@ const FLOW_GAP: Record<Flow, string> = {
 const BUBBLE_SPACED_GAP = 'mt-3';
 
 const ReplyContext = createContext(false);
+const GenuiMessageIdContext = createContext<string | undefined>(undefined);
 
 function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
   const reply = useContext(ReplyContext);
+  const messageId = useContext(GenuiMessageIdContext);
   switch (block.kind) {
     case 'head':
       return <HeadingTag level={block.level} segments={block.segments} />;
@@ -383,6 +386,17 @@ function MarkdownBlock({ block, depth }: { block: ChatBlock; depth: number }) {
       );
       if (reply && (block.lang === 'diff' || block.lang === 'patch'))
         return <DiffFence text={block.text} fallback={code} />;
+      if (block.lang === 'genui') {
+        const surfaceId = messageId !== undefined ? `${messageId}:${block.offset ?? 0}` : undefined;
+        return (
+          <GenuiSurface
+            code={block.text}
+            {...(surfaceId !== undefined ? { surfaceId } : {})}
+            {...(block.incomplete ? { streaming: true } : {})}
+            fallback={code}
+          />
+        );
+      }
       return block.lang === 'mermaid' ? <MermaidBlock text={block.text} source={code} /> : code;
     }
     case 'attachment':
@@ -565,7 +579,9 @@ const REPLY_TEXT_CLS =
 const isFullWidthBlock = (group: ChatBubbleGroup) =>
   group.blocks.length === 1 &&
   ((group.blocks[0]?.kind === 'code' &&
-    (group.blocks[0].lang === 'diff' || group.blocks[0].lang === 'patch')) ||
+    (group.blocks[0].lang === 'diff' ||
+      group.blocks[0].lang === 'patch' ||
+      group.blocks[0].lang === 'genui')) ||
     (group.blocks[0]?.kind === 'attachment' &&
       isHtmlAttachmentKey(group.blocks[0].key, group.blocks[0].name)));
 
@@ -692,9 +708,11 @@ export function ChatMarkdown({
     );
   return (
     <ReplyContext.Provider value={bubbles}>
-      <WorkspaceFileSourceContext.Provider value={fileSource}>
-        {body}
-      </WorkspaceFileSourceContext.Provider>
+      <GenuiMessageIdContext.Provider value={fileMessageId}>
+        <WorkspaceFileSourceContext.Provider value={fileSource}>
+          {body}
+        </WorkspaceFileSourceContext.Provider>
+      </GenuiMessageIdContext.Provider>
     </ReplyContext.Provider>
   );
 }
