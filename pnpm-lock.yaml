@@ -354,6 +354,9 @@ importers:
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
+      croner:
+        specifier: ^11.1.0
+        version: 11.1.0
       jose:
         specifier: 6.2.12
         version: 6.2.12
@@ -415,9 +418,6 @@ importers:
       '@types/ws':
         specifier: 8.18.2
         version: 8.18.2
-      cron-parser:
-        specifier: 5.10.1
-        version: 5.10.1
       diff:
         specifier: 'catalog:'
         version: 9.0.0
@@ -3921,9 +3921,9 @@ packages:
     resolution: {integrity: sha512-kucVIjOmMc1f0tv53BJ/5WIX+MGLcKuoBhnGqQrgKJNqLByb/sVMWfW/Aw6hw0jgcqjJ2pi9E5y32zOIpaUlsA==}
     engines: {node: '>=0.8'}
 
-  cron-parser@5.10.1:
-    resolution: {integrity: sha512-pKRrRagItwk9rGIStcUyMxFX34x56zoX3KDf9HJ4ttwkXIK1qxK63EvXvEDmlxI9AdPJ+Y7TEKRftRlW5eSS7A==}
-    engines: {node: '>=18'}
+  croner@11.1.0:
+    resolution: {integrity: sha512-M22AqGQpnUb35pzV2lu0VNH4M0DzUrcqzkI71K8u6OtbVmkIWH4Jkb+2jwqi1kAooaNezm5AbErJizspj6k4qw==}
+    engines: {node: '>=18.0'}
 
   cross-dirname@0.1.0:
     resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
@@ -5423,10 +5423,6 @@ packages:
 
   lucide-static@1.48.0:
     resolution: {integrity: sha512-ZUGgZ4rzlLfVbhN2Zi37TMrTaSpXAbWx6Y/xZxKSDLPiqxtTK7Mw2M+oBJa0gjV8p3+CWBHh48u+IC9+jKlUjA==}
-
-  luxon@3.7.2:
-    resolution: {integrity: sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew==}
-    engines: {node: '>=12'}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -10305,9 +10301,7 @@ snapshots:
 
   crc-32@0.3.0: {}
 
-  cron-parser@5.10.1:
-    dependencies:
-      luxon: 3.7.2
+  croner@11.1.0: {}
 
   cross-dirname@0.1.0:
     optional: true
@@ -11886,8 +11880,6 @@ snapshots:
       '@types/react': 19.3.0
 
   lucide-static@1.48.0: {}
-
-  luxon@3.7.2: {}
 
   magic-string@0.30.21:
     dependencies:

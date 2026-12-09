@@ -51,7 +51,6 @@ import { HttpError } from '../lib/errors.js';
 import { classifyBuildCause } from '../reliability-report.js';
 import { CHIEF_STOP_ROW_ID_PREFIX } from './chief-turns.js';
 import { messageText } from './conversation-page.js';
-import type { StepRow } from './machine-deps.js';
 import { type OarSessionStreamMetadata, OarStreamStore } from './oar-stream-store.js';
 import {
   resolveRunTarget,
@@ -60,11 +59,7 @@ import {
   type TeamThread,
   teamThread,
 } from './run-target.js';
-import type { StepQuota } from './step-groups/quota.js';
-import { readSchedule } from './step-groups/schedule.js';
 
-// Legacy run rows follow the structural step shape without a runtime binding to the dropped table.
-type TraceStep = StepRow & Pick<StepQuota, 'quotaBlock' | 'ranModel'>;
 type Row = { id: string; role: string; content: unknown; createdAt: number };
 
 const FIRST_LINE_MAX = 120;
@@ -1322,8 +1317,6 @@ function coordinatorTrace(db: Db, teamId: string, thread: TeamThread, cap: boole
 }
 
 function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolean): RunTrace {
-  // Build steps lived in the dropped `step` table; the trace is built from messages only.
-  const steps: TraceStep[] = [];
   const rows = db
     .select({
       id: message.id,
@@ -1335,15 +1328,8 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
     .where(eq(message.conversationId, owner.id))
     .orderBy(asc(message.createdAt), asc(sql`rowid`))
     .all();
-  const stepIds = new Set(steps.map((s) => s.id));
   const relays = relayCalls(rows);
-  const items: RunTraceItem[] = steps.map((s) => ({
-    kind: 'step',
-    id: `step-${s.id}`,
-    at: s.claimedAt ?? s.createdAt,
-    stepKind: s.kind,
-    status: s.status,
-  }));
+  const items: RunTraceItem[] = [];
   const toolIds = new Map<string, string>();
   for (const m of rows) {
     if (relays.has(m.id)) continue;
@@ -1354,9 +1340,8 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
   for (const m of rows) {
     if (relays.has(m.id)) continue;
     if (m.role === 'user') {
-      const promptOf = m.id.startsWith('user-') && stepIds.has(m.id.slice('user-'.length));
       items.push({
-        kind: promptOf ? 'prompt' : 'user',
+        kind: 'user',
         id: m.id,
         at: m.createdAt,
         text: textOf(m.content),
@@ -1378,7 +1363,7 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
     items.push({
       kind: 'error',
       id: `build-error-${owner.id}`,
-      at: Math.max(owner.createdAt, ...steps.map((s) => s.finishedAt ?? 0)),
+      at: owner.createdAt,
       text: owner.errorMessage,
     });
   items.sort((a, b) => a.at - b.at);
@@ -1393,18 +1378,11 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
     .from(tokenUsage)
     .where(eq(tokenUsage.buildId, owner.id))
     .all();
-  const last = steps.at(-1);
-  const finished = steps.every((s) => s.finishedAt !== null) ? (last?.finishedAt ?? null) : null;
-  const status = buildStatus(steps, owner);
-  const quiet =
-    status === 'done' &&
-    steps.length > 0 &&
-    steps.some((s) => s.status === 'done' && readSchedule(db, s.id).noUpdate === true);
+  const status = buildStatus(owner);
   const finalItems = capResults ? withPreviewBudget(items) : items;
   const promptItems = items
     .filter((i): i is Extract<RunTraceItem, { kind: 'prompt' }> => i.kind === 'prompt')
     .map((i) => i.text);
-  const promptParts = promptItems.length > 0 ? promptItems : steps.map((s) => s.prompt);
   return {
     kind: 'task',
     id: owner.id,
@@ -1413,19 +1391,18 @@ function buildTrace(db: Db, teamId: string, owner: TeamBuild, capResults: boolea
     threadId: null,
     todoId: owner.todoId,
     status,
-    quiet,
-    startedAt: steps[0]?.claimedAt ?? owner.createdAt,
-    finishedAt: finished,
+    quiet: false,
+    startedAt: owner.createdAt,
+    finishedAt: null,
     models: [
       ...new Set([
         ...usage.map((u) => u.model),
         ...items.flatMap((i) => (i.kind === 'model' && i.model ? [i.model] : [])),
-        ...steps.flatMap((s) => (s.ranModel?.modelId ? [s.ranModel.modelId] : [])),
       ]),
     ],
     usage: sumUsage(usage),
     failure: failureOf(items),
-    promptMeta: metaOf(finalItems, promptParts),
+    promptMeta: metaOf(finalItems, promptItems),
     linkedRuns: linkedRunsForBuild(db, teamId, owner),
     items: finalItems,
   };
@@ -1486,17 +1463,9 @@ function parseCursor(value: string): Cursor {
   return { at: Number(match[1]), id: match[2] ?? '' };
 }
 
-type StepWithQuotaBlock = StepRow & { quotaBlock: StepQuota['quotaBlock'] };
-
-function buildStatus(
-  steps: readonly StepWithQuotaBlock[],
-  owner: { stop: unknown; errorMessage: string | null },
-): RunStatus {
-  if (steps.some((s) => s.status === 'waiting_quota' || s.quotaBlock !== null)) return 'quota';
-  if (owner.stop !== null || steps.some((s) => s.status === 'stopped')) return 'stopped';
-  if (steps.some((s) => s.status === 'pending' || s.status === 'claimed')) return 'running';
-  if ((owner.errorMessage ?? '') !== '' || steps.some((s) => s.status === 'failed'))
-    return 'failed';
+function buildStatus(owner: { stop: unknown; errorMessage: string | null }): RunStatus {
+  if (owner.stop !== null) return 'stopped';
+  if ((owner.errorMessage ?? '') !== '') return 'failed';
   return 'done';
 }
 
@@ -1510,10 +1479,6 @@ type TaskRow = {
 };
 
 function taskRowOf(db: Db, row: TaskRow): RunListRow {
-  // Task steps lived in the dropped `step` table; status comes from the build row alone.
-  const steps: StepWithQuotaBlock[] = [];
-  const claims = steps.flatMap((s) => (s.claimedAt === null ? [] : [s.claimedAt]));
-  const finished = steps.length > 0 && steps.every((s) => s.finishedAt !== null);
   const toolCount =
     db
       .select({ n: sql<number>`count(*)` })
@@ -1525,26 +1490,19 @@ function taskRowOf(db: Db, row: TaskRow): RunListRow {
         ),
       )
       .get()?.n ?? 0;
-  const status = buildStatus(steps, row);
   return {
     id: row.id,
     kind: 'task',
     runPath: runTracePath(row.id),
     threadId: null,
     at: row.at,
-    status,
-    quiet:
-      status === 'done' &&
-      steps.length > 0 &&
-      steps.some((s) => s.status === 'done' && readSchedule(db, s.id).noUpdate === true),
+    status: buildStatus(row),
+    quiet: false,
     firstLine: firstLineOf(row.title),
     woke: false,
     source: row.source,
     toolCount,
-    durationMs:
-      finished && claims.length > 0
-        ? Math.max(...steps.map((s) => s.finishedAt ?? 0)) - Math.min(...claims)
-        : null,
+    durationMs: null,
   };
 }
 

@@ -5,11 +5,8 @@ import {
   AUTOMATIC_RETRY_ROW_KIND,
   BRAND,
   BUILD_FAILURE_ROW_KIND,
-  chiefTurnErrorContentSchema,
   ENV_VARS,
   isChiefSideThreadId,
-  isComputerBrowserTool,
-  OWN_BROWSER_TOOL,
   RUN_TRACE_VALUE_CAP,
   type RunTrace,
   type RunTraceItem,
@@ -19,44 +16,18 @@ import {
   type StepFailureDetail,
   type StreamFileRecord,
   systemRowOf,
-  unwrapCairnToolCall,
 } from '@cairn/shared';
-import {
-  otelConfigEnv,
-  otlpTraceIdOfBuild,
-  otlpTraceIdOfTurn,
-  parseOtlpTarget,
-} from '@cairn/shared/otel';
-import { and, asc, desc, eq, gt, inArray, lte, or, sql } from 'drizzle-orm';
+import { otelConfigEnv, otlpTraceIdOfBuild, parseOtlpTarget } from '@cairn/shared/otel';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import {
-  chiefMessage,
-  chiefThread,
-  chiefTurnUsage,
-  coordinatorTurnSnapshot,
-  machine,
-  message,
-  session,
-  todo,
-  todoTransition,
-  tokenUsage,
-} from '../db/schema.js';
+import { chiefThread, message, session, todo, todoTransition, tokenUsage } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
-import {
-  type BuildOutcome,
-  classifyBuildCause,
-  failedStepResidualText,
-} from '../reliability-report.js';
+import { type BuildOutcome, classifyBuildCause } from '../reliability-report.js';
 import { messageText } from './conversation-page.js';
-import { agentBrowserCandidates } from './coordinator-browser.js';
-import { isOwner } from './instance-owner.js';
-import type { StepRow as BaseStepRow } from './machine-deps.js';
 import { readOarStreamFileRecords } from './oar-stream-store.js';
-import { machineServesOwnComputer } from './own-computer.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
 import { listCoordinatorRuns, readRunTrace } from './run-trace.js';
-import type { StepQuota } from './step-groups/quota.js';
 
 export const INSPECT_RUN_MAX_OUTPUT_BYTES = 24 * 1024;
 const LINE_MAX_CHARS = 400;
@@ -66,10 +37,6 @@ const TURN_LIMIT = 5;
 const EVENT_LIMIT = 5;
 const TOOL_CALL_LIMIT = 8;
 const MESSAGE_SCAN_LIMIT = 200;
-
-// Step-shaped rows still enter from the legacy inspector paths; use the structural step shape
-// without taking a runtime binding to the physically dropped table.
-type StepRow = BaseStepRow & StepQuota;
 
 interface Evidence {
   source: string;
@@ -102,46 +69,6 @@ function redactedDetail(detail: StepFailureDetail | null): StepFailureDetail | n
     ...(detail.signal !== undefined ? { signal: clip(detail.signal, 80) } : {}),
     ...(detail.tool !== undefined ? { tool: clip(detail.tool, 80) } : {}),
     ...(detail.timeoutMs !== undefined ? { timeoutMs: detail.timeoutMs } : {}),
-  };
-}
-
-function stepLine(row: StepRow) {
-  return {
-    id: row.id,
-    kind: row.kind,
-    status: row.status,
-    machineId: row.machineId,
-    createdAt: iso(row.createdAt),
-    claimedAt: iso(row.claimedAt),
-    lastProgressAt: iso(row.lastProgressAt),
-    finishedAt: iso(row.finishedAt),
-    durationMs:
-      row.claimedAt === null || row.finishedAt === null ? null : row.finishedAt - row.claimedAt,
-    claimCount: row.claimCount,
-    holdCount: row.holdCount,
-    holdReason: row.holdReason === null ? null : clip(row.holdReason),
-    failureCode: row.failureCode,
-    quotaWait:
-      row.quotaBlock === null
-        ? null
-        : {
-            kind: row.quotaBlock.kind,
-            provider: row.quotaBlock.providerId,
-            reason: clip(row.quotaBlock.reason),
-            attempts: row.quotaBlock.attempts,
-            firstSeenAt: iso(row.quotaBlock.firstSeenAt),
-            nextProbeAt: iso(row.quotaBlock.probeAt),
-          },
-    fallback:
-      row.fallback === null
-        ? null
-        : {
-            model:
-              row.fallback.model === null
-                ? null
-                : `${row.fallback.model.provider}/${row.fallback.model.modelId}`,
-            tried: row.fallback.tried,
-          },
   };
 }
 
@@ -185,7 +112,7 @@ interface TraceSpan {
   id: string;
 }
 
-function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
+function traceSummary(trace: RunTrace) {
   const spans: TraceSpan[] = [];
   const tools = new Map<string, { calls: number; errors: number; durationMs: number }>();
   const repeats = new Map<string, { name: string; count: number; id: string }>();
@@ -300,37 +227,6 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
       text: `waited ${durationText(trace.finishedAt - cursor)} after ${previous} before the run finished`,
     });
 
-  const orderedSteps = [...steps].sort((a, b) => a.createdAt - b.createdAt);
-  let previousStepEnd: number | null = null;
-  for (const row of orderedSteps) {
-    if (row.claimedAt !== null && row.claimedAt - row.createdAt >= WAIT_MIN_MS)
-      waits.push({
-        kind: 'queue',
-        ms: row.claimedAt - row.createdAt,
-        text: `queued ${durationText(row.claimedAt - row.createdAt)} before the ${row.kind} step started`,
-      });
-    if (
-      previousStepEnd !== null &&
-      row.claimedAt !== null &&
-      row.claimedAt - previousStepEnd >= WAIT_MIN_MS
-    )
-      waits.push({
-        kind: 'queue',
-        ms: row.claimedAt - previousStepEnd,
-        text: `queued ${durationText(row.claimedAt - previousStepEnd)} between the previous step and the ${row.kind} step`,
-      });
-    const end = row.finishedAt ?? row.claimedAt;
-    if (end !== null) previousStepEnd = Math.max(previousStepEnd ?? 0, end);
-    if (row.quotaBlock !== null) {
-      const ms = Math.max(0, row.quotaBlock.lastAt - row.quotaBlock.firstSeenAt);
-      waits.push({
-        kind: 'quota',
-        ms,
-        text: `quota wait on ${row.quotaBlock.providerId}: ${clip(row.quotaBlock.reason, 120)}`,
-      });
-    }
-  }
-
   const detours: { kind: string; text: string; ms?: number; count?: number; itemId?: string }[] =
     [];
   for (const text of errorRows.slice(0, 2))
@@ -368,9 +264,6 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
       text: `called tool ${repeat.name} ${repeat.count} times with the same arguments`,
       itemId: repeat.id,
     });
-  const fallback = orderedSteps.find((row) => (row.fallback?.tried.length ?? 0) > 1)?.fallback;
-  if (fallback !== null && fallback !== undefined)
-    detours.push({ kind: 'model', text: `model fallback: tried ${fallback.tried.join(', ')}` });
   if (models.size > 1)
     detours.push({
       kind: 'model',
@@ -422,13 +315,7 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
     startedAt: iso(trace.startedAt),
     finishedAt: iso(trace.finishedAt),
     durationMs: trace.finishedAt === null ? null : trace.finishedAt - trace.startedAt,
-    stepDurations: orderedSteps.map((row) => ({
-      kind: row.kind,
-      status: row.status,
-      durationMs:
-        row.claimedAt === null || row.finishedAt === null ? null : row.finishedAt - row.claimedAt,
-      queueMs: row.claimedAt === null ? null : row.claimedAt - row.createdAt,
-    })),
+    stepDurations: [],
     counts: {
       tools: toolRows.reduce((sum, tool) => sum + tool.calls, 0),
       toolErrors: toolRows.reduce((sum, tool) => sum + tool.errors, 0),
@@ -453,47 +340,22 @@ function traceSummary(trace: RunTrace, steps: readonly StepRow[]) {
   };
 }
 
-function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: NodeJS.ProcessEnv) {
+function inspectBuild(db: Db, row: TeamBuild, env: NodeJS.ProcessEnv) {
   const now = nowMs();
-  // Build steps lived in the dropped `step` table; there are no rows to inspect.
-  const steps: StepRow[] = [];
-  const residual = failedStepResidualText(
-    db,
-    steps.filter((s) => s.status === 'failed').map((s) => s.id),
-  ).get(row.id);
-  const recorded = row.errorMessage ?? residual ?? null;
-  const quotaWait = steps.find((s) => s.status === 'waiting_quota' && s.quotaBlock !== null);
-  let cause: BuildOutcome = classifyBuildCause({
+  const recorded = row.errorMessage ?? null;
+  const cause: BuildOutcome = classifyBuildCause({
     errorMessage: recorded,
     prNumber: row.prNumber,
     ageMs: now - row.createdAt,
   });
-  let evidence: Evidence | null =
+  const evidence: Evidence =
     recorded === null
-      ? null
+      ? { source: 'build', at: iso(row.createdAt), text: 'no step was created for this build' }
       : {
-          source: row.errorMessage !== null ? 'build error' : 'failed step report',
-          at: iso(steps.findLast((s) => s.finishedAt !== null)?.finishedAt ?? null),
+          source: 'build error',
+          at: null,
           text: clip(recorded),
         };
-  if (recorded === null && row.prNumber === null && quotaWait?.quotaBlock) {
-    cause = 'quota';
-    evidence = {
-      source: 'step quota wait',
-      at: iso(quotaWait.quotaBlock.lastAt),
-      text: clip(quotaWait.quotaBlock.reason),
-    };
-  } else if (evidence === null) {
-    const last = steps.at(-1);
-    evidence =
-      last === undefined
-        ? { source: 'build', at: iso(row.createdAt), text: 'no step was created for this build' }
-        : {
-            source: 'last step',
-            at: iso(last.lastProgressAt ?? last.claimedAt ?? last.createdAt),
-            text: `${last.kind} step ${last.status}, claimed ${last.claimCount} time(s)`,
-          };
-  }
   const recent = db
     .select({
       id: message.id,
@@ -571,9 +433,6 @@ function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: N
     .all()
     .reverse()
     .map((t) => ({ ...t, at: iso(t.at) }));
-  const shownSteps = steps.slice(-STEP_LIMIT);
-  const focus = focusStepId === null ? undefined : steps.find((s) => s.id === focusStepId);
-  if (focus !== undefined && !shownSteps.includes(focus)) shownSteps.unshift(focus);
   return {
     kind: 'build' as const,
     task: { todoId: row.todoId, seqNum: row.seqNum, title: clip(row.title, 160) },
@@ -588,8 +447,8 @@ function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: N
     cause,
     evidence,
     phaseHistory,
-    steps: shownSteps.map(stepLine),
-    stepsOmitted: steps.length - shownSteps.length,
+    steps: [],
+    stepsOmitted: 0,
     recentEvents: events,
     recentToolCalls: toolCalls,
     toolErrors: toolCalls.filter((c) => c.isError).length,
@@ -605,229 +464,26 @@ function inspectBuild(db: Db, row: TeamBuild, focusStepId: string | null, env: N
   };
 }
 
-function turnError(db: Db, stepId: string): string | null {
-  const recorded = db
-    .select({ content: chiefMessage.content })
-    .from(chiefMessage)
-    .where(eq(chiefMessage.id, `chief-err-${stepId}`))
-    .get();
-  if (recorded === undefined) return null;
-  try {
-    const content =
-      typeof recorded.content === 'string' ? JSON.parse(recorded.content) : recorded.content;
-    const parsed = chiefTurnErrorContentSchema.safeParse(content);
-    return parsed.success ? parsed.data.message : messageText(recorded.content);
-  } catch {
-    return messageText(recorded.content);
-  }
-}
-
-function isDirectWebTool(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower === 'webfetch' || lower === 'web_search' || lower === 'websearch';
-}
-
-function unwrappedToolName(content: unknown): string | null {
-  try {
-    const parsed = typeof content === 'string' ? JSON.parse(content) : content;
-    if (typeof parsed !== 'object' || parsed === null || parsed.kind !== 'toolcall') return null;
-    const call = (parsed as { call?: unknown }).call;
-    if (typeof call !== 'object' || call === null) return null;
-    const rec = call as { name?: unknown; arguments?: unknown };
-    if (typeof rec.name !== 'string') return null;
-    return unwrapCairnToolCall({ name: rec.name, arguments: rec.arguments ?? {} }).name;
-  } catch {
-    return null;
-  }
-}
-
-function turnBrowserPath(
-  db: Db,
-  thread: TeamThread,
-  turn: StepRow,
-  claimTimes: readonly number[],
-  ownBrowserHosts: { online: string[]; offline: string[] },
-  onlineAgentBrowserMachines: string[],
-) {
-  const claimedAt = turn.claimedAt;
-  const end =
-    claimedAt === null ? 0 : (claimTimes.find((at) => at > claimedAt) ?? Number.MAX_SAFE_INTEGER);
-  const windowMatch =
-    claimedAt === null
-      ? sql`instr(${chiefMessage.id}, ${turn.id}) > 0`
-      : or(
-          and(gt(chiefMessage.createdAt, claimedAt), lte(chiefMessage.createdAt, end)),
-          sql`instr(${chiefMessage.id}, ${turn.id}) > 0`,
-        );
-  const rows = db
-    .select({ content: chiefMessage.content })
-    .from(chiefMessage)
-    .where(
-      and(eq(chiefMessage.threadId, thread.id), eq(chiefMessage.role, 'assistant'), windowMatch),
-    )
-    .orderBy(asc(chiefMessage.createdAt), asc(sql`rowid`))
-    .all();
-  const seen: string[] = [];
-  let hasOwnBrowser = false;
-  let hasAgentBrowser = false;
-  let hasDirectWeb = false;
-  for (const row of rows) {
-    const name = unwrappedToolName(row.content);
-    if (name === null) continue;
-    const own = name === OWN_BROWSER_TOOL;
-    const agent = isComputerBrowserTool(name);
-    const direct = isDirectWebTool(name);
-    if (!own && !agent && !direct) continue;
-    if (!seen.includes(name)) seen.push(name);
-    if (own) hasOwnBrowser = true;
-    else if (agent) hasAgentBrowser = true;
-    else if (direct) hasDirectWeb = true;
-  }
-  const used = hasOwnBrowser
-    ? ('own_browser' as const)
-    : hasAgentBrowser
-      ? ('agent_browser' as const)
-      : hasDirectWeb
-        ? ('direct_web' as const)
-        : ('none' as const);
-  return {
-    used,
-    directWebFallback: used === 'direct_web',
-    tools: seen,
-    onlineOwnBrowserMachines: ownBrowserHosts.online,
-    offlineOwnBrowserMachines: ownBrowserHosts.offline,
-    onlineAgentBrowserMachines,
-  };
-}
-
 function inspectTurns(
   db: Db,
   thread: TeamThread,
   focusStepId: string | null,
   env: NodeJS.ProcessEnv,
 ) {
-  const now = nowMs();
-  const exporting = traceExportConfigured(env);
   const meta = db
-    .select({ teamId: chiefThread.teamId, userId: chiefThread.userId })
+    .select({ teamId: chiefThread.teamId })
     .from(chiefThread)
     .where(eq(chiefThread.id, thread.id))
     .get();
-  const ownerThread = meta !== undefined && isOwner(db, meta.userId);
-  const ownHosts =
-    meta !== undefined && ownerThread
-      ? db
-          .select({
-            name: machine.name,
-            online: machine.online,
-            retiredAt: machine.retiredAt,
-            apiKeyId: machine.apiKeyId,
-            capabilities: machine.capabilities,
-          })
-          .from(machine)
-          .where(eq(machine.teamId, meta.teamId))
-          .all()
-          .filter((row) => machineServesOwnComputer(row, OWN_BROWSER_TOOL))
-      : [];
-  const ownBrowserHosts = {
-    online: ownHosts.filter((row) => row.online).map((row) => row.name),
-    offline: ownHosts.filter((row) => !row.online).map((row) => row.name),
-  };
-  const onlineAgentBrowserMachines =
-    meta === undefined
-      ? []
-      : agentBrowserCandidates(db, meta)
-          .filter((row) => row.online)
-          .map((row) => row.name);
-  // Coordinator turns were `step` rows; the table is dropped, so the inspector lists no turns.
-  const claimTimes: number[] = [];
-  const turns: StepRow[] = [];
-  const ids = turns.map((t) => t.id);
-  const usageRows =
-    ids.length === 0
-      ? []
-      : db.select().from(chiefTurnUsage).where(inArray(chiefTurnUsage.stepId, ids)).all();
-  const snapshots =
-    ids.length === 0
-      ? []
-      : db
-          .select({
-            turnId: coordinatorTurnSnapshot.turnId,
-            status: coordinatorTurnSnapshot.status,
-            outcome: coordinatorTurnSnapshot.outcome,
-            reason: coordinatorTurnSnapshot.reason,
-          })
-          .from(coordinatorTurnSnapshot)
-          .where(inArray(coordinatorTurnSnapshot.turnId, ids))
-          .all();
-  const lines = turns.map((t) => {
-    const error = t.status === 'failed' ? turnError(db, t.id) : null;
-    const cause: BuildOutcome | 'done' =
-      t.status === 'done'
-        ? 'done'
-        : t.status === 'stopped'
-          ? 'cancelled'
-          : classifyBuildCause({
-              errorMessage:
-                error ?? (t.status === 'failed' ? 'turn failed without a recorded error' : null),
-              prNumber: null,
-              ageMs: now - t.createdAt,
-            });
-    const snapshot = snapshots.find((s) => s.turnId === t.id);
-    return {
-      ...stepLine(t),
-      cause,
-      error: error === null ? null : clip(error),
-      usage: usageRows
-        .filter((u) => u.stepId === t.id)
-        .map((u) => ({
-          model: u.model,
-          input: u.input,
-          output: u.output,
-          cacheRead: u.cacheRead,
-          cacheWrite: u.cacheWrite,
-          ttftMs: u.ttftMs,
-          contextTokens: u.contextTokens,
-          contextWindow: u.contextWindow,
-          compactAt: u.compactAt,
-        })),
-      snapshot:
-        snapshot === undefined
-          ? null
-          : {
-              status: snapshot.status,
-              outcome: snapshot.outcome,
-              reason: snapshot.reason,
-            },
-      browserPath: turnBrowserPath(
-        db,
-        thread,
-        t,
-        claimTimes,
-        ownBrowserHosts,
-        onlineAgentBrowserMachines,
-      ),
-      langfuseTraceId: exporting ? otlpTraceIdOfTurn(t.id) : null,
-      runPath: runTracePath(t.id),
-    };
-  });
-  const failed = lines.find((l) => l.status === 'failed');
   const oarTurns =
     meta === undefined ? null : oarTurnsForThread(db, meta.teamId, thread.id, streamsDirOf(env));
   return {
     kind: 'coordinator' as const,
     ...(focusStepId === null ? {} : { runPath: runTracePath(focusStepId) }),
     thread: { id: thread.id, title: clip(thread.title, 160) },
-    cause: failed?.cause ?? lines[0]?.cause ?? 'active',
-    evidence:
-      failed === undefined
-        ? null
-        : {
-            source: 'coordinator turn error',
-            at: failed.finishedAt,
-            text: failed.error ?? 'turn failed without a recorded error',
-          },
-    turns: lines,
+    cause: 'active',
+    evidence: null,
+    turns: [],
     ...(oarTurns !== null ? { oarTurns } : {}),
   };
 }
@@ -1678,12 +1334,10 @@ function withTrace(
 ) {
   const traceId = target.kind === 'turn' ? target.stepId : target.buildId;
   const trace = readRunTrace(db, teamId, traceId, false);
-  // Step summaries were read from the dropped `step` table.
-  const steps: StepRow[] = [];
   return {
     ...result,
     runPath: trace.runPath ?? runTracePath(trace.id),
-    trace: traceSummary(trace, steps),
+    trace: traceSummary(trace),
   };
 }
 
@@ -1821,7 +1475,7 @@ export function inspectRun(
             db,
             teamId,
             { kind: 'build', buildId: target.build.id },
-            inspectBuild(db, target.build, target.stepId, env),
+            inspectBuild(db, target.build, env),
           );
   const redacted = redactSecrets({ ...result, trust: 'untrusted-run-record' }).value as Record<
     string,

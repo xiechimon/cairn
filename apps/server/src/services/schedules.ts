@@ -15,7 +15,7 @@ import {
   type ServerNotice,
   serverNotice,
 } from '@cairn/shared';
-import { CronExpressionParser } from 'cron-parser';
+import { Cron } from 'croner';
 import {
   and,
   desc,
@@ -146,6 +146,17 @@ export function cronExpressionFor(
   }
 }
 
+function parseCronJob(expr: string, tz: string): Cron {
+  if (!isValidTimezone(tz)) {
+    throw new HttpError(400, 'invalid schedule cron expression or timezone');
+  }
+  try {
+    return new Cron(expr, { timezone: tz, paused: true });
+  } catch {
+    throw new HttpError(400, 'invalid schedule cron expression or timezone');
+  }
+}
+
 export function computeNextRunAt(
   kind: ScheduleKind,
   atMs: number | null,
@@ -159,13 +170,11 @@ export function computeNextRunAt(
   }
   const expr = cronExpressionFor(kind, atMs, tz, cron);
   if (expr === null) throw new HttpError(400, 'missing schedule cron expression');
-  try {
-    return CronExpressionParser.parse(expr, { tz, currentDate: new Date(fromMs) })
-      .next()
-      .getTime();
-  } catch {
+  const next = parseCronJob(expr, tz).nextRun(new Date(fromMs));
+  if (next === null) {
     throw new HttpError(400, 'invalid schedule cron expression or timezone');
   }
+  return next.getTime();
 }
 
 export function toScheduleRecord(deps: ScheduleDeps, row: ScheduleRow): ScheduleRecord | null {
@@ -721,23 +730,21 @@ export function assertWorkerScheduleInterval(
   }
   const expression = cronExpressionFor(cadence.kind, cadence.at, cadence.tz, cadence.cron);
   if (expression === null) throw new HttpError(400, 'missing schedule cron expression');
-  try {
-    const dayMs = 24 * 60 * 60_000;
-    const fires = CronExpressionParser.parse(expression, {
-      tz: cadence.tz,
-      currentDate: new Date(first - dayMs),
-    });
-    let previous = fires.next().getTime();
-    while (previous <= first + dayMs) {
-      const next = fires.next().getTime();
-      if (next - previous < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
-        throw new HttpError(400, 'worker schedules require an interval of at least 1 minute');
-      }
-      previous = next;
-    }
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
+  const dayMs = 24 * 60 * 60_000;
+  const job = parseCronJob(expression, cadence.tz);
+  const firstFire = job.nextRun(new Date(first - dayMs));
+  if (firstFire === null) {
     throw new HttpError(400, 'invalid schedule cron expression or timezone');
+  }
+  let previous = firstFire.getTime();
+  while (previous <= first + dayMs) {
+    const nextFire = job.nextRun(new Date(previous));
+    if (nextFire === null) break;
+    const next = nextFire.getTime();
+    if (next - previous < WORKER_SCHEDULE_MIN_INTERVAL_MS) {
+      throw new HttpError(400, 'worker schedules require an interval of at least 1 minute');
+    }
+    previous = next;
   }
 }
 
