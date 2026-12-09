@@ -3,6 +3,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { type BuiltSite, buildAndServe } from './demo-server';
 import { pressOpenCoordinator } from './helpers.js';
 
+
+test.describe.configure({ mode: 'serial' });
 const SITE_URL = 'https://cairn.xmon.me';
 
 const DEMO = {

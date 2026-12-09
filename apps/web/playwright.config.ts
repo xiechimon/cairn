@@ -7,7 +7,7 @@ const lease = await admitTestRun();
 const workers = slotWorkerBudget(lease) ?? undefined;
 const resources = lease === null ? null : slotResources(lease.slot, { ...process.env, E2E_PORT: process.env.E2E_PORT ?? '8399' });
 const PORT = resources?.port ?? Number(process.env.E2E_PORT ?? 8399);
-const buildFlags = resources ? `--outDir ${JSON.stringify(resources.distDir)}` : '';
+const distArg = resources ? `--distDir ${JSON.stringify(resources.distDir)}` : '';
 if (resources && lease) {
   process.env.E2E_DIST_DIR = resources.distDir;
   if (process.env.TEST_WORKER_INDEX === undefined) {
@@ -20,7 +20,7 @@ if (resources && lease) {
 export default defineConfig({
   testDir: './e2e',
   globalSetup: './e2e/port-holder-guard.ts',
-  fullyParallel: false,
+  fullyParallel: true,
   retries: 0,
   workers,
   use: {
@@ -31,7 +31,7 @@ export default defineConfig({
     video: process.env.CAIRN_E2E_VIDEO ? 'on' : 'off',
   },
   webServer: {
-    command: `pnpm exec vite build --mode fixture ${buildFlags} --emptyOutDir && pnpm exec vite preview ${buildFlags} --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `node ../../scripts/e2e-web-server.mjs --port ${PORT} ${distArg}`,
     url: `http://127.0.0.1:${PORT}/app`,
     reuseExistingServer: lease === null,
     timeout: 120_000,

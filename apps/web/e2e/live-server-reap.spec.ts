@@ -7,6 +7,8 @@ import { ENV_VARS } from '@cairn/shared';
 import { expect, test } from '@playwright/test';
 import { bootLiveServer } from './live-server';
 
+
+test.describe.configure({ mode: 'serial' });
 const SERVER_DIR = resolve(import.meta.dirname, '..', '..', 'server');
 const SPAWNER = resolve(import.meta.dirname, 'live-server-spawner.ts');
 

@@ -1,6 +1,8 @@
 import { expect, type APIRequestContext, type Page, test } from '@playwright/test';
 import { bootLiveServer, type LiveServer } from './live-server';
 
+
+test.describe.configure({ mode: 'serial' });
 const GATE_TOKEN = 'cairn-e2e-gate-token-0123456789abcdef';
 const FORGED_TAILSCALE_LOGIN = 'xiechimon@github';
 

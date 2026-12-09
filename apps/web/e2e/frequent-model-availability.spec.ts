@@ -2,6 +2,8 @@ import { expect, request, test, type APIRequestContext, type Locator, type Page 
 import { LOBEHUB_MONO } from '../src/icons/lobehub-mono.js';
 import { bootLiveServer, type LiveServer } from './live-server';
 
+
+test.describe.configure({ mode: 'serial' });
 let server: LiveServer;
 let api: APIRequestContext;
 let teamId: string;

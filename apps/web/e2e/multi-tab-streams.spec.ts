@@ -1,6 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { bootLiveServer } from './live-server';
 
+
+test.describe.configure({ mode: 'serial' });
 const TAB_COUNT = 7;
 const STREAM_PATH = /\/api\/teams\/[^/]+\/stream(?:\?|$)/;
 

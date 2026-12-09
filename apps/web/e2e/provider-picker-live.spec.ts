@@ -2,6 +2,8 @@ import { ENV_VARS } from '@cairn/shared';
 import { expect, type Page, test } from '@playwright/test';
 import { bootLiveServer, type LiveServer } from './live-server';
 
+
+test.describe.configure({ mode: 'serial' });
 async function openPicker(page: Page, server: LiveServer) {
   await page.goto(`${server.base}/app/settings/routing`);
   await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '添加服务商' }).click();
