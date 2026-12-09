@@ -28,6 +28,10 @@ function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+function shortTempDir(prefix: string): string {
+  return mkdtempSync(join('/tmp', prefix));
+}
+
 function cleanupTempDir(path: string): void {
   rmSync(path, { recursive: true, force: true });
 }
@@ -213,7 +217,7 @@ describe('credential-free MCP config', () => {
 
 describe('host-tools socket hardening', () => {
   test('creates short configured sockets in a 0700 directory and chmods the socket 0600', async () => {
-    const directory = tempDir('oar-runtime-short-');
+    const directory = shortTempDir('oar-runtime-short-');
     const bridge = await startHostToolsBridge({
       directory,
       sessionId: 'short-session',
@@ -254,14 +258,17 @@ describe('host-tools socket hardening', () => {
   });
 
   test('uses Buffer.byteLength for multibyte UTF-8 paths near the 108B sun_path boundary', async () => {
-    const root = tempDir('oar-runtime-utf8-');
-    // 25 CJK chars = 75 UTF-8 bytes, so total configured path is <= 100 chars in .length
-    // but > 100 bytes in Buffer.byteLength (must fall back to /tmp/cairn-mcp-<hash>.sock).
-    const directory = join(root, '中'.repeat(25));
+    const root = shortTempDir('oar-runtime-utf8-');
+    // One CJK character adds two UTF-8 bytes without adding to string length; size the ASCII
+    // padding from this run's base directory so the configured path stays at 99 chars but 101 bytes.
+    const socketFileName = 'ht-aaaaaaaaaaaa.sock';
+    const asciiPaddingLength = 99 - root.length - socketFileName.length - 3;
+    expect(asciiPaddingLength).toBeGreaterThan(0);
+    const directory = join(root, `中${'a'.repeat(asciiPaddingLength)}`);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
-    const sampleConfigured = join(directory, 'ht-aaaaaaaaaaaa.sock');
-    expect(sampleConfigured.length).toBeLessThanOrEqual(100);
-    expect(Buffer.byteLength(sampleConfigured)).toBeGreaterThan(100);
+    const sampleConfigured = join(directory, socketFileName);
+    expect(sampleConfigured.length).toBe(99);
+    expect(Buffer.byteLength(sampleConfigured)).toBe(101);
 
     const bridge = await startHostToolsBridge({ directory, sessionId: 'utf8-session', tools: [] });
     try {

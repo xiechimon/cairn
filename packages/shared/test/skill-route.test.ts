@@ -46,11 +46,11 @@ describe('reminder intent (time expression + reminder-verb dual signal)', () => 
     ]);
     expect(hint?.ruleId).toBe('reminder');
     expect(hint?.skills).toEqual([]);
-    expect(hint?.toolHint).toContain('set_wake');
+    expect(hint?.toolHint).toContain('automations');
   });
   it('reminder-kind skills installed -> both the skill and the built-in capability named', () => {
     const hint = suggestSkillsForMessage('明早 9 点提醒我', installed);
-    expect(hint?.toolHint).toContain('set_wake');
+    expect(hint?.toolHint).toContain('automations');
   });
 });
 
@@ -81,7 +81,7 @@ describe('suggestion-section copy (mis-trigger reversible: always a suggestion)'
     const section = formatSkillRouteSection(hint as SkillRouteHint);
     expect(section).toContain('morning-reminder');
     expect(section).toContain('定时提醒与日程通知');
-    expect(section).toContain('set_wake');
+    expect(section).toContain('automations');
     expect(section).toMatch(/核对|不切合.*忽略|仅建议/);
   });
   it('null from normal conversation produces no section', () => {

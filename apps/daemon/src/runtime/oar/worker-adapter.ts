@@ -142,7 +142,9 @@ export type OarReportSessionStatus = (input: MachineOarSessionStatusBody) => Pro
 export interface OarWorkerHostToolsBridgeOptions {
   /** Runner-private directory that will hold the 0600 host-tools socket. */
   readonly directory: string;
-  readonly tools: readonly HostToolDefinition[];
+  readonly tools?: readonly HostToolDefinition[];
+  /** Builds session-bound tools after the dispatched worker facts (notably cwd) are known. */
+  readonly createTools?: (input: OarWorkerRunInput) => readonly HostToolDefinition[];
   /** Runner executable the runtime spawns, e.g. `cairn`. */
   readonly runnerCommand: string;
   /** Arguments before the fixed `--socket <path>` pair; defaults to `["mcp-bridge"]`. */
@@ -426,10 +428,11 @@ export async function runOarWorkerSession(
     const mcpServers = buildCredentialFreeMcpServers(options.mcpServers ?? []);
     const bridgeOptions = options.hostToolsBridge;
     if (bridgeOptions !== undefined) {
+      const hostTools = bridgeOptions.createTools?.(input) ?? bridgeOptions.tools ?? [];
       hostToolsBridge = await startHostToolsBridge({
         directory: bridgeOptions.directory,
         sessionId: input.sessionId,
-        tools: bridgeOptions.tools,
+        tools: hostTools,
         ...(bridgeOptions.serverName !== undefined ? { serverName: bridgeOptions.serverName } : {}),
       });
       mcpServers.push(

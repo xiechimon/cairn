@@ -608,16 +608,21 @@ describe('OAR worker host-tools bridge', () => {
         },
       ];
 
+      const factoryInputs: unknown[] = [];
       const result = await runOarWorkerSession(DISPATCH, {
         ...adapterOptions(harness),
         hostToolsBridge: {
           directory,
           runnerCommand: '/opt/cairn/cairn-runner',
-          tools,
+          createTools: (input) => {
+            factoryInputs.push(input);
+            return tools;
+          },
         },
       });
 
       expect(result.status).toBe('completed');
+      expect(factoryInputs).toEqual([DISPATCH]);
       expect(harness.openedOptions).toHaveLength(1);
       const opened = harness.openedOptions[0];
       if (opened === undefined) throw new Error('the adapter never opened a session');

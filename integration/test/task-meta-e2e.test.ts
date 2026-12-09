@@ -71,7 +71,10 @@ describe('spec 15 untitled tasks without category vocabulary (live UI → wire �
     });
     await page.goto(projectTasksUrl(server.url, projectId));
     await openPanelTask(page, '394 占位标题探针');
-    await pexpect(page.getByTestId('side-chat')).toBeVisible({ timeout: 15_000 });
-    await pexpect(page.locator('.fresh-tags')).toHaveCount(0);
+    // OAR vNext replaced the retired side-chat/detail page with the task stream view.
+    await pexpect(page.getByTestId('task-stream-view')).toBeVisible({ timeout: 15_000 });
+    await pexpect(page.getByTestId('task-stream-title')).toHaveText('394 占位标题探针');
+    // Tags were retired product-wide; the task detail exposes no tag-add surface.
+    await pexpect(page.locator('.fresh-tags, [data-testid*="tag-add"]')).toHaveCount(0);
   }, 180_000);
 });

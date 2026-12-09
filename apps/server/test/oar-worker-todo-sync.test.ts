@@ -126,6 +126,12 @@ function wakePrompts(s: TestServer): string[] {
     .map((row) => row.content);
 }
 
+function wakePromptFor(s: TestServer, todoId: string): string {
+  const prompt = wakePrompts(s).find((content) => content.includes(`todo:${todoId}`));
+  if (prompt === undefined) throw new Error(`missing wake prompt for todo:${todoId}`);
+  return prompt;
+}
+
 describe('OAR worker lifecycle sync', () => {
   test('a completed worker moves its todo to done and wakes the Coordinator with the result text', async () => {
     const s = bootServer({ authToken: 'owner-token-worker-todo-sync' });
@@ -416,7 +422,7 @@ describe('OAR worker lifecycle sync', () => {
     ]);
     expect(app1.status).toBe(200);
     await setStatus(s, token, task1.workerSessionId, 'completed');
-    const wake1 = wakePrompts(s).at(-1) ?? '';
+    const wake1 = wakePromptFor(s, task1.id);
     expect(wake1).not.toContain('INTERMEDIATE_CHATTER_1');
     expect(wake1).toContain('| PID | RSS | CMD |');
     expect(wake1).toContain('END_OF_6K_REPORT');
@@ -429,7 +435,7 @@ describe('OAR worker lifecycle sync', () => {
       { oarSeq: 0, at: 1, kind: 'assistant', payload: { text: huge } },
     ]);
     await setStatus(s, token, task2.workerSessionId, 'completed');
-    const wake2 = wakePrompts(s).at(-1) ?? '';
+    const wake2 = wakePromptFor(s, task2.id);
     expect(wake2).toContain('HEAD_TABLE_START');
     expect(wake2).toContain('TAIL_CONCLUSION_END');
     expect(wake2).toContain(`inspect_task sessionId=${task2.workerSessionId}`);

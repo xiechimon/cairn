@@ -242,7 +242,9 @@ test('server dispatch keeps appendSystemPrompt across machine SSE and the daemon
       appendSystemPrompt: expected,
     });
     expect(fakeRuntime.openedOptions[0]).not.toHaveProperty('systemPrompt');
-    expect(fakeSession.disposed).toBe(true);
+    // OAR vNext keeps a completed worker session warm-idle for follow-ups; the
+    // keepalive TTL disposes it later, so it is still live at this point.
+    expect(fakeSession.disposed).toBe(false);
   } finally {
     await stream.dispose();
     await server.close();

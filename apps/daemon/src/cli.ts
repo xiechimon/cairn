@@ -42,7 +42,11 @@ import { applyServiceEnv, realServiceHost } from './runner-service.js';
 import { productionOarLifecycleOptions } from './runtime/oar/lifecycle-store.js';
 import type { HostToolDefinition } from './runtime/oar/mcp.js';
 import { runStdioMcpBridge } from './runtime/oar/mcp-bridge.js';
-import { type OarWorkerAdapterOptions, runOarWorkerSession } from './runtime/oar/worker-adapter.js';
+import {
+  type OarWorkerAdapterOptions,
+  type OarWorkerRunInput,
+  runOarWorkerSession,
+} from './runtime/oar/worker-adapter.js';
 import {
   classifyRunnerInstall,
   readRunnerReleaseVersion,
@@ -116,6 +120,8 @@ export interface OarWorkerRuntimeOptions {
   readonly runnerArgs?: readonly string[];
   /** Tools the runner hosts on the private socket; empty until worker host tools land. */
   readonly tools?: readonly HostToolDefinition[];
+  /** Session-bound host-tool factory; preferred when a tool depends on the dispatched cwd. */
+  readonly createTools?: (input: OarWorkerRunInput) => readonly HostToolDefinition[];
 }
 
 export interface OarWorkerRuntimeWiring {
@@ -137,6 +143,7 @@ export function buildOarWorkerRuntime(options: OarWorkerRuntimeOptions): OarWork
       hostToolsBridge: {
         directory: join(options.home, 'oar', 'host-tools'),
         tools: options.tools ?? [],
+        ...(options.createTools !== undefined ? { createTools: options.createTools } : {}),
         runnerCommand: options.runnerCommand,
         ...(options.runnerArgs !== undefined ? { runnerArgs: options.runnerArgs } : {}),
       },
@@ -201,9 +208,10 @@ function workerToolTransport(config: DaemonConfig, paths: StatePaths): WorkerToo
 }
 
 /** The three core Worker HostTools mounted on the runner-private OAR host-tools bridge. */
-export function buildWorkerHostTools(
+export function createOarHostTools(
   config: DaemonConfig,
   paths: StatePaths,
+  worktreeCwd: string,
 ): readonly HostToolDefinition[] {
   const transport = workerToolTransport(config, paths);
   const requestIdOf = (args: Readonly<Record<string, unknown>>): string =>
@@ -292,9 +300,11 @@ export function buildWorkerHostTools(
           caption: { type: 'string', maxLength: 2000 },
         },
         required: ['path'],
+        additionalProperties: false,
       },
       invoke: async (args) => {
-        const prepared = prepareFileAttachment(process.cwd(), args);
+        if ('cwd' in args) throw new Error('attach_file cwd is pinned by the worker session');
+        const prepared = prepareFileAttachment(worktreeCwd, args);
         const result = await transport.post<{
           id: string;
           key: string;
@@ -328,7 +338,7 @@ export function foregroundRunnerOptions(
       home: input.paths.home,
       runnerCommand: runner.command,
       runnerArgs: runner.args,
-      tools: buildWorkerHostTools(input.config, input.paths),
+      createTools: (worker) => createOarHostTools(input.config, input.paths, worker.cwd),
     }),
   };
 }

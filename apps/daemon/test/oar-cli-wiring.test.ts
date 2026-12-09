@@ -178,7 +178,13 @@ describe('daemon CLI OAR worker wiring', () => {
     // The same CLI entrypoint is respawned as the credential-free stdio bridge.
     expect(bridge?.runnerArgs?.at(-1)).toBe('mcp-bridge');
     expect(bridge?.runnerArgs).toContain(process.argv[1]);
-    expect(bridge?.tools.map((tool) => tool.name)).toEqual([
+    const sessionTools = bridge?.createTools?.({
+      sessionId: 'session-cwd-binding',
+      runEpoch: 1,
+      prompt: 'Inspect the repository',
+      cwd: '/tmp/project',
+    });
+    expect(sessionTools?.map((tool) => tool.name)).toEqual([
       'ask_user',
       'request_approval',
       'attach_file',

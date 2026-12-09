@@ -306,7 +306,14 @@ export async function relayOarWorkerInput(
   const row = sessionRow(deps.db, sessionId);
   if (!row || row.teamId !== deps.teamId) throw notFound(`OAR session ${sessionId}`);
   if (row.machineId === null) throw new HttpError(409, 'OAR session has no runner.');
-  if (!['opening', 'active'].includes(row.status)) {
+  // A worker blocked on a question or approval is still live: answering it relays
+  // through this same channel (see sendOarControlInput in routes-chief.ts). Only
+  // settled sessions refuse owner input.
+  if (
+    ['completed', 'failed', 'disposed', 'warm_idle', 'parked_offline', 'rate_limited'].includes(
+      row.status,
+    )
+  ) {
     throw new HttpError(409, `OAR session is ${row.status}.`);
   }
   const event = machineOarWorkerInputEventSchema.parse({
@@ -321,6 +328,9 @@ export async function relayOarWorkerInput(
     !deps.machineHub.sendToMachine(row.machineId, event)
   ) {
     throw new HttpError(409, 'Runner is offline.');
+  }
+  if (row.status !== 'active' && row.status !== 'opening') {
+    await deps.store.updateSessionStatus({ sessionId, status: 'active' });
   }
   return { ok: true };
 }

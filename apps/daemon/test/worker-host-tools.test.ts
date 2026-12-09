@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { buildWorkerHostTools } from '../src/cli.js';
+import { createOarHostTools } from '../src/cli.js';
 import type { DaemonConfig } from '../src/config.js';
 import type { HostToolDefinition } from '../src/runtime/oar/mcp.js';
 import { statePaths } from '../src/state.js';
@@ -66,17 +66,15 @@ function toolOf(tools: readonly HostToolDefinition[], name: string): HostToolDef
 describe('worker HostTools', () => {
   test('mounts exactly ask_user, request_approval and attach_file', () => {
     const { config, paths } = fixture();
-    expect(buildWorkerHostTools(config, paths).map((tool) => tool.name)).toEqual([
-      'ask_user',
-      'request_approval',
-      'attach_file',
-    ]);
+    expect(createOarHostTools(config, paths, paths.workspacesDir).map((tool) => tool.name)).toEqual(
+      ['ask_user', 'request_approval', 'attach_file'],
+    );
   });
 
   test('ask_user posts a validated question card with machine auth', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(buildWorkerHostTools(config, paths), 'ask_user');
+    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'ask_user');
 
     const result = await tool.invoke({
       requestId: 'req-1',
@@ -108,7 +106,7 @@ describe('worker HostTools', () => {
   test('request_approval posts an approval card', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(buildWorkerHostTools(config, paths), 'request_approval');
+    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'request_approval');
 
     await tool.invoke({ requestId: 'req-2', text: 'Deploy to production?' });
 
@@ -124,10 +122,9 @@ describe('worker HostTools', () => {
     const { calls } = capturePosts();
     mkdirSync(paths.workspacesDir, { recursive: true });
     writeFileSync(join(paths.workspacesDir, 'notes.md'), 'hello, cairn\n');
-    const tool = toolOf(buildWorkerHostTools(config, paths), 'attach_file');
+    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
 
     const result = await tool.invoke({
-      cwd: paths.workspacesDir,
       path: 'notes.md',
       caption: 'notes',
     });
@@ -139,14 +136,20 @@ describe('worker HostTools', () => {
     expect(JSON.parse(String(result))).toMatchObject({ ok: true });
   });
 
-  test('attach_file rejects paths outside the worktree before posting', async () => {
+  test('attach_file rejects traversal and caller-supplied cwd before posting', async () => {
     const { config, paths } = fixture();
     const { calls } = capturePosts();
-    const tool = toolOf(buildWorkerHostTools(config, paths), 'attach_file');
+    mkdirSync(paths.workspacesDir, { recursive: true });
+    writeFileSync(join(paths.workspacesDir, 'notes.md'), 'inside\n');
+    writeFileSync(join(paths.home, 'secret.txt'), 'outside\n');
+    const tool = toolOf(createOarHostTools(config, paths, paths.workspacesDir), 'attach_file');
 
-    await expect(
-      tool.invoke({ cwd: paths.workspacesDir, path: '../secret.txt' }),
-    ).rejects.toThrow();
+    expect(tool.inputSchema.properties).not.toHaveProperty('cwd');
+    expect(tool.inputSchema.additionalProperties).toBe(false);
+    await expect(tool.invoke({ path: '../secret.txt' })).rejects.toThrow(/outside.*worktree/i);
+    await expect(tool.invoke({ path: 'notes.md', cwd: paths.home })).rejects.toThrow(
+      /cwd.*pinned/i,
+    );
     expect(calls).toHaveLength(0);
   });
 });
