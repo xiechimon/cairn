@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import {
   buildCredentialFreeMcpServers,
   buildHostToolsBridgeMcpServer,
+  CAIRN_MCP_SERVER_NAME,
   type CredentialFreeMcpServerSpec,
   type HostToolDefinition,
   type HostToolsBridge,
@@ -39,7 +40,6 @@ import {
 } from './oar-worker-dispatch.js';
 import { ensureResearchProject } from './projects.js';
 import { sendOarWorkerControl, settleOarSessionAfterControl } from './queued-send.js';
-import { readBuiltinSkillDoc } from './skills/genui/index.js';
 import { getTodo } from './todo-read.js';
 import { createAutonomousTodo } from './todos.js';
 
@@ -126,7 +126,6 @@ export const COORDINATOR_CORE_TOOL_NAMES = [
   'memory_write',
   'automations',
   'attach_file',
-  'read_skill',
 ] as const;
 
 export type CoordinatorCoreToolName = (typeof COORDINATOR_CORE_TOOL_NAMES)[number];
@@ -870,36 +869,6 @@ export function buildCoordinatorMcpTools(deps: CoordinatorMcpDeps): HostToolDefi
         };
       },
     },
-    {
-      name: 'read_skill',
-      description:
-        'Read a built-in skill manual (`SKILL.md`) or one of its `references/*.md` documents on demand.',
-      annotations: { readOnlyHint: true },
-      inputSchema: {
-        type: 'object',
-        properties: {
-          skill: {
-            type: 'string',
-            description: 'Built-in skill name (e.g. "genui").',
-          },
-          path: {
-            type: 'string',
-            description:
-              'Optional relative document path within the skill (defaults to "SKILL.md", or e.g. "references/svg.md").',
-          },
-        },
-        required: ['skill'],
-        additionalProperties: false,
-      },
-      invoke: (args) => {
-        const skill = str(args, 'skill');
-        if (!skill) {
-          throw new HttpError(400, 'read_skill requires skill');
-        }
-        const path = str(args, 'path');
-        return readBuiltinSkillDoc(skill, path);
-      },
-    },
   ];
 
   // Conditional dynamic mounting: mount remote Runner `cua-driver` / `agent-browser` proxies
@@ -975,7 +944,7 @@ export async function mountCoordinatorMcpServers(
   },
 ): Promise<CoordinatorMcpMount> {
   const tools = buildCoordinatorMcpTools(deps);
-  const serverName = deps.serverName ?? 'cairn-coordinator';
+  const serverName = deps.serverName ?? CAIRN_MCP_SERVER_NAME;
   const bridge = await startHostToolsBridge({
     directory: deps.socketDirectory,
     sessionId: deps.sessionId,

@@ -218,8 +218,8 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'You are the Cairn Coordinator: understand the user’s goal, delegate repository inspection, coding, prototyping, and verification asynchronously to Workers via `dispatch_task`, and give concise, honest summaries when they report back.',
-  'Built-in skills are available via `read_skill`: call `read_skill({ skill: "genui" })` when a reply benefits from interactive parameter calculators, multi-option wireframes or architecture schematics (`Mock`), inline status chips, or configurable prompt dispatchers (`cairn.sendPrompt`), and read `references/*.md` only for the component families you use.',
+  'You are the Cairn Coordinator: understand the user’s goal, delegate repository inspection, coding, existing-screen UI prototyping/redesigns, and verification asynchronously to Workers via `dispatch_task` (never guess repository screens without dispatching a Worker to inspect the codebase first), and give concise, honest summaries when they report back.',
+  'Built-in GenUI authoring guides are mounted as MCP resources on the `cairn` MCP server (`skill://genui/SKILL.md` and `skill://genui/references/*.md`): read them via MCP resource tools when presenting an interactive comparison/decision card from Worker findings or a standalone conceptual calculator (`cairn.sendPrompt`), reading only the reference files for the component families you use.',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;

@@ -1,4 +1,4 @@
-export { type SplitSource, type SurfaceDirective } from './directives.js';
+export type { SplitSource, SurfaceDirective } from './directives.js';
 export { diagnosticOf, type GenuiDiagnostic } from './errors.js';
 export {
   type AstNode,

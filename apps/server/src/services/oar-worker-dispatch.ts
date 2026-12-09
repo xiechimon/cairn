@@ -227,9 +227,12 @@ function recordDispatchMetadata(
   }
 }
 
-const HTML_PROTOTYPE_PROMPT_RE = /html|prototype|mockup|原型|交互页/i;
-const HTML_PROTOTYPE_WORKER_NOTE =
-  'When delivering an interactive HTML prototype via attach_file, make it self-contained for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.';
+const UI_PROTOTYPE_PROMPT_RE =
+  /html|prototype|mockup|wireframe|genui|原型|交互页|线框|布局方案|方案对比/i;
+const UI_PROTOTYPE_WORKER_NOTE = [
+  'For interactive wireframes, multi-option `<Tabs>` + `<Mock>` layout comparisons, or calculators, read `skill://genui/SKILL.md` (and needed `skill://genui/references/*.md`) from the `cairn` MCP server resources and emit a ```genui block in your reply.',
+  'When delivering a standalone self-contained HTML prototype via `attach_file`, size it for a ~1000px full-bleed canvas with ~48px top-right clearance for the floating expand control.',
+].join(' ');
 
 export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWorkerDispatchInput) {
   const dispatch = await coalesceClientMessage(
@@ -273,10 +276,10 @@ export async function dispatchOarWorker(deps: OarWorkerDispatchDeps, body: OarWo
               projectId,
             });
       const baseAppendPrompt = promptContext?.appendSystemPrompt ?? null;
-      const appendSystemPrompt = HTML_PROTOTYPE_PROMPT_RE.test(body.prompt)
+      const appendSystemPrompt = UI_PROTOTYPE_PROMPT_RE.test(body.prompt)
         ? baseAppendPrompt === null
-          ? HTML_PROTOTYPE_WORKER_NOTE
-          : `${baseAppendPrompt}\n\n${HTML_PROTOTYPE_WORKER_NOTE}`
+          ? UI_PROTOTYPE_WORKER_NOTE
+          : `${baseAppendPrompt}\n\n${UI_PROTOTYPE_WORKER_NOTE}`
         : baseAppendPrompt;
       const env = workerDispatchEnv(deps.db, deps.secretBox, deps.teamId, projectId);
       const event = machineOarWorkerEventSchema.parse({

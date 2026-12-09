@@ -166,7 +166,7 @@ describe('credential-free host-tools MCP config', () => {
         socketPath: bridge.socketPath,
       });
       expect(config).toEqual({
-        name: 'cairn-hosttools',
+        name: 'cairn',
         command: '/opt/cairn/cairn-runner',
         args: ['mcp-bridge', '--socket', bridge.socketPath],
       });
@@ -246,7 +246,7 @@ describe('stdio mcp-bridge sanitization', () => {
       expect((await peer.response(1)).result).toMatchObject({
         protocolVersion: '2024-11-05',
         capabilities: { tools: {} },
-        serverInfo: { name: 'cairn-hosttools' },
+        serverInfo: { name: 'cairn' },
       });
 
       peer.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });

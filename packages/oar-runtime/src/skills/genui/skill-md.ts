@@ -132,10 +132,10 @@ Build passed <Icon name="circle-check" color="success" /> · Deploy <Badge tone=
 | \`Mock\` | Declarative wireframe & schematic DSL | \`w\`, \`h\`, \`pad\`, \`gap\`; \`Mock:Col\`, \`Mock:Row\`, \`Mock:Box\`, \`Mock:Cell\`, \`Mock:Lines\` |
 | \`svg\` | Confined vector geometry | \`viewBox\`; \`g\`, \`rect\`, \`circle\`, \`ellipse\`, \`line\`, \`polyline\`, \`polygon\`, \`path\`, \`svg:text\`, \`svg:tspan\` |
 
-Read on demand via \`read_skill\` for the component families in use:
+Read on demand via MCP resources on the \`cairn\` server for the component families in use:
 
-- \`read_skill({ skill: "genui", path: "references/expressions.md" })\` — JSX expressions, conditionals, list mapping, state persistence, \`cairn.*\` capabilities.
-- \`read_skill({ skill: "genui", path: "references/layout-text.md" })\` — \`Card\`, \`Row\`, \`Column\`, \`Divider\`, \`Spacer\`, \`Text\`, \`Heading\`, \`Badge\`, \`Icon\`.
-- \`read_skill({ skill: "genui", path: "references/controls.md" })\` — \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`, \`Tabs\`.
-- \`read_skill({ skill: "genui", path: "references/svg.md" })\` — \`mermaid\` vs \`Mock\` vs \`svg\`, proportional measurement, greyscale hierarchy, worked schematics.
+- \`skill://genui/references/expressions.md\` — JSX expressions, conditionals, list mapping, state persistence, \`cairn.*\` capabilities.
+- \`skill://genui/references/layout-text.md\` — \`Card\`, \`Row\`, \`Column\`, \`Divider\`, \`Spacer\`, \`Text\`, \`Heading\`, \`Badge\`, \`Icon\`.
+- \`skill://genui/references/controls.md\` — \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`, \`Tabs\`.
+- \`skill://genui/references/svg.md\` — \`mermaid\` vs \`Mock\` vs \`svg\`, proportional measurement, greyscale hierarchy, worked schematics.
 `;

@@ -457,4 +457,87 @@ describe('stdio MCP bridge toolSummary sanitization', () => {
       cleanupTempDir(directory);
     }
   });
+
+  test('defaults server name to cairn and serves built-in genui MCP resources & instructions', async () => {
+    const directory = shortTempDir('oar-runtime-res-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'resources-session',
+      tools: [echoTool([])],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      expect(bridge.serverName).toBe('cairn');
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'init',
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'pi', version: '1.8.0' },
+        },
+      });
+      const init = await peer.response('init');
+      expect(init.result).toMatchObject({
+        serverInfo: { name: 'cairn' },
+        capabilities: { tools: {}, resources: {} },
+        instructions: expect.stringContaining('skill://genui/SKILL.md'),
+      });
+
+      peer.send({ jsonrpc: '2.0', id: 'list-res', method: 'resources/list' });
+      const listed = (await peer.response('list-res')).result as {
+        resources: Array<{ uri: string; mimeType?: string }>;
+      };
+      expect(listed.resources.map((r) => r.uri)).toEqual([
+        'skill://genui/SKILL.md',
+        'skill://genui/references/controls.md',
+        'skill://genui/references/expressions.md',
+        'skill://genui/references/layout-text.md',
+        'skill://genui/references/svg.md',
+      ]);
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'read-skill',
+        method: 'resources/read',
+        params: { uri: 'skill://genui/SKILL.md' },
+      });
+      const skillDoc = (await peer.response('read-skill')).result as {
+        contents: Array<{ uri: string; mimeType?: string; text: string }>;
+      };
+      expect(skillDoc.contents[0]?.uri).toBe('skill://genui/SKILL.md');
+      expect(skillDoc.contents[0]?.mimeType).toBe('text/markdown');
+      expect(skillDoc.contents[0]?.text).toContain('cairn.sendPrompt');
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'read-svg',
+        method: 'resources/read',
+        params: { uri: 'skill://genui/references/svg.md' },
+      });
+      const svgDoc = (await peer.response('read-svg')).result as {
+        contents: Array<{ uri: string; text: string }>;
+      };
+      expect(svgDoc.contents[0]?.text).toContain('<Mock');
+
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'read-missing',
+        method: 'resources/read',
+        params: { uri: 'skill://genui/references/nonexistent.md' },
+      });
+      expect((await peer.response('read-missing')).error).toBeDefined();
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
 });

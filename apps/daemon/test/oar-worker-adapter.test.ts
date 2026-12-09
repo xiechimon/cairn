@@ -635,7 +635,7 @@ describe('OAR worker host-tools bridge', () => {
         throw new Error('expected a stdio MCP server on open');
       }
       expect(server).toMatchObject({
-        name: 'cairn-hosttools',
+        name: 'cairn',
         command: '/opt/cairn/cairn-runner',
       });
       const args = [...(server.args ?? [])];
