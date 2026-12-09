@@ -133,14 +133,8 @@ export function channelStream(
   fallback: string,
   fresh: boolean,
   recoverGreeting = false,
-  hasEarlier = false,
 ): ChiefStreamItem[] {
-  if (recoverGreeting) return [...stream];
-  if (stream.some((item) => item.kind === 'user')) {
-    return !hasEarlier && stream[0]?.kind === 'user'
-      ? [{ kind: 'robot', markdown: fallback, seconds: '' }, ...stream]
-      : [...stream];
-  }
+  if (recoverGreeting || stream.some((item) => item.kind === 'user')) return [...stream];
   const opening = stream.filter((item) => item.kind !== 'error');
   if (opening.length > 0) return opening;
   const failed = opening.length < stream.length;
@@ -630,16 +624,8 @@ export function HomeC({
             channelGreeting,
             surface.chiefFresh,
             surface.onRetryGreeting !== undefined,
-            chiefData.hasEarlier === true,
           ),
-    [
-      chiefData.stream,
-      chiefData.hasEarlier,
-      archived,
-      channelGreeting,
-      surface.chiefFresh,
-      surface.onRetryGreeting,
-    ],
+    [chiefData.stream, archived, channelGreeting, surface.chiefFresh, surface.onRetryGreeting],
   );
   const browserDot = useBrowserDot(stream, agentBrowser, pane === 'browser');
   const [only, ...rest] = stream;

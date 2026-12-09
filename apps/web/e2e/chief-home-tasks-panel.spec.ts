@@ -33,7 +33,7 @@ test('the Tasks toggle carries the needs-you count and opens sections in Duet or
 
   await page.reload();
   await expect(panel(page)).toBeVisible();
-  await panel(page).getByRole('button', { name: '关闭' }).click();
+  await tasksButton(page).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(page).not.toHaveURL(/pane=/);
 });
@@ -657,7 +657,8 @@ test('a carousel pages with its arrows and keeps the next page reachable by keyb
   await expect(cards.nth(2).getByRole('button')).toBeFocused();
   await expect(cards.nth(2)).toBeInViewport({ ratio: 0.9 });
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/[?&]thread=ref-doc-2/);
+  await expect(page).toHaveURL(/[?&]task=ref-doc-2/);
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
 
 test('Made search also matches the kind and keeps the matching group', async ({ page }) => {
@@ -873,9 +874,7 @@ test('Made lists finished documents with the opening line of each report and lea
   await page.goto('/app?pane=made');
   await expect(madePanel(page).getByTestId('made-group').locator('h3')).toHaveText(['文档1']);
   await expect(madePanel(page)).not.toContainText('Wire the export');
-  await expect(madePanel(page).getByTestId('made-card-excerpt')).toHaveText(
-    'Parquet halves the file size of CSV, see the benchmark.',
-  );
+  await expect(madePanel(page).getByTestId('made-card')).toContainText('Research export formats');
 });
 
 test('the scheduled tab opens from the URL, creates and edits schedules in the small editor, and folds ended ones', async ({

@@ -121,7 +121,9 @@ for (const viewport of [
         await page.goto(`${HOME}&pane=${pane}`);
         const panel = page.getByRole('complementary', { name });
         await expect(panel).toBeVisible();
-        const head = await panel.locator('[data-panel-head]').boundingBox();
+        const head = await panel
+          .locator(pane === 'tasks' ? '[data-testid="tasks-merged-head"]' : '[data-panel-head]')
+          .boundingBox();
         const menu = await box(page, 'narrow-menu');
         expect(head!.y, pane).toBeGreaterThanOrEqual(menu.y + menu.height);
         const bar = await tabs(page).boundingBox();

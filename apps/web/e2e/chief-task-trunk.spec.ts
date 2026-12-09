@@ -39,7 +39,8 @@ test('a reply that created one task carries one branch above its bubble, and the
   expect(rowBox.y + rowBox.height, 'the branch sits above the reply bubble').toBeLessThanOrEqual(bubbleBox.y);
   expect(Math.abs(rowBox.x - bubbleBox.x), 'rows indent from the bubble edge').toBeLessThanOrEqual(40);
   await refs.click();
-  await expect(page).toHaveURL(new RegExp(`thread=${RUNNING.id}`));
+  await expect(page).toHaveURL(new RegExp(`[?&]task=${RUNNING.id}`));
+  await expect(page).toHaveURL(/[?&]pane=tasks/);
 });
 
 test('three tasks hang off one trunk with a branch each, in the order they were created', async ({ page }) => {

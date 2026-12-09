@@ -89,6 +89,12 @@ export const CHIEF_TOOLS_REMOVED = [
   'set_remote_shell',
   'close_todos',
   'reopen_todos',
+  'schedules',
+  'schedule_todo',
+  'unschedule_todo',
+  'wakes',
+  'set_wake',
+  'clear_wake',
 ] as const;
 
 export const CHIEF_TOOLS_ADDED = [
@@ -103,6 +109,9 @@ export const CHIEF_TOOLS_ADDED = [
   'unarchive_todos',
   'inspect_run',
   'settings',
+  'automations',
+  'memory_search',
+  'memory_write',
 ] as const;
 
 export const CHIEF_TOOL_CATEGORIES = {
@@ -114,7 +123,6 @@ export const CHIEF_TOOL_CATEGORIES = {
     'skills',
     'secrets',
     'mcp_servers',
-    'automations',
     'docs',
     'usage',
     'issues',
@@ -989,7 +997,7 @@ export const CHIEF_REMOTE_TOOLS: readonly RemoteToolDef[] = [
   },
 ];
 
-export const CHIEF_TOOL_COUNT = 44;
+export const CHIEF_TOOL_COUNT = 46;
 
 export const CHIEF_ROUTER_TOOL_NAMES = [
   'open_thread',

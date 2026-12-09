@@ -149,8 +149,12 @@ test('closing the add field returns focus to the button that opened it', async (
 });
 
 test('the panel close and the chief send show their names on hover', async ({ page }) => {
-  await page.goto('/app?scenario=01&pane=tasks');
-  await expectTip(page, panel(page).locator('[data-panel-close]'), '关闭');
+  await page.goto('/app?scenario=01&pane=made');
+  await expectTip(
+    page,
+    page.getByRole('complementary', { name: '成果' }).locator('[data-panel-close]'),
+    '关闭',
+  );
   await expectTip(page, page.getByRole('button', { name: '发送' }), '发送');
 });
 

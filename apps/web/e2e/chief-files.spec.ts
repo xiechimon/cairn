@@ -295,14 +295,12 @@ test('a Coordinator reply with a bare artifact id renders an openable card, not 
   await page.goto('/app');
   const stream = page.getByTestId('chief-stream');
   await expect(stream).not.toContainText('attachment:');
-  const card = page.getByTestId('chat-artifact-card');
-  await expect(card).toContainText('model-picker-context');
-  await expect(card.getByTestId('chat-artifact-meta')).toHaveText('文件 · HTML');
-  await card.click();
+  const inlineHtml = page.getByTestId('chat-artifact-html');
+  await expect(inlineHtml).toBeVisible();
+  await expect(page.getByTestId('chat-artifact-html-frame')).toBeVisible();
+  await page.getByTestId('chat-artifact-html-open').click();
   const panel = page.getByTestId('artifact-panel');
-  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 
-    'model-picker-context.html',
-  );
+  await expect(panel.getByTestId('artifact-name')).toHaveAttribute('data-name', 'model-picker-context.html');
   await expect(panel.getByTestId('artifact-body')).toHaveAttribute('data-kind', 'text');
   await expect(panel.getByTestId('artifact-html-preview')).toBeVisible();
   await expect(panel.getByTestId('design-frame')).toBeVisible();

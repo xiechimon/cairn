@@ -87,9 +87,9 @@ describe('49-item vocabulary', () => {
     ...added,
   ].sort();
 
-  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 50', () => {
+  it('raw key set is exactly 50; live vocabulary = raw - removals - D60 removals + additions = 46', () => {
     expect(rawKeys).toHaveLength(50);
-    expect(CHIEF_TOOL_COUNT).toBe(50);
+    expect(CHIEF_TOOL_COUNT).toBe(46);
     expect(CHIEF_TOOL_COUNT).toBe(
       rawKeys.filter((name) => !removedUnderD60.includes(name)).length -
         removed.length +
@@ -102,8 +102,19 @@ describe('49-item vocabulary', () => {
     expect(CHIEF_REMOTE_TOOLS.map((t) => t.name).sort()).toEqual(expected);
   });
 
-  it('removal registry = delete_skills + set_remote_shell + close_todos + reopen_todos; addition registry = create_skill + update_skill + models + update_memory + search_history + read_history + channel_messages + archive_todos + unarchive_todos + inspect_run + settings + schedule_no_update', () => {
-    expect(removed).toEqual(['delete_skills', 'set_remote_shell', 'close_todos', 'reopen_todos']);
+  it('removal registry and addition registry match OAR vNext tool vocabulary', () => {
+    expect(removed).toEqual([
+      'delete_skills',
+      'set_remote_shell',
+      'close_todos',
+      'reopen_todos',
+      'schedules',
+      'schedule_todo',
+      'unschedule_todo',
+      'wakes',
+      'set_wake',
+      'clear_wake',
+    ]);
     expect(added).toEqual([
       'create_skill',
       'update_skill',
@@ -116,7 +127,9 @@ describe('49-item vocabulary', () => {
       'unarchive_todos',
       'inspect_run',
       'settings',
-      'schedule_no_update',
+      'automations',
+      'memory_search',
+      'memory_write',
     ]);
     for (const name of removed) {
       expect(CHIEF_TOOL_NAMES).not.toContain(name);
@@ -128,11 +141,11 @@ describe('49-item vocabulary', () => {
     }
   });
 
-  it('groups = 19 read + 17 organize + 2 execute + 12 private', () => {
-    expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(19);
-    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(17);
+  it('groups = 18 read + 16 organize + 2 execute + 10 private', () => {
+    expect(CHIEF_TOOL_CATEGORIES.read).toHaveLength(18);
+    expect(CHIEF_TOOL_CATEGORIES.organize).toHaveLength(16);
     expect(CHIEF_TOOL_CATEGORIES.execute).toHaveLength(2);
-    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(12);
+    expect(CHIEF_TOOL_CATEGORIES.private).toHaveLength(10);
   });
 
   it('read side and memory writes are replaySafe (retry budget); other writes are not marked', () => {
@@ -143,8 +156,13 @@ describe('49-item vocabulary', () => {
       expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBeUndefined();
     }
     expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'memories')?.replaySafe).toBe(true);
-    expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === 'wakes')?.replaySafe).toBe(true);
-    for (const name of ['save_memory', 'update_memory', 'delete_memory']) {
+    for (const name of [
+      'save_memory',
+      'update_memory',
+      'delete_memory',
+      'memory_search',
+      'memory_write',
+    ]) {
       expect(CHIEF_REMOTE_TOOLS.find((t) => t.name === name)?.replaySafe, name).toBe(true);
     }
   });
@@ -223,31 +241,22 @@ describe('Coordinator task text contract', () => {
   });
 });
 
-describe('schedule_todo minute contract', () => {
-  const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'schedule_todo');
+describe('automations tool contract', () => {
+  const tool = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'automations');
 
-  it('does not tell the Coordinator a one-off is pinned to quarter hours', () => {
-    expect(tool?.description).not.toContain('00/15/30/45');
-    expect(tool?.description).not.toMatch(/minute steps/i);
-  });
-
-  it('names the any-minute rule the server enforces for a one-off', () => {
-    expect(tool?.description).toMatch(/any minute/);
-  });
-
-  it('points a one-off reminder at set_wake and forbids a duplicate schedule', () => {
-    expect(tool?.description).toContain('set_wake');
-    expect(tool?.description).toMatch(/never create both a wake and a schedule/i);
-  });
-
-  it('set_wake owns one-off reminders and forbids a duplicate schedule', () => {
-    const wake = CHIEF_REMOTE_TOOLS.find((entry) => entry.name === 'set_wake');
-    expect(wake?.description).toContain('do not also create a once schedule');
+  it('documents all actions, trigger kinds, <noop/>, and is not replaySafe', () => {
+    expect(tool).toBeDefined();
+    expect(tool?.description).toContain('list/get/create/update/pause/resume/delete/run_now/runs');
+    expect(tool?.description).toContain(
+      'once/hourly/daily/weekdays/weekly/cron/custom/event/webhook',
+    );
+    expect(tool?.description).toContain('<noop/>');
+    expect(tool?.replaySafe).toBeUndefined();
   });
 });
 
 describe('D60 router tools', () => {
-  it('are six tools outside the 50-item base vocabulary, so the base count stays 50', () => {
+  it('are six tools outside the 46-item base vocabulary, so the base count stays 46', () => {
     expect(CHIEF_ROUTER_TOOL_NAMES).toEqual([
       'open_thread',
       'message_thread',
@@ -257,7 +266,7 @@ describe('D60 router tools', () => {
       'needs_you',
     ]);
     expect(CHIEF_ROUTER_TOOLS.map((t) => t.name)).toEqual([...CHIEF_ROUTER_TOOL_NAMES]);
-    expect(CHIEF_TOOL_COUNT).toBe(50);
+    expect(CHIEF_TOOL_COUNT).toBe(46);
     for (const name of CHIEF_ROUTER_TOOL_NAMES) expect(CHIEF_TOOL_NAMES).not.toContain(name);
   });
 

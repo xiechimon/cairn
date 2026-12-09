@@ -74,20 +74,11 @@ test('a message sent while the running turn lost its runner shows at once and st
     .then((res) => res.body?.getReader().read())
     .catch(() => {});
 
-  const deadTurn = 'dead-turn-step';
-  const crashedAt = Date.now() - 10 * 60_000;
   const db = serverDb();
-  db.prepare(
-    `insert into step (id, buildId, kind, status, machineId, prompt, scopeProjectId, ownerMessageIds, createdAt, claimedAt, lastHeartbeatAt)
-     values (?, ?, 'chief', 'claimed', ?, '看一下任务进度', ?, '[]', ?, ?, ?)`,
-  ).run(deadTurn, channel.id, runner.machineId, project.id, crashedAt, crashedAt, crashedAt);
   db.prepare('update chief_thread set activeRun = ? where id = ?').run(
     JSON.stringify({ phase: 'chief' }),
     channel.id,
   );
-  const stepStatus = (id: string) =>
-    (db.prepare('select status from step where id = ?').get(id) as { status: string } | undefined)
-      ?.status ?? null;
 
   await page.goto(`${server.base}/app?project=${project.id}`);
   const composer = page.getByTestId('home-c').getByTestId('chief-composer-input');
@@ -98,16 +89,15 @@ test('a message sent while the running turn lost its runner shows at once and st
   await expect(page.getByTestId('chief-stream').getByText(text)).toBeVisible({ timeout: 300 });
   await expectDraft(composer).toBe('');
 
-  await expect.poll(() => stepStatus(deadTurn), { timeout: 20_000 }).toBe('stopped');
-  const nextTurn = () =>
+  const nextInput = () =>
     (
       db
         .prepare(
-          `select status from step where buildId = ? and kind = 'chief' and id != ? order by createdAt desc limit 1`,
+          `select state from coordinator_input where threadId = ? order by createdAt desc limit 1`,
         )
-        .get(channel.id, deadTurn) as { status: string } | undefined
-    )?.status ?? 'none';
-  await expect.poll(nextTurn, { timeout: 20_000 }).not.toMatch(/^(none|pending)$/);
+        .get(channel.id) as { state: string } | undefined
+    )?.state ?? 'none';
+  await expect.poll(nextInput, { timeout: 20_000 }).not.toBe('none');
   db.close();
   runnerStream.abort();
 });

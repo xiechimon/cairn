@@ -23,7 +23,6 @@ import {
   isWaitingPhase,
   oarWorkerDispatchRequestSchema,
   oarWorkerInputRequestSchema,
-  parseScheduleAt,
   parseStoredCapabilities,
   SECRET_NAME_PATTERN,
   SECRET_NAME_RULE,
@@ -39,13 +38,11 @@ import { type CommitEffects, runAfterCommit } from '../db/commit-effects.js';
 import {
   attachment,
   build,
-  chief,
   chiefMessage,
   chiefThread,
   machine,
   notification,
   project,
-  schedule,
   session,
   todo,
   tokenUsage,
@@ -63,11 +60,9 @@ import { executeAutomationsTool } from './automations-tool.js';
 import { cancelBuild, requestMerge, stopActiveStepsAfterExit } from './builds.js';
 import {
   addChiefWatch,
-  clearChiefWake,
   insertChiefMessageOnce,
   messageProvenance,
   removeChiefWatches,
-  setChiefWake,
   taskLink,
 } from './chief.js';
 import { channelMessages, isMainChannel, readHistory, searchHistory } from './chief-history.js';
@@ -132,7 +127,7 @@ import {
   turnForcesOutboundApproval,
 } from './report-turn.js';
 import { assertPlatformChangeAllowed, setTodoPlatform } from './routing-rules.js';
-import { isValidTimezone, recordScheduledDelivery, serverTimezone } from './schedules.js';
+import { recordScheduledDelivery } from './schedules.js';
 import { createSecret, deleteSecret, listSecrets, updateSecret } from './secrets.js';
 import { recordLocalSkillUses } from './skill-lifecycle.js';
 import { assertAgentMayChangeSkill, createLocalSkill, updateLocalSkill } from './skills.js';
@@ -204,21 +199,6 @@ function skillAuditActor(ctx: ChiefToolCtx): { type: 'member' | 'agent'; id: str
 }
 
 type Params = Record<string, unknown>;
-
-function coordinatorTimezone(db: Db, chiefId: string): string {
-  return (
-    db.select({ tz: chief.tz }).from(chief).where(eq(chief.id, chiefId)).get()?.tz ??
-    serverTimezone()
-  );
-}
-
-function localTimeAt(params: Params, tz: string): number {
-  if (!isValidTimezone(tz)) throw new HttpError(400, 'invalid schedule timezone');
-  const at = typeof params.at === 'string' ? parseScheduleAt(params.at, nowMs(), tz) : null;
-  if (at === null)
-    throw new HttpError(400, 'invalid params.at: expected a local time YYYY-MM-DDTHH:mm');
-  return at;
-}
 
 function strArr(params: Params, key: string): string[] {
   const v = params[key];

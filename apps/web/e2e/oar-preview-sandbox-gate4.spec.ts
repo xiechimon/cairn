@@ -1,8 +1,7 @@
 import { createServer, type Server } from 'node:http';
-import { chromium, type Browser } from '@playwright/test';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { PREVIEW_SANDBOX, previewSrcdocFor } from '../src/oar/inspector-preview-panel.js';
+import { type Browser, chromium, expect, test } from '@playwright/test';
 import { designSrcdoc, withPreviewCsp } from '../src/board/design/srcdoc.js';
+import { PREVIEW_SANDBOX, previewSrcdocFor } from '../src/oar/inspector-preview-panel.js';
 
 /**
  * Gate 4 (OAR vNext): prove with a real Chromium that the guarded preview
@@ -134,30 +133,6 @@ let port: number;
 let harness: string;
 const exfilRequests: string[] = [];
 
-beforeAll(async () => {
-  server = createServer((request, response) => {
-    if ((request.url ?? '').startsWith('/exfil')) {
-      exfilRequests.push(request.url ?? '');
-      response.writeHead(200, { 'content-type': 'text/plain' });
-      response.end('ok');
-      return;
-    }
-    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    response.end(harness);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no ephemeral port');
-  port = address.port;
-  harness = harnessHtml(withPreviewCsp(adversarialHtml(port)), PREVIEW_SANDBOX);
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-});
-
-afterAll(async () => {
-  await browser?.close();
-  await new Promise<void>((resolve) => server?.close(() => resolve()));
-});
-
 async function runProbes(
   srcdoc: string,
   sandbox: string,
@@ -237,7 +212,33 @@ function expectLockedDown(results: ProbeResults, includeNetwork = true): void {
   expect(results.inlineScriptRan, 'inline preview script must still run').toBe('OK:YES');
 }
 
-describe('Gate 4 sandbox/CSP escape (real Chromium, 实测)', () => {
+test.describe('Gate 4 sandbox/CSP escape (real Chromium, 实测)', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  test.beforeAll(async () => {
+    server = createServer((request, response) => {
+      if ((request.url ?? '').startsWith('/exfil')) {
+        exfilRequests.push(request.url ?? '');
+        response.writeHead(200, { 'content-type': 'text/plain' });
+        response.end('ok');
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(harness);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no ephemeral port');
+    port = address.port;
+    harness = harnessHtml(withPreviewCsp(adversarialHtml(port)), PREVIEW_SANDBOX);
+    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  });
+
+  test.afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+  });
+
   test('sandbox token and generated srcdoc carry the production guards', () => {
     expect(PREVIEW_SANDBOX).toBe('allow-scripts allow-forms allow-downloads');
     expect(PREVIEW_SANDBOX).not.toContain('allow-same-origin');

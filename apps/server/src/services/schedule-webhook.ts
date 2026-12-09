@@ -123,7 +123,7 @@ export function fireScheduleWebhook(
   const result = deps.db.transaction(
     (tx) => {
       const fresh = tx.select().from(schedule).where(eq(schedule.id, row.id)).get();
-      if (!fresh || fresh.kind !== 'webhook' || !fresh.enabled) {
+      if (fresh?.kind !== 'webhook' || !fresh.enabled) {
         return 'ignored' as const;
       }
       const freshDeliveries = fresh.webhookDeliveries ?? [];
