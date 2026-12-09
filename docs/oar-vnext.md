@@ -3,7 +3,11 @@
 > **Status**: Comprehensive architecture & execution plan aligned with owner decisions (2026-12-06). Repository facts below are current as of this date; everything under Phases 0–5 is a target and is not in the tree yet.
 > **Supersedes**: the earlier `hc` Phase 4 cross-machine retirement plan (this plan retires the `hc` PTY path in Phase 3) and the temporary self-use convergence scope freeze.
 > **Reference anchors**: Verified against `@botiverse/oar@0.145.0` contracts/runtimes, `@cpajs/cpa@0.1.0`, and `0xfe-project/eta` (`eta-runtime-oar`, `eta-runtime-acp`, `eta-runtime-kit`, `eta-server`, `eta-harness`, `apps/eta`).
-> **Core Goal**: Build a 24/7 personal general-purpose Agent Desktop Environment (ADE) built on a single control plane (`tw-dev`), star-topology headless Runners, lossless monotonic record streams, unified Coordinator/Worker UI, dependency-stacked Task DAGs, and a thin Tauri 2 shell—retaining Cairn's personal assistant moat (long-term memory, proactivity/restraint, schedules, IM/mail, `cua-driver`, `agent-browser`).
+> **Core Goal**: Build a 24/7 personal general-purpose Agent Desktop Environment (ADE) built on a single control plane (`tw-dev`), star-topology headless Runners, lossless monotonic record streams, unified Coordinator/Worker UI, model-native flat worker orchestration, and a thin Tauri 2 shell—retaining Cairn's personal assistant moat (long-term memory, proactivity/restraint, schedules, IM/mail, `cua-driver`, `agent-browser`).
+> **2026-12-08 / 2026-12-09 Owner Decisions Update (AUTHORITATIVE OVERRIDES)**:
+> - **Section 9** locks Split Durable SSE + HTTP Batch Pump (1A), retires Section 4's static `task_dag` / `task_dag_node` DB engine in favor of model-native flat Harness + coalesced wakes (1B), locks dedicated preview origin + `@xterm/xterm` drawer retiring `ghostty-web` (3A/3B), locks subscription-only auto-failover with paid API-key confirmation gate (4A/4C), and locks `< 150 ms` Web TTI + **Tauri 2** desktop migration (5A/5B).
+> - **Section 10 (2026-12-09)** strictly **BANS `@cpajs/cpa` (`CLIProxyAPI`)** across the entire stack (overriding earlier CPA references in §§1–3 & §8 due to vendor account-ban risk), enforces **First-Principles Pruning (delete unneeded features outright; zero single-consumer fake `packages/*`)**, and locks the Owner's 4 Keep/Cut pruning rulings (~23,800+ LOC additional deletion) + 4 `stablyai/orca` high-value UX/workflow enhancements.
+> - **Section 11 & Section 12 (2026-12-09)** document the **GUI ⇄ TUI Same-Session Exclusive Handoff** design (`--resume <sessionId>` over shared CLI JSONL) and the **Live `tw-dev` / `rex` / `agy` Handoff Runbook**.
 
 ---
 
@@ -248,5 +252,229 @@ Delete `<HcTerminalPane>` (`apps/web/src/board/hc-terminal-pane.tsx`), `apps/web
 | **Gate 3: Question, Approval, Rate-Limit & Task DAG Edge Cases** | 3 | `ask_user` pauses via Host MCP -> forwards directly to owner -> resumes on click; sensitive external MCP tool blocks until approved; rate-limited task enters `rate_limited` with reset time or switch relay; 4-node diamond/stacked DAG across `tw-dev` + `Mac mini` transfers `/git/` refs cleanly, `stale_upstream` aborts downstream on upstream retry, cycles are rejected before dispatch. |
 | **Gate 4: Zero Blank Screens & Strict HTML/React Sandbox** | 4 | Any historical or resumed session opens deterministically from checkpoint + JSONL (0 blank screens); Playwright E2E verifies HTML & compiled TSX previews run inside `sandbox="allow-scripts allow-forms allow-downloads"` + strict CSP blocking parent DOM, Cookie, and Storage access. |
 | **Gate 5: Manual Shell & Large Diff UX** | 4 | `ghostty-web` (or gated fallback) passes CJK IME input, `Ctrl+C`, `Cmd+K`, and test-runner execution; `@pierre/diffs` + `@pierre/trees` scrolls 50+ changed files smoothly with Unified/Split toggle and inline edits. |
-| **Gate 6: 8-Hour Live-In & Tauri 2 Resource Bar** | 4, 5 | Tauri 2 remote-client mode idle RAM **< 120 MB** on macOS; Linux Wayland WebKitGTK renders cleanly without crash; full 8-hour workday dogfooding completes IM -> desktop -> stacked DAG across multiple harnesses -> diff review -> sandbox preview -> manual shell -> zero external terminal switch-outs. |
+| **Gate 6: 8-Hour Live-In & Tauri 2 Resource Bar** | 4, 5 | Tauri 2 remote-client mode idle RAM **< 120 MB** on macOS; Linux Wayland WebKitGTK renders cleanly without crash; full 8-hour workday dogfooding completes IM -> desktop -> flat worker orchestration across multiple harnesses -> diff review -> sandbox preview -> manual shell -> zero external terminal switch-outs. |
 | **Gate 7: Web Instant-Load Red Lines** | 4 | Core entry JS gzip **< 150 KB**; cached/Tauri warm TTI **< 150 ms**; project switch / worker open / inspector tab switch **< 30 ms** with zero full-screen loading spinners; 10k-line tool logs scroll at 60/120 FPS. |
+
+---
+
+## 9. Owner Architecture Decisions & Post-Landing Checklist (2026-12-08)
+
+### 9.1 Locked Architecture Decisions
+
+- **Decision 1A — Split Durable SSE + HTTP Batch Pump vs. Warm-Idle Interactive Byte Socket (Locked 2026-12-08)**:
+  - **Prior-art audit (`stablyai/orca` & `0xfe-project/eta`)**: Multiplexing all agent RPCs and subscriptions onto a single stateful control WebSocket (`RemoteRuntimeSharedControlConnection` in `stablyai/orca`) caused single-RPC timeout cascade teardowns across all active sessions (`orca#8541`), reconnect replay storms (`orca#31449`, `orca#27178`), proxy incompatibility (`ws` bypassing `HTTP_PROXY`/PAC, `orca#49913`), and zero-byte heartbeat `EFAULT` disconnects (`orca#23398`), while dropping dedicated terminal sockets immediately on tab close imposed repeated WS/handshake latency (`orca#19871`). Conversely, `0xfe-project/eta` (`eta#1`) pairs durable event storage with cursor-based SSE (`afterSeq` + 15s comment heartbeats) for zero missed-read windows.
+  - **Cairn ruling**:
+    1. **Agent Sessions & Control Plane**: Keep the shipped **Outbound SSE wake stream (`GET /api/machine/stream`) + HTTP `POST` idempotent batch pump (`OarStreamRecordPump` -> `(runEpoch, oarSeq) -> globalSeq` JSONL)**. Do **not** rewrite session control/transcripts onto a single stateful WebSocket.
+    2. **Interactive Byte Streams (`ghostty-web` Manual Shell & Live Viewport)**: Isolate high-frequency interactive PTY and `cua-driver` / `agent-browser` streams onto a dedicated on-demand WebSocket / WebRTC DataChannel outside the control channel, backed by a **2–5 minute warm-idle keepalive window** so switching Inspector tabs does not pay repeated handshake latency.
+
+- **Decision 1B — Retire Static Database Task DAG; Keep Orchestration in the Model & Flat Harness (Locked 2026-12-08)**:
+  - **Rationale & prior-art audit**: Static database DAG engines (`task_dag`, `task_dag_node`, cross-machine WIP Git bundles, automatic multi-branch fan-in, `stale_upstream` cascades in Section 4) re-introduce rigid state-machine wrapping over reasoning models. `stablyai/orca` Orchestration v3 (`orca#14840`, `orca#57749`) likewise avoids database DAG tables in favor of flat worker primitives, and its primary production failure mode was waking the Coordinator for a full-context LLM turn on every individual worker status/completion message (`orca#52894`).
+  - **Cairn ruling**:
+    1. **Drop `task_dag` & `task_dag_node`**: Do **not** implement Section 4's static DAG tables, cross-machine uncommitted Git bundle transfers, or automatic fan-in merges. Leave task decomposition, ordering, and verification to the model itself via Cairn's flat Harness primitives (`dispatch_task`, `steer_task`, `stop_task`, `inspect_task`) over isolated Git worktrees.
+    2. **Coalesced Worker Wakes & Non-Actionable Status Folding**: Never wake the Coordinator on transient worker retries or non-terminal progress updates. When multiple parallel workers complete within a short coalescing window (or while a Coordinator turn is already active/queued), fold their completion/failure receipts into a **single** Coordinator wake turn to preserve context and quota.
+
+- **Decision 3 — Isolated Preview Origin + On-Demand `@xterm/xterm` Escape-Hatch Shell (Locked 2026-12-08)**:
+  - **Prior-art audit (`Hyper-Int/OrcaBot`, `0xfe-project/eta`, `stablyai/orca`, `coder/ghostty-web`)**: `OrcaBot` isolates every dashboard inside a full VM with Chromium, which is too heavy for self-hosted multi-worktree concurrency, whereas `0xfe-project/eta` (`eta#549`, `eta#1240`, `eta#1241`) ships lightweight sandboxed visual artifacts relayed through the host control plane. For web terminals, `coder/ghostty-web@0.4.0` suffers from shared-WASM-heap memory corruption on CJK grapheme disposal (`ghostty-web#141`), unmerged IME cursor tracking (`ghostty-web#122` / `PR #169`), and macOS key-encoding gaps (`ghostty-web#109`, `#145`), leading `stablyai/orca` (`orca#509`, `orca#26913`) to reject `ghostty-web` and keep `xterm.js` as the web terminal of record.
+  - **Cairn ruling**:
+    1. **3A (Separate Preview Origin + Static & Dev-Port Relay)**: Render all static HTML/React artifacts and proxied remote worktree dev-server ports inside a dedicated preview origin (separate subdomain or port + strict CSP + short-lived revocable preview token, never same-origin with the Cairn control UI).
+    2. **3B (Retire `ghostty-web` -> On-Demand `@xterm/xterm` Drawer)**: Remove `ghostty-web` from the web stack and use `@xterm/xterm` inside a collapsed-by-default Inspector drawer as an on-demand escape hatch (CLI OAuth login, stuck-env recovery, live logs), gated by strict WebSocket `Origin` validation and single-use short-lived PTY tokens.
+
+- **Decision 4 — Subscription-Only Auto-Failover & Paid API-Key Confirmation Gate (Locked 2026-12-08)**:
+  - **Prior-art audit (`Hyper-Int/OrcaBot` & `0xfe-project/eta`)**: `OrcaBot` keeps raw credentials out of agent processes via a sidecar secrets broker, while `0xfe-project/eta` pairs multiple CLI subscriptions with BYOK keys.
+  - **Cairn ruling**:
+    1. **4A (Failover Boundary)**: Automatically fail over across flat-rate monthly subscriptions on rate-limit (`429`/quota cooldown), but **pause and prompt the owner for confirmation** before falling back to metered pay-per-token API keys.
+    2. **4B (No Separate Quota Dashboard)**: Skip building a dedicated multi-runtime quota dashboard page; keep UI scope lean.
+- **Decision 5A — Instant-Load App Shell (`< 150 ms`) & Virtualized 10k-Line Streams (Locked 2026-12-08)**:
+  - **Prior-art audit (`Hyper-Int/OrcaBot` & `0xfe-project/eta`)**: `OrcaBot` lazy-mounts heavy canvas blocks (terminals/browsers) on demand, while `0xfe-project/eta` moved global search to an on-demand `⌘K` palette (`eta#1262`) and caps console/output stream payloads to avoid UI/host memory stalls (`eta#829`).
+  - **Cairn ruling**: Strip `index.html` `modulepreload` bloat so only the core chat/stream shell loads initially (`< 150 ms` warm TTI), lazy-load Inspector tabs (Preview, Diffs, `@xterm/xterm` shell) strictly on tab selection, hydrate recent threads from IndexedDB cache, and virtualize long tool/log outputs for 60/120 FPS scrolling.
+
+- **Decision 5B — Migrate Desktop Shell to Tauri 2 & Retire Hand-Rolled Electron Maintenance Bloat (Locked 2026-12-09)**:
+  - **Prior-art audit (`Hyper-Int/OrcaBot`, `0xfe-project/eta`, `longbridge/nsh`)**: `0xfe-project/eta`'s `Native Shell` (`longbridge/nsh` v0.8.0) is a custom non-WebView native UI engine that cannot wrap `apps/web` directly and hit Windows startup regressions (`eta#798`), while a Swift-only shell drops Windows/Linux support. `Hyper-Int/OrcaBot` (`desktop/app/src-tauri`) proves a Tauri 2 shell directly wraps the web frontend across macOS/Windows/Linux with low idle RAM and standard Tauri plugins.
+  - **Cairn ruling**: Choose **Tauri 2** wrapping `apps/web` directly (remote thin-client default + optional sidecar), replacing the ~1,800 lines of hand-rolled Electron `update-*.ts` machinery and custom host-wrapper glue with official `tauri-plugin-updater` and standard Tauri plugins.
+
+### 9.2 Living Architecture & Implementation Checklist
+
+- [x] **Topic 1A — Runner & Stream Transport Architecture**: Lock Outbound SSE + HTTP idempotent batch pump for agent sessions, plus warm-idle (`2–5 min`) isolated socket for interactive terminal/viewport streams.
+- [x] **Topic 1B — Flat Model-Native Orchestration (No Static Task DAG)**: Retire Section 4 `task_dag` / `task_dag_node` design; commit to flat `dispatch_task` Harness + coalesced parallel worker wakes.
+- [x] **Topic 2 (`T3.1` / `T3.2`) — Control-Plane Last Mile & Coalesced Wakes (Locked & Dispatched to AGY 2026-12-08)**:
+  - **2A (Coalesced Wakes + 5 Edge-Case Guards)**: Fold unclaimed `coordinator_input` worker terminal wakes (`settle`/`failed` with compatible IM origin, excluding 1-to-1 `schedule`/`ownership-handoff` rows) using `WHERE state = 'pending' AND conversationId IS NULL` CAS fallback; deduplicate `wakeDirectNote`; elevate mixed batches with `failed` tasks first under a shared `24,000`-char cap; apply a `1500ms` sibling-active coalesce window that flushes in `0ms` when the last `chief.watches` sibling settles.
+  - **2B (`routes-oar-streams.ts:562` Notification Fix & Restraint)**: Replace hardcoded `"OAR worker session"` literal with `oarLifecycleTargetOf`; directly notify only human-blocking outcomes (`waiting_question`, `waiting_approval`, `needs_attention`, `rate_limited`), suppressing direct Worker `completed`/`failed` notifications when watched by a Coordinator thread.
+  - **2C (`scheduler.ts` OAR Completion)**: Restore `targetIsBusy` via live `session` lookup, fix `cwd: '/tmp'` fallback & forward `machineId`, and settle `schedule.lastRunStatus` (`succeeded`/`failed`) on OAR worker completion.
+- [x] **Topic 3 (`T4.2`) — Deliverables Preview Sandbox v2 & Escape-Hatch Web Shell (Locked 2026-12-08)**:
+  - **3A**: Serve static HTML/React artifacts and proxied worktree dev-server listeners from a dedicated preview origin (separate subdomain/port + strict CSP + short-lived preview token).
+  - **3B**: Replace `ghostty-web` with an on-demand `@xterm/xterm` side-drawer terminal protected by WebSocket `Origin` checks and short-lived PTY tokens.
+- [x] **Topic 4A — Multi-Subscription Failover Boundary (Locked 2026-12-08)**:
+  - Auto-switch across flat-rate subscription accounts on rate-limit; require explicit owner confirmation before falling back to metered API keys (skip `4B` standalone quota dashboard).
+- [x] **Topic 4C — OAR Worker Env Sanitization & Audited `get_secret` Re-Wiring (Locked 2026-12-08)**:
+  - Re-wire `openSecretValues` + host-env sanitization into OAR worker dispatch (`kind: 'env'` injected cleanly; `kind: 'secret'` retrieved on-demand via audited `get_secret` HostTool; skip local HTTP proxy broker).
+- [x] **Topic 5A (`T4.3`) — Gate 7 Web Instant-Load & Log Scroll Optimization (Locked 2026-12-08)**:
+  - Cut `index.html` `modulepreload` bloat to bring warm app shell DCL `< 150 ms`, lazy-load Inspector tabs on click, hydrate recent views from IndexedDB, and virtualize 10k-line log scroll to 60/120 FPS.
+- [x] **Topic 5B (`T5.1` / `T5.2`) — Tauri 2 Desktop Shell & Hand-Rolled Bloat Retirement (Locked 2026-12-09)**:
+  - Migrate desktop shell to **Tauri 2** wrapping `apps/web` directly across macOS/Windows/Linux; replace hand-rolled Electron updater/tray/window glue with official Tauri 2 plugins (`tauri-plugin-updater`, notification, global-shortcut, shell) and hit `< 120 MB` idle RAM in remote thin-client mode.
+  - **Tauri 2 Cross-Origin & Sidecar Guards**: Drop cross-origin cookies on desktop WebViews (`WKWebView` ITP / `WebView2`) in favor of OS-keychain `Authorization: Bearer <token>` (CORS allowlist `tauri://localhost` and `http://tauri.localhost`); pass `--managed-by-desktop` to disable `daemon/src/self-update*.ts` when bundled as a Tauri Sidecar so `.app` code signatures are never invalidated.
+- [x] **Topic 6A — Strict No-CPA Red Line & Isolated Runtime-Home Multi-Subscription Auth (Locked 2026-12-09)**:
+  - Permanently ban `@cpajs/cpa` (`CLIProxyAPI`); route all multi-subscription Harnesses through official native CLI binaries with isolated config directories (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, isolated XDG/`HOME`) via `SessionOptions.env` + mutex single-flight OAuth refresh.
+- [x] **Topic 6B — External Channels & Streaming Boundary Pruning (Locked 2026-12-09)**:
+  - **Keep WeChat** (`apps/server/src/services/im/wechat.ts`, 738 LOC official Tencent iLink `https://ilinkai.weixin.qq.com/` long-polling).
+  - **Keep Slack, Replace Implementation**: Replace 898-LOC hand-rolled `im/slack.ts` with official `@slack/bolt` Socket Mode.
+  - **Delete Built-in Resident Mail Daemon**: Delete `mail-connector.ts`, `mail-imap.ts`, `mail.ts`, `mail-accounts.ts`, `mail-smtp.ts` (1,339 LOC total); email lookup/sending moves strictly to on-demand external MCP connectors.
+  - **Streaming Rule**: Enable real-time token streaming (`publishTextDelta` -> `liveTextStore`) in Cairn Web/Desktop UI (including Coordinator main chat); **strictly forbid body-text token streaming in external IMs (WeChat/Slack)**—emit lightweight acknowledgment/reaction + single final completion message (or interactive question/approval card).
+- [x] **Topic 6C — Delete Silent Background Skill Auto-Rewriting & Dual Memory Consolidation (Locked 2026-12-09)**:
+  - Delete `skill-learning.ts` (1,096 LOC silent background `SKILL.md` auto-rewriter) and dual background memory consolidation (`memory-consolidation.ts` + `memory.ts`, 3,282 LOC).
+  - Standardize on `.agents/skills` (with `~/.claude/skills` compatibility & SHA-256 tamper protection so user-edited skills are left untouched), foreground user-invoked `skill-creator`, and pure Markdown memory files indexed by SQLite FTS5.
+- [x] **Topic 6D — Delete 9,496-LOC Full-Desktop VNC/WebRTC Remote-Control Stack (Locked 2026-12-09)**:
+  - Delete all full-desktop VNC/WebRTC capture/signaling/viewer modules across `apps/daemon` and `apps/server` (`computer/*`, `machine-computer*.ts`, `webrtc-host.ts`, `webrtc-signal.ts`, `computer-call-store.ts`, `computer-screen.ts`, etc., ~9,496 LOC) and remove `@novnc/novnc`, `rfb2`, and `werift` dependencies.
+  - Retain only lightweight CDP browser automation (`Playwright` / `agent-browser` + persistent browser profiles) paired with Decision 3A's isolated preview origin.
+- [x] **Topic 6E — Delete Self-Hosted Bare-Git CGI & Peripheral Bloat + Adopt 4 Orca High-Value Gems (Locked 2026-12-09)**:
+  - **Delete `/git/*` Bare-Git Server & `personal-space` Bare Repo**: Delete `routes-git-hosting.ts` and `/git/*.git` HTTP CGI plumbing; non-code tasks use plain local directories (zero Git requirement), and multi-machine code tasks sync via standard Git remotes (`origin`) + target-host local `git worktree add`.
+  - **Delete Peripheral Bloat**: Delete private design doodle system (`design.ts`, `design-comments.ts`, `routes-design.ts`, `vendor-open-design`, ~1,500 LOC), black-box failure lessons (`retry-lessons.ts`, `reliability-report.ts`, ~900 LOC), and hand-rolled Tailscale wrappers (`tailscale-serve.ts`, `tailnet-peers.ts`, ~750 LOC).
+  - **Implement 4 High-Value `stablyai/orca` Workflows**: (1) `.worktreeinclude` automatic copying of untracked `.env`/local config files into new worktrees (+ optional `sharedDirectories` / `wait-for-setup` hook); (2) Diff line-level review annotations (`Annotate AI Diff` -> batch line comments -> one-click `Send to agent` rework); (3) Zero-token scheduled routine `--precheck` shell gate (+ 3-strike auto-pause circuit breaker); (4) Global `Cmd+K` / `Cmd+Shift+K` jump-to-next-attention session + chunked clipboard screenshot paste directly into remote worktrees.
+- [x] **Wave 1 Landing (4 Core Branches Landed on `main`)**:
+  - **Landed on `main`**: `w1-backup-sqlite-tar` (`7a90250da`), `w1-ui-stream-xterm` (`f7a16d435`), `w1-server-trace-croner` (`92e491f42`), `w1-scripts-knip-gate` (`3532e3ec2`).
+- [ ] **Wave 1B Mature-Library Swaps (6 Branches Committed Locally, Cross-Reviewed, Pending Real Verification & Owner `"推"`)**:
+  - `w1b-pi-catalog` (`c2063ecab`), `w1b-shell-env` (`db356382b`), `w1b-git-pkg` (`d7b76c72b`), `w1b-oauth-runtime-home` (`1088443ad`), `w1b-mcp-octokit` (`9cbb7fd07`), `w1b-client-contracts` (`3de0c9b08`).
+- [ ] **Wave 2 Pruning & Orca-Gem Execution (5 Branches Committed Locally, Cross-Reviewing, Pending Real Verification & Owner `"推"`)**:
+  - `w2-a-vnc-delete` (`c574fcd33`), `w2-b-channels-mail` (`fa41fe489`), `w2-c-skills-memory` (`44cca270f`), `w2-d-git-design-bloat` (`063ddafdd`), `w2-e-orca-gems-tui` (`d3da865ed`).
+
+---
+
+## 10. Full-Repo Debloat, First-Principles Pruning & Orca/Eta Benchmark Record (2026-12-09)
+
+Benchmarked systematically across **`stablyai/orca` (v1.4.300)** (Bot mode, Connectors, Automations `--precheck` & circuit-breaker, Managed Accounts + Runtime Home Materialization, `orcad`, Diff annotations, Terminal ⇄ Native Chat handoff) and **`0xfe-project/eta` (`v0.5.1-rc.7+`)** (`@botiverse/oar`, `@earendil-works/pi-ai`, Captain coalesced wakes, single JSONL stream, iLink WeChat, Prompt Cache prefix freeze):
+
+### 10.1 Core Architectural Red Lines
+1. **Strict Ban on CPA (`CLIProxyAPI` / `@cpajs/*`)**: Never route subscriptions through CPA MITM/proxy due to vendor OAuth account-ban risk. All earlier mentions of `@cpajs/cpa` in Sections 1–3 & 8 are permanently superseded.
+2. **First-Principles Pruning Before Package Extraction (No Fake Packages)**:
+   - Always audit whether a product feature should exist at all **before** refactoring or extracting it into `packages/*`. Unneeded legacy subsystems (VNC/WebRTC desktop control, resident IMAP/SMTP daemon, `/git/*` bare-Git CGI, `skill-learning.ts`, `design*`, `retry-lessons.ts`, `tailscale-serve.ts`) are **deleted outright**, never wrapped into standalone packages.
+   - Never create single-consumer packages: UI modules used solely by `apps/web` (stream view, diff viewer, preview iframe, `@xterm/xterm` drawer) remain inside `apps/web/src/`. Extract workspace packages **only** when genuinely shared across 2+ runtimes (`apps/server` + `apps/daemon` + `apps/web`).
+3. **Unified Multi-Harness OAuth Refresh & Zero-Split-Brain Failover**:
+   - Single `CredentialVault + ProviderCredentialStateMachine` across Coordinator and Workers (retiring per-vendor 1,000-LOC `*-subscriptions.ts` silos).
+   - Mutex-locked Single-Flight OAuth Refresher (`@earendil-works/pi-ai` `OAuthAuth` / standard OAuth 2.1 refresh): proactively refreshes idle managed accounts; defers refresh while a live native CLI session holds a rotating token and reads back rotated credentials on session drain (`stablyai/orca#21935`, `stablyai/orca#26801`, `https://orca.dev/docs/agents/codex-hot-swap`).
+   - Declarative ~20-line `Runtime Home Materializer` (`claude -> CLAUDE_CONFIG_DIR`, `codex -> CODEX_HOME`, isolated XDG/`HOME` with `.gitconfig`/`.ssh` symlinks) injected via `SessionOptions.env`.
+
+### 10.2 Owner-Locked Keep / Cut / Replace Matrix & Benchmark Evidence
+
+| Subsystem | Measured Cairn LOC | Benchmark Evidence (`stablyai/orca` & `0xfe-project/eta`) | Locked Cairn Action (2026-12-09) |
+|---|---|---|---|
+| **Static Model Catalog** (`provider-preset-data.ts`) | 14,977 (+ ~277 glue) | Eta uses `@earendil-works/pi-ai` built-in/dynamic registry; Orca queries native CLI model pickers. | **Replace** with `@earendil-works/pi-ai` (~120 LOC). |
+| **Desktop Shell & Updaters** (`apps/desktop` Electron + `update-*.ts` + Swift tray) | ~14,158 | Electron + 15 custom updater files is heavy; Tauri 2 official plugins hit `< 120 MB` idle RAM. | **Migrate** to **Tauri 2** + `tauri-plugin-updater` (~450 LOC). |
+| **Full-Desktop VNC/WebRTC Stack** (`computer/*`, `machine-computer*.ts`, `webrtc-*.ts`) | ~9,496 | Both Orca (`orca#19267`) and Eta have **0 LOC** of VNC/WebRTC remote desktop; web tasks use CDP browser + persistent profiles (`https://orca.dev/docs/browser/profiles`). | **DELETE OUTRIGHT** (drop `noVNC`, `rfb2`, `werift`); keep only CDP `Playwright`/`agent-browser` + 3A preview sandbox (~300 LOC). |
+| **External IM & Email Channels** (`services/im/*` 4,170 + `mail-*.ts` 1,339) | 5,509 | Orca supports Slack/GitHub/Linear/Webhook (`https://orca.dev/docs/bots/connectors`, Gmail draft-only); Eta core supports Telegram/Discord/WeChat official iLink (`eta#1156`, `#1168`); OpenClaw uses `@slack/bolt` Socket Mode (`https://docs.openclaw.ai/channels/slack/transports`); neither streams body tokens into IMs (`orca#59096`, `orca#45757`). | **Keep WeChat** (`im/wechat.ts` 738 LOC official iLink long-polling); **Keep Slack** via `@slack/bolt` Socket Mode (replace 898-LOC `im/slack.ts`); **DELETE `mail-*.ts`** (1,339 LOC; use external MCP on demand). Web/Desktop streams live tokens; IMs send status receipt + 1 final reply. |
+| **Skills & Silent Auto-Learning** (`skill-*.ts` 3,397, incl. `skill-learning.ts` 1,096) | 3,397 | Zero silent background `SKILL.md` rewriters in Orca, Eta, Claude Code, or Codex. Orca uses `.agents/skills` + SHA-256 tamper protection (`Left alone`, `https://orca.dev/docs/cli/skills`). Silent auto-generated skills degrade accuracy ~3% & raise cost +20–23% (ETH Zurich `https://arxiv.org/html/2602.11988v1`), invalidate Prompt Cache (`eta#1259`), and risk persistent poisoning (CSA `https://labs.cloudsecurityalliance.org/research/csa-research-note-skill-md-agent-context-poisoning-20260506/`). | **DELETE `skill-learning.ts`** (1,096 LOC); keep `.agents/skills` loader + shallow Git import + SHA-256 user-edit guard + foreground on-demand `skill-creator`. |
+| **Dual Memory Consolidation** (`memory-consolidation.ts` + `memory.ts`) | ~3,282 | Orca & Eta use plain file-based `AGENTS.md` / Markdown memory + fast lexical/FTS lookup without dual background LLM consolidation loops. | **DELETE** dual background consolidation; replace with locked Markdown section reader/writer + SQLite FTS5 (~250 LOC). |
+| **Triple Git + `/git/*` Bare-Git CGI** (`routes-git-hosting.ts` 85 + 3x `git.ts` 3,054) | 3,139 | Both Orca (`https://orca.dev/docs/ways-to-run`) and Eta (`eta#783`) have **0 LOC** of self-hosted bare-Git CGI; non-repo tasks use plain folders (`https://orca.dev/docs/model/multi-repo-projects`), multi-host uses standard Git remotes + target-host local worktrees. | **DELETE `/git/*` CGI & `personal-space` bare repo**; unify `server` + `daemon` Git ops onto `simple-git >= 4.1.0` (~280 LOC). |
+| **Peripheral Bloat** (`design*` ~1,500 + `retry-lessons`/`reliability-report` ~900 + `tailscale-*` ~750) | ~3,150 | Orca & Eta rely on sandboxed HTML/port preview + standard Diff review rather than bespoke Excalidraw/design-comment servers or Tailscale CLI wrappers. | **DELETE OUTRIGHT** (`design*`, `vendor-open-design`, `retry-lessons.ts`, `reliability-report.ts`, `tailscale-serve.ts`, `tailnet-peers.ts`). |
+| **Remaining Core Replacements** (`shell-env`, MCP SDK, OAR runtime, JSONL trace, `octokit`/`croner`, `VACUUM INTO` backup, Hono `hc`, `knip`) | ~18,000+ | Replace hand-rolled protocols & duplicate projections with battle-tested upstream packages. | **Replace** with `shell-env`, `@modelcontextprotocol/sdk`, `@botiverse/oar`, `octokit`, `croner`, SQLite `VACUUM INTO` + `tar`, Hono `hc<AppType>`, `@pierre/diffs`, `@xterm/xterm`, `knip`. |
+
+### 10.3 Four High-Value `stablyai/orca` Features (+ Proven Orca/Eta Engineering Guards) Adopted into Cairn
+1. **`.worktreeinclude` + `sharedDirectories` / `wait-for-setup` & Safe Worktree GC (`https://orca.dev/docs/model/orca-yaml`, `https://orca.dev/docs/model/worktrees`)**:
+   - On Worker worktree creation, automatically copy untracked gitignored files matching `.worktreeinclude` (`.env`, `.env.local`, local certs), optionally symlink heavy shared caches (`sharedDirectories: [node_modules, .cache]`), and support `wait-for-setup` startup gating.
+   - **Safe Worktree Cleanup Guard**: Never auto-delete a worktree with uncommitted edits or unpushed commits (`orca#44715`); archive thread/PR summary metadata before directory removal so historical session context is never orphaned (`orca#59580`).
+2. **Diff Line-Level Annotations -> `Send to agent` + `Fix with AI` (`https://orca.dev/docs/recipes/review-ai-diff`, `https://orca.dev/docs/review/commit-push`)**:
+   - In `@pierre/diffs` Inspector tab, click `+` beside any diff line to queue multiple `file:line` review notes across files, dispatch them as **one structured anchored rework prompt** (`Send to agent`), and keep notes pinned across agent edits until resolved.
+   - Surface a one-click **`Fix with AI`** button on failed pre-commit hooks or failed GitHub PR CI checks (feeding failure logs + staged diff without bypassing hooks).
+3. **Zero-Token Scheduled `--precheck` Gate + Downshifted 3-Strike Circuit Breaker + `skipIfRunning` (`https://orca.dev/docs/cli/automations`)**:
+   - Allow schedules/routines to attach `precheckCommand` (with `precheckTimeoutSec`, default `60s`), executed **concurrently** per due schedule (avoiding `orca#41722`'s global serial precheck tick-drop bug). Exit `0` wakes the Agent; non-zero exits record `skipped_precheck` with **`0` LLM token spend** (manual `Run now` bypasses `precheckCommand`).
+   - Support **`skipIfRunning`** overlap protection (fixing `orca#19855`) and downshift **`DISPATCH_CIRCUIT_BREAK_FAILURES = 3`** directly into scheduled routines (fixing `orca#11401` where Orca only had 3-strike circuit-breaking in Orchestration): auto-pause recurring schedules and notify Owner after 3 consecutive runtime/dispatch failures.
+4. **Attention Keyboard Loop (`Cmd+K` / `Cmd+Shift+K`), Chunked Remote Clipboard Paste & Anti-Spam Notifications (`eta#1262`, `orca#12577`, `orca#5263`, `orca#47353`, `https://orca.dev/docs/notifications`)**:
+   - **Keyboard Navigation**: Replace permanent sidebar search clutter with `Cmd+K` unified Search/Jump Palette (`eta#1262`), plus **`Cmd+Shift+K` (`jumpToNextAttention`)** to jump immediately to the next session blocked on `waiting_question` / `waiting_approval` / `rate_limited` (passing keystroke through if none blocked).
+   - **Remote Screenshot Paste**: Intercept `Cmd+V` / drag-drop images in composer & terminal -> upload in ~700 KB chunks (30s timeout/chunk) to remote Runner temp path -> inject path + render top-4 recent image thumbnail chips.
+   - **5-Layer Notification Restraint & Optional Hibernation**: Suppress sound/popup when window is focused on that thread (`orca#19858`); default mobile push to `needs-input` only (`orca v1.4.246`); filter dispatched child workers out of Needs You inbox (`orca#10512`); lock unresolved `needs-input` items from accidental `Clear`; optionally hibernate idle completed agent processes after 30 min and transparently `--resume` on tab return (`https://orca.dev/docs/agents/hibernation`).
+5. **Markdown Memory Safety & External IM Security Guards (`eta#783`, `eta#1257`, `eta#1259`, `eta#1168`, OpenClaw Pairing)**:
+   - **Memory File Safety**: Guard Markdown memory writes with a file mutex + atomic temp-file `rename` preserving hand-written sections (`eta#1257`); **freeze memory prefix snapshot per session** (appending mid-session changes at the tail) so Anthropic/OpenAI Prompt Cache hit rates are never invalidated (`eta#1259`); use deterministic non-LLM size rotation + 30-day `_removed.md` soft-delete trash (`eta#783`) + SQLite FTS5 search.
+   - **External IM Hardening**: Persist WeChat sender `context_token` across restarts & skip unreachable senders (`eta#1168`); enforce strict Owner User ID allowlist / 8-char non-ambiguous Pairing Code (`1h` TTL, max 3 pending requests, separating DM chat access from admin commands); enforce the 3-step non-streaming IM reply contract (pickup reaction/typing -> optional >15s deep-link status card -> code-fence-safe chunked final message on turn settle).
+   - **Web/Desktop Full Streaming Parity**: Ensure both Coordinator (`HomeC`, eliminating `coordinator/index.ts` full-turn text buffering via `publishTextDelta` -> `liveTextStore` + `streamdown`) and Worker (`StreamView`) stream real-time `text_delta`, `thinking`, and `tool_call` frames over cursor-resumable SSE.
+
+### 10.4 Rationalized Shared Package Boundary (Replacing the Old 6-Package Draft)
+Per §10.1's No-Fake-Package rule, only multi-runtime shared contracts/utilities live under `packages/`:
+- `packages/shared` (or `@cairn/client-contracts` + `@cairn/git` shared by `apps/server`, `apps/daemon`, and `apps/web`: Hono `hc<AppType>` RPC types, `RecordStream` schemas, `shell-env` sanitizer, `simple-git` helpers).
+- `packages/oar-runtime` (and/or `@cairn/mcp-gateway` shared between `apps/server` Coordinator OAR supervisor and `apps/daemon` Worker OAR Runner, including `HostTools` & zero-credential `0600` Unix-socket `stdio` MCP bridge).
+- Do **not** create `@cairn/computer-use`, `crates/cairn-capture`, `@cairn/channel-bridge`, `@cairn/stream-ui`, or `@cairn/preview-sandbox` (either deleted per 6B/6D or kept cleanly inside `apps/server/src/services/im/` and `apps/web/src/`).
+
+### 10.5 Verified Upstream API & Edge-Case Contracts (Preserve for Wave 1/2 Implementation)
+1. **`shell-env` (`^4.0.3`) & `@botiverse/oar` `null` Tombstones**:
+   - `SessionOptions.env` in `@botiverse/oar` overlays `process.env` (`string` sets, `null` unsets). Simply `delete`-ing keys in JS leaves them inherited by child processes! `sanitizeWorkerEnvironment` **must** emit `{ [key]: null }` tombstones for stripped host keys (`CAIRN_*`, `OTEL_*`, `CLAUDECODE`, ambient `CLAUDE_CONFIG_DIR`/`CODEX_HOME`, and unapproved billing keys like `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_APPLICATION_CREDENTIALS`) while preserving `OAR_SUBAGENT_DEPTH` and short/path non-secret values (`SSH_AUTH_SOCK`).
+2. **`@earendil-works/pi-ai` (`^1.8.0`) Subpath Imports**:
+   - Root `@earendil-works/pi-ai` omits static catalogs for tree-shaking; import `builtinProviders`, `getBuiltinProviders`, `getBuiltinModels` from **`@earendil-works/pi-ai/providers/all`** and `getSupportedThinkingLevels` from `@earendil-works/pi-ai` (filtering out classifier-only providers with 0 chat models; `xhigh` and `max` thinking levels are opt-in via `thinkingLevelMap`).
+3. **`simple-git` (`^4.2.1`, Fixing `AIKIDO-2026-996040` / `GHSA-24pq-g7mp-w876`)**:
+   - Use v4 named export `{ simpleGit }` with `strict: true`, explicit `allowEnvironment` for isolated `HOME`/`XDG_CONFIG_HOME`, and a custom `errors(error, result)` hook so silent non-zero exit codes with empty `stderr` (`merge-tree`, `merge-base --is-ancestor`, `show-ref --quiet`) are never treated as success. Make `removeWorktree` idempotent (`git worktree prune` + residual dir cleanup, fixing `orca#21763`).
+4. **MCP SDK v2 (`@modelcontextprotocol/client` + `@modelcontextprotocol/server`, `zod ^4.2.0`) & Zero-Credential Bridge**:
+   - Enforce `expectedIssuer` (SEP-2352), AES-256-GCM encrypted token persistence (SEP-2207), and SQLite `BEGIN IMMEDIATE` mutex + double-checked 401 token replay (`orca#38618`, `orca#55389`).
+   - Bind per-session ACLs (`get_secret`, read-only hints) to a `0700`-dir / `0600` Unix Domain Socket (`s-<nonce>.sock`) and pass a pure `{ command, args }` stdio bridge (**zero `env`, zero `headers`**) to OAR sessions so `antigravityRefusedSessionOptions.mcpServerCredentials` never rejects (`orca`, `Kaze#65`, `Kaze#86`).
+5. **Multi-Harness `RuntimeHomeMaterializer` & `SingleFlightOAuthRefresher` Gotchas**:
+   - Never mutate default `~/.claude` or `~/.codex` (`orca#6234`); materialize `0700` per-account runtime homes, symlink non-sensitive user config/dotfiles (`.gitconfig`, `.ssh`, `settings.json`, `AGENTS.md`, `skills`, fixing `orca#23434`), and set `cli_auth_credentials_store = "file"` in isolated `CODEX_HOME/config.toml` (`orca#13746`).
+   - Pin session `resume` affinity to the original `accountId`'s runtime home so CLI transcripts resolve (`orca#26499`).
+   - On macOS, Claude Code uses scoped Keychain service `Claude Code-credentials-<sha256(configDir).slice(0,8)>` (`orca#26801`, `orca#36440`).
+   - Run headless background refresh independent of UI focus (`orca#18463`) via Node native HTTP (not Chromium UA); defer while live CLI leases > 0, and on `1 -> 0` lease drain **immediately read back** CLI-rotated tokens and trigger compensation refresh if near expiry (`orca#21935`). When `refusedSessionOptions` includes `'env'` (in-process `pi-durable`), inject in-memory `CredentialStore` / bearer token directly.
+
+---
+
+## 11. GUI (Chat) ⇄ TUI (Terminal) Same-Session Switching Specification (Plain-Language Model & OAR vNext 3B Integration)
+
+### 11.1 Plain-Language Explanation (Zero Jargon)
+Why can Orca switch between the **pretty Chat window (GUI)** and the **black command-line Terminal (TUI)** at any time while keeping the **exact same conversation**?
+1. **They share one "notebook" on disk**: Tools like Claude Code and Codex automatically write every single message and code edit into a local chat-log file on the hard drive (each conversation has an ID, like `会话 #123` -> `123.jsonl`).
+2. **GUI and Terminal are just two different "readers/writers" opening that same file**:
+   - **In GUI mode**: Cairn runs Claude/Codex invisibly in the background and renders that notebook as clean chat bubbles, clickable file diffs, and approval buttons.
+   - **In Terminal mode**: You open that exact same `会话 #123` inside a real command-line terminal (`claude --resume 123` or `codex resume 123`), so you see Claude Code's native terminal screen and can type slash commands like `/compact` or `/cost`.
+3. **The "One Pen at a Time" rule (Handoff)**:
+   - Just like two people cannot scribble in the exact same paper notebook at the exact same second without making a mess (which caused Orca's split-session bug `orca#51698`), **only one side holds the pen at a time**.
+   - When you click **"Switch to Terminal"**: Cairn waits a moment for the current reply to finish writing (or stops it if you ask), closes the invisible background GUI worker, locks the GUI input box with a banner (*"This conversation is currently open in Terminal"*), and immediately opens the Terminal drawer running `claude --resume 123` in the exact same folder and account.
+   - When you exit the Terminal (or click **"Back to Chat"**): Cairn closes the terminal process, reads whatever new lines you chatted in the terminal from `123.jsonl` so they appear in your Chat history too, and unlocks the GUI input box.
+
+### 11.2 Concrete ~150-LOC Cairn Implementation Over Decision 3B (`@xterm/xterm` Drawer)
+- **Why not Orca v1's "always-on hidden terminal" (`orca#30613`, `orca#27161`)**: Keeping a hidden terminal alive behind every chat wastes RAM, breaks mobile text wrapping (`orca#30095`), and requires fragile fake-keystroke injection into terminal prompts. Orca v2's **`--resume <id>` exclusive handoff** (`orca#22858`, `orca#27183`, `https://github.com/stablyai/orca/blob/main/docs/site/content/docs/agents/session-history.mdx`) avoids all of those bugs.
+- **State Machine per `cairnSessionId`**: `OAR_ACTIVE` -> `HANDOFF_DRAINING` (wait for active turn settle or user-confirmed abort) -> `TUI_ACTIVE` (spawn PTY in Decision 3B's `@xterm/xterm` WS drawer using the session's exact `worktreePath` + materialized `SessionOptions.env` + CLI resume command: `claude --resume <id>`, `codex resume <id>`, `pi --session <file>`) -> on PTY exit, incrementally sync newly appended native CLI transcript turns into `OarStreamRecordPump` (`globalSeq` JSONL) and return to `OAR_ACTIVE`.
+
+---
+
+## 12. Live `tw-dev` Environment & Seamless Handoff Runbook (2026-12-09 02:05 PST)
+
+### 12.1 Live Process & Multiplexer State on `tw-dev` (`gcloud_tw`)
+The background process running on `tw-dev` is **`rex` (`v1.0.1`, PID `3495132`, socket `unix:///run/user/1001/rex/server.sock`)** hosting a live **`agy -c` Orchestrator (`PID 997290`, Gemini 4 Neon · `xhigh`)**:
+- **Rex Session**: `solar-bluff` (ID: `d07b14`) — already paired to client `xmon's MacBook Air` (`Rex 1.0.1-preview.1`, Client ID `36f47b`).
+- **Active `agy` Block**: Window `1` (`b2b053`) -> Block **`8c1dfa`** (`shell`, running `agy -c`).
+  - **Current `agy` Screen Status**: Idle at prompt `>`, awaiting your confirmation after completing `feat/w1-ui-stream-xterm` (`2e109c5e3`, fusing classic `RunTraceDialog` + `Trace | Stream` toggle onto unified `OarStreamView`, with typecheck, biome, 28 unit tests, and 36 Playwright E2E tests all green; live preview running on `http://100.106.216.59:8978/wave1-real-verify/` and `http://127.0.0.1:18799/app`).
+- **Server Memory Headroom (`free -h`)**: `31 GiB` total, `11 GiB` used, **`19 GiB` available** (healthy).
+  - *Housekeeping note*: There are old multi-day trial processes (`PID 2669239` `v2-pi-durable-swift` 3d old; `PID 3274355` & `3274369` stuck `claude` weekly cron probes 2d old; 4x `fix-b1-pack-ops` server instances `PID 1293085..1298902` 4h old) that can be reaped safely anytime to free ~2 GiB RAM.
+
+### 12.2 Repository & Worktree Handoff Map (`/home/xmon/Code/AgentProjects/cairn`)
+- **`origin/main` HEAD**: `3532e3ec2` (all 4 Wave 1 core branches landed on `main`).
+- **Authoritative Checklist**: `docs/oar-vnext.md` (synced from `docs/oar-arch-checklist`).
+- **Wave 1 Landed on `main` (4 Branches)**:
+  1. `w1-backup-sqlite-tar` -> `main` `7a90250da` (SQLite `VACUUM INTO` + standard `tar` stream backup)
+  2. `w1-ui-stream-xterm` -> `main` `f7a16d435` (unified `RunTraceDialog` `Trace | Stream` + Coordinator `publishTextDelta` live text streaming + `@xterm/xterm`)
+  3. `w1-server-trace-croner` -> `main` `92e491f42` (drop dead step-trace projection + switch schedules to `croner`)
+  4. `w1-scripts-knip-gate` -> `main` `3532e3ec2` (replace bespoke `dead-runtime-exports` gate with `knip`)
+- **Wave 1B Mature-Library Swaps (6 Branches Committed Locally, Cross-Reviewed 0 Blocker / 0 Bug, Pending Real Verification)**:
+  1. `gemini-w1-shell-env` (`db356382b`): `shell-env` + `null` tombstone host env sanitizer + audited `get_secret` HostTool.
+  2. `gemini-w1-pi-catalog` (`c2063ecab`): `@earendil-works/pi-ai/providers/all` dynamic catalog (net -14,878 LOC).
+  3. `gemini-w1-git-pkg` (`d7b76c72b`): Unified `@cairn/shared/git` over `simple-git@4.2.2` (`strict: true`, custom `errors` hook, idempotent `removeWorktree`).
+  4. `gemini-w1-client-contracts` (`3de0c9b08`): Chained Hono `AppType` + `hc<AppType>` typed RPC contracts.
+  5. `w1b-mcp-octokit` (`9cbb7fd07`): `@modelcontextprotocol/sdk` zero-credential `0700`/`0600` UDS stdio bridge + SEP-2352/2207 + `octokit`.
+  6. `w1b-oauth-runtime-home` (`1088443ad`): `RuntimeHomeMaterializer` + `SingleFlightOAuthRefresher` (zero CPA).
+- **Wave 2 Surgical Pruning & Orca-Gem Slices (Exact Keep vs. Delete Guards)**:
+  - **Migration Guardrail (CRITICAL)**: Never delete committed historical `apps/server/drizzle/0*.sql` files (protected by `migration-main-gate.mjs` & `drizzle-drift-gate.mjs`); retire Drizzle TS table definitions and add forward `DROP TABLE` SQL migrations cleanly. Keep all 4 core CI gates green (`typecheck`/`biome`/`build`/`vitest`, Drizzle drift, secret/public-content scan, broken-ref/import-cycle gate).
+  1. **Slice W2-A (Delete 9,496-LOC VNC/WebRTC Full-Desktop Stack, Keep CDP Browser)**:
+     - *Delete in `apps/daemon`*: `src/computer-skills.ts` and all 25 desktop/RFB/capture files in `src/computer/*` (`rfb-server.ts`, `rfb-refusal.ts`, `desktop-screen.ts`, `desktop-accessibility.ts`, `real-display.ts`, `real-screen.ts`, `capture-helper.ts`, `capture-protocol.ts`, `contained-spawn.ts`, `control-pty.ts`, `dispatch.ts`, `frame-poster.ts`, `host.ts`, `host-screen*.ts`, `input-fence.ts`, `own-browser.ts`, `presence.ts`, `provider.ts`, `screen-*.ts`, `staging.ts`, `user-idle.ts`, `view-input.ts`) + their `test/computer-*.test.ts` & `test/own-computer-daemon.test.ts`; **KEEP** `src/computer/agent-browser.ts` & `src/computer/agent-browser-stream.ts` (relocating to `src/browser/` cleanly).
+     - *Delete in `apps/server`*: `routes-computers.ts`, `routes-computer-screen.ts`, `services/machine-computer.ts`, `services/machine-computer-presence.ts`, `services/webrtc-host.ts`, `services/webrtc-signal.ts`, `services/computer-access.ts`, `services/computer-activity.ts`, `services/computer-call-store.ts`, `services/computer-control.ts`, `services/computer-feed.ts`, `services/computer-handoff.ts`, `services/computer-screen.ts`, `services/computer-skills.ts`, `services/computer-steps.ts`, `services/computer-thread.ts`, `services/own-computer.ts` (+ associated `test/*computer*.test.ts`), while keeping lightweight CDP `agent-browser` wiring.
+     - *Delete in `apps/web` & `apps/desktop`*: `computer-screen.tsx`/noVNC viewer components, `apps/desktop/src/own-computer.ts`, `apps/desktop/native/capture/measure/novnc-measure.mts`, and remove `@novnc/novnc`, `rfb2`, `werift` from `package.json`.
+  2. **Slice W2-B (Channels & Resident Mail Pruning)**:
+     - *Delete Mail Daemon (1,339 LOC)*: `apps/server/src/routes-mail.ts`, `services/mail-accounts.ts`, `services/mail-connector.ts`, `services/mail-imap.ts`, `services/mail-smtp.ts`, `services/mail.ts`, `test/mail-*.test.ts`, and Mail settings UI.
+     - *Keep & Harden IMs*: Keep `services/im/wechat.ts` (738 LOC official Tencent iLink long-polling + persistent `context_token`); replace 898-LOC `services/im/slack.ts` with official `@slack/bolt` Socket Mode; enforce Owner allowlist / 8-char Pairing Code + 3-step non-streaming IM reply contract.
+  3. **Slice W2-C (Skills Auto-Learning & Dual Memory Consolidation Deletion)**:
+     - *Delete*: `apps/server/src/services/skill-learning.ts` (1,096 LOC), `apps/server/src/coordinator/memory-consolidation.ts`, `apps/server/src/services/memory-consolidation.ts`, `test/memory-consolidation-files.test.ts`, and heavy dual-consolidation paths in `services/memory.ts`.
+     - *Implement*: `.agents/skills` + `~/.claude/skills` discovery with SHA-256 user-edit protection + foreground `skill-creator`; mutex-locked atomic Markdown memory (`eta#1257`) + session-start Prompt Cache prefix freeze (`eta#1259`) + deterministic size archive / 30d `_removed.md` trash (`eta#783`) + SQLite FTS5.
+  4. **Slice W2-D (Bare-Git CGI & Peripheral Bloat Deletion)**:
+     - *Delete Hosted Bare-Git & Personal-Space Bare Repo*: `apps/server/src/routes-git-hosting.ts`, `apps/server/src/services/personal-space.ts`, `test/personal-space-landing.test.ts` (switch non-code tasks to plain folders).
+     - *Delete Bespoke Design Doodle System*: `apps/server/src/routes-design.ts`, `routes-design-share.ts`, `services/design.ts`, `services/design-comments.ts`, `vendor-open-design/*`, and Excalidraw/comment canvas UI (**preserve** minimal `withPreviewCsp` / `srcdoc.ts` HTML preview sandbox helper used by Decision 3A Deliverables Preview!).
+     - *Delete Failure-Lesson Black Box & Hand-Rolled Tailscale Wrappers*: `apps/server/src/services/retry-lessons.ts`, `apps/server/src/reliability-report.ts`, `apps/server/src/reliability-report-cli.ts`, `apps/server/src/services/tailscale-serve.ts`, `apps/server/src/services/tailnet-peers.ts`, `apps/server/src/lib/tailnet-listener.ts`, `apps/server/src/lib/tailnet-owner-node.ts`, `apps/server/src/lib/tailscale-socket.ts`.
+  5. **Slice W2-E (Orca 4 High-Value Gems + Section 11 GUI ⇄ TUI Same-Session Handoff)**:
+     - `.worktreeinclude` + `sharedDirectories`/`wait-for-setup` + safe worktree GC; `@pierre/diffs` line-level annotations -> `Send to agent` + `Fix with AI`; schedule `--precheck` zero-token gate + `skipIfRunning` + 3-strike auto-pause circuit breaker; `Cmd+K` palette + `Cmd+Shift+K` `jumpToNextAttention` + 700 KB chunked remote clipboard screenshot upload + 5-layer notification restraint; and Decision 3B `--resume <id>` single-writer GUI ⇄ TUI handoff.
+
+### 12.3 One-Step Handoff Commands
+- **Directly in your MacBook Rex app**: Open Session `solar-bluff` -> Window `1` (Block `8c1dfa`), where `agy -c` is already waiting at `>`, and paste:
+  `请先完整阅读 /home/xmon/Code/AgentProjects/cairn/.claude/worktrees/oar-arch-checklist/docs/oar-vnext.md 的第 9、10、11、12 节（最新拍板的裁剪与补齐定案）。先按顺序把已验证通过的 Wave 1 分支（w1-ui-stream-xterm、w1-server-trace-croner、w1-backup-sqlite-tar、w1-scripts-knip-gate）做 preflight 合入 main 并同步此 checklist 到 docs/oar-vnext.md，随后开启 /swarm 并行执行第 12.2 节的 Wave 2 五大裁剪与 Orca 细节补齐任务（W2-A 至 W2-E）。`
+- **Or from any SSH terminal / new Gemini session**:
+  - Inspect `agy` screen anytime: `/home/xmon/.local/bin/rex capture -b 8c1dfa --trim`
+  - Send instructions directly into `agy`: `/home/xmon/.local/bin/rex send -b 8c1dfa "<指令文本>"` + `/home/xmon/.local/bin/rex send-key -b 8c1dfa Enter`
