@@ -146,29 +146,26 @@ def attachments(db, backup, live, report, manifest=None):
 
 
 def relationships(db, live, stamp, report):
-    selected = live.execute('select b.todoId,b.id from build b where b.createdAt<=? and exists(select 1 from step s where s.buildId=b.id and s.createdAt<=?) order by b.createdAt desc,b.id desc limit 1', (stamp, stamp)).fetchone()
+    selected = live.execute('select b.todoId,b.id from build b where b.createdAt<=? and exists(select 1 from message m where m.conversationId=b.id and m.createdAt<=?) order by b.createdAt desc,b.id desc limit 1', (stamp, stamp)).fetchone()
     if not selected:
-        raise RuntimeError('relationship todo/build: no sample')
+        raise RuntimeError('relationship todo/build/message: no sample')
     todo_id, build_id = selected
     if not db.execute('select 1 from todo where id=?', (todo_id,)).fetchone() or not live.execute('select 1 from todo where id=?', (todo_id,)).fetchone() or not db.execute('select 1 from build where id=? and todoId=? and createdAt<=?', (build_id, todo_id, stamp)).fetchone():
         raise RuntimeError(f'relationship build {build_id}: missing todo/build')
-    samples = {}
-    for table, column, parent, label in [('step', 'buildId', build_id, 'steps'), ('message', 'conversationId', build_id, 'messages')]:
-        query = f'select id from {ident(table)} where {ident(column)}=? and createdAt<=? order by id'
-        expected = [r[0] for r in live.execute(query, (parent, stamp))]
-        actual = [r[0] for r in db.execute(query, (parent, stamp))]
-        if not expected or actual != expected:
-            raise RuntimeError(f'relationship build {build_id}: {label} count or identity mismatch (live={len(expected)}, restored={len(actual)})')
-        samples[label] = actual
+    query = 'select id from message where conversationId=? and createdAt<=? order by id'
+    expected = [r[0] for r in live.execute(query, (build_id, stamp))]
+    messages = [r[0] for r in db.execute(query, (build_id, stamp))]
+    if not expected or messages != expected:
+        raise RuntimeError(f'relationship build {build_id}: messages count or identity mismatch (live={len(expected)}, restored={len(messages)})')
     chief = live.execute('select t.id from chief_thread t where t.createdAt<=? and exists(select 1 from chief_message m where m.threadId=t.id and m.createdAt<=?) order by t.createdAt desc,t.id desc limit 1', (stamp, stamp)).fetchone()
     if not chief:
         raise RuntimeError('relationship chief_thread/messages: no sample')
     query = 'select id from chief_message where threadId=? and createdAt<=? order by id'
-    expected = [r[0] for r in live.execute(query, (chief[0], stamp))]
-    actual = [r[0] for r in db.execute(query, (chief[0], stamp))]
-    if not db.execute('select 1 from chief_thread where id=? and createdAt<=?', (chief[0], stamp)).fetchone() or actual != expected:
-        raise RuntimeError(f'relationship chief_thread {chief[0]}: missing thread or message count or identity mismatch (live={len(expected)}, restored={len(actual)})')
-    report['relationships'] = dict(todo=todo_id, build=build_id, **samples, chiefThread=chief[0], chiefMessages=actual, cutoff=stamp)
+    chief_expected = [r[0] for r in live.execute(query, (chief[0], stamp))]
+    chief_messages = [r[0] for r in db.execute(query, (chief[0], stamp))]
+    if not db.execute('select 1 from chief_thread where id=? and createdAt<=?', (chief[0], stamp)).fetchone() or chief_messages != chief_expected:
+        raise RuntimeError(f'relationship chief_thread {chief[0]}: missing thread or message count or identity mismatch (live={len(chief_expected)}, restored={len(chief_messages)})')
+    report['relationships'] = dict(todo=todo_id, build=build_id, messages=messages, chiefThread=chief[0], chiefMessages=chief_messages, cutoff=stamp)
 
 
 def helper_failure(label, code, stderr, started=False):

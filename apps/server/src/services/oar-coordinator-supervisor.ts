@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
-import { redactSecrets, type UserRecord } from '@cairn/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, session } from '../db/schema.js';
+import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { ensureCoordinatorWorkspace } from './coordinator-workspace.js';
@@ -30,6 +30,7 @@ import {
   openCoordinatorOarSession,
   recordCoordinatorProviderFailure,
 } from './oar-coordinator-runtime.js';
+import { syncCoordinatorPiAgentDir } from './oar-pi-agent-dir.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { ProviderCredentialStateMachine } from './provider-state-machine.js';
 
@@ -77,6 +78,7 @@ export interface OarCoordinatorSupervisorDeps {
   readonly convHub?: CoordinatorMcpDeps['convHub'];
   readonly hub?: TeamStreamHub;
   readonly user?: UserRecord;
+  readonly box?: SecretBox;
   readonly dataDir?: string;
   readonly stateMachine?: ProviderCredentialStateMachine;
   readonly registry?: CoordinatorRuntimeRegistry;
@@ -110,6 +112,8 @@ interface ManagedThreadSession {
   readonly cwd: string;
   readonly sessionId: string;
   readonly runtime: CoordinatorHarnessRuntime;
+  readonly env?: Readonly<Record<string, string>>;
+  lastUsageTotals?: { input: number; output: number; cacheRead: number; cacheWrite: number };
   live: LiveCoordinatorSession;
   pendingHandoff: boolean;
   mcpMount: CoordinatorMcpMount;
@@ -324,10 +328,23 @@ export class OarCoordinatorSupervisor {
   }): Promise<ManagedThreadSession> {
     const existing = this.threads.get(input.threadId);
     if (existing) {
-      return existing;
+      if (input.model !== undefined && existing.model !== input.model) {
+        await this.disposeThreadSession(input.threadId);
+      } else {
+        return existing;
+      }
     }
 
     const runtime = input.runtime ?? this.defaultRuntime;
+    const piEnv =
+      runtime === 'pi'
+        ? syncCoordinatorPiAgentDir({
+            db: this.deps.db,
+            ...(this.deps.box !== undefined ? { box: this.deps.box } : {}),
+            ...(this.deps.dataDir !== undefined ? { dataDir: this.deps.dataDir } : {}),
+            teamId: input.teamId,
+          })
+        : undefined;
     const created = await this.deps.store.createSessionIfAbsent({
       teamId: input.teamId,
       kind: 'coordinator',
@@ -385,6 +402,7 @@ export class OarCoordinatorSupervisor {
         lifecycleStore: this.lifecycleStore,
         cwd,
         ...(input.model !== undefined ? { model: input.model } : {}),
+        ...(piEnv !== undefined ? { env: piEnv } : {}),
         ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
         mcpServers: mcpMount.mcpServers,
         ...(this.deps.keepaliveTtlMs !== undefined
@@ -405,6 +423,7 @@ export class OarCoordinatorSupervisor {
         cwd,
         sessionId,
         runtime,
+        ...(piEnv !== undefined ? { env: piEnv } : {}),
         live,
         pendingHandoff: live.recoveredFreshNative === true,
         mcpMount,
@@ -498,6 +517,8 @@ export class OarCoordinatorSupervisor {
         for (const event of record.body.events) {
           if (event.kind === 'text_delta') {
             assistantText += event.text;
+          } else if (event.kind === 'usage') {
+            this.recordCoordinatorUsage(managed, input, event.usage);
           } else if (event.kind === 'turn_ended') {
             if (event.outcome.kind === 'completed') {
               terminalStatus ??= 'completed';
@@ -611,6 +632,7 @@ export class OarCoordinatorSupervisor {
             lifecycleStore: this.lifecycleStore,
             cwd: managed.cwd,
             ...(managed.model !== undefined ? { model: managed.model } : {}),
+            ...(managed.env !== undefined ? { env: managed.env } : {}),
             ...(appendSystemPrompt !== null ? { appendSystemPrompt } : {}),
             mcpServers: managed.mcpMount.mcpServers,
             ...(this.deps.keepaliveTtlMs !== undefined
@@ -794,6 +816,115 @@ export class OarCoordinatorSupervisor {
   async disposeAll(): Promise<void> {
     for (const threadId of [...this.threads.keys()]) {
       await this.disposeThreadSession(threadId);
+    }
+  }
+
+  private recordCoordinatorUsage(
+    managed: ManagedThreadSession,
+    input: CoordinatorTurnInput,
+    usagePayload: unknown,
+  ): void {
+    if (!usagePayload || typeof usagePayload !== 'object') return;
+    const payload = usagePayload as {
+      tokens?: {
+        input?: number;
+        output?: number;
+        cacheRead?: number;
+        cacheWrite?: number;
+      };
+      context?: { tokens?: number | null; contextWindow?: number | null };
+    };
+    const rawTokens = payload.tokens;
+    const totIn = typeof rawTokens?.input === 'number' ? rawTokens.input : 0;
+    const totOut = typeof rawTokens?.output === 'number' ? rawTokens.output : 0;
+    const totCr = typeof rawTokens?.cacheRead === 'number' ? rawTokens.cacheRead : 0;
+    const totCw = typeof rawTokens?.cacheWrite === 'number' ? rawTokens.cacheWrite : 0;
+
+    const prev = managed.lastUsageTotals ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const deltaIn = totIn >= prev.input ? totIn - prev.input : totIn;
+    const deltaOut = totOut >= prev.output ? totOut - prev.output : totOut;
+    const deltaCr = totCr >= prev.cacheRead ? totCr - prev.cacheRead : totCr;
+    const deltaCw = totCw >= prev.cacheWrite ? totCw - prev.cacheWrite : totCw;
+    if (rawTokens) {
+      managed.lastUsageTotals = {
+        input: totIn,
+        output: totOut,
+        cacheRead: totCr,
+        cacheWrite: totCw,
+      };
+    }
+
+    const model = managed.model ?? managed.runtime;
+    const ctxTokens =
+      typeof payload.context?.tokens === 'number' ? payload.context.tokens : undefined;
+    const ctxWindow =
+      typeof payload.context?.contextWindow === 'number' ? payload.context.contextWindow : null;
+    const stepId = input.messageId ?? `${managed.sessionId}:${managed.live.runEpoch}`;
+    const hasTokenDelta = deltaIn !== 0 || deltaOut !== 0 || deltaCr !== 0 || deltaCw !== 0;
+
+    try {
+      if (hasTokenDelta) {
+        this.deps.db
+          .insert(tokenUsage)
+          .values({
+            buildId: managed.threadId,
+            model,
+            input: deltaIn,
+            output: deltaOut,
+            cacheRead: deltaCr,
+            cacheWrite: deltaCw,
+          })
+          .onConflictDoUpdate({
+            target: [tokenUsage.buildId, tokenUsage.model],
+            set: {
+              input: sql`${tokenUsage.input} + ${deltaIn}`,
+              output: sql`${tokenUsage.output} + ${deltaOut}`,
+              cacheRead: sql`${tokenUsage.cacheRead} + ${deltaCr}`,
+              cacheWrite: sql`${tokenUsage.cacheWrite} + ${deltaCw}`,
+            },
+          })
+          .run();
+      }
+      if (hasTokenDelta || ctxTokens !== undefined) {
+        const now = nowMs();
+        this.deps.db
+          .insert(chiefTurnUsage)
+          .values({
+            stepId,
+            threadId: managed.threadId,
+            model,
+            input: deltaIn,
+            output: deltaOut,
+            cacheRead: deltaCr,
+            cacheWrite: deltaCw,
+            cacheWrite1h: 0,
+            ttftMs: null,
+            contextTokens: ctxTokens ?? null,
+            contextWindow: ctxWindow,
+            compactAt: null,
+            createdAt: now,
+            firstReportAt: now,
+          })
+          .onConflictDoUpdate({
+            target: [chiefTurnUsage.stepId, chiefTurnUsage.model],
+            set: {
+              input: sql`${chiefTurnUsage.input} + ${deltaIn}`,
+              output: sql`${chiefTurnUsage.output} + ${deltaOut}`,
+              cacheRead: sql`${chiefTurnUsage.cacheRead} + ${deltaCr}`,
+              cacheWrite: sql`${chiefTurnUsage.cacheWrite} + ${deltaCw}`,
+              createdAt: now,
+              ...(ctxTokens !== undefined
+                ? { contextTokens: ctxTokens, contextWindow: ctxWindow }
+                : {}),
+            },
+          })
+          .run();
+      }
+    } catch (error) {
+      this.deps.logger?.warn?.(
+        { event: 'oar_coordinator_usage_record_failed', threadId: managed.threadId, error },
+        'failed to record OAR coordinator usage',
+      );
     }
   }
 }

@@ -4,7 +4,6 @@ import {
   chiefMessage,
   chiefThread,
   project,
-  step,
   team,
   todo,
 } from '../../apps/server/src/db/schema.js';
@@ -30,7 +29,6 @@ const buildRow = db
   .values({ id: 'b', todoId: 't', withPlan: false, triggerSource: 'user', createdAt: 1 })
   .returning()
   .get();
-db.insert(step).values({ id: 's', buildId: buildRow.id, kind: 'build', createdAt: 1 }).run();
 upsertMessage(
   { db },
   { id: 'm', conversationId: buildRow.id, role: 'user', content: 'original', createdAt: 1 },

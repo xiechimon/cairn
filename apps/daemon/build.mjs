@@ -19,8 +19,10 @@ const releaseVersionPlugin = {
 // esbuild CJS wrapper leaves pino's top-level require without a real require in the bundle.
 const banner = [
   '#!/usr/bin/env node',
-  "import { createRequire } from 'node:module';",
-  'const require = createRequire(import.meta.url);',
+  // Aliased: bundled deps may import `createRequire` from "module"; an unaliased
+  // banner binding makes the single-file ESM bundle fail to parse (duplicate declaration).
+  "import { createRequire as __cairnCreateRequire } from 'node:module';",
+  'const require = __cairnCreateRequire(import.meta.url);',
 ].join('\n');
 
 await build({

@@ -1,0 +1,215 @@
+import { statSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AvailableInstallation, OarRuntimeSession, Runtime } from '@cairn/oar-runtime';
+import { eq } from 'drizzle-orm';
+import { afterEach, describe, expect, test } from 'vitest';
+import { chiefTurnUsage, provider, tokenUsage } from '../src/db/schema.js';
+import { createKeyfileSecretBox } from '../src/lib/secret-box.js';
+import { createCoordinatorRuntimeRegistry } from '../src/services/oar-coordinator-runtime.js';
+import { OarCoordinatorSupervisor } from '../src/services/oar-coordinator-supervisor.js';
+import { syncCoordinatorPiAgentDir } from '../src/services/oar-pi-agent-dir.js';
+import { OarStreamStore } from '../src/services/oar-stream-store.js';
+import { bootServer } from './helpers.js';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('syncCoordinatorPiAgentDir & OAR Coordinator usage', () => {
+  test('materializes DB providers into 0700/0600 models.json + auth.json, merges host config, and sets NO_PROXY for loopback', () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-pi-agent-dir-');
+    const hostAgentDir = join(root, 'host-pi-agent');
+    const dataDir = join(root, 'server-data');
+    mkdirSync(hostAgentDir, { recursive: true });
+    writeFileSync(
+      join(hostAgentDir, 'models.json'),
+      JSON.stringify({
+        providers: {
+          'host-existing': {
+            baseUrl: 'https://host.example.test/v1',
+            api: 'openai-completions',
+            models: [{ id: 'host-m', name: 'host-m' }],
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(hostAgentDir, 'auth.json'),
+      JSON.stringify({ anthropic: { type: 'oauth', access: 'host-oauth' } }),
+    );
+
+    const box = createKeyfileSecretBox(join(root, 'secret.key'));
+    const plainKey = 'journey-stub-secret-key';
+    db.insert(provider)
+      .values({
+        id: 'prov-journey',
+        teamId: team.id,
+        kind: 'custom',
+        providerId: 'journey-gateway',
+        label: 'Journey Gateway',
+        baseUrl: 'http://127.0.0.1:41234/v1',
+        api: 'openai-completions',
+        authHeader: true,
+        compat: { supportsDeveloperRole: false },
+        models: [{ id: 'journey-model', name: 'journey-model' }],
+        apiKeyCipher: box.seal(plainKey),
+        createdBy: 'u-test',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })
+      .run();
+
+    const prevHostDir = process.env.PI_CODING_AGENT_DIR;
+    process.env.PI_CODING_AGENT_DIR = hostAgentDir;
+    try {
+      const env = syncCoordinatorPiAgentDir({ db, box, dataDir, teamId: team.id });
+      expect(env).toBeDefined();
+      const agentDir = env?.PI_CODING_AGENT_DIR ?? '';
+      expect(agentDir).not.toBe('');
+      expect(env?.OAR_PI_AGENT_DIR).toBe(agentDir);
+      expect(env?.NO_PROXY).toContain('127.0.0.1');
+      expect(env?.NO_PROXY).toContain('localhost');
+
+      expect(statSync(agentDir).mode & 0o777).toBe(0o700);
+      const modelsPath = join(agentDir, 'models.json');
+      const authPath = join(agentDir, 'auth.json');
+      expect(statSync(modelsPath).mode & 0o777).toBe(0o600);
+      expect(statSync(authPath).mode & 0o777).toBe(0o600);
+
+      const models = JSON.parse(readFileSync(modelsPath, 'utf8')) as {
+        providers: Record<string, { baseUrl: string; apiKey?: string; models: Array<{ id: string }> }>;
+      };
+      expect(models.providers['host-existing']?.baseUrl).toBe('https://host.example.test/v1');
+      expect(models.providers['journey-gateway']?.baseUrl).toBe('http://127.0.0.1:41234/v1');
+      expect(models.providers['journey-gateway']?.apiKey).toBe(plainKey);
+      expect(models.providers['journey-gateway']?.models[0]?.id).toBe('journey-model');
+
+      const auth = JSON.parse(readFileSync(authPath, 'utf8')) as Record<
+        string,
+        { type: string; key?: string; access?: string }
+      >;
+      expect(auth.anthropic?.access).toBe('host-oauth');
+      expect(auth['journey-gateway']).toEqual({ type: 'api_key', key: plainKey });
+    } finally {
+      if (prevHostDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+      else process.env.PI_CODING_AGENT_DIR = prevHostDir;
+    }
+  });
+
+  test('records Coordinator usage into token_usage and chief_turn_usage on usage RawEvents', async () => {
+    const { db, team } = bootServer();
+    const root = makeTempDir('cairn-oar-usage-');
+    const streamsDir = join(root, 'streams');
+    mkdirSync(streamsDir, { recursive: true });
+    const store = new OarStreamStore({ db, streamsDir });
+
+    const listeners = new Set<(record: never) => void>();
+    const fakeSession: OarRuntimeSession = {
+      id: 'native-usage-1',
+      async prompt() {
+        setTimeout(() => {
+          for (const fn of listeners) {
+            fn({
+              seq: 0,
+              receivedAt: Date.now(),
+              sessionId: 'native-usage-1',
+              kind: 'frame',
+              agentPath: [],
+              frameType: 'mock/turn',
+              body: {
+                type: 'assistant',
+                events: [
+                  { kind: 'text_delta', text: 'Answered.' },
+                  {
+                    kind: 'usage',
+                    usage: {
+                      tokens: { input: 12000, output: 12, cacheRead: 0, cacheWrite: 0 },
+                      context: { tokens: 12012, contextWindow: 200000, percent: 6 },
+                    },
+                  },
+                  { kind: 'turn_ended', outcome: { kind: 'completed' } },
+                ],
+              },
+            } as never);
+          }
+        }, 5);
+        return { kind: 'accepted' } as never;
+      },
+      async deliver() {
+        return { landed: 'rejected', inputId: 'in-1', code: 'unsupported', reason: 'not needed' } as never;
+      },
+      rawEvents(listener: (record: never) => void) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      async dispose() {},
+    };
+
+    const fakePiRuntime = {
+      id: 'pi',
+      async installation() {
+        return { kind: 'available', version: '1.8.0' } as unknown as AvailableInstallation;
+      },
+      async session() {
+        return fakeSession;
+      },
+    } as unknown as Runtime;
+
+    const supervisor = new OarCoordinatorSupervisor({
+      db,
+      store,
+      streamsDir,
+      attachmentsDir: join(root, 'attachments'),
+      machineHub: { isConnected: () => false, sendToMachine: () => false },
+      dataDir: root,
+      registry: createCoordinatorRuntimeRegistry({ piRuntime: fakePiRuntime }),
+    });
+
+    try {
+      const result = await supervisor.runTurn({
+        teamId: team.id,
+        threadId: 'thread-usage-1',
+        kind: 'user',
+        prompt: 'hello',
+        messageId: 'msg-usage-1',
+        model: 'journey-gateway/journey-model',
+      });
+      expect(result.status).toBe('completed');
+      expect(result.assistantText).toBe('Answered.');
+
+      const tu = db
+        .select()
+        .from(tokenUsage)
+        .where(eq(tokenUsage.buildId, 'thread-usage-1'))
+        .all();
+      expect(tu).toHaveLength(1);
+      expect(tu[0]?.model).toBe('journey-gateway/journey-model');
+      expect(tu[0]?.input).toBe(12000);
+      expect(tu[0]?.output).toBe(12);
+
+      const ctu = db
+        .select()
+        .from(chiefTurnUsage)
+        .where(eq(chiefTurnUsage.threadId, 'thread-usage-1'))
+        .all();
+      expect(ctu).toHaveLength(1);
+      expect(ctu[0]?.stepId).toBe('msg-usage-1');
+      expect(ctu[0]?.contextTokens).toBe(12012);
+    } finally {
+      await supervisor.disposeAll();
+    }
+  });
+});

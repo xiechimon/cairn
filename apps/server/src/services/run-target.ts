@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { build, chiefThread, session, todo } from '../db/schema.js';
+import { build, chiefMessage, chiefThread, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 
 export function teamBuild(db: Db, buildId: string, teamId: string) {
@@ -129,8 +129,15 @@ export function resolveRunTarget(db: Db, teamId: string, id: string): RunTarget 
   if (thread !== undefined) return { kind: 'thread', thread };
   const directSession = teamSession(db, id, teamId);
   if (directSession !== undefined) return sessionTarget(db, directSession);
-  // Turn ids were `step` rows; that table is dropped, so an id that is not a thread, session,
-  // build or task no longer resolves to a turn.
+  const msg = db
+    .select({ threadId: chiefMessage.threadId })
+    .from(chiefMessage)
+    .where(or(eq(chiefMessage.id, `chief-err-${id}`), eq(chiefMessage.id, id)))
+    .get();
+  if (msg !== undefined) {
+    const msgThread = teamThread(db, msg.threadId, teamId);
+    if (msgThread !== undefined) return { kind: 'turn', thread: msgThread, stepId: id };
+  }
   const direct = teamBuild(db, id, teamId);
   if (direct !== undefined) return { kind: 'build', build: direct, stepId: null };
   const task = db

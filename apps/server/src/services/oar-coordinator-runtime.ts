@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   type AvailableInstallation,
   antigravityRuntime,
@@ -63,8 +64,19 @@ export interface CreateCoordinatorRuntimeRegistryOptions {
 export function createCoordinatorRuntimeRegistry(
   options: CreateCoordinatorRuntimeRegistryOptions = {},
 ): CoordinatorRuntimeRegistry {
+  const siblingPiRpcEntry = join(dirname(fileURLToPath(import.meta.url)), 'pi-rpc-entry.mjs');
+  const defaultPiRuntime =
+    options.overrides?.pi ??
+    options.piRuntime ??
+    (existsSync(siblingPiRpcEntry)
+      ? createPiRuntime({
+          execution: 'subprocess',
+          command: process.execPath,
+          args: [siblingPiRpcEntry],
+        })
+      : createPiRuntime({ execution: 'subprocess' }));
   const registry: Record<CoordinatorHarnessRuntime, Runtime> = {
-    pi: options.overrides?.pi ?? options.piRuntime ?? createPiRuntime({ execution: 'subprocess' }),
+    pi: defaultPiRuntime,
     antigravity: options.overrides?.antigravity ?? antigravityRuntime,
     claude: options.overrides?.claude ?? claudeRuntime,
     codex: options.overrides?.codex ?? codexRuntime,
@@ -338,6 +350,7 @@ export interface CoordinatorSessionOpenOptions {
   readonly lifecycleStore: CoordinatorLifecycleStore;
   readonly cwd: string;
   readonly model?: string;
+  readonly env?: Readonly<Record<string, string | null>>;
   readonly appendSystemPrompt?: string;
   readonly mcpServers?: readonly McpServer[];
   readonly keepaliveTtlMs?: number;
@@ -426,16 +439,19 @@ export async function openCoordinatorOarSession(
   }
   const installation = installationSnapshot;
   const host = createLocalCoordinatorHostAdapter({ store: opts.store, sessionId: opts.sessionId });
-  const baseOptions = oarSessionOptions(
-    {
-      cwd: opts.cwd,
-      ...(opts.model !== undefined ? { model: opts.model } : {}),
-      ...(opts.appendSystemPrompt !== undefined
-        ? { appendSystemPrompt: opts.appendSystemPrompt }
-        : {}),
-    },
-    opts.mcpServers,
-  );
+  const baseOptions: SessionOptions = {
+    ...oarSessionOptions(
+      {
+        cwd: opts.cwd,
+        ...(opts.appendSystemPrompt !== undefined
+          ? { appendSystemPrompt: opts.appendSystemPrompt }
+          : {}),
+      },
+      opts.mcpServers,
+    ),
+    ...(opts.model !== undefined ? { model: opts.model } : {}),
+    ...(opts.env !== undefined ? { env: opts.env } : {}),
+  };
 
   const persistedState = opts.lifecycleStore.load(opts.sessionId);
   const openDropParts: OarStreamRecordPart[] = [];

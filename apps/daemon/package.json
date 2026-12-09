@@ -33,7 +33,6 @@
     "@agentclientprotocol/sdk": "2.1.0",
     "@botiverse/oar": "0.145.0",
     "@browsermcp/mcp": "2.5.0",
-    "@cairn/oar-runtime": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.2",
     "commander": "15.0.0",
     "pino": "10.3.1",
@@ -42,6 +41,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cairn/oar-runtime": "workspace:*",
     "@cairn/shared": "workspace:*",
     "esbuild": "0.28.2",
     "pino-pretty": "13.1.3",

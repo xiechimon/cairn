@@ -278,9 +278,6 @@ importers:
       '@browsermcp/mcp':
         specifier: 2.5.0
         version: 2.5.0(supports-color@10.2.2)
-      '@cairn/oar-runtime':
-        specifier: workspace:*
-        version: link:../../packages/oar-runtime
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
@@ -300,6 +297,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@cairn/oar-runtime':
+        specifier: workspace:*
+        version: link:../../packages/oar-runtime
       '@cairn/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -351,9 +351,6 @@ importers:
       '@botiverse/oar':
         specifier: 0.145.0
         version: 0.145.0(@earendil-works/chord@1.8.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.1))(@earendil-works/pi-durable@1.8.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(undici@8.12.4)(ws@8.23.1)(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.1)(zod@4.6.7)
-      '@cairn/oar-runtime':
-        specifier: workspace:*
-        version: link:../../packages/oar-runtime
       better-sqlite3:
         specifier: 13.0.3
         version: 13.0.3
@@ -376,6 +373,9 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
     devDependencies:
+      '@cairn/oar-runtime':
+        specifier: workspace:*
+        version: link:../../packages/oar-runtime
       '@cairn/shared':
         specifier: workspace:*
         version: link:../../packages/shared

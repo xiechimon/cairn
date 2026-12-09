@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { resolveBuildVersion } from './build-info-resolve.mjs';
@@ -66,7 +66,7 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
-  external: ['better-sqlite3', '@botiverse/oar', '@botiverse/oar/*'],
+  external: ['better-sqlite3'],
   plugins: [bundleFormFlag, serverBuildInfoPlugin],
   banner: { js: banner },
   sourcemap: true,
@@ -80,14 +80,42 @@ await build({
   platform: 'node',
   target: 'node22',
   format: 'esm',
-  external: ['better-sqlite3', '@botiverse/oar', '@botiverse/oar/*'],
+  external: ['better-sqlite3'],
   banner: { js: banner },
+  sourcemap: false,
+  logLevel: 'info',
+});
+
+const oarPkgDir = dirname(
+  dirname(dirname(realpathSync(fileURLToPath(import.meta.resolve('@botiverse/oar/observe'))))),
+);
+const piCodingAgentDir = join(dirname(dirname(oarPkgDir)), '@earendil-works', 'pi-coding-agent');
+const piCodingAgentPkg = JSON.parse(readFileSync(join(piCodingAgentDir, 'package.json'), 'utf8'));
+const piRpcEntry = join(piCodingAgentDir, piCodingAgentPkg.exports['./rpc-entry'].import);
+
+const piRpcBanner = [
+  "import { createRequire as __cairnPiCreateRequire } from 'node:module';",
+  'const require = __cairnPiCreateRequire(import.meta.url);',
+].join('\n');
+
+await build({
+  entryPoints: [piRpcEntry],
+  outfile: 'dist/pi-rpc-entry.mjs',
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'esm',
+  external: ['better-sqlite3'],
+  banner: { js: piRpcBanner },
   sourcemap: false,
   logLevel: 'info',
 });
 
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/index.mjs')], { stdio: 'inherit' });
 execFileSync(process.execPath, ['--check', resolve(root, 'dist/rehearse-migrations.mjs')], {
+  stdio: 'inherit',
+});
+execFileSync(process.execPath, ['--check', resolve(root, 'dist/pi-rpc-entry.mjs')], {
   stdio: 'inherit',
 });
 

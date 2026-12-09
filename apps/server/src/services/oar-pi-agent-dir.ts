@@ -1,0 +1,129 @@
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { SecretBox } from '@cairn/shared';
+import { isLoopbackHost } from '@cairn/shared/loopback';
+import { eq } from 'drizzle-orm';
+import type { Db } from '../db/client.js';
+import { provider } from '../db/schema.js';
+import { openProviderKey } from './providers.js';
+
+function readJsonRecord(filePath: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, 'utf8'));
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Ignore missing or unreadable host Pi config files.
+  }
+  return {};
+}
+
+function writePrivateJsonAtomic(filePath: string, value: unknown): void {
+  const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(tmpPath, 0o600);
+  renameSync(tmpPath, filePath);
+}
+
+function mergeNoProxy(existing: string | undefined): string {
+  const entries = new Set(
+    (existing ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s !== ''),
+  );
+  entries.add('127.0.0.1');
+  entries.add('localhost');
+  return [...entries].join(',');
+}
+
+function isLoopbackUrl(rawUrl: string): boolean {
+  try {
+    return isLoopbackHost(new URL(rawUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function safeTeamDirSegment(teamId: string): string {
+  return teamId.replace(/[^A-Za-z0-9._-]/g, '_');
+}
+
+/**
+ * Materialize Cairn DB-configured providers (and decrypted API keys) into a
+ * private `0700` Pi agent directory (`models.json` + `0600` `auth.json`) so
+ * Pi RPC subprocesses can route custom OpenAI/Anthropic endpoints configured in
+ * Cairn Settings. Returns `undefined` when the team has no DB providers.
+ */
+export function syncCoordinatorPiAgentDir(args: {
+  readonly db: Db;
+  readonly box?: SecretBox;
+  readonly dataDir?: string;
+  readonly teamId: string;
+}): Record<string, string> | undefined {
+  const rows = args.db.select().from(provider).where(eq(provider.teamId, args.teamId)).all();
+  if (rows.length === 0) return undefined;
+
+  const hostAgentDir = process.env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent');
+  const hostModels = readJsonRecord(join(hostAgentDir, 'models.json'));
+  const hostProviders =
+    hostModels.providers !== null &&
+    typeof hostModels.providers === 'object' &&
+    !Array.isArray(hostModels.providers)
+      ? { ...(hostModels.providers as Record<string, unknown>) }
+      : {};
+  const hostAuth = readJsonRecord(join(hostAgentDir, 'auth.json'));
+
+  let hasLoopback = false;
+  for (const row of rows) {
+    if (isLoopbackUrl(row.baseUrl)) hasLoopback = true;
+    let apiKey: string | null = null;
+    if (args.box) {
+      try {
+        apiKey =
+          openProviderKey({ db: args.db, box: args.box }, args.teamId, row.providerId)?.apiKey ??
+          null;
+      } catch {
+        apiKey = null;
+      }
+    }
+    const models = row.models.map((m) => ({
+      id: m.id,
+      name: m.name ?? m.id,
+      ...(m.input !== undefined ? { input: m.input } : {}),
+      ...(m.contextWindow !== undefined ? { contextWindow: m.contextWindow } : {}),
+      ...(m.maxTokens !== undefined ? { maxTokens: m.maxTokens } : {}),
+      ...(m.cost !== undefined ? { cost: m.cost } : {}),
+    }));
+    hostProviders[row.providerId] = {
+      baseUrl: row.baseUrl,
+      api: row.api,
+      authHeader: row.authHeader,
+      ...(Object.keys(row.compat).length > 0 ? { compat: row.compat } : {}),
+      ...(apiKey ? { apiKey } : {}),
+      models,
+    };
+    if (apiKey) {
+      hostAuth[row.providerId] = { type: 'api_key', key: apiKey };
+    }
+  }
+
+  const baseDir = args.dataDir ? join(args.dataDir, 'pi-agent') : join(tmpdir(), 'cairn-pi-agent');
+  const teamDir = join(baseDir, safeTeamDirSegment(args.teamId));
+  mkdirSync(teamDir, { recursive: true, mode: 0o700 });
+  chmodSync(teamDir, 0o700);
+
+  writePrivateJsonAtomic(join(teamDir, 'models.json'), {
+    ...hostModels,
+    providers: hostProviders,
+  });
+  writePrivateJsonAtomic(join(teamDir, 'auth.json'), hostAuth);
+
+  return {
+    PI_CODING_AGENT_DIR: teamDir,
+    OAR_PI_AGENT_DIR: teamDir,
+    ...(hasLoopback ? { NO_PROXY: mergeNoProxy(process.env.NO_PROXY) } : {}),
+  };
+}

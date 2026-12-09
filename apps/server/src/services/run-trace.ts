@@ -492,7 +492,16 @@ function systemItem(row: Row): RunTraceItem | null {
       preTokens: parsed.preTokens ?? null,
     };
   }
-  const content = plainObject(row.content);
+  const content =
+    typeof row.content === 'string'
+      ? (() => {
+          try {
+            return plainObject(JSON.parse(row.content));
+          } catch {
+            return null;
+          }
+        })()
+      : plainObject(row.content);
   if (content?.kind === CHIEF_TURN_ERROR_KIND) {
     const parsedError = chiefTurnErrorContentSchema.safeParse(content);
     const text = parsedError.success ? parsedError.data.message.trim() : '';
@@ -1169,7 +1178,16 @@ function sessionsTrace(
 }
 
 function askUserQuestionItem(row: Row): RunTraceItem | null {
-  const content = plainObject(row.content);
+  const content =
+    typeof row.content === 'string'
+      ? (() => {
+          try {
+            return plainObject(JSON.parse(row.content));
+          } catch {
+            return null;
+          }
+        })()
+      : plainObject(row.content);
   if (content === null) return null;
   if (content.kind !== ASK_USER_QUESTION_KIND) return null;
   const questions = Array.isArray(content.questions) ? content.questions : [];
@@ -1426,11 +1444,17 @@ export function readRunTrace(
   const trace =
     target.kind === 'thread'
       ? coordinatorTrace(db, teamId, target.thread, !full)
-      : target.kind === 'session'
-        ? sessionsTrace(db, teamId, target.session, !full, env)
-        : target.kind === 'build'
-          ? buildTrace(db, teamId, target.build, !full)
-          : null;
+      : target.kind === 'turn'
+        ? {
+            ...coordinatorTrace(db, teamId, target.thread, !full),
+            id: target.stepId,
+            runPath: runTracePath(target.stepId),
+          }
+        : target.kind === 'session'
+          ? sessionsTrace(db, teamId, target.session, !full, env)
+          : target.kind === 'build'
+            ? buildTrace(db, teamId, target.build, !full)
+            : null;
   if (trace === null) throw new HttpError(404, `run ${id}`);
   return redactSecrets(trace).value as RunTrace;
 }
