@@ -22,7 +22,7 @@ import {
 import { Separator } from '../components/ui/separator.js';
 import { Switch } from '../components/ui/switch.js';
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.js';
-import { t } from '../i18n/index.js';
+import { useI18n } from '../i18n/provider.js';
 
 export type GenuiProps = Record<string, unknown> & { children?: ReactNode };
 export type GenuiRenderer = (props: GenuiProps) => ReactNode;
@@ -77,6 +77,7 @@ const mockTag = (dir: MockDir): GenuiRenderer => {
 };
 
 function GenuiMock({ children, w, h, pad, gap, 'aria-label': ariaLabel }: GenuiProps) {
+  const { t } = useI18n();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const P = num(pad, 4);
   const autoH = typeof h !== 'number';
@@ -419,6 +420,7 @@ function GenuiSlider({ value, onChange, min, max, step, disabled }: GenuiProps) 
 }
 
 function GenuiSelect({ items, value, onValueChange, placeholder, disabled }: GenuiProps) {
+  const { t } = useI18n();
   const options = Array.isArray(items)
     ? items.map((item) =>
         typeof item === 'object' && item !== null

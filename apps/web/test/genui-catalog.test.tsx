@@ -6,6 +6,11 @@ import { GENUI_CATALOG, resolveIcon } from '../src/genui/catalog.js';
 import { callValue, compileSurface, createSurface, evalValue, surfaceScope, type UiElement } from '../src/genui/engine/index.js';
 import { getGenuiSurfaceState, resetGenuiStateStoreForTest } from '../src/genui/state-store.js';
 import { GenuiSurface } from '../src/genui/surface.js';
+import { I18nProvider } from '../src/i18n/provider.js';
+
+function renderMarkup(node: ReactElement): string {
+  return renderToStaticMarkup(createElement(I18nProvider, { initialLocale: 'en' }, node));
+}
 
 afterEach(() => {
   resetGenuiStateStoreForTest();
@@ -108,7 +113,7 @@ describe('Mock', () => {
         )
       )
     );
-    const svg = renderToStaticMarkup(tree);
+    const svg = renderMarkup(tree);
     expect((svg.match(/<rect/g) ?? []).length).toBeGreaterThanOrEqual(4);
     expect(svg).toContain('>Main<');
     expect(svg).toContain('clip-path');
@@ -126,7 +131,7 @@ describe('Mock', () => {
         createElement(GENUI_CATALOG['Mock:Cell'] as never, { flex: 2 } as never)
       )
     );
-    const svg = renderToStaticMarkup(tree);
+    const svg = renderMarkup(tree);
     const widths = [
       ...svg.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)"[^>]*fill-opacity/g),
     ].map((m) => Number.parseFloat(m[1] ?? '0'));
@@ -145,7 +150,7 @@ describe('Mock', () => {
     <Mock:Lines />
   </Mock:Row>
 </Mock>`;
-    const html = renderToStaticMarkup(createElement(GenuiSurface, { code }));
+    const html = renderMarkup(createElement(GenuiSurface, { code }));
     const viewBox = /viewBox="0 0 (\d+) (\d+)"/.exec(html);
     expect(viewBox?.[1]).toBe('480');
     expect(Number(viewBox?.[2])).toBeGreaterThan(132);
@@ -170,7 +175,7 @@ describe('Mock', () => {
     <Mock:Cell w={34} />
   </Mock:Row>
 </Mock>`;
-    const proportionalHtml = renderToStaticMarkup(
+    const proportionalHtml = renderMarkup(
       createElement(GenuiSurface, { code: proportionalCode })
     );
     const proportionalWidths = [
@@ -186,7 +191,7 @@ describe('Mock', () => {
     <Mock:Cell w={150} />
   </Mock:Row>
 </Mock>`;
-    const overflowHtml = renderToStaticMarkup(createElement(GenuiSurface, { code: overflowCode }));
+    const overflowHtml = renderMarkup(createElement(GenuiSurface, { code: overflowCode }));
     const overflowWidths = [
       ...overflowHtml.matchAll(/<rect x="[\d.]+" y="[\d.]+" width="([\d.]+)"[^>]*fill-opacity/g),
     ].map((m) => Number.parseFloat(m[1] ?? '0'));
@@ -204,7 +209,7 @@ describe('GenuiSurface catalog and capabilities', () => {
   {true && <Badge tone="success">shown</Badge>}
   <Row>{items.map((id) => <Badge key={id}>{id}</Badge>)}</Row>
 </Card>`;
-    const html = renderToStaticMarkup(createElement(GenuiSurface, { code }));
+    const html = renderMarkup(createElement(GenuiSurface, { code }));
     expect(html).toContain('data-testid="genui-surface"');
     expect(html).toContain('Reserved: 3 seats');
     expect(html).toContain('>shown<');
@@ -243,7 +248,7 @@ describe('GenuiSurface catalog and capabilities', () => {
     <Button variant="primary" size="small" onClick={() => cairn.sendPrompt('go')}>Send</Button>
   </Column>
 </Card>`;
-    const html = renderToStaticMarkup(
+    const html = renderMarkup(
       createElement(
         GenuiCapabilitiesProvider,
         { sessionId: 's1', sendPrompt: vi.fn() },
@@ -278,7 +283,7 @@ describe('GenuiSurface catalog and capabilities', () => {
     )}
   </Column>
 </Card>`;
-    const html = renderToStaticMarkup(createElement(GenuiSurface, { code, surfaceId: 'cmp:0' }));
+    const html = renderMarkup(createElement(GenuiSurface, { code, surfaceId: 'cmp:0' }));
     expect(html).toContain('方案 A · 合并顶栏');
     expect(html).toContain('方案 B · 任务条');
     expect(html).toContain('Merged Header');
@@ -287,13 +292,13 @@ describe('GenuiSurface catalog and capabilities', () => {
   });
 
   it('sets data-genui-streaming when streaming and renders fallback silently on fatal error', () => {
-    const streamingHtml = renderToStaticMarkup(
+    const streamingHtml = renderMarkup(
       createElement(GenuiSurface, { code: '<Card><Text>partial', streaming: true })
     );
     expect(streamingHtml).toContain('data-genui-streaming="true"');
     expect(streamingHtml).toContain('partial');
 
-    const fatalHtml = renderToStaticMarkup(
+    const fatalHtml = renderMarkup(
       createElement(GenuiSurface, {
         code: '<Card><oops',
         fallback: createElement('pre', null, 'fallback-code'),

@@ -5,7 +5,7 @@
  * in-progress input, matching the host-owned state the runtime promises.
  */
 import { Fragment, type ReactNode, useMemo, useReducer, useRef, useSyncExternalStore } from 'react';
-import { t } from '../i18n/index.js';
+import { useI18n } from '../i18n/provider.js';
 import { useGenuiCapabilities } from './capabilities-context.js';
 import { GENUI_CATALOG } from './catalog.js';
 import {
@@ -27,6 +27,7 @@ import {
 import { getGenuiSurfaceState } from './state-store.js';
 
 function GenuiErrorView({ diagnostics }: { diagnostics: GenuiDiagnostic[] }) {
+  const { t } = useI18n();
   return (
     <div
       className="rounded-lg bg-destructive/10 p-2.5 text-xs leading-relaxed text-destructive"
