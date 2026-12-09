@@ -2185,6 +2185,13 @@
       "when": 1796814719477,
       "tag": "0319_wave2_pruning_and_orca_gems",
       "breakpoints": true
+    },
+    {
+      "idx": 320,
+      "version": "6",
+      "when": 1796821401171,
+      "tag": "0320_drop_tool_result_step_fk",
+      "breakpoints": true
     }
   ]
 }

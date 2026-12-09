@@ -993,4 +993,91 @@ describe('historical migrations', () => {
       { memory: true, foreignKeys: true },
     );
   });
+
+  test('upgrading past 0310_retire_step_tables preserves historical tool_result rows without FK violations', () => {
+    withSqlite(
+      'cairn-tool-result-fk-',
+      (sqlite, directory) => {
+        migrateUpTo(sqlite, directory, PRE_RETIRE_STEP_TAG);
+        const { teamId } = insertLegacyUserAndTeam(sqlite, {
+          userId: 'user-tr',
+          teamId: 'team-tr',
+        });
+        sqlite
+          .prepare('INSERT INTO project (id, teamId, name) VALUES (?, ?, ?)')
+          .run('proj-tr', teamId, 'Proj');
+        sqlite
+          .prepare(
+            'INSERT INTO todo (id, teamId, projectId, title, phaseAt, seqNum) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .run('todo-tr', teamId, 'proj-tr', 'Todo', 1, 1);
+        sqlite
+          .prepare(
+            'INSERT INTO build (id, todoId, withPlan, triggerSource, createdAt) VALUES (?, ?, ?, ?, ?)',
+          )
+          .run('build-tr', 'todo-tr', 0, 'user', 1);
+        sqlite
+          .prepare('INSERT INTO step (id, buildId, kind, status, createdAt) VALUES (?, ?, ?, ?, ?)')
+          .run('step-tr', 'build-tr', 'session', 'done', 1);
+        sqlite
+          .prepare(
+            'INSERT INTO tool_result (id, threadId, stepId, toolName, body, createdAt) VALUES (?, ?, ?, ?, ?, ?)',
+          )
+          .run('tr-1', 'thread-tr', 'step-tr', 'bash', 'hello world', 1234);
+
+        migrateAll(sqlite);
+
+        expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+        expect(sqlite.prepare('PRAGMA foreign_key_list(tool_result)').all()).toEqual([]);
+        expect(
+          sqlite
+            .prepare('SELECT id, threadId, stepId, toolName, body, createdAt FROM tool_result')
+            .all(),
+        ).toEqual([
+          {
+            id: 'tr-1',
+            threadId: 'thread-tr',
+            stepId: 'step-tr',
+            toolName: 'bash',
+            body: 'hello world',
+            createdAt: 1234,
+          },
+        ]);
+        expect(sqlite.prepare('PRAGMA index_list(tool_result)').all()).toEqual(
+          expect.arrayContaining([expect.objectContaining({ name: 'tool_result_thread_idx' })]),
+        );
+      },
+      { memory: true, foreignKeys: true },
+    );
+  });
+
+  test('no live SQLite table carries a dangling foreign key to a dropped table', () => {
+    withSqlite(
+      'cairn-no-dangling-fks-',
+      (sqlite) => {
+        migrateAll(sqlite);
+        const tables = new Set(
+          (
+            sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+              name: string;
+            }[]
+          ).map((r) => r.name),
+        );
+        const dangling: { table: string; from: string; target: string }[] = [];
+        for (const table of tables) {
+          const fks = sqlite.prepare(`PRAGMA foreign_key_list("${table}")`).all() as {
+            from: string;
+            table: string;
+          }[];
+          for (const fk of fks) {
+            if (!tables.has(fk.table)) {
+              dangling.push({ table, from: fk.from, target: fk.table });
+            }
+          }
+        }
+        expect(dangling).toEqual([]);
+      },
+      { memory: true, foreignKeys: true },
+    );
+  });
 });

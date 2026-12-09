@@ -59,6 +59,18 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       value: 'mail-refresh-value',
       kind: 'secret',
     });
+    const imSecret = createSecret(deps, {
+      teamId: s.team.id,
+      name: 'im.slack.bot_token',
+      value: 'xoxb-secret-value',
+      kind: 'secret',
+    });
+    const oauthSecret = createSecret(deps, {
+      teamId: s.team.id,
+      name: 'oauth.anthropic.refresh',
+      value: 'rt-secret-value',
+      kind: 'secret',
+    });
 
     s.db
       .insert(workPolicy)
@@ -70,7 +82,7 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
         mcpServers: [],
         skillsAllowlist: null,
         defaultSkill: null,
-        secrets: [envGrant.id, secretGrant.id, mailSecret.id],
+        secrets: [envGrant.id, secretGrant.id, mailSecret.id, imSecret.id, oauthSecret.id],
         seededFromAgentId: null,
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -102,6 +114,8 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
     expect(workerEvent?.env).toEqual({ SAFE_BUILD_ENV: 'production' });
     expect(workerEvent?.env?.DEPLOY_API_KEY).toBeUndefined();
     expect(workerEvent?.env?.['mail.gmail.refresh']).toBeUndefined();
+    expect(workerEvent?.env?.['im.slack.bot_token']).toBeUndefined();
+    expect(workerEvent?.env?.['oauth.anthropic.refresh']).toBeUndefined();
 
     // Runner calls get_secret for granted kind: 'secret' -> 200
     const secretRes = await s.app.request('/api/machine/oar/secrets', {
@@ -139,5 +153,22 @@ describe('OAR worker Topic 4C secrets & get_secret HostTool', () => {
       body: JSON.stringify({ name: 'UNGRANTED_SECRET' }),
     });
     expect(deniedUnknownRes.status).toBe(403);
+
+    // Reserved secret prefixes (mail.* / im.* / oauth.*) must be rejected (403) even when listed in grants
+    for (const reservedName of [
+      'mail.gmail.refresh',
+      'im.slack.bot_token',
+      'oauth.anthropic.refresh',
+    ]) {
+      const reservedRes = await s.app.request('/api/machine/oar/secrets', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${machineToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: reservedName }),
+      });
+      expect(reservedRes.status).toBe(403);
+    }
   });
 });

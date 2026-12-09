@@ -29,6 +29,13 @@ export interface SecretDeps {
 
 type SecretRow = typeof secret.$inferSelect;
 
+const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.'] as const;
+
+function isReservedWorkerSecretName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return RESERVED_WORKER_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
 function isEnvRow(row: SecretRow): boolean {
   return (
     row.valueCipher !== null &&
@@ -345,7 +352,9 @@ export function openSecretGrants(
     .all()
     .filter(
       (row) =>
-        (row.projectId === null || row.projectId === projectId) && row.usernameCipher === null,
+        (row.projectId === null || row.projectId === projectId) &&
+        row.usernameCipher === null &&
+        !isReservedWorkerSecretName(row.name),
     );
   const names = [...new Set(granted.map((row) => row.name))];
   const projectRows =
@@ -362,7 +371,7 @@ export function openSecretGrants(
             ),
           )
           .all()
-          .filter((row) => row.usernameCipher === null);
+          .filter((row) => row.usernameCipher === null && !isReservedWorkerSecretName(row.name));
   const values: Record<string, string> = {};
   const env: Record<string, string> = {};
   const http = new Map<string, HttpSecretRow>();
@@ -386,7 +395,12 @@ export function openSecretGrants(
         });
       continue;
     }
-    if (row.delivery !== 'plaintext' || row.valueCipher === null || row.usernameCipher !== null)
+    if (
+      row.delivery !== 'plaintext' ||
+      row.valueCipher === null ||
+      row.usernameCipher !== null ||
+      isReservedWorkerSecretName(row.name)
+    )
       continue;
     http.delete(row.name);
     const opened = deps.box.open(row.valueCipher);
