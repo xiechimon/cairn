@@ -85,6 +85,14 @@ test.each(['fresh', 'upgrade'])(
           lastRunStepId: null,
           retryNotBefore: null,
           pausedReason: null,
+          consecutiveFailures: 0,
+          lastPrecheckAt: null,
+          lastPrecheckError: null,
+          lastPrecheckExitCode: null,
+          lastTriggerKey: null,
+          precheckCommand: null,
+          precheckTimeoutMs: 30000,
+          retryCount: 0,
         },
       ]);
       if (mode === 'upgrade')

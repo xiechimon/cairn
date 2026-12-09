@@ -123,6 +123,18 @@ test('per-project Coordinator threads merge into the one global thread per chief
       )
       .run();
 
+    // The step table is physically dropped by 0310_retire_step_tables, so the
+    // historical step-rewiring assertion must run before that migration.
+    const retireStep = journal.entries.findIndex((entry) =>
+      entry.tag.endsWith('_retire_step_tables'),
+    );
+    migrateUpTo(sqlite, directory, journal.entries[retireStep - 1]?.tag ?? '');
+    expect(sqlite.prepare('SELECT id, buildId FROM step ORDER BY createdAt').all()).toEqual([
+      { id: 'queued-a', buildId: 'chief-global' },
+      { id: 'quota-b', buildId: 'chief-global' },
+      { id: 'running-a', buildId: 'chief-proj-a' },
+      { id: 'done-a', buildId: 'chief-proj-a' },
+    ]);
     migrate(drizzle(sqlite), { migrationsFolder: MIGRATIONS_FOLDER });
 
     const active = sqlite
@@ -156,12 +168,6 @@ test('per-project Coordinator threads merge into the one global thread per chief
     expect(sqlite.prepare("SELECT threadId FROM chief_message WHERE id = 'orphan'").get()).toEqual({
       threadId: 'chief-gone',
     });
-    expect(sqlite.prepare('SELECT id, buildId FROM step ORDER BY createdAt').all()).toEqual([
-      { id: 'queued-a', buildId: 'chief-global' },
-      { id: 'quota-b', buildId: 'chief-global' },
-      { id: 'running-a', buildId: 'chief-proj-a' },
-      { id: 'done-a', buildId: 'chief-proj-a' },
-    ]);
     expect(
       sqlite
         .prepare(

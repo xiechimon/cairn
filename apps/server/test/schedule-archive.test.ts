@@ -2,6 +2,7 @@ import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
 import { schedule, todo } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
 
@@ -14,7 +15,8 @@ afterEach(() => {
 
 async function setup() {
   const server = bootServer();
-  insertMachine(server);
+  const machineId = insertMachine(server);
+  server.machineHub.subscribeMachine(server.team.id, machineId, () => {});
   servers.push(server);
   const projectId = await postProject(server.app, 'Schedule archive');
   const createTodo = async (title: string) => {
@@ -50,13 +52,16 @@ describe('scheduler tick and archived tasks', () => {
       archivedSchedule.nextRunAt as number,
       activeSchedule.nextRunAt as number,
     );
-    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    const scheduler = createScheduler(
+      { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      { tickMs: 60_000 },
+    );
     await expect(scheduler.tick(dueAt)).resolves.toBeUndefined();
     expect(
       s.db.select().from(schedule).where(eq(schedule.todoId, archived.id)).get(),
     ).toMatchObject({ enabled: false, nextRunAt: null, pausedReason: expect.any(String) });
     expect(s.db.select().from(todo).where(eq(todo.id, archived.id)).get()?.phase).toBe('todo');
-    expect(s.db.select().from(todo).where(eq(todo.id, active.id)).get()?.phase).toBe('queued');
+    expect(s.db.select().from(todo).where(eq(todo.id, active.id)).get()?.phase).toBe('building');
     await expect(scheduler.tick(dueAt + 600_000)).resolves.toBeUndefined();
   });
 

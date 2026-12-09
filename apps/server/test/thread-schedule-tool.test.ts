@@ -2,39 +2,40 @@ import { CHIEF_REMOTE_TOOLS, WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB } f
 import { describe, expect, test } from 'vitest';
 import { assertWorkerScheduleInterval } from '../src/services/schedules.js';
 
-const toolNames = [
-  'schedule_create',
-  'get_schedule',
-  'schedule_update',
-  'schedule_pause',
-  'schedule_clear',
-];
-
 describe('worker thread schedule tools', () => {
-  test('both worker tool lists advertise the schedule tools without scope parameters', () => {
+  test('both worker tool lists advertise the consolidated automations tool without scope parameters', () => {
     for (const tools of [WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB]) {
-      for (const name of toolNames) {
-        const tool = tools.find((tool) => tool.name === name);
-        expect(tool, name).toBeDefined();
-        expect(JSON.stringify(tool?.parameters)).not.toMatch(/todoId|teamId/);
-        expect(tool?.replaySafe === true).toBe(name === 'get_schedule');
-      }
+      const tool = tools.find((tool) => tool.name === 'automations');
+      expect(tool, 'automations').toBeDefined();
+      expect(JSON.stringify(tool?.parameters)).not.toMatch(/todoId|teamId/);
+      expect(tool?.parameters).toMatchObject({
+        type: 'object',
+        required: ['action'],
+      });
+      expect(tool?.replaySafe === true).toBe(false);
+      for (const retired of [
+        'schedule_create',
+        'get_schedule',
+        'schedule_update',
+        'schedule_pause',
+        'schedule_clear',
+      ])
+        expect(tools.find((candidate) => candidate.name === retired)).toBeUndefined();
     }
   });
 
-  test('team schedules describes completed history and its next-run state', () => {
-    const description = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'schedules')?.description;
-    expect(description).toContain('lastRunStatus');
-    expect(description).toContain('nextRunAt');
-    expect(description).toMatch(/completed.*retained/i);
+  test('the Coordinator automations tool exposes the full management surface', () => {
+    const description = CHIEF_REMOTE_TOOLS.find((tool) => tool.name === 'automations')?.description;
+    expect(description).toContain('schedules');
+    expect(description).toContain('list/get/create/update/pause/resume/delete/run_now/runs');
   });
 
-  test('get_schedule describes retained completed one-shots and their status', () => {
+  test('worker automations describes current-scope targeting and one-shot waits', () => {
     for (const tools of [WORKER_REMOTE_TOOLS, WORKER_REMOTE_TOOLS_GITHUB]) {
-      const description = tools.find((tool) => tool.name === 'get_schedule')?.description;
-      expect(description).toContain('lastRunStatus');
-      expect(description).toMatch(/completed.*retained/i);
-      expect(description).not.toMatch(/one-shot.*removed/i);
+      const description = tools.find((tool) => tool.name === 'automations')?.description;
+      expect(description).toContain('target.currentThread');
+      expect(description).toContain('waitTimeoutMs');
+      expect(description).toContain('trigger.kind');
     }
   });
 });

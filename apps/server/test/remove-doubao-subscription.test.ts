@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { expect, onTestFinished, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
 import { makeTestTempDir, releaseTestTempDir } from '../../../scripts/test-tmpdir.mjs';
-import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/client.js';
+import { MIGRATIONS_FOLDER, migrateDatabase } from '../src/db/client.js';
 import * as schema from '../src/db/schema.js';
 import { getModelSources } from '../src/services/providers.js';
 import { bootServer, issueApiKey, req } from './helpers.js';
@@ -15,19 +15,22 @@ const REMOVAL_TAG = '0279_remove_doubao_subscription';
 
 type Row = Record<string, unknown>;
 
-function priorMigrations(dir: string): string {
+function migrationsBefore(dir: string, tag: string, name: string): string {
   const journal = JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'));
   const entries = journal.entries as { tag: string }[];
-  const removal = entries.findIndex(({ tag }) => tag === REMOVAL_TAG);
-  const kept = removal < 0 ? entries : entries.slice(0, removal);
-  const prior = join(dir, 'prior');
+  const cut = entries.findIndex((entry) => entry.tag === tag);
+  expect(cut).toBeGreaterThan(0);
+  const kept = entries.slice(0, cut);
+  const prior = join(dir, name);
   mkdirSync(join(prior, 'meta'), { recursive: true });
   writeFileSync(join(prior, 'meta/_journal.json'), JSON.stringify({ ...journal, entries: kept }));
-  for (const { tag } of kept) {
-    copyFileSync(join(MIGRATIONS_FOLDER, `${tag}.sql`), join(prior, `${tag}.sql`));
+  for (const entry of kept) {
+    copyFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), join(prior, `${entry.tag}.sql`));
   }
   return prior;
 }
+
+const RETIRE_STEP_TAG = '0310_retire_step_tables';
 
 function seed(sqlite: Database.Database): void {
   const json = (value: unknown) => JSON.stringify(value);
@@ -147,7 +150,7 @@ test('the upgrade moves every Doubao setting and open step back to what the user
   onTestFinished(() => {
     releaseTestTempDir(dir);
   });
-  const prior = priorMigrations(dir);
+  const prior = migrationsBefore(dir, REMOVAL_TAG, 'prior');
   const path = join(dir, 'server.db');
   const source = new Database(path);
   source.function('cairn_step_write_generation', { deterministic: true }, () => 1);
@@ -155,8 +158,15 @@ test('the upgrade moves every Doubao setting and open step back to what the user
   seed(source);
   source.close();
 
-  const { sqlite } = openDbWithHandle(path);
+  const sqlite = new Database(path);
   try {
+    // The step tables are physically dropped by 0310_retire_step_tables, so the
+    // historical Doubao-on-step assertions run before that migration.
+    migrateDatabase(
+      drizzle(sqlite, { schema }),
+      sqlite,
+      migrationsBefore(dir, RETIRE_STEP_TAG, 'pre-retire-step'),
+    );
     const all = (query: string) => sqlite.prepare(query).all() as Row[];
     const parsed = (value: unknown) => (typeof value === 'string' ? JSON.parse(value) : value);
     expect(all('SELECT id FROM routing_rule ORDER BY id')).toEqual([
@@ -234,6 +244,7 @@ test('the upgrade moves every Doubao setting and open step back to what the user
     expect(
       (sqlite.pragma('table_info(step)') as { name: string }[]).map(({ name }) => name),
     ).not.toContain('doubaoSubscriptionId');
+    migrateDatabase(drizzle(sqlite, { schema }), sqlite);
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
   } finally {
     sqlite.close();

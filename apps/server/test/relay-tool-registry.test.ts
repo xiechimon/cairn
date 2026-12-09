@@ -72,8 +72,13 @@ describe('relayToolRegistry routes every tool namespace', () => {
     expect(relayToolRegistry.resolve('user_computer_custom', 'build')?.id).toBe('computer');
     expect(relayToolRegistry.resolve('attach_file', 'chief')?.id).toBe('computer');
     expect(relayToolRegistry.resolve('attach_file', 'build')?.id).toBe('worker-attachment');
-    expect(relayToolRegistry.resolve('get_schedule', 'plan')?.id).toBe('thread-schedule');
-    expect(relayToolRegistry.resolve('schedule_create', 'review')?.id).toBe('thread-schedule');
+    // Worker scheduling is consolidated into the single `automations` tool;
+    // the retired `get_schedule` / `schedule_create` names fall through to the
+    // catch-all worker-memory namespace.
+    expect(relayToolRegistry.resolve('automations', 'plan')?.id).toBe('thread-schedule');
+    expect(relayToolRegistry.resolve('automations', 'chief')?.id).toBe('chief');
+    expect(relayToolRegistry.resolve('get_schedule', 'plan')?.id).toBe('worker-memory');
+    expect(relayToolRegistry.resolve('schedule_create', 'review')?.id).toBe('worker-memory');
     expect(relayToolRegistry.resolve('get_schedule', 'chief')?.id).toBe('chief');
     expect(relayToolRegistry.resolve(`${CONNECTOR_TOOL_PREFIX}gmail__SEND`, 'chief')?.id).toBe(
       'connector',

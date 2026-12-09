@@ -122,5 +122,6 @@ test('the only migrations that drop a table other tables still reference', () =>
     '0195_short_ma_gnuci drops im_connection',
     '0202_retire_tag_tables drops tag',
     '0236_chubby_boom_boom drops im_connection',
+    '0314_artifact_scope_threads drops design_version',
   ]);
 });

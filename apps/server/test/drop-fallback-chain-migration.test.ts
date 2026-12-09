@@ -8,12 +8,23 @@ import { MIGRATIONS_FOLDER, migrateDatabase, openDbWithHandle } from '../src/db/
 import * as schema from '../src/db/schema.js';
 
 const DROP_TAG = '0284_drop_fallback_chain';
-const TABLES_DROPPED_BY_LATER_MIGRATIONS = new Set([
-  'pairing_request',
-  'computer_browser_lease',
-  'apns_device',
-  'phone',
-]);
+
+function tablesDroppedAfter(tag: string): Set<string> {
+  const journal = JSON.parse(
+    readFileSync(join(MIGRATIONS_FOLDER, 'meta/_journal.json'), 'utf8'),
+  ) as { entries: { tag: string }[] };
+  const cut = journal.entries.findIndex((entry) => entry.tag === tag);
+  expect(cut).toBeGreaterThan(0);
+  const dropped = new Set<string>();
+  for (const entry of journal.entries.slice(cut + 1)) {
+    const sql = readFileSync(join(MIGRATIONS_FOLDER, `${entry.tag}.sql`), 'utf8');
+    for (const match of sql.matchAll(/DROP TABLE (?:IF EXISTS )?`(\w+)`/g)) {
+      const table = match[1] ?? '';
+      if (!table.startsWith('__new_')) dropped.add(table);
+    }
+  }
+  return dropped;
+}
 
 type Row = Record<string, unknown>;
 
@@ -107,8 +118,9 @@ test('the upgrade drops only the backup chain and keeps every routing rule and e
     expect(sqlite.prepare('SELECT * FROM routing_rule ORDER BY id').all()).toEqual(before);
     const countsAfter = tableCounts(sqlite);
     expect(Object.keys(countsAfter)).not.toContain('pairing_request');
+    const droppedLater = tablesDroppedAfter(DROP_TAG);
     for (const [table, count] of Object.entries(countsBefore)) {
-      if (TABLES_DROPPED_BY_LATER_MIGRATIONS.has(table)) continue;
+      if (droppedLater.has(table)) continue;
       expect({ table, count: countsAfter[table] }).toEqual({ table, count });
     }
   } finally {

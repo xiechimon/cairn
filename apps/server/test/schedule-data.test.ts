@@ -1,7 +1,8 @@
 import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { schedule, team } from '../src/db/schema.js';
+import { schedule, session, team } from '../src/db/schema.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { computeNextRunAt, createSchedule } from '../src/services/schedules.js';
 import { bootServer, insertMachine, postProject, req, type TestServer } from './helpers.js';
@@ -15,7 +16,8 @@ afterEach(() => {
 
 async function setup() {
   const server = bootServer();
-  insertMachine(server);
+  const machineId = insertMachine(server);
+  server.machineHub.subscribeMachine(server.team.id, machineId, () => {});
   servers.push(server);
   const projectId = await postProject(server.app, 'Schedule data');
   const created = await req(server.app, 'POST', `/api/projects/${projectId}/todos`, {
@@ -192,13 +194,16 @@ describe('cron cadence in Asia/Shanghai', () => {
     expect(response.status).toBe(201);
     const record = scheduleRecordSchema.parse(await response.json());
     const firstRun = record.nextRunAt as number;
-    const scheduler = createScheduler(s.svc, { tickMs: 60_000 });
+    const scheduler = createScheduler(
+      { ...s.svc, oarWorkers: () => oarWorkerDispatchOf(s.ctx) },
+      { tickMs: 60_000 },
+    );
     await scheduler.tick(firstRun);
     expect(s.db.select().from(schedule).get()?.nextRunAt).toBe(firstRun + 600_000);
     await scheduler.tick(firstRun + 600_000);
     expect(s.db.select().from(schedule).get()?.nextRunAt).toBe(firstRun + 1_200_000);
-    const builds = await (await req(s.app, 'GET', `/api/projects/${s.projectId}/builds`)).json();
-    expect(builds).toHaveLength(1);
+    const workers = s.db.select().from(session).where(eq(session.kind, 'worker')).all();
+    expect(workers).toHaveLength(1);
   });
 
   test('a disabled due schedule does not dispatch or advance', async () => {

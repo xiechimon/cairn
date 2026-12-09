@@ -193,8 +193,13 @@ describe('provider scheduler conversion', () => {
     addToolCall(
       s,
       threadRow,
-      'schedule_todo',
-      { kind: 'daily', prompt: '提醒我明天上午九点喝水' },
+      'automations',
+      {
+        action: 'create',
+        target: { kind: 'chief' },
+        trigger: { kind: 'daily', at: '09:00', tz: 'Asia/Shanghai' },
+        prompt: '提醒我明天上午九点喝水',
+      },
       claimedAt + 5,
     );
     addToolCall(

@@ -76,6 +76,7 @@ const DEAD_TABLES = [
   'legacy_todo_assignment_backup',
   'legacy_chief_agent_backup',
   'legacy_routing_rule_adoption_backup',
+  'coordinator_conversation',
 ];
 
 const DEAD_COLUMNS: [string, string[]][] = [
@@ -97,7 +98,6 @@ const DEAD_COLUMNS: [string, string[]][] = [
     ],
   ],
   ['gate_state', ['policy']],
-  ['coordinator_conversation', ['lastColdSlimAt', 'lastColdSlimStepId']],
 ];
 
 describe('retired schema migrations', () => {
@@ -304,8 +304,6 @@ describe('retired schema migrations', () => {
           VALUES ('machine', 'team', 'box', 1, '["pi","claude-code"]', 4);
         INSERT INTO routing_rule (id, teamId, \`use\`, provider, modelId, tools, secrets, requiredCapabilities, createdAt, updatedAt)
           VALUES ('route', 'team', 'coordinator', 'openai-codex', 'gpt-6.1-sol', '["exec"]', '["TOKEN"]', '["git"]', 1, 1);
-        INSERT INTO coordinator_conversation (threadId, conversationId, lastColdSlimAt, lastColdSlimStepId, piVersion, updatedAt)
-          VALUES ('thread', 'conversation', 7, 'step', '1', 1);
         INSERT INTO harness_profile (id, teamId, createdAt, updatedAt)
           VALUES ('profile', 'team', 1, 1);
         INSERT INTO harness_eval_attempts (id, repo, pr, patchDigest, workerId, state, deadlineAt, createdAt)
@@ -333,9 +331,7 @@ describe('retired schema migrations', () => {
         expect(
           sqlite.prepare('SELECT id, `use`, requiredCapabilities FROM routing_rule').all(),
         ).toEqual([{ id: 'route', use: 'coordinator', requiredCapabilities: '["git"]' }]);
-        expect(
-          sqlite.prepare('SELECT threadId, conversationId FROM coordinator_conversation').all(),
-        ).toEqual([{ threadId: 'thread', conversationId: 'conversation' }]);
+        expect(tableNames(sqlite)).not.toContain('coordinator_conversation');
         expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
       },
       true,

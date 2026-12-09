@@ -38,10 +38,10 @@ describe('a one-off reminder keeps the minute the user asked for', () => {
     const { s, deps, threadRow, ctx } = setupWorld();
     const at = Date.UTC(2026, 10, 29, 5, 47, 0);
     const created = JSON.parse(
-      await executeChiefTool(deps, ctx, 'schedule_todo', {
-        kind: 'once',
-        at: '2026-11-29T13:47',
-        tz: 'Asia/Shanghai',
+      await executeChiefTool(deps, ctx, 'automations', {
+        action: 'create',
+        target: { currentThread: true },
+        trigger: { kind: 'once', at, tz: 'Asia/Shanghai' },
         prompt: '提醒 xmon 13:47 该去倒杯水喝啦',
       }),
     ) as { id: string; at: number };
@@ -76,25 +76,42 @@ describe('the Coordinator names times as the clock reads where the user is', () 
     const { s, deps, ctx } = setupWorld();
     s.db.update(chief).set({ tz: 'Asia/Shanghai' }).where(eq(chief.id, ctx.chiefId)).run();
     const daily = JSON.parse(
-      await executeChiefTool(deps, ctx, 'schedule_todo', {
-        kind: 'daily',
-        at: '2026-12-05T08:00',
+      await executeChiefTool(deps, ctx, 'automations', {
+        action: 'create',
+        target: { currentThread: true },
+        trigger: {
+          kind: 'daily',
+          at: Date.parse('2026-12-05T08:00:00+08:00'),
+          tz: 'Asia/Shanghai',
+        },
         prompt: 'Write the daily brief.',
       }),
     ) as { cron: string; tz: string };
     expect(daily).toMatchObject({ cron: '0 8 * * *', tz: 'Asia/Shanghai' });
 
+    // The old `set_wake` tool was retired; a one-shot automation is the
+    // remaining way for the Coordinator to wake at a local wall-clock time.
     const wake = JSON.parse(
-      await executeChiefTool(deps, ctx, 'set_wake', { at: '2026-12-05T15:30', note: 'check' }),
+      await executeChiefTool(deps, ctx, 'automations', {
+        action: 'create',
+        target: { currentThread: true },
+        trigger: {
+          kind: 'once',
+          at: Date.parse('2026-12-05T15:30:00+08:00'),
+          tz: 'Asia/Shanghai',
+        },
+        prompt: 'check',
+      }),
     ) as { at: number };
     expect(wake.at).toBe(Date.UTC(2026, 11, 5, 7, 30, 0));
 
     await expect(
-      executeChiefTool(deps, ctx, 'schedule_todo', {
-        kind: 'daily',
-        at: 1796428800000,
+      executeChiefTool(deps, ctx, 'automations', {
+        action: 'create',
+        target: { currentThread: true },
+        trigger: { kind: 'daily', at: '2026-12-05 08:00', tz: 'Asia/Shanghai' },
         prompt: 'Write the daily brief.',
       }),
-    ).rejects.toThrow(/YYYY-MM-DDTHH:mm/);
+    ).rejects.toThrow();
   });
 });

@@ -1,14 +1,16 @@
 import { scheduleRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { chief, dueEvent, schedule as scheduleTable } from '../src/db/schema.js';
+import { chief, dueEvent, schedule as scheduleTable, session, todo } from '../src/db/schema.js';
 import { newRecordId } from '../src/lib/ids.js';
+import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import {
   createDueRunner,
   type DueClock,
   DueDeliveryCrash,
   dueBackoffMs,
 } from '../src/services/due-events.js';
+import { dispatchOarWorker } from '../src/services/oar-worker-dispatch.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import {
   bootServer,
@@ -70,9 +72,21 @@ class FakeClock implements DueClock {
 const servers: TestServer[] = [];
 function boot() {
   const server = bootServer();
-  insertMachine(server);
+  const machineId = insertMachine(server);
+  server.machineHub.subscribeMachine(server.team.id, machineId, () => {});
   servers.push(server);
   return server;
+}
+
+function oarScheduler(server: TestServer, clock: DueClock) {
+  return createScheduler(
+    { ...server.svc, oarWorkers: () => oarWorkerDispatchOf(server.ctx) },
+    { tickMs: 15_000, clock },
+  );
+}
+
+function workerSessions(server: TestServer) {
+  return server.db.select().from(session).where(eq(session.kind, 'worker')).all();
 }
 afterEach(() => {
   while (servers.length > 0) servers.pop()?.dispose();
@@ -272,20 +286,13 @@ describe('due events (#2502)', () => {
       ).json(),
     );
     const clock = new FakeClock(at - 10_000);
-    const scheduler = createScheduler(server.svc, { tickMs: 15_000, clock });
+    const scheduler = oarScheduler(server, clock);
     scheduler.start();
     await clock.advance(0);
     await clock.advance(9_000);
-    expect(
-      (await (
-        await req(server.app, 'GET', `/api/projects/${projectId}/builds`)
-      ).json()) as unknown[],
-    ).toHaveLength(0);
+    expect(workerSessions(server)).toHaveLength(0);
     await clock.advance(1_000);
-    const builds = (await (
-      await req(server.app, 'GET', `/api/projects/${projectId}/builds`)
-    ).json()) as unknown[];
-    expect(builds).toHaveLength(1);
+    expect(workerSessions(server)).toHaveLength(1);
     expect(clock.time - (record.nextRunAt as number)).toBeLessThanOrEqual(1_000);
     scheduler.stop();
   });
@@ -341,7 +348,7 @@ describe('due events (#2502)', () => {
     scheduler.stop();
   });
 
-  test('a once schedule waits out an active step instead of arming immediately again', async () => {
+  test('a once schedule steers an in-progress worker instead of arming immediately again', async () => {
     const server = boot();
     seedSessionRoute(server);
     const projectId = await postProject(server.app, 'busy-schedule');
@@ -351,13 +358,19 @@ describe('due events (#2502)', () => {
         spec: 'run',
       })
     ).json()) as { id: string };
-    const started = (await (
-      await req(server.app, 'POST', `/api/projects/${projectId}/builds`, {
-        todoIds: [created.id],
-        withPlan: false,
-      })
-    ).json()) as { builds: unknown[] };
-    expect(started.builds).toHaveLength(1);
+    // The legacy step queue was retired with the step table; an in-progress
+    // task is now an active OAR worker session on the todo.
+    const active = await dispatchOarWorker(oarWorkerDispatchOf(server.ctx), {
+      prompt: 'in-progress run',
+      cwd: '/tmp',
+      projectId,
+    });
+    server.db
+      .update(todo)
+      .set({ latestBuildId: active.workerSessionId, phase: 'building' })
+      .where(eq(todo.id, created.id))
+      .run();
+    expect(workerSessions(server)).toHaveLength(1);
     const at = new Date('2026-09-24T14:30:00+08:00').getTime();
     const record = scheduleRecordSchema.parse(
       await (
@@ -370,15 +383,10 @@ describe('due events (#2502)', () => {
       ).json(),
     );
     const clock = new FakeClock(at);
-    const scheduler = createScheduler(server.svc, { tickMs: 15_000, clock });
+    const scheduler = oarScheduler(server, clock);
     scheduler.start();
     await clock.advance(0);
-    const event = server.db
-      .select()
-      .from(dueEvent)
-      .where(eq(dueEvent.id, `schedule:${record.id}`))
-      .get();
-    expect(event?.dueAt).toBe(at + 15_000);
+    expect(workerSessions(server)).toHaveLength(1);
     const immediate = clock.delays.filter((delay) => delay === 0).length;
     await clock.advance(1_000);
     expect(clock.delays.filter((delay) => delay === 0).length).toBe(immediate);
@@ -387,8 +395,8 @@ describe('due events (#2502)', () => {
         .select()
         .from(dueEvent)
         .where(eq(dueEvent.id, `schedule:${record.id}`))
-        .get()?.dueAt,
-    ).toBe(at + 15_000);
+        .get(),
+    ).toBeUndefined();
     scheduler.stop();
   });
 

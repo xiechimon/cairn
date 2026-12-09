@@ -36,26 +36,15 @@ test('current schema snapshot and journal retire the binding without rewriting h
   const tables = Object.values(schema)
     .filter((value) => is(value, SQLiteTable))
     .map((table) => getTableConfig(table as SQLiteTable));
-  expect(Object.keys(snapshot.tables).sort()).toEqual(tables.map((table) => table.name).sort());
-  const retainedStepColumns = [
-    'antigravitySubscriptionId',
-    'blockerHandoff',
-    'claudeSubscriptionId',
-    'devinSubscriptionId',
-    'fallback',
-    'memoryTrace',
-    'quotaBlock',
-    'ranModel',
-    'scheduleId',
-    'scheduledBy',
-    'skillInjection',
-  ];
+  // `step` was retired by 0310_retire_step_tables: it stays in the historical
+  // snapshot but is no longer part of the live schema.
+  const snapshotTables = Object.keys(snapshot.tables)
+    .filter((name) => name !== 'step')
+    .sort();
+  expect(snapshotTables).toEqual(tables.map((table) => table.name).sort());
   for (const table of tables)
     expect(Object.keys(snapshot.tables[table.name]?.columns ?? {}).sort()).toEqual(
-      [
-        ...table.columns.map((column) => column.name),
-        ...(table.name === 'step' ? retainedStepColumns : []),
-      ].sort(),
+      table.columns.map((column) => column.name).sort(),
     );
   expect(snapshot.tables).not.toHaveProperty('feishu_binding');
   expect(schema).not.toHaveProperty('feishuBinding');
