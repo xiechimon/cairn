@@ -60,6 +60,8 @@ describe('genui bundled skill and read_skill MCP tool', () => {
     expect(doc.skill).toBe('genui');
     expect(doc.path).toBe('SKILL.md');
     expect(doc.content).toContain('cairn.sendPrompt');
+    expect(doc.content).toContain('<Tabs>');
+    expect(doc.content).toContain('Suggested Replies');
     expect(doc.content).not.toContain('lody.sendPrompt');
     expect(doc.content).not.toContain('lody.*');
     expect(doc.content).not.toContain('skill://genui/');

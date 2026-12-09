@@ -27,6 +27,9 @@ export function shouldGenerateSuggestedReplies(
 ): boolean {
   if (input.kind !== 'user' && input.kind !== 'worker_completion') return false;
   if (input.status !== 'completed' || input.suppressNoop) return false;
+  if (/```genui\b/.test(input.assistantText) && input.assistantText.includes('cairn.sendPrompt')) {
+    return false;
+  }
   if (input.assistantText.trim().length < MIN_SUBSTANTIVE_CHARS) return false;
 
   const existing = deps.db
@@ -112,6 +115,7 @@ export async function generateAndStoreSuggestedReplies(
     readonly model?: string;
     readonly cwd?: string;
     readonly timeoutMs?: number;
+    readonly env?: Record<string, string>;
   },
 ): Promise<string[]> {
   if (!shouldGenerateSuggestedReplies(deps, input)) {
@@ -126,6 +130,7 @@ export async function generateAndStoreSuggestedReplies(
       timeoutMs: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       ...(deps.registry !== undefined ? { registry: deps.registry } : {}),
       ...(deps.runtimeOverride !== undefined ? { runtimeOverride: deps.runtimeOverride } : {}),
+      ...(input.env !== undefined ? { env: input.env } : {}),
     });
     if (result.status !== 'completed') {
       deps.logger?.warn?.(

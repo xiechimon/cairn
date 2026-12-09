@@ -18,7 +18,7 @@ Default to ordinary Markdown. Choose a visual or interactive form by communicati
 | Custom geometry, plots, vector annotations neither \`mermaid\` nor \`Mock\` expresses | **\`<svg>\`** in \`\`\`\` \`\`\`genui \`\`\`\` | Confined vector primitives with explicit coordinates |
 | Multi-variable calculator / trade-off explorer, or configurable prompt dispatcher | **\`{@state}\` + \`<Card>\`** in \`\`\`\` \`\`\`genui \`\`\`\` | Reader manipulation computes live derived numbers or dispatches a chosen follow-up turn |
 
-**Interactive restraint**: Emit stateful controls only when changing parameters produces live derived insight (capacity/cost/latency explorers) or configures an actionable \`cairn.sendPrompt(...)\` turn. Never invent decorative toy counters (such as a dummy "Reserve ticket" button or an increment button meant to illustrate idempotency) when two sentences of prose explain the concept directly.
+**Interactive restraint & Cairn follow-up boundary**: Emit stateful controls only when changing parameters produces live derived insight (capacity/cost/latency explorers) or configures an actionable \`cairn.sendPrompt(...)\` turn. When comparing multiple UI directions or options, place them inside **one \`<Card>\`** using \`<Tabs>\` so the reader switches directions in place rather than scrolling separate cards. Cairn automatically renders Suggested Replies pills beneath ordinary answers — reserve \`cairn.sendPrompt(...)\` for submitting interactive card state or a chosen direction.
 
 ## 2. Grammar & Lexical System
 
@@ -30,7 +30,7 @@ A \`\`\`\` \`\`\`genui \`\`\`\` surface has two parts: top-level \`{@state}\` de
 
 Every tag belongs to one of **three lexical namespaces**:
 
-1. **UI & Layout Components (\`PascalCase\`)**: \`Card\`, \`Row\`, \`Column\`, \`Divider\`, \`Spacer\`, \`Text\`, \`Heading\`, \`Badge\`, \`Icon\`, \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`. Raw HTML tags (\`<div>\`, \`<span>\`, \`<strong>\`, \`<em>\`) are outside the catalog.
+1. **UI & Layout Components (\`PascalCase\`)**: \`Card\`, \`Row\`, \`Column\`, \`Divider\`, \`Spacer\`, \`Text\`, \`Heading\`, \`Badge\`, \`Icon\`, \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`, \`Tabs\`. Raw HTML tags (\`<div>\`, \`<span>\`, \`<strong>\`, \`<em>\`) are outside the catalog.
 2. **Spatial Wireframe DSL (\`Mock\` + \`Mock:*\`)**: \`Mock\`, \`Mock:Col\`, \`Mock:Row\`, \`Mock:Box\`, \`Mock:Cell\`, \`Mock:Lines\`.
 3. **Confined Vector Primitives (lowercase SVG + \`svg:text\`)**: \`svg\`, \`g\`, \`rect\`, \`circle\`, \`ellipse\`, \`line\`, \`polyline\`, \`polygon\`, \`path\`, plus namespaced \`svg:text\` and \`svg:tspan\` (distinct from prose \`<Text>\`).
 
@@ -128,6 +128,7 @@ Build passed <Icon name="circle-check" color="success" /> · Deploy <Badge tone=
 | \`Checkbox\` / \`Switch\` | Boolean toggles | \`checked\`, \`onCheckedChange(v)\`, \`disabled\` |
 | \`Select\` | Single-choice dropdown | \`items\`, \`value\`, \`onValueChange(v)\`, \`placeholder\`, \`disabled\` |
 | \`Slider\` | Numeric range with live readout | \`value\`, \`min\`, \`max\`, \`step\`, \`onChange(n)\`, \`disabled\` |
+| \`Tabs\` | Segmented or underline option switcher | \`items\`, \`value\`, \`onValueChange(v)\`, \`variant\` (\`default\` \\| \`line\`) |
 | \`Mock\` | Declarative wireframe & schematic DSL | \`w\`, \`h\`, \`pad\`, \`gap\`; \`Mock:Col\`, \`Mock:Row\`, \`Mock:Box\`, \`Mock:Cell\`, \`Mock:Lines\` |
 | \`svg\` | Confined vector geometry | \`viewBox\`; \`g\`, \`rect\`, \`circle\`, \`ellipse\`, \`line\`, \`polyline\`, \`polygon\`, \`path\`, \`svg:text\`, \`svg:tspan\` |
 
@@ -135,6 +136,6 @@ Read on demand via \`read_skill\` for the component families in use:
 
 - \`read_skill({ skill: "genui", path: "references/expressions.md" })\` — JSX expressions, conditionals, list mapping, state persistence, \`cairn.*\` capabilities.
 - \`read_skill({ skill: "genui", path: "references/layout-text.md" })\` — \`Card\`, \`Row\`, \`Column\`, \`Divider\`, \`Spacer\`, \`Text\`, \`Heading\`, \`Badge\`, \`Icon\`.
-- \`read_skill({ skill: "genui", path: "references/controls.md" })\` — \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`.
+- \`read_skill({ skill: "genui", path: "references/controls.md" })\` — \`Button\`, \`Input\`, \`Checkbox\`, \`Switch\`, \`Select\`, \`Slider\`, \`Tabs\`.
 - \`read_skill({ skill: "genui", path: "references/svg.md" })\` — \`mermaid\` vs \`Mock\` vs \`svg\`, proportional measurement, greyscale hierarchy, worked schematics.
 `;

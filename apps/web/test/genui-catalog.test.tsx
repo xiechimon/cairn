@@ -237,6 +237,9 @@ describe('GenuiSurface catalog and capabilities', () => {
       <Select items={[{ value: 'a', label: 'Alpha' }, 'b']} value={choice} onValueChange={setChoice} placeholder="Pick" />
       <Slider value={val} onChange={setVal} min={0} max={100} />
     </Row>
+    <Tabs items={[{ value: 'a', label: 'Plan A' }, { value: 'b', label: 'Plan B' }]} value={choice} onValueChange={setChoice}>
+      <Text muted>Active tab: {choice}</Text>
+    </Tabs>
     <Button variant="primary" size="small" onClick={() => cairn.sendPrompt('go')}>Send</Button>
   </Column>
 </Card>`;
@@ -251,6 +254,35 @@ describe('GenuiSurface catalog and capabilities', () => {
     expect(html).toContain('live');
     expect(html).toContain('tabular-nums');
     expect(html).toContain('>40<');
+    expect(html).toContain('Plan A');
+    expect(html).toContain('Plan B');
+    expect(html).toContain('Active tab: a');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it('renders single-card Tabs + Mock comparison switcher cleanly', () => {
+    const code = `{@state const [plan, setPlan] = useState('a')}
+<Card>
+  <Column gap={12}>
+    <Tabs items={[{ value: 'a', label: '方案 A · 合并顶栏' }, { value: 'b', label: '方案 B · 任务条' }]} value={plan} onValueChange={setPlan} />
+    {plan === 'a' ? (
+      <Column gap={8}>
+        <Text muted>Merged Header</Text>
+        <Mock w={320} h={120}><Mock:Box w={300} h={40} /></Mock>
+      </Column>
+    ) : (
+      <Column gap={8}>
+        <Text muted>Task Strip</Text>
+        <Mock w={320} h={120}><Mock:Box w={300} h={28} /></Mock>
+      </Column>
+    )}
+  </Column>
+</Card>`;
+    const html = renderToStaticMarkup(createElement(GenuiSurface, { code, surfaceId: 'cmp:0' }));
+    expect(html).toContain('方案 A · 合并顶栏');
+    expect(html).toContain('方案 B · 任务条');
+    expect(html).toContain('Merged Header');
+    expect(html).not.toContain('Task Strip');
     expect(html).not.toContain('role="alert"');
   });
 

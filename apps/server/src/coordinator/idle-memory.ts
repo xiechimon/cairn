@@ -9,6 +9,7 @@ import {
   type NoToolsOarTurnOptions,
   runNoToolsOarTurn,
 } from '../services/oar-coordinator-supervisor.js';
+import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { coordinatorMemoryOwner } from '../services/routing-rules.js';
 import { backgroundModelRoute } from './credentials.js';
 import { createMemoryFlush } from './memory-flush.js';
@@ -223,9 +224,11 @@ export function createIdleMemorySweep(
           route.route.provider && route.route.modelId
             ? `${route.route.provider}/${route.route.modelId}`
             : undefined;
+        const piEnv = syncCoordinatorPiAgentDir({ db: deps.db, box: deps.box, teamId });
         const result = await runNoToolsOarTurn({
           prompt,
           ...(model !== undefined ? { model } : {}),
+          ...(piEnv !== undefined ? { env: piEnv } : {}),
           timeoutMs: turnTimeoutMs,
           ...(options.oarRegistry !== undefined ? { registry: options.oarRegistry } : {}),
           ...(options.oarRuntimeOverride !== undefined

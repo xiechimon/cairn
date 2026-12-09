@@ -21,6 +21,7 @@ import {
 } from '../components/ui/select.js';
 import { Separator } from '../components/ui/separator.js';
 import { Switch } from '../components/ui/switch.js';
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 
 export type GenuiProps = Record<string, unknown> & { children?: ReactNode };
 export type GenuiRenderer = (props: GenuiProps) => ReactNode;
@@ -349,6 +350,42 @@ function GenuiMock({ children, w, h, pad, gap, 'aria-label': ariaLabel }: GenuiP
   );
 }
 
+function GenuiTabs({ items, value, onValueChange, variant, children }: GenuiProps) {
+  const options = Array.isArray(items)
+    ? items.map((item) =>
+        typeof item === 'object' && item !== null
+          ? {
+              value: String((item as { value?: unknown }).value ?? ''),
+              label: String(
+                (item as { label?: unknown }).label ?? (item as { value?: unknown }).value ?? '',
+              ),
+            }
+          : { value: String(item), label: String(item) },
+      )
+    : [];
+  const current = str(value) || options[0]?.value || '';
+  const listVariant = str(variant) === 'line' ? 'line' : 'default';
+  return (
+    <Tabs
+      value={current}
+      onValueChange={(next) => {
+        if (typeof next === 'string' || typeof next === 'number') {
+          fn(onValueChange)(String(next));
+        }
+      }}
+    >
+      <TabsList variant={listVariant}>
+        {options.map((opt) => (
+          <TabsTrigger key={opt.value} value={opt.value}>
+            {opt.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {children}
+    </Tabs>
+  );
+}
+
 function GenuiSlider({ value, onChange, min, max, step, disabled }: GenuiProps) {
   const current = num(value);
   return (
@@ -579,7 +616,10 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
     return <Tag className="m-0 font-semibold leading-snug text-foreground">{children}</Tag>;
   },
   Badge: ({ children, tone }) => {
-    const entry = BADGE_TONE_CLS[str(tone, 'neutral')] ?? BADGE_TONE_CLS.neutral!;
+    const entry = BADGE_TONE_CLS[str(tone, 'neutral')] ?? {
+      variant: 'secondary' as const,
+      className: 'bg-(--tint-quiet) text-(--tint-quiet-ink)',
+    };
     return (
       <Badge variant={entry.variant} className={entry.className} data-tone={str(tone, 'neutral')}>
         {children}
@@ -638,6 +678,7 @@ export const GENUI_CATALOG: Record<string, GenuiRenderer> = {
       onCheckedChange={(v) => fn(onCheckedChange)(v)}
     />
   ),
+  Tabs: (props) => <GenuiTabs {...props} />,
   Select: (props) => <GenuiSelect {...props} />,
   Slider: (props) => <GenuiSlider {...props} />,
   Mock: (props) => <GenuiMock {...props} />,

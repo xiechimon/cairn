@@ -46,6 +46,7 @@ import {
   type CoordinatorTurnKind,
   OarCoordinatorSupervisor,
 } from '../services/oar-coordinator-supervisor.js';
+import { syncCoordinatorPiAgentDir } from '../services/oar-pi-agent-dir.js';
 import { OarStreamStore } from '../services/oar-stream-store.js';
 import { generateAndStoreSuggestedReplies } from '../services/oar-suggested-replies.js';
 import { stepScopeProjectId } from '../services/picked-project.js';
@@ -294,6 +295,12 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
             : providers?.router
               ? `${providers.router.provider}/${providers.router.modelId}`
               : undefined;
+          const piEnv = syncCoordinatorPiAgentDir({
+            db,
+            box: machine.box,
+            dataDir: options.storageDir,
+            teamId,
+          });
           const suggestionTask = generateAndStoreSuggestedReplies(
             { db, convHub: machine.convHub, registry, logger },
             {
@@ -305,6 +312,7 @@ export function startCoordinator(options: CoordinatorOptions): Coordinator {
               userPrompt: row.prompt ?? '',
               assistantText: result.assistantText,
               ...(summaryModel !== undefined ? { model: summaryModel } : {}),
+              ...(piEnv !== undefined ? { env: piEnv } : {}),
               cwd: ensureCoordinatorWorkspace(options.storageDir, 'ephemeral-helpers'),
             },
           )

@@ -99,6 +99,50 @@ Omit \`w\` and \`h\` so \`<Mock>\` fits every \`label\`, \`sub\`, and \`hint\` a
 </Mock>
 \`\`\`
 
+### Worked Exemplar C: Single-Card Multi-Option Switcher (\`Tabs\` + \`Mock\`)
+
+When comparing 2–3 layout directions, wrap a single \`<Card>\` with \`<Tabs>\`, trade-off copy, and conditional \`<Mock>\` so the reader compares directions in place:
+
+\`\`\`genui
+{@state const [dir, setDir] = useState('a')}
+<Card>
+  <Column gap={10}>
+    <Tabs
+      items={[
+        { value: 'a', label: 'A · Merged Bar' },
+        { value: 'b', label: 'B · Task Strip' },
+      ]}
+      value={dir}
+      onValueChange={(v) => setDir(v)}
+    />
+    <Text muted>
+      {dir === 'a'
+        ? 'Merges back button and status into one 52px header.'
+        : 'Keeps a slim task strip above the thread stream.'}
+    </Text>
+    {dir === 'a' ? (
+      <Mock w={340} h={170} aria-label="Option A wireframe">
+        <Mock:Cell h={20} tone="deep" label="Back · Task Title · Status" />
+        <Mock:Box tone="soft" label="Detail Stream" />
+      </Mock>
+    ) : (
+      <Mock w={340} h={170} aria-label="Option B wireframe">
+        <Mock:Cell h={16} tone="band" label="Active Tasks Strip" />
+        <Mock:Cell h={20} tone="deep" label="Task Title · Status" />
+        <Mock:Box tone="soft" label="Detail Stream" />
+      </Mock>
+    )}
+    <Row>
+      <Spacer />
+      <Button variant="primary" size="small" onClick={() => cairn.sendPrompt(\`Adopt Option \${dir.toUpperCase()}\`)}>
+        Adopt Selected
+      </Button>
+    </Row>
+  </Column>
+</Card>
+\`\`\`
+\`\`\`
+
 ---
 
 ## 2. Confined \`svg\` Family — Custom Vector Geometry

@@ -940,6 +940,7 @@ export interface NoToolsOarTurnOptions {
   readonly runtime?: CoordinatorHarnessRuntime;
   readonly registry?: CoordinatorRuntimeRegistry;
   readonly runtimeOverride?: Runtime;
+  readonly env?: Record<string, string>;
 }
 
 export interface NoToolsOarTurnResult {
@@ -971,6 +972,7 @@ export async function runNoToolsOarTurn(
     ...(options.appendSystemPrompt !== undefined
       ? { appendSystemPrompt: options.appendSystemPrompt }
       : {}),
+    ...(options.env !== undefined ? { env: options.env } : {}),
   };
   const oarSession = await client.openSession(installation, sessionOptions);
   let assistantText = '';

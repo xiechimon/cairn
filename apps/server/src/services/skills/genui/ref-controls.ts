@@ -109,6 +109,34 @@ Numeric range input with an automatic tabular-numeral readout at its trailing ed
 </Row>
 \`\`\`
 
+## \`Tabs\`
+
+Controlled option/direction switcher built on Cairn's \`Tabs\` primitive (ideal for comparing multiple UI options or views inside one \`<Card>\`).
+
+- \`items\`: \`Array<string | { value: string; label: string }>\`
+- \`value\`: string
+- \`onValueChange\`: \`(next: string) => void\`
+- \`variant\`: \`'default'\` (pill segment bar) | \`'line'\` (underline bar)
+
+\`\`\`genui
+{@state const [plan, setPlan] = useState('a')}
+<Card>
+  <Column gap={10}>
+    <Tabs
+      items={[
+        { value: 'a', label: 'Option A · Compact' },
+        { value: 'b', label: 'Option B · Split Rail' },
+      ]}
+      value={plan}
+      onValueChange={(v) => setPlan(v)}
+    />
+    <Text muted>
+      {plan === 'a' ? 'Single merged header bar.' : 'Persistent left rail + detail pane.'}
+    </Text>
+  </Column>
+</Card>
+\`\`\`
+
 ## Worked Exemplar: Rollout Dispatcher Card
 
 Combine parameter controls with live derived risk indicators and a single primary \`cairn.sendPrompt\` action:

@@ -265,4 +265,80 @@ describe('oar post-turn suggested replies', () => {
       ),
     ).toEqual([]);
   });
+
+  test('forwards env (e.g. PI_CODING_AGENT_DIR) into no-tools OAR session options', async () => {
+    const db = openMemoryDb();
+    const threadId = seedConversation(db);
+    const { runtime, openedOptions } = fakeNoToolsRuntime('["继续下一步","查看详情"]');
+
+    const replies = await generateAndStoreSuggestedReplies(
+      { db, runtimeOverride: runtime },
+      {
+        threadId,
+        stepId: 's-env',
+        kind: 'user',
+        status: 'completed',
+        suppressNoop: false,
+        userPrompt: '帮我看一下模型配置',
+        assistantText: '我已经整理好两套模型配置方案供你对比，你可以选择其中一套开始执行。',
+        env: { PI_CODING_AGENT_DIR: '/tmp/test-pi-agent-dir' },
+      },
+    );
+
+    expect(replies).toEqual(['继续下一步', '查看详情']);
+    expect(openedOptions).toHaveLength(1);
+    expect(openedOptions[0]?.env).toEqual({ PI_CODING_AGENT_DIR: '/tmp/test-pi-agent-dir' });
+  });
+
+  test('suppresses post-turn suggested replies when assistantText embeds an interactive GenUI cairn.sendPrompt card', async () => {
+    const db = openMemoryDb();
+    const threadId = seedConversation(db);
+    const { runtime, openedOptions } = fakeNoToolsRuntime('["不应生成"]');
+
+    const interactiveGenui = [
+      '请对比两套方案并点击下方按钮应用：',
+      '```genui',
+      '() => <Card><Button onClick={() => cairn.sendPrompt("Apply A")}>应用</Button></Card>',
+      '```',
+    ].join('\n');
+
+    expect(
+      await generateAndStoreSuggestedReplies(
+        { db, runtimeOverride: runtime },
+        {
+          threadId,
+          stepId: 's-genui-interactive',
+          kind: 'user',
+          status: 'completed',
+          suppressNoop: false,
+          userPrompt: '给出方案对比',
+          assistantText: interactiveGenui,
+        },
+      ),
+    ).toEqual([]);
+    expect(openedOptions).toHaveLength(0);
+
+    const readonlyGenui = [
+      '下面是只读原型对比：',
+      '```genui',
+      '() => <Card><Text>Read-only preview</Text></Card>',
+      '```',
+    ].join('\n');
+
+    expect(
+      await generateAndStoreSuggestedReplies(
+        { db, runtimeOverride: runtime },
+        {
+          threadId,
+          stepId: 's-genui-readonly',
+          kind: 'user',
+          status: 'completed',
+          suppressNoop: false,
+          userPrompt: '画一个只读原型',
+          assistantText: readonlyGenui,
+        },
+      ),
+    ).toEqual(['不应生成']);
+    expect(openedOptions).toHaveLength(1);
+  });
 });
