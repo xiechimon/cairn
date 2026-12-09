@@ -21,6 +21,7 @@
     "prepush": "node scripts/prepush.mjs",
     "test:changed": "node scripts/test-changed.mjs",
     "check:oar-zero-stale": "node scripts/oar-zero-stale-scan.mjs --strict",
+    "check:dead-code": "knip",
     "spec:parse": "node scripts/spec-parse-gate.mjs",
     "format": "biome format --write ."
   },
@@ -29,10 +30,11 @@
     "@playwright/test": "catalog:",
     "concurrently": "^10.0.7",
     "dependency-cruiser": "18.7.2",
+    "knip": "^6.53.0",
     "lucide-static": "^1.48.0",
+    "tsx": "4.23.15",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "yaml": "2.9.0",
-    "tsx": "4.23.15"
+    "yaml": "2.9.0"
   }
 }

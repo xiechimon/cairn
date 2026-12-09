@@ -1,0 +1,401 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreWorkspaces": [
+    "eval",
+    "integration",
+    "site"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [],
+      "project": []
+    },
+    "apps/web": {
+      "entry": [
+        "src/design/main.tsx",
+        "e2e/*.{ts,mjs}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}"
+      ],
+      "ignore": [
+        "src/components/ui/**"
+      ]
+    },
+    "apps/server": {
+      "entry": [
+        "src/rehearse-migrations.ts",
+        "src/reliability-report-cli.ts",
+        "scripts/*.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,mts}"
+      ]
+    },
+    "apps/daemon": {
+      "entry": [
+        "scripts/*.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,mts}"
+      ]
+    },
+    "apps/desktop": {
+      "entry": [
+        "src/main.ts",
+        "src/credential-login-worker.ts",
+        "src/background-updater.ts",
+        "src/preload.ts",
+        "scripts/**/*.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,mts}"
+      ]
+    },
+    "packages/shared": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/oar-runtime": {
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/oar-probes": {
+      "entry": [
+        "src/ui-browser.jsx"
+      ],
+      "project": [
+        "src/**/*.{js,mjs,jsx,ts,tsx}"
+      ]
+    }
+  },
+  "exclude": [
+    "dependencies",
+    "devDependencies",
+    "unlisted",
+    "binaries",
+    "unresolved",
+    "types",
+    "duplicates"
+  ],
+  "ignoreIssues": {
+    "apps/daemon/src/backend/agent-browser-managed.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/backend/browsermcp.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/computer/agent-browser.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/computer/user-idle.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/runtime-homes.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/runtime/acp/config.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/runtime/acp/index.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/runtime/oar/adapter.ts": [
+      "files"
+    ],
+    "apps/daemon/src/runtime/oar/lifecycle.ts": [
+      "files"
+    ],
+    "apps/daemon/src/runtime/oar/worker-adapter.ts": [
+      "exports"
+    ],
+    "apps/daemon/src/state.ts": [
+      "exports"
+    ],
+    "apps/server/src/coordinator/idle-memory.ts": [
+      "files"
+    ],
+    "apps/server/src/coordinator/memory-flush.ts": [
+      "exports"
+    ],
+    "apps/server/src/db/client.ts": [
+      "exports"
+    ],
+    "apps/server/src/db/identity.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github-rest.ts": [
+      "files"
+    ],
+    "apps/server/src/reliability-report.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github-token.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/github.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/keys.ts": [
+      "exports"
+    ],
+    "apps/server/src/lib/ui.ts": [
+      "exports"
+    ],
+    "apps/server/src/routes-oar-streams.ts": [
+      "exports"
+    ],
+    "apps/server/src/runtime-otel.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/active-records.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/agent-turn-kernel.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/answer-delivery.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/background-turn.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/blockers.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/build-delivery.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/build-lookups.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/build-step-complete.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/build-step-failure.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/build-stop.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/builds.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief-store.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief-turns.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief/prompts.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief/steps.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/chief/wakes.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/claude-account-hold.ts": [
+      "files"
+    ],
+    "apps/server/src/services/claude-subscriptions.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/compaction-state.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-context.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-inputs.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-relay-responsiveness.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-steps.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-turn-capture.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/coordinator-workspace.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/credentials.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/devin-subscriptions.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/dispatch-timeouts.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machine-computer.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machine-deliverables.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machine-deps.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machine-relay.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machine-routing.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/machines.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/memory-consolidation.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/memory-file-layout.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/memory-files.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/memory-route-projection.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/memory-tools-vnext.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/merge-announcement.ts": [
+      "files"
+    ],
+    "apps/server/src/services/model-fallback.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/model-pick.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/needs-you.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/owner-state.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/owner.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/personal-space.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/phase.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/providers.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/queued-send.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/quota-wait.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/retry-lessons.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/retry-parking.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/retry-policy.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/runner-offline.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/schedules.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-groups/blocker-handoff.ts": [
+      "files"
+    ],
+    "apps/server/src/services/step-groups/memory-trace.ts": [
+      "files"
+    ],
+    "apps/server/src/services/step-groups/quota.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-groups/schedule.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-groups/skill-injection.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-groups/subscription.ts": [
+      "files"
+    ],
+    "apps/server/src/services/step-lease.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-permission-wait.ts": [
+      "files"
+    ],
+    "apps/server/src/services/step-queue.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/step-route.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/task-message-queue.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/todos.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/tool-images.ts": [
+      "exports"
+    ],
+    "apps/server/src/services/turn-provenance.ts": [
+      "exports"
+    ],
+    "apps/web/src/api/hooks.ts": [
+      "exports"
+    ],
+    "apps/web/src/components/chat/live-row.tsx": [
+      "exports"
+    ],
+    "apps/web/src/components/chat/trace-parts.tsx": [
+      "exports"
+    ],
+    "apps/web/src/detail/chat-markdown.tsx": [
+      "exports"
+    ],
+    "apps/web/src/fixtures/core.ts": [
+      "exports"
+    ],
+    "apps/web/src/fixtures/detail.ts": [
+      "exports"
+    ],
+    "apps/web/src/fixtures/fixtures.ts": [
+      "exports"
+    ],
+    "apps/web/src/fixtures/records.ts": [
+      "exports"
+    ],
+    "apps/web/src/icons/index.ts": [
+      "exports"
+    ],
+    "apps/web/src/lib/path-name.ts": [
+      "exports"
+    ],
+    "apps/web/src/oar/inspector-container.tsx": [
+      "exports"
+    ],
+    "packages/oar-probes/src/common.mjs": [
+      "exports"
+    ]
+  }
+}
