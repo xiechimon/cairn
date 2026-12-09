@@ -11,13 +11,7 @@ import type { Db } from '../db/client.js';
 import { attachment, chief, todo } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
 import { getChiefThread } from './chief/helpers.js';
-import {
-  enqueueChiefStep,
-  postThreadReport,
-  removeChiefWatches,
-  taskLink,
-  watchProvenance,
-} from './chief.js';
+import { postThreadReport, removeChiefWatches, taskLink } from './chief.js';
 import {
   type ChiefDeps,
   coordinatorThreadRow,
@@ -27,6 +21,7 @@ import {
 import type { TeamStreamHub } from './events.js';
 import { appendWorkerCloseJournal } from './memory-journal.js';
 import type { OarStreamStore } from './oar-stream-store.js';
+import { enqueueCoalescedWorkerWake } from './oar-worker-wake-coalesce.js';
 import { canTransitionPhase } from './phase.js';
 import { getTodo } from './todo-read.js';
 import { setTodoPhase } from './todos.js';
@@ -39,6 +34,7 @@ const HEAD_RATIO = 0.75;
 export interface OarWorkerTodoSyncDeps extends ChiefDeps {
   store: OarStreamStore;
   dataDir?: string;
+  wakeCoalesceMs?: number;
 }
 
 export type OarWorkerTerminalStatus = 'active' | 'completed' | 'failed';
@@ -286,12 +282,11 @@ export async function syncOarWorkerTodoStatus(
     } else {
       directTerminalPhase(deps, record, 'done');
     }
-    enqueueChiefStep(deps, threadId, {
-      prompt: completedWakePrompt(record, result, deliverables, sessionRow.id),
-      trigger: 'settle',
-      provenance: watchProvenance(record.id),
-      ownerMessageIds: [],
-      turnOrigin: 'woken',
+    enqueueCoalescedWorkerWake(deps, threadId, {
+      todoId: record.id,
+      sessionId: sessionRow.id,
+      status: 'completed',
+      body: completedWakePrompt(record, result, deliverables, sessionRow.id),
       scopeProjectId: record.projectId,
     });
     return getTodo(deps, record.id);
@@ -303,12 +298,11 @@ export async function syncOarWorkerTodoStatus(
   } else {
     directTerminalPhase(deps, record, 'failed');
   }
-  enqueueChiefStep(deps, threadId, {
-    prompt: failedWakePrompt(record, failure),
-    trigger: 'failed',
-    provenance: watchProvenance(record.id),
-    ownerMessageIds: [],
-    turnOrigin: 'woken',
+  enqueueCoalescedWorkerWake(deps, threadId, {
+    todoId: record.id,
+    sessionId: sessionRow.id,
+    status: 'failed',
+    body: failedWakePrompt(record, failure),
     scopeProjectId: record.projectId,
   });
   return getTodo(deps, record.id);

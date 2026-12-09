@@ -1,7 +1,7 @@
 import { scheduleRecordSchema, todoRecordSchema } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, test } from 'vitest';
-import { schedule, session, team } from '../src/db/schema.js';
+import { project, schedule, session, team } from '../src/db/schema.js';
 import { oarWorkerDispatchOf } from '../src/routes-oar-streams.js';
 import { createScheduler } from '../src/services/scheduler.js';
 import { computeNextRunAt, createSchedule } from '../src/services/schedules.js';
@@ -185,6 +185,11 @@ describe('cron cadence in Asia/Shanghai', () => {
 
   test('cron advances after dispatch and after a busy todo is skipped', async () => {
     const s = await setup();
+    s.db
+      .update(project)
+      .set({ localPath: '/tmp/sched-data-repo' })
+      .where(eq(project.id, s.projectId))
+      .run();
     const response = await req(s.app, 'POST', '/api/schedules', {
       todoId: s.todo.id,
       kind: 'cron',

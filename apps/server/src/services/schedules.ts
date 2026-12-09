@@ -999,6 +999,38 @@ export function settleScheduledStepOutcome(
     .run();
 }
 
+/**
+ * Settle any schedule whose `lastRunStepId` points to an OAR worker session
+ * when no `automation_run` row owns the settlement.
+ */
+export function settleScheduledOarOutcome(
+  db: Db,
+  input: { sessionId: string; status: 'completed' | 'failed'; error?: string },
+): void {
+  const row = db.select().from(schedule).where(eq(schedule.lastRunStepId, input.sessionId)).get();
+  if (!row || FINISHED_RUN_STATUSES.has(row.lastRunStatus ?? '')) return;
+  if (input.status === 'completed') {
+    db.update(schedule)
+      .set({
+        consecutiveFailures: 0,
+        retryCount: 0,
+        retryNotBefore: null,
+        lastRunStatus: 'completed',
+        lastRunError: null,
+      })
+      .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
+      .run();
+  } else {
+    db.update(schedule)
+      .set({
+        lastRunStatus: 'failed',
+        lastRunError: input.error ?? 'OAR worker session failed',
+      })
+      .where(and(eq(schedule.id, row.id), eq(schedule.lastRunStepId, input.sessionId)))
+      .run();
+  }
+}
+
 function textFromContent(content: unknown): string {
   if (typeof content === 'string') return content.trim();
   if (Array.isArray(content)) {

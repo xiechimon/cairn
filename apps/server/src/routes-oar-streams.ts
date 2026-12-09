@@ -37,6 +37,7 @@ import {
   approvalRecordOf,
   forwardOarApproval,
   forwardOarQuestion,
+  isCoordinatorWatchedWorker,
   OAR_LIFECYCLE_OUTCOMES,
   type OarLifecycleOutcome,
   type OarQuestionStreamRecord,
@@ -63,6 +64,7 @@ import {
 } from './services/oar-worker-dispatch.js';
 import { syncOarWorkerTodoStatus } from './services/oar-worker-todo-sync.js';
 import { applyOarQuotaWait } from './services/quota-wait.js';
+import { settleScheduledOarOutcome } from './services/schedules.js';
 
 function payloadText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -540,6 +542,13 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
       ...(body.runtimeSessionId !== undefined ? { runtimeSessionId: body.runtimeSessionId } : {}),
     });
     let automationQuiet = false;
+    const watchedByCoordinator =
+      updated.kind === 'worker' &&
+      isCoordinatorWatchedWorker(ctx.db, {
+        sessionId: updated.id,
+        teamId: updated.teamId,
+        parentChiefThreadId: updated.parentChiefThreadId,
+      });
     if (
       updated.kind === 'worker' &&
       row.status !== updated.status &&
@@ -552,22 +561,32 @@ export function registerMachineOarStreamRoutes(app: Hono, ctx: AppContext): void
         ...(updated.status === 'failed' ? { error: 'OAR worker session failed' } : {}),
       });
       automationQuiet = settlement.suppress;
+      if (settlement.run === null) {
+        settleScheduledOarOutcome(ctx.db, {
+          sessionId,
+          status: updated.status,
+          ...(updated.status === 'failed' ? { error: 'OAR worker session failed' } : {}),
+        });
+      }
     }
+    const suppressWatchedTerminalNotification =
+      updated.kind === 'worker' &&
+      watchedByCoordinator &&
+      (updated.status === 'completed' || updated.status === 'failed');
     if (
       !automationQuiet &&
+      !suppressWatchedTerminalNotification &&
       row.status !== updated.status &&
       isOarLifecycleOutcome(updated.status)
     ) {
       try {
         routeOarLifecycleOutcome(
           oarControlPlaneDepsOf(ctx),
-          {
-            id: updated.id,
+          oarLifecycleTargetOf(ctx.db, {
+            sessionId: updated.id,
             teamId: updated.teamId,
-            title: `OAR ${updated.kind} session`,
-            projectId: null,
-            seqNum: null,
-          },
+            kind: updated.kind,
+          }),
           updated.status,
         );
       } catch (error) {

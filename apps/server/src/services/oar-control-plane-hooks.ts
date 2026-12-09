@@ -10,7 +10,7 @@ import {
 } from '@cairn/shared';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { chiefMessage, chiefThread, notification, session, todo } from '../db/schema.js';
+import { chief, chiefMessage, chiefThread, notification, session, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { publishQuestion, readQuestion, writeQuestion } from './chief-question-store.js';
@@ -221,6 +221,39 @@ export interface OarLifecycleRouteResult {
   decision: PresenceRoutingDecision;
   notification: NotificationRecord;
   delivery: OarLifecycleDelivery;
+}
+
+export function isCoordinatorWatchedWorker(
+  db: Db,
+  input: { sessionId: string; teamId: string; parentChiefThreadId?: string | null },
+): boolean {
+  const isLiveThread = (threadId: string) => {
+    const row = db
+      .select({ id: chiefThread.id, archivedAt: chiefThread.archivedAt })
+      .from(chiefThread)
+      .where(eq(chiefThread.id, threadId))
+      .get();
+    return row !== undefined && row.archivedAt === null;
+  };
+  const linked = db
+    .select({ id: todo.id })
+    .from(todo)
+    .where(and(eq(todo.latestBuildId, input.sessionId), eq(todo.teamId, input.teamId)))
+    .get();
+  if (linked !== undefined) {
+    for (const chiefRow of db
+      .select({ watches: chief.watches })
+      .from(chief)
+      .where(eq(chief.teamId, input.teamId))
+      .all()) {
+      for (const watch of chiefRow.watches) {
+        if (watch.todoId === linked.id && isLiveThread(watch.threadId)) {
+          return true;
+        }
+      }
+    }
+  }
+  return input.parentChiefThreadId != null && isLiveThread(input.parentChiefThreadId);
 }
 
 /**

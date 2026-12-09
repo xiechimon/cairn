@@ -39,7 +39,7 @@ import { sweepOverlongChiefTurns } from './chief-turns.js';
 import { sweepIdleComposerDrafts } from './composer-drafts.js';
 import { createDueRunner, type DueClock } from './due-events.js';
 import { drainEffects, effectRegistry, reconcileEffects } from './external-effects.js';
-import { projectOfTodo } from './git.js';
+import { projectOfTodo, repoDirFor } from './git.js';
 import { dispatchHostedCleanup } from './hosted-cleanup.js';
 import { MACHINE_STALE_OFFLINE_MS, sweepStaleMachines } from './machines.js';
 import { purgeExpiredMemoryVersions } from './memory.js';
@@ -58,6 +58,7 @@ import { PhaseTransitionError } from './phase.js';
 import { digestSlotDueAt, digestSlotsDue, sweepPushDigest } from './push.js';
 import { sweepPendingPushAlerts } from './push-alerts.js';
 import { sweepQuotaWaitSteps } from './quota-wait.js';
+import { profileForStep } from './routing-rules.js';
 import { sweepOfflineRunners } from './runner-offline.js';
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
@@ -78,6 +79,37 @@ import {
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+
+const LIVE_OAR_WORKER_STATUSES = new Set([
+  'opening',
+  'active',
+  'waiting_approval',
+  'waiting_question',
+  'needs_attention',
+]);
+
+function resolveScheduleOarCwd(
+  projectRow: {
+    id: string;
+    name: string;
+    teamId: string;
+    localPath: string | null;
+    repoKind: string | null;
+    repoName: string | null;
+  },
+  reposDir: string | undefined,
+): string {
+  const local = projectRow.localPath?.trim();
+  if (local) return local;
+  if (projectRow.repoKind === 'hosted' && projectRow.repoName && reposDir) {
+    return repoDirFor(reposDir, projectRow.teamId, projectRow.repoName);
+  }
+  throw new HttpError(
+    409,
+    `Project ${projectRow.name} (${projectRow.id}) has no localPath or hosted repository workspace for scheduled OAR dispatch.`,
+  );
+}
+
 export interface SchedulerOptions {
   tickMs: number;
   pushDigestTimes?: readonly string[];
@@ -297,9 +329,7 @@ export function createScheduler(
       worker !== undefined &&
       worker.machineId !== null &&
       machineHub !== undefined &&
-      ['opening', 'active', 'waiting_approval', 'waiting_question', 'needs_attention'].includes(
-        worker.status,
-      ) &&
+      LIVE_OAR_WORKER_STATUSES.has(worker.status) &&
       machineHub.isConnected(worker.machineId);
     if (buildId !== null && !freshAtConfirm && workerLive) {
       if (worker === undefined || worker.machineId === null || machineHub === undefined) {
@@ -330,9 +360,14 @@ export function createScheduler(
         .run();
       markAutomationRunStarted(deps.db, admission.run.id, worker.id, now);
     } else if (oar !== undefined) {
+      const cwd = resolveScheduleOarCwd(projectRow, deps.reposDir);
+      const profile = profileForStep(deps.db, todoRow, 'session');
+      const targetMachineId =
+        todoRow.routeOverride?.machineId ?? profile?.machineId ?? worker?.machineId ?? undefined;
       const dispatched = await dispatchOarWorker(oar, {
         prompt,
-        cwd: projectRow.localPath ?? '/tmp',
+        cwd,
+        ...(targetMachineId !== undefined ? { machineId: targetMachineId } : {}),
         clientMessageId: `schedule-${row.id}-${now}`,
         projectId: row.projectId,
       });
@@ -416,8 +451,19 @@ export function createScheduler(
         .get();
       return thread?.activeRun != null;
     }
-    // The legacy `step` table is retired, so a task build cannot be probed.
-    return false;
+    if (row.todoId === null) return false;
+    const task = deps.db
+      .select({ latestBuildId: todo.latestBuildId })
+      .from(todo)
+      .where(eq(todo.id, row.todoId))
+      .get();
+    if (!task?.latestBuildId) return false;
+    const activeWorker = deps.db
+      .select({ status: session.status })
+      .from(session)
+      .where(and(eq(session.id, task.latestBuildId), eq(session.kind, 'worker')))
+      .get();
+    return activeWorker !== undefined && LIVE_OAR_WORKER_STATUSES.has(activeWorker.status);
   }
 
   function runSchedule(row: ReturnType<typeof dueSchedules>[number], now: number): Promise<void> {

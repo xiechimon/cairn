@@ -8,13 +8,13 @@ import { REPORT_PROVENANCE_PREFIX, turnProvenance } from '../turn-provenance.js'
 const TASK_WAKE_PROVENANCE_RE = new RegExp(`^(?:watch:|${REPORT_PROVENANCE_PREFIX})(.+)$`);
 const IM_PROVENANCE_RE = /^im:[a-z]+:([^:]+):(.+)$/;
 
-interface ChatOrigin {
+export interface ChatOrigin {
   connId: string;
   chatKey: string;
   senderId: string;
 }
 
-function imChatOfTodo(db: Db, todoId: string): ChatOrigin | null {
+export function imChatOfTodo(db: Db, todoId: string): ChatOrigin | null {
   const record = db.select({ request: todo.request }).from(todo).where(eq(todo.id, todoId)).get();
   const cited = (record?.request?.segments ?? []).flatMap((segment) =>
     segment.source.kind === 'chat' && segment.author === 'owner' ? [segment.source.messageId] : [],
