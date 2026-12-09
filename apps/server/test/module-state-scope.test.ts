@@ -78,6 +78,11 @@ const ALLOWED: Record<string, string> = {
     'constant lookup table',
   'apps/server/src/services/machine-workspaces.ts:TERMINAL_OAR_SESSION_STATUSES':
     'constant lookup table',
+  'apps/server/src/services/oar-worker-wake-coalesce.ts:LIVE_WORKER_STATUSES':
+    'constant lookup table',
+  'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
+    'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
+  'apps/server/src/services/scheduler.ts:LIVE_OAR_WORKER_STATUSES': 'constant lookup table',
   'apps/server/src/vendor-open-design/document-preview.ts:TAG_NAME_END': 'constant lookup table',
 };
 
