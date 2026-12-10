@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { UI_SHARED } from '../i18n/ui/shared.js';
 import { epochMs, recordId } from './common.js';
+import { REMOTE_MCP_DIRECTORY } from './connector-directory.js';
 import { isSecretHeaderName } from './secret.js';
 
-export type McpConnectorAuth = 'none' | 'token' | 'oauth' | 'github-app';
+export type McpConnectorAuth = 'none' | 'token' | 'oauth' | 'github-app' | 'composio';
 
 export interface McpCatalogOption {
   id: string;
@@ -151,7 +152,19 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
 ];
 
 export function mcpCatalogEntry(id: string): McpCatalogEntry | undefined {
-  return MCP_CATALOG.find((entry) => entry.id === id);
+  const native = MCP_CATALOG.find((entry) => entry.id === id);
+  if (native) return native;
+  const remote = REMOTE_MCP_DIRECTORY.find((app) => app.id === id);
+  if (!remote) return undefined;
+  return {
+    id: remote.id,
+    name: remote.name,
+    description: remote.description,
+    url: remote.url,
+    docsUrl: remote.website,
+    auth: remote.auth === 'none' ? ['none'] : ['oauth'],
+    options: [],
+  };
 }
 
 const OPTION_HEADER_NAMES = new Set(
@@ -209,7 +222,13 @@ export const MCP_CONNECTOR_STATUSES = [
 export const mcpConnectorStatusSchema = z.enum(MCP_CONNECTOR_STATUSES);
 export type McpConnectorStatus = z.infer<typeof mcpConnectorStatusSchema>;
 
-export const MCP_CONNECTOR_AUTH_KINDS = ['none', 'static', 'oauth', 'github-app'] as const;
+export const MCP_CONNECTOR_AUTH_KINDS = [
+  'none',
+  'static',
+  'oauth',
+  'github-app',
+  'composio',
+] as const;
 export const mcpConnectorAuthKindSchema = z.enum(MCP_CONNECTOR_AUTH_KINDS);
 export type McpConnectorAuthKind = z.infer<typeof mcpConnectorAuthKindSchema>;
 

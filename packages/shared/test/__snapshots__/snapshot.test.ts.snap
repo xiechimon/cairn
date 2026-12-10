@@ -12736,6 +12736,36 @@ exports[`protocol vocabulary snapshot (02 §5/§6 canonical) > web REST endpoint
   },
   {
     "method": "GET",
+    "note": "curated remote MCP directory and Composio key status",
+    "path": "/api/teams/{id}/mcp-connectors/directory",
+  },
+  {
+    "method": "GET",
+    "note": "live Composio toolkits and connector states",
+    "path": "/api/teams/{id}/mcp-connectors/composio",
+  },
+  {
+    "method": "PUT",
+    "note": "validate and store team Composio API key",
+    "path": "/api/teams/{id}/mcp-connectors/composio/key",
+  },
+  {
+    "method": "DELETE",
+    "note": "remove team Composio API key",
+    "path": "/api/teams/{id}/mcp-connectors/composio/key",
+  },
+  {
+    "method": "POST",
+    "note": "connect or initiate OAuth for a Composio toolkit",
+    "path": "/api/teams/{id}/mcp-connectors/composio/connect",
+  },
+  {
+    "method": "POST",
+    "note": "complete Composio OAuth and verify connector tools",
+    "path": "/api/teams/{id}/mcp-connectors/composio/{cid}/complete",
+  },
+  {
+    "method": "GET",
     "path": "/api/teams/{id}/models",
   },
   {

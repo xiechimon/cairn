@@ -80,6 +80,36 @@ export const WEB_REST_ENDPOINTS: readonly RestEndpoint[] = [
   { method: 'POST', path: '/api/teams/{id}/devin-subscriptions/{cid}/test' },
   { method: 'POST', path: '/api/teams/{id}/antigravity-subscriptions/{cid}/test' },
   { method: 'GET', path: '/api/teams/{id}/mcp-servers' },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/mcp-connectors/directory',
+    note: 'curated remote MCP directory and Composio key status',
+  },
+  {
+    method: 'GET',
+    path: '/api/teams/{id}/mcp-connectors/composio',
+    note: 'live Composio toolkits and connector states',
+  },
+  {
+    method: 'PUT',
+    path: '/api/teams/{id}/mcp-connectors/composio/key',
+    note: 'validate and store team Composio API key',
+  },
+  {
+    method: 'DELETE',
+    path: '/api/teams/{id}/mcp-connectors/composio/key',
+    note: 'remove team Composio API key',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/mcp-connectors/composio/connect',
+    note: 'connect or initiate OAuth for a Composio toolkit',
+  },
+  {
+    method: 'POST',
+    path: '/api/teams/{id}/mcp-connectors/composio/{cid}/complete',
+    note: 'complete Composio OAuth and verify connector tools',
+  },
   { method: 'GET', path: '/api/teams/{id}/models' },
   { method: 'GET', path: '/api/teams/{id}/model-routing' },
   {

@@ -29,6 +29,8 @@ export * from './chief.js';
 export * from './claude-login.js';
 export * from './claude-rate-limit.js';
 export * from './common.js';
+export * from './composio.js';
+export * from './connector-directory.js';
 export * from './conversation-model.js';
 export * from './conversation-usage.js';
 export * from './daily-usage.js';
