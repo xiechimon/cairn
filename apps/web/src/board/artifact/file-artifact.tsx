@@ -195,7 +195,7 @@ function UnversionedHtmlView({ html, name }: { html: string; name: string }) {
         sandbox={FRAME_SANDBOX}
         title={name}
         style={deck ? { width: SLIDE_SIZE.width, height: SLIDE_SIZE.height } : undefined}
-        className="h-full min-h-0 w-full flex-1 bg-white"
+        className="h-full min-h-0 w-full flex-1 bg-(--page-preview)"
       />
       {deck && slides.count !== null && (
         <DeckPager

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { loadBlocks } from '../../../scripts/design-rules-for.mjs';
 import { parseFrontmatter } from '../src/design/design-doc.js';
@@ -22,6 +22,44 @@ const DISTINCT_ROLES_SHARING_A_VALUE = [
   ['--running-track', '--surface-tertiary'],
   ['--page-preview', '--qr-light', '--text-on-veil'],
 ].map((group) => group.join(' '));
+
+const COLOR_UTILITY =
+  '(?:text|bg|border|border-[trblxyse]|ring|ring-offset|fill|stroke|from|to|via|outline|divide|decoration|shadow|accent|caret|placeholder)';
+const PALETTE_COLOR =
+  '(?:red|green|blue|yellow|orange|amber|lime|emerald|teal|cyan|sky|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|white|black)';
+const PALETTE_UTILITY_RE = new RegExp(
+  `(?<![\\w-])(?:[\\w-]+:)*${COLOR_UTILITY}-${PALETTE_COLOR}(?:-\\d{2,3})?(?:\\/\\d+)?(?![\\w-])`,
+  'g',
+);
+const ARBITRARY_COLOR_RE = new RegExp(
+  `(?<![\\w-])(?:[\\w-]+:)*${COLOR_UTILITY}-\\[(?:#|rgba?\\(|hsla?\\(|oklch\\(|oklab\\(|color:|${PALETTE_COLOR}\\])`,
+  'gi',
+);
+const COLOR_PROP_RE =
+  /(?<![\w-])["']?(?:fill|stroke|stopColor|color|caretColor|accentColor|background\w*|border\w*|outline\w*|boxShadow|textShadow)["']?\s*[=:]\s*\{?\s*(["'`])((?:(?!\1)[^\\])*)\1/g;
+const RAW_COLOR_VALUE_RE = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab)\(/i;
+const COLOR_SCAN_EXEMPT = [
+  /^src\/(?:components\/ui|design|fixtures|icons|i18n|styles)\//,
+  /^src\/components\/brand-marks\.tsx$/,
+  /\.test\.tsx?$/,
+];
+
+function findHardcodedColors(relPath: string, source: string): string[] {
+  if (relPath.endsWith('.css')) {
+    if (relPath === 'src/styles/shadcn.css') return [];
+    const stripped = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    return [...stripped.matchAll(/#[0-9a-fA-F]{3,8}\b/g)].map((m) => `${relPath}: ${m[0]}`);
+  }
+  const hits: string[] = [];
+  for (const re of [PALETTE_UTILITY_RE, ARBITRARY_COLOR_RE]) {
+    for (const m of source.matchAll(re)) hits.push(`${relPath}: ${m[0]}`);
+  }
+  for (const m of source.matchAll(COLOR_PROP_RE)) {
+    const val = (m[2] ?? '').replace(/var\(\s*--[\w${}.-]+\s*,?/g, '');
+    if (RAW_COLOR_VALUE_RE.test(val)) hits.push(`${relPath}: ${m[0]}`);
+  }
+  return hits;
+}
 
 function walkFiles(path: string, pattern: RegExp): string[] {
   if (!statSync(path).isDirectory()) return pattern.test(path) ? [path] : [];
@@ -104,6 +142,29 @@ describe('CSS tokens, keyframes, and light surfaces', () => {
     expect(markdown).toContain('data-testid="md-code-block"');
     expect(markdown).toMatch(/rounded-\(--radius-control\)[\s\S]*bg-card dark:bg-background/);
     expect(markdown).toMatch(/rounded-\(--radius-code\) border border-border bg-card dark:bg-background/);
+  });
+
+  test('source uses semantic CSS tokens rather than palette utilities or raw colour literals', () => {
+    expect(
+      findHardcodedColors('src/sample.tsx', 'className="text-red-500 bg-[#fff] border-[white]"'),
+    ).toHaveLength(3);
+    expect(
+      findHardcodedColors('src/sample.tsx', 'style={{ color: "#333" }} <path fill="rgb(0,0,0)" />'),
+    ).toHaveLength(2);
+    expect(findHardcodedColors('src/styles/app.css', '.x { color: #123456; }')).toHaveLength(1);
+    expect(
+      findHardcodedColors(
+        'src/sample.tsx',
+        'className="bg-card text-(--text-secondary) hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]" style={{ color: "var(--ink)" }}',
+      ),
+    ).toEqual([]);
+
+    const hits = walkFiles(join(WEB_ROOT, 'src'), /\.(?:css|tsx?)$/).flatMap((file) => {
+      const rel = relative(WEB_ROOT, file).replaceAll('\\', '/');
+      if (!rel.endsWith('.css') && COLOR_SCAN_EXEMPT.some((re) => re.test(rel))) return [];
+      return findHardcodedColors(rel, readFileSync(file, 'utf8'));
+    });
+    expect(hits).toEqual([]);
   });
 
   test('every animation the source names has a keyframe', () => {
