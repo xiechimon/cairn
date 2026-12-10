@@ -105,14 +105,16 @@ pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
         }
     }
     let state = app.state::<TrayState>();
-    if let Some(handles) = state.0.lock().expect("tray mutex poisoned").as_ref() {
+    let guard = state.0.lock().expect("tray mutex poisoned");
+    if let Some(handles) = guard.as_ref() {
         let _ = handles.keep_awake.set_checked(active);
     }
 }
 
 pub fn sync_host_mode(app: &AppHandle, is_local: bool, host_name: Option<&str>) {
     let state = app.state::<TrayState>();
-    if let Some(handles) = state.0.lock().expect("tray mutex poisoned").as_ref() {
+    let guard = state.0.lock().expect("tray mutex poisoned");
+    if let Some(handles) = guard.as_ref() {
         let label = if is_local {
             "Host: Local".to_string()
         } else {
