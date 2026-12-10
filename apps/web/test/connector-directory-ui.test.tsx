@@ -147,7 +147,7 @@ describe('Connect Apps 3-layer views', () => {
     expect(html).toContain('data-testid="mcp-catalog"');
     expect(html).toContain('data-testid="connect-apps-scroll-sentinel"');
     expect(html).not.toContain('data-testid="connect-apps-show-more"');
-    const cardCount = (html.match(/data-connector-card=""/g) ?? []).length;
+    const cardCount = (html.match(/data-connector-card="[^"]+"/g) ?? []).length;
     expect(cardCount).toBe(40);
 
     const connectAppsSource = readFileSync(
