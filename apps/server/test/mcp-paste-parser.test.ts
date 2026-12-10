@@ -1,8 +1,7 @@
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import { describe, expect, test } from 'vitest';
 import {
   assertSafeStdioCommand,
+  defaultKillProcessTree,
   MCP_PASTE_PROBE_TIMEOUT_MS,
   PasteParseError,
   parseMcpPaste,
@@ -248,53 +247,33 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
     });
   });
 
-  test('8s bounded stdio probe uses shell: false, handles JSON-RPC handshake, and kills process tree on timeout', async () => {
+  test('8s bounded stdio probe uses SDK StdioClientTransport + Client and kills process tree on timeout', async () => {
     expect(MCP_PASTE_PROBE_TIMEOUT_MS).toBe(8_000);
-    const target = parseMcpPaste('npx -y @linear/mcp-server').primary;
+    const serverScript = [
+      'let buf = "";',
+      'process.stdin.on("data", (c) => {',
+      '  buf += c.toString();',
+      '  const lines = buf.split("\\n");',
+      '  buf = lines.pop() ?? "";',
+      '  for (const line of lines) {',
+      '    if (!line.trim()) continue;',
+      '    const msg = JSON.parse(line);',
+      '    if (msg.method === "initialize") {',
+      '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2024-11-05", capabilities: {}, serverInfo: { name: "fake", version: "0.1.0" } } }) + "\\n");',
+      '    } else if (msg.method === "tools/list") {',
+      '      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "linear_search", description: "Search issues", inputSchema: { type: "object" } }] } }) + "\\n");',
+      '    }',
+      '  }',
+      '});',
+    ].join(' ');
+    const target = {
+      ...parseMcpPaste('npx -y @linear/mcp-server').primary,
+      command: process.execPath,
+      args: ['-e', serverScript],
+    };
 
-    // 1. Successful stdio handshake
-    let capturedShellOpt: unknown;
-    const okResult = await probeMcpPasteTarget(target, {
-      timeoutMs: 1_000,
-      killProcessTreeFn: () => {},
-      spawnFn: ((_cmd: string, _args: readonly string[], opts: { shell?: unknown }) => {
-        capturedShellOpt = opts.shell;
-        const proc = new EventEmitter() as EventEmitter & {
-          pid: number;
-          stdin: PassThrough;
-          stdout: PassThrough;
-          stderr: PassThrough;
-          kill: () => boolean;
-        };
-        proc.pid = 42424;
-        proc.stdin = new PassThrough();
-        proc.stdout = new PassThrough();
-        proc.stderr = new PassThrough();
-        proc.kill = () => true;
-
-        proc.stdin.on('data', (chunk: Buffer) => {
-          const lines = chunk.toString().split('\n').filter(Boolean);
-          for (const line of lines) {
-            const msg = JSON.parse(line) as { id?: number; method?: string };
-            if (msg.method === 'initialize') {
-              proc.stdout.write(
-                `${JSON.stringify({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2024-11-05' } })}\n`,
-              );
-            } else if (msg.method === 'tools/list') {
-              proc.stdout.write(
-                `${JSON.stringify({
-                  jsonrpc: '2.0',
-                  id: 2,
-                  result: { tools: [{ name: 'linear_search', description: 'Search issues' }] },
-                })}\n`,
-              );
-            }
-          }
-        });
-        return proc;
-      }) as never,
-    });
-    expect(capturedShellOpt).toBe(false);
+    // 1. Successful stdio handshake via SDK Client + StdioClientTransport
+    const okResult = await probeMcpPasteTarget(target, { timeoutMs: 2_000 });
     expect(okResult).toMatchObject({
       status: 'connected',
       toolCount: 1,
@@ -303,32 +282,23 @@ describe('P2-4 Universal Single-Box MCP Paste Parser', () => {
 
     // 2. Timeout triggers AbortController + killProcessTree(pid)
     const killedPids: number[] = [];
-    const timeoutResult = await probeMcpPasteTarget(target, {
-      timeoutMs: 40,
+    const hangTarget = {
+      ...target,
+      args: ['-e', 'setInterval(() => {}, 10000);'],
+    };
+    const timeoutResult = await probeMcpPasteTarget(hangTarget, {
+      timeoutMs: 80,
       killProcessTreeFn: (pid) => {
         killedPids.push(pid);
+        defaultKillProcessTree(pid);
       },
-      spawnFn: (() => {
-        const proc = new EventEmitter() as EventEmitter & {
-          pid: number;
-          stdin: PassThrough;
-          stdout: PassThrough;
-          stderr: PassThrough;
-          kill: () => boolean;
-        };
-        proc.pid = 98765;
-        proc.stdin = new PassThrough();
-        proc.stdout = new PassThrough();
-        proc.stderr = new PassThrough();
-        proc.kill = () => true;
-        return proc;
-      }) as never,
     });
     expect(timeoutResult).toMatchObject({
       status: 'error',
       statusReason: 'timeout',
     });
-    expect(killedPids).toEqual([98765]);
+    expect(killedPids).toHaveLength(1);
+    expect(killedPids[0]).toBeGreaterThan(0);
   });
 
   test('POST /api/teams/:id/mcp-servers/parse-paste parses and optionally probes', async () => {

@@ -2,8 +2,6 @@ import { CHIEF_TURN_STOPPED_KIND, dropMailFence, type SecretBox, shortEvent } fr
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { nowMs } from '../lib/ids.js';
-import { runBackgroundTurn } from '../services/background-turn.js';
-import type { ChiefDeps } from '../services/chief.js';
 import { listStoredMemoryEntries, memoryDocumentVersion } from '../services/memory.js';
 import {
   type NoToolsOarTurnOptions,
@@ -133,7 +131,7 @@ const anchorRowId = (messageId: string | null) =>
   sql`coalesce((select rowid from chief_message where id = ${messageId ?? ''}), -1)`;
 
 export function createIdleMemorySweep(
-  deps: { db: Db; box: SecretBox; chief?: ChiefDeps },
+  deps: { db: Db; box: SecretBox },
   options: IdleMemoryOptions = {},
 ): IdleMemorySweep {
   const idleMs = options.idleMs ?? IDLE_MEMORY_FLUSH_MS;
@@ -187,7 +185,7 @@ export function createIdleMemorySweep(
     const { id, teamId, projectId } = candidate;
     const { rows, last, transcript } = prepared;
     const route = backgroundModelRoute(deps, teamId, projectId);
-    if (route === null || (route.kind === 'turn' && deps.chief === undefined)) {
+    if (route === null || route.kind === 'turn') {
       retryAt.set(id, now + retryMs);
       return;
     }
@@ -202,45 +200,27 @@ export function createIdleMemorySweep(
               .map((row) => [memoryDocumentVersion(row), row.content]),
           ]);
     };
-    let summarize: (prompt: string) => Promise<string>;
-    if (route.kind === 'turn') {
-      const chief = deps.chief;
-      if (chief === undefined) {
-        retryAt.set(id, now + retryMs);
-        return;
+    const summarize = async (prompt: string): Promise<string> => {
+      const model =
+        route.route.provider && route.route.modelId
+          ? `${route.route.provider}/${route.route.modelId}`
+          : undefined;
+      const piEnv = syncCoordinatorPiAgentDir({ db: deps.db, box: deps.box, teamId });
+      const result = await runNoToolsOarTurn({
+        prompt,
+        ...(model !== undefined ? { model } : {}),
+        ...(piEnv !== undefined ? { env: piEnv } : {}),
+        timeoutMs: turnTimeoutMs,
+        ...(options.oarRegistry !== undefined ? { registry: options.oarRegistry } : {}),
+        ...(options.oarRuntimeOverride !== undefined
+          ? { runtimeOverride: options.oarRuntimeOverride }
+          : {}),
+      });
+      if (result.status !== 'completed') {
+        throw new Error(result.error ?? `idle memory flush turn ${result.status}`);
       }
-      summarize = (prompt) =>
-        runBackgroundTurn(chief, {
-          teamId,
-          projectId,
-          scope: id,
-          prompt,
-          timeoutMs: turnTimeoutMs,
-          signal: controller.signal,
-        });
-    } else {
-      summarize = async (prompt) => {
-        const model =
-          route.route.provider && route.route.modelId
-            ? `${route.route.provider}/${route.route.modelId}`
-            : undefined;
-        const piEnv = syncCoordinatorPiAgentDir({ db: deps.db, box: deps.box, teamId });
-        const result = await runNoToolsOarTurn({
-          prompt,
-          ...(model !== undefined ? { model } : {}),
-          ...(piEnv !== undefined ? { env: piEnv } : {}),
-          timeoutMs: turnTimeoutMs,
-          ...(options.oarRegistry !== undefined ? { registry: options.oarRegistry } : {}),
-          ...(options.oarRuntimeOverride !== undefined
-            ? { runtimeOverride: options.oarRuntimeOverride }
-            : {}),
-        });
-        if (result.status !== 'completed') {
-          throw new Error(result.error ?? `idle memory flush turn ${result.status}`);
-        }
-        return result.assistantText;
-      };
-    }
+      return result.assistantText;
+    };
     const signal = controller.signal;
     let capturedMemory: ReturnType<typeof memoryState>;
     const flush = createMemoryFlush(

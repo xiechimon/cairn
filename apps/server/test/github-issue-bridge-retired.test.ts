@@ -1,20 +1,9 @@
 import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
-import {
-  externalEffect as externalEffectTable,
-  githubConnection,
-  project as projectTable,
-  todo as todoTable,
-} from '../src/db/schema.js';
+import { githubConnection, project as projectTable, todo as todoTable } from '../src/db/schema.js';
 import { nowMs } from '../src/lib/ids.js';
-import {
-  drainEffects,
-  effectRegistry,
-  reconcileEffects,
-} from '../src/services/external-effects.js';
 import { upsertGithubConnection } from '../src/services/github-connection.js';
-import { retireGithubIssueEffects } from '../src/services/retired-effects.js';
 import { bootServer, type TestServer } from './helpers.js';
 
 const REPO = 'octo/alpha';
@@ -179,67 +168,6 @@ describe('retired GitHub issue bridge: routes and cards answer without touching 
       webhookDeliveries: before?.webhookDeliveries,
       webhookLastUsedAt: before?.webhookLastUsedAt,
     });
-    expect(spy.calls).toEqual([]);
-    s.dispose();
-  });
-});
-
-describe('retired effect kinds settle without a network call', () => {
-  test('50 pending plus interrupted retired rows ahead of a live push effect settle and the push still drains', async () => {
-    const spy = ghSpy();
-    const s = bootServer({ githubFetch: spy.impl });
-    const base = nowMs() - 60_000;
-    const insertEffect = (id: string, kind: string, state: string, createdAt: number): void => {
-      s.db
-        .insert(externalEffectTable)
-        .values({
-          id,
-          teamId: s.team.id,
-          scopeKind: 'todo',
-          scopeId: 'todo-scope',
-          kind,
-          dedupeKey: `dedupe-${id}`,
-          payload: {},
-          state: state as 'pending' | 'interrupted',
-          dueAt: base,
-          claimedAt: state === 'interrupted' ? base : null,
-          claimFence: state === 'interrupted' ? 1 : null,
-          attempts: 0,
-          createdAt,
-          updatedAt: createdAt,
-        })
-        .run();
-    };
-    for (let index = 0; index < 50; index += 1)
-      insertEffect(`effect-create-${index}`, 'github-issue-create', 'pending', base + index);
-    insertEffect('effect-interrupted-create', 'github-issue-create', 'interrupted', base + 60);
-    insertEffect('effect-interrupted-title', 'github-issue-title', 'interrupted', base + 61);
-    insertEffect('effect-live-push', 'web-push', 'pending', base + 120);
-
-    const pushed: string[] = [];
-    effectRegistry.set('web-push', {
-      policy: 'replay-safe',
-      send: async (row) => {
-        pushed.push(row.id);
-        return { status: 'delivered' };
-      },
-    });
-
-    retireGithubIssueEffects(s.db, effectRegistry);
-    await reconcileEffects(s.db, effectRegistry);
-    await drainEffects(s.db, effectRegistry);
-
-    const rows = s.db.select().from(externalEffectTable).all();
-    const retired = rows.filter((row) => row.kind.startsWith('github-issue'));
-    expect(retired).toHaveLength(52);
-    expect(retired.every((row) => row.state === 'delivered')).toBe(true);
-    expect(
-      retired.every(
-        (row) => JSON.stringify(row.receipt) === JSON.stringify({ retired: 'github-issue-bridge' }),
-      ),
-    ).toBe(true);
-    expect(pushed).toEqual(['effect-live-push']);
-    expect(rows.find((row) => row.id === 'effect-live-push')?.state).toBe('delivered');
     expect(spy.calls).toEqual([]);
     s.dispose();
   });

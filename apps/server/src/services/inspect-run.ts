@@ -1,11 +1,7 @@
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import {
   AUTOMATIC_RETRY_ROW_KIND,
-  BRAND,
   BUILD_FAILURE_ROW_KIND,
-  ENV_VARS,
   isChiefSideThreadId,
   RUN_TRACE_VALUE_CAP,
   type RunTrace,
@@ -27,6 +23,16 @@ import { nowMs } from '../lib/ids.js';
 import { messageText } from './conversation-page.js';
 import { readOarStreamFileRecords } from './oar-stream-store.js';
 import { resolveRunTarget, type TeamBuild, type TeamThread, teamThread } from './run-target.js';
+import {
+  finiteNumber,
+  nonEmptyString,
+  parseToolCallBlock,
+  plainObject,
+  redactAndClip,
+  streamsDirOf,
+  toolIsErrorFromPayload,
+  ZERO_RUN_USAGE,
+} from './run-timeline.js';
 import { listCoordinatorRuns, readRunTrace } from './run-trace.js';
 
 export const INSPECT_RUN_MAX_OUTPUT_BYTES = 24 * 1024;
@@ -47,11 +53,7 @@ interface Evidence {
 const iso = (ms: number | null | undefined): string | null =>
   ms === null || ms === undefined || ms <= 0 ? null : new Date(ms).toISOString();
 
-const clip = (text: string, max = LINE_MAX_CHARS): string => {
-  const redacted = String(redactSecrets(text).value);
-  const chars = Array.from(redacted);
-  return chars.length > max ? `${chars.slice(0, max).join('')}…` : redacted;
-};
+const clip = (text: string, max = LINE_MAX_CHARS): string => redactAndClip(text, max);
 
 function traceExportConfigured(env: NodeJS.ProcessEnv): boolean {
   try {
@@ -73,11 +75,8 @@ function redactedDetail(detail: StepFailureDetail | null): StepFailureDetail | n
 }
 
 function toolCallOf(content: unknown) {
-  if (content === null || typeof content !== 'object' || Array.isArray(content)) return null;
-  const block = content as { kind?: unknown; call?: unknown };
-  if (block.kind !== 'toolcall' || block.call === null || typeof block.call !== 'object')
-    return null;
-  const call = block.call as { name?: unknown; arguments?: unknown; isError?: unknown };
+  const call = parseToolCallBlock(content);
+  if (call === null) return null;
   return {
     name: typeof call.name === 'string' ? call.name : 'unknown',
     isError: call.isError === true,
@@ -89,7 +88,7 @@ const WAIT_MIN_MS = 30_000;
 const TRACE_TOOLS_MAX = 8;
 const TRACE_WAITS_MAX = 5;
 const TRACE_DETOURS_MAX = 10;
-const ZERO_USAGE: RunUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const ZERO_USAGE: RunUsage = ZERO_RUN_USAGE;
 
 function bareModel(name: string): string {
   return name.slice(name.lastIndexOf('/') + 1);
@@ -611,15 +610,8 @@ interface OarModelSpan {
   usage: RunUsage | null;
 }
 
-function streamsDirOf(env: NodeJS.ProcessEnv): string {
-  return join(env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName), 'streams');
-}
-
 function oarPayloadOf(record: StreamFileRecord): Record<string, unknown> {
-  const payload = record.payload;
-  return payload !== null && typeof payload === 'object' && !Array.isArray(payload)
-    ? (payload as Record<string, unknown>)
-    : {};
+  return plainObject(record.payload) ?? {};
 }
 
 function loadOarRecords(streamsDir: string, sessionId: string): OarStreamLoad {
@@ -647,10 +639,8 @@ function loadOarRecords(streamsDir: string, sessionId: string): OarStreamLoad {
   };
 }
 
-const oarStr = (value: unknown): string | null =>
-  typeof value === 'string' && value !== '' ? value : null;
-const oarNum = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const oarStr = nonEmptyString;
+const oarNum = finiteNumber;
 
 function oarOneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -724,10 +714,7 @@ function oarToolSpans(records: readonly OarRecord[]): OarToolSpan[] {
       if (span === undefined || span.end !== null) continue;
       if (callId !== null) open.delete(callId);
       span.end = record;
-      span.isError =
-        record.payload.result === 'failed' ||
-        record.payload.error !== undefined ||
-        record.payload.isError === true;
+      span.isError = toolIsErrorFromPayload(record.payload);
     }
   }
   return spans;

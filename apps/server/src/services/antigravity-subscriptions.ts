@@ -46,6 +46,10 @@ import {
   assertLabelHidesToken,
   claimRateWindow,
   dedupeSubscriptionModels,
+  hasFreshQuotaObservation,
+  isActiveQuotaWindow,
+  type QuotaProbeEntry,
+  runCachedQuotaProbe,
 } from './subscription-helpers.js';
 import { modelTurnFailure, runSubscriptionModelTurn } from './subscription-model-turn.js';
 
@@ -87,10 +91,7 @@ const runnerColumns = {
 const verificationWindows = new WeakMap<Db, Map<string, number>>();
 const activeVerifications = new WeakMap<Db, Set<string>>();
 const upstreamModelsWindows = new WeakMap<Db, Map<string, number>>();
-const quotaProbes = new WeakMap<
-  Db,
-  Map<string, { at: number; pending: boolean; done: Promise<void> }>
->();
+const quotaProbes = new WeakMap<Db, Map<string, QuotaProbeEntry>>();
 export const ANTIGRAVITY_QUOTA_REFRESH_MS = 60_000;
 export const ANTIGRAVITY_QUOTA_FRESH_MS = 5 * 60_000;
 const OAUTH_CIPHER_PREFIX = ANTIGRAVITY_OAUTH_CIPHER_PREFIX;
@@ -597,8 +598,7 @@ function quotaWindowWire(
   window: ClaudeSubscriptionQuotaWindow,
   now: number,
 ): ClaudeSubscriptionQuotaWindow | null {
-  if (window.resetsAt !== null && window.resetsAt <= now) return null;
-  return window;
+  return isActiveQuotaWindow(window, now) ? window : null;
 }
 
 export function listAntigravitySubscriptions(
@@ -809,8 +809,11 @@ export async function antigravitySubscriptionUpstreamModels(
 }
 
 function observedQuotaFresh(row: Row, now: number): boolean {
-  return (row.quotaWindows ?? []).some(
-    (window) => now - window.observedAt < ANTIGRAVITY_QUOTA_FRESH_MS,
+  return hasFreshQuotaObservation(
+    row.quotaWindows,
+    (window) => window.observedAt,
+    now,
+    ANTIGRAVITY_QUOTA_FRESH_MS,
   );
 }
 
@@ -967,31 +970,15 @@ export async function refreshAntigravityQuota(
     isQuotaEligibleRow(row, now) &&
     (options.force === true || !observedQuotaFresh(row, now))
   ) {
-    const probes =
-      quotaProbes.get(deps.db) ??
-      new Map<string, { at: number; pending: boolean; done: Promise<void> }>();
-    quotaProbes.set(deps.db, probes);
-    const last = probes.get(row.id);
-    if (last?.pending) {
-      await last.done;
-    } else if (
-      last === undefined ||
-      options.force === true ||
-      now - last.at >= ANTIGRAVITY_QUOTA_REFRESH_MS
-    ) {
-      const entry = {
-        at: now,
-        pending: true,
-        done: Promise.resolve(),
-      };
-      entry.done = probeAndStoreAntigravityQuota(deps, row, options.signal)
-        .catch(() => undefined)
-        .finally(() => {
-          entry.pending = false;
-        });
-      probes.set(row.id, entry);
-      await entry.done;
-    }
+    await runCachedQuotaProbe(
+      quotaProbes,
+      deps.db,
+      row.id,
+      now,
+      ANTIGRAVITY_QUOTA_REFRESH_MS,
+      options.force === true,
+      () => probeAndStoreAntigravityQuota(deps, row, options.signal),
+    );
   }
   return listAntigravitySubscriptions(deps, teamId);
 }

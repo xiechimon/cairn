@@ -32,7 +32,11 @@ import {
 import { verifyDevinSubscription } from './devin-subscription-verification.js';
 import type { MachineWakeHub } from './machine-wake-hub.js';
 import { machineRuntimeAvailable } from './runtime-availability.js';
-import { assertLabelHidesToken, dedupeSubscriptionModels } from './subscription-helpers.js';
+import {
+  assertLabelHidesToken,
+  dbScopedMap,
+  dedupeSubscriptionModels,
+} from './subscription-helpers.js';
 import { modelTurnFailure, runSubscriptionModelTurn } from './subscription-model-turn.js';
 
 type Deps = { db: Db; box: SecretBox };
@@ -55,7 +59,6 @@ type ModelCacheEntry = {
 const MODELS_TTL_MS = 60_000;
 const MODELS_MAX_AGE_MS = 300_000;
 const MODELS_RETRY_MS = 10_000;
-const verificationWindows = new WeakMap<Db, Map<string, number>>();
 const upstreamModelsCache = new WeakMap<Db, Map<string, ModelCacheEntry>>();
 
 function invalidateUpstreamModels(db: Db, id: string): void {
@@ -187,7 +190,6 @@ export async function verifyDevinSubscriptionConnection(
   id: string,
 ): Promise<DevinSubscriptionVerifyResult> {
   return subscriptions.verify(deps.db, teamId, id, {
-    windows: verificationWindows,
     command: 'devin acp · authenticate',
     via: 'cli',
     onInvalidated: (row) => invalidateUpstreamModels(deps.db, row.id),
@@ -240,8 +242,7 @@ function refreshUpstreamModels(
 
 async function cachedUpstreamModels(deps: Deps, row: Row): Promise<DevinSubscriptionModelsResult> {
   const now = nowMs();
-  const cache = upstreamModelsCache.get(deps.db) ?? new Map<string, ModelCacheEntry>();
-  upstreamModelsCache.set(deps.db, cache);
+  const cache = dbScopedMap(upstreamModelsCache, deps.db);
   for (const [id, entry] of cache) {
     if (!entry.pending && entry.retryAt <= now && (entry.value?.staleUntil ?? 0) <= now) {
       cache.delete(id);

@@ -38,7 +38,14 @@ import {
 } from './claude-subscription-verification.js';
 import { CliSubscriptionService, expiresPatch } from './cli-subscriptions.js';
 import { timedCheck } from './subscription-check.js';
-import { assertLabelHidesToken, claimRateWindow } from './subscription-helpers.js';
+import {
+  assertLabelHidesToken,
+  claimRateWindow,
+  hasFreshQuotaObservation,
+  isActiveQuotaWindow,
+  type QuotaProbeEntry,
+  runCachedQuotaProbe,
+} from './subscription-helpers.js';
 import { fetchAnthropicOAuthModels } from './upstream-models.js';
 
 type Deps = { db: Db; box: SecretBox };
@@ -52,7 +59,6 @@ function savedModels(models: ClaudeSubscriptionModel[] | null): ClaudeSubscripti
 }
 type Row = typeof claudeSubscription.$inferSelect;
 
-const verificationWindows = new WeakMap<Db, Map<string, number>>();
 const modelTestWindows = new WeakMap<Db, Map<string, number>>();
 
 function toRecord(row: Row): ClaudeSubscription {
@@ -213,8 +219,7 @@ export function claudeQuotaWindow(
   window: ClaudeRateLimitWindow,
   now: number,
 ): ClaudeSubscriptionQuotaWindow | null {
-  if (window.utilization === null) return null;
-  if (window.resetsAt !== null && window.resetsAt <= now) return null;
+  if (window.utilization === null || !isActiveQuotaWindow(window, now)) return null;
   return {
     name: window.subscription,
     utilization: window.utilization,
@@ -243,12 +248,15 @@ export function listClaudeSubscriptions(deps: Deps, teamId: string): ClaudeSubsc
 export const CLAUDE_QUOTA_REFRESH_MS = 60_000;
 export const CLAUDE_QUOTA_OBSERVED_MS = 10 * 60_000;
 
-const quotaProbes = new WeakMap<Db, Map<string, { at: number; done: Promise<void> }>>();
+const quotaProbes = new WeakMap<Db, Map<string, QuotaProbeEntry>>();
 const usageEndpointRefusals = new WeakMap<Db, Set<string>>();
 
 function observedFresh(row: Row, now: number): boolean {
-  return (row.quotaWindows ?? []).some(
-    (window) => now - window.reportedAt < CLAUDE_QUOTA_OBSERVED_MS,
+  return hasFreshQuotaObservation(
+    row.quotaWindows,
+    (window) => window.reportedAt,
+    now,
+    CLAUDE_QUOTA_OBSERVED_MS,
   );
 }
 
@@ -371,17 +379,15 @@ export async function refreshClaudeQuota(
     (row.expiresAt === null || row.expiresAt > now) &&
     !observedFresh(row, now)
   ) {
-    const probes =
-      quotaProbes.get(deps.db) ?? new Map<string, { at: number; done: Promise<void> }>();
-    quotaProbes.set(deps.db, probes);
-    const last = probes.get(row.id);
-    if (last === undefined || now - last.at >= CLAUDE_QUOTA_REFRESH_MS) {
-      const done = probeAndStoreQuota(deps, row).catch(() => undefined);
-      probes.set(row.id, { at: now, done });
-      await done;
-    } else {
-      await last.done;
-    }
+    await runCachedQuotaProbe(
+      quotaProbes,
+      deps.db,
+      row.id,
+      now,
+      CLAUDE_QUOTA_REFRESH_MS,
+      false,
+      () => probeAndStoreQuota(deps, row),
+    );
   }
   return listClaudeSubscriptions(deps, teamId);
 }
@@ -418,7 +424,6 @@ export async function verifySubscriptionConnection(
   id: string,
 ): Promise<ClaudeSubscriptionVerifyResult> {
   return subscriptions.verify(deps.db, teamId, id, {
-    windows: verificationWindows,
     command: CLAUDE_CHECK_COMMAND,
     via: 'api',
     run: async (row) => {

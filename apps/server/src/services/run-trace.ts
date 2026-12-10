@@ -1,10 +1,7 @@
 import { createHash } from 'node:crypto';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import {
   ASK_USER_QUESTION_KIND,
   AUTOMATIC_RETRY_ROW_KIND,
-  BRAND,
   BUILD_FAILURE_ROW_KIND,
   CHIEF_BACKGROUND_THREAD_ID_PREFIX,
   CHIEF_DIGEST_THREAD_ID_PREFIX,
@@ -13,7 +10,6 @@ import {
   CHIEF_TURN_ERROR_KIND,
   COMPACTION_BOUNDARY_ROW_KIND,
   chiefTurnErrorContentSchema,
-  ENV_VARS,
   imPlatformOfTranscriptRow,
   isChiefSideThreadId,
   type LinkedRun,
@@ -59,11 +55,23 @@ import {
   type TeamThread,
   teamThread,
 } from './run-target.js';
+import {
+  extractUsageFields,
+  firstNumberField,
+  firstStringField,
+  type PlainObject,
+  parseToolCallBlock,
+  plainObject,
+  redactAndCapValue,
+  streamsDirOf,
+  toolIsErrorFromPayload,
+  ZERO_RUN_USAGE,
+} from './run-timeline.js';
 
 type Row = { id: string; role: string; content: unknown; createdAt: number };
 
 const FIRST_LINE_MAX = 120;
-const ZERO: RunUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const ZERO: RunUsage = ZERO_RUN_USAGE;
 
 const CHIEF_ERROR_PREFIX = 'chief-err-';
 
@@ -80,11 +88,7 @@ function firstLineOf(text: string): string {
 }
 
 function capped(raw: unknown, cap: boolean): { value: unknown; cut: boolean } {
-  const value = redactSecrets(raw ?? null).value;
-  if (!cap || value === null) return { value, cut: false };
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  if (text.length <= RUN_TRACE_VALUE_CAP) return { value, cut: false };
-  return { value: text.slice(0, RUN_TRACE_VALUE_CAP), cut: true };
+  return redactAndCapValue(raw, cap ? RUN_TRACE_VALUE_CAP : null);
 }
 
 const PREVIEW_BUDGET_CHARS = 128 * 1024;
@@ -109,11 +113,7 @@ function withPreviewBudget(items: RunTraceItem[]): RunTraceItem[] {
 }
 
 function toolCallOf(content: unknown): Record<string, unknown> | null {
-  if (content === null || typeof content !== 'object' || Array.isArray(content)) return null;
-  const { kind, call } = content as { kind?: unknown; call?: unknown };
-  return kind === 'toolcall' && call !== null && typeof call === 'object' && !Array.isArray(call)
-    ? (call as Record<string, unknown>)
-    : null;
+  return parseToolCallBlock(content);
 }
 
 function toolName(value: unknown): string {
@@ -508,32 +508,6 @@ function systemItem(row: Row): RunTraceItem | null {
     : { kind: 'note', id: row.id, at: row.createdAt, text };
 }
 
-type PlainObject = Record<string, unknown>;
-
-function plainObject(value: unknown): PlainObject | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as PlainObject)
-    : null;
-}
-
-function firstStringField(object: PlainObject, keys: readonly string[]): string | null {
-  for (const key of keys) {
-    const value = object[key];
-    if (typeof value !== 'string') continue;
-    const trimmed = value.trim();
-    if (trimmed !== '') return trimmed;
-  }
-  return null;
-}
-
-function firstNumberField(object: PlainObject, keys: readonly string[]): number | null {
-  for (const key of keys) {
-    const value = object[key];
-    if (typeof value === 'number' && Number.isFinite(value)) return value;
-  }
-  return null;
-}
-
 function nestedText(value: unknown, depth = 0): string | null {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -631,12 +605,7 @@ function toolOutputOf(payload: PlainObject): unknown {
 }
 
 function toolIsError(payload: PlainObject): boolean {
-  if (payload.isError === true || payload.is_error === true) return true;
-  if (payload.result === 'failed') return true;
-  const exitCode = firstNumberField(payload, ['exitCode', 'exit_code']);
-  if (exitCode !== null && exitCode !== 0) return true;
-  const error = payload.error;
-  return error !== undefined && error !== null && error !== false && error !== '';
+  return toolIsErrorFromPayload(payload);
 }
 
 function previewText(value: unknown): string {
@@ -649,39 +618,7 @@ function previewText(value: unknown): string {
 }
 
 function usageParts(value: PlainObject): RunUsage | null {
-  const input = firstNumberField(value, [
-    'input',
-    'inputTokens',
-    'input_tokens',
-    'promptTokens',
-    'prompt_tokens',
-  ]);
-  const output = firstNumberField(value, [
-    'output',
-    'outputTokens',
-    'output_tokens',
-    'completionTokens',
-    'completion_tokens',
-  ]);
-  const cacheRead = firstNumberField(value, [
-    'cacheRead',
-    'cache_read',
-    'cacheReadTokens',
-    'cache_read_input_tokens',
-  ]);
-  const cacheWrite = firstNumberField(value, [
-    'cacheWrite',
-    'cache_write',
-    'cacheWriteTokens',
-    'cache_write_input_tokens',
-  ]);
-  if (input === null && output === null && cacheRead === null && cacheWrite === null) return null;
-  return {
-    input: input ?? 0,
-    output: output ?? 0,
-    cacheRead: cacheRead ?? 0,
-    cacheWrite: cacheWrite ?? 0,
-  };
+  return extractUsageFields(value);
 }
 
 function usageOfRecord(record: StreamRecord): {
@@ -1052,11 +989,6 @@ function sessionErrorText(db: Db, sessionId: string): string | null {
   return detail === null || detail === undefined ? null : previewText(detail);
 }
 
-function defaultStreamsDir(): string {
-  const home = process.env[ENV_VARS.home] ?? join(homedir(), BRAND.homeDirName);
-  return join(home, 'streams');
-}
-
 export interface RunTraceEnvironment {
   streamsDir?: string;
 }
@@ -1069,7 +1001,7 @@ function readSessionStream(
   try {
     const store = new OarStreamStore({
       db,
-      streamsDir: env?.streamsDir ?? defaultStreamsDir(),
+      streamsDir: env?.streamsDir ?? streamsDirOf(),
     });
     return { records: store.readAll(sessionId), metadata: store.readSessionMetadata(sessionId) };
   } catch {

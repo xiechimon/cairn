@@ -5,7 +5,6 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { chiefThread, machine, project } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
-import { isBackgroundSummaryPrompt } from './background-turn.js';
 import { projectRepoRef } from './git.js';
 import type { MachineDeps } from './machine-deps.js';
 import { teamDefaultMachineId } from './machine-routing.js';
@@ -33,7 +32,7 @@ export function chiefTurnLocked(stepRow: StepRow): boolean {
   return (
     turnProvenance(stepRow.prompt)?.startsWith('mail:') === true ||
     memoryEditIdOfPrompt(stepRow.prompt) !== null ||
-    isBackgroundSummaryPrompt(stepRow.prompt)
+    turnProvenance(stepRow.prompt)?.startsWith('background-summary:') === true
   );
 }
 

@@ -155,7 +155,7 @@ export interface VerifyConnectionOptions<
   TRow extends CliSubscriptionRow,
   TResult extends { ok: boolean; reason?: string },
 > {
-  windows: WeakMap<Db, Map<string, number>>;
+  windows?: WeakMap<Db, Map<string, number>>;
   command: string;
   via: 'api' | 'cli';
   run: (row: TRow) => Promise<TResult>;
@@ -170,6 +170,7 @@ export class CliSubscriptionService<
   readonly notFoundLabel: string;
   readonly toRecord: (row: TRow) => TRecord;
   readonly adapter: CliSubscriptionTableAdapter<TRow>;
+  private readonly verificationWindows = new WeakMap<Db, Map<string, number>>();
 
   constructor(options: {
     table: CliSubscriptionTable;
@@ -366,7 +367,12 @@ export class CliSubscriptionService<
       options.onInvalidated?.(row);
       return { ok: false, reason: 'auth' } as TResult & { check?: SubscriptionCheck };
     }
-    claimRateWindow(options.windows, db, row.id, 'verification attempts');
+    claimRateWindow(
+      options.windows ?? this.verificationWindows,
+      db,
+      row.id,
+      'verification attempts',
+    );
     const result = await timedCheck(() => options.run(row), {
       check: 'sign-in',
       command: options.command,

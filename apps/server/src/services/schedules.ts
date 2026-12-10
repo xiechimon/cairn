@@ -66,14 +66,10 @@ export interface ScheduleDeps extends CommitEffects {
 
 type ScheduleRow = typeof schedule.$inferSelect;
 
-// The legacy `step` table is retired; this is the shape legacy callers still
-// hand to schedule helpers.
-type ScheduleStepRow = {
+type ScheduledStepRef = {
   id: string;
   buildId: string;
   kind: StepKind;
-  claimedAt: number | null;
-  createdAt: number;
 };
 
 export const WORKER_SCHEDULE_MIN_INTERVAL_MS = 60_000;
@@ -882,7 +878,7 @@ export function applyMissedRunWindow(deps: ScheduleDeps, row: ScheduleRow, now: 
 
 function dispatchEventScheduleClaims(
   deps: ScheduleDeps,
-  stepRow: ScheduleStepRow,
+  stepRow: ScheduledStepRef,
   causedByAutomationId?: string,
 ): void {
   const buildRow = deps.db.select().from(build).where(eq(build.id, stepRow.buildId)).get();
@@ -1008,9 +1004,9 @@ export function quietChiefMessageSql(quiet: QuietScheduledTurnSet): SQL | undefi
   return and(...parts);
 }
 
-export function settleScheduledStepOutcome(
+function settleScheduledStepOutcome(
   db: Db,
-  stepRow: ScheduleStepRow,
+  stepRow: ScheduledStepRef,
   status: 'completed' | 'stopped' | 'no_update',
 ): void {
   // Legacy outcome tracking is retired; resolve the schedule by the live
@@ -1100,7 +1096,7 @@ function textFromContent(content: unknown): string {
 
 function extractScheduleSummary(
   db: Db,
-  stepRow: Pick<ScheduleStepRow, 'kind' | 'buildId'>,
+  stepRow: Pick<ScheduledStepRef, 'kind' | 'buildId'>,
 ): string | null {
   if (stepRow.kind === 'chief') {
     const rows = db
@@ -1185,7 +1181,7 @@ export function notifyScheduleTarget(
 
 export function finishScheduledStep(
   deps: ScheduleDeps & { user: UserRecord },
-  stepRow: ScheduleStepRow,
+  stepRow: ScheduledStepRef,
   outcome: { status: 'completed' | 'stopped' } | { status: 'failed'; error: string } = {
     status: 'completed',
   },

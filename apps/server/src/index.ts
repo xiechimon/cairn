@@ -88,7 +88,6 @@ import { seedOwnerCheckpoints } from './services/owner.js';
 import { capturePageOver, createPageThumbnails, parentPortOf } from './services/page-thumbnails.js';
 import { loadOrCreateVapidKeys } from './services/push.js';
 import { createReleaseWatcher } from './services/release-watcher.js';
-import { retireGithubIssueEffects } from './services/retired-effects.js';
 import { seedDefaultRouting } from './services/routing-migration.js';
 import { createRunnerBootstrap, spawnRunnerSsh } from './services/runner-bootstrap.js';
 import { createScheduler } from './services/scheduler.js';
@@ -577,7 +576,6 @@ const browserScreens = browserScreensOf({
   trustedProxies: new Set(config.trustedProxies),
 });
 browserScreens.recover();
-retireGithubIssueEffects(db, effectRegistry);
 void reconcileEffects(db, effectRegistry)
   .then(() => drainEffects(db, effectRegistry))
   .catch((error: unknown) => {

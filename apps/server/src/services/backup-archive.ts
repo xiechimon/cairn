@@ -14,10 +14,9 @@ import {
 import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { createGunzip, gunzipSync, gzipSync } from 'node:zlib';
-import { Header as TarHeader, Parser as TarParser } from 'tar';
+import { createGunzip, gunzipSync } from 'node:zlib';
+import { PackSync, Parser as TarParser, WriteEntry, zlibCodecs } from 'tar';
 
-const TAR_BLOCK = 512;
 const BACKUP_ENVELOPE_MAGIC = Buffer.from('CAIRNBAK\x01', 'binary');
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
@@ -64,28 +63,30 @@ function normalizeTarError(error: unknown): Error {
 }
 
 export function packTarGz(entries: readonly TarEntry[]): Buffer {
-  const chunks: Buffer[] = [];
   const mtime = new Date();
   const sorted = [...entries].sort((a, b) => a.path.localeCompare(b.path));
+  const pack = new PackSync({ gzip: { level: 6 }, codecs: zlibCodecs() });
   for (const entry of sorted) {
     const safePath = assertSafeRelativePath(entry.path);
-    const hdrBuf = Buffer.alloc(TAR_BLOCK, 0);
-    new TarHeader({
-      path: safePath,
-      mode: entry.mode & 0o777,
-      size: entry.content.length,
-      type: 'File',
-      mtime,
-    }).encode(hdrBuf, 0);
-    chunks.push(hdrBuf);
-    if (entry.content.length > 0) {
-      chunks.push(entry.content);
-      const rem = entry.content.length % TAR_BLOCK;
-      if (rem !== 0) chunks.push(Buffer.alloc(TAR_BLOCK - rem, 0));
-    }
+    pack.add(
+      new WriteEntry(
+        {
+          path: safePath,
+          mode: entry.mode & 0o777,
+          size: entry.content.length,
+          type: 'File',
+          mtime,
+        },
+        entry.content,
+      ),
+    );
   }
-  chunks.push(Buffer.alloc(TAR_BLOCK * 2, 0));
-  return gzipSync(Buffer.concat(chunks), { level: 6 });
+  pack.end();
+  const chunks: Uint8Array[] = [];
+  for (const chunk of pack) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 export function unpackTarGz(archive: Buffer): TarEntry[] {

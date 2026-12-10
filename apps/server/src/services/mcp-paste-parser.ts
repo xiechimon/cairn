@@ -1,4 +1,3 @@
-import { type ChildProcess, spawn } from 'node:child_process';
 import { basename } from 'node:path';
 import type { McpConnectorTool } from '@cairn/shared';
 import { HttpError } from '../lib/errors.js';
@@ -807,12 +806,10 @@ export function parseMcpPaste(rawInput: string): ParsedMcpPasteResult {
 // ---------------------------------------------------------------------------
 
 export type KillProcessTreeFn = (pid: number) => void;
-export type SpawnStdioFn = typeof spawn;
 
 export interface PasteProbeOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
-  spawnFn?: SpawnStdioFn;
   killProcessTreeFn?: KillProcessTreeFn;
 }
 
@@ -828,127 +825,4 @@ export function defaultKillProcessTree(pid: number): void {
       // Process already exited.
     }
   }
-}
-
-export async function probeStdioTarget(
-  target: ParsedMcpServer,
-  opts: PasteProbeOptions,
-): Promise<PasteProbeResult> {
-  const safe = assertSafeStdioCommand(target.command ?? '', target.args ?? []);
-  const timeoutMs = opts.timeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS;
-  const controller = new AbortController();
-  const spawnFn = opts.spawnFn ?? spawn;
-  const killTree = opts.killProcessTreeFn ?? defaultKillProcessTree;
-
-  // Layer 5: Always spawn with shell: false.
-  const child: ChildProcess = spawnFn(safe.command, safe.args, {
-    shell: false,
-    detached: process.platform !== 'win32',
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-
-  return new Promise<PasteProbeResult>((resolve) => {
-    let settled = false;
-    let stdoutBuf = '';
-    const finish = (result: PasteProbeResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      controller.signal.removeEventListener('abort', onAbort);
-      if (child.pid !== undefined) {
-        killTree(child.pid);
-      } else {
-        child.kill('SIGKILL');
-      }
-      resolve(result);
-    };
-
-    const onAbort = () => {
-      finish({
-        status: 'error',
-        statusReason: 'timeout',
-        message: `MCP stdio handshake timed out after ${timeoutMs}ms`,
-      });
-    };
-    controller.signal.addEventListener('abort', onAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-    child.on('error', (err) => {
-      finish({
-        status: 'error',
-        statusReason: 'spawn_error',
-        message: `Failed to start "${safe.command}": ${err.message}`,
-      });
-    });
-
-    child.on('exit', (code) => {
-      if (!settled) {
-        finish({
-          status: 'error',
-          statusReason: 'exited',
-          message: `MCP stdio process exited with code ${code ?? 'unknown'} before handshake completed`,
-        });
-      }
-    });
-
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      stdoutBuf += chunk.toString();
-      const lines = stdoutBuf.split('\n');
-      stdoutBuf = lines.pop() ?? '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed === '') continue;
-        let msg: Record<string, unknown>;
-        try {
-          msg = JSON.parse(trimmed) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (msg.id === 1 && msg.result !== undefined) {
-          child.stdin?.write(
-            `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
-          );
-          child.stdin?.write(
-            `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`,
-          );
-        } else if (msg.id === 2) {
-          const resultObj =
-            typeof msg.result === 'object' && msg.result !== null
-              ? (msg.result as { tools?: McpConnectorTool[] })
-              : {};
-          const tools = Array.isArray(resultObj.tools) ? resultObj.tools : [];
-          finish({
-            status: 'connected',
-            toolCount: tools.length,
-            tools,
-            message: `Connected (${tools.length} tools)`,
-          });
-        } else if (msg.error !== undefined) {
-          const errMsg =
-            typeof msg.error === 'object' && msg.error !== null && 'message' in msg.error
-              ? String((msg.error as { message: unknown }).message)
-              : 'MCP handshake error';
-          finish({
-            status: 'error',
-            statusReason: 'rpc_error',
-            message: errMsg,
-          });
-        }
-      }
-    });
-
-    // Send MCP initialize request
-    child.stdin?.write(
-      `${JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'cairn-paste-probe', version: '0.1.0' },
-        },
-      })}\n`,
-    );
-  });
 }

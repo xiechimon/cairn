@@ -37,6 +37,7 @@ import {
   UnauthorizedError,
 } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   StreamableHTTPClientTransport,
   StreamableHTTPError,
@@ -71,13 +72,14 @@ import { readComposioKey } from './composio.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
+  assertSafeStdioCommand,
+  defaultKillProcessTree,
   MCP_PASTE_PROBE_TIMEOUT_MS,
   type ParsedMcpPasteResult,
   type ParsedMcpServer,
   type PasteProbeOptions,
   type PasteProbeResult,
   parseMcpPaste,
-  probeStdioTarget,
 } from './mcp-paste-parser.js';
 
 export interface McpServerDeps {
@@ -1669,6 +1671,78 @@ async function probePasteHttpTarget(
     };
   } finally {
     clearTimeout(timer);
+    await client.close().catch(() => {});
+  }
+}
+
+export async function probeStdioTarget(
+  target: ParsedMcpServer,
+  opts: PasteProbeOptions,
+): Promise<PasteProbeResult> {
+  const safe = assertSafeStdioCommand(target.command ?? '', target.args ?? []);
+  const timeoutMs = opts.timeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS;
+  const killTree = opts.killProcessTreeFn ?? defaultKillProcessTree;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const transport = new StdioClientTransport({
+    command: safe.command,
+    args: safe.args,
+    ...(target.env ? { env: target.env } : {}),
+    stderr: 'pipe',
+  });
+  const client = new Client({ name: 'cairn-paste-probe', version: '0.1.0' });
+
+  try {
+    await client.connect(transport, { signal: controller.signal });
+    const result = await client.listTools(undefined, { signal: controller.signal });
+    const tools: McpConnectorTool[] = (result.tools ?? []).map((tool) => ({
+      name: tool.name,
+      ...(tool.description !== undefined ? { description: tool.description } : {}),
+      ...(tool.inputSchema !== undefined
+        ? { inputSchema: tool.inputSchema as Record<string, unknown> }
+        : {}),
+    }));
+    return {
+      status: 'connected',
+      toolCount: tools.length,
+      tools,
+      message: `Connected (${tools.length} tools)`,
+    };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return {
+        status: 'error',
+        statusReason: 'timeout',
+        message: `MCP stdio handshake timed out after ${timeoutMs}ms`,
+      };
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (err instanceof McpError) {
+      return {
+        status: 'error',
+        statusReason: 'rpc_error',
+        message: msg,
+      };
+    }
+    if (msg.includes('Connection closed')) {
+      return {
+        status: 'error',
+        statusReason: 'exited',
+        message: `MCP stdio process exited before handshake completed: ${msg}`,
+      };
+    }
+    return {
+      status: 'error',
+      statusReason: 'spawn_error',
+      message: `Failed to start "${safe.command}": ${msg}`,
+    };
+  } finally {
+    clearTimeout(timer);
+    const pid = transport.pid;
+    if (pid !== null) {
+      killTree(pid);
+    }
     await client.close().catch(() => {});
   }
 }
