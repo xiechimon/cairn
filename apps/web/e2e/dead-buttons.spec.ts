@@ -98,7 +98,6 @@ test('mcp page: catalog cards connect, add-server opens a form, local rows stay 
   await expect(page.getByRole('dialog', { name: '连接 GitHub' })).toContainText('Pull requests');
   await page.getByRole('button', { name: '取消' }).click();
   await page.getByTestId('connect-apps-view-plugins').click();
-  await page.getByTestId('connect-apps-open-custom-mcp').click();
   await page.getByTestId('mcp-add-server').click();
   await expect(page.getByRole('dialog', { name: '添加 MCP 服务器' })).toBeVisible();
 

@@ -13,21 +13,27 @@ function monogramOf(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || '?';
 }
 
+const failedLogoUrls = new Set<string>();
+
 /** 36px rounded icon tile with native brand SVG, remote/Composio logo, or monogram fallback. */
 export function AppTile({
   name,
   catalogId,
   logoUrl,
   isNative,
+  eager = false,
   className,
 }: {
   name: string;
   catalogId: string | null;
   logoUrl: string | null;
   isNative?: boolean;
+  eager?: boolean;
   className?: string;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgFailed, setImgFailed] = useState(
+    () => logoUrl !== null && logoUrl !== '' && failedLogoUrls.has(logoUrl),
+  );
 
   return (
     <span
@@ -43,9 +49,13 @@ export function AppTile({
         <img
           src={logoUrl}
           alt=""
-          loading="lazy"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding={eager ? 'sync' : 'async'}
           className="aspect-square size-6 object-contain"
-          onError={() => setImgFailed(true)}
+          onError={() => {
+            failedLogoUrls.add(logoUrl);
+            setImgFailed(true);
+          }}
         />
       ) : (
         <span className="text-caption font-semibold text-content-secondary">

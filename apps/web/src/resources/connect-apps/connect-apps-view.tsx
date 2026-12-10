@@ -1,7 +1,7 @@
 import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, Code2, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { ChevronDown, Code2, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { mapMcpServers } from '../../api/mappers.js';
 
 type LocalMcpRow = ReturnType<typeof mapMcpServers>[number];
@@ -32,6 +32,13 @@ import {
 } from './directory-merge.js';
 
 const PAGE_SIZE = 40;
+const SCROLL_BATCH_SIZE = 60;
+
+const TACTILE_PILL_CLS =
+  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-meta font-medium text-foreground select-none hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
+
+const TACTILE_CHIP_CLS =
+  'inline-flex h-7 items-center justify-center gap-1 rounded-full px-3 text-caption font-medium select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
@@ -84,6 +91,7 @@ export function ConnectAppsView({
   const [category, setCategory] = useState<DirectoryFilterCategory>('all');
   const [moreOpen, setMoreOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const filtered = useMemo(
     () =>
@@ -96,6 +104,22 @@ export function ConnectAppsView({
   const hasMore = filtered.length > visibleLimit;
   const isMoreActive = (MORE_CATEGORIES as readonly string[]).includes(category);
 
+  useEffect(() => {
+    if (!hasMore || typeof IntersectionObserver === 'undefined') return;
+    const node = sentinelRef.current;
+    if (node === null) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleLimit((prev) => Math.min(filtered.length, prev + SCROLL_BATCH_SIZE));
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, filtered.length]);
+
   const handleSelectCategory = (next: DirectoryFilterCategory) => {
     setCategory(next);
     setVisibleLimit(PAGE_SIZE);
@@ -103,53 +127,20 @@ export function ConnectAppsView({
   };
 
   return (
-    <div className="mt-2 flex flex-col gap-5" data-testid="connect-apps-view">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h2 className="m-0 font-heading text-heading font-semibold text-foreground">
-            {t('连接应用')}
-          </h2>
-          <Badge variant="secondary" className="tabular-nums">
-            {t('{count} 个已连接', { count: String(connectors.length) })}
-          </Badge>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={t('视图切换')}
-          className="inline-flex items-center rounded-(--radius-control) bg-secondary p-0.5"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            role="tab"
-            aria-selected="true"
-            data-testid="connect-apps-view-apps"
-            className="h-7 rounded-(--radius-compact) bg-card px-3 text-ui font-medium text-foreground shadow-xs hover:bg-card"
-          >
-            {t('应用')}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            role="tab"
-            aria-selected="false"
-            data-testid="connect-apps-view-plugins"
-            aria-label={t('管理插件与技能')}
-            className="h-7 rounded-(--radius-compact) px-2.5 text-ui text-content-secondary hover:text-foreground"
-            onClick={onOpenPlugins}
-          >
-            <Code2 aria-hidden className="size-4" />
-          </Button>
-        </div>
+    <div className="mt-2 flex flex-col gap-4" data-testid="connect-apps-view">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="m-0 font-heading text-heading font-semibold text-foreground">
+          {t('连接应用')}
+        </h2>
+        <span className="ml-auto text-meta text-content-secondary tabular-nums">
+          {t('{count} 个已连接', { count: String(connectors.length) })}
+        </span>
       </div>
 
-      <div className="relative">
+      <div className="relative flex h-9 items-center rounded-full bg-secondary px-3.5">
         <Search
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-content-tertiary"
+          className="pointer-events-none mr-2 size-4 flex-none text-content-tertiary"
         />
         <Input
           type="search"
@@ -158,57 +149,66 @@ export function ConnectAppsView({
             setQuery(event.target.value);
             setVisibleLimit(PAGE_SIZE);
           }}
-          placeholder={t('搜索应用与技能…')}
-          aria-label={t('搜索应用与技能…')}
+          placeholder={t('搜索应用…')}
+          aria-label={t('搜索应用…')}
           data-testid="connect-apps-search"
-          className="pl-9"
+          className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 text-ui shadow-none focus-visible:ring-0"
         />
+        {query !== '' && (
+          <button
+            type="button"
+            aria-label={t('清空搜索')}
+            onClick={() => {
+              setQuery('');
+              setVisibleLimit(PAGE_SIZE);
+            }}
+            className="ml-1 inline-flex size-6 flex-none items-center justify-center rounded-full text-content-secondary hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_10%)] hover:text-foreground"
+          >
+            <X aria-hidden className="size-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5" data-testid="connect-apps-categories">
         {INLINE_CATEGORIES.map((cat) => {
           const active = category === cat;
           return (
-            <Button
+            <button
               key={cat}
               type="button"
-              variant="ghost"
-              size="sm"
               aria-pressed={active}
               onClick={() => handleSelectCategory(cat)}
               className={cn(
-                'h-7 rounded-full px-3 text-caption font-medium transition-colors',
+                TACTILE_CHIP_CLS,
                 active
-                  ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
-                  : 'bg-secondary text-content-secondary hover:bg-hover hover:text-foreground',
+                  ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
+                  : 'bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]',
               )}
             >
               {t(CATEGORY_LABELS[cat])}
-            </Button>
+            </button>
           );
         })}
 
         <Popover open={moreOpen} onOpenChange={setMoreOpen}>
           <PopoverTrigger
             render={
-              <Button
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
                 aria-pressed={isMoreActive}
                 data-testid="connect-apps-category-more"
                 className={cn(
-                  'h-7 gap-1 rounded-full px-3 text-caption font-medium transition-colors',
+                  TACTILE_CHIP_CLS,
                   isMoreActive
-                    ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
-                    : 'bg-secondary text-content-secondary hover:bg-hover hover:text-foreground',
+                    ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
+                    : 'bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]',
                 )}
               >
                 <span>
                   {isMoreActive ? t(CATEGORY_LABELS[category as DirectoryCategory]) : t('更多')}
                 </span>
                 <ChevronDown aria-hidden className="size-3.5" />
-              </Button>
+              </button>
             }
           />
           <PopoverContent align="start" className="w-56 p-2">
@@ -238,6 +238,30 @@ export function ConnectAppsView({
         </Popover>
       </div>
 
+      <div role="tablist" aria-label={t('视图切换')} className="flex items-center gap-2 pt-1">
+        <button
+          type="button"
+          role="tab"
+          aria-selected="true"
+          data-testid="connect-apps-view-apps"
+          className="inline-flex h-7 items-center rounded-(--radius-compact) px-1 text-ui font-semibold text-foreground select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+        >
+          {t('应用')}
+        </button>
+        <span aria-hidden className="h-3.5 w-px bg-border" />
+        <button
+          type="button"
+          role="tab"
+          aria-selected="false"
+          data-testid="connect-apps-view-plugins"
+          aria-label={t('自定义 MCP')}
+          onClick={onOpenPlugins}
+          className="inline-flex h-7 items-center rounded-(--radius-compact) px-1.5 text-content-secondary select-none hover:bg-secondary hover:text-foreground active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_12%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+        >
+          <Code2 aria-hidden className="size-4" />
+        </button>
+      </div>
+
       {connectors.length > 0 && (
         <section
           aria-label={t('已接入')}
@@ -257,13 +281,14 @@ export function ConnectAppsView({
                 <div
                   key={record.id}
                   data-connector-card=""
-                  className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 transition-colors hover:bg-hover"
+                  className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-hover"
                 >
                   <AppTile
                     name={record.label}
                     catalogId={record.catalogId}
                     logoUrl={matched?.logoUrl ?? null}
                     isNative={matched?.source === 'native'}
+                    eager
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -284,15 +309,14 @@ export function ConnectAppsView({
                         : hostOf(record.url ?? '')}
                     </p>
                   </div>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    className={TACTILE_PILL_CLS}
                     onClick={() => onManageConnector(record)}
                     aria-label={t('管理 {name}', { name: record.label })}
                   >
                     {t('管理')}
-                  </Button>
+                  </button>
                 </div>
               );
             })}
@@ -302,20 +326,21 @@ export function ConnectAppsView({
 
       <section aria-label={t('可接入')} className="flex flex-col gap-2">
         <div data-testid="mcp-catalog" className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
-          {visibleItems.map((item) => {
+          {visibleItems.map((item, index) => {
             const connected = findConnectedRecord(item, connectors);
             const isBusy = authorizing === item.id;
             return (
               <div
                 key={`${item.source}:${item.id}`}
                 data-connector-card=""
-                className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 transition-colors hover:bg-hover"
+                className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-hover"
               >
                 <AppTile
                   name={item.name}
                   catalogId={item.source === 'native' ? item.id : null}
                   logoUrl={item.logoUrl}
                   isNative={item.source === 'native'}
+                  eager={index < PAGE_SIZE}
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-ui font-medium text-foreground">{item.name}</div>
@@ -324,20 +349,18 @@ export function ConnectAppsView({
                   </p>
                 </div>
                 {connected !== undefined ? (
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    className={TACTILE_PILL_CLS}
                     onClick={() => onManageConnector(connected)}
                     aria-label={t('管理 {name}', { name: connected.label })}
                   >
                     {t('管理')}
-                  </Button>
+                  </button>
                 ) : (
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    size="sm"
+                    className={TACTILE_PILL_CLS}
                     disabled={isBusy}
                     aria-busy={isBusy ? 'true' : undefined}
                     onClick={() => {
@@ -358,7 +381,7 @@ export function ConnectAppsView({
                     ) : (
                       t('接入')
                     )}
-                  </Button>
+                  </button>
                 )}
               </div>
             );
@@ -375,17 +398,12 @@ export function ConnectAppsView({
         )}
 
         {hasMore && (
-          <div className="flex justify-center pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
-              data-testid="connect-apps-show-more"
-            >
-              {t('显示更多')}
-            </Button>
-          </div>
+          <div
+            ref={sentinelRef}
+            data-testid="connect-apps-scroll-sentinel"
+            aria-hidden
+            className="h-2 w-full"
+          />
         )}
       </section>
 

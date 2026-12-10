@@ -8,7 +8,7 @@ import {
 } from '@cairn/shared';
 import { cn } from 'cn';
 import { Plus, X } from 'lucide-react';
-import { type MouseEvent, type Ref, useRef, useState } from 'react';
+import { type MouseEvent, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -36,9 +36,17 @@ export const DIALOG_FORM_CLS = 'max-w-none text-balance [word-break:keep-all]';
 const VALUE_BOX_CLS =
   'm-0 rounded-(--radius-control) bg-muted px-3 py-2 font-mono text-ui text-foreground break-all';
 
+export interface CustomServerDraft {
+  label?: string;
+  slug?: string;
+  url?: string;
+  pasteText?: string;
+  autoParse?: boolean;
+}
+
 export type McpDialogTarget =
   | { kind: 'catalog'; entry: McpCatalogEntry }
-  | { kind: 'custom' }
+  | { kind: 'custom'; draft?: CustomServerDraft }
   | { kind: 'manage'; connector: McpConnectorRecord };
 
 export interface McpSignIn {
@@ -135,6 +143,7 @@ export function McpConnectorDialog({
         key={key}
         live={live}
         teamId={teamId}
+        draft={target.draft}
         onClose={onClose}
         onSignIn={onSignIn}
       />
@@ -343,61 +352,76 @@ interface HeaderDraft {
 function CustomServerDialog({
   live,
   teamId,
+  draft,
   onClose,
   onSignIn,
 }: {
   live: boolean;
   teamId: string | undefined;
+  draft?: CustomServerDraft | undefined;
   onClose: () => void;
   onSignIn: (request: McpOAuthRequest) => void;
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
-  const [label, setLabel] = useState('');
-  const [slug, setSlug] = useState('');
-  const [slugTouched, setSlugTouched] = useState(false);
-  const [url, setUrl] = useState('');
+  const [label, setLabel] = useState(draft?.label ?? '');
+  const [slug, setSlug] = useState(draft?.slug ?? '');
+  const [slugTouched, setSlugTouched] = useState((draft?.slug ?? '') !== '');
+  const [url, setUrl] = useState(draft?.url ?? '');
   const [headers, setHeaders] = useState<HeaderDraft[]>([{ name: 'Authorization', value: '' }]);
-  const [pasteText, setPasteText] = useState('');
+  const [pasteText, setPasteText] = useState(draft?.pasteText ?? '');
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const autoParsedRef = useRef(false);
   const pending = mutations.createMcpConnector.isPending;
   const parsing = mutations.parseMcpPaste.isPending;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
   const valid = label.trim() !== '' && SLUG_RE.test(slug) && url.startsWith('https://');
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-  const handleParsePaste = async () => {
-    const trimmed = pasteText.trim();
-    if (trimmed === '' || parsing) return;
-    setPasteError(null);
-    if (!live) return;
-    try {
-      const {
-        parsed: { primary },
-      } = await mutations.parseMcpPaste.mutateAsync(trimmed);
-      if (primary.name !== '') setLabel(primary.name);
-      if (primary.slug !== '') {
-        setSlugTouched(true);
-        setSlug(primary.slug);
-      } else if (primary.name !== '' && !slugTouched) {
-        setSlug(slugOf(primary.name));
-      }
-      if (primary.kind === 'stdio') {
-        setPasteError(t('检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。'));
-        return;
-      }
-      if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
-      if (primary.headers !== undefined) {
-        const entries = Object.entries(primary.headers);
-        if (entries.length > 0) {
-          setHeaders(entries.map(([name, value]) => ({ name, value })));
+  const runParse = useCallback(
+    async (raw: string) => {
+      const trimmed = raw.trim();
+      if (trimmed === '' || parsing) return;
+      setPasteError(null);
+      if (!live) return;
+      try {
+        const {
+          parsed: { primary },
+        } = await mutations.parseMcpPaste.mutateAsync(trimmed);
+        if (primary.name !== '') setLabel(primary.name);
+        if (primary.slug !== '') {
+          setSlugTouched(true);
+          setSlug(primary.slug);
+        } else if (primary.name !== '' && !slugTouched) {
+          setSlug(slugOf(primary.name));
         }
+        if (primary.kind === 'stdio') {
+          setPasteError(
+            t('检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。'),
+          );
+          return;
+        }
+        if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
+        if (primary.headers !== undefined) {
+          const entries = Object.entries(primary.headers);
+          if (entries.length > 0) {
+            setHeaders(entries.map(([name, value]) => ({ name, value })));
+          }
+        }
+      } catch {
+        setPasteError(t('无法解析粘贴内容，请检查格式或手动填写。'));
       }
-    } catch {
-      setPasteError(t('无法解析粘贴内容，请检查格式或手动填写。'));
+    },
+    [live, mutations.parseMcpPaste, parsing, slugTouched, t],
+  );
+  useEffect(() => {
+    if (draft?.autoParse === true && draft.pasteText !== undefined && !autoParsedRef.current) {
+      autoParsedRef.current = true;
+      void runParse(draft.pasteText);
     }
-  };
+  }, [draft, runParse]);
+  const handleParsePaste = () => runParse(pasteText);
   const submit = () => {
     if (!live) return onClose();
     setProblem(null);

@@ -37,7 +37,6 @@ import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
 import { ConnectAppsView } from './connect-apps/connect-apps-view.js';
 import { CustomMcpView } from './connect-apps/custom-mcp-view.js';
 import { type DirectoryAppItem, mergeDirectoryApps } from './connect-apps/directory-merge.js';
-import { PluginsSkillsView } from './connect-apps/plugins-skills-view.js';
 import { MCP_HREF } from './hrefs.js';
 import {
   McpConnectorDialog,
@@ -75,7 +74,7 @@ interface SignInNotice {
   retry?: SignInAttempt;
 }
 
-type Layer = 'apps' | 'plugins' | 'custom-mcp';
+type Layer = 'apps' | 'custom-mcp';
 
 type Translate = (text: string, vars?: Record<string, string>) => string;
 
@@ -419,29 +418,23 @@ export function McpServersPage() {
             onConnectCatalog={connectCatalog}
             onConnectComposio={connectComposio}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
-            onOpenPlugins={() => setLayer('plugins')}
-          />
-        )}
-
-        {layer === 'plugins' && (
-          <PluginsSkillsView
-            live={live}
-            teamId={teamId}
-            customMcpCount={customConnectors.length + local.length}
-            composioConfigured={composioConfigured}
-            onBack={() => setLayer('apps')}
-            onOpenCustomMcp={() => setLayer('custom-mcp')}
-            onReplaceComposioKey={() => setComposioDialog({ open: true, targetApp: null })}
+            onOpenPlugins={() => setLayer('custom-mcp')}
           />
         )}
 
         {layer === 'custom-mcp' && (
           <CustomMcpView
+            live={live}
+            teamId={teamId}
             customConnectors={customConnectors}
             local={local}
-            onBack={() => setLayer('plugins')}
-            onAddServer={() => setDialog({ kind: 'custom' })}
+            composioConfigured={composioConfigured}
+            onBack={() => setLayer('apps')}
+            onAddServer={(draft) =>
+              setDialog({ kind: 'custom', ...(draft !== undefined ? { draft } : {}) })
+            }
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
+            onReplaceComposioKey={() => setComposioDialog({ open: true, targetApp: null })}
           />
         )}
       </QueryBoundary>

@@ -15,7 +15,6 @@ import {
   filterDirectoryApps,
   mergeDirectoryApps,
 } from '../src/resources/connect-apps/directory-merge.js';
-import { PluginsSkillsView } from '../src/resources/connect-apps/plugins-skills-view.js';
 
 function renderStatic(node: ReactElement): string {
   const qc = new QueryClient();
@@ -118,7 +117,7 @@ describe('AppTile', () => {
 });
 
 describe('Connect Apps 3-layer views', () => {
-  it('renders Layer 1 with search, categories, 40-item page cap, and show more button', () => {
+  it('renders Layer 1 with search, categories, 40-item page cap, and scroll sentinel', () => {
     const extraToolkits: ComposioSnapshotToolkit[] = Array.from({ length: 60 }, (_, idx) => ({
       slug: `extra_app_${idx}`,
       name: `Extra App ${idx}`,
@@ -144,38 +143,33 @@ describe('Connect Apps 3-layer views', () => {
     expect(html).toContain('data-testid="connect-apps-view-apps"');
     expect(html).toContain('data-testid="connect-apps-view-plugins"');
     expect(html).toContain('data-testid="mcp-catalog"');
-    expect(html).toContain('data-testid="connect-apps-show-more"');
+    expect(html).toContain('data-testid="connect-apps-scroll-sentinel"');
+    expect(html).not.toContain('data-testid="connect-apps-show-more"');
     const cardCount = (html.match(/data-connector-card=""/g) ?? []).length;
     expect(cardCount).toBe(40);
   });
 
-  it('renders Layer 2 plugins & skills view and Layer 3 custom MCP view', () => {
-    const pluginsHtml = renderStatic(
-      createElement(PluginsSkillsView, {
-        live: false,
-        teamId: undefined,
-        customMcpCount: 2,
-        composioConfigured: true,
-        onBack: vi.fn(),
-        onOpenCustomMcp: vi.fn(),
-        onReplaceComposioKey: vi.fn(),
-      }),
-    );
-    expect(pluginsHtml).toContain('data-testid="connect-apps-plugins-view"');
-    expect(pluginsHtml).toContain('data-testid="connect-apps-open-custom-mcp"');
-    expect(pluginsHtml).toContain('data-testid="composio-key-section"');
-
+  it('renders CustomMcpView directly with 2 concrete examples and zero Skills section', () => {
     const customHtml = renderStatic(
       createElement(CustomMcpView, {
+        live: false,
+        teamId: undefined,
         customConnectors: [],
         local: [],
+        composioConfigured: false,
         onBack: vi.fn(),
         onAddServer: vi.fn(),
         onManageConnector: vi.fn(),
+        onReplaceComposioKey: vi.fn(),
       }),
     );
     expect(customHtml).toContain('data-testid="connect-apps-custom-mcp-view"');
     expect(customHtml).toContain('data-testid="mcp-add-server"');
+    expect(customHtml).toContain('data-testid="custom-mcp-examples"');
+    expect(customHtml).toContain('data-testid="custom-mcp-example-url"');
+    expect(customHtml).toContain('data-testid="custom-mcp-example-json"');
+    expect(customHtml).toContain('data-testid="composio-key-section"');
+    expect(customHtml).not.toContain('暂无已安装技能');
   });
 
   it('renders ComposioKeyDialog when closed as empty and enforces password/link attributes', () => {
