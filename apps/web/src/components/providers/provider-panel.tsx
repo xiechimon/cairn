@@ -74,8 +74,6 @@ export interface ProviderItem {
   aside?: ReactNode;
 }
 
-const MONO_MARK_CLS = '[&_path]:fill-current';
-
 const TONE_INK: Record<ProviderTone, string> = {
   ok: 'text-running-text',
   warn: 'text-tint-wait-ink',
@@ -93,7 +91,7 @@ export const TONE_DOT: Record<ProviderTone, string> = {
 export function ProviderMarkTile({ Mark }: { Mark: ProviderMark }) {
   return (
     <span className="flex size-8 flex-none items-center justify-center rounded-(--radius-control) bg-background text-content-secondary ring-1 ring-border">
-      <Mark aria-hidden className={cn('size-4', MONO_MARK_CLS)} />
+      <Mark aria-hidden className="size-4" />
     </span>
   );
 }
@@ -162,10 +160,7 @@ export function ProviderInstanceRow({
         className="h-auto min-w-0 flex-1 items-center justify-start gap-3 border-0 p-0 text-left font-normal whitespace-normal pointer-coarse:min-h-11 hover:bg-transparent dark:hover:bg-transparent"
       >
         <span className="flex min-w-0 flex-1 items-center gap-2 p-px">
-          <item.Mark
-            aria-hidden
-            className={cn('size-4 flex-none text-content-secondary', MONO_MARK_CLS)}
-          />
+          <item.Mark aria-hidden className="size-4 flex-none text-content-secondary" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-2">
               <span title={item.name} className="truncate text-ui font-medium text-foreground">

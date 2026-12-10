@@ -1,9 +1,8 @@
 import type { PROVIDER_PRESET_IDS } from '@cairn/shared';
-import type { SVGProps } from 'react';
 import type { ProviderMark } from '../components/providers/provider-panel.js';
-import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
+import { createColoredLobeMark, type LobeMarkKey } from '../icons/lobehub-brand-colors.js';
 
-const PRESET_ICON: Record<PresetId, keyof typeof LOBEHUB_MONO> = {
+const PRESET_ICON: Record<PresetId, LobeMarkKey> = {
   'github-copilot': 'github-copilot',
   'openai-codex': 'openai',
   xai: 'xai',
@@ -53,29 +52,10 @@ export function presetMarkOf(providerId: string): ProviderMark | undefined {
 }
 
 const PRESET_MARKS = new Map(
-  [...new Set(Object.values(PRESET_ICON))].map((key) => {
-    const mark = LOBEHUB_MONO[key];
-    const Mark = ({ width = 16, height = 16, ...props }: SVGProps<SVGSVGElement>) => (
-      <svg
-        aria-hidden
-        viewBox={mark.viewBox}
-        fill="currentColor"
-        fillRule="evenodd"
-        clipRule="evenodd"
-        width={width}
-        height={height}
-        {...props}
-      >
-        {mark.paths.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </svg>
-    );
-    return [key, Mark] as const;
-  }),
+  [...new Set(Object.values(PRESET_ICON))].map((key) => [key, createColoredLobeMark(key)] as const),
 );
 
 export function ProviderPresetIcon({ id }: { id: PresetId }) {
   const Mark = PRESET_MARKS.get(PRESET_ICON[id]);
-  return Mark === undefined ? null : <Mark width={14} height={14} className="text-current" />;
+  return Mark === undefined ? null : <Mark width={16} height={16} />;
 }

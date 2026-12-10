@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { PROVIDER_PRESET_IDS } from '@cairn/shared';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +16,7 @@ import {
   OpenAIMark,
 } from '../src/components/brand-marks.js';
 import { LOBEHUB_MONO } from '../src/icons/lobehub-mono.js';
+import { ProviderPresetIcon } from '../src/resources/provider-preset-icon.js';
 
 const upstream = {
   'github-copilot': 'd376ec2a732032a501789b7f4def44b795d37fbac40051d6d064fd2603ec7db7',
@@ -81,5 +85,32 @@ describe('LobeHub mono icon provenance', () => {
     const paths = [...svg.matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map((match) => match[1]);
     const digest = createHash('sha256').update(JSON.stringify({ viewBox, paths })).digest('hex');
     expect(digest).toBe(expected);
+  });
+
+  it.each(PROVIDER_PRESET_IDS)('preset %s renders a hex brand fill (not currentColor)', (id) => {
+    const svg = renderToStaticMarkup(createElement(ProviderPresetIcon, { id }));
+    expect(svg).toMatch(/fill="#[0-9A-Fa-f]{6}"/);
+    expect(svg).not.toContain('fill="currentColor"');
+  });
+
+  it.each([
+    ['AnthropicMark', AnthropicMark],
+    ['OpenAIMark', OpenAIMark],
+    ['AntigravityMark', AntigravityMark],
+    ['DevinMark', DevinMark],
+    ['ClaudeMark', ClaudeMark],
+    ['GeminiMark', GeminiMark],
+  ])('%s renders colorful hex fills instead of currentColor', (_name, component) => {
+    const svg = renderToStaticMarkup(createElement(component));
+    expect(svg).toMatch(/fill="#[0-9A-Fa-f]{6}"/);
+    expect(svg).not.toContain('fill="currentColor"');
+  });
+
+  it('provider-panel.tsx does not force [&_path]:fill-current on provider marks', () => {
+    const src = readFileSync(
+      resolve(import.meta.dirname, '../src/components/providers/provider-panel.tsx'),
+      'utf8',
+    );
+    expect(src).not.toContain('[&_path]:fill-current');
   });
 });

@@ -17,6 +17,7 @@ import {
 } from '@cairn/shared';
 import { ArrowLeft, Search } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { AntigravityMark, ClaudeMark, DevinMark } from '../components/brand-marks.js';
 import { FORM_CONTROL_CLS, FormActions, FormField, FormStack } from '../components/form-layout.js';
 import { IconTooltip } from '../components/icon-tooltip.js';
 import { InfoTip } from '../components/info-tip.js';
@@ -37,7 +38,6 @@ import {
 } from '../components/ui/select.js';
 import { useI18n } from '../i18n/provider.js';
 import { PlusSmall } from '../icons/index.js';
-import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
 import type { SignInParts } from './device-sign-in.js';
 import { ProviderConnectionDisclosure } from './provider-connection-disclosure.js';
 import { ProviderModelChips, pickedModels } from './provider-model-list.js';
@@ -51,7 +51,7 @@ const PICKER_ROW_CLS =
   'h-10 pointer-coarse:h-11 w-full justify-start gap-2 rounded-md px-2.5 text-left text-ui font-normal text-foreground hover:bg-(--menu-hover) dark:hover:bg-(--menu-hover) disabled:text-content-tertiary disabled:opacity-100';
 
 const PICKER_TILE_CLS =
-  'flex size-5.5 flex-none items-center justify-center rounded-(--radius-control) bg-card text-caption font-semibold text-content-secondary ring-1 ring-border';
+  'flex size-7 flex-none items-center justify-center rounded-(--radius-control) bg-card text-caption font-semibold ring-1 ring-border';
 
 const PICKER_GROUP_CLS = 'm-0 flex min-w-0 flex-col border-0 p-0';
 
@@ -94,24 +94,6 @@ function slugFromLabel(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|(?<!-)-+$/g, '');
-}
-
-function MonoMark({ mark }: { mark: { viewBox: string; paths: readonly string[] } }) {
-  return (
-    <svg
-      aria-hidden
-      viewBox={mark.viewBox}
-      fill="currentColor"
-      fillRule="evenodd"
-      clipRule="evenodd"
-      width={14}
-      height={14}
-    >
-      {mark.paths.map((d) => (
-        <path key={d} d={d} />
-      ))}
-    </svg>
-  );
 }
 
 function connectionSummary(
@@ -185,11 +167,7 @@ const PRESET_ROWS = PROVIDER_PRESET_IDS.map((id) => ({
 
 function FoundMark({ providerId, label }: { providerId: string; label: string }) {
   const Mark = presetMarkOf(providerId);
-  return Mark === undefined ? (
-    label.slice(0, 1).toUpperCase()
-  ) : (
-    <Mark width={14} height={14} className="text-current" />
-  );
+  return Mark === undefined ? label.slice(0, 1).toUpperCase() : <Mark width={16} height={16} />;
 }
 
 function GroupLegend({ group, inline }: { group: PresetGroup | '其他'; inline: boolean }) {
@@ -591,7 +569,7 @@ export function CreateProviderDialog({
                     onClick={onPickClaudeSubscription}
                   >
                     <span aria-hidden className={PICKER_TILE_CLS}>
-                      <MonoMark mark={LOBEHUB_MONO.claude} />
+                      <ClaudeMark width={16} height={16} />
                     </span>
                     <span className="min-w-0 truncate">{t('Claude 订阅')}</span>
                     {showClaudeSubscriptionPrereq(claudeCodeFound) && (
@@ -612,7 +590,7 @@ export function CreateProviderDialog({
                     onClick={onPickDevinSubscription}
                   >
                     <span aria-hidden className={PICKER_TILE_CLS}>
-                      <MonoMark mark={LOBEHUB_MONO.devin} />
+                      <DevinMark width={16} height={16} />
                     </span>
                     <span className="min-w-0 truncate">{t('Devin 订阅')}</span>
                   </Button>
@@ -625,7 +603,7 @@ export function CreateProviderDialog({
                     onClick={onPickAntigravitySubscription}
                   >
                     <span aria-hidden className={PICKER_TILE_CLS}>
-                      <MonoMark mark={LOBEHUB_MONO.antigravity} />
+                      <AntigravityMark width={16} height={16} />
                     </span>
                     <span className="min-w-0 truncate">{t('Antigravity 订阅')}</span>
                   </Button>

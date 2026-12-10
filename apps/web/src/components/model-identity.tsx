@@ -3,7 +3,7 @@ import { cn } from 'cn';
 import { Box } from 'lucide-react';
 import type { ComponentType, SVGProps } from 'react';
 import type { ModelOption } from '../fixtures/records.js';
-import { LOBEHUB_MONO } from '../icons/lobehub-mono.js';
+import { createColoredLobeMark } from '../icons/lobehub-brand-colors.js';
 import { presetMarkOf } from '../resources/provider-preset-icon.js';
 import {
   AntigravityMark,
@@ -18,36 +18,14 @@ import {
 
 export type MarkComponent = ComponentType<SVGProps<SVGSVGElement>>;
 
-function createMonoMark(id: keyof typeof LOBEHUB_MONO): MarkComponent {
-  const mark = LOBEHUB_MONO[id];
-  return function MonoBrandMark({ width = 16, height = 16, ...props }: SVGProps<SVGSVGElement>) {
-    return (
-      <svg
-        aria-hidden="true"
-        width={width}
-        height={height}
-        viewBox={mark.viewBox}
-        fill="currentColor"
-        fillRule="evenodd"
-        clipRule="evenodd"
-        {...props}
-      >
-        {mark.paths.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </svg>
-    );
-  };
-}
-
-const MONO_MARKS = {
-  deepseek: createMonoMark('deepseek'),
-  minimax: createMonoMark('minimax'),
-  qwen: createMonoMark('qwen'),
-  zhipu: createMonoMark('zhipu'),
-  moonshot: createMonoMark('moonshot'),
-  mistral: createMonoMark('mistral'),
-  xiaomimimo: createMonoMark('xiaomimimo'),
+const COLORED_MARKS = {
+  deepseek: createColoredLobeMark('deepseek'),
+  minimax: createColoredLobeMark('minimax'),
+  qwen: createColoredLobeMark('qwen'),
+  zhipu: createColoredLobeMark('zhipu'),
+  moonshot: createColoredLobeMark('moonshot'),
+  mistral: createColoredLobeMark('mistral'),
+  xiaomimimo: createColoredLobeMark('xiaomimimo'),
 } as const satisfies Record<string, MarkComponent>;
 
 export function engineRuntimeOf(engineOrRuntime: string | null | undefined): string | null {
@@ -81,13 +59,13 @@ function markFromProviderId(provider: string): MarkComponent | null {
   if (lower.includes('anthropic') || lower.includes('claude')) return ClaudeMark;
   if (lower.includes('openai')) return OpenAIMark;
   if (lower.includes('google') || lower.includes('gemini')) return GeminiMark;
-  if (lower.includes('deepseek')) return MONO_MARKS.deepseek;
-  if (lower.includes('minimax')) return MONO_MARKS.minimax;
-  if (lower.includes('qwen')) return MONO_MARKS.qwen;
-  if (lower.includes('zhipu') || lower.includes('glm')) return MONO_MARKS.zhipu;
-  if (lower.includes('moonshot') || lower.includes('kimi')) return MONO_MARKS.moonshot;
-  if (lower.includes('mistral')) return MONO_MARKS.mistral;
-  if (lower.includes('xiaomi') || lower.includes('mimo')) return MONO_MARKS.xiaomimimo;
+  if (lower.includes('deepseek')) return COLORED_MARKS.deepseek;
+  if (lower.includes('minimax')) return COLORED_MARKS.minimax;
+  if (lower.includes('qwen')) return COLORED_MARKS.qwen;
+  if (lower.includes('zhipu') || lower.includes('glm')) return COLORED_MARKS.zhipu;
+  if (lower.includes('moonshot') || lower.includes('kimi')) return COLORED_MARKS.moonshot;
+  if (lower.includes('mistral')) return COLORED_MARKS.mistral;
+  if (lower.includes('xiaomi') || lower.includes('mimo')) return COLORED_MARKS.xiaomimimo;
   if (lower.includes('xai') || lower.includes('grok')) return GrokMark;
   if (lower.includes('devin')) return DevinMark;
   if (lower.includes('antigravity')) return AntigravityMark;
@@ -118,13 +96,13 @@ export function modelMarkFor({
   if (effectiveId.includes('gemini')) return GeminiMark;
   if (effectiveId.includes('grok')) return GrokMark;
   if (/^(gpt|o\d|codex|chatgpt)/.test(effectiveId)) return OpenAIMark;
-  if (effectiveId.includes('deepseek')) return MONO_MARKS.deepseek;
-  if (effectiveId.includes('minimax')) return MONO_MARKS.minimax;
-  if (effectiveId.includes('qwen')) return MONO_MARKS.qwen;
-  if (/^(glm|chatglm|zhipu)/.test(effectiveId)) return MONO_MARKS.zhipu;
-  if (/^(kimi|moonshot)/.test(effectiveId)) return MONO_MARKS.moonshot;
-  if (/^(mistral|codestral|pixtral|ministral)/.test(effectiveId)) return MONO_MARKS.mistral;
-  if (/^(mimo|xiaomi)/.test(effectiveId)) return MONO_MARKS.xiaomimimo;
+  if (effectiveId.includes('deepseek')) return COLORED_MARKS.deepseek;
+  if (effectiveId.includes('minimax')) return COLORED_MARKS.minimax;
+  if (effectiveId.includes('qwen')) return COLORED_MARKS.qwen;
+  if (/^(glm|chatglm|zhipu)/.test(effectiveId)) return COLORED_MARKS.zhipu;
+  if (/^(kimi|moonshot)/.test(effectiveId)) return COLORED_MARKS.moonshot;
+  if (/^(mistral|codestral|pixtral|ministral)/.test(effectiveId)) return COLORED_MARKS.mistral;
+  if (/^(mimo|xiaomi)/.test(effectiveId)) return COLORED_MARKS.xiaomimimo;
 
   if (effectiveRuntime === 'claude-code') return ClaudeCodeMark;
   if (effectiveRuntime === 'gemini') return GeminiMark;
