@@ -1,0 +1,78 @@
+name: tauri-mac-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: macOS target architecture
+        required: false
+        default: arm64
+        type: choice
+        options:
+          - arm64
+          - x64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-mac-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/tauri/src-tauri
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web UI, server, and Runner
+        run: |
+          pnpm --filter @cairn/web build
+          pnpm --filter @xiechimon/cairn build
+          pnpm --filter @xiechimon/cairn-cli build
+
+      - name: Stage sidecars into Tauri resources
+        run: node apps/tauri/scripts/stage-sidecars.mjs --arch ${{ inputs.arch || 'arm64' }}
+
+      - name: Run cargo check and cargo test
+        working-directory: apps/tauri/src-tauri
+        run: |
+          cargo check
+          cargo test
+
+      - name: Build Tauri macOS bundle (.dmg)
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: apps/tauri
+          args: --target ${{ (inputs.arch || 'arm64') == 'x64' && 'x86_64-apple-darwin' || 'aarch64-apple-darwin' }} --bundles dmg
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cairn-tauri-macos-${{ inputs.arch || 'arm64' }}
+          path: apps/tauri/src-tauri/target/*/release/bundle/dmg/*.dmg
+          if-no-files-found: error

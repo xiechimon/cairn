@@ -52,6 +52,15 @@
         "src/**/*.{ts,mts}"
       ]
     },
+    "apps/tauri": {
+      "entry": [
+        "scripts/**/*.mjs",
+        "src-tauri/src/bridge.js"
+      ],
+      "project": [
+        "scripts/**/*.mjs"
+      ]
+    },
     "packages/shared": {
       "project": [
         "src/**/*.ts"

@@ -1,0 +1,153 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+} from 'node:fs';
+import { createRequire } from 'node:module';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const tauriDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(tauriDir, '..', '..');
+const serverDir = join(repoRoot, 'apps', 'server');
+const daemonDir = join(repoRoot, 'apps', 'daemon');
+const webDistDir = join(repoRoot, 'apps', 'web', 'dist');
+const resourcesDir = join(tauriDir, 'src-tauri', 'resources');
+
+function parseArch(argv) {
+  const idx = argv.indexOf('--arch');
+  const raw = idx !== -1 && argv[idx + 1] ? argv[idx + 1] : (process.env.ARCH ?? process.arch);
+  if (raw !== 'arm64' && raw !== 'x64') {
+    throw new Error(`Unsupported macOS architecture "${raw}"; expected arm64 or x64.`);
+  }
+  return raw;
+}
+
+function assertBuildArtifacts() {
+  const required = [
+    [join(serverDir, 'dist', 'index.mjs'), 'pnpm --filter @xiechimon/cairn build'],
+    [join(serverDir, 'drizzle', 'meta', '_journal.json'), 'restore apps/server/drizzle'],
+    [join(webDistDir, 'index.html'), 'pnpm --filter @cairn/web build'],
+    [join(daemonDir, 'dist', 'cli.mjs'), 'pnpm --filter @xiechimon/cairn-cli build'],
+  ];
+  for (const [path, fix] of required) {
+    if (!existsSync(path)) {
+      console.error(`Missing required build artifact: ${path}\nRun: ${fix}`);
+      process.exit(1);
+    }
+  }
+}
+
+function stageServer(arch) {
+  const target = join(resourcesDir, 'server');
+  cpSync(join(serverDir, 'dist'), join(target, 'dist'), {
+    recursive: true,
+    filter: (source) => !source.endsWith('.map'),
+  });
+  cpSync(webDistDir, join(target, 'web'), { recursive: true });
+  cpSync(join(serverDir, 'drizzle'), join(target, 'drizzle'), { recursive: true });
+
+  const sqliteDir = dirname(
+    createRequire(join(serverDir, 'package.json')).resolve('better-sqlite3/package.json'),
+  );
+  const sqliteTarget = join(target, 'node_modules', 'better-sqlite3');
+  const expectedPrefix = `darwin-${arch}`;
+  for (const entry of ['package.json', 'LICENSE', 'lib', 'prebuilds']) {
+    const srcEntry = join(sqliteDir, entry);
+    if (!existsSync(srcEntry)) continue;
+    cpSync(srcEntry, join(sqliteTarget, entry), {
+      recursive: true,
+      filter: (source) => {
+        if (!source.endsWith('.node')) return true;
+        return source.includes(expectedPrefix) || basename(source).startsWith('darwin-');
+      },
+    });
+  }
+  console.log(`staged server + web + better-sqlite3 (${arch}) into ${target}`);
+}
+
+function stageRunner(arch) {
+  const target = join(resourcesDir, 'runner');
+  execFileSync(
+    'pnpm',
+    [
+      '--filter',
+      '@xiechimon/cairn-cli',
+      'deploy',
+      '--prod',
+      '--ignore-scripts',
+      '--config.node-linker=hoisted',
+      '--config.package-import-method=copy',
+      '--os=darwin',
+      `--cpu=${arch}`,
+      target,
+    ],
+    { cwd: tauriDir, stdio: 'inherit', shell: process.platform === 'win32' },
+  );
+
+  for (const leftover of ['node_modules/.bin', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+    rmSync(join(target, leftover), { recursive: true, force: true });
+  }
+  const distDir = join(target, 'dist');
+  if (existsSync(distDir)) {
+    for (const name of readdirSync(distDir)) {
+      if (name.endsWith('.map')) rmSync(join(distDir, name));
+    }
+  }
+  console.log(`staged runner (darwin-${arch}) into ${target}`);
+}
+
+function stageNodeBinary(arch) {
+  const target = join(resourcesDir, 'node');
+  const explicit = process.env.CAIRN_NODE_BIN;
+  if (explicit && existsSync(explicit)) {
+    copyFileSync(explicit, target);
+    chmodSync(target, 0o755);
+    console.log(`staged Node binary from CAIRN_NODE_BIN into ${target}`);
+    return;
+  }
+
+  if (
+    process.platform === 'darwin' &&
+    process.arch === arch &&
+    process.version.startsWith('v24.')
+  ) {
+    copyFileSync(process.execPath, target);
+    chmodSync(target, 0o755);
+    console.log(`staged Node ${process.version} (${arch}) from process.execPath into ${target}`);
+    return;
+  }
+
+  const nodeVersion = process.env.CAIRN_NODE_VERSION ?? 'v24.22.3';
+  const archiveName = `node-${nodeVersion}-darwin-${arch}.tar.gz`;
+  const url = `https://nodejs.org/dist/${nodeVersion}/${archiveName}`;
+  const cacheDir = join(tauriDir, '.cache');
+  const archivePath = join(cacheDir, archiveName);
+  mkdirSync(cacheDir, { recursive: true });
+  if (!existsSync(archivePath)) {
+    console.log(`downloading ${url}...`);
+    execFileSync('curl', ['-fsSL', '-o', archivePath, url], { stdio: 'inherit' });
+  }
+  const extractDir = join(cacheDir, `node-${nodeVersion}-darwin-${arch}`);
+  rmSync(extractDir, { recursive: true, force: true });
+  mkdirSync(extractDir, { recursive: true });
+  execFileSync('tar', ['-xzf', archivePath, '-C', extractDir, '--strip-components=1'], {
+    stdio: 'inherit',
+  });
+  copyFileSync(join(extractDir, 'bin', 'node'), target);
+  chmodSync(target, 0o755);
+  console.log(`staged Node ${nodeVersion} (darwin-${arch}) into ${target}`);
+}
+
+const arch = parseArch(process.argv.slice(2));
+assertBuildArtifacts();
+rmSync(resourcesDir, { recursive: true, force: true });
+mkdirSync(resourcesDir, { recursive: true });
+stageServer(arch);
+stageRunner(arch);
+stageNodeBinary(arch);
