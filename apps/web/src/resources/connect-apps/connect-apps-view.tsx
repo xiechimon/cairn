@@ -158,7 +158,7 @@ export function ConnectAppsView({
           placeholder={t('搜索应用…')}
           aria-label={t('搜索应用…')}
           data-testid="connect-apps-search"
-          className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 text-ui shadow-none focus-visible:ring-0"
+          className="h-full min-w-0 flex-1 border-0 bg-transparent pl-0.5 pr-0 text-ui shadow-none focus-visible:ring-0"
         />
         {query !== '' && (
           <button
@@ -262,7 +262,7 @@ export function ConnectAppsView({
               return (
                 <div
                   key={record.id}
-                  data-connector-card=""
+                  data-connector-card={record.label}
                   className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
                 >
                   <AppTile
@@ -315,7 +315,7 @@ export function ConnectAppsView({
             return (
               <div
                 key={`${item.source}:${item.id}`}
-                data-connector-card=""
+                data-connector-card={item.name}
                 className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
               >
                 <AppTile
