@@ -150,6 +150,30 @@ pub fn status_from_persisted(hosts: &PersistedHosts) -> DesktopHostStatus {
     }
 }
 
+pub fn status_for_runtime(hosts: &PersistedHosts, env_remote: Option<&str>) -> DesktopHostStatus {
+    let mut status = status_from_persisted(hosts);
+    if let Some(raw) = env_remote {
+        if let Ok(origin) = normalize_origin(raw) {
+            if let Some(existing) = hosts.remotes.iter().find(|r| r.url == origin) {
+                status.active_id = existing.id.clone();
+            } else {
+                let host_name = Url::parse(&origin)
+                    .ok()
+                    .and_then(|u| u.host_str().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "Remote".to_string());
+                status.connections.push(DesktopHostConnection {
+                    id: "env-remote".to_string(),
+                    kind: "remote".to_string(),
+                    name: host_name,
+                    url: Some(origin),
+                });
+                status.active_id = "env-remote".to_string();
+            }
+        }
+    }
+    status
+}
+
 pub fn resolve_target(hosts: &PersistedHosts, env_remote: Option<&str>) -> BootTarget {
     if let Some(raw) = env_remote {
         if let Ok(origin) = normalize_origin(raw) {
@@ -179,7 +203,8 @@ pub fn resolve_startup_target(app: &AppHandle) -> BootTarget {
 #[tauri::command]
 pub fn host_status(app: AppHandle) -> DesktopHostStatus {
     let hosts = load_persisted(&app);
-    status_from_persisted(&hosts)
+    let env_remote = std::env::var(REMOTE_URL_ENV).ok();
+    status_for_runtime(&hosts, env_remote.as_deref())
 }
 
 #[tauri::command]
@@ -320,5 +345,29 @@ mod tests {
             slug_for_remote("http://100.106.216.59:8788", &existing),
             "remote-100-106-216-59-2"
         );
+    }
+
+    #[test]
+    fn runtime_status_reflects_env_remote_override() {
+        let mut persisted = PersistedHosts::default();
+        let status = status_for_runtime(&persisted, Some("http://100.106.216.59:5173/"));
+        assert_eq!(status.active_id, "env-remote");
+        assert_eq!(status.connections.len(), 2);
+        assert_eq!(status.connections[1].id, "env-remote");
+        assert_eq!(status.connections[1].kind, "remote");
+        assert_eq!(status.connections[1].name, "100.106.216.59");
+        assert_eq!(
+            status.connections[1].url.as_deref(),
+            Some("http://100.106.216.59:5173")
+        );
+
+        persisted.remotes.push(RemoteHost {
+            id: "remote-gcloud".to_string(),
+            name: "gcloud".to_string(),
+            url: "http://100.106.216.59:5173".to_string(),
+        });
+        let matched = status_for_runtime(&persisted, Some("http://100.106.216.59:5173/"));
+        assert_eq!(matched.active_id, "remote-gcloud");
+        assert_eq!(matched.connections.len(), 2);
     }
 }

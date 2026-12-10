@@ -1,0 +1,22 @@
+[[permission]]
+identifier = "allow-cairn-commands"
+description = "Allows Cairn desktop bridge commands on trusted local and user-configured remote origins."
+commands.allow = [
+  "host_status",
+  "host_add_remote",
+  "host_remove_remote",
+  "host_switch",
+  "host_set_resident",
+  "relaunch_app",
+  "navigate_active_host",
+  "toggle_keep_awake",
+  "get_presence_state",
+  "get_update_state",
+  "check_for_updates",
+  "install_update",
+  "send_notification",
+  "get_boot_error",
+  "retry_boot",
+  "set_window_controls_visible",
+  "quit_app",
+]

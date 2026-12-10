@@ -2,7 +2,14 @@
   if (window.cairnDesktop) return;
 
   const tauri = () => window.__TAURI__;
-  const invoke = (cmd, args = {}) => tauri()?.core?.invoke(cmd, args);
+  const invoke = async (cmd, args = {}) => {
+    try {
+      return await tauri()?.core?.invoke(cmd, args);
+    } catch (err) {
+      console.error('[cairn-tauri] invoke failed:', cmd, err);
+      throw err;
+    }
+  };
   const listen = (event, cb) => {
     const ev = tauri()?.event;
     if (!ev) return () => {};
@@ -90,6 +97,7 @@
       switch: (id) => invoke('host_switch', { id }),
       setResident: (enabled) => invoke('host_set_resident', { enabled }),
       relaunch: () => invoke('relaunch_app'),
+      backToActive: () => invoke('navigate_active_host'),
     },
     update: {
       state: () => invoke('get_update_state'),

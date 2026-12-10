@@ -231,6 +231,25 @@ fn navigate_main_window(app: &AppHandle, target_url: &str) -> Result<(), String>
         .map_err(|e| format!("Failed to navigate main window: {e}"))
 }
 
+pub fn navigate_to_active_origin(app: &AppHandle) -> Result<(), String> {
+    let origin = {
+        let state = app.state::<SidecarState>();
+        let guard = state.0.lock().expect("sidecar mutex poisoned");
+        guard.origin.clone()
+    };
+    let target = origin.ok_or_else(|| "No active host origin.".to_string())?;
+    navigate_main_window(app, &target)
+}
+
+fn remote_capability_pattern(origin: &Url) -> String {
+    let scheme = origin.scheme();
+    let host = origin.host_str().unwrap_or_default();
+    match origin.port() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    }
+}
+
 fn capability_id_for_origin(origin: &Url) -> String {
     let scheme = origin.scheme();
     let host = origin.host_str().unwrap_or("host");
@@ -246,12 +265,7 @@ fn capability_id_for_origin(origin: &Url) -> String {
 }
 
 fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> {
-    let scheme = origin.scheme();
-    let host = origin.host_str().unwrap_or_default();
-    let pattern = match origin.port() {
-        Some(port) => format!("{scheme}://{host}:{port}/*"),
-        None => format!("{scheme}://{host}/*"),
-    };
+    let pattern = remote_capability_pattern(origin);
     let cap_id = capability_id_for_origin(origin);
     let cap = CapabilityBuilder::new(cap_id)
         .window("main")
@@ -262,7 +276,8 @@ fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> 
         .permission("notification:default")
         .permission("updater:default")
         .permission("process:default")
-        .permission("opener:default");
+        .permission("opener:default")
+        .permission("allow-cairn-commands");
     app.add_capability(cap)
         .map_err(|e| format!("Failed to register remote capability: {e}"))
 }
@@ -412,6 +427,11 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
             }
 
             grant_remote_capability(app, &parsed)?;
+            {
+                let state = app.state::<SidecarState>();
+                let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+                guard.origin = Some(origin.clone());
+            }
 
             if runner_entry.exists() {
                 let remote_runner_home = home_dir.join("remote-runner");
@@ -433,7 +453,6 @@ pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, S
                         let state = app.state::<SidecarState>();
                         let mut guard = state.0.lock().expect("sidecar mutex poisoned");
                         guard.runner = Some(runner);
-                        guard.origin = Some(origin.clone());
                     }
                 }
             }
@@ -472,5 +491,14 @@ mod tests {
     fn capability_id_is_deterministic_and_alphanumeric() {
         let u = Url::parse("http://100.106.216.59:5173").unwrap();
         assert_eq!(capability_id_for_origin(&u), "host-http-100-106-216-59-5173");
+    }
+
+    #[test]
+    fn remote_capability_pattern_is_origin_only() {
+        let with_port = Url::parse("http://127.0.0.1:60069/app/settings/machines").unwrap();
+        assert_eq!(remote_capability_pattern(&with_port), "http://127.0.0.1:60069");
+
+        let without_port = Url::parse("https://cairn.example.com/foo").unwrap();
+        assert_eq!(remote_capability_pattern(&without_port), "https://cairn.example.com");
     }
 }

@@ -2,7 +2,8 @@ use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{App, AppHandle, Emitter, Manager, Wry};
+use tauri::{App, AppHandle, Manager, Wry};
+use url::Url;
 
 const TRAY_ID: &str = "cairn-tray";
 
@@ -65,7 +66,12 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             "open" => focus_main_window(app),
             "switch_host" => {
                 focus_main_window(app);
-                let _ = app.emit("cairn:navigate", "/app/settings/machines");
+                if let (Some(win), Ok(url)) = (
+                    app.get_webview_window("main"),
+                    Url::parse("tauri://localhost/index.html#switch-host"),
+                ) {
+                    let _ = win.navigate(url);
+                }
             }
             "keep_awake" => {
                 let next = !crate::awake::is_awake(app);

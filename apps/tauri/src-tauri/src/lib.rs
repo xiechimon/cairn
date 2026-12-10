@@ -41,6 +41,11 @@ async fn retry_boot(app: tauri::AppHandle) -> Result<String, String> {
     sidecar::boot_host(&app, &target).await
 }
 
+#[tauri::command]
+fn navigate_active_host(app: tauri::AppHandle) -> Result<(), String> {
+    sidecar::navigate_to_active_origin(&app)
+}
+
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -72,6 +77,7 @@ pub fn run() {
             host::host_switch,
             host::host_set_resident,
             host::relaunch_app,
+            navigate_active_host,
             awake::toggle_keep_awake,
             presence::get_presence_state,
             updater::get_update_state,
