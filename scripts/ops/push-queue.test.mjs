@@ -49,7 +49,7 @@ import {
   stampCommand,
   unownedCommits,
 } from './push-queue.mjs';
-import { pollRunToCompletion } from './run-poll.mjs';
+import { pollRunToCompletion, RUN_POLL_SECONDS } from './run-poll.mjs';
 
 const X = 'a'.repeat(40);
 
@@ -2148,7 +2148,11 @@ test('pollRunToCompletion reads one status per tick, tolerates blips, and gives 
   });
   assert.deepEqual(done, { status: 'completed', conclusion: 'success' });
   assert.equal(reads, 4);
-  assert.deepEqual(sleeps, [30, 30, 30]);
+  assert.ok(
+    RUN_POLL_SECONDS >= 5 && RUN_POLL_SECONDS <= 15,
+    `RUN_POLL_SECONDS=${RUN_POLL_SECONDS} out of [5, 15]`,
+  );
+  assert.deepEqual(sleeps, [RUN_POLL_SECONDS, RUN_POLL_SECONDS, RUN_POLL_SECONDS]);
 
   const dead = pollRunToCompletion({ readStatus: () => null, sleep: () => {} });
   assert.equal(dead, null);

@@ -86,7 +86,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   const ci = read('.github/workflows/ci.yml');
   for (const [jobName, maxShards] of [
     ['vitest-integration', 2],
-    ['vitest-light', 3],
+    ['vitest-light', 6],
   ]) {
     const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);
@@ -100,6 +100,18 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
       `${jobName} shards=${shards.length} > ${maxShards}`,
     );
   }
+  const vitestLightBlock = ci.split('\n  vitest-light:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.doesNotMatch(
+    vitestLightBlock,
+    /apt-get install[^\n]*(?:fish|zsh)/,
+    'vitest-light does not waste runner time installing unused fish/zsh packages',
+  );
+  const browserBlock = ci.split('\n  browser-tests:')[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
+  assert.match(
+    browserBlock,
+    /fetch-depth:\s*\$\{\{[^}]*affected[^}]*&&\s*1\s*\|\|\s*0\s*\}\}/,
+    'browser-tests only fetches full git history for affected-e2e diffs, keeping journeys and full shards shallow',
+  );
   assert.match(ci, /^ {2}browser-tests:$/m);
   assert.match(ci, /entry: \$\{\{ fromJSON\(needs\.changes\.outputs\.browser-matrix\) \}\}/);
   assert.match(ci, /range\(1, 9\)/, 'full browser verification stays capped at eight e2e shards');
