@@ -260,7 +260,7 @@
 
           const switchBtn = document.createElement('button');
           switchBtn.textContent = 'Switch';
-          switchBtn.disabled = conn.id === status?.activeId || conn.id === 'env-remote';
+          switchBtn.disabled = conn.id === status?.activeId;
           switchBtn.addEventListener('click', async () => {
             setSwitchError('');
             switchBtn.disabled = true;
@@ -273,7 +273,7 @@
           });
           actions.appendChild(switchBtn);
 
-          if (conn.kind === 'remote' && conn.id !== 'env-remote') {
+          if (conn.kind === 'remote') {
             const removeBtn = document.createElement('button');
             removeBtn.className = 'danger';
             removeBtn.textContent = 'Remove';
