@@ -1,83 +1,16 @@
-import { type DiffGlance, type DocumentDiffFile, type GlanceLine, glanceOf } from '@cairn/shared';
+import type { DiffGlance, GlanceLine } from '@cairn/shared';
 import { cn } from 'cn';
-import { parsePatch } from 'diff';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
 import { Link, useLocation } from 'react-router';
 import { threadHrefFrom } from '../../board/thread-copy.js';
 import { DiffFileBody } from '../../detail/docpane.js';
-import type { DiffFile, DiffHunk, DiffLine } from '../../fixtures/records.js';
 import { useI18n } from '../../i18n/provider.js';
+import { fenceGlances, glanceDiffFile } from '../../lib/diff-format.js';
 import { FileGlyph } from '../file-glyph.js';
 import { IconTooltip } from '../icon-tooltip.js';
 import { Button } from '../ui/button.js';
 import { Skeleton } from '../ui/skeleton.js';
-
-const stripPrefix = (name: string | undefined) => (name ?? '').replace(/^[ab]\//, '');
-
-const HUNK_HEAD = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/;
-
-const endsHunk = (line: string, next: string | undefined) =>
-  line.startsWith('@@') ||
-  line.startsWith('diff ') ||
-  (line.startsWith('--- ') && next?.startsWith('+++ ') === true);
-
-function recountHunks(text: string): string {
-  const lines = text.replace(/(?<!\n)\n+$/, '').split('\n');
-  return lines
-    .map((line, at) => {
-      const head = HUNK_HEAD.exec(line);
-      if (head === null) return line;
-      let old = 0;
-      let next = 0;
-      for (let i = at + 1; i < lines.length && !endsHunk(lines[i] ?? '', lines[i + 1]); i++) {
-        const mark = (lines[i] ?? '')[0];
-        if (mark === '-') old++;
-        else if (mark === '+') next++;
-        else if (mark === ' ' || mark === undefined) {
-          old++;
-          next++;
-        }
-      }
-      return `@@ -${head[1]},${old} +${head[2]},${next} @@${head[3]}`;
-    })
-    .join('\n');
-}
-
-export function fenceDiffFiles(text: string): DocumentDiffFile[] {
-  let patches: ReturnType<typeof parsePatch>;
-  try {
-    patches = parsePatch(recountHunks(text));
-  } catch {
-    return [];
-  }
-  return patches.flatMap((patch) => {
-    const path =
-      stripPrefix(patch.newFileName) === '/dev/null' || stripPrefix(patch.newFileName) === ''
-        ? stripPrefix(patch.oldFileName)
-        : stripPrefix(patch.newFileName);
-    if (path === '' || path === '/dev/null' || patch.hunks.length === 0) return [];
-    const lines = patch.hunks.flatMap((hunk) => hunk.lines);
-    return [
-      {
-        path,
-        additions: lines.filter((line) => line.startsWith('+')).length,
-        deletions: lines.filter((line) => line.startsWith('-')).length,
-        hunks: patch.hunks.map((hunk) => ({
-          header: `@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`,
-          lines: hunk.lines.filter((line) => !line.startsWith('\\')),
-        })),
-      },
-    ];
-  });
-}
-
-export function fenceGlances(text: string): DiffGlance[] {
-  return fenceDiffFiles(text).flatMap((file) => {
-    const glance = glanceOf([file]);
-    return glance === null ? [] : [glance];
-  });
-}
 
 const FRAME_CLS =
   'w-full min-w-0 overflow-hidden rounded-(--radius-code) bg-card font-sans ring-1 ring-border';
@@ -119,37 +52,6 @@ function FileHead({ path, todoId }: { path: string; todoId?: string }) {
       )}
     </div>
   );
-}
-
-function glanceDiffFile(path: string, glanceLines: GlanceLine[]): DiffFile {
-  const hunks: DiffHunk[] = [];
-  let lines: DiffLine[] = [];
-  const close = () => {
-    if (lines.length === 0) return;
-    const first = lines[0];
-    const oldStart = first?.oldNo ?? first?.newNo ?? 1;
-    const newStart = first?.newNo ?? first?.oldNo ?? 1;
-    const oldLength = lines.filter((line) => line.kind !== 'add').length;
-    const newLength = lines.filter((line) => line.kind !== 'del').length;
-    hunks.push({ header: `@@ -${oldStart},${oldLength} +${newStart},${newLength} @@`, lines });
-    lines = [];
-  };
-  for (const line of glanceLines) {
-    if (line.kind === 'gap' || line.kind === 'note') {
-      close();
-      continue;
-    }
-    lines.push({
-      kind: line.kind,
-      text: line.text,
-      ...(line.old === undefined ? {} : { oldNo: line.old }),
-      ...(line.new === undefined ? {} : { newNo: line.new }),
-    });
-  }
-  close();
-  const added = glanceLines.filter((line) => line.kind === 'add').length;
-  const removed = glanceLines.filter((line) => line.kind === 'del').length;
-  return { path, added, removed, hunks };
 }
 
 type Part = { note: string } | { lines: GlanceLine[] };

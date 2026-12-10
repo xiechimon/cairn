@@ -5,6 +5,7 @@ import { Badge } from '../components/ui/badge.js';
 import { Button } from '../components/ui/button.js';
 import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
+import { DIFF_GUTTER_CLS, DIFF_LINE_SKIN, diffLineGlyph } from '../lib/diff-format.js';
 import { truncateMiddle } from '../lib/truncate-middle.js';
 import {
   formatDiffAnnotationsPrompt,
@@ -115,12 +116,11 @@ const STATUS_DOT: Record<OarDiffFileStatus, string> = {
 };
 
 const LINE_SKIN: Record<OarDiffLineKind, string> = {
-  add: 'bg-(--diff-add-bg) shadow-[inset_2px_0_0_var(--diff-add-fg)]',
-  remove: 'bg-(--diff-del-bg) shadow-[inset_2px_0_0_var(--destructive)]',
-  context: '',
+  add: DIFF_LINE_SKIN.add,
+  remove: DIFF_LINE_SKIN.del,
+  context: DIFF_LINE_SKIN.context,
 };
 
-const GUTTER = 'w-8 flex-none pr-2 text-right tabular-nums text-content-tertiary select-none';
 const SIGN = 'w-4 flex-none text-center select-none';
 const LINE_TEXT = 'min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]';
 
@@ -155,20 +155,6 @@ function boundHunks(hunks: readonly OarInspectorDiffHunk[], maxHunkLines: number
     out.push(hunk.header === undefined ? { lines } : { header: hunk.header, lines });
   }
   return { hunks: out, hidden };
-}
-
-function changedLineCount(files: readonly OarInspectorDiffFile[]): string {
-  return String(files.length);
-}
-
-function fileLabel(path: string): string {
-  return truncateMiddle(path, 42);
-}
-
-function glyphFor(kind: OarDiffLineKind): ReactNode {
-  if (kind === 'add') return '+';
-  if (kind === 'remove') return '−';
-  return '';
 }
 
 interface LineAnchorTarget {
@@ -321,14 +307,14 @@ function UnifiedLine({
       ) : (
         <span className="w-6 flex-none" />
       )}
-      <span data-no="old" className={GUTTER}>
+      <span data-no="old" className={DIFF_GUTTER_CLS}>
         {line.oldNumber ?? ''}
       </span>
-      <span data-no="new" className={GUTTER}>
+      <span data-no="new" className={DIFF_GUTTER_CLS}>
         {line.newNumber ?? ''}
       </span>
       <span aria-hidden className={SIGN}>
-        {glyphFor(line.kind)}
+        {diffLineGlyph(line.kind)}
       </span>
       <span className={LINE_TEXT}>{line.text}</span>
     </div>
@@ -384,11 +370,11 @@ function SplitCell({
       ) : (
         <span className="w-6 flex-none" />
       )}
-      <span data-no={side === 'left' ? 'old' : 'new'} className={GUTTER}>
+      <span data-no={side === 'left' ? 'old' : 'new'} className={DIFF_GUTTER_CLS}>
         {number ?? ''}
       </span>
       <span aria-hidden className={SIGN}>
-        {glyphFor(line.kind)}
+        {diffLineGlyph(line.kind)}
       </span>
       <span className={LINE_TEXT}>{line.text}</span>
     </div>
@@ -610,7 +596,7 @@ export function OarInspectorDiffPanel({
             data-testid="oar-diff-summary"
             className="text-caption tabular-nums text-content-tertiary"
           >
-            {labels.fileCount.replace('{n}', changedLineCount(files))}
+            {labels.fileCount.replace('{n}', String(files.length))}
           </span>
         )}
         {unresolvedAnnotations.length > 0 && onSendToAgent !== undefined && (
@@ -737,7 +723,7 @@ export function OarInspectorDiffPanel({
                       className="block truncate font-mono text-code text-foreground"
                       title={file.path}
                     >
-                      {fileLabel(file.path)}
+                      {truncateMiddle(file.path, 42)}
                     </span>
                     <span
                       data-testid="oar-diff-file-status"
