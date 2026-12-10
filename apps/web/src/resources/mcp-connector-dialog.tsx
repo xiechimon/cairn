@@ -373,7 +373,9 @@ function CustomServerDialog({
     setPasteError(null);
     if (!live) return;
     try {
-      const { primary } = await mutations.parseMcpPaste.mutateAsync(trimmed);
+      const {
+        parsed: { primary },
+      } = await mutations.parseMcpPaste.mutateAsync(trimmed);
       if (primary.name !== '') setLabel(primary.name);
       if (primary.slug !== '') {
         setSlugTouched(true);

@@ -1095,8 +1095,11 @@ export interface ParsedMcpServerEntry {
 }
 
 export interface ParsedMcpPaste {
-  primary: ParsedMcpServerEntry;
-  servers: ParsedMcpServerEntry[];
+  parsed: {
+    primary: ParsedMcpServerEntry;
+    servers: ParsedMcpServerEntry[];
+  };
+  probe: unknown;
 }
 
 export const skillsQuery = (teamId: string | undefined) => ({
