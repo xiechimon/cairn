@@ -1083,13 +1083,20 @@ export const useComposioApps = (teamId: string | undefined, enabled: boolean) =>
     enabled: enabled && teamId !== undefined,
   });
 
-export interface ParsedMcpPaste {
-  label?: string;
-  slug?: string;
+export interface ParsedMcpServerEntry {
+  kind: 'http' | 'stdio';
+  name: string;
+  slug: string;
   url?: string;
   headers?: Record<string, string>;
   command?: string;
   args?: string[];
+  requiredSecrets: string[];
+}
+
+export interface ParsedMcpPaste {
+  primary: ParsedMcpServerEntry;
+  servers: ParsedMcpServerEntry[];
 }
 
 export const skillsQuery = (teamId: string | undefined) => ({
@@ -2278,7 +2285,10 @@ export function useApiMutations(teamId: string | undefined) {
     parseMcpPaste: useMutation({
       meta: { action: '解析粘贴配置' },
       mutationFn: (text: string) =>
-        api.post<ParsedMcpPaste>(`/api/teams/${teamId}/mcp-servers/parse-paste`, { text }),
+        api.post<ParsedMcpPaste>(`/api/teams/${teamId}/mcp-servers/parse-paste`, {
+          input: text,
+          probe: false,
+        }),
     }),
     createSecret: useMutation({
       meta: { action: '保存密钥' },

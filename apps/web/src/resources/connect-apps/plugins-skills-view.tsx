@@ -51,7 +51,7 @@ export function PluginsSkillsView({
           data-testid="connect-apps-back-apps"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          {t('← 应用')}
+          {t('应用')}
         </Button>
         <h2 className="m-0 flex items-center gap-2 font-heading text-heading font-semibold text-foreground">
           <Code2 aria-hidden className="size-5 text-content-secondary" />

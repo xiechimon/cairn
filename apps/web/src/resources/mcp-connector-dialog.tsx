@@ -373,17 +373,21 @@ function CustomServerDialog({
     setPasteError(null);
     if (!live) return;
     try {
-      const parsed = await mutations.parseMcpPaste.mutateAsync(trimmed);
-      if (parsed.label !== undefined && parsed.label !== '') setLabel(parsed.label);
-      if (parsed.slug !== undefined && parsed.slug !== '') {
+      const { primary } = await mutations.parseMcpPaste.mutateAsync(trimmed);
+      if (primary.name !== '') setLabel(primary.name);
+      if (primary.slug !== '') {
         setSlugTouched(true);
-        setSlug(parsed.slug);
-      } else if (parsed.label !== undefined && parsed.label !== '' && !slugTouched) {
-        setSlug(slugOf(parsed.label));
+        setSlug(primary.slug);
+      } else if (primary.name !== '' && !slugTouched) {
+        setSlug(slugOf(primary.name));
       }
-      if (parsed.url !== undefined && parsed.url !== '') setUrl(parsed.url);
-      if (parsed.headers !== undefined) {
-        const entries = Object.entries(parsed.headers);
+      if (primary.kind === 'stdio') {
+        setPasteError(t('检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。'));
+        return;
+      }
+      if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
+      if (primary.headers !== undefined) {
+        const entries = Object.entries(primary.headers);
         if (entries.length > 0) {
           setHeaders(entries.map(([name, value]) => ({ name, value })));
         }

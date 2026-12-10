@@ -49,7 +49,7 @@ export function CustomMcpView({
           data-testid="connect-apps-back-plugins"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          {t('← 管理插件与技能')}
+          {t('管理插件与技能')}
         </Button>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

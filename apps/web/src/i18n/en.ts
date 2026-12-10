@@ -3324,7 +3324,8 @@ export const EN: Record<string, string> = {
   AI: 'AI',
   没有找到匹配的应用: 'No matching apps found',
   显示更多: 'Show more',
-  '← 应用': '← Apps',
+  '检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。':
+    'Local command (stdio) config detected; this form only accepts https:// remote MCP URLs.',
   '自定义 MCP': 'Custom MCP',
   '通过地址、请求头、JSON 或命令行添加任意 MCP 服务器':
     'Add any MCP server via URL, headers, JSON, or command line',
@@ -3337,7 +3338,6 @@ export const EN: Record<string, string> = {
   移除密钥: 'Remove key',
   '已移除 Composio 密钥': 'Composio key removed',
   '移除密钥失败，请重试。': 'Failed to remove key. Please try again.',
-  '← 管理插件与技能': '← Manage plugins and skills',
   远程自定义服务器: 'Remote custom servers',
   '尚未添加自定义 MCP 服务器': 'No custom MCP servers added yet',
   '配置 Composio 密钥': 'Configure Composio key',
