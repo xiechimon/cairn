@@ -86,8 +86,11 @@ export function ConnectAppsView({
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
   const filtered = useMemo(
-    () => filterDirectoryApps(items, query, category),
-    [items, query, category],
+    () =>
+      filterDirectoryApps(items, query, category).filter(
+        (item) => findConnectedRecord(item, connectors) === undefined,
+      ),
+    [items, query, category, connectors],
   );
   const visibleItems = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const hasMore = filtered.length > visibleLimit;

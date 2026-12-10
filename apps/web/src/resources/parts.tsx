@@ -148,19 +148,6 @@ export function OnlineStatus({ on }: { on: boolean }) {
   );
 }
 
-export function RowNote({ danger = false, children }: { danger?: boolean; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        'flex-none text-meta whitespace-nowrap',
-        danger ? 'text-destructive' : 'text-content-secondary',
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
 export interface IntegrationItem {
   key: string;
   testId?: string;
