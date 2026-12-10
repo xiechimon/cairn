@@ -85,7 +85,7 @@ test('mcp page: catalog cards connect, add-server opens a form, local rows stay 
 }) => {
   await page.goto('/app/resources/mcp-servers?scenario=01');
   const catalog = page.getByTestId('mcp-catalog');
-  await expect(catalog.locator('[data-connector-card]')).toHaveCount(8);
+  await expect(catalog.locator('[data-connector-card]')).toHaveCount(40);
   await expect(page.getByTestId('resource-empty')).toHaveCount(0);
   await catalog.getByRole('button', { name: '接入 Linear' }).click();
   const signIn = page.getByRole('dialog', { name: '前往 mcp.linear.app 登录' });
@@ -97,6 +97,8 @@ test('mcp page: catalog cards connect, add-server opens a form, local rows stay 
   await catalog.getByRole('button', { name: '接入 GitHub' }).click();
   await expect(page.getByRole('dialog', { name: '连接 GitHub' })).toContainText('Pull requests');
   await page.getByRole('button', { name: '取消' }).click();
+  await page.getByTestId('connect-apps-view-plugins').click();
+  await page.getByTestId('connect-apps-open-custom-mcp').click();
   await page.getByTestId('mcp-add-server').click();
   await expect(page.getByRole('dialog', { name: '添加 MCP 服务器' })).toBeVisible();
 

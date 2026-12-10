@@ -21,6 +21,7 @@ import {
 } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
+import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
@@ -357,12 +358,40 @@ function CustomServerDialog({
   const [slugTouched, setSlugTouched] = useState(false);
   const [url, setUrl] = useState('');
   const [headers, setHeaders] = useState<HeaderDraft[]>([{ name: 'Authorization', value: '' }]);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const pending = mutations.createMcpConnector.isPending;
+  const parsing = mutations.parseMcpPaste.isPending;
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
   const valid = label.trim() !== '' && SLUG_RE.test(slug) && url.startsWith('https://');
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  const handleParsePaste = async () => {
+    const trimmed = pasteText.trim();
+    if (trimmed === '' || parsing) return;
+    setPasteError(null);
+    if (!live) return;
+    try {
+      const parsed = await mutations.parseMcpPaste.mutateAsync(trimmed);
+      if (parsed.label !== undefined && parsed.label !== '') setLabel(parsed.label);
+      if (parsed.slug !== undefined && parsed.slug !== '') {
+        setSlugTouched(true);
+        setSlug(parsed.slug);
+      } else if (parsed.label !== undefined && parsed.label !== '' && !slugTouched) {
+        setSlug(slugOf(parsed.label));
+      }
+      if (parsed.url !== undefined && parsed.url !== '') setUrl(parsed.url);
+      if (parsed.headers !== undefined) {
+        const entries = Object.entries(parsed.headers);
+        if (entries.length > 0) {
+          setHeaders(entries.map(([name, value]) => ({ name, value })));
+        }
+      }
+    } catch {
+      setPasteError(t('无法解析粘贴内容，请检查格式或手动填写。'));
+    }
+  };
   const submit = () => {
     if (!live) return onClose();
     setProblem(null);
@@ -409,6 +438,34 @@ function CustomServerDialog({
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
+        <FormField
+          label={t('智能粘贴导入')}
+          htmlFor="mcp-paste-input"
+          help={pasteError ?? t('粘贴 MCP JSON 配置、curl 命令或服务地址，自动填充下方字段。')}
+        >
+          <div className="flex items-start gap-2">
+            <Textarea
+              id="mcp-paste-input"
+              rows={2}
+              spellCheck={false}
+              className={cn(FIELD_CLS, 'min-w-0 flex-1 resize-none font-mono text-meta')}
+              value={pasteText}
+              placeholder={t('粘贴 MCP 配置 JSON、curl 或 URL…')}
+              onChange={(event) => setPasteText(event.target.value)}
+              data-testid="mcp-paste-input"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={pasteText.trim() === '' || parsing}
+              onClick={() => void handleParsePaste()}
+              data-testid="mcp-paste-parse"
+            >
+              {parsing ? t('解析中…') : t('解析')}
+            </Button>
+          </div>
+        </FormField>
         <FormField label={t('名称')} htmlFor="mcp-label">
           <Input
             id="mcp-label"

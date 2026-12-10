@@ -197,7 +197,9 @@ describe('settings-account-layout Direction 1', () => {
 
     const mcpPage = readSrc('resources/mcp-servers-page.tsx');
     expect(mcpPage).not.toMatch(/<PageShell[^>]*\bactions=/);
-    expect(mcpPage).toMatch(/SettingsSection[\s\S]*?action=\{customMcpButton\}/);
+    expect(mcpPage).toContain('ConnectAppsView');
+    expect(mcpPage).toContain('PluginsSkillsView');
+    expect(mcpPage).toContain('CustomMcpView');
 
     const remotePage = readSrc('routes/remote-access-page.tsx');
     expect(remotePage).not.toMatch(/<PageShell[^>]*\bactions=/);

@@ -3,36 +3,41 @@ import {
   MCP_CATALOG,
   type McpCatalogEntry,
   type McpConnectorRecord,
+  mcpCatalogEntry,
   type StartMcpConnectorOAuthBody,
   startMcpConnectorOAuthBodySchema,
 } from '@cairn/shared';
 
 export { isDirectOAuthOrigin };
 
-import { Ban, Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Ban } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import {
   useApiMutations,
+  useComposioApps,
   useGithubConnector,
   useMcpConnectors,
   useMcpServers,
 } from '../api/hooks.js';
 import { mapMcpServers } from '../api/mappers.js';
 import { useLiveData } from '../api/provider.js';
-import { TOPBAR_PRIMARY_BUTTON } from '../board/filter-panel.js';
 import { NoticeBanner } from '../components/notice-banner.js';
 import { mergeQueries, QueryBoundary } from '../components/query-state.js';
-import { SettingsCard, SettingsSection } from '../components/settings-list.js';
 import { Button } from '../components/ui/button.js';
-import { RingSpinner } from '../components/ui/ring-spinner.js';
 import { toast, toastError } from '../components/ui/toaster.js';
 import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
 import { PageShell } from '../pages/shell.js';
+import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
+import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
+import { ConnectAppsView } from './connect-apps/connect-apps-view.js';
+import { CustomMcpView } from './connect-apps/custom-mcp-view.js';
+import { type DirectoryAppItem, mergeDirectoryApps } from './connect-apps/directory-merge.js';
+import { PluginsSkillsView } from './connect-apps/plugins-skills-view.js';
 import { MCP_HREF } from './hrefs.js';
 import {
   McpConnectorDialog,
@@ -41,20 +46,7 @@ import {
   type McpSignIn,
   McpSignInDialog,
 } from './mcp-connector-dialog.js';
-import { McpConnectorIcon } from './mcp-connector-icon.js';
 import { GithubDeviceDialog } from './mcp-github-device-dialog.js';
-import {
-  type IntegrationItem,
-  IntegrationRow,
-  ResourceList,
-  ResourceRow,
-  RowDesc,
-  RowLine,
-  RowMeta,
-  RowNote,
-  RowText,
-  RowTitle,
-} from './parts.js';
 
 type FixtureDialog =
   | { kind: 'catalog'; catalogId: string }
@@ -82,6 +74,8 @@ interface SignInNotice {
   body: string;
   retry?: SignInAttempt;
 }
+
+type Layer = 'apps' | 'plugins' | 'custom-mcp';
 
 type Translate = (text: string, vars?: Record<string, string>) => string;
 
@@ -141,7 +135,7 @@ function initialTarget(
   if (ui === undefined || !['catalog', 'custom', 'manage'].includes(ui.kind)) return null;
   if (ui.kind === 'custom') return { kind: 'custom' };
   if (ui.kind === 'catalog') {
-    const entry = MCP_CATALOG.find((e) => e.id === ui.catalogId);
+    const entry = mcpCatalogEntry(ui.catalogId);
     return entry === undefined ? null : { kind: 'catalog', entry };
   }
   if (ui.kind !== 'manage') return null;
@@ -157,6 +151,10 @@ export function McpServersPage() {
   const mutations = useApiMutations(teamId);
   const mcpQ = useMcpServers(teamId, live);
   const connectorsQ = useMcpConnectors(teamId, live);
+  const composioQ = useComposioApps(teamId, live);
+  const { toolkits } = useComposioSnapshot();
+  const directoryItems = useMemo(() => mergeDirectoryApps(toolkits), [toolkits]);
+
   const local = live
     ? mapMcpServers(
         (mcpQ.data ?? []).filter((row) => row.source === 'local'),
@@ -164,11 +162,24 @@ export function McpServersPage() {
       )
     : (fixture.resources?.mcpServers ?? []);
   const connectors = live ? (connectorsQ.data ?? []) : (fixture.resources?.mcpConnectors ?? []);
+  const composioConfigured = live ? (composioQ.data?.configured ?? false) : false;
+  const customConnectors = useMemo(
+    () => connectors.filter((c) => c.catalogId === null),
+    [connectors],
+  );
+
   const githubQ = useGithubConnector(teamId, live);
   const githubApp = live ? githubQ.data : fixture.resources?.githubConnector;
   const fixtureDialog = fixture.ui?.mcpDialog;
   const fixtureDevice = fixtureDialog?.kind === 'github-device' ? fixtureDialog.step : undefined;
   const fixtureGithub = connectors.find((c) => c.authKind === 'github-app');
+
+  const [layer, setLayer] = useState<Layer>('apps');
+  const [composioDialog, setComposioDialog] = useState<{
+    open: boolean;
+    targetApp: ComposioTargetApp | null;
+  }>({ open: false, targetApp: null });
+
   const [device, setDevice] = useState<DeviceTarget | null>(() =>
     fixtureDevice === undefined
       ? null
@@ -199,68 +210,6 @@ export function McpServersPage() {
       entry !== undefined ? catalogAttempt(entry) : null,
     );
   });
-  const connectedCatalog = new Set(connectors.map((c) => c.catalogId));
-  const available = MCP_CATALOG.filter((entry) => !connectedCatalog.has(entry.id));
-  const connectButton = (label: string, onClick: () => void, busy = false) => (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={busy}
-      aria-busy={busy ? 'true' : undefined}
-      onClick={onClick}
-      aria-label={t('接入 {name}', { name: label })}
-    >
-      {busy ? (
-        <span className="relative inline-flex items-center justify-center">
-          <span className="invisible">{t('接入')}</span>
-          <RingSpinner className="absolute size-3.5" aria-hidden />
-          <span className="sr-only">{t('正在准备…')}</span>
-        </span>
-      ) : (
-        t('接入')
-      )}
-    </Button>
-  );
-  const manageButton = (label: string, onClick: () => void) => (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={onClick}
-      aria-label={t('管理 {name}', { name: label })}
-    >
-      {t('管理')}
-    </Button>
-  );
-  const connectedItems: IntegrationItem[] = [
-    ...connectors.map((record): IntegrationItem => {
-      const entry = MCP_CATALOG.find((e) => e.id === record.catalogId);
-      return {
-        key: record.id,
-        icon: <McpConnectorIcon catalogId={record.catalogId} />,
-        name: record.label,
-        description: entry !== undefined ? t(entry.description) : hostOf(record.url ?? ''),
-        ...(record.status === 'needs_auth'
-          ? { status: <RowNote>{t('需要重新授权')}</RowNote> }
-          : record.status === 'error'
-            ? { status: <RowNote danger>{t('无法连接')}</RowNote> }
-            : record.status === 'unchecked'
-              ? { status: <RowNote>{t('未检查')}</RowNote> }
-              : {}),
-        action: manageButton(record.label, () => setDialog({ kind: 'manage', connector: record })),
-      };
-    }),
-  ];
-  const availableItems: IntegrationItem[] = [
-    ...available.map(
-      (entry): IntegrationItem => ({
-        key: entry.id,
-        icon: <McpConnectorIcon catalogId={entry.id} />,
-        name: entry.name,
-        description: t(entry.description),
-        action: connectButton(entry.name, () => connect(entry), authorizing === entry.id),
-      }),
-    ),
-  ];
 
   useEffect(() => {
     const oauth = searchParams.get('oauth');
@@ -280,7 +229,7 @@ export function McpServersPage() {
   const startSignIn = (attempt: SignInAttempt) => {
     setNotice(null);
     const { name } = attempt;
-    const entry = MCP_CATALOG.find((e) => e.id === attempt.catalogId);
+    const entry = attempt.catalogId !== undefined ? mcpCatalogEntry(attempt.catalogId) : undefined;
     const withEntry = entry !== undefined ? { entry } : {};
     if (!live) {
       const host = entry !== undefined ? hostOf(entry.url) : name;
@@ -372,7 +321,7 @@ export function McpServersPage() {
     });
   };
 
-  const connect = (entry: McpCatalogEntry) => {
+  const connectCatalog = (entry: McpCatalogEntry) => {
     if (entry.auth.includes('github-app') && githubApp?.available === true) {
       setNotice(null);
       if (live && githubApp.connectionReady)
@@ -398,16 +347,29 @@ export function McpServersPage() {
     setDialog({ kind: 'catalog', entry });
   };
 
-  const customMcpButton = (
-    <Button
-      className={TOPBAR_PRIMARY_BUTTON}
-      onClick={() => setDialog({ kind: 'custom' })}
-      data-testid="mcp-add-server"
-    >
-      <Plus aria-hidden strokeWidth={1.75} className="size-4" />
-      {t('自定义 MCP 服务器')}
-    </Button>
-  );
+  const connectComposio = (item: DirectoryAppItem) => {
+    const slug = item.composioSlug ?? item.id;
+    if (!composioConfigured) {
+      setComposioDialog({ open: true, targetApp: { slug, name: item.name } });
+      return;
+    }
+    if (!live) return;
+    setAuthorizing(item.id);
+    mutations.connectComposioApp.mutate(
+      { slug, label: item.name },
+      {
+        onSuccess: (result) => {
+          if (result.status === 'redirect') {
+            window.open(result.authorizationUrl, '_blank', 'noopener,noreferrer');
+          } else {
+            toast.success(t('已接入 {name}', { name: item.name }));
+          }
+        },
+        onError: (error) => toastError(t('接入失败，请重试。'), error),
+        onSettled: () => setAuthorizing(null),
+      },
+    );
+  };
 
   return (
     <PageShell route={MCP_HREF} title={t('应用')} selected={MCP_HREF} fixture={fixture}>
@@ -420,8 +382,8 @@ export function McpServersPage() {
         className="mt-2"
         empty={null}
       >
-        <div className="mt-2 flex flex-col gap-6">
-          {notice !== null && (
+        {notice !== null && (
+          <div className="mt-2 mb-4">
             <NoticeBanner
               tone="danger"
               icon={Ban}
@@ -445,52 +407,45 @@ export function McpServersPage() {
                 </>
               }
             />
-          )}
-          {connectedItems.length === 0 && availableItems.length === 0 && (
-            <div className="flex justify-end">{customMcpButton}</div>
-          )}
-          {connectedItems.length > 0 && (
-            <SettingsSection title={t('已接入')} testId="mcp-connected" action={customMcpButton}>
-              <SettingsCard>
-                {connectedItems.map(({ key, ...item }) => (
-                  <IntegrationRow key={key} {...item} />
-                ))}
-              </SettingsCard>
-            </SettingsSection>
-          )}
-          {availableItems.length > 0 && (
-            <SettingsSection
-              title={t('可接入')}
-              testId="mcp-catalog"
-              action={connectedItems.length === 0 ? customMcpButton : undefined}
-            >
-              <SettingsCard>
-                {availableItems.map(({ key, ...item }) => (
-                  <IntegrationRow key={key} {...item} />
-                ))}
-              </SettingsCard>
-            </SettingsSection>
-          )}
-          {local.length > 0 && (
-            <SettingsSection title={t('本机配置')} testId="mcp-local">
-              <ResourceList className="mt-0">
-                {local.map((server) => (
-                  <ResourceRow mcp key={server.name}>
-                    <RowText>
-                      <RowLine>
-                        <RowTitle>{server.name}</RowTitle>
-                        <RowMeta>{t(server.kind)}</RowMeta>
-                      </RowLine>
-                      <RowDesc>{server.url}</RowDesc>
-                    </RowText>
-                    <RowMeta>{t(server.ago)}</RowMeta>
-                  </ResourceRow>
-                ))}
-              </ResourceList>
-            </SettingsSection>
-          )}
-        </div>
+          </div>
+        )}
+
+        {layer === 'apps' && (
+          <ConnectAppsView
+            items={directoryItems}
+            connectors={connectors}
+            local={local}
+            authorizing={authorizing}
+            onConnectCatalog={connectCatalog}
+            onConnectComposio={connectComposio}
+            onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
+            onOpenPlugins={() => setLayer('plugins')}
+          />
+        )}
+
+        {layer === 'plugins' && (
+          <PluginsSkillsView
+            live={live}
+            teamId={teamId}
+            customMcpCount={customConnectors.length + local.length}
+            composioConfigured={composioConfigured}
+            onBack={() => setLayer('apps')}
+            onOpenCustomMcp={() => setLayer('custom-mcp')}
+            onReplaceComposioKey={() => setComposioDialog({ open: true, targetApp: null })}
+          />
+        )}
+
+        {layer === 'custom-mcp' && (
+          <CustomMcpView
+            customConnectors={customConnectors}
+            local={local}
+            onBack={() => setLayer('plugins')}
+            onAddServer={() => setDialog({ kind: 'custom' })}
+            onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
+          />
+        )}
       </QueryBoundary>
+
       <McpConnectorDialog
         target={dialog}
         live={live}
@@ -498,6 +453,15 @@ export function McpServersPage() {
         onClose={() => setDialog(null)}
         onSignIn={requestSignIn}
       />
+
+      <ComposioKeyDialog
+        open={composioDialog.open}
+        live={live}
+        teamId={teamId}
+        targetApp={composioDialog.targetApp}
+        onClose={() => setComposioDialog({ open: false, targetApp: null })}
+      />
+
       {device !== null && (
         <GithubDeviceDialog
           key={device.run}
@@ -512,6 +476,7 @@ export function McpServersPage() {
           onRestart={() => setDevice({ ...device, run: device.run + 1 })}
         />
       )}
+
       {signIn !== null && (
         <McpSignInDialog
           signIn={signIn}

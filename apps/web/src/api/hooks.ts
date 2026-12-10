@@ -5,6 +5,11 @@ import type {
   AskUserQuestionContent,
   ChiefThread,
   CodexDevicePollResponse,
+  ComposioApps,
+  ComposioAuthorizeResponse,
+  ComposioConfigured,
+  ComposioConnectBody,
+  ComposioKeyBody,
   ComputerStep,
   ConversationMessagesResponse,
   CreateMcpConnectorBody,
@@ -1071,6 +1076,22 @@ export const useGithubConnector = (teamId: string | undefined, enabled: boolean)
     enabled: enabled && teamId !== undefined,
   });
 
+export const useComposioApps = (teamId: string | undefined, enabled: boolean) =>
+  useQuery({
+    queryKey: ['composioApps', teamId],
+    queryFn: () => api.get<ComposioApps>(`/api/teams/${teamId}/mcp-connectors/composio`),
+    enabled: enabled && teamId !== undefined,
+  });
+
+export interface ParsedMcpPaste {
+  label?: string;
+  slug?: string;
+  url?: string;
+  headers?: Record<string, string>;
+  command?: string;
+  args?: string[];
+}
+
 export const skillsQuery = (teamId: string | undefined) => ({
   queryKey: ['skills', teamId] as const,
   queryFn: () => unwrapRpc(rpcClient.api.skills.$get({ query: { teamId } })),
@@ -1394,6 +1415,7 @@ export function useApiMutations(teamId: string | undefined) {
       ['mcpConnectors', teamId],
       ['githubConnector', teamId],
       ['mcpServers', teamId],
+      ['composioApps', teamId],
     ]);
   };
   const invalidateSecretScope = () => {
@@ -2231,6 +2253,32 @@ export function useApiMutations(teamId: string | undefined) {
           }),
         ),
       onSuccess: invalidateMcpScope,
+    }),
+    saveComposioKey: useMutation({
+      meta: { action: '保存 Composio 密钥' },
+      mutationFn: (body: ComposioKeyBody) =>
+        api.put<ComposioConfigured>(`/api/teams/${teamId}/mcp-connectors/composio/key`, body),
+      onSuccess: invalidateMcpScope,
+    }),
+    deleteComposioKey: useMutation({
+      meta: { action: '移除 Composio 密钥' },
+      mutationFn: () =>
+        api.del<ComposioConfigured>(`/api/teams/${teamId}/mcp-connectors/composio/key`),
+      onSuccess: invalidateMcpScope,
+    }),
+    connectComposioApp: useMutation({
+      meta: { action: '连接 Composio 应用' },
+      mutationFn: (body: ComposioConnectBody) =>
+        api.post<ComposioAuthorizeResponse>(
+          `/api/teams/${teamId}/mcp-connectors/composio/connect`,
+          body,
+        ),
+      onSuccess: invalidateMcpScope,
+    }),
+    parseMcpPaste: useMutation({
+      meta: { action: '解析粘贴配置' },
+      mutationFn: (text: string) =>
+        api.post<ParsedMcpPaste>(`/api/teams/${teamId}/mcp-servers/parse-paste`, { text }),
     }),
     createSecret: useMutation({
       meta: { action: '保存密钥' },
