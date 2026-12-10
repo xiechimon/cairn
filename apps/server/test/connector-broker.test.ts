@@ -11,10 +11,16 @@ import {
 import { HttpError } from '../src/lib/errors.js';
 import { answerProposal, dispatchActionWakes } from '../src/services/action-proposals.js';
 import {
+  assertBrokerUrlSafe,
   type ConnectorBrokerDeps,
   type ConnectorCallContext,
   connectorToolDefsForTeam,
+  createOpenApiConnectorRunner,
+  createTokenBrokerFetch,
   executeConnectorToolCall,
+  OFFICIAL_SAAS_MCP_ENDPOINTS,
+  type OpenApiOperation,
+  sanitizeBrokerText,
 } from '../src/services/connector-broker.js';
 import { newMcpOAuthState } from '../src/services/mcp-servers.js';
 import { fakeMcp, insertConnector } from './fake-mcp-connector.js';
@@ -542,5 +548,239 @@ describe('executeConnectorToolCall dispatch', () => {
     ]);
     expect(defs.some((d) => d.name === 'connector_cairn-mail__send')).toBe(false);
     s.dispose();
+  });
+});
+
+describe('P1-3 Dual-Mode Zero-Credential SaaS Token Broker', () => {
+  const publicDns = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  test('injects last-hop Bearer token from SecretBox, strips caller auth, and redacts errors', async () => {
+    const { s } = world();
+    const secretToken = 'lin_api_super_secret_token_999';
+    const cipher = s.secretBox.seal(secretToken);
+    let capturedAuth: string | null = null;
+    let capturedRedirect: RequestInit['redirect'];
+
+    const brokerFetch = createTokenBrokerFetch({
+      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
+      dnsLookupFn: publicDns,
+      fetchImpl: async (_input, init) => {
+        capturedAuth = new Headers(init?.headers).get('authorization');
+        capturedRedirect = init?.redirect;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    const res = await brokerFetch(OFFICIAL_SAAS_MCP_ENDPOINTS.linear, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer spoofed_caller_token', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(res.status).toBe(200);
+    expect(capturedAuth).toBe(`Bearer ${secretToken}`);
+    expect(capturedRedirect).toBe('manual');
+
+    // Error redaction strips literal token and auth headers
+    const failingFetch = createTokenBrokerFetch({
+      secretSource: { kind: 'sealed', box: s.secretBox, cipher },
+      dnsLookupFn: publicDns,
+      fetchImpl: async () => {
+        throw new Error(`network failure with Authorization: Bearer ${secretToken}`);
+      },
+    });
+    await expect(failingFetch(OFFICIAL_SAAS_MCP_ENDPOINTS.stripe)).rejects.toSatisfy(
+      (err: unknown) => {
+        expect(err).toBeInstanceOf(HttpError);
+        expect((err as HttpError).message).not.toContain(secretToken);
+        expect((err as HttpError).message).toContain('[REDACTED]');
+        return true;
+      },
+    );
+
+    expect(sanitizeBrokerText(`Authorization: Bearer ${secretToken}`, [secretToken])).not.toContain(
+      secretToken,
+    );
+    s.dispose();
+  });
+
+  test('blocks SSRF loopback, private CIDRs, link-local metadata, IPv6 ULA, and non-allowlisted hosts', async () => {
+    const blockedUrls = [
+      'https://127.0.0.1/mcp',
+      'https://10.0.0.5/mcp',
+      'https://172.16.0.10/mcp',
+      'https://192.168.1.1/mcp',
+      'https://169.254.169.254/latest/meta-data',
+      'https://[::1]/mcp',
+      'https://[fc00::1]/mcp',
+      'https://localhost/mcp',
+      'http://mcp.linear.app/mcp',
+      'https://evil.example.com/mcp',
+    ];
+    for (const url of blockedUrls) {
+      await expect(assertBrokerUrlSafe(url, { dnsLookupFn: publicDns })).rejects.toBeInstanceOf(
+        HttpError,
+      );
+    }
+
+    // DNS resolving to private IP is also blocked
+    await expect(
+      assertBrokerUrlSafe(OFFICIAL_SAAS_MCP_ENDPOINTS.github, {
+        dnsLookupFn: async () => [{ address: '10.1.2.3', family: 4 }],
+      }),
+    ).rejects.toBeInstanceOf(HttpError);
+
+    // allowPrivateForTest only works when fetchImpl is injected
+    await expect(
+      assertBrokerUrlSafe('http://127.0.0.1:4000/mcp', {
+        allowPrivateForTest: true,
+        hasTestFetch: false,
+      }),
+    ).rejects.toBeInstanceOf(HttpError);
+
+    const allowed = await assertBrokerUrlSafe('http://127.0.0.1:4000/mcp', {
+      allowPrivateForTest: true,
+      hasTestFetch: true,
+      allowedHosts: ['127.0.0.1'],
+    });
+    expect(allowed.hostname).toBe('127.0.0.1');
+  });
+
+  test('OpenAPI curated subset mode (<= 15 ops) exposes typed tools and validates schema before auth hop', async () => {
+    const { s } = world();
+    let secretResolves = 0;
+    let fetchCalls = 0;
+    const ops: OpenApiOperation[] = [
+      {
+        operationId: 'createIssue',
+        method: 'POST',
+        path: '/teams/{teamId}/issues',
+        summary: 'Create a Linear issue',
+        parametersSchema: {
+          type: 'object',
+          required: ['teamId'],
+          properties: { teamId: { type: 'string', minLength: 2 } },
+        },
+        requestBodySchema: {
+          type: 'object',
+          required: ['title'],
+          additionalProperties: false,
+          properties: {
+            title: { type: 'string', minLength: 1 },
+            priority: { type: 'integer', minimum: 0, maximum: 4 },
+          },
+        },
+      },
+    ];
+
+    const runner = createOpenApiConnectorRunner({
+      id: 'linear-rest',
+      name: 'Linear',
+      baseUrl: 'https://api.linear.app/v1',
+      operations: ops,
+      secretSource: {
+        kind: 'resolver',
+        ref: 'LINEAR_KEY',
+        resolve: () => {
+          secretResolves += 1;
+          return 'lin_test_key';
+        },
+      },
+      dnsLookupFn: publicDns,
+      fetchImpl: async (url, init) => {
+        fetchCalls += 1;
+        expect(String(url)).toBe('https://api.linear.app/v1/teams/ENG/issues');
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer lin_test_key');
+        return new Response(JSON.stringify({ id: 'ISS-1' }), { status: 201 });
+      },
+    });
+
+    expect(runner.mode).toBe('curated');
+    expect(runner.listTools().map((t) => t.name)).toEqual(['createIssue']);
+
+    // Invalid body rejected BEFORE secret resolution or fetch
+    await expect(
+      runner.executeTool('createIssue', { params: { teamId: 'ENG' }, body: { title: '' } }),
+    ).rejects.toBeInstanceOf(HttpError);
+    expect(secretResolves).toBe(0);
+    expect(fetchCalls).toBe(0);
+
+    // Valid call resolves secret at last hop and executes
+    const out = await runner.executeTool('createIssue', {
+      params: { teamId: 'ENG' },
+      body: { title: 'Fix broker', priority: 1 },
+    });
+    expect(JSON.parse(out)).toEqual({ id: 'ISS-1' });
+    expect(secretResolves).toBe(1);
+    expect(fetchCalls).toBe(1);
+    s.dispose();
+  });
+
+  test('OpenAPI 3-meta-tool dynamic mode (> 15 ops) exposes api_list/describe/call and validates body', async () => {
+    const ops: OpenApiOperation[] = Array.from({ length: 18 }, (_, idx) => ({
+      operationId: `op_${idx + 1}`,
+      method: idx === 0 ? ('POST' as const) : ('GET' as const),
+      path: `/items/${idx + 1}`,
+      summary: `Operation ${idx + 1}`,
+      ...(idx === 0
+        ? {
+            requestBodySchema: {
+              type: 'object',
+              required: ['name'],
+              properties: { name: { type: 'string', minLength: 1 } },
+            },
+          }
+        : {}),
+    }));
+
+    let fetchCalls = 0;
+    const runner = createOpenApiConnectorRunner({
+      id: 'notion-rest',
+      name: 'Notion',
+      baseUrl: 'https://api.notion.com/v1',
+      operations: ops,
+      secretSource: {
+        kind: 'resolver',
+        ref: 'NOTION_TOKEN',
+        resolve: () => 'ntn_secret_abc',
+      },
+      dnsLookupFn: publicDns,
+      fetchImpl: async (_url, init) => {
+        fetchCalls += 1;
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer ntn_secret_abc');
+        return new Response(JSON.stringify({ created: true }), { status: 200 });
+      },
+    });
+
+    expect(runner.mode).toBe('dynamic');
+    expect(runner.listTools().map((t) => t.name)).toEqual([
+      'api_list_operations',
+      'api_describe_operation',
+      'api_call_operation',
+    ]);
+
+    const listed = JSON.parse(
+      await runner.executeTool('api_list_operations', { method: 'POST' }),
+    ) as { total: number; operations: Array<{ operationId: string }> };
+    expect(listed.total).toBe(1);
+    expect(listed.operations[0]?.operationId).toBe('op_1');
+
+    const described = JSON.parse(
+      await runner.executeTool('api_describe_operation', { operationId: 'op_1' }),
+    ) as OpenApiOperation;
+    expect(described.path).toBe('/items/1');
+
+    // Invalid body rejected before fetch
+    await expect(
+      runner.executeTool('api_call_operation', { operationId: 'op_1', body: {} }),
+    ).rejects.toBeInstanceOf(HttpError);
+    expect(fetchCalls).toBe(0);
+
+    // Valid call succeeds
+    const res = await runner.executeTool('api_call_operation', {
+      operationId: 'op_1',
+      body: { name: 'Roadmap' },
+    });
+    expect(JSON.parse(res)).toEqual({ created: true });
+    expect(fetchCalls).toBe(1);
   });
 });

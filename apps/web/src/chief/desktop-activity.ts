@@ -24,13 +24,40 @@ function useDialogOpen(enabled: boolean): boolean {
   return open;
 }
 
+function countUnsentDrafts(): number {
+  let count = 0;
+  for (const el of document.querySelectorAll('textarea')) {
+    if (el.value.trim() !== '') count += 1;
+  }
+  return count;
+}
+
+function useUnsentDraftCount(enabled: boolean): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const sync = (): void => setCount(countUnsentDrafts());
+    sync();
+    document.addEventListener('input', sync, true);
+    return () => document.removeEventListener('input', sync, true);
+  }, [enabled]);
+  return count;
+}
+
 export function useDesktopActivityReport(): void {
   const bridge = desktopActivity();
   const { live, teamId } = useLiveData();
   const threads = useChiefThreads(teamId, live && bridge !== null);
-  const turnInFlight = (threads.data ?? []).some(threadTurnInFlight);
+  const activeAgentTurns = (threads.data ?? []).filter(threadTurnInFlight).length;
+  const turnInFlight = activeAgentTurns > 0;
   const dialogOpen = useDialogOpen(bridge !== null);
+  const unsentDraftCount = useUnsentDraftCount(bridge !== null);
   useEffect(() => {
-    bridge?.report({ turnInFlight, dialogOpen });
-  }, [bridge, turnInFlight, dialogOpen]);
+    bridge?.report({
+      turnInFlight,
+      dialogOpen,
+      activeAgentTurns,
+      unsentDraftCount,
+    });
+  }, [bridge, turnInFlight, dialogOpen, activeAgentTurns, unsentDraftCount]);
 }

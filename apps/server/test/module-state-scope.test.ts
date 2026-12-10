@@ -71,6 +71,15 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/oar-worker-wake-coalesce.ts:pendingCoalesceTimers':
     'per-thread sibling-active coalesce debounce timers keyed on unique threadIds; cleared on flush and by clearWorkerWakeCoalesceTimers()',
   'apps/server/src/services/scheduler.ts:LIVE_OAR_WORKER_STATUSES': 'constant lookup table',
+  'apps/server/src/services/connector-broker.ts:BLOCKED_HOSTNAMES': 'constant lookup table',
+  'apps/server/src/services/connector-broker.ts:SENSITIVE_HEADER_NAMES': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:DIRECT_COMMAND_EXECUTABLES':
+    'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:FORBIDDEN_SHELL_EXECUTABLES':
+    'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:FORBIDDEN_SHELL_FLAGS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:SENSITIVE_HEADER_KEYS': 'constant lookup table',
+  'apps/server/src/services/mcp-paste-parser.ts:SENSITIVE_QUERY_KEYS': 'constant lookup table',
 };
 
 function sources(dir: string): string[] {

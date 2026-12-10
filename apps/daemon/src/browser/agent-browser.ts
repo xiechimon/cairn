@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type BrowserActionBody,
   type BrowserSecretGrantItem,
   COMPUTER_IMAGE_MAX_BASE64_CHARS,
   type ComputerImage,
@@ -551,6 +552,71 @@ async function withScreenshot(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+export async function runAgentBrowserAction(
+  action: BrowserActionBody,
+  options: Pick<AgentBrowserRunOptions, 'session' | 'install' | 'cairnOrigins' | 'signal' | 'exec'>,
+): Promise<{ ok: boolean; error?: string }> {
+  const next = async (): Promise<{ ok: boolean; error?: string }> => {
+    options.signal.throwIfAborted();
+    const session = agentBrowserSessionName(options.session);
+    const exec = options.exec ?? execAgentBrowser;
+    const args: string[] = ['--session', session];
+    switch (action.action) {
+      case 'open': {
+        const url = cleanAddress(action.url);
+        if (url === null) return { ok: false, error: 'invalid url' };
+        if (options.cairnOrigins && (await isCairnPage(url, options.cairnOrigins))) {
+          return { ok: false, error: 'refused cairn origin' };
+        }
+        args.push('open', url);
+        break;
+      }
+      case 'back':
+        args.push('back');
+        break;
+      case 'forward':
+        args.push('forward');
+        break;
+      case 'reload':
+        args.push('reload');
+        break;
+      case 'tab_new': {
+        args.push('tab', 'new');
+        const url = cleanAddress(action.url);
+        if (
+          url !== null &&
+          (!options.cairnOrigins || !(await isCairnPage(url, options.cairnOrigins)))
+        ) {
+          args.push(url);
+        }
+        break;
+      }
+      case 'tab_select':
+        if (!action.target) return { ok: false, error: 'missing tab target' };
+        args.push('tab', action.target);
+        break;
+      case 'tab_close':
+        args.push('tab', 'close');
+        if (action.target) args.push(action.target);
+        break;
+    }
+    const res = await exec(options.install, args, {
+      timeoutMs: 15_000,
+      signal: options.signal,
+    });
+    return res.exitCode === 0
+      ? { ok: true }
+      : { ok: false, error: res.stderr.trim() || 'browser action failed' };
+  };
+  const mine = (turns.get(options.session) ?? Promise.resolve()).then(next, next);
+  turns.set(options.session, mine);
+  const leave = () => {
+    if (turns.get(options.session) === mine) turns.delete(options.session);
+  };
+  mine.then(leave, leave);
+  return mine;
 }
 
 export function runAgentBrowserTool(

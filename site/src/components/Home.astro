@@ -120,12 +120,16 @@ const jsonLd = JSON.stringify({
     <link rel="preload" as="image" href={zh ? '/img/home/laptop.avif' : '/img/home/laptop-en.avif'} type="image/avif" fetchpriority="high" />
     <style is:inline set:html={homeCss}></style>
     <script type="application/ld+json" set:html={jsonLd}></script>
-    <script is:inline>
+    <script is:inline define:vars={{ lang }}>
       (() => {
+        let langPref = null;
         try {
-          const lang = location.pathname === '/' && localStorage.getItem('cairn-lang');
-          if (lang === 'zh') location.replace('/zh-cn/');
+          langPref = localStorage.getItem('cairn-lang');
         } catch {}
+        const browserZh = (navigator.language || '').toLowerCase().startsWith('zh');
+        if (lang === 'en' && langPref !== 'en' && (langPref === 'zh' || browserZh)) {
+          location.replace(`/zh-cn/${location.search}${location.hash}`);
+        }
       })();
     </script>
   </head>

@@ -257,6 +257,8 @@ const INFERRED_ROUTES = [
   'GET /api/machines/{id}/workspaces/reclaimable',
   'GET /api/schedules/{id}/runs',
   'POST /api/oar/sessions/{id}/handoff',
+  'POST /api/teams/{id}/mcp-servers/parse-paste',
+  'POST /api/teams/{teamId}/computers/{computerId}/browser-action',
 ];
 
 const CORE_ROUTES = [

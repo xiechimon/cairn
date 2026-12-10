@@ -14,6 +14,43 @@ export {
   startHostToolsBridge,
 } from './mcp.js';
 export * from './mcp-bridge.js';
+export type {
+  GatedResultOutput,
+  McpResultGateOptions,
+  QueryResultArgs,
+  QueryResultToolDescriptor,
+  StoredMcpResult,
+} from './mcp-result-gate.js';
+export {
+  DEFAULT_MAX_CACHE_BYTES,
+  DEFAULT_MAX_RESULT_BYTES,
+  DEFAULT_SAMPLE_MAX_BYTES,
+  McpResultGate,
+  McpResultGateError,
+  QUERY_RESULT_TOOL_DESCRIPTOR,
+  QUERY_RESULT_TOOL_NAME,
+  summarizeResultShape,
+  utf8SliceByBytes,
+} from './mcp-result-gate.js';
+export type {
+  BuildToolsListInput,
+  McpToolAnnotations,
+  McpToolDescriptor,
+  ToolEconomyCandidate,
+  ToolEconomyOptions,
+  ToolSearchMatch,
+} from './mcp-tool-economy.js';
+export {
+  buildEconomyToolsList,
+  DEFAULT_MAX_DIRECT_SCHEMA_BYTES,
+  DEFAULT_MAX_DIRECT_TOOLS,
+  isClaudeCodeClient,
+  MCP_CALL_TOOL_DESCRIPTOR,
+  MCP_CALL_TOOL_NAME,
+  MCP_SEARCH_TOOLS_DESCRIPTOR,
+  MCP_SEARCH_TOOLS_NAME,
+  searchToolsBm25f,
+} from './mcp-tool-economy.js';
 export type { OarAppendRecords, OarPumpSleep, OarStreamRecordPumpOptions } from './record-pump.js';
 export * from './record-pump.js';
 export { httpStatusOf, isTerminalOarAppendError } from './record-pump.js';

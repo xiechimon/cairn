@@ -1,0 +1,301 @@
+export interface McpToolAnnotations {
+  readonly title?: string;
+  readonly readOnlyHint?: boolean;
+  readonly destructiveHint?: boolean;
+  readonly idempotentHint?: boolean;
+  readonly openWorldHint?: boolean;
+  readonly [key: string]: unknown;
+}
+
+export const DEFAULT_MAX_DIRECT_TOOLS = 20;
+export const DEFAULT_MAX_DIRECT_SCHEMA_BYTES = 30 * 1024;
+export const MCP_SEARCH_TOOLS_NAME = 'mcp_search_tools';
+export const MCP_CALL_TOOL_NAME = 'mcp_call_tool';
+
+export interface ToolEconomyOptions {
+  /** Enable dual-path on-demand MCP tool loading (default true). */
+  readonly enabled?: boolean;
+  /** Maximum direct tools before non-Claude clients switch to search/call meta-tools (default 20). */
+  readonly maxDirectTools?: number;
+  /** Maximum serialized `tools/list` schema bytes before non-Claude clients switch to meta-tools (default 30KB). */
+  readonly maxDirectSchemaBytes?: number;
+}
+
+export interface ToolEconomyCandidate {
+  readonly name: string;
+  readonly description?: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly annotations?: McpToolAnnotations;
+  readonly alwaysLoad?: boolean;
+}
+
+export interface McpToolDescriptor {
+  readonly name: string;
+  readonly description?: string;
+  readonly inputSchema: { type: 'object'; [key: string]: unknown };
+  readonly annotations?: McpToolAnnotations;
+  readonly _meta?: Record<string, unknown>;
+}
+
+export interface ToolSearchMatch {
+  readonly name: string;
+  readonly description?: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly score: number;
+}
+
+export function isClaudeCodeClient(clientName: string | undefined): boolean {
+  return clientName !== undefined && /claude/i.test(clientName);
+}
+
+function tokenizeText(text: string): string[] {
+  if (text === '') return [];
+  const expanded = text.replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+  return expanded
+    .split(/[^a-zA-Z0-9]+/)
+    .map((token) => token.toLowerCase())
+    .filter((token) => token.length > 0);
+}
+
+function schemaPropertyKeys(inputSchema: Readonly<Record<string, unknown>>): string[] {
+  const props = inputSchema.properties;
+  if (typeof props !== 'object' || props === null || Array.isArray(props)) return [];
+  return Object.keys(props);
+}
+
+function termFrequencies(tokens: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const token of tokens) {
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+  return counts;
+}
+
+interface IndexedTool {
+  readonly tool: ToolEconomyCandidate;
+  readonly nameTokens: readonly string[];
+  readonly descTokens: readonly string[];
+  readonly propTokens: readonly string[];
+  readonly nameTf: ReadonlyMap<string, number>;
+  readonly descTf: ReadonlyMap<string, number>;
+  readonly propTf: ReadonlyMap<string, number>;
+}
+
+const BM25F_K1 = 1.2;
+const BM25F_B = 0.75;
+const FIELD_WEIGHT_NAME = 3.0;
+const FIELD_WEIGHT_PROPS = 2.0;
+const FIELD_WEIGHT_DESC = 1.5;
+
+/**
+ * Scores permitted tools against `query` using exact-match boosts plus BM25F
+ * across tool `name`, `description`, and `inputSchema.properties` keys.
+ */
+export function searchToolsBm25f(
+  tools: readonly ToolEconomyCandidate[],
+  query: string,
+  limit = 8,
+): ToolSearchMatch[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  const queryTokens = Array.from(new Set(tokenizeText(query)));
+  if (normalizedQuery === '' || queryTokens.length === 0 || tools.length === 0) {
+    return [];
+  }
+
+  const indexed: IndexedTool[] = tools.map((tool) => {
+    const nameTokens = tokenizeText(tool.name);
+    const descTokens = tokenizeText(tool.description ?? '');
+    const propTokens = schemaPropertyKeys(tool.inputSchema).flatMap(tokenizeText);
+    return {
+      tool,
+      nameTokens,
+      descTokens,
+      propTokens,
+      nameTf: termFrequencies(nameTokens),
+      descTf: termFrequencies(descTokens),
+      propTf: termFrequencies(propTokens),
+    };
+  });
+
+  const n = indexed.length;
+  const avgNameLen = Math.max(
+    1,
+    indexed.reduce((sum, item) => sum + item.nameTokens.length, 0) / n,
+  );
+  const avgDescLen = Math.max(
+    1,
+    indexed.reduce((sum, item) => sum + item.descTokens.length, 0) / n,
+  );
+  const avgPropLen = Math.max(
+    1,
+    indexed.reduce((sum, item) => sum + item.propTokens.length, 0) / n,
+  );
+
+  const docFreq = new Map<string, number>();
+  for (const term of queryTokens) {
+    let df = 0;
+    for (const item of indexed) {
+      if (item.nameTf.has(term) || item.descTf.has(term) || item.propTf.has(term)) {
+        df += 1;
+      }
+    }
+    docFreq.set(term, df);
+  }
+
+  const matches: ToolSearchMatch[] = [];
+  for (const item of indexed) {
+    let score = 0;
+    const lowerName = item.tool.name.toLowerCase();
+    if (lowerName === normalizedQuery) {
+      score += 100;
+    } else if (lowerName.includes(normalizedQuery)) {
+      score += 10;
+    }
+
+    const nameNorm = 1 - BM25F_B + BM25F_B * (item.nameTokens.length / avgNameLen);
+    const descNorm = 1 - BM25F_B + BM25F_B * (item.descTokens.length / avgDescLen);
+    const propNorm = 1 - BM25F_B + BM25F_B * (item.propTokens.length / avgPropLen);
+
+    for (const term of queryTokens) {
+      const tfName = (item.nameTf.get(term) ?? 0) / nameNorm;
+      const tfDesc = (item.descTf.get(term) ?? 0) / descNorm;
+      const tfProp = (item.propTf.get(term) ?? 0) / propNorm;
+      const weightedTf =
+        FIELD_WEIGHT_NAME * tfName + FIELD_WEIGHT_DESC * tfDesc + FIELD_WEIGHT_PROPS * tfProp;
+      if (weightedTf <= 0) continue;
+
+      const df = docFreq.get(term) ?? 0;
+      const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+      score += idf * ((weightedTf * (BM25F_K1 + 1)) / (weightedTf + BM25F_K1));
+    }
+
+    if (score > 0) {
+      matches.push({
+        name: item.tool.name,
+        ...(item.tool.description !== undefined ? { description: item.tool.description } : {}),
+        inputSchema: item.tool.inputSchema,
+        score: Number(score.toFixed(4)),
+      });
+    }
+  }
+
+  const clampedLimit = Math.min(20, Math.max(1, Math.floor(limit)));
+  matches.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return matches.slice(0, clampedLimit);
+}
+
+export const MCP_SEARCH_TOOLS_DESCRIPTOR: McpToolDescriptor = {
+  name: MCP_SEARCH_TOOLS_NAME,
+  description:
+    'Search available MCP tools by name, description, or parameter names to discover schemas before calling mcp_call_tool.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: {
+        type: 'string',
+        description: 'Search query (tool name, keywords, or argument names).',
+      },
+      limit: {
+        type: 'number',
+        description: 'Maximum number of matching tools to return (default 8, max 20).',
+      },
+    },
+    required: ['query'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true },
+};
+
+export const MCP_CALL_TOOL_DESCRIPTOR: McpToolDescriptor = {
+  name: MCP_CALL_TOOL_NAME,
+  description:
+    'Invoke a permitted MCP tool discovered via mcp_search_tools by exact name and arguments object.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      name: {
+        type: 'string',
+        description: 'Exact name of the tool to invoke.',
+      },
+      arguments: {
+        type: 'object',
+        description: 'Arguments object matching the target tool inputSchema.',
+      },
+    },
+    required: ['name'],
+    additionalProperties: false,
+  },
+};
+
+function formatToolDescriptor(
+  tool: ToolEconomyCandidate,
+  withAnthropicAlwaysLoad: boolean,
+): McpToolDescriptor {
+  return {
+    name: tool.name,
+    ...(tool.description !== undefined ? { description: tool.description } : {}),
+    inputSchema: tool.inputSchema as { type: 'object'; [key: string]: unknown },
+    ...(tool.annotations !== undefined ? { annotations: tool.annotations } : {}),
+    ...(withAnthropicAlwaysLoad && tool.alwaysLoad === true
+      ? { _meta: { 'anthropic/alwaysLoad': true } }
+      : {}),
+  };
+}
+
+export interface BuildToolsListInput {
+  readonly permittedTools: readonly ToolEconomyCandidate[];
+  readonly clientName: string | undefined;
+  readonly economy: ToolEconomyOptions | undefined;
+  readonly queryResultTool: ToolEconomyCandidate;
+  readonly hasStoredResults: boolean;
+}
+
+/**
+ * Computes the `tools/list` response for the active MCP client:
+ * - Claude Code (`/claude/i`): returns all permitted tools, tagging `alwaysLoad` tools with `_meta['anthropic/alwaysLoad']`.
+ * - Non-Claude CLI over threshold (`count > maxDirectTools` or `schemaBytes >= maxDirectSchemaBytes`):
+ *   returns only `alwaysLoad` tools + `mcp_search_tools` + `mcp_call_tool` + `query_result`.
+ * - Otherwise: returns all permitted tools directly (plus `query_result` once a result has been gated).
+ */
+export function buildEconomyToolsList(input: BuildToolsListInput): McpToolDescriptor[] {
+  const enabled = input.economy?.enabled !== false;
+  const maxDirectTools = input.economy?.maxDirectTools ?? DEFAULT_MAX_DIRECT_TOOLS;
+  const maxDirectSchemaBytes =
+    input.economy?.maxDirectSchemaBytes ?? DEFAULT_MAX_DIRECT_SCHEMA_BYTES;
+
+  const directTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, false));
+
+  if (!enabled) {
+    return input.hasStoredResults
+      ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
+      : directTools;
+  }
+
+  if (isClaudeCodeClient(input.clientName)) {
+    const claudeTools = input.permittedTools.map((tool) => formatToolDescriptor(tool, true));
+    const overThreshold =
+      input.permittedTools.length > maxDirectTools ||
+      Buffer.byteLength(JSON.stringify(directTools), 'utf8') >= maxDirectSchemaBytes;
+    if (input.hasStoredResults || overThreshold) {
+      claudeTools.push(formatToolDescriptor(input.queryResultTool, true));
+    }
+    return claudeTools;
+  }
+
+  const serializedBytes = Buffer.byteLength(JSON.stringify(directTools), 'utf8');
+  if (input.permittedTools.length > maxDirectTools || serializedBytes >= maxDirectSchemaBytes) {
+    const alwaysLoadTools = input.permittedTools
+      .filter((tool) => tool.alwaysLoad === true)
+      .map((tool) => formatToolDescriptor(tool, false));
+    return [
+      ...alwaysLoadTools,
+      MCP_SEARCH_TOOLS_DESCRIPTOR,
+      MCP_CALL_TOOL_DESCRIPTOR,
+      formatToolDescriptor(input.queryResultTool, false),
+    ];
+  }
+
+  return input.hasStoredResults
+    ? [...directTools, formatToolDescriptor(input.queryResultTool, false)]
+    : directTools;
+}

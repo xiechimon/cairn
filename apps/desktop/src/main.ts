@@ -8,6 +8,12 @@ import {
 } from '@cairn/shared/shell-env';
 import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, shell } from 'electron';
 import { stopAntigravityLogin } from './antigravity-auth.js';
+import {
+  readCachedShellEnv,
+  runParallelDesktopBoot,
+  SHELL_ENV_CACHE_FILE,
+  writeCachedShellEnv,
+} from './boot-pipeline.js';
 import { BOOT_SPLASH_ACTIONS, bootSplashHtml } from './boot-splash-page.js';
 import {
   activeConnectionOf,
@@ -233,7 +239,7 @@ desktopRuntime.onStartHealthWatch = startHealthWatch;
 async function boot(): Promise<void> {
   const userData = app.getPath('userData');
   let guard: VersionGuard | null = null;
-  if (!BACKGROUND_LAUNCH) openBootSplash(userData);
+  const shellEnvCachePath = join(userData, SHELL_ENV_CACHE_FILE);
   try {
     captureMainConsole();
     try {
@@ -241,126 +247,186 @@ async function boot(): Promise<void> {
     } catch {
       console.warn('Could not clean abandoned credential profiles');
     }
-    const discoveredShell = await discoverShellEnvironment({
-      env: process.env,
-      cachePath: join(userData, 'shell-environment-cache.json'),
-      onWarn: (message) => console.warn(message),
-      onRefresh: (refreshed) => {
-        desktopRuntime.desktopShellEnv = refreshed.patch;
-        applyShellEnvironment(process.env, refreshed.patch, process.platform);
+
+    type BootServerContext = {
+      origin: string;
+      ownerToken: string;
+      activeConn: ReturnType<typeof activeConnectionOf>;
+    };
+
+    const bootResult = await runParallelDesktopBoot<
+      ReturnType<typeof readCachedShellEnv>,
+      BootServerContext | null
+    >({
+      prepareWindowShell: () => {
+        const backgroundColor = nativeTheme.shouldUseDarkColors ? '#1b1c1b' : '#e7e6e1';
+        if (!BACKGROUND_LAUNCH) {
+          openBootSplash(userData);
+          const splash = desktopRuntime.bootSplashWindow;
+          return {
+            backgroundColor,
+            reveal: () => {
+              if (splash !== null && !splash.isDestroyed() && !splash.isVisible()) {
+                splash.show();
+              }
+            },
+          };
+        }
+        return { backgroundColor, reveal: () => {} };
       },
-    });
-    desktopRuntime.desktopShellEnv = discoveredShell.patch;
-    applyShellEnvironment(process.env, discoveredShell.patch, process.platform);
-    process.env[SHELL_ENV_RESOLVED_VAR] = '1';
-    const preLaunchUpdateState = readUpdateState(updateStatePath(userData));
-    const bundleVersionChanged =
-      preLaunchUpdateState.knownVersion !== null &&
-      preLaunchUpdateState.knownVersion !== app.getVersion();
-    if ((await settleLaunch(userData, restartApp)) === 'relaunch') return;
-    const notice = takeRollbackNotice(userData);
-    guard = armVersionGuard(userData, restartApp);
-    desktopRuntime.activeGuard = guard;
-    const residentUpdatedAt = preLaunchUpdateState.installed?.at ?? notice?.at ?? null;
-    const otelEnvPath = join(userData, 'otel.env');
-    const otelEnv = desktopOtelEnv(otelEnvPath, console.error);
-    const otelFile = otelEnv.CAIRN_OTEL_ENDPOINT === undefined ? null : otelEnvPath;
-    desktopRuntime.serverOtelFile = otelFile;
-    desktopRuntime.otelHeaderLogSecrets.push(...otelHeaderSecrets(otelEnv.CAIRN_OTEL_HEADERS));
+      seedCachedShellEnv: () => {
+        const cachedPatch = readCachedShellEnv(shellEnvCachePath);
+        desktopRuntime.desktopShellEnv = cachedPatch;
+        applyShellEnvironment(process.env, cachedPatch, process.platform);
+        process.env[SHELL_ENV_RESOLVED_VAR] = '1';
+        return cachedPatch;
+      },
+      refreshShellEnvInBackground: async () => {
+        const discoveredShell = await discoverShellEnvironment({
+          env: process.env,
+          cachePath: join(userData, 'shell-environment-cache.json'),
+          onWarn: (message) => console.warn(message),
+          onRefresh: (refreshed) => {
+            desktopRuntime.desktopShellEnv = refreshed.patch;
+            applyShellEnvironment(process.env, refreshed.patch, process.platform);
+            writeCachedShellEnv(shellEnvCachePath, refreshed.patch);
+          },
+        });
+        desktopRuntime.desktopShellEnv = discoveredShell.patch;
+        applyShellEnvironment(process.env, discoveredShell.patch, process.platform);
+        writeCachedShellEnv(shellEnvCachePath, discoveredShell.patch);
+      },
+      onBackgroundError: (error) => {
+        console.warn('Background shell environment refresh failed:', messageOf(error));
+      },
+      startEmbeddedServer: async () => {
+        const preLaunchUpdateState = readUpdateState(updateStatePath(userData));
+        const bundleVersionChanged =
+          preLaunchUpdateState.knownVersion !== null &&
+          preLaunchUpdateState.knownVersion !== app.getVersion();
+        if ((await settleLaunch(userData, restartApp)) === 'relaunch') return null;
+        const notice = takeRollbackNotice(userData);
+        guard = armVersionGuard(userData, restartApp);
+        desktopRuntime.activeGuard = guard;
+        const residentUpdatedAt = preLaunchUpdateState.installed?.at ?? notice?.at ?? null;
+        const otelEnvPath = join(userData, 'otel.env');
+        const otelEnv = desktopOtelEnv(otelEnvPath, console.error);
+        const otelFile = otelEnv.CAIRN_OTEL_ENDPOINT === undefined ? null : otelEnvPath;
+        desktopRuntime.serverOtelFile = otelFile;
+        desktopRuntime.otelHeaderLogSecrets.push(...otelHeaderSecrets(otelEnv.CAIRN_OTEL_HEADERS));
 
-    const catalog = readConnectionCatalog(userData);
-    const activeConn = activeConnectionOf(catalog);
-    const heldRepair = readUpdateState(updateStatePath(userData)).repair ?? null;
-    if (
-      activeConn.kind === 'local' &&
-      heldRepair !== null &&
-      heldRepair.replacement === null &&
-      (app.getVersion() === heldRepair.failedVersion ||
-        app.getVersion() === readUpdateState(updateStatePath(userData)).blocked?.version)
-    ) {
-      appendUpdateLog(
-        userData,
-        `not starting a local server from ${app.getVersion()} while its failed update is held`,
-      );
-      await keepUpdaterAgent(userData);
-      desktopRuntime.quitting = true;
-      const copy = couldNotStartCopy(await windowLocale(), heldRepair.reason);
-      dialog.showErrorBox(copy.title, copy.detail);
-      app.exit(1);
-      return;
-    }
+        const catalog = readConnectionCatalog(userData);
+        const activeConn = activeConnectionOf(catalog);
+        const heldRepair = readUpdateState(updateStatePath(userData)).repair ?? null;
+        if (
+          activeConn.kind === 'local' &&
+          heldRepair !== null &&
+          heldRepair.replacement === null &&
+          (app.getVersion() === heldRepair.failedVersion ||
+            app.getVersion() === readUpdateState(updateStatePath(userData)).blocked?.version)
+        ) {
+          appendUpdateLog(
+            userData,
+            `not starting a local server from ${app.getVersion()} while its failed update is held`,
+          );
+          await keepUpdaterAgent(userData);
+          desktopRuntime.quitting = true;
+          const copy = couldNotStartCopy(await windowLocale(), heldRepair.reason);
+          dialog.showErrorBox(copy.title, copy.detail);
+          app.exit(1);
+          return null;
+        }
 
-    const { origin, ownerToken, attachedToResident, localCandidateHomes } =
-      await resolveBootConnection({
-        userData,
-        activeConn,
-        bundleVersionChanged,
-        residentUpdatedAt,
-        otelFile,
-        guard,
-      });
+        const { origin, ownerToken, attachedToResident, localCandidateHomes } =
+          await resolveBootConnection({
+            userData,
+            activeConn,
+            bundleVersionChanged,
+            residentUpdatedAt,
+            otelFile,
+            guard,
+          });
 
-    const baseRunnerHome = runnerHome();
-    const activeRunnerHome = runnerHomeForConnection(
-      activeConn.id === LOCAL_CONNECTION_ID
-        ? localRunnerHome(baseRunnerHome, join(userData, 'runner-home'), origin)
-        : baseRunnerHome,
-      userData,
-      activeConn.id,
-    );
-    desktopRuntime.currentRunnerHome = activeRunnerHome;
-    const runnerControls = startRunnerManager({
-      userData,
-      origin,
-      ownerToken,
-      otelFile,
-      activeConn,
-      activeRunnerHome,
+        const baseRunnerHome = runnerHome();
+        const activeRunnerHome = runnerHomeForConnection(
+          activeConn.id === LOCAL_CONNECTION_ID
+            ? localRunnerHome(baseRunnerHome, join(userData, 'runner-home'), origin)
+            : baseRunnerHome,
+          userData,
+          activeConn.id,
+        );
+        desktopRuntime.currentRunnerHome = activeRunnerHome;
+        const runnerControls = startRunnerManager({
+          userData,
+          origin,
+          ownerToken,
+          otelFile,
+          activeConn,
+          activeRunnerHome,
+        });
+        desktopRuntime.tray = showTray(origin, {
+          connectionLabel:
+            activeConn.kind === 'local' ? null : activeConn.name || new URL(origin).host,
+          runner: runnerControls.runnerState,
+          setRunner: runnerControls.setRunner,
+          stepsInFlight: () => trayStepsInFlight(activeRunnerHome),
+          hosts: () => hostMenuEntries(app.getPath('userData')),
+          switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
+        });
+        registerHostIpc({
+          userData,
+          origin,
+          otelFile,
+          activeConn,
+          attachedToResident,
+          localCandidateHomes,
+          restartForSwitch,
+          switchDesktopHost,
+        });
+        serveUpdates(origin, notice, ownerToken, activeConn.kind, {
+          restartApp,
+          hostMenuEntries,
+          switchDesktopHost,
+        });
+        serveNotifications(origin);
+        servePageActivity(origin);
+        serveOwnComputer(origin, activeRunnerHome);
+        watchIdleUpdate(activeRunnerHome);
+        return { origin, ownerToken, activeConn };
+      },
+      paintReadyWindow: (_shell, serverResult) => {
+        if (serverResult === null) return;
+        const restore = takeRelaunchWindow();
+        if (restore !== null || !BACKGROUND_LAUNCH) openWindow(serverResult.origin, restore);
+        closeBootSplash();
+      },
+      postPaintProbes: [
+        () => removeLeftoverUpdates(),
+        async () => {
+          const serverResult = bootResult.server;
+          if (serverResult !== null) {
+            startLocalVersionPolling(
+              serverResult.activeConn,
+              serverResult.origin,
+              serverResult.ownerToken,
+            );
+            if (
+              desktopRuntime.server === null &&
+              readUpdateState(updateStatePath(userData)).repair == null
+            ) {
+              confirmAfterBoot(guard);
+            }
+          }
+          await keepUpdaterAgent(userData);
+        },
+      ],
     });
-    desktopRuntime.tray = showTray(origin, {
-      connectionLabel: activeConn.kind === 'local' ? null : activeConn.name || new URL(origin).host,
-      runner: runnerControls.runnerState,
-      setRunner: runnerControls.setRunner,
-      stepsInFlight: () => trayStepsInFlight(activeRunnerHome),
-      hosts: () => hostMenuEntries(app.getPath('userData')),
-      switchHost: (id) => switchDesktopHost(app.getPath('userData'), id),
-    });
-    registerHostIpc({
-      userData,
-      origin,
-      otelFile,
-      activeConn,
-      attachedToResident,
-      localCandidateHomes,
-      restartForSwitch,
-      switchDesktopHost,
-    });
-    void removeLeftoverUpdates();
-    serveUpdates(origin, notice, ownerToken, activeConn.kind, {
-      restartApp,
-      hostMenuEntries,
-      switchDesktopHost,
-    });
-    startLocalVersionPolling(activeConn, origin, ownerToken);
-    serveNotifications(origin);
-    servePageActivity(origin);
-    serveOwnComputer(origin, activeRunnerHome);
-    watchIdleUpdate(activeRunnerHome);
-    const restore = takeRelaunchWindow();
-    if (restore !== null || !BACKGROUND_LAUNCH) openWindow(origin, restore);
-    closeBootSplash();
-    if (
-      desktopRuntime.server === null &&
-      readUpdateState(updateStatePath(userData)).repair == null
-    ) {
-      confirmAfterBoot(guard);
-    }
-    void keepUpdaterAgent(userData);
   } catch (error) {
     const reason = messageOf(error);
-    if (guard !== null) {
-      await guard.step('boot-failed', reason);
-      if (guard.rollingBack()) return;
+    const activeGuard = guard ?? desktopRuntime.activeGuard;
+    if (activeGuard !== null) {
+      await activeGuard.step('boot-failed', reason);
+      if (activeGuard.rollingBack()) return;
     }
     desktopRuntime.server?.process.kill();
     if (!BACKGROUND_LAUNCH && showBootRecovery(userData, reason)) return;

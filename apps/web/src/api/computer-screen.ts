@@ -1,4 +1,4 @@
-import type { ComputerControlLease, ComputerScreenKind } from '@cairn/shared';
+import type { BrowserActionBody, ComputerControlLease, ComputerScreenKind } from '@cairn/shared';
 import { api } from './client.js';
 
 export interface OpenedComputerScreen {
@@ -45,6 +45,17 @@ export function releaseComputerControl(
   return api.del<{ released: true }>(`/api/teams/${teamId}/computers/${computerId}/control`, {
     leaseId,
   });
+}
+
+export function sendBrowserAction(
+  teamId: string,
+  computerId: string,
+  body: BrowserActionBody,
+): Promise<{ ok: true }> {
+  return api.post<{ ok: true }>(
+    `/api/teams/${teamId}/computers/${computerId}/browser-action`,
+    body,
+  );
 }
 
 export function computerScreenWsUrl(path: string): string {

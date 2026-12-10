@@ -226,25 +226,46 @@ export function watchIdleUpdate(runnerHomePath: string): void {
   const used = (): void => watch.cairnUsed(Date.now());
   app.on('browser-window-focus', used);
   app.on('browser-window-blur', used);
+  let lastHoldLog: string | null = null;
   const tick = (): void => {
     const current = desktopRuntime.updater;
     if (current === null) return;
     const state = current.state();
+    const stepsInFlight = desktopRuntime.runner === null ? 0 : runnerStepsInFlight(runnerHomePath);
+    const inputIdleMs = powerMonitor.getSystemIdleTime() * 1000;
+    const page = desktopRuntime.pageActivity;
+    const activityCensus = {
+      activeAgentTurns: page?.activeAgentTurns ?? (page?.turnInFlight === true ? 1 : 0),
+      liveLocalPtys: (page?.liveLocalPtys ?? 0) + stepsInFlight,
+      unsentDraftCount: page?.unsentDraftCount ?? 0,
+      systemIdleTimeMs: inputIdleMs,
+    };
     const verdict = watch.sample({
       now: Date.now(),
       ready: state.status === 'ready',
       guardSettled: desktopRuntime.activeGuard === null || desktopRuntime.activeGuard.settled(),
       locked: powerMonitor.getSystemIdleState(1) === 'locked',
-      inputIdleMs: powerMonitor.getSystemIdleTime() * 1000,
+      inputIdleMs,
       cairnFocused: BrowserWindow.getFocusedWindow() !== null,
-      turnInFlight: desktopRuntime.pageActivity?.turnInFlight === true,
-      dialogOpen:
-        desktopRuntime.openMessageBoxes > 0 || desktopRuntime.pageActivity?.dialogOpen === true,
-      stepsInFlight: desktopRuntime.runner === null ? 0 : runnerStepsInFlight(runnerHomePath),
+      turnInFlight: page?.turnInFlight === true,
+      dialogOpen: desktopRuntime.openMessageBoxes > 0 || page?.dialogOpen === true,
+      stepsInFlight,
       remoteRequested: desktopRuntime.hostIdleState.remoteRequested,
       serverBusy: desktopRuntime.hostIdleState.serverBusy,
+      activityCensus,
     });
-    if (!verdict.apply || state.status !== 'ready') return;
+    if (!verdict.apply) {
+      if (state.status === 'ready' && lastHoldLog !== verdict.hold) {
+        lastHoldLog = verdict.hold;
+        appendUpdateLog(
+          app.getPath('userData'),
+          `holding ${state.version} (${verdict.hold}; turns=${activityCensus.activeAgentTurns}, ptys=${activityCensus.liveLocalPtys}, drafts=${activityCensus.unsentDraftCount})`,
+        );
+      }
+      return;
+    }
+    if (state.status !== 'ready') return;
+    lastHoldLog = null;
     appendUpdateLog(
       app.getPath('userData'),
       `applying ${state.version} while the user is away (${verdict.trigger})`,

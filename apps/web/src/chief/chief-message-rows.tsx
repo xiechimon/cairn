@@ -1,15 +1,26 @@
 import {
   formatModelDisplayName,
+  type MachineRecord,
   type RunnerOfflineContent,
   type StepQueueBlocked,
   serverText,
   serverTextOrNull,
 } from '@cairn/shared';
+import { QueryClientContext } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { CircleAlert, CircleStop } from 'lucide-react';
-import { type CSSProperties, memo, type ReactNode, useContext, useSyncExternalStore } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { Link } from 'react-router';
-import { useMachines } from '../api/hooks.js';
+import { machinesQuery, registeredMachines, useMachines } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { relativeTime } from '../board/rel-time.js';
 import { reportStatusWord } from '../board/status-words.js';
@@ -480,34 +491,42 @@ function RunnerOfflineRow({ notice }: { notice: RunnerOfflineContent }) {
   );
 }
 
-function TurnMachines({
-  ids,
-  children,
-}: {
-  ids: string[] | undefined;
-  children: (machine: string | undefined) => ReactNode;
-}) {
-  return ids === undefined ? (
-    children(undefined)
-  ) : (
-    <TurnMachineNames ids={ids}>{children}</TurnMachineNames>
-  );
-}
-
-function TurnMachineNames({
-  ids,
-  children,
-}: {
-  ids: string[];
-  children: (machine: string | undefined) => ReactNode;
-}) {
+function useResolvedTurnMachines(ids: readonly string[] | undefined): string | undefined {
+  const client = useContext(QueryClientContext);
   const { live, teamId } = useLiveData();
-  const machines = useMachines(teamId, live).data ?? [];
-  const names = ids.flatMap((id) => {
-    const found = machines.find((m) => m.id === id);
-    return found === undefined ? [] : [machineDisplayName(found)];
-  });
-  return children(names.length > 0 ? names.join(' → ') : undefined);
+  const hasIds = ids !== undefined && ids.length > 0;
+
+  useEffect(() => {
+    if (client !== undefined && live && teamId !== undefined && hasIds) {
+      void client.ensureQueryData(machinesQuery(teamId));
+    }
+  }, [client, live, teamId, hasIds]);
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (client === undefined || !hasIds || teamId === undefined) {
+        return () => {};
+      }
+      return client.getQueryCache().subscribe(onStoreChange);
+    },
+    [client, hasIds, teamId],
+  );
+
+  const getSnapshot = (): string | undefined => {
+    if (client === undefined || !hasIds || teamId === undefined) return undefined;
+    const raw = client.getQueryData<MachineRecord[]>(['machines', teamId]);
+    if (raw === undefined) return undefined;
+    const machines = registeredMachines(raw);
+    const resolved = ids
+      .flatMap((id) => {
+        const found = machines.find((m) => m.id === id);
+        return found === undefined ? [] : [machineDisplayName(found)];
+      })
+      .join(' → ');
+    return resolved === '' ? undefined : resolved;
+  };
+
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 function MachineFallbackNote({
@@ -547,10 +566,20 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
   const { t, locale } = useI18n();
   const highlightedSource = useContext(ReplySourceHighlightContext);
   const cardFailure = useContext(CardFailureContext);
+  const hasStreamingText =
+    item.kind === 'streaming' &&
+    item.blocked !== true &&
+    item.text !== undefined &&
+    item.text !== '';
+  const hadStreamedTextRef = useRef(false);
+  if (hasStreamingText) hadStreamedTextRef.current = true;
+  else if (item.kind !== 'streaming' && item.kind !== 'robot') hadStreamedTextRef.current = false;
+  const robotMachineIds = item.kind === 'robot' ? item.machineIds : undefined;
+  const resolvedMachine = useResolvedTurnMachines(robotMachineIds);
   const morphRowRef = useTypingToReplyMorph(
-    item.kind === 'streaming' && item.blocked !== true
+    item.kind === 'streaming' && item.blocked !== true && !hasStreamingText
       ? 'typing'
-      : item.kind === 'robot'
+      : hasStreamingText || item.kind === 'robot'
         ? 'reply'
         : 'other',
   );
@@ -750,7 +779,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         </Message>
       </MessageScrollerItem>
     );
-  if (item.kind === 'streaming') {
+  if (item.kind === 'streaming' && !hasStreamingText) {
     if (item.blocked === true) {
       const blocked = splitBlockedNotice(t(item.label, item.labelVars));
       return (
@@ -773,39 +802,13 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         </MessageScrollerItem>
       );
     }
-    if (item.text !== undefined && item.text !== '') {
-      return (
-        <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
-          <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
-            <MessageContent
-              ref={morphRowRef}
-              className={BUBBLE_COL_CLS}
-              data-testid="chief-msg-col"
-            >
-              <TaskTrunk todoIds={started} live ready={glancesReady} />
-              <div
-                data-testid="chief-streaming-text"
-                className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
-              >
-                <ChatMarkdown
-                  text={item.text}
-                  bubbles
-                  run={runAttr(joinsPrev || started.length > 0, joinsNext)}
-                  surface={(children, surfaceRun) => (
-                    <MessageBubble side="coordinator" run={surfaceRun} className="max-w-full">
-                      {children}
-                    </MessageBubble>
-                  )}
-                />
-              </div>
-            </MessageContent>
-          </Message>
-        </MessageScrollerItem>
-      );
-    }
     return (
       <MessageScrollerItem style={SCROLLER_ITEM_STYLE}>
-        <Message className={messageRowCls(joinsPrev)} data-testid="chief-msg">
+        <Message
+          className={messageRowCls(joinsPrev && started.length === 0)}
+          data-testid="chief-msg"
+          data-run={runAttr(joinsPrev, joinsNext)}
+        >
           <MessageContent ref={morphRowRef} className={BUBBLE_COL_CLS} data-testid="chief-msg-col">
             <TaskTrunk todoIds={started} live ready={glancesReady} />
             <LiveRow
@@ -819,50 +822,66 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       </MessageScrollerItem>
     );
   }
-  const markdown =
-    item.plain !== undefined
-      ? (serverTextOrNull(locale, item.plain.key, item.plain.vars) ??
-        t(item.plain.key, item.plain.vars))
-      : item.markdown;
-  const whole = markdown ?? robotText(item);
+  const robotItem = item.kind === 'robot' ? item : null;
+  const markdown = hasStreamingText
+    ? item.text
+    : robotItem?.plain !== undefined
+      ? (serverTextOrNull(locale, robotItem.plain.key, robotItem.plain.vars) ??
+        t(robotItem.plain.key, robotItem.plain.vars))
+      : robotItem?.markdown;
+  const whole = hasStreamingText
+    ? (item.text ?? '')
+    : (markdown ?? (robotItem !== null ? robotText(robotItem) : ''));
   const fallbackResolved =
-    item.fallbackModel != null ? resolveModelClientEntry(item.fallbackModel) : null;
+    robotItem?.fallbackModel != null ? resolveModelClientEntry(robotItem.fallbackModel) : null;
   const fallbackNote =
-    item.fallbackModel != null && fallbackResolved !== null ? (
+    robotItem?.fallbackModel != null && fallbackResolved !== null ? (
       <span data-testid="chief-fallback-note" className="inline-flex items-center gap-1">
         <ModelMark modelId={fallbackResolved.modelId} provider={fallbackResolved.provider} />
         <span>
-          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(item.fallbackModel) })}
+          {t('由备用模型 {model} 回答', { model: formatModelDisplayName(robotItem.fallbackModel) })}
         </span>
       </span>
     ) : undefined;
   const sourceHighlighted =
-    highlightedSource !== null && highlightedSource.sourceMessageId === item.id;
+    robotItem !== null &&
+    highlightedSource !== null &&
+    highlightedSource.sourceMessageId === robotItem.id;
   const quoted = highlightedSource?.quote ?? '';
-  const actions: MessageActions = { at: item.createdAt, text: whole };
-  const hasBody = whole.trim() !== '';
+  const actions: MessageActions =
+    robotItem === null
+      ? { text: whole }
+      : {
+          at: robotItem.createdAt,
+          text: whole,
+          ...(resolvedMachine !== undefined ? { machine: resolvedMachine } : {}),
+        };
+  const hasBody = hasStreamingText || whole.trim() !== '';
   const pureHtmlAttachment =
-    markdown != null && /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(markdown.trim());
+    robotItem !== null &&
+    markdown != null &&
+    /^!\[[^\]\n]*\]\(attachment:[^)\s]+\.html?\)$/i.test(markdown.trim());
+  const animateEnter = robotItem !== null && entering && !hadStreamedTextRef.current;
   const replyRun = runAttr(joinsPrev && started.length === 0, joinsNext);
   const bubble =
     markdown != null ? (
       <div
-        data-testid="chief-reply"
+        data-testid={hasStreamingText ? 'chief-streaming-text' : 'chief-reply'}
         data-run={replyRun}
         className={`relative w-fit max-w-full has-[[data-full-width=true]]:w-full font-sans ${CHAT_BODY_CLS} text-(--foreground)`}
-        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+        {...(robotItem?.id != null ? { [REPLY_SOURCE_ATTR]: robotItem.id } : {})}
       >
         <ChatMarkdown
           text={markdown}
-          fileMessageId={item.workspaceFileLinks === true ? item.id : undefined}
-          filePaths={item.workspaceFilePaths}
+          fileMessageId={robotItem?.workspaceFileLinks === true ? robotItem.id : undefined}
+          filePaths={robotItem?.workspaceFilePaths}
           bubbles
           run={replyRun}
           surface={(children, surfaceRun) => (
             <MessageBubble
               side="coordinator"
               run={surfaceRun}
-              className={cn('max-w-full', entering && 'reply-enter')}
+              className={cn('max-w-full', animateEnter && 'reply-enter')}
             >
               {children}
             </MessageBubble>
@@ -877,25 +896,25 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
         side="coordinator"
         run={replyRun}
         data-testid="chief-reply"
-        {...(item.id != null ? { [REPLY_SOURCE_ATTR]: item.id } : {})}
+        {...(robotItem?.id != null ? { [REPLY_SOURCE_ATTR]: robotItem.id } : {})}
       >
         <div
           data-slot="reply-bubble"
           data-testid="chief-reply-bubble"
           className={cn(
             'rounded-sm data-reply-highlight:bg-(--reply-bubble-highlight)',
-            entering && 'reply-enter',
+            animateEnter && 'reply-enter',
           )}
           {...(sourceHighlighted ? { [REPLY_HIGHLIGHT_ATTR]: '' } : {})}
         >
-          {(item.paragraphs ?? []).map((p, j) => (
+          {(robotItem?.paragraphs ?? []).map((p, j) => (
             <p key={j} className={j > 0 ? 'mt-3' : undefined}>
               <Segments segments={p} />
             </p>
           ))}
-          {item.bullets != null && item.bullets.length > 0 && (
+          {robotItem?.bullets != null && robotItem.bullets.length > 0 && (
             <ul className="mt-1 list-disc ps-5">
-              {item.bullets.map((b, j) => (
+              {robotItem.bullets.map((b, j) => (
                 <li key={`b${j}`}>
                   <Segments segments={b} />
                 </li>
@@ -906,7 +925,7 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
       </MessageBubble>
     );
   return (
-    <MessageScrollerItem messageId={item.id} style={SCROLLER_ITEM_STYLE}>
+    <MessageScrollerItem messageId={robotItem?.id} style={SCROLLER_ITEM_STYLE}>
       <Message
         className={messageRowCls(joinsPrev && started.length === 0)}
         data-testid="chief-msg"
@@ -919,22 +938,19 @@ export const ChiefStreamRow = memo(function ChiefStreamRow({
           }
           data-testid="chief-msg-col"
         >
-          <TaskTrunk todoIds={started} live={false} ready={glancesReady} />
+          <TaskTrunk todoIds={started} live={hasStreamingText} ready={glancesReady} />
           {hasBody &&
             (pureHtmlAttachment ? (
               bubble
             ) : (
-              <TurnMachines ids={item.machineIds}>
-                {(machine) => (
-                  <MessageMeta
-                    side="coordinator"
-                    actions={machine === undefined ? actions : { ...actions, machine }}
-                    note={fallbackNote}
-                  >
-                    {bubble}
-                  </MessageMeta>
-                )}
-              </TurnMachines>
+              <MessageMeta
+                side="coordinator"
+                streaming={hasStreamingText}
+                actions={actions}
+                note={fallbackNote}
+              >
+                {bubble}
+              </MessageMeta>
             ))}
         </MessageContent>
       </Message>

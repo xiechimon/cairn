@@ -1,0 +1,577 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { describe, expect, test } from 'vitest';
+import { type HostToolDefinition, startHostToolsBridge } from '../src/mcp.js';
+import { runStdioMcpBridge } from '../src/mcp-bridge.js';
+import { McpResultGate, QUERY_RESULT_TOOL_NAME } from '../src/mcp-result-gate.js';
+import {
+  MCP_CALL_TOOL_NAME,
+  MCP_SEARCH_TOOLS_NAME,
+  searchToolsBm25f,
+} from '../src/mcp-tool-economy.js';
+
+interface JsonRpcMessage {
+  jsonrpc: '2.0';
+  id?: number | string | null;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), prefix));
+}
+
+function cleanupTempDir(path: string): void {
+  rmSync(path, { recursive: true, force: true });
+}
+
+function createStdioPeer() {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const waiters = new Map<string, (message: JsonRpcMessage) => void>();
+  const early = new Map<string, JsonRpcMessage>();
+  const notifications: JsonRpcMessage[] = [];
+  let buffer = '';
+  output.setEncoding('utf8');
+  output.on('data', (chunk: string) => {
+    buffer += chunk;
+    for (;;) {
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) break;
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (line === '') continue;
+      const message = JSON.parse(line) as JsonRpcMessage;
+      if (message.id === undefined || message.id === null) {
+        notifications.push(message);
+        continue;
+      }
+      const key = String(message.id);
+      const waiter = waiters.get(key);
+      if (waiter === undefined) early.set(key, message);
+      else {
+        waiters.delete(key);
+        waiter(message);
+      }
+    }
+  });
+  return {
+    input,
+    output,
+    notifications,
+    send(message: JsonRpcMessage): void {
+      input.write(`${JSON.stringify(message)}\n`);
+    },
+    async response(id: number | string): Promise<JsonRpcMessage> {
+      const key = String(id);
+      const ready = early.get(key);
+      if (ready !== undefined) {
+        early.delete(key);
+        return ready;
+      }
+      return await new Promise<JsonRpcMessage>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`no response for ${key}`)), 5_000);
+        waiters.set(key, (message) => {
+          clearTimeout(timer);
+          resolve(message);
+        });
+      });
+    },
+    end(): void {
+      input.end();
+    },
+  };
+}
+
+async function initializePeer(
+  peer: ReturnType<typeof createStdioPeer>,
+  clientName: string,
+): Promise<JsonRpcMessage> {
+  peer.send({
+    jsonrpc: '2.0',
+    id: 'init',
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: clientName, version: '1.0.0' },
+    },
+  });
+  const initResponse = await peer.response('init');
+  peer.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  return initResponse;
+}
+
+function makeDummyTools(count: number, alwaysLoadNames = new Set<string>()): HostToolDefinition[] {
+  return Array.from({ length: count }, (_, idx) => {
+    const name = `tool_${String(idx + 1).padStart(2, '0')}`;
+    return {
+      name,
+      description: `Synthetic tool number ${idx + 1}`,
+      alwaysLoad: alwaysLoadNames.has(name),
+      annotations: { readOnlyHint: true },
+      inputSchema: {
+        type: 'object',
+        properties: { value: { type: 'string' } },
+        required: ['value'],
+        additionalProperties: false,
+      },
+      invoke: (args) => `${name}:${String(args.value)}`,
+    };
+  });
+}
+
+describe('P1-1 dual-path MCP tool economy', () => {
+  test('tags alwaysLoad tools with anthropic/alwaysLoad for Claude Code clients', async () => {
+    const directory = tempDir('oar-economy-claude-');
+    const tools = makeDummyTools(25, new Set(['tool_01', 'tool_15']));
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'claude-session',
+      tools,
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      const init = await initializePeer(peer, 'claude-code');
+      expect(init.error).toBeUndefined();
+      expect(init.result).toMatchObject({
+        capabilities: { tools: { listChanged: false } },
+      });
+
+      peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      const listed = await peer.response('list');
+      expect(listed.error).toBeUndefined();
+      const listedTools = (listed.result as { tools: Array<Record<string, unknown>> }).tools;
+      expect(listedTools.length).toBe(26); // 25 tools + query_result
+
+      const tool01 = listedTools.find((t) => t.name === 'tool_01');
+      const tool02 = listedTools.find((t) => t.name === 'tool_02');
+      const tool15 = listedTools.find((t) => t.name === 'tool_15');
+      const queryResult = listedTools.find((t) => t.name === QUERY_RESULT_TOOL_NAME);
+
+      expect(tool01?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+      expect(tool15?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+      expect(tool02?._meta).toBeUndefined();
+      expect(queryResult?._meta).toEqual({ 'anthropic/alwaysLoad': true });
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('switches non-Claude CLI over maxDirectTools to fixed meta-tools without list_changed', async () => {
+    const directory = tempDir('oar-economy-nonclaude-');
+    const tools: HostToolDefinition[] = [
+      ...makeDummyTools(22, new Set(['tool_01'])),
+      {
+        name: 'github_create_issue',
+        description: 'Create a GitHub issue in a repository',
+        annotations: { destructiveHint: true },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            repo: { type: 'string' },
+            title: { type: 'string' },
+            issueBody: { type: 'string' },
+          },
+          required: ['repo', 'title'],
+          additionalProperties: false,
+        },
+        invoke: (args) => ({ created: `${String(args.repo)}:${String(args.title)}` }),
+      },
+      {
+        name: 'get_secret',
+        description: 'Read a session secret',
+        annotations: { readOnlyHint: true },
+        inputSchema: {
+          type: 'object',
+          properties: { name: { type: 'string' } },
+          required: ['name'],
+          additionalProperties: false,
+        },
+        invoke: (args) => `secret:${String(args.name)}`,
+      },
+    ];
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'codex-session',
+      acl: {
+        allowedSecretNames: new Set(['GITHUB_TOKEN']),
+      },
+      tools,
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      await initializePeer(peer, 'codex-cli');
+      peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      const listed = await peer.response('list');
+      const listedTools = (listed.result as { tools: Array<{ name: string }> }).tools;
+      expect(listedTools.map((t) => t.name)).toEqual([
+        'tool_01',
+        MCP_SEARCH_TOOLS_NAME,
+        MCP_CALL_TOOL_NAME,
+        QUERY_RESULT_TOOL_NAME,
+      ]);
+
+      // Search by schema property name (`issueBody`) and keyword
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'search',
+        method: 'tools/call',
+        params: {
+          name: MCP_SEARCH_TOOLS_NAME,
+          arguments: { query: 'github issueBody', limit: 3 },
+        },
+      });
+      const searchRes = await peer.response('search');
+      expect(searchRes.error).toBeUndefined();
+      const searchPayload = JSON.parse(
+        (searchRes.result as { content: Array<{ text: string }> }).content[0]?.text ?? '{}',
+      ) as { matches: Array<{ name: string; score: number }> };
+      expect(searchPayload.matches[0]?.name).toBe('github_create_issue');
+
+      // Dispatch via mcp_call_tool
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-meta',
+        method: 'tools/call',
+        params: {
+          name: MCP_CALL_TOOL_NAME,
+          arguments: {
+            name: 'github_create_issue',
+            arguments: { repo: 'cairn', title: 'P1' },
+          },
+        },
+      });
+      const callMetaRes = await peer.response('call-meta');
+      expect(callMetaRes.error).toBeUndefined();
+      expect(
+        JSON.parse(
+          (callMetaRes.result as { content: Array<{ text: string }> }).content[0]?.text ?? '{}',
+        ),
+      ).toEqual({ created: 'cairn:P1' });
+
+      // Enforce secret ACL through mcp_call_tool
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-forbidden-secret',
+        method: 'tools/call',
+        params: {
+          name: MCP_CALL_TOOL_NAME,
+          arguments: { name: 'get_secret', arguments: { name: 'OPENAI_API_KEY' } },
+        },
+      });
+      expect((await peer.response('call-forbidden-secret')).error).toBeDefined();
+
+      // Direct tools/call by exact name still works
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'call-direct',
+        method: 'tools/call',
+        params: { name: 'tool_02', arguments: { value: 'direct-ok' } },
+      });
+      const directRes = await peer.response('call-direct');
+      expect(directRes.error).toBeUndefined();
+      expect((directRes.result as { content: Array<{ text: string }> }).content[0]?.text).toBe(
+        'tool_02:direct-ok',
+      );
+
+      // Never emit notifications/tools/list_changed
+      const listChanged = peer.notifications.filter(
+        (n) => n.method === 'notifications/tools/list_changed',
+      );
+      expect(listChanged).toEqual([]);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('triggers deferred meta-tools when serialized schema bytes >= maxDirectSchemaBytes', async () => {
+    const directory = tempDir('oar-economy-bytes-');
+    const bigDescription = 'x'.repeat(12 * 1024);
+    const tools: HostToolDefinition[] = [
+      {
+        name: 'heavy_a',
+        description: bigDescription,
+        inputSchema: { type: 'object', properties: {} },
+        invoke: () => 'a',
+      },
+      {
+        name: 'heavy_b',
+        description: bigDescription,
+        inputSchema: { type: 'object', properties: {} },
+        invoke: () => 'b',
+      },
+      {
+        name: 'heavy_c',
+        description: bigDescription,
+        inputSchema: { type: 'object', properties: {} },
+        invoke: () => 'c',
+      },
+    ];
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'bytes-session',
+      tools,
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      await initializePeer(peer, 'opencode');
+      peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      const listed = await peer.response('list');
+      const names = (listed.result as { tools: Array<{ name: string }> }).tools.map((t) => t.name);
+      expect(names).toEqual([MCP_SEARCH_TOOLS_NAME, MCP_CALL_TOOL_NAME, QUERY_RESULT_TOOL_NAME]);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+
+  test('BM25F + exact-match ranking prioritizes exact tool name and respects enabled=false', async () => {
+    const candidates = [
+      {
+        name: 'list_files',
+        description: 'List files in directory',
+        inputSchema: { type: 'object', properties: { path: { type: 'string' } } },
+      },
+      {
+        name: 'search_files',
+        description: 'Search files by pattern',
+        inputSchema: { type: 'object', properties: { pattern: { type: 'string' } } },
+      },
+    ];
+    const matches = searchToolsBm25f(candidates, 'search_files');
+    expect(matches[0]?.name).toBe('search_files');
+    expect(matches[0]?.score ?? 0).toBeGreaterThan(matches[1]?.score ?? 0);
+
+    const directory = tempDir('oar-economy-disabled-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'disabled-session',
+      tools: makeDummyTools(22),
+      toolEconomy: { enabled: false },
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      await initializePeer(peer, 'codex-cli');
+      peer.send({ jsonrpc: '2.0', id: 'list', method: 'tools/list' });
+      const listed = await peer.response('list');
+      expect((listed.result as { tools: unknown[] }).tools.length).toBe(22);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+});
+
+describe('P1-2 8KB MCP result gate + LRU + query_result', () => {
+  test('passes <=8KB responses through and gates >8KB JSON/text with 3-level shape and <=2KB UTF-8 sample', () => {
+    const gate = new McpResultGate();
+
+    const small = 'hello'.repeat(100);
+    expect(gate.gate('echo', small)).toEqual({ gated: false, text: small });
+    expect(gate.size).toBe(0);
+
+    const largeJson = JSON.stringify({
+      meta: { total: 200, source: 'cairn' },
+      items: Array.from({ length: 150 }, (_, i) => ({
+        id: i + 1,
+        status: i % 2 === 0 ? 'open' : 'closed',
+        nested: { deep: { leaf: `值-${i}` } },
+      })),
+    });
+    expect(Buffer.byteLength(largeJson, 'utf8')).toBeGreaterThan(8192);
+
+    const gatedJson = gate.gate('list_items', largeJson);
+    expect(gatedJson.gated).toBe(true);
+    expect(gatedJson.resultId).toBeDefined();
+
+    const preview = JSON.parse(gatedJson.text) as {
+      truncated: boolean;
+      resultId: string;
+      totalBytes: number;
+      format: string;
+      shape: {
+        meta: Record<string, unknown>;
+        items: { type: string; length: number; itemShape: Record<string, unknown> };
+      };
+      sample: string;
+      hint: string;
+    };
+    expect(preview.truncated).toBe(true);
+    expect(preview.format).toBe('json');
+    expect(preview.totalBytes).toBe(Buffer.byteLength(largeJson, 'utf8'));
+    expect(Buffer.byteLength(preview.sample, 'utf8')).toBeLessThanOrEqual(2048);
+    expect(preview.sample.includes('\uFFFD')).toBe(false);
+    expect(preview.shape.items.type).toBe('array');
+    expect(preview.shape.items.length).toBe(150);
+
+    // JMESPath query: filter + projection
+    const openIds = JSON.parse(
+      gate.query({
+        resultId: preview.resultId,
+        jmespath: "items[?status=='open'].id | [0:3]",
+      }),
+    );
+    expect(openIds).toEqual([1, 3, 5]);
+
+    // Text gating + line/contains query
+    const largeText = Array.from(
+      { length: 400 },
+      (_, i) => `line ${i + 1}: ${'A'.repeat(25)}`,
+    ).join('\n');
+    const gatedText = gate.gate('read_log', largeText);
+    const textPreview = JSON.parse(gatedText.text) as {
+      format: string;
+      shape: { lineCount: number };
+    };
+    expect(textPreview.format).toBe('text');
+    expect(textPreview.shape.lineCount).toBe(400);
+
+    const filtered = gate.query({
+      resultId: gatedText.resultId ?? '',
+      startLine: 10,
+      endLine: 25,
+      contains: 'line 15:',
+    });
+    expect(filtered).toContain('line 15:');
+    expect(filtered.split('\n').length).toBe(1);
+  });
+
+  test('evicts oldest entries when byte-bounded LRU budget is exceeded and caps query_result at 8KB', () => {
+    const gate = new McpResultGate({ maxResultBytes: 8192, maxCacheBytes: 22_000 });
+    const payload = (tag: string) => JSON.stringify({ tag, data: 'x'.repeat(9_000) });
+
+    const r1 = gate.gate('t1', payload('first'));
+    const r2 = gate.gate('t2', payload('second'));
+    const id1 = r1.resultId ?? '';
+    const id2 = r2.resultId ?? '';
+    expect(gate.has(id1)).toBe(true);
+    expect(gate.has(id2)).toBe(true);
+
+    // Touch r1 so r2 becomes the least recently used
+    expect(gate.query({ resultId: id1, jmespath: 'tag' })).toBe('first');
+
+    const r3 = gate.gate('t3', payload('third'));
+    const id3 = r3.resultId ?? '';
+    expect(gate.has(id1)).toBe(true);
+    expect(gate.has(id2)).toBe(false);
+    expect(gate.has(id3)).toBe(true);
+    expect(gate.cachedBytes).toBeLessThanOrEqual(22_000);
+
+    // Querying the full >8KB field must be capped at <= 8192 bytes
+    const capped = gate.query({ resultId: id3, jmespath: 'data' });
+    expect(Buffer.byteLength(capped, 'utf8')).toBeLessThanOrEqual(8192);
+    expect(JSON.parse(capped)).toMatchObject({ truncated: true, resultId: id3 });
+  });
+
+  test('gates >8KB tool outputs end-to-end over MCP bridge and exposes query_result', async () => {
+    const directory = tempDir('oar-gate-e2e-');
+    const bridge = await startHostToolsBridge({
+      directory,
+      sessionId: 'gate-e2e',
+      tools: [
+        {
+          name: 'fetch_records',
+          annotations: { readOnlyHint: true },
+          inputSchema: { type: 'object', properties: {} },
+          invoke: () => ({
+            records: Array.from({ length: 200 }, (_, i) => ({
+              id: i + 1,
+              name: `item-${i + 1}`,
+              active: i % 10 === 0,
+            })),
+          }),
+        },
+      ],
+    });
+    const peer = createStdioPeer();
+    const running = runStdioMcpBridge({
+      socketPath: bridge.socketPath,
+      input: peer.input,
+      output: peer.output,
+    });
+    try {
+      await initializePeer(peer, 'generic-cli');
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'fetch',
+        method: 'tools/call',
+        params: { name: 'fetch_records', arguments: {} },
+      });
+      const fetchRes = await peer.response('fetch');
+      expect(fetchRes.error).toBeUndefined();
+      const envelope = JSON.parse(
+        (fetchRes.result as { content: Array<{ text: string }> }).content[0]?.text ?? '{}',
+      ) as { truncated: boolean; resultId: string };
+      expect(envelope.truncated).toBe(true);
+
+      // Subsequent tools/list exposes query_result
+      peer.send({ jsonrpc: '2.0', id: 'list-after', method: 'tools/list' });
+      const listAfter = await peer.response('list-after');
+      const names = (listAfter.result as { tools: Array<{ name: string }> }).tools.map(
+        (t) => t.name,
+      );
+      expect(names).toContain(QUERY_RESULT_TOOL_NAME);
+
+      // Query via query_result
+      peer.send({
+        jsonrpc: '2.0',
+        id: 'query',
+        method: 'tools/call',
+        params: {
+          name: QUERY_RESULT_TOOL_NAME,
+          arguments: {
+            resultId: envelope.resultId,
+            jmespath: 'records[?active].name | [0:3]',
+          },
+        },
+      });
+      const queryRes = await peer.response('query');
+      expect(queryRes.error).toBeUndefined();
+      expect(
+        JSON.parse(
+          (queryRes.result as { content: Array<{ text: string }> }).content[0]?.text ?? '[]',
+        ),
+      ).toEqual(['item-1', 'item-11', 'item-21']);
+    } finally {
+      peer.end();
+      await running;
+      await bridge.close();
+      cleanupTempDir(directory);
+    }
+  });
+});

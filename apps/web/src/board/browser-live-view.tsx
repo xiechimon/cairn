@@ -26,6 +26,13 @@ export interface BrowserViewport {
   height: number;
 }
 
+export interface BrowserTab {
+  id: string;
+  title: string;
+  url: string;
+  active: boolean;
+}
+
 export function createLineReader(): (chunk: Uint8Array | string) => string[] {
   const decoder = new TextDecoder();
   let pending = '';
@@ -180,6 +187,7 @@ export function BrowserLiveView({
   leaseId,
   onStatus,
   onUrl,
+  onTabs,
   onInput,
 }: {
   teamId: string;
@@ -187,6 +195,7 @@ export function BrowserLiveView({
   leaseId: string | null;
   onStatus?: (status: BrowserLiveStatus) => void;
   onUrl?: (url: string) => void;
+  onTabs?: (tabs: BrowserTab[]) => void;
   onInput?: () => void;
 }) {
   const { t } = useI18n();
@@ -199,8 +208,8 @@ export function BrowserLiveView({
   const [status, setStatus] = useState<BrowserLiveStatus>('connecting');
   const [drawn, setDrawn] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const callbacks = useRef({ onStatus, onUrl, onInput });
-  callbacks.current = { onStatus, onUrl, onInput };
+  const callbacks = useRef({ onStatus, onUrl, onTabs, onInput });
+  callbacks.current = { onStatus, onUrl, onTabs, onInput };
   const online = computer.machine.online && computer.state !== 'failed';
   const interactive = leaseId !== null;
 
@@ -213,14 +222,24 @@ export function BrowserLiveView({
     let cancelled = false;
     let ws: WebSocket | null = null;
     let retry: number | undefined;
+    let settleTimer: number | undefined;
     let closedLine = false;
     const generationAtStart = streamGenerations.get(computer.id) ?? 0;
     const again = (delay: number) => {
       if (cancelled) return;
       retry = window.setTimeout(() => setAttempt((n) => n + 1), delay);
     };
+    const scheduleSettle = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        if (!cancelled && ws?.readyState === WebSocket.OPEN) {
+          ws.send(new TextEncoder().encode(`${JSON.stringify({ type: 'config', quality: 88 })}\n`));
+        }
+      }, 400);
+    };
     const draw = async (line: FrameLine) => {
       if (typeof line.data !== 'string') return;
+      scheduleSettle();
       viewport.current = {
         width: numberOr(line.metadata?.deviceWidth, BROWSER_PAGE_WIDTH),
         height: numberOr(line.metadata?.deviceHeight, 720),
@@ -276,6 +295,31 @@ export function BrowserLiveView({
                 height: numberOr(line.viewportHeight, viewport.current.height),
               };
             }
+            if (line.type === 'tabs' && Array.isArray(line.tabs)) {
+              const parsedTabs: BrowserTab[] = [];
+              for (const [idx, item] of line.tabs.entries()) {
+                if (typeof item !== 'object' || item === null) continue;
+                const rec = item as Record<string, unknown>;
+                const id =
+                  typeof rec.tabId === 'string'
+                    ? rec.tabId
+                    : typeof rec.id === 'string'
+                      ? rec.id
+                      : typeof rec.targetId === 'string'
+                        ? rec.targetId
+                        : `t${idx + 1}`;
+                const tabUrl = typeof rec.url === 'string' ? rec.url : 'about:blank';
+                const tabTitle =
+                  typeof rec.title === 'string' && rec.title.trim() !== '' ? rec.title : tabUrl;
+                parsedTabs.push({
+                  id,
+                  title: tabTitle,
+                  url: tabUrl,
+                  active: rec.active === true,
+                });
+              }
+              callbacks.current.onTabs?.(parsedTabs);
+            }
             const url = urlOfLine(line);
             if (url !== null) callbacks.current.onUrl?.(url);
           }
@@ -300,6 +344,7 @@ export function BrowserLiveView({
     return () => {
       cancelled = true;
       window.clearTimeout(retry);
+      window.clearTimeout(settleTimer);
       socket.current = null;
       if (ws !== null && activeStreams.get(computer.id) === ws) {
         activeStreams.delete(computer.id);

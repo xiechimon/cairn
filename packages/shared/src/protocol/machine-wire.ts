@@ -464,6 +464,13 @@ export const machineOarSessionStatusBodySchema = z.object({
 });
 export type MachineOarSessionStatusBody = z.infer<typeof machineOarSessionStatusBodySchema>;
 
+export const browserActionSchema = z.object({
+  action: z.enum(['open', 'back', 'forward', 'reload', 'tab_new', 'tab_select', 'tab_close']),
+  url: z.string().max(4096).optional(),
+  target: z.string().max(128).optional(),
+});
+export type BrowserActionBody = z.infer<typeof browserActionSchema>;
+
 export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('wake') }),
   machineOarWorkerEventSchema,
@@ -490,6 +497,12 @@ export const machineStreamEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('antigravity.login.cancel'), loginId: antigravityLoginIdSchema }),
   z.object({ type: z.literal('computer'), call: computerCallSchema }),
   z.object({ type: z.literal('computer.screen'), channel: computerScreenRequestSchema }),
+  z.object({
+    type: z.literal('browser.action'),
+    requestId: z.string().uuid(),
+    scopeKey: z.string().min(1).max(256),
+    action: browserActionSchema,
+  }),
   z.object({ type: z.literal('runtime.update'), runtime: managedUpdateRuntimeSchema }),
   z.object({
     type: z.literal('runtime.check-updates'),
