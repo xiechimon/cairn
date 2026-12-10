@@ -115,6 +115,7 @@ export const enReplacements: Record<string, string> = {
   "最新 release": "Latest release",
   "项目": "Project",
   "放大 MacBook 真实界面": "Inspect the real MacBook interface",
+  "指针经过时间线，在真实 thread 里定位对应阶段。": "Move across the timeline to locate that phase in the real thread.",
   "放大 iPhone 真实界面": "Inspect the real iPhone interface",
   "放大真实 thread": "Inspect the real thread",
   "点击图片放大，再点恢复": "Click the image to zoom in; click again to zoom out"
