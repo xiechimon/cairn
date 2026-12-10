@@ -2,9 +2,15 @@ import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
+  type Stats,
+  statSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
@@ -43,6 +49,161 @@ interface StreamPosition {
   cursors: Record<string, number>;
   fingerprints: Map<string, string>;
   maxGlobalSeq: number;
+}
+
+interface StreamFileFingerprint {
+  ino: number;
+  fileSize: number;
+  mtimeMs: number;
+  ctimeMs: number;
+}
+
+interface CachedStreamEntry {
+  fingerprint: StreamFileFingerprint;
+  validBytes: number;
+  records: StreamFileRecord[];
+}
+
+const DEFAULT_MAX_CACHED_SESSIONS = 64;
+const DEFAULT_MAX_CACHED_RECORDS = 100_000;
+const FIRST_LINE_PROBE_CHUNK_BYTES = 8_192;
+const FIRST_LINE_PROBE_MAX_BYTES = 4 * 1024 * 1024;
+
+function fingerprintOf(st: Stats): StreamFileFingerprint {
+  return {
+    ino: st.ino,
+    fileSize: st.size,
+    mtimeMs: st.mtimeMs,
+    ctimeMs: st.ctimeMs,
+  };
+}
+
+function statFingerprint(path: string): StreamFileFingerprint | null {
+  try {
+    return fingerprintOf(statSync(path));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function sameFileIdentity(left: StreamFileFingerprint, right: StreamFileFingerprint): boolean {
+  return (
+    left.ino === right.ino &&
+    left.fileSize === right.fileSize &&
+    left.mtimeMs === right.mtimeMs &&
+    left.ctimeMs === right.ctimeMs
+  );
+}
+
+function parseStreamBytes(
+  sessionId: string,
+  bytes: Buffer,
+  startGlobalSeq: number,
+): { records: StreamFileRecord[]; consumedBytes: number; hasTornTail: boolean } {
+  let valid = bytes;
+  let hasTornTail = false;
+  if (bytes.length > 0 && bytes[bytes.length - 1] !== 10) {
+    const cut = bytes.lastIndexOf(10) + 1;
+    valid = bytes.subarray(0, cut);
+    hasTornTail = true;
+  }
+  const consumedBytes = valid.length;
+  if (consumedBytes === 0) return { records: [], consumedBytes: 0, hasTornTail };
+  const text = valid.toString('utf8');
+  if (text.trim() === '') return { records: [], consumedBytes, hasTornTail };
+  const records: StreamFileRecord[] = [];
+  let expectedGlobalSeq = startGlobalSeq;
+  const lines = text.split('\n');
+  for (const [index, line] of lines.entries()) {
+    if (line === '' && index === lines.length - 1) continue;
+    const record = streamFileRecordSchema.parse(JSON.parse(line));
+    if (record.sessionId !== sessionId) {
+      throw new Error(`corrupt stream ${sessionId}: foreign session record ${record.sessionId}`);
+    }
+    if (record.globalSeq !== expectedGlobalSeq) {
+      throw new Error(
+        `corrupt stream ${sessionId}: expected globalSeq ${expectedGlobalSeq}, got ${record.globalSeq}`,
+      );
+    }
+    records.push(record);
+    expectedGlobalSeq += 1;
+  }
+  return { records, consumedBytes, hasTornTail };
+}
+
+function readExactFromFd(fd: number, startOffset: number, length: number): Buffer {
+  if (length <= 0) return Buffer.alloc(0);
+  const buffer = Buffer.allocUnsafe(length);
+  let copied = 0;
+  while (copied < length) {
+    const read = readSync(fd, buffer, copied, length - copied, startOffset + copied);
+    if (read === 0) break;
+    copied += read;
+  }
+  return copied === length ? buffer : buffer.subarray(0, copied);
+}
+
+function readBytesRange(path: string, startOffset: number, endOffset: number): Buffer {
+  const length = endOffset - startOffset;
+  if (length <= 0) return Buffer.alloc(0);
+  const fd = openSync(path, 'r');
+  try {
+    return readExactFromFd(fd, startOffset, length);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readFullSnapshot(
+  path: string,
+): { fingerprint: StreamFileFingerprint; bytes: Buffer } | null {
+  let fd: number;
+  try {
+    fd = openSync(path, 'r');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return null;
+    throw err;
+  }
+  try {
+    const st = fstatSync(fd);
+    return {
+      fingerprint: fingerprintOf(st),
+      bytes: readExactFromFd(fd, 0, st.size),
+    };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function probeFirstDurableRecord(path: string, sessionId: string): boolean {
+  const fd = openSync(path, 'r');
+  try {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let offset = 0;
+    while (total < FIRST_LINE_PROBE_MAX_BYTES) {
+      const chunkSize = Math.min(FIRST_LINE_PROBE_CHUNK_BYTES, FIRST_LINE_PROBE_MAX_BYTES - total);
+      const buf = Buffer.allocUnsafe(chunkSize);
+      const read = readSync(fd, buf, 0, chunkSize, offset);
+      if (read === 0) return false;
+      const slice = read === chunkSize ? buf : buf.subarray(0, read);
+      const newlineAt = slice.indexOf(10);
+      if (newlineAt >= 0) {
+        chunks.push(slice.subarray(0, newlineAt));
+        const firstLine = Buffer.concat(chunks).toString('utf8');
+        if (firstLine.trim() === '') return false;
+        const record = streamFileRecordSchema.parse(JSON.parse(firstLine));
+        return record.sessionId === sessionId && record.globalSeq === 1;
+      }
+      chunks.push(slice);
+      total += read;
+      offset += read;
+    }
+    return false;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 export class StreamSequenceGapError extends Error {
@@ -170,39 +331,29 @@ export function readOarStreamFileRecords(
 ): StreamFileRecord[] {
   const path = oarStreamPath(streamsDir, sessionId);
   if (!existsSync(path)) return [];
-  let bytes = readFileSync(path);
-  if (bytes.length > 0 && bytes[bytes.length - 1] !== 10) {
-    const cut = bytes.lastIndexOf(10) + 1;
-    // Reading is read-only: a torn final line is ignored in memory. Only the append path
-    // heals the file so readers never rewrite stream data.
-    if (options?.healTornTail === true) truncateSync(path, cut);
-    bytes = bytes.subarray(0, cut);
+  const bytes = readFileSync(path);
+  const parsed = parseStreamBytes(sessionId, bytes, 1);
+  // Reading is read-only: a torn final line is ignored in memory. Only the append path
+  // heals the file so readers never rewrite stream data.
+  if (parsed.hasTornTail && options?.healTornTail === true) {
+    truncateSync(path, parsed.consumedBytes);
   }
-  const text = bytes.toString('utf8');
-  if (text.trim() === '') return [];
-  const records: StreamFileRecord[] = [];
-  let expectedGlobalSeq = 1;
-  const lines = text.split('\n');
-  for (const [index, line] of lines.entries()) {
-    if (line === '' && index === lines.length - 1) continue;
-    const record = streamFileRecordSchema.parse(JSON.parse(line));
-    if (record.sessionId !== sessionId) {
-      throw new Error(`corrupt stream ${sessionId}: foreign session record ${record.sessionId}`);
-    }
-    if (record.globalSeq !== expectedGlobalSeq) {
-      throw new Error(
-        `corrupt stream ${sessionId}: expected globalSeq ${expectedGlobalSeq}, got ${record.globalSeq}`,
-      );
-    }
-    records.push(record);
-    expectedGlobalSeq += 1;
-  }
-  return records;
+  return parsed.records;
 }
 
 export class OarStreamStore implements RecordStream {
   private readonly positions = new Map<string, StreamPosition>();
   private readonly listeners = new Map<string, Set<OarSessionListener>>();
+  private readonly readCache = new Map<string, CachedStreamEntry>();
+  private readonly maxCachedSessions: number;
+  private readonly maxCachedRecords: number;
+  private totalCachedRecords = 0;
+  private readonly stats = {
+    hits: 0,
+    coldReads: 0,
+    incrementalReads: 0,
+    evictions: 0,
+  };
 
   constructor(
     private readonly deps: {
@@ -211,10 +362,29 @@ export class OarStreamStore implements RecordStream {
       now?: () => number;
       newId?: () => string;
       openingTimeoutMs?: number;
+      maxCachedSessions?: number;
+      maxCachedRecords?: number;
     },
   ) {
     mkdirSync(deps.streamsDir, { recursive: true, mode: 0o700 });
     chmodSync(deps.streamsDir, 0o700);
+    this.maxCachedSessions = deps.maxCachedSessions ?? DEFAULT_MAX_CACHED_SESSIONS;
+    this.maxCachedRecords = deps.maxCachedRecords ?? DEFAULT_MAX_CACHED_RECORDS;
+  }
+
+  cacheStats(): {
+    sessions: number;
+    records: number;
+    hits: number;
+    coldReads: number;
+    incrementalReads: number;
+    evictions: number;
+  } {
+    return {
+      sessions: this.readCache.size,
+      records: this.totalCachedRecords,
+      ...this.stats,
+    };
   }
 
   subscribe(sessionId: string, listener: OarSessionListener): () => void {
@@ -424,12 +594,15 @@ export class OarStreamStore implements RecordStream {
       nextGlobalSeq += 1;
     }
     if (accepted.length > 0) {
-      appendFileSync(
-        oarStreamPath(this.deps.streamsDir, input.sessionId),
-        accepted.map((record) => `${JSON.stringify(record)}\n`).join(''),
-        { encoding: 'utf8', mode: 0o600 },
-      );
-      chmodSync(oarStreamPath(this.deps.streamsDir, input.sessionId), 0o600);
+      const path = oarStreamPath(this.deps.streamsDir, input.sessionId);
+      const serialized = accepted.map((record) => `${JSON.stringify(record)}\n`).join('');
+      const writtenBytes = Buffer.byteLength(serialized, 'utf8');
+      appendFileSync(path, serialized, {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      chmodSync(path, 0o600);
+      this.recordAppended(input.sessionId, path, accepted, writtenBytes);
       for (const [frameKey, fingerprint] of acceptedFingerprints) {
         position.fingerprints.set(frameKey, fingerprint);
       }
@@ -469,23 +642,22 @@ export class OarStreamStore implements RecordStream {
     const afterSeq = input.afterSeq;
     const beforeSeq = input.beforeSeq;
     if (afterSeq !== undefined) {
-      window = records.filter((record) => record.globalSeq > afterSeq).slice(0, input.limit);
+      const start = Math.max(0, afterSeq);
+      window = records.slice(start, start + input.limit);
     } else if (beforeSeq !== undefined) {
-      window = records.filter((record) => record.globalSeq < beforeSeq).slice(-input.limit);
+      const end = Math.max(0, Math.min(records.length, beforeSeq - 1));
+      window = records.slice(Math.max(0, end - input.limit), end);
     } else {
       window = records.slice(-input.limit);
     }
     const first = window[0];
-    const nextBeforeSeq =
-      first !== undefined && records.some((record) => record.globalSeq < first.globalSeq)
-        ? first.globalSeq
-        : null;
+    const nextBeforeSeq = first !== undefined && first.globalSeq > 1 ? first.globalSeq : null;
     const checkpoint = this.latestCheckpoint(input.sessionId, input.viewKind);
     return streamReadResponseSchema.parse({
       sessionId: input.sessionId,
       records: window,
       checkpoint,
-      latestGlobalSeq: records[records.length - 1]?.globalSeq ?? 0,
+      latestGlobalSeq: records.length,
       nextBeforeSeq,
     });
   }
@@ -529,7 +701,7 @@ export class OarStreamStore implements RecordStream {
 
   async writeCheckpoint(input: WriteStreamCheckpointInput): Promise<StreamViewCheckpoint> {
     const row = this.requireSession(input.sessionId);
-    const latestGlobalSeq = this.readFileRecords(input.sessionId).at(-1)?.globalSeq ?? 0;
+    const latestGlobalSeq = this.readFileRecords(input.sessionId).length;
     if (input.globalSeq > latestGlobalSeq) {
       throw new Error(
         `checkpoint globalSeq ${input.globalSeq} is ahead of session ${input.sessionId} tail ${latestGlobalSeq}`,
@@ -588,9 +760,19 @@ export class OarStreamStore implements RecordStream {
 
   /** True when the stream JSONL already carries a complete record for this session. */
   private hasDurableRecords(sessionId: string): boolean {
-    if (!existsSync(oarStreamPath(this.deps.streamsDir, sessionId))) return false;
+    const path = oarStreamPath(this.deps.streamsDir, sessionId);
+    const fp = statFingerprint(path);
+    if (fp === null || fp.fileSize === 0) return false;
+    const cached = this.readCache.get(sessionId);
+    if (
+      cached !== undefined &&
+      cached.records.length > 0 &&
+      sameFileIdentity(cached.fingerprint, fp)
+    ) {
+      return true;
+    }
     try {
-      return readOarStreamFileRecords(this.deps.streamsDir, sessionId).length > 0;
+      return probeFirstDurableRecord(path, sessionId);
     } catch {
       // A corrupt stream is not proof of a live opening; the usual failure path applies.
       return false;
@@ -623,8 +805,178 @@ export class OarStreamStore implements RecordStream {
   private readFileRecords(
     sessionId: string,
     options?: { healTornTail?: boolean },
-  ): StreamFileRecord[] {
-    return readOarStreamFileRecords(this.deps.streamsDir, sessionId, options);
+  ): readonly StreamFileRecord[] {
+    const path = oarStreamPath(this.deps.streamsDir, sessionId);
+    const fp = statFingerprint(path);
+    if (fp === null) {
+      this.deleteCacheEntry(sessionId);
+      return [];
+    }
+    const cached = this.readCache.get(sessionId);
+    if (
+      cached !== undefined &&
+      sameFileIdentity(cached.fingerprint, fp) &&
+      (options?.healTornTail !== true || cached.validBytes === fp.fileSize)
+    ) {
+      this.touchCacheEntry(sessionId, cached);
+      this.stats.hits += 1;
+      return cached.records;
+    }
+    if (options?.healTornTail === true) {
+      return this.loadFullIntoCache(sessionId, path, true);
+    }
+    if (cached !== undefined) {
+      if (cached.fingerprint.ino === fp.ino && fp.fileSize > cached.validBytes) {
+        try {
+          const deltaBytes = readBytesRange(path, cached.validBytes, fp.fileSize);
+          const parsed = parseStreamBytes(sessionId, deltaBytes, cached.records.length + 1);
+          if (parsed.records.length > 0) {
+            cached.records.push(...parsed.records);
+            this.totalCachedRecords += parsed.records.length;
+          }
+          cached.validBytes += parsed.consumedBytes;
+          cached.fingerprint = fp;
+          this.touchCacheEntry(sessionId, cached);
+          this.evictCacheOverBudget(sessionId);
+          this.stats.incrementalReads += 1;
+          return cached.records;
+        } catch {
+          // Fall through to a full reload: recovers from reused inodes / in-place rewrites,
+          // and still throws if the underlying stream file is genuinely corrupt.
+          this.deleteCacheEntry(sessionId);
+        }
+      } else {
+        this.deleteCacheEntry(sessionId);
+      }
+    }
+    return this.loadFullIntoCache(sessionId, path, false);
+  }
+
+  private loadFullIntoCache(
+    sessionId: string,
+    path: string,
+    healTornTail: boolean,
+  ): readonly StreamFileRecord[] {
+    const snapshot = readFullSnapshot(path);
+    if (snapshot === null) {
+      this.deleteCacheEntry(sessionId);
+      return [];
+    }
+    const parsed = parseStreamBytes(sessionId, snapshot.bytes, 1);
+    let cacheFp: StreamFileFingerprint | null = snapshot.fingerprint;
+    if (parsed.hasTornTail && healTornTail) {
+      truncateSync(path, parsed.consumedBytes);
+      const healed = statFingerprint(path);
+      cacheFp = healed !== null && healed.fileSize === parsed.consumedBytes ? healed : null;
+    }
+    this.stats.coldReads += 1;
+    if (cacheFp !== null) {
+      this.storeCacheEntry(sessionId, {
+        fingerprint: cacheFp,
+        validBytes: parsed.consumedBytes,
+        records: parsed.records,
+      });
+    } else {
+      this.deleteCacheEntry(sessionId);
+    }
+    return parsed.records;
+  }
+
+  private recordAppended(
+    sessionId: string,
+    path: string,
+    accepted: readonly StreamFileRecord[],
+    writtenBytes: number,
+  ): void {
+    const fp = statFingerprint(path);
+    if (fp === null) {
+      this.deleteCacheEntry(sessionId);
+      return;
+    }
+    const existing = this.readCache.get(sessionId);
+    const firstSeq = accepted[0]?.globalSeq;
+    if (
+      existing !== undefined &&
+      firstSeq === existing.records.length + 1 &&
+      fp.ino === existing.fingerprint.ino &&
+      fp.fileSize === existing.validBytes + writtenBytes
+    ) {
+      existing.records.push(...accepted);
+      existing.fingerprint = fp;
+      existing.validBytes = fp.fileSize;
+      this.totalCachedRecords += accepted.length;
+      this.touchCacheEntry(sessionId, existing);
+      this.evictCacheOverBudget(sessionId);
+      return;
+    }
+    if (existing === undefined && firstSeq === 1 && fp.fileSize === writtenBytes) {
+      this.storeCacheEntry(sessionId, {
+        fingerprint: fp,
+        validBytes: fp.fileSize,
+        records: [...accepted],
+      });
+      return;
+    }
+    if (existing !== undefined) {
+      this.deleteCacheEntry(sessionId);
+    }
+  }
+
+  private touchCacheEntry(sessionId: string, entry: CachedStreamEntry): void {
+    this.readCache.delete(sessionId);
+    this.readCache.set(sessionId, entry);
+  }
+
+  private deleteCacheEntry(sessionId: string): void {
+    const existing = this.readCache.get(sessionId);
+    if (existing === undefined) return;
+    this.readCache.delete(sessionId);
+    this.totalCachedRecords -= existing.records.length;
+  }
+
+  private storeCacheEntry(sessionId: string, entry: CachedStreamEntry): void {
+    this.deleteCacheEntry(sessionId);
+    if (
+      this.maxCachedSessions <= 0 ||
+      this.maxCachedRecords <= 0 ||
+      entry.records.length > this.maxCachedRecords
+    ) {
+      return;
+    }
+    while (
+      this.readCache.size >= this.maxCachedSessions ||
+      this.totalCachedRecords + entry.records.length > this.maxCachedRecords
+    ) {
+      const oldest = this.readCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.deleteCacheEntry(oldest);
+      this.stats.evictions += 1;
+    }
+    this.readCache.set(sessionId, entry);
+    this.totalCachedRecords += entry.records.length;
+  }
+
+  private evictCacheOverBudget(keepSessionId: string): void {
+    const kept = this.readCache.get(keepSessionId);
+    if (kept !== undefined && kept.records.length > this.maxCachedRecords) {
+      this.deleteCacheEntry(keepSessionId);
+      this.stats.evictions += 1;
+      return;
+    }
+    while (
+      this.readCache.size > this.maxCachedSessions ||
+      this.totalCachedRecords > this.maxCachedRecords
+    ) {
+      let evicted = false;
+      for (const candidate of this.readCache.keys()) {
+        if (candidate === keepSessionId) continue;
+        this.deleteCacheEntry(candidate);
+        this.stats.evictions += 1;
+        evicted = true;
+        break;
+      }
+      if (!evicted) break;
+    }
   }
 
   private metadataPath(sessionId: string): string {

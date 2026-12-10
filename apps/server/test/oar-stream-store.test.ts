@@ -1,5 +1,13 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  truncateSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
@@ -503,5 +511,374 @@ describe('OAR stream store', () => {
     expect(reconciled).toEqual([]);
     const row = db.select().from(sessionTable).where(eq(sessionTable.id, active.id)).all()[0];
     expect(row).toMatchObject({ status: 'active', closedAt: null });
+  });
+
+  test('caches parsed records across repeated paging, readAll, writeCheckpoint, and write-through append', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const writer = new OarStreamStore({ db, streamsDir: dir, now: () => 1000 });
+    const session = await writer.createSession({ teamId, kind: 'coordinator', runtime: 'pi' });
+    await writer.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: Array.from({ length: 120 }, (_, i) => input(i, `msg-${i + 1}`)),
+    });
+    // Write-through append warms the cache on seq=1 without cold disk reloads.
+    const hotTail = await writer.read({ sessionId: session.id, viewKind: 'coordinator', limit: 10 });
+    expect(hotTail.records.map((r) => r.globalSeq)).toEqual([
+      111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+    ]);
+    await writer.writeCheckpoint({
+      sessionId: session.id,
+      globalSeq: 120,
+      viewKind: 'coordinator',
+      state: { folded: 120 },
+    });
+    expect(writer.cacheStats()).toMatchObject({
+      sessions: 1,
+      records: 120,
+      coldReads: 0,
+      incrementalReads: 0,
+    });
+    expect(writer.cacheStats().hits).toBeGreaterThanOrEqual(2);
+
+    // Cold reader loads once, then serves backward paging, forward paging, readAll, and checkpoints from cache.
+    const reader = new OarStreamStore({ db, streamsDir: dir, now: () => 2000 });
+    const page1 = await reader.read({ sessionId: session.id, viewKind: 'coordinator', limit: 25 });
+    expect(page1.records.map((r) => r.globalSeq)[0]).toBe(96);
+    expect(page1.nextBeforeSeq).toBe(96);
+
+    let cursor = page1.nextBeforeSeq;
+    for (let i = 0; i < 4 && cursor !== null; i++) {
+      const page = await reader.read({
+        sessionId: session.id,
+        viewKind: 'coordinator',
+        beforeSeq: cursor,
+        limit: 25,
+      });
+      cursor = page.nextBeforeSeq;
+    }
+    expect(cursor).toBeNull();
+
+    const forward = await reader.read({
+      sessionId: session.id,
+      viewKind: 'coordinator',
+      afterSeq: 100,
+      limit: 10,
+    });
+    expect(forward.records.map((r) => r.globalSeq)).toEqual([
+      101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
+    ]);
+    expect(reader.readAll(session.id)).toHaveLength(120);
+    await reader.writeCheckpoint({
+      sessionId: session.id,
+      globalSeq: 110,
+      viewKind: 'coordinator',
+      state: { folded: 110 },
+    });
+
+    expect(reader.cacheStats().coldReads).toBe(1);
+    expect(reader.cacheStats().incrementalReads).toBe(0);
+    expect(reader.cacheStats().hits).toBeGreaterThanOrEqual(7);
+
+    // First append on a reader that already cached a clean stream reuses the cache (0 extra cold reads).
+    await reader.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(120, 'msg-121')],
+    });
+    expect(reader.cacheStats().coldReads).toBe(1);
+    expect(
+      (await reader.read({ sessionId: session.id, viewKind: 'coordinator', limit: 1 })).records.map(
+        (r) => r.globalSeq,
+      ),
+    ).toEqual([121]);
+    expect(reader.cacheStats().coldReads).toBe(1);
+  });
+
+  test('incrementally reads externally appended frames and recovers cleanly across torn-tail completion', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const writer = new OarStreamStore({ db, streamsDir: dir });
+    const reader = new OarStreamStore({ db, streamsDir: dir });
+    const session = await writer.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    await writer.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(0, 'one'), input(1, 'two')],
+    });
+
+    const first = await reader.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      afterSeq: 0,
+      limit: 10,
+    });
+    expect(first.records.map((r) => r.globalSeq)).toEqual([1, 2]);
+    expect(reader.cacheStats()).toMatchObject({ coldReads: 1, incrementalReads: 0 });
+
+    // Another OarStreamStore instance appends to the same JSONL file.
+    await writer.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(2, 'three'), input(3, 'four')],
+    });
+    const afterExternal = await reader.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      afterSeq: 0,
+      limit: 10,
+    });
+    expect(afterExternal.records.map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
+    expect(reader.cacheStats()).toMatchObject({ coldReads: 1, incrementalReads: 1 });
+
+    // Torn tail appended externally is ignored on read, then completed later without losing the frame.
+    const path = join(dir, `${session.id}.jsonl`);
+    const tornRecord = `${JSON.stringify({
+      v: 1,
+      sessionId: session.id,
+      runEpoch: 1,
+      oarSeq: 4,
+      globalSeq: 5,
+      at: 5,
+      kind: 'assistant',
+      payload: { text: 'five' },
+    })}\n`;
+    const splitAt = Math.floor(tornRecord.length / 2);
+    appendFileSync(path, tornRecord.slice(0, splitAt), 'utf8');
+    const duringTorn = await reader.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      afterSeq: 0,
+      limit: 10,
+    });
+    expect(duringTorn.records.map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
+
+    appendFileSync(path, tornRecord.slice(splitAt), 'utf8');
+    const afterComplete = await reader.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      afterSeq: 0,
+      limit: 10,
+    });
+    expect(afterComplete.records.map((r) => [r.globalSeq, r.payload])).toEqual([
+      [1, { text: 'one' }],
+      [2, { text: 'two' }],
+      [3, { text: 'three' }],
+      [4, { text: 'four' }],
+      [5, { text: 'five' }],
+    ]);
+  });
+
+  test('invalidates cache when the stream file is atomically replaced, truncated, or deleted', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(0, 'old-1'), input(1, 'old-2'), input(2, 'old-3')],
+    });
+    expect((await store.read({ sessionId: session.id, viewKind: 'worker', limit: 10 })).records).toHaveLength(
+      3,
+    );
+
+    // Atomic replacement (like backup restore): new inode and different content.
+    const path = join(dir, `${session.id}.jsonl`);
+    const tmpPath = join(dir, `${session.id}.jsonl.restored`);
+    const restoredLine = `${JSON.stringify({
+      v: 1,
+      sessionId: session.id,
+      runEpoch: 1,
+      oarSeq: 0,
+      globalSeq: 1,
+      at: 99,
+      kind: 'assistant',
+      payload: { text: 'restored-1' },
+    })}\n`;
+    writeFileSync(tmpPath, restoredLine, 'utf8');
+    renameSync(tmpPath, path);
+
+    const afterReplace = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(afterReplace.records.map((r) => [r.globalSeq, r.payload])).toEqual([
+      [1, { text: 'restored-1' }],
+    ]);
+
+    // Truncation to empty file invalidates cache.
+    truncateSync(path, 0);
+    const afterTruncate = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(afterTruncate.records).toEqual([]);
+    expect(afterTruncate.latestGlobalSeq).toBe(0);
+
+    // Deletion evicts cache cleanly.
+    unlinkSync(path);
+    const afterDelete = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      limit: 10,
+    });
+    expect(afterDelete.records).toEqual([]);
+    expect(store.cacheStats().sessions).toBe(0);
+  });
+
+  test('enforces bounded LRU session and record caps and skips caching oversized single sessions', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const writer = new OarStreamStore({ db, streamsDir: dir });
+    const [sA, sB, sC, sBig] = await Promise.all([
+      writer.createSession({ teamId, kind: 'worker', runtime: 'pi' }),
+      writer.createSession({ teamId, kind: 'worker', runtime: 'pi' }),
+      writer.createSession({ teamId, kind: 'worker', runtime: 'pi' }),
+      writer.createSession({ teamId, kind: 'worker', runtime: 'pi' }),
+    ]);
+    await writer.append({
+      sessionId: sA.id,
+      runEpoch: 1,
+      records: [input(0, 'a1'), input(1, 'a2'), input(2, 'a3'), input(3, 'a4')],
+    });
+    await writer.append({
+      sessionId: sB.id,
+      runEpoch: 1,
+      records: [input(0, 'b1'), input(1, 'b2'), input(2, 'b3'), input(3, 'b4')],
+    });
+    await writer.append({
+      sessionId: sC.id,
+      runEpoch: 1,
+      records: [input(0, 'c1'), input(1, 'c2'), input(2, 'c3'), input(3, 'c4')],
+    });
+    await writer.append({
+      sessionId: sBig.id,
+      runEpoch: 1,
+      records: Array.from({ length: 12 }, (_, i) => input(i, `big-${i}`)),
+    });
+
+    const bounded = new OarStreamStore({
+      db,
+      streamsDir: dir,
+      maxCachedSessions: 2,
+      maxCachedRecords: 10,
+    });
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    await bounded.read({ sessionId: sB.id, viewKind: 'worker', limit: 10 });
+    expect(bounded.cacheStats()).toMatchObject({ sessions: 2, records: 8, coldReads: 2 });
+
+    // Touch sA so sB becomes LRU, then load sC -> sB evicted, sA remains hot.
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    await bounded.read({ sessionId: sC.id, viewKind: 'worker', limit: 10 });
+    expect(bounded.cacheStats().sessions).toBe(2);
+    expect(bounded.cacheStats().records).toBe(8);
+    expect(bounded.cacheStats().evictions).toBeGreaterThanOrEqual(1);
+
+    const coldBeforeA = bounded.cacheStats().coldReads;
+    await bounded.read({ sessionId: sA.id, viewKind: 'worker', limit: 10 });
+    expect(bounded.cacheStats().coldReads).toBe(coldBeforeA);
+
+    // Oversized single session (> maxCachedRecords) still reads accurately without blowing the cache budget.
+    const bigPage = await bounded.read({ sessionId: sBig.id, viewKind: 'worker', limit: 5 });
+    expect(bigPage.records.map((r) => r.globalSeq)).toEqual([8, 9, 10, 11, 12]);
+    expect(bounded.cacheStats().records).toBeLessThanOrEqual(10);
+  });
+
+  test('O(1) window slicing handles all boundary cursors and isolates cached arrays from caller mutation', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    const store = new OarStreamStore({ db, streamsDir: dir });
+    const session = await store.createSession({ teamId, kind: 'worker', runtime: 'pi' });
+
+    // Empty stream boundaries
+    expect(
+      await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 1, limit: 5 }),
+    ).toMatchObject({ records: [], latestGlobalSeq: 0, nextBeforeSeq: null });
+
+    await store.append({
+      sessionId: session.id,
+      runEpoch: 1,
+      records: [input(0, 'r1'), input(1, 'r2'), input(2, 'r3'), input(3, 'r4')],
+    });
+
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 1, limit: 5 }))
+        .records,
+    ).toEqual([]);
+    expect(
+      await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 2, limit: 5 }),
+    ).toMatchObject({ nextBeforeSeq: null });
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 99, limit: 2 }))
+        .records.map((r) => r.globalSeq),
+    ).toEqual([3, 4]);
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', afterSeq: 4, limit: 5 }))
+        .records,
+    ).toEqual([]);
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', afterSeq: 99, limit: 5 }))
+        .records,
+    ).toEqual([]);
+
+    // Caller mutating returned arrays must not corrupt cached order or length.
+    const all = store.readAll(session.id);
+    all.reverse();
+    all.pop();
+    const page = await store.read({ sessionId: session.id, viewKind: 'worker', afterSeq: 0, limit: 10 });
+    page.records.reverse();
+    expect(store.readAll(session.id).map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
+  });
+
+  test('reconcileOpeningSessions probes only the first line without full-file cold reads and fails torn-only line 1', async () => {
+    const { db, teamId } = world();
+    const dir = streamDir();
+    db.insert(machineTable)
+      .values(readyMachine({ id: 'm-1', teamId, name: 'm-1', online: true, claudeCodeReport: null }))
+      .run();
+    const writer = new OarStreamStore({ db, streamsDir: dir, now: () => 1_000 });
+    const durableOpening = await writer.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: 'm-1',
+    });
+    const tornOnly = await writer.createSession({
+      teamId,
+      kind: 'worker',
+      runtime: 'pi',
+      machineId: 'm-1',
+    });
+    // Write a multi-record JSONL while leaving status='opening' (simulating SIGKILL between write & DB update).
+    const durableLines = Array.from({ length: 50 }, (_, i) =>
+      JSON.stringify({
+        v: 1,
+        sessionId: durableOpening.id,
+        runEpoch: 1,
+        oarSeq: i,
+        globalSeq: i + 1,
+        at: i + 1,
+        kind: 'assistant',
+        payload: { text: `line-${i}` },
+      }),
+    ).join('\n');
+    writeFileSync(join(dir, `${durableOpening.id}.jsonl`), `${durableLines}\n`, 'utf8');
+    writeFileSync(join(dir, `${tornOnly.id}.jsonl`), '{"v":1,"sessionId"', 'utf8');
+
+    const fresh = new OarStreamStore({ db, streamsDir: dir, now: () => 5_000 });
+    const reconciled = fresh.reconcileOpeningSessions({
+      kind: 'worker',
+      teamId,
+      isMachineConnected: () => false,
+    });
+    expect(reconciled).toEqual([
+      { sessionId: tornOnly.id, machineId: 'm-1', reason: 'machine_disconnected' },
+    ]);
+    // Probing line 1 did not trigger a full-file cold read into the read cache.
+    expect(fresh.cacheStats().coldReads).toBe(0);
   });
 });
