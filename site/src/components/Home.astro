@@ -64,7 +64,11 @@ function renderHomeTemplate() {
     .replaceAll('{{docsIntro}}', docs.intro)
     .replaceAll('{{docsInstall}}', docs.install)
     .replaceAll('{{docsFirstTask}}', docs.firstTask)
-    .replaceAll('{{docsRunner}}', docs.runner);
+    .replaceAll('{{docsRunner}}', docs.runner)
+    .replaceAll('{{guideMemory}}', `${zh ? '/zh-cn' : ''}/guides/how-cairn-learns-from-corrections-memory/`)
+    .replaceAll('{{guidePrivacy}}', `${zh ? '/zh-cn' : ''}/guides/privacy-local-first-developers/`)
+    .replaceAll('{{guideMachines}}', `${zh ? '/zh-cn' : ''}/guides/multi-machine-linux-vps-runners/`)
+    .replaceAll('{{guideMobile}}', `${zh ? '/zh-cn' : ''}/guides/approve-agent-changes-from-iphone/`);
   html = html.replace(
     '</div><a class="download"',
     `<a class="lang-switch" href="${otherHome}" hreflang="${otherLang}">${otherLabel}</a></div><a class="download"`,

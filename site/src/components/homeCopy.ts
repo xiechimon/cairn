@@ -115,10 +115,17 @@ export const enReplacements: Record<string, string> = {
   "最新 release": "Latest release",
   "项目": "Project",
   "放大 MacBook 真实界面": "Inspect the real MacBook interface",
-  "指针经过时间线，在真实 thread 里定位对应阶段。": "Move across the timeline to locate that phase in the real thread.",
+  "滚动经过时间线，真实 thread 会跟着定位。": "Scroll through the timeline and the real thread follows along.",
   "放大 iPhone 真实界面": "Inspect the real iPhone interface",
   "放大真实 thread": "Inspect the real thread",
-  "点击图片放大，再点恢复": "Click the image to zoom in; click again to zoom out"
+  "点击图片放大，再点恢复": "Click the image to zoom in; click again to zoom out",
+  "复制第一件事": "Copy the first request",
+  "开源、可自托管、自我改进的 agent harness。代码 Apache-2.0，算力和凭据留在你自己的机器上。": "An open-source, self-hostable, self-improving agent harness. Apache-2.0 code; compute and credentials stay on your own machines.",
+  "指南": "Guides",
+  "自我改进": "Self-improvement",
+  "本地隐私": "Local privacy",
+  "多机器 Runner": "Multi-machine Runners",
+  "手机审批": "Phone approvals"
 };
 
 export const runtimeCopy = {
