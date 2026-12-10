@@ -238,6 +238,8 @@ pub async fn host_switch(app: AppHandle, id: String) -> Result<DesktopHostStatus
             .find(|r| r.id == id)
             .cloned()
             .ok_or_else(|| format!("Unknown host id '{id}'."))?;
+        let origin = normalize_origin(&remote.url)?;
+        crate::sidecar::probe_remote_host(&origin).await?;
         hosts.active_id = remote.id.clone();
         BootTarget::Remote {
             id: remote.id,

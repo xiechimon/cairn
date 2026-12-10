@@ -140,7 +140,7 @@ async fn wait_for_server_health(origin: &str) -> Result<(), String> {
     Err(format!("Local Cairn server did not become healthy at {health_url}"))
 }
 
-async fn probe_remote_host(origin: &str) -> Result<(), String> {
+pub async fn probe_remote_host(origin: &str) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(4))
