@@ -57,7 +57,6 @@ const ALLOWED: Record<string, string> = {
   'apps/server/src/services/report-turn.ts:REPORT_REF_TOOLS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_UNSUPPORTED_CLIENT_METHODS': 'constant lookup table',
   'apps/daemon/src/runtime/acp/adapter.ts:ACP_ASK_USER_METHODS': 'constant lookup table',
-  'apps/daemon/src/runtime/oar/record-pump.ts:TRANSIENT_HTTP_STATUSES': 'constant lookup table',
   'apps/server/src/services/thread-pr.ts:_PASSING_CONCLUSIONS': 'constant lookup table',
   'apps/server/src/services/inspect-run.ts:OAR_PROVIDER_FAILURES': 'constant lookup table',
   'apps/server/src/services/inspect-run.ts:OAR_GAVE_UP_FAILURES': 'constant lookup table',

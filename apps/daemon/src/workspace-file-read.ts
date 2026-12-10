@@ -33,7 +33,14 @@ const NONCE_KEY_LABEL = 'cairn.workspace-file.nonce-key.v1';
 const INSTANCE_MAX_CHARS = 8192;
 const MAX_CONCURRENT_READS = 4;
 
-const REFUSAL_CODES = new Set(['ELOOP', 'ENOTDIR', 'ENXIO', 'EACCES', 'EPERM', 'EOPNOTSUPP']);
+const REFUSAL_CODES: readonly string[] = [
+  'ELOOP',
+  'ENOTDIR',
+  'ENXIO',
+  'EACCES',
+  'EPERM',
+  'EOPNOTSUPP',
+];
 
 interface RootIdentity {
   dev: bigint;
@@ -166,7 +173,7 @@ function isInside(root: string, target: string): boolean {
 async function classifyOpenError(error: unknown, targetPath: string): Promise<WorkspaceFileResult> {
   const code = (error as NodeJS.ErrnoException).code;
   if (code === 'ENOENT') return { status: 'gone' };
-  if (code !== undefined && REFUSAL_CODES.has(code)) {
+  if (code !== undefined && REFUSAL_CODES.includes(code)) {
     try {
       await fsPromises.lstat(targetPath);
       return { status: 'unsupported' };
