@@ -1691,6 +1691,24 @@ export async function probeStdioTarget(
     ...(target.env ? { env: target.env } : {}),
     stderr: 'pipe',
   });
+  let spawnedPid: number | null = null;
+  let killed = false;
+  const killSpawned = () => {
+    const pid = spawnedPid ?? transport.pid;
+    if (!killed && pid !== null) {
+      killed = true;
+      killTree(pid);
+    }
+  };
+  const origStart = transport.start.bind(transport);
+  transport.start = async () => {
+    await origStart();
+    spawnedPid = transport.pid;
+    if (controller.signal.aborted) {
+      killSpawned();
+    }
+  };
+  controller.signal.addEventListener('abort', killSpawned, { once: true });
   const client = new Client({ name: 'cairn-paste-probe', version: '0.1.0' });
 
   try {
@@ -1739,10 +1757,8 @@ export async function probeStdioTarget(
     };
   } finally {
     clearTimeout(timer);
-    const pid = transport.pid;
-    if (pid !== null) {
-      killTree(pid);
-    }
+    controller.signal.removeEventListener('abort', killSpawned);
+    killSpawned();
     await client.close().catch(() => {});
   }
 }
