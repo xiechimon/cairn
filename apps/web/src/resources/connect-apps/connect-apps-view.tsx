@@ -1,6 +1,6 @@
 import type { DirectoryCategory, McpCatalogEntry, McpConnectorRecord } from '@cairn/shared';
 import { cn } from 'cn';
-import { ChevronDown, Code2, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { mapMcpServers } from '../../api/mappers.js';
 
@@ -35,7 +35,7 @@ const PAGE_SIZE = 40;
 const SCROLL_BATCH_SIZE = 60;
 
 const TACTILE_PILL_CLS =
-  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-meta font-medium text-foreground select-none hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
+  'inline-flex h-7 shrink-0 items-center justify-center rounded-full bg-secondary px-3 text-meta font-medium text-foreground select-none hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
 
 const TACTILE_CHIP_CLS =
   'inline-flex h-7 items-center justify-center gap-1 rounded-full px-3 text-caption font-medium select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)';
@@ -128,13 +128,19 @@ export function ConnectAppsView({
 
   return (
     <div className="mt-2 flex flex-col gap-4" data-testid="connect-apps-view">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <h2 className="m-0 font-heading text-heading font-semibold text-foreground">
           {t('连接应用')}
         </h2>
-        <span className="ml-auto text-meta text-content-secondary tabular-nums">
-          {t('{count} 个已连接', { count: String(connectors.length) })}
-        </span>
+        <button
+          type="button"
+          data-testid="connect-apps-view-plugins"
+          onClick={onOpenPlugins}
+          className="inline-flex h-7 items-center gap-1 rounded-(--radius-control) px-2 text-meta font-medium text-content-secondary tabular-nums select-none hover:bg-menu-hover hover:text-foreground active:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+        >
+          <span>{t('{count} 个已连接', { count: String(connectors.length) })}</span>
+          <ChevronRight aria-hidden className="size-3.5" />
+        </button>
       </div>
 
       <div className="relative flex h-9 items-center rounded-full bg-secondary px-3.5">
@@ -162,7 +168,7 @@ export function ConnectAppsView({
               setQuery('');
               setVisibleLimit(PAGE_SIZE);
             }}
-            className="ml-1 inline-flex size-6 flex-none items-center justify-center rounded-full text-content-secondary hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_10%)] hover:text-foreground"
+            className="ml-1 inline-flex size-6 flex-none items-center justify-center rounded-full text-content-secondary hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_10%)] hover:text-foreground"
           >
             <X aria-hidden className="size-3.5" />
           </button>
@@ -182,7 +188,7 @@ export function ConnectAppsView({
                 TACTILE_CHIP_CLS,
                 active
                   ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
-                  : 'bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]',
+                  : 'bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)]',
               )}
             >
               {t(CATEGORY_LABELS[cat])}
@@ -201,7 +207,7 @@ export function ConnectAppsView({
                   TACTILE_CHIP_CLS,
                   isMoreActive
                     ? 'bg-foreground text-background hover:bg-foreground/90 active:bg-foreground/85'
-                    : 'bg-secondary text-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_14%)]',
+                    : 'bg-secondary text-foreground hover:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_8%)] active:bg-[color-mix(in_srgb,var(--secondary),var(--foreground)_14%)]',
                 )}
               >
                 <span>
@@ -238,30 +244,6 @@ export function ConnectAppsView({
         </Popover>
       </div>
 
-      <div role="tablist" aria-label={t('视图切换')} className="flex items-center gap-2 pt-1">
-        <button
-          type="button"
-          role="tab"
-          aria-selected="true"
-          data-testid="connect-apps-view-apps"
-          className="inline-flex h-7 items-center rounded-(--radius-compact) px-1 text-ui font-semibold text-foreground select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
-        >
-          {t('应用')}
-        </button>
-        <span aria-hidden className="h-3.5 w-px bg-border" />
-        <button
-          type="button"
-          role="tab"
-          aria-selected="false"
-          data-testid="connect-apps-view-plugins"
-          aria-label={t('自定义 MCP')}
-          onClick={onOpenPlugins}
-          className="inline-flex h-7 items-center rounded-(--radius-compact) px-1.5 text-content-secondary select-none hover:bg-secondary hover:text-foreground active:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_12%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
-        >
-          <Code2 aria-hidden className="size-4" />
-        </button>
-      </div>
-
       {connectors.length > 0 && (
         <section
           aria-label={t('已接入')}
@@ -281,7 +263,7 @@ export function ConnectAppsView({
                 <div
                   key={record.id}
                   data-connector-card=""
-                  className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-hover"
+                  className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
                 >
                   <AppTile
                     name={record.label}
@@ -325,6 +307,7 @@ export function ConnectAppsView({
       )}
 
       <section aria-label={t('可接入')} className="flex flex-col gap-2">
+        <h3 className="m-0 pt-1 text-ui font-semibold text-foreground">{t('应用')}</h3>
         <div data-testid="mcp-catalog" className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
           {visibleItems.map((item, index) => {
             const connected = findConnectedRecord(item, connectors);
@@ -333,7 +316,7 @@ export function ConnectAppsView({
               <div
                 key={`${item.source}:${item.id}`}
                 data-connector-card=""
-                className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-hover"
+                className="flex h-16 items-center gap-3 rounded-(--radius-control) px-2 hover:bg-menu-hover"
               >
                 <AppTile
                   name={item.name}

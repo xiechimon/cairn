@@ -364,7 +364,13 @@ export function McpServersPage() {
             toast.success(t('已接入 {name}', { name: item.name }));
           }
         },
-        onError: (error) => toastError(t('接入失败，请重试。'), error),
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 401) {
+            setComposioDialog({ open: true, targetApp: { slug, name: item.name } });
+            return;
+          }
+          toastError(t('接入失败，请重试。'), error);
+        },
         onSettled: () => setAuthorizing(null),
       },
     );
@@ -424,17 +430,11 @@ export function McpServersPage() {
 
         {layer === 'custom-mcp' && (
           <CustomMcpView
-            live={live}
-            teamId={teamId}
             customConnectors={customConnectors}
             local={local}
-            composioConfigured={composioConfigured}
             onBack={() => setLayer('apps')}
-            onAddServer={(draft) =>
-              setDialog({ kind: 'custom', ...(draft !== undefined ? { draft } : {}) })
-            }
+            onAddServer={() => setDialog({ kind: 'custom' })}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
-            onReplaceComposioKey={() => setComposioDialog({ open: true, targetApp: null })}
           />
         )}
       </QueryBoundary>

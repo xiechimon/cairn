@@ -7,8 +7,8 @@ import {
   mcpCatalogEntry,
 } from '@cairn/shared';
 import { cn } from 'cn';
-import { Plus, X } from 'lucide-react';
-import { type MouseEvent, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, Plus, X } from 'lucide-react';
+import { type ClipboardEvent, type MouseEvent, type Ref, useRef, useState } from 'react';
 import { ApiError } from '../api/client.js';
 import { useApiMutations } from '../api/hooks.js';
 import { relativeTime } from '../board/rel-time.js';
@@ -21,7 +21,6 @@ import {
 } from '../components/ui/dialog-shell.js';
 import { Field } from '../components/ui/field.js';
 import { Input } from '../components/ui/input.js';
-import { Textarea } from '../components/ui/textarea.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
 import { CheckResultPopover } from './provider-editors.js';
@@ -36,17 +35,9 @@ export const DIALOG_FORM_CLS = 'max-w-none text-balance [word-break:keep-all]';
 const VALUE_BOX_CLS =
   'm-0 rounded-(--radius-control) bg-muted px-3 py-2 font-mono text-ui text-foreground break-all';
 
-export interface CustomServerDraft {
-  label?: string;
-  slug?: string;
-  url?: string;
-  pasteText?: string;
-  autoParse?: boolean;
-}
-
 export type McpDialogTarget =
   | { kind: 'catalog'; entry: McpCatalogEntry }
-  | { kind: 'custom'; draft?: CustomServerDraft }
+  | { kind: 'custom' }
   | { kind: 'manage'; connector: McpConnectorRecord };
 
 export interface McpSignIn {
@@ -102,6 +93,27 @@ const slugOf = (label: string) =>
     .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 40);
 
+export function deriveServerIdentity(rawUrl: string): { label: string; slug: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed.startsWith('https://') || !URL.canParse(trimmed)) {
+    return { label: '', slug: '' };
+  }
+  const hostname = new URL(trimmed).hostname.toLowerCase();
+  const parts = hostname.split('.').filter(Boolean);
+  const meaningful =
+    parts.length > 2 && (parts[0] === 'mcp' || parts[0] === 'api' || parts[0] === 'www')
+      ? parts.slice(1)
+      : parts;
+  const core = meaningful[0] ?? hostname;
+  const slug = slugOf(core) || slugOf(hostname) || 'mcp-server';
+  const label = core
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+  return { label: label || slug, slug };
+}
+
 function submitError(t: Translate, error: unknown): string {
   if (error instanceof ApiError && error.status === 409)
     return t('这个标识已经被占用了，换一个标识再试。');
@@ -143,7 +155,6 @@ export function McpConnectorDialog({
         key={key}
         live={live}
         teamId={teamId}
-        draft={target.draft}
         onClose={onClose}
         onSignIn={onSignIn}
       />
@@ -349,87 +360,93 @@ interface HeaderDraft {
   value: string;
 }
 
-function CustomServerDialog({
+export function CustomServerDialog({
   live,
   teamId,
-  draft,
   onClose,
   onSignIn,
 }: {
   live: boolean;
   teamId: string | undefined;
-  draft?: CustomServerDraft | undefined;
   onClose: () => void;
   onSignIn: (request: McpOAuthRequest) => void;
 }) {
   const { t } = useI18n();
   const mutations = useApiMutations(teamId);
-  const [label, setLabel] = useState(draft?.label ?? '');
-  const [slug, setSlug] = useState(draft?.slug ?? '');
-  const [slugTouched, setSlugTouched] = useState((draft?.slug ?? '') !== '');
-  const [url, setUrl] = useState(draft?.url ?? '');
-  const [headers, setHeaders] = useState<HeaderDraft[]>([{ name: 'Authorization', value: '' }]);
-  const [pasteText, setPasteText] = useState(draft?.pasteText ?? '');
+  const [url, setUrl] = useState('');
+  const [label, setLabel] = useState('');
+  const [slug, setSlug] = useState('');
+  const [headers, setHeaders] = useState<HeaderDraft[]>([]);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [useBrowserSignIn, setUseBrowserSignIn] = useState(false);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
   const [pasteError, setPasteError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const autoParsedRef = useRef(false);
+
   const pending = mutations.createMcpConnector.isPending;
   const parsing = mutations.parseMcpPaste.isPending;
+  const derived = deriveServerIdentity(url);
+  const effectiveLabel = label.trim() !== '' ? label.trim() : derived.label;
+  const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
+  const slugInvalid = slug.trim() !== '' && !SLUG_RE.test(slug.trim());
   const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
-  const valid = label.trim() !== '' && SLUG_RE.test(slug) && url.startsWith('https://');
+  const valid =
+    url.trim().startsWith('https://') &&
+    URL.canParse(url.trim()) &&
+    effectiveLabel !== '' &&
+    SLUG_RE.test(effectiveSlug);
+
   const setHeader = (index: number, patch: Partial<HeaderDraft>) =>
     setHeaders((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
-  const runParse = useCallback(
-    async (raw: string) => {
-      const trimmed = raw.trim();
-      if (trimmed === '' || parsing) return;
-      setPasteError(null);
-      if (!live) return;
-      try {
-        const {
-          parsed: { primary },
-        } = await mutations.parseMcpPaste.mutateAsync(trimmed);
-        if (primary.name !== '') setLabel(primary.name);
-        if (primary.slug !== '') {
-          setSlugTouched(true);
-          setSlug(primary.slug);
-        } else if (primary.name !== '' && !slugTouched) {
-          setSlug(slugOf(primary.name));
-        }
-        if (primary.kind === 'stdio') {
-          setPasteError(
-            t('检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。'),
-          );
-          return;
-        }
-        if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
-        if (primary.headers !== undefined) {
-          const entries = Object.entries(primary.headers);
-          if (entries.length > 0) {
-            setHeaders(entries.map(([name, value]) => ({ name, value })));
-          }
-        }
-      } catch {
-        setPasteError(t('无法解析粘贴内容，请检查格式或手动填写。'));
+
+  const handleUrlPaste = async (event: ClipboardEvent<HTMLInputElement>) => {
+    const raw = event.clipboardData.getData('text').trim();
+    const looksStructured =
+      raw.startsWith('{') ||
+      raw.includes('"mcpServers"') ||
+      raw.startsWith('curl ') ||
+      raw.includes('\n');
+    if (!looksStructured || parsing) return;
+    event.preventDefault();
+    setPasteError(null);
+    setPasteNote(null);
+    if (!live) return;
+    try {
+      const {
+        parsed: { primary },
+      } = await mutations.parseMcpPaste.mutateAsync(raw);
+      if (primary.kind === 'stdio') {
+        setPasteError(t('检测到本机命令行（stdio）配置，当前仅支持 https:// 远程 MCP 地址。'));
+        return;
       }
-    },
-    [live, mutations.parseMcpPaste, parsing, slugTouched, t],
-  );
-  useEffect(() => {
-    if (draft?.autoParse === true && draft.pasteText !== undefined && !autoParsedRef.current) {
-      autoParsedRef.current = true;
-      void runParse(draft.pasteText);
+      if (primary.url !== undefined && primary.url !== '') setUrl(primary.url);
+      if (primary.name !== '') setLabel(primary.name);
+      if (primary.slug !== '') setSlug(primary.slug);
+      if (primary.headers !== undefined) {
+        const entries = Object.entries(primary.headers);
+        if (entries.length > 0) {
+          setHeaders(entries.map(([name, value]) => ({ name, value })));
+          setAdvancedOpen(true);
+        }
+      }
+      setPasteNote(
+        primary.name !== ''
+          ? t('已从粘贴的配置填入 {name}', { name: primary.name })
+          : t('已从粘贴的配置填入服务器信息'),
+      );
+    } catch {
+      setPasteError(t('未能解析粘贴内容，请直接输入 https:// 服务器网址。'));
     }
-  }, [draft, runParse]);
-  const handleParsePaste = () => runParse(pasteText);
+  };
+
   const submit = () => {
     if (!live) return onClose();
     setProblem(null);
     mutations.createMcpConnector.mutate(
       {
         kind: 'custom',
-        slug,
-        label: label.trim(),
+        slug: effectiveSlug,
+        label: effectiveLabel,
         url: url.trim(),
         ...(filled.length > 0
           ? { headers: Object.fromEntries(filled.map((h) => [h.name.trim(), h.value])) }
@@ -445,146 +462,163 @@ function CustomServerDialog({
       },
     );
   };
+
+  const handlePrimary = () => {
+    if (useBrowserSignIn && filled.length === 0) {
+      onSignIn({ kind: 'custom', slug: effectiveSlug, label: effectiveLabel, url: url.trim() });
+      return;
+    }
+    submit();
+  };
+
   return (
     <DialogShell
       title={t('添加 MCP 服务器')}
-      info={t('任何支持远程 MCP 的服务器都可以加进来。')}
-      size="m"
+      size="s"
       onClose={onClose}
       footer={
         <DialogFoot
           primary={{
             label: pending ? t('正在连接…') : t('添加'),
-            onClick: submit,
-            disabled: pending || !valid,
-          }}
-          secondary={{
-            label: t('用浏览器登录'),
-            onClick: () => onSignIn({ kind: 'custom', slug, label: label.trim(), url: url.trim() }),
-            disabled: pending || !valid || filled.length > 0,
+            onClick: handlePrimary,
+            disabled: pending || parsing || !valid,
           }}
           onCancel={onClose}
         />
       }
     >
       <FormStack className={DIALOG_FORM_CLS}>
-        <FormField
-          label={t('智能粘贴导入')}
-          htmlFor="mcp-paste-input"
-          help={pasteError ?? t('粘贴 MCP JSON 配置、curl 命令或服务地址，自动填充下方字段。')}
-        >
-          <div className="flex items-start gap-2">
-            <Textarea
-              id="mcp-paste-input"
-              rows={2}
-              spellCheck={false}
-              className={cn(FIELD_CLS, 'min-w-0 flex-1 resize-none font-mono text-meta')}
-              value={pasteText}
-              placeholder={t('粘贴 MCP 配置 JSON、curl 或 URL…')}
-              onChange={(event) => setPasteText(event.target.value)}
-              data-testid="mcp-paste-input"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pasteText.trim() === '' || parsing}
-              onClick={() => void handleParsePaste()}
-              data-testid="mcp-paste-parse"
-            >
-              {parsing ? t('解析中…') : t('解析')}
-            </Button>
-          </div>
-        </FormField>
-        <FormField label={t('名称')} htmlFor="mcp-label">
-          <Input
-            id="mcp-label"
-            className={FIELD_CLS}
-            value={label}
-            placeholder={t('例如：团队知识库')}
-            onChange={(event) => {
-              setLabel(event.target.value);
-              if (!slugTouched) setSlug(slugOf(event.target.value));
-            }}
-          />
-        </FormField>
-        <FormField
-          label={t('标识')}
-          htmlFor="mcp-slug"
-          help={t('执行任务时用这个名字调用它。只能用小写字母、数字和连字符（-）。')}
-        >
-          <Input
-            id="mcp-slug"
-            className={FIELD_CLS}
-            value={slug}
-            placeholder={t('例如：team-wiki')}
-            onChange={(event) => {
-              setSlugTouched(true);
-              setSlug(event.target.value);
-            }}
-          />
-        </FormField>
-        <FormField
-          label={t('地址')}
-          htmlFor="mcp-url"
-          help={t('必须以 https:// 开头。支持浏览器登录的服务器不用填请求头。')}
-        >
+        <FormField label={t('服务器网址')} htmlFor="mcp-url">
           <Input
             id="mcp-url"
+            data-testid="mcp-url-input"
             className={FIELD_CLS}
             value={url}
-            placeholder={t('例如：https://example.com/mcp')}
-            onChange={(event) => setUrl(event.target.value)}
+            placeholder="https://mcp.example.com"
+            autoFocus
+            spellCheck={false}
+            onChange={(event) => {
+              setUrl(event.target.value);
+              setPasteNote(null);
+              setPasteError(null);
+            }}
+            onPaste={(event) => void handleUrlPaste(event)}
           />
         </FormField>
-        <FormField
-          label={t('请求头（可选）')}
-          htmlFor="mcp-header-name-0"
-          help={t('值加密保存在本机，保存后看不到原文。')}
-        >
-          <div className="flex flex-col gap-2">
-            {headers.map((header, index) => (
-              <div key={index} className="flex items-center gap-2">
+
+        {pasteError !== null && (
+          <p role="alert" className="-mt-2 m-0 text-meta text-destructive">
+            {pasteError}
+          </p>
+        )}
+        {pasteNote !== null && pasteError === null && (
+          <p className="-mt-2 m-0 text-meta text-content-secondary">{pasteNote}</p>
+        )}
+
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            data-testid="mcp-advanced-toggle"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((open) => !open)}
+            className="inline-flex items-center gap-1.5 self-start rounded-(--radius-control) px-1 py-0.5 text-ui text-content-secondary select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--focus-ring)"
+          >
+            <span>{t('高级设置')}</span>
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                'size-4 transition-transform duration-150',
+                advancedOpen && 'rotate-180',
+              )}
+            />
+          </button>
+
+          {advancedOpen && (
+            <div data-testid="mcp-advanced-panel" className="flex flex-col gap-4 pt-1">
+              <FormField label={t('名称')} htmlFor="mcp-label">
                 <Input
-                  id={`mcp-header-name-${index}`}
-                  aria-label={t('请求头名称')}
-                  className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
-                  value={header.name}
-                  placeholder="Authorization"
-                  onChange={(event) => setHeader(index, { name: event.target.value })}
+                  id="mcp-label"
+                  className={FIELD_CLS}
+                  value={label}
+                  placeholder={derived.label !== '' ? derived.label : t('例如：团队知识库')}
+                  onChange={(event) => setLabel(event.target.value)}
                 />
+              </FormField>
+              <FormField
+                label={t('标识')}
+                htmlFor="mcp-slug"
+                help={slugInvalid ? t('只能使用小写字母、数字和连字符（-）。') : undefined}
+              >
                 <Input
-                  aria-label={t('请求头的值')}
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={cn(FIELD_CLS, 'min-w-0 flex-1')}
-                  value={header.value}
-                  placeholder="Bearer …"
-                  onChange={(event) => setHeader(index, { value: event.target.value })}
+                  id="mcp-slug"
+                  className={FIELD_CLS}
+                  value={slug}
+                  placeholder={derived.slug !== '' ? derived.slug : t('例如：team-wiki')}
+                  onChange={(event) => setSlug(event.target.value)}
                 />
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('删除这个请求头')}
-                  title={t('删除这个请求头')}
-                  onClick={() => setHeaders((rows) => rows.filter((_, i) => i !== index))}
-                >
-                  <X aria-hidden />
-                </Button>
-              </div>
-            ))}
-            <Button
-              variant="ghost"
-              size="sm"
-              className={`${DIALOG_TEXT_BUTTON} self-start`}
-              onClick={() => setHeaders((rows) => [...rows, { name: '', value: '' }])}
-            >
-              <Plus aria-hidden />
-              {t('添加请求头')}
-            </Button>
-          </div>
-        </FormField>
+              </FormField>
+              <FormField label={t('请求头')} htmlFor="mcp-header-name-0">
+                <div className="flex flex-col gap-2">
+                  {headers.map((header, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <Input
+                        id={`mcp-header-name-${index}`}
+                        aria-label={t('请求头名称')}
+                        className={cn(FIELD_CLS, 'w-32 flex-none sm:w-40')}
+                        value={header.name}
+                        placeholder="Authorization"
+                        onChange={(event) => setHeader(index, { name: event.target.value })}
+                      />
+                      <Input
+                        aria-label={t('请求头的值')}
+                        type="password"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className={cn(FIELD_CLS, 'min-w-0 flex-1')}
+                        value={header.value}
+                        placeholder="Bearer …"
+                        onChange={(event) => setHeader(index, { value: event.target.value })}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('删除这个请求头')}
+                        title={t('删除这个请求头')}
+                        onClick={() => setHeaders((rows) => rows.filter((_, i) => i !== index))}
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`${DIALOG_TEXT_BUTTON} self-start`}
+                    onClick={() => setHeaders((rows) => [...rows, { name: '', value: '' }])}
+                  >
+                    <Plus aria-hidden />
+                    {t('添加请求头')}
+                  </Button>
+                </div>
+              </FormField>
+              <label
+                htmlFor="mcp-use-oauth"
+                className="flex items-center gap-2 text-ui text-foreground select-none"
+              >
+                <input
+                  id="mcp-use-oauth"
+                  type="checkbox"
+                  checked={useBrowserSignIn}
+                  disabled={filled.length > 0}
+                  onChange={(event) => setUseBrowserSignIn(event.target.checked)}
+                  className="size-4 accent-foreground"
+                />
+                <span>{t('通过浏览器登录授权')}</span>
+              </label>
+            </div>
+          )}
+        </div>
+
         <DialogError message={problem} />
       </FormStack>
     </DialogShell>

@@ -60,6 +60,7 @@ const LATIN_ALLOWLIST: Record<string, string> = {
   'resources/skill-detail-view.tsx::GitHub': 'screen-reader product name before the owner/repo source link',
   'resources/mcp-connector-dialog.tsx::Authorization': 'HTTP header name',
   'resources/mcp-connector-dialog.tsx::Bearer …': 'HTTP auth scheme',
+  'resources/mcp-connector-dialog.tsx::https://mcp.example.com': 'URL placeholder',
   'resources/secret-dialog.tsx::MY_VAR': 'env var example',
   'resources/skill-dialog.tsx::deploy-to-prod': 'skill name example',
   'resources/skill-detail-view.tsx::deploy-to-prod': 'skill name example',

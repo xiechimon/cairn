@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { ComposioSnapshotToolkit } from '@cairn/shared';
+import type { ComposioSnapshotToolkit, McpConnectorRecord } from '@cairn/shared';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,6 +11,7 @@ import { AppTile } from '../src/resources/connect-apps/app-tile.js';
 import { ComposioKeyDialog } from '../src/resources/connect-apps/composio-key-dialog.js';
 import { ConnectAppsView } from '../src/resources/connect-apps/connect-apps-view.js';
 import { CustomMcpView } from '../src/resources/connect-apps/custom-mcp-view.js';
+import { deriveServerIdentity } from '../src/resources/mcp-connector-dialog.js';
 import {
   filterDirectoryApps,
   mergeDirectoryApps,
@@ -140,36 +141,123 @@ describe('Connect Apps 3-layer views', () => {
     );
     expect(html).toContain('data-testid="connect-apps-search"');
     expect(html).toContain('data-testid="connect-apps-categories"');
-    expect(html).toContain('data-testid="connect-apps-view-apps"');
+    expect(html).not.toContain('data-testid="connect-apps-view-apps"');
     expect(html).toContain('data-testid="connect-apps-view-plugins"');
+    expect(html).toContain('0 个已连接');
     expect(html).toContain('data-testid="mcp-catalog"');
     expect(html).toContain('data-testid="connect-apps-scroll-sentinel"');
     expect(html).not.toContain('data-testid="connect-apps-show-more"');
     const cardCount = (html.match(/data-connector-card=""/g) ?? []).length;
     expect(cardCount).toBe(40);
+
+    const connectAppsSource = readFileSync(
+      resolve(import.meta.dirname, '../src/resources/connect-apps/connect-apps-view.tsx'),
+      'utf8',
+    );
+    expect(connectAppsSource).not.toContain('color-mix(in_oklch');
+    expect(connectAppsSource).not.toContain('hover:bg-hover');
   });
 
-  it('renders CustomMcpView directly with 2 concrete examples and zero Skills section', () => {
-    const customHtml = renderStatic(
+  it('renders clean empty and populated CustomMcpView without examples or Composio key card', () => {
+    const emptyHtml = renderStatic(
       createElement(CustomMcpView, {
-        live: false,
-        teamId: undefined,
         customConnectors: [],
         local: [],
-        composioConfigured: false,
         onBack: vi.fn(),
         onAddServer: vi.fn(),
         onManageConnector: vi.fn(),
-        onReplaceComposioKey: vi.fn(),
       }),
     );
-    expect(customHtml).toContain('data-testid="connect-apps-custom-mcp-view"');
-    expect(customHtml).toContain('data-testid="mcp-add-server"');
-    expect(customHtml).toContain('data-testid="custom-mcp-examples"');
-    expect(customHtml).toContain('data-testid="custom-mcp-example-url"');
-    expect(customHtml).toContain('data-testid="custom-mcp-example-json"');
-    expect(customHtml).toContain('data-testid="composio-key-section"');
-    expect(customHtml).not.toContain('暂无已安装技能');
+    expect(emptyHtml).toContain('data-testid="connect-apps-custom-mcp-view"');
+    expect(emptyHtml).toContain('data-testid="mcp-add-server"');
+    expect(emptyHtml).toContain('data-testid="custom-mcp-empty"');
+    expect(emptyHtml).toContain('rounded-(--radius-control)');
+    expect(emptyHtml).not.toContain('data-testid="custom-mcp-examples"');
+    expect(emptyHtml).not.toContain('data-testid="composio-key-section"');
+    expect(emptyHtml).not.toContain('暂无已安装技能');
+
+    const now = Date.now();
+    const connectors: McpConnectorRecord[] = [
+      {
+        id: 'mcp-1',
+        teamId: 't1',
+        slug: 'linear',
+        label: 'Linear',
+        catalogId: null,
+        transport: 'http',
+        url: 'https://mcp.linear.app/mcp',
+        headerNames: [],
+        authKind: 'oauth',
+        account: null,
+        status: 'connected',
+        statusReason: null,
+        toolCount: 14,
+        checkedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'mcp-2',
+        teamId: 't1',
+        slug: 'deepwiki',
+        label: 'DeepWiki',
+        catalogId: null,
+        transport: 'http',
+        url: 'https://mcp.deepwiki.com/mcp',
+        headerNames: [],
+        authKind: 'none',
+        account: null,
+        status: 'connected',
+        statusReason: null,
+        toolCount: 3,
+        checkedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    const populatedHtml = renderStatic(
+      createElement(CustomMcpView, {
+        customConnectors: connectors,
+        local: [],
+        onBack: vi.fn(),
+        onAddServer: vi.fn(),
+        onManageConnector: vi.fn(),
+      }),
+    );
+    expect(populatedHtml).toContain('Linear');
+    expect(populatedHtml).toContain('mcp.linear.app');
+    expect(populatedHtml).toContain('DeepWiki');
+    expect(populatedHtml).toContain('mcp.deepwiki.com');
+    expect(populatedHtml).toContain('管理');
+    expect(populatedHtml).not.toContain('data-testid="custom-mcp-empty"');
+  });
+
+  it('derives server label and slug from https URL and keeps CustomServerDialog collapsed by default', () => {
+    expect(deriveServerIdentity('https://mcp.linear.app/mcp')).toEqual({
+      label: 'Linear',
+      slug: 'linear',
+    });
+    expect(deriveServerIdentity('https://mcp.deepwiki.com/mcp')).toEqual({
+      label: 'Deepwiki',
+      slug: 'deepwiki',
+    });
+    expect(deriveServerIdentity('https://team-wiki.example.com/sse')).toEqual({
+      label: 'Team Wiki',
+      slug: 'team-wiki',
+    });
+    expect(deriveServerIdentity('http://localhost:3000/mcp')).toEqual({
+      label: '',
+      slug: '',
+    });
+
+    const dialogSource = readFileSync(
+      resolve(import.meta.dirname, '../src/resources/mcp-connector-dialog.tsx'),
+      'utf8',
+    );
+    expect(dialogSource).toContain('data-testid="mcp-url-input"');
+    expect(dialogSource).toContain('data-testid="mcp-advanced-toggle"');
+    expect(dialogSource).toContain('data-testid="mcp-advanced-panel"');
+    expect(dialogSource).not.toContain('data-testid="mcp-paste-input"');
   });
 
   it('renders ComposioKeyDialog when closed as empty and enforces password/link attributes', () => {

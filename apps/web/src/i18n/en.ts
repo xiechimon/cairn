@@ -2247,8 +2247,6 @@ export const EN: Record<string, string> = {
   用浏览器登录: 'Sign in with browser',
   团队知识库: 'Team wiki',
   标识: 'ID',
-  '必须以 https:// 开头。': 'Must start with https://.',
-  '请求头（可选）': 'Headers (optional)',
   请求头名称: 'Header name',
   请求头的值: 'Header value',
   删除这个请求头: 'Remove this header',
@@ -2335,15 +2333,8 @@ export const EN: Record<string, string> = {
   '有字段格式有误。地址需以 https:// 开头，标识只能使用小写字母、数字和连字符（-）。':
     'A field is not valid. The URL must start with https://, and the identifier may use only lowercase letters, digits and hyphens (-).',
   '例如：团队知识库': 'For example: Team wiki',
-  '执行任务时用这个名字调用它。只能用小写字母、数字和连字符（-）。':
-    'Tasks call it by this name. Use only lowercase letters, digits and hyphens (-).',
   '例如：team-wiki': 'For example: team-wiki',
-  '必须以 https:// 开头。支持浏览器登录的服务器不用填请求头。':
-    'Must start with https://. A server that supports browser sign-in needs no headers.',
-  '例如：https://example.com/mcp': 'For example: https://example.com/mcp',
   '例如：http://127.0.0.1:{port}{path}?code=…': 'For example: http://127.0.0.1:{port}{path}?code=…',
-  '值加密保存在本机，保存后看不到原文。':
-    'Values are encrypted on this computer and cannot be viewed after saving.',
   删除连接: 'Delete connection',
   '登录并授权后会自动回到这里。': 'After you sign in and approve, you come back here.',
   '在新标签页完成授权后，把浏览器地址栏里的回调链接粘贴到下方。':
@@ -2654,7 +2645,6 @@ export const EN: Record<string, string> = {
   仅提取所需的访问凭据并加密保存: 'Only the needed credential is extracted and stored encrypted',
   'Coordinator 的长期记忆': "The Coordinator's long-term memory",
   让另一台电脑帮你运行任务: 'Let another computer run tasks for you',
-  '任何支持远程 MCP 的服务器都可以加进来。': 'Add any server that speaks remote MCP.',
   '因为团队有 Anthropic API key': 'Because the team has an Anthropic API key',
   '因为这是最早添加、Coordinator 能直接用的服务商':
     'Because it is the earliest added provider the Coordinator can use',
@@ -3308,7 +3298,6 @@ export const EN: Record<string, string> = {
   搜索或输入网址: 'Search or enter URL',
   连接应用: 'Connect apps',
   '{count} 个已连接': '{count} connected',
-  视图切换: 'Switch view',
   '搜索应用…': 'Search apps…',
   清空搜索: 'Clear search',
   密码管理: 'Password managers',
@@ -3322,30 +3311,21 @@ export const EN: Record<string, string> = {
   客服: 'Support',
   AI: 'AI',
   没有找到匹配的应用: 'No matching apps found',
-  '检测到本机命令行（stdio）配置，当前表单仅支持 https:// 远程 MCP 地址。':
-    'Local command (stdio) config detected; this form only accepts https:// remote MCP URLs.',
+  '检测到本机命令行（stdio）配置，当前仅支持 https:// 远程 MCP 地址。':
+    'Local command (stdio) config detected; only https:// remote MCP URLs are supported.',
   '自定义 MCP': 'Custom MCP',
-  '通过远程地址、请求头、OAuth 登录或粘贴 JSON 配置添加任意 MCP 服务器。':
-    'Add any MCP server via remote URL, headers, OAuth sign-in, or pasted JSON.',
-  '尚未添加自定义服务器，点击右上角添加或试用下方示例。':
-    'No custom servers added yet. Add one above or try an example below.',
-  快速示例: 'Quick examples',
-  '远程 URL': 'Remote URL',
-  '公开远程 MCP，免认证直接问答任意 GitHub 仓库':
-    'Open remote MCP for asking questions about any public GitHub repo',
-  填入试用: 'Try URL',
-  粘贴解析: 'Smart paste',
-  '粘贴 Claude / Cursor 的 mcpServers 配置，自动识别地址与密钥占位符':
-    'Paste Claude / Cursor mcpServers JSON to auto-detect URL and secret placeholders',
-  粘贴试用: 'Try paste',
-  'Composio 密钥': 'Composio key',
-  '已配置团队 Composio API 密钥': 'Team Composio API key configured',
-  '未配置团队 Composio API 密钥': 'Team Composio API key not configured',
-  配置密钥: 'Configure key',
-  更换密钥: 'Replace key',
-  移除密钥: 'Remove key',
-  '已移除 Composio 密钥': 'Composio key removed',
-  '移除密钥失败，请重试。': 'Failed to remove key. Please try again.',
+  '通过远程地址添加任意 MCP 服务器。': 'Add any MCP server by remote URL.',
+  '尚未添加自定义 MCP 服务器。': 'No custom MCP servers added yet.',
+  '{host} · {n} 个工具': '{host} · {n#1 tool|# tools}',
+  服务器网址: 'Server URL',
+  高级设置: 'Advanced settings',
+  '只能使用小写字母、数字和连字符（-）。': 'Use only lowercase letters, digits, and hyphens (-).',
+  请求头: 'Headers',
+  通过浏览器登录授权: 'Sign in with browser',
+  '已从粘贴的配置填入 {name}': 'Filled from pasted config for {name}',
+  已从粘贴的配置填入服务器信息: 'Filled server details from pasted config',
+  '未能解析粘贴内容，请直接输入 https:// 服务器网址。':
+    'Could not parse pasted content. Enter an https:// server URL directly.',
   '配置 Composio 密钥': 'Configure Composio key',
   '填写团队的 Composio API 密钥后，即可一键接入目录中的各类应用。':
     'Add your team Composio API key to connect any app in the directory.',
@@ -3359,14 +3339,6 @@ export const EN: Record<string, string> = {
     'Composio rejected this key. Check that it is valid.',
   '未能保存密钥，请稍后重试。': 'Could not save key. Please try again.',
   '已接入 {name}': 'Connected {name}',
-  智能粘贴导入: 'Smart paste import',
-  '粘贴 MCP JSON 配置、curl 命令或服务地址，自动填充下方字段。':
-    'Paste MCP JSON config, curl command, or URL to auto-fill fields below.',
-  '粘贴 MCP 配置 JSON、curl 或 URL…': 'Paste MCP JSON, curl, or URL…',
-  '解析中…': 'Parsing…',
-  解析: 'Parse',
-  '无法解析粘贴内容，请检查格式或手动填写。':
-    'Could not parse pasted text. Check the format or fill manually.',
   数据: 'Data',
   '保存 Composio 密钥': 'Save Composio key',
   '移除 Composio 密钥': 'Remove Composio key',
