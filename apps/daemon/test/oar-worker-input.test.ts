@@ -18,7 +18,11 @@ import type {
   StreamRecordInput,
 } from '@cairn/shared';
 import { describe, expect, test, vi } from 'vitest';
-import type { OarRuntimeClient, OarRuntimeSession } from '../src/runtime/oar/worker-adapter.js';
+import type {
+  OarRuntimeClient,
+  OarRuntimeSession,
+  OarWorkerInputQueue as OarWorkerInputQueueContract,
+} from '../src/runtime/oar/worker-adapter.js';
 import { runOarWorkerSession } from '../src/runtime/oar/worker-adapter.js';
 import {
   OarWorkerInputQueue,
@@ -289,7 +293,7 @@ function dispatchFor(runEpoch: number): MachineOarWorkerEvent {
 
 describe('OAR worker input correctness', () => {
   test('oar.worker.input reaches the exact live adapter queue; foreign sessions and epochs are ignored', async () => {
-    const queues = new Map<number, OarWorkerInputQueue>();
+    const queues = new Map<number, OarWorkerInputQueueContract>();
     const releaseRun = new Map<number, () => void>();
     const dispatcher = new OarWorkerSessionDispatcher({
       append: async (input) => appendAck(input),
@@ -446,7 +450,7 @@ describe('OAR worker input correctness', () => {
       if (input === 'follow up') return new Promise<DeliverResult>(() => {});
       throw new Error(`unexpected delivery: ${input}`);
     };
-    let liveInputs: OarWorkerInputQueue | undefined;
+    let liveInputs: OarWorkerInputQueueContract | undefined;
     const dispatcher = new OarWorkerSessionDispatcher({
       append: harness.append,
       reportStatus: harness.reportStatus,

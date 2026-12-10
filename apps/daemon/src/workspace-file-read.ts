@@ -1,10 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 import {
-  accessSync,
   chmodSync,
   closeSync,
   constants,
+  promises as fsPromises,
   fstatSync,
   fsyncSync,
   linkSync,
@@ -12,12 +11,11 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  type Stats,
-  statSync,
   unlinkSync,
   writeSync,
 } from 'node:fs';
-import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import type { FileHandle } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import {
   WORKSPACE_FILE_LIMIT,
   type WorkspaceFileResult,
@@ -33,84 +31,9 @@ const INSTANCE_AAD = Buffer.from('cairn.workspace-file.instance.v1');
 const ENCRYPTION_KEY_LABEL = 'cairn.workspace-file.encryption-key.v1';
 const NONCE_KEY_LABEL = 'cairn.workspace-file.nonce-key.v1';
 const INSTANCE_MAX_CHARS = 8192;
-const HELPER_TIMEOUT_MS = 5_000;
-const HELPER_MAX_CONCURRENT = 4;
-const PROBE_RETRY_MS = 60_000;
-const PROBE_MISSING_NAME = '.cairn-workspace-file-probe-missing';
-const MAC_STUB_PYTHON = '/usr/bin/python3';
-const FALLBACK_BIN_DIRECTORIES = ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin'];
+const MAX_CONCURRENT_READS = 4;
 
-const EXIT_GONE = 3;
-const EXIT_UNSUPPORTED = 4;
-
-export const WORKSPACE_FILE_HELPER_ARGS = ['-I', '-S', '-c'] as const;
-
-export const WORKSPACE_FILE_HELPER_SOURCE = [
-  'import errno, os, stat, sys',
-  'GONE, UNSUPPORTED, UNAVAILABLE = 3, 4, 5',
-  'DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC',
-  'FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC',
-  'REFUSED = (errno.ELOOP, errno.ENOTDIR, errno.ENXIO, errno.EACCES, errno.EPERM, errno.EOPNOTSUPP)',
-  'def refusal(error, name, parent):',
-  '    if error.errno == errno.ENOENT:',
-  '        return GONE',
-  '    if error.errno in REFUSED:',
-  '        try:',
-  '            os.stat(name, dir_fd=parent, follow_symlinks=False)',
-  '        except OSError:',
-  '            return GONE',
-  '        return UNSUPPORTED',
-  '    return UNAVAILABLE',
-  'def read(limit, parts):',
-  '    root = 3',
-  '    if not stat.S_ISDIR(os.fstat(root).st_mode):',
-  '        return UNAVAILABLE, b""',
-  '    current = root',
-  '    for name in parts[:-1]:',
-  '        try:',
-  '            following = os.open(name, DIRECTORY, dir_fd=current)',
-  '        except OSError as error:',
-  '            return refusal(error, name, current), b""',
-  '        if current != root:',
-  '            os.close(current)',
-  '        current = following',
-  '    name = parts[-1]',
-  '    try:',
-  '        fd = os.open(name, FILE, dir_fd=current)',
-  '    except OSError as error:',
-  '        return refusal(error, name, current), b""',
-  '    info = os.fstat(fd)',
-  '    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > limit:',
-  '        return UNSUPPORTED, b""',
-  '    chunks = []',
-  '    total = 0',
-  '    while total <= limit:',
-  '        chunk = os.read(fd, limit + 1 - total)',
-  '        if not chunk:',
-  '            break',
-  '        chunks.append(chunk)',
-  '        total += len(chunk)',
-  '    if total > limit:',
-  '        return UNSUPPORTED, b""',
-  '    after = os.fstat(fd)',
-  '    if after.st_nlink != 1 or after.st_ino != info.st_ino or after.st_dev != info.st_dev:',
-  '        return UNSUPPORTED, b""',
-  '    return 0, b"".join(chunks)',
-  'def main():',
-  '    try:',
-  '        limit = int(sys.argv[1])',
-  '        parts = sys.argv[2].split("/")',
-  '        if any(part in ("", ".", "..") or "\\\\" in part for part in parts):',
-  '            return UNSUPPORTED, b""',
-  '        return read(limit, parts)',
-  '    except BaseException:',
-  '        return UNAVAILABLE, b""',
-  'code, data = main()',
-  'if code == 0:',
-  '    sys.stdout.buffer.write(data)',
-  '    sys.stdout.buffer.flush()',
-  'sys.exit(code)',
-].join('\n');
+const REFUSAL_CODES = new Set(['ELOOP', 'ENOTDIR', 'ENXIO', 'EACCES', 'EPERM', 'EOPNOTSUPP']);
 
 interface RootIdentity {
   dev: bigint;
@@ -132,13 +55,7 @@ export interface WorkspaceFileServiceOptions {
   keyPath: string;
   log?: (line: string) => void;
   onSupportChange?: () => void;
-  candidates?: readonly string[];
-  spawnHelper?: typeof spawn;
-  timeoutMs?: number;
   maxConcurrent?: number;
-  platform?: NodeJS.Platform;
-  env?: NodeJS.ProcessEnv;
-  now?: () => number;
 }
 
 export interface WorkspaceFileService {
@@ -246,128 +163,39 @@ function isInside(root: string, target: string): boolean {
   );
 }
 
-const KNOWN_GROUP_WRITABLE: ReadonlySet<string> = new Set([
-  '/usr/local',
-  '/usr/local/bin',
-  '/usr/local/Cellar',
-  '/opt/homebrew',
-  '/opt/homebrew/bin',
-  '/opt/homebrew/Cellar',
-]);
-
-function trustedOwner(info: Stats): boolean {
-  const uid = process.getuid?.();
-  return info.uid === 0 || uid === undefined || info.uid === uid;
-}
-
-function trustedExecutable(candidate: string): string | null {
-  if (!isAbsolute(candidate)) return null;
-  try {
-    const real = realpathSync(candidate);
-    accessSync(real, constants.X_OK);
-    const info = statSync(real);
-    if (!info.isFile() || !trustedOwner(info) || (info.mode & 0o022) !== 0) return null;
-    for (let directory = dirname(real); ; directory = dirname(directory)) {
-      const entry = statSync(directory);
-      const writableByOthers =
-        (entry.mode & (KNOWN_GROUP_WRITABLE.has(directory) ? 0o002 : 0o022)) !== 0;
-      if (!trustedOwner(entry) || writableByOthers) return null;
-      if (directory === dirname(directory)) break;
+async function classifyOpenError(error: unknown, targetPath: string): Promise<WorkspaceFileResult> {
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === 'ENOENT') return { status: 'gone' };
+  if (code !== undefined && REFUSAL_CODES.has(code)) {
+    try {
+      await fsPromises.lstat(targetPath);
+      return { status: 'unsupported' };
+    } catch {
+      return { status: 'gone' };
     }
-    return real;
-  } catch {
-    return null;
   }
+  return { status: 'unavailable' };
 }
 
-function defaultCandidates(env: NodeJS.ProcessEnv): string[] {
-  const directories = [
-    ...(env.PATH ?? '').split(delimiter).filter((entry) => isAbsolute(entry)),
-    ...FALLBACK_BIN_DIRECTORIES,
-  ];
-  return [...new Set(directories.map((directory) => join(directory, 'python3')))];
-}
-
-interface HelperRun {
-  code: number | null;
-  stdout: Buffer;
-  overflow: boolean;
-}
-
-function runHelper(
-  launch: typeof spawn,
-  python: string,
-  args: readonly string[],
-  options: { rootFd: number; timeoutMs: number; signal?: AbortSignal },
-): Promise<HelperRun> {
-  return new Promise((resolve, reject) => {
-    if (options.signal?.aborted) {
-      reject(new Error('aborted'));
-      return;
-    }
-    const child = launch(
-      python,
-      [...WORKSPACE_FILE_HELPER_ARGS, WORKSPACE_FILE_HELPER_SOURCE, ...args],
-      {
-        env: {},
-        cwd: '/',
-        shell: false,
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'ignore', options.rootFd],
-      },
-    );
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let overflow = false;
-    let settled = false;
-    const finish = (settle: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      options.signal?.removeEventListener('abort', onAbort);
-      settle();
-    };
-    const kill = () => {
-      child.kill('SIGKILL');
-    };
-    const onAbort = () => {
-      kill();
-      finish(() => reject(new Error('aborted')));
-    };
-    const timer = setTimeout(() => {
-      kill();
-      finish(() => reject(new Error('helper timed out')));
-    }, options.timeoutMs);
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout?.on('data', (chunk: Buffer) => {
-      size += chunk.byteLength;
-      if (size > WORKSPACE_FILE_LIMIT + 1) {
-        overflow = true;
-        kill();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    child.on('error', (error) => finish(() => reject(error)));
-    child.on('close', (code) =>
-      finish(() => resolve({ code, stdout: Buffer.concat(chunks), overflow })),
-    );
-  });
+async function readFileFromFd(handle: FileHandle, limit: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (total <= limit) {
+    const buf = Buffer.allocUnsafe(Math.min(64 * 1024, limit + 1 - total));
+    const { bytesRead } = await handle.read(buf, 0, buf.byteLength, null);
+    if (bytesRead === 0) break;
+    chunks.push(buf.subarray(0, bytesRead));
+    total += bytesRead;
+  }
+  return total > limit ? null : Buffer.concat(chunks, total);
 }
 
 export function createWorkspaceFileService(
   options: WorkspaceFileServiceOptions,
 ): WorkspaceFileService {
-  const launch = options.spawnHelper ?? spawn;
-  const platform = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const now = options.now ?? Date.now;
-  const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
-  const maxConcurrent = options.maxConcurrent ?? HELPER_MAX_CONCURRENT;
+  const maxConcurrent = options.maxConcurrent ?? MAX_CONCURRENT_READS;
   let key: { encryption: Buffer; nonce: Buffer } | null = null;
-  let python: string | null = null;
-  let pendingProbe: Promise<boolean> | null = null;
-  let lastFailureAt: number | null = null;
+  let supported = false;
   let active = 0;
 
   const holdsKey = (root: string): boolean => {
@@ -450,95 +278,106 @@ export function createWorkspaceFileService(
     }
   };
 
-  const macToolsInstalled = (): Promise<boolean> =>
-    new Promise((resolve) => {
-      execFile('/usr/bin/xcode-select', ['-p'], { timeout: 3_000, env: {} }, (error) =>
-        resolve(error === null),
-      );
-    });
-
-  const works = async (listed: string): Promise<boolean> => {
-    const candidate = trustedExecutable(listed);
-    if (candidate === null) return false;
-    if (platform === 'darwin' && listed === MAC_STUB_PYTHON && !(await macToolsInstalled())) {
-      return false;
-    }
-    const opened = openRoot('/');
-    if (opened.kind !== 'ok') return false;
-    try {
-      const run = await runHelper(
-        launch,
-        candidate,
-        [String(WORKSPACE_FILE_LIMIT), PROBE_MISSING_NAME],
-        { rootFd: opened.fd, timeoutMs },
-      );
-      return run.code === EXIT_GONE;
-    } catch {
-      return false;
-    } finally {
-      closeSync(opened.fd);
-    }
-  };
-
-  const discover = async (): Promise<boolean> => {
-    for (const candidate of options.candidates ?? defaultCandidates(env)) {
-      if (await works(candidate)) {
-        python = candidate;
-        return true;
-      }
-    }
-    return false;
-  };
-
-  const readThroughHelper = async (
+  const readThroughNode = async (
     root: string,
     expected: RootIdentity,
     path: string,
     signal: AbortSignal | undefined,
   ): Promise<WorkspaceFileResult> => {
+    if (signal?.aborted) return { status: 'unavailable' };
+    const parts = path.split('/');
+    if (parts.some((part) => part === '' || part === '.' || part === '..' || part.includes('\\'))) {
+      return { status: 'unsupported' };
+    }
+
     const opened = openRoot(root);
     if (opened.kind === 'missing') return { status: 'gone' };
     if (opened.kind === 'failed') return { status: 'unavailable' };
+
+    let fileHandle: FileHandle | null = null;
     try {
       if (!sameIdentity(opened.identity, expected)) return { status: 'gone' };
-      const trusted = python === null ? null : trustedExecutable(python);
-      if (trusted === null) return { status: 'unsupported' };
-      const run = await runHelper(launch, trusted, [String(WORKSPACE_FILE_LIMIT), path], {
-        rootFd: opened.fd,
-        timeoutMs,
-        ...(signal !== undefined ? { signal } : {}),
-      });
-      if (run.overflow) return { status: 'unsupported' };
-      if (run.code === 0) return decodeText(run.stdout);
-      if (run.code === EXIT_GONE) return { status: 'gone' };
-      if (run.code === EXIT_UNSUPPORTED) return { status: 'unsupported' };
-      return { status: 'unavailable' };
+
+      let currentPath = root;
+      for (const dirName of parts.slice(0, -1)) {
+        if (signal?.aborted) return { status: 'unavailable' };
+        currentPath = join(currentPath, dirName);
+        let dirHandle: FileHandle;
+        try {
+          dirHandle = await fsPromises.open(
+            currentPath,
+            constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+          );
+        } catch (error) {
+          return await classifyOpenError(error, currentPath);
+        }
+        try {
+          const dirStat = await dirHandle.stat({ bigint: true });
+          if (!dirStat.isDirectory()) return { status: 'unsupported' };
+          const realDir = await fsPromises.realpath(currentPath);
+          if (realDir !== currentPath) return { status: 'unsupported' };
+        } finally {
+          await dirHandle.close();
+        }
+      }
+
+      if (signal?.aborted) return { status: 'unavailable' };
+      const targetPath = join(currentPath, parts[parts.length - 1] ?? '');
+      try {
+        fileHandle = await fsPromises.open(
+          targetPath,
+          constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_NOCTTY,
+        );
+      } catch (error) {
+        return await classifyOpenError(error, targetPath);
+      }
+
+      const info = await fileHandle.stat({ bigint: true });
+      if (!info.isFile() || info.nlink !== 1n || info.size > BigInt(WORKSPACE_FILE_LIMIT)) {
+        return { status: 'unsupported' };
+      }
+
+      // Guard against an ancestor directory being swapped for a symlink before open().
+      const realTarget = await fsPromises.realpath(targetPath);
+      if (realTarget !== targetPath) return { status: 'unsupported' };
+      const linfo = await fsPromises.lstat(targetPath, { bigint: true });
+      if (!linfo.isFile() || linfo.dev !== info.dev || linfo.ino !== info.ino) {
+        return { status: 'unsupported' };
+      }
+
+      if (signal?.aborted) return { status: 'unavailable' };
+      const bytes = await readFileFromFd(fileHandle, WORKSPACE_FILE_LIMIT);
+      if (bytes === null) return { status: 'unsupported' };
+
+      const after = await fileHandle.stat({ bigint: true });
+      if (after.nlink !== 1n || after.ino !== info.ino || after.dev !== info.dev) {
+        return { status: 'unsupported' };
+      }
+      const realAfter = await fsPromises.realpath(targetPath);
+      if (realAfter !== targetPath) return { status: 'unsupported' };
+      const linfoAfter = await fsPromises.lstat(targetPath, { bigint: true });
+      if (!linfoAfter.isFile() || linfoAfter.dev !== info.dev || linfoAfter.ino !== info.ino) {
+        return { status: 'unsupported' };
+      }
+
+      return decodeText(bytes);
     } catch {
       return { status: 'unavailable' };
     } finally {
+      await fileHandle?.close();
       closeSync(opened.fd);
     }
   };
 
   return {
-    supported: () => python !== null,
+    supported: () => supported,
 
-    probe() {
-      if (python !== null) return Promise.resolve(true);
-      if (pendingProbe !== null) return pendingProbe;
-      if (lastFailureAt !== null && now() - lastFailureAt < PROBE_RETRY_MS) {
-        return Promise.resolve(false);
+    async probe() {
+      if (!supported) {
+        supported = true;
+        options.onSupportChange?.();
       }
-      pendingProbe = discover()
-        .then((found) => {
-          if (found) options.onSupportChange?.();
-          else lastFailureAt = now();
-          return found;
-        })
-        .finally(() => {
-          pendingProbe = null;
-        });
-      return pendingProbe;
+      return true;
     },
 
     bind(root) {
@@ -561,7 +400,6 @@ export function createWorkspaceFileService(
 
     async read(instance, path, signal) {
       if (!workspaceFilePathSchema.safeParse(path).success) return { status: 'unsupported' };
-      if (python === null) return { status: 'unsupported' };
       let payload: InstancePayload | null;
       try {
         payload = open(instance);
@@ -573,7 +411,7 @@ export function createWorkspaceFileService(
       if (signal?.aborted || active >= maxConcurrent) return { status: 'unavailable' };
       active += 1;
       try {
-        return await readThroughHelper(payload.root, payload.identity, path, signal);
+        return await readThroughNode(payload.root, payload.identity, path, signal);
       } finally {
         active -= 1;
       }

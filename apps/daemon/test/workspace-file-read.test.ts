@@ -184,21 +184,6 @@ describe('workspace file reader', () => {
     expect(create().bind(root)).not.toBeNull();
   });
 
-  test('only a trusted, non-writable Python executable is used', async () => {
-    const fake = join(base, 'python3');
-    writeFileSync(fake, '#!/bin/sh\nexit 3\n');
-    chmodSync(fake, 0o777);
-    const open = create({ candidates: [fake] });
-    expect(await open.probe()).toBe(false);
-    chmodSync(fake, 0o755);
-    for (const mode of [0o777, 0o775]) {
-      chmodSync(base, mode);
-      expect(await create({ candidates: [fake] }).probe()).toBe(false);
-    }
-    chmodSync(base, 0o755);
-    expect(await create({ candidates: ['python3'] }).probe()).toBe(false);
-  });
-
   test('a removed root is gone', async () => {
     writeFileSync(join(root, 'a.txt'), 'x');
     const service = await ready();
@@ -348,19 +333,12 @@ describe('workspace file reader', () => {
     expect(await service.read(instance, 'pipe.txt')).toEqual({ status: 'unsupported' });
   });
 
-  test('paths outside the shared contract are refused before any helper runs', async () => {
+  test('paths outside the shared contract are refused', async () => {
     writeFileSync(join(root, 'a.txt'), 'x');
     writeFileSync(join(root, '.env'), 'SECRET=1');
     mkdirSync(join(root, '.git'));
     writeFileSync(join(root, '.git', 'config.txt'), 'x');
-    let launched = 0;
-    const service = await ready({
-      spawnHelper: ((...args: Parameters<typeof spawn>) => {
-        launched += 1;
-        return spawn(...args);
-      }) as typeof spawn,
-    });
-    const afterProbe = launched;
+    const service = await ready();
     const instance = bound(service);
     for (const path of [
       '/etc/passwd',
@@ -379,48 +357,6 @@ describe('workspace file reader', () => {
     ]) {
       expect(await service.read(instance, path)).toEqual({ status: 'unsupported' });
     }
-    expect(launched).toBe(afterProbe);
-  });
-
-  test('the helper runs isolated with argv only and an empty environment', async () => {
-    writeFileSync(join(root, 'a.txt'), 'x');
-    const calls: { command: string; args: readonly string[]; options: Record<string, unknown> }[] =
-      [];
-    const service = await ready({
-      spawnHelper: ((
-        command: string,
-        args: readonly string[],
-        options: Record<string, unknown>,
-      ) => {
-        calls.push({ command, args, options });
-        return spawn(command, args, options);
-      }) as typeof spawn,
-    });
-    await service.read(bound(service), 'a.txt');
-    const read = calls.at(-1);
-    expect(read?.command.startsWith('/')).toBe(true);
-    expect(read?.args.slice(0, 3)).toEqual(['-I', '-S', '-c']);
-    expect(read?.options.shell).not.toBe(true);
-    expect(read?.options.env).toEqual({});
-    const stdio = read?.options.stdio as unknown[];
-    expect(stdio[3]).toEqual(expect.any(Number));
-    expect(read?.args.join(' ')).not.toContain(root);
-  });
-
-  test('an unavailable helper fails closed and is not advertised', async () => {
-    writeFileSync(join(root, 'a.txt'), 'x');
-    const changes: boolean[] = [];
-    const service = create({
-      candidates: [join(base, 'no-such-python'), '/bin/false'],
-      onSupportChange: () => changes.push(service.supported()),
-    });
-    expect(service.supported()).toBe(false);
-    expect(await service.probe()).toBe(false);
-    expect(service.supported()).toBe(false);
-    expect(changes).toEqual([]);
-    const instance = service.bind(root);
-    expect(instance).not.toBeNull();
-    expect(await service.read(instance as string, 'a.txt')).toEqual({ status: 'unsupported' });
   });
 
   test('support is reported once the probe succeeds', async () => {

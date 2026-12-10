@@ -59,23 +59,14 @@ function mapRuntimeEvent(record: Frame, event: RuntimeEventBody): OarStreamRecor
     case 'usage':
       return part(record, 'usage', { frameType, ...detailsOf(event) });
     case 'turn_ended': {
-      const outcome = event.outcome;
-      if (outcome.kind === 'failed') {
-        return part(record, 'error', {
-          event: event.kind,
-          frameType,
-          ...detailsOf(event),
-          outcome: outcome.kind,
-          failure: outcome.failure,
-          reason: outcome.reason,
-          ...(outcome.status !== undefined ? { status: outcome.status } : {}),
-        });
-      }
-      return part(record, 'lifecycle', {
-        event: event.kind,
+      const { kind: eventKind, outcome, ...eventDetails } = event;
+      const { kind: outcomeKind, ...outcomeDetails } = outcome;
+      return part(record, outcomeKind === 'failed' ? 'error' : 'lifecycle', {
+        event: eventKind,
         frameType,
-        ...detailsOf(event),
-        outcome: outcome.kind,
+        ...eventDetails,
+        outcome: outcomeKind,
+        ...outcomeDetails,
       });
     }
     case 'input_dropped':

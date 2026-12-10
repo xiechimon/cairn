@@ -326,3 +326,36 @@ export function parsePairFragment(hash: string): ParsedPairFragment | null {
     ...(rawToken !== '' ? { signalToken: rawToken } : {}),
   };
 }
+
+export const networkRouteModeSchema = z.enum(['private', 'direct']);
+export type NetworkRouteMode = z.infer<typeof networkRouteModeSchema>;
+
+export const iceServerConfigSchema = z
+  .object({
+    urls: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
+    username: z.string().optional(),
+    credential: z.string().optional(),
+  })
+  .strict();
+export type IceServerConfig = z.infer<typeof iceServerConfigSchema>;
+
+export const webrtcConfigResponseSchema = z.object({
+  enabled: z.boolean(),
+  signalUrl: z.string().nullable(),
+  routeMode: networkRouteModeSchema,
+  protocolVersion: z.number().int().positive(),
+  minProtocolVersion: z.number().int().positive(),
+  iceServers: z.array(iceServerConfigSchema),
+  relayRequired: z.boolean(),
+  paired: z.boolean(),
+  hostOnline: z.boolean(),
+  activePeers: z.number().int().nonnegative(),
+});
+export type WebRtcConfigResponse = z.infer<typeof webrtcConfigResponseSchema>;
+
+export function isWebSocketSignalUrl(signalUrl: string | null | undefined): boolean {
+  return (
+    typeof signalUrl === 'string' &&
+    (signalUrl.startsWith('ws://') || signalUrl.startsWith('wss://'))
+  );
+}
