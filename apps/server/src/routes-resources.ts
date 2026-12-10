@@ -3,6 +3,8 @@ import {
   cancelAntigravityMachineLoginBodySchema,
   capabilitiesResponseSchema,
   claudeSubscriptionTestSchema,
+  composioConnectBodySchema,
+  composioKeyBodySchema,
   createAntigravitySubscriptionSchema,
   createClaudeSubscriptionSchema,
   createDevinSubscriptionSchema,
@@ -24,6 +26,7 @@ import {
   patchScheduleBodySchema,
   probeProviderModelsRequestSchema,
   providerOrderBodySchema,
+  REMOTE_MCP_DIRECTORY,
   redactSecrets,
   refreshSkillBodySchema,
   registerSecretValue,
@@ -104,6 +107,19 @@ import {
   verifySubscriptionConnection,
 } from './services/claude-subscriptions.js';
 import { pollCodexDeviceLogin, startCodexDeviceLogin } from './services/codex-device-login.js';
+import {
+  deleteComposioKey,
+  readComposioKey,
+  saveComposioKey,
+  verifyComposioKey,
+} from './services/composio.js';
+import {
+  type ComposioConnectorDeps,
+  completeComposioApp,
+  connectComposioApp,
+  listComposioApps,
+  removeComposioApp,
+} from './services/composio-connectors.js';
 import {
   createDevinSubscription,
   deleteDevinSubscription,
@@ -249,6 +265,19 @@ export function createResourceRoutes(ctx: AppContext) {
   };
 
   const importOpts = (teamId: string): SkillImportOpts => skillImportOptsOf(ctx, teamId);
+
+  const composioDeps = (): ComposioConnectorDeps => ({
+    composio: {
+      db: ctx.db,
+      box: ctx.secretBox,
+      fetch: ctx.composioFetch ?? ctx.mcpFetch ?? globalThis.fetch,
+    },
+    mcp: mcpDeps(),
+  });
+
+  const requireConnectorOwner = (c: Context): void => {
+    requireOwnerSession(c, 'manage connector apps');
+  };
 
   const sub1 = new Hono()
     .get('/api/teams/:id/mcp-servers', (c) => {
@@ -1497,6 +1526,55 @@ export function createResourceRoutes(ctx: AppContext) {
       );
     })
 
+    .get('/api/teams/:id/mcp-connectors/directory', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json({
+        remoteMcp: REMOTE_MCP_DIRECTORY,
+        composioConfigured: readComposioKey(composioDeps().composio, teamId) !== null,
+      });
+    })
+
+    .get('/api/teams/:id/mcp-connectors/composio', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      return c.json(await listComposioApps(composioDeps(), teamId));
+    })
+
+    .put('/api/teams/:id/mcp-connectors/composio/key', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireConnectorOwner(c);
+      const body = parseWith(composioKeyBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      const deps = composioDeps().composio;
+      await verifyComposioKey(deps, body.apiKey);
+      saveComposioKey(deps, teamId, body.apiKey);
+      return c.json({ configured: true });
+    })
+
+    .delete('/api/teams/:id/mcp-connectors/composio/key', (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireConnectorOwner(c);
+      deleteComposioKey(composioDeps().composio, teamId);
+      return c.body(null, 204);
+    })
+
+    .post('/api/teams/:id/mcp-connectors/composio/connect', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireConnectorOwner(c);
+      const body = parseWith(composioConnectBodySchema, (await jsonBody(c)) ?? {}, 'body');
+      return c.json(await connectComposioApp(composioDeps(), teamId, body));
+    })
+
+    .post('/api/teams/:id/mcp-connectors/composio/:cid/complete', async (c) => {
+      const teamId = c.req.param('id');
+      requireTeam(ctx, teamId);
+      requireConnectorOwner(c);
+      return c.json(await completeComposioApp(composioDeps(), teamId, c.req.param('cid')));
+    })
+
     .get('/api/teams/:id/mcp-connectors', (c) => {
       const teamId = c.req.param('id');
       requireTeam(ctx, teamId);
@@ -1530,11 +1608,19 @@ export function createResourceRoutes(ctx: AppContext) {
       },
     )
 
-    .delete('/api/teams/:id/mcp-connectors/:cid', (c) => {
+    .delete('/api/teams/:id/mcp-connectors/:cid', async (c) => {
       const teamId = c.req.param('id');
       requireTeam(ctx, teamId);
-      if (!deleteMcpConnector(mcpDeps(), teamId, c.req.param('cid')))
-        throw notFound(`mcp connector ${c.req.param('cid')}`);
+      const cid = c.req.param('cid');
+      const row = connectorRow(mcpDeps(), teamId, cid);
+      if (row.authKind === 'composio') {
+        requireConnectorOwner(c);
+        if (!(await removeComposioApp(composioDeps(), teamId, cid))) {
+          throw notFound(`mcp connector ${cid}`);
+        }
+        return c.body(null, 204);
+      }
+      if (!deleteMcpConnector(mcpDeps(), teamId, cid)) throw notFound(`mcp connector ${cid}`);
       return c.body(null, 204);
     })
 

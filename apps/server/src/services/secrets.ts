@@ -7,6 +7,7 @@ import type {
   SecretRecord,
 } from '@cairn/shared';
 import {
+  isComposioSecretName,
   isDaemonReadSecretName,
   isHttpSecretValue,
   normalizeSecretOrigin,
@@ -33,7 +34,10 @@ const RESERVED_WORKER_SECRET_PREFIXES = ['im.', 'oauth.', 'mail.'] as const;
 
 function isReservedWorkerSecretName(name: string): boolean {
   const lower = name.toLowerCase();
-  return RESERVED_WORKER_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix));
+  return (
+    isComposioSecretName(name) ||
+    RESERVED_WORKER_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix))
+  );
 }
 
 function isEnvRow(row: SecretRow): boolean {

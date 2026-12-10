@@ -20,6 +20,7 @@ import {
   mcpCatalogEntry,
   type PatchMcpConnectorBody,
   parseClaudeMcpEntries,
+  publicOrigin,
   publicUrl,
   registerSecretValues,
   type SecretBox,
@@ -66,6 +67,7 @@ import { conflict, HttpError, notFound } from '../lib/errors.js';
 import type { FetchLike } from '../lib/github.js';
 import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
+import { readComposioKey } from './composio.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
 import {
@@ -160,7 +162,8 @@ export function listMcpServers(
         label: c.label,
         slug: c.slug,
         transport: 'http' as const,
-        url: c.url === null ? '' : publicUrl(c.url),
+        url:
+          c.url === null ? '' : c.authKind === 'composio' ? publicOrigin(c.url) : publicUrl(c.url),
         hasCredential: c.authKind !== 'none',
         credentialKeys: c.headerNames,
         createdBy: '',
@@ -237,7 +240,12 @@ export function toConnectorRecord(
     label: row.label,
     catalogId: row.catalogId,
     transport: row.transport,
-    url: row.url === null ? null : publicUrl(row.url),
+    url:
+      row.url === null
+        ? null
+        : row.authKind === 'composio'
+          ? publicOrigin(row.url)
+          : publicUrl(row.url),
     headerNames: row.headerNames,
     authKind: row.authKind,
     account: row.authKind === 'github-app' ? githubAccountOf(deps, row.teamId) : null,
@@ -265,6 +273,10 @@ export function connectorRow(
 }
 
 function openHeaders(deps: McpConnectorDeps, row: ConnectorRow): Record<string, string> {
+  if (row.authKind === 'composio') {
+    const key = readComposioKey(deps, row.teamId);
+    return key === null ? {} : { 'x-api-key': key };
+  }
   return row.valuesCipher === null
     ? {}
     : (JSON.parse(deps.box.open(row.valuesCipher)) as Record<string, string>);
@@ -426,6 +438,14 @@ export function updateMcpConnector(
       patch.url !== undefined)
   )
     throw new HttpError(400, 'this connector signs in with GitHub; reconnect it instead');
+  if (
+    row.authKind === 'composio' &&
+    (patch.token !== undefined ||
+      patch.headers !== undefined ||
+      patch.options !== undefined ||
+      patch.url !== undefined)
+  )
+    throw new HttpError(400, 'this connector is managed by Composio; reconnect it instead');
   let target: ConnectorTarget | null = null;
   let dropTokens = false;
   const entry = row.catalogId === null ? undefined : mcpCatalogEntry(row.catalogId);
