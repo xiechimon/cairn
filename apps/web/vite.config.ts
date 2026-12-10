@@ -56,6 +56,7 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: devWebPort,
     strictPort: true,
+    allowedHosts: true,
     watch: { ignored: insideClaudeDir },
     proxy: {
       '/api/computer-screen': {
