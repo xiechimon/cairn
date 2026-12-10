@@ -1,5 +1,5 @@
 export const RUN_POLL_SECONDS = 10;
-export const RUN_READ_FAILURES_MAX = 5;
+export const RUN_READ_FAILURES_MAX = 12;
 
 export function pollRunToCompletion({
   readStatus,

@@ -86,7 +86,7 @@ test('efficiency invariant: poll cadence, shard cap, and poll resilience stay bo
   const ci = read('.github/workflows/ci.yml');
   for (const [jobName, maxShards] of [
     ['vitest-integration', 2],
-    ['vitest-light', 6],
+    ['vitest-light', 5],
   ]) {
     const jobBlock = ci.split(`\n  ${jobName}:`)[1]?.split(/\n {2}[a-z][\w-]*:/)[0] ?? '';
     const shardMatch = /shard:\s*\[([^\]]+)\]/.exec(jobBlock);

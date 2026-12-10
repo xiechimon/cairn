@@ -49,7 +49,7 @@ import {
   stampCommand,
   unownedCommits,
 } from './push-queue.mjs';
-import { pollRunToCompletion, RUN_POLL_SECONDS } from './run-poll.mjs';
+import { pollRunToCompletion, RUN_POLL_SECONDS, RUN_READ_FAILURES_MAX } from './run-poll.mjs';
 
 const X = 'a'.repeat(40);
 
@@ -2151,6 +2151,10 @@ test('pollRunToCompletion reads one status per tick, tolerates blips, and gives 
   assert.ok(
     RUN_POLL_SECONDS >= 5 && RUN_POLL_SECONDS <= 15,
     `RUN_POLL_SECONDS=${RUN_POLL_SECONDS} out of [5, 15]`,
+  );
+  assert.ok(
+    (RUN_READ_FAILURES_MAX - 1) * RUN_POLL_SECONDS >= 100,
+    'poll preserves >=100s transient API-blip tolerance window',
   );
   assert.deepEqual(sleeps, [RUN_POLL_SECONDS, RUN_POLL_SECONDS, RUN_POLL_SECONDS]);
 
