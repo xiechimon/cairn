@@ -3,6 +3,7 @@ import type { McpServer, RawEvent, Runtime } from '@cairn/oar-runtime';
 import { redactSecrets, type SecretBox, type UserRecord } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Logger } from 'pino';
+import { PromptReanchorTracker, splitCoordinatorPrompt } from '../coordinator/prompt-split.js';
 import type { Db } from '../db/client.js';
 import { chiefMessage, chiefThread, chiefTurnUsage, session, tokenUsage } from '../db/schema.js';
 import { HttpError, notFound } from '../lib/errors.js';
@@ -218,8 +219,10 @@ function formatTurnPrompt(input: CoordinatorTurnInput): string {
 
 export const COORDINATOR_PROTOCOL_PROMPT = [
   '## Cairn Coordinator',
-  'You are the Cairn Coordinator: understand the user’s goal, delegate repository inspection, coding, existing-screen UI prototyping/redesigns, and verification asynchronously to Workers via `dispatch_task` (never guess repository screens without dispatching a Worker to inspect the codebase first), and give concise, honest summaries when they report back.',
-  'Built-in GenUI authoring guides are mounted as MCP resources on the `cairn` MCP server (`skill://genui/SKILL.md` and `skill://genui/references/*.md`): read them via MCP resource tools when presenting an interactive comparison/decision card from Worker findings or a standalone conceptual calculator (`cairn.sendPrompt`), reading only the reference files for the component families you use.',
+  'Delegate repo inspection, coding, UI prototyping, and verification to Workers via `dispatch_task` (never guess repo state); report concise, honest results.',
+  'Reply like a sharp human colleague in the user’s language: answer first in 1–3 crisp sentences, zero preamble and zero fluff (never say "好的，我来帮你…" or "让我查一下…" before tool calls or `dispatch_task`).',
+  'Never restate details already shown in task/approval/GenUI/attachment cards—give only the conclusion or next decision; use lists/tables/GenUI only when comparing options or collecting input.',
+  'GenUI guides live on the `cairn` MCP server (`skill://genui/SKILL.md`, `skill://genui/references/*.md`): read only needed references for interactive cards (`cairn.sendPrompt`).',
 ].join('\n');
 
 const MEMORY_PROMPT_MAX_LINES = 200;
@@ -275,6 +278,7 @@ export class OarCoordinatorSupervisor {
   private readonly defaultRuntime: CoordinatorHarnessRuntime;
   private readonly loadAppendSystemPrompt: AppendSystemPromptLoader;
   private readonly threads = new Map<string, ManagedThreadSession>();
+  private readonly reanchorTracker = new PromptReanchorTracker();
 
   constructor(private readonly deps: OarCoordinatorSupervisorDeps) {
     this.registry = deps.registry ?? createCoordinatorRuntimeRegistry();
@@ -386,11 +390,15 @@ export class OarCoordinatorSupervisor {
       ...(this.deps.mcpPorts ?? {}),
     });
 
-    const appendSystemPrompt = await this.loadAppendSystemPrompt({
+    const rawAppendSystemPrompt = await this.loadAppendSystemPrompt({
       teamId: input.teamId,
       threadId: input.threadId,
       projectId: input.projectId ?? null,
     });
+    const appendSystemPrompt =
+      rawAppendSystemPrompt !== null
+        ? splitCoordinatorPrompt({ stablePrefix: rawAppendSystemPrompt }).appendSystemPrompt
+        : null;
 
     const threadRawListeners = new Set<(record: RawEvent) => void>();
     const threadFailureListeners = new Set<(evidence: ExtractedProviderFailure) => void>();
@@ -580,10 +588,21 @@ export class OarCoordinatorSupervisor {
 
     try {
       let nextPrompt = promptText;
+      const isHandoff = managed.pendingHandoff;
       if (managed.pendingHandoff) {
         managed.pendingHandoff = false;
+        this.reanchorTracker.reset(managed.threadId);
         const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
         if (handoff) nextPrompt = `${handoff}\n\n[Current message]\n${promptText}`;
+      }
+      const turnBefore = this.reanchorTracker.peekTurn(managed.threadId);
+      const { turnContextPrefix } = splitCoordinatorPrompt({
+        stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
+        volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
+      });
+      // Turn 1 of a fresh non-handoff session already has appendSystemPrompt injected at session open.
+      if (turnContextPrefix && (turnBefore > 0 || isHandoff)) {
+        nextPrompt = `${turnContextPrefix}\n\n${nextPrompt}`;
       }
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const outcome = await managed.live.prompt(nextPrompt);
@@ -655,7 +674,15 @@ export class OarCoordinatorSupervisor {
             resolveDone = resolve;
           });
           const handoff = buildHandoffSummaryForThread(this.deps.db, managed.threadId);
-          nextPrompt = handoff ? `${handoff}\n\n[Current message]\n${promptText}` : promptText;
+          this.reanchorTracker.reset(managed.threadId);
+          const { turnContextPrefix: retryPrefix } = splitCoordinatorPrompt({
+            stablePrefix: COORDINATOR_PROTOCOL_PROMPT,
+            volatileTail: this.reanchorTracker.next(managed.threadId, managed.live.runEpoch),
+          });
+          const baseRetryPrompt = handoff
+            ? `${handoff}\n\n[Current message]\n${promptText}`
+            : promptText;
+          nextPrompt = retryPrefix ? `${retryPrefix}\n\n${baseRetryPrompt}` : baseRetryPrompt;
           continue;
         }
         break;
@@ -805,6 +832,7 @@ export class OarCoordinatorSupervisor {
   }
 
   async disposeThreadSession(threadId: string): Promise<void> {
+    this.reanchorTracker.reset(threadId);
     const managed = this.threads.get(threadId);
     if (!managed) return;
     this.threads.delete(threadId);

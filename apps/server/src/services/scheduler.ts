@@ -67,7 +67,6 @@ export { DISPATCH_CIRCUIT_BREAK_FAILURES } from './schedules.js';
 
 import {
   ARCHIVED_SCHEDULE_PAUSE_REASON,
-  applyMissedRunWindow,
   assertWorkerScheduleInterval,
   computeNextRunAt,
   dueSchedules,
@@ -79,11 +78,76 @@ import {
   notifyScheduleTarget,
   pauseSchedule,
   recordScheduleFailure,
+  type ScheduleDeps,
   setScheduleClockListener,
   updateNextRunAtIfUnmoved,
   WORKER_SCHEDULE_MIN_INTERVAL_MS,
   workerScheduleRunHistory,
 } from './schedules.js';
+
+export const MISFIRE_COALESCE_WINDOW_MS = 12 * 60 * 60_000;
+
+export function applyMisfireCoalescing(
+  deps: ScheduleDeps,
+  row: typeof schedule.$inferSelect,
+  now: number,
+): boolean {
+  if (row.nextRunAt === null) return false;
+  const armedAt = Math.max(row.nextRunAt, row.createdAt ?? row.nextRunAt);
+  const windowMs = row.missedRunWindowMs ?? MISFIRE_COALESCE_WINDOW_MS;
+  if (now - armedAt <= windowMs) return false;
+  let nextRunAt: number | null = null;
+  if (isRecurring(row.kind)) {
+    try {
+      nextRunAt = computeNextRunAt(row.kind, row.at, row.tz, now, row.cron);
+    } catch (err) {
+      pauseSchedule(deps, row.id, err instanceof Error ? err.message : String(err));
+      return true;
+    }
+  }
+  deps.db
+    .update(schedule)
+    .set({
+      lastRunStatus: 'skipped_expired',
+      lastRunError: 'missed the run window',
+      retryNotBefore: null,
+    })
+    .where(eq(schedule.id, row.id))
+    .run();
+  updateNextRunAtIfUnmoved(deps, row.id, row.nextRunAt, nextRunAt);
+  notifyScheduleClock(deps.db);
+  return true;
+}
+
+export function reenableSchedule(
+  deps: ScheduleDeps,
+  id: string,
+  now = nowMs(),
+): typeof schedule.$inferSelect | null {
+  const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
+  if (row === undefined) return null;
+  const nextRunAt = isRecurring(row.kind)
+    ? computeNextRunAt(row.kind, row.at, row.tz, now, row.cron)
+    : isTriggerKind(row.kind)
+      ? row.triggerSpec?.wait?.timeoutMs !== undefined
+        ? now + row.triggerSpec.wait.timeoutMs
+        : null
+      : row.at !== null && row.at > now
+        ? row.at
+        : null;
+  deps.db
+    .update(schedule)
+    .set({
+      enabled: true,
+      pausedReason: null,
+      retryNotBefore: null,
+      nextRunAt,
+    })
+    .where(eq(schedule.id, id))
+    .run();
+  notifyScheduleClock(deps.db);
+  return deps.db.select().from(schedule).where(eq(schedule.id, id)).get() ?? null;
+}
 
 const LIVE_OAR_WORKER_STATUSES = new Set([
   'opening',
@@ -182,6 +246,7 @@ export function createScheduler(
   }
 
   const firing = new Set<string>();
+  const knownDisabled = new Set<string>();
 
   async function fireSchedule(
     row: ReturnType<typeof dueSchedules>[number],
@@ -491,7 +556,7 @@ export function createScheduler(
 
   function runSchedule(row: ReturnType<typeof dueSchedules>[number], now: number): Promise<void> {
     if (firing.has(row.id)) return Promise.resolve();
-    if (!targetIsBusy(row) && applyMissedRunWindow(deps, row, now)) return Promise.resolve();
+    if (!targetIsBusy(row) && applyMisfireCoalescing(deps, row, now)) return Promise.resolve();
     firing.add(row.id);
     return fireSchedule(row, now)
       .catch((err: unknown) => {
@@ -688,12 +753,26 @@ export function createScheduler(
 
   function syncDueSources(): void {
     const liveSchedules = new Set<string>();
+    const nowForSync = clock.now();
     for (const row of deps.db.select().from(schedule).all()) {
-      if (!row.enabled || row.nextRunAt === null || archivedProject(row.projectId)) continue;
+      if (!row.enabled || row.pausedReason !== null) {
+        knownDisabled.add(row.id);
+        continue;
+      }
+      let effectiveNextRunAt = row.nextRunAt;
+      if (
+        knownDisabled.delete(row.id) &&
+        effectiveNextRunAt !== null &&
+        effectiveNextRunAt <= nowForSync
+      ) {
+        const updated = reenableSchedule(deps, row.id, nowForSync);
+        effectiveNextRunAt = updated?.nextRunAt ?? null;
+      }
+      if (effectiveNextRunAt === null || archivedProject(row.projectId)) continue;
       const id = `schedule:${row.id}`;
       liveSchedules.add(id);
       const deadline = scheduleDeadline({
-        nextRunAt: row.nextRunAt,
+        nextRunAt: effectiveNextRunAt,
         retryNotBefore: row.retryNotBefore,
       });
       const existing = deps.db.select().from(dueEvent).where(eq(dueEvent.id, id)).get();

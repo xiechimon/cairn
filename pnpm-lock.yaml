@@ -684,9 +684,6 @@ importers:
       esbuild-wasm:
         specifier: 0.28.2
         version: 0.28.2
-      ghostty-web:
-        specifier: 0.4.0
-        version: 0.4.0
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -709,6 +706,9 @@ importers:
 
   packages/oar-runtime:
     dependencies:
+      '@aws-lambda-powertools/jmespath':
+        specifier: ^2.37.0
+        version: 2.37.0
       '@botiverse/oar':
         specifier: 0.145.0
         version: 0.145.0(@earendil-works/chord@1.8.0(esbuild@0.28.2)(react@19.3.0)(ws@8.23.1))(@earendil-works/pi-durable@1.8.0(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@10.2.2))(react@19.3.0)(supports-color@10.2.2)(undici@8.12.4)(ws@8.23.1)(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@10.2.2))(supports-color@10.2.2)(ws@8.23.1)(zod@4.6.7)
@@ -937,6 +937,12 @@ packages:
     resolution: {integrity: sha512-yj+xGnr3HeHUtIdra/tWizJuisBoxAuWlBTElMlf22FpSxinrTwTl/dqftG0D2BsQTcn4/shgCCUwcnkcZ8buA==}
     peerDependencies:
       vite: ^8.3.3
+
+  '@aws-lambda-powertools/commons@2.37.0':
+    resolution: {integrity: sha512-YT+yg8u8EMU5szM0howYP7j3r/fIzDjuf8A8NWu8IK3rCHin+7q4A2b1vqkKQJRnQHFm6deSYVtf403eCIEFDg==}
+
+  '@aws-lambda-powertools/jmespath@2.37.0':
+    resolution: {integrity: sha512-svqTeSLMt6qyWdTPPO/SMcZSx0j3o91vYQ3eHJLcHAthgSLZ5Ih1GgWcwNPPuiAzrQ0UxVNMAufVO4w2Nw/LJg==}
 
   '@aws-sdk/client-bedrock-runtime@3.1127.0':
     resolution: {integrity: sha512-IDl/lrPb90aH+pZFHGNDmgH9nAUQj5PlZH1sJ3w7RikctyjHSnY3oNjZhrLoaBoQn/rNK0zsP6OHEqEhj2tdLA==}
@@ -4457,9 +4463,6 @@ packages:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
     engines: {node: '>=20.20.0'}
 
-  ghostty-web@0.4.0:
-    resolution: {integrity: sha512-0puDBik2qapbD/QQBW9o5ZHfXnZBqZWx/ctBiVtKZ6ZLds4NYb+wZuw1cRLXZk9zYovIQ908z3rvFhexAvc5Hg==}
-
   github-slugger@2.0.0:
     resolution: {integrity: sha512-IaOQ9puYtjrkq7Y0Ygl9KDZnrf/aiUJYUpVf89y8kyaxbRG7Y1SrX/jaumrv81vc61+kiMempujsM3Yw7w5qcw==}
 
@@ -6810,6 +6813,14 @@ snapshots:
       smol-toml: 1.9.1
       vite: 8.3.8(@types/node@26.6.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.0)
       zod: 4.6.7
+
+  '@aws-lambda-powertools/commons@2.37.0':
+    dependencies:
+      '@aws/lambda-invoke-store': 0.3.0
+
+  '@aws-lambda-powertools/jmespath@2.37.0':
+    dependencies:
+      '@aws-lambda-powertools/commons': 2.37.0
 
   '@aws-sdk/client-bedrock-runtime@3.1127.0':
     dependencies:
@@ -10291,8 +10302,6 @@ snapshots:
   get-tsconfig@5.0.0-beta.6:
     dependencies:
       resolve-pkg-maps: 1.0.0
-
-  ghostty-web@0.4.0: {}
 
   github-slugger@2.0.0: {}
 

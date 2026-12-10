@@ -1,6 +1,15 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { sleep } from '@cairn/shared';
 import { collectLegacyHostKeys, probeHostIdentity } from '@cairn/shared/host-identity';
 import { ensureDeviceKey } from '@cairn/shared/runner-credential';
+import { WebSocket } from 'undici';
+import { createAgentBrowserManaged, createChromeManaged } from './backend/agent-browser-managed.js';
+import { type AgentBrowserInstall, runAgentBrowserAction } from './browser/agent-browser.js';
+import {
+  agentBrowserScopeOfScreen,
+  connectAgentBrowserScreen,
+} from './browser/agent-browser-stream.js';
 import type { DaemonConfig } from './config.js';
 import type { DaemonLogger } from './log.js';
 import { MachineApiError, MachineClient } from './machine-client.js';
@@ -191,6 +200,8 @@ async function authenticatedMachineClient(options: {
   readonly fetchImpl?: typeof fetch;
 }): Promise<{
   readonly machineId: string;
+  readonly serverUrl: string;
+  readonly authHeader: () => string;
   readonly client: MachineClient;
   readonly stop: () => void;
 }> {
@@ -226,6 +237,8 @@ async function authenticatedMachineClient(options: {
   }
   return {
     machineId: machineJson.machineId,
+    serverUrl: machineJson.serverUrl,
+    authHeader: () => `Bearer ${runnerAccess ? runnerAccess.token() : inMemoryToken}`,
     client,
     stop: () => runnerAccess?.stop(),
   };
@@ -296,7 +309,12 @@ export async function connectOarMachineRunner(
         {
           connectionId,
           cliVersion: DAEMON_VERSION,
-          capabilities: { workspaceDisk: disk },
+          capabilities: {
+            mcpServers: [],
+            skills: [],
+            workspaceDisk: disk,
+            agentBrowserStream: true as const,
+          },
           ...(hostKey !== undefined ? { hostKey } : {}),
           ...(legacyHostKeys.length > 0 ? { legacyHostKeys } : {}),
         },
@@ -352,6 +370,56 @@ export async function connectOarMachineRunner(
     },
     onDisconnected: () => {
       stopPresenceTimer();
+    },
+    onComputerScreen: async (channel) => {
+      const wsOrigin = authenticated.serverUrl.replace(/^http/i, 'ws').replace(/\/$/, '');
+      const wsUrl = `${wsOrigin}/api/machine/computer-screen/${channel.id}`;
+      const conn = await connectAgentBrowserScreen({
+        scopeKey: channel.scopeKey,
+        kind: channel.kind,
+        signal: options.signal,
+      });
+      const ws = new WebSocket(wsUrl, {
+        protocols: ['binary'],
+        headers: { Authorization: authenticated.authHeader() },
+      });
+      ws.binaryType = 'arraybuffer';
+      ws.addEventListener('open', () => {
+        conn.stream.on('data', (chunk: Buffer | string) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+          }
+        });
+        conn.stream.once('end', () => ws.close());
+        conn.stream.once('close', () => ws.close());
+      });
+      ws.addEventListener('message', (ev) => {
+        const data = typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data as ArrayBuffer);
+        conn.stream.write(data);
+      });
+      ws.addEventListener('close', () => void conn.close());
+      ws.addEventListener('error', () => void conn.close());
+    },
+    onBrowserAction: async (event) => {
+      const browserManaged = createAgentBrowserManaged();
+      const chromeManaged = createChromeManaged();
+      const bin =
+        process.env.AGENT_BROWSER_BINARY ?? browserManaged.current()?.binPath ?? 'agent-browser';
+      const chrome =
+        process.env.AGENT_BROWSER_EXECUTABLE_PATH ??
+        chromeManaged.current()?.binPath ??
+        (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : '');
+      const install: AgentBrowserInstall = {
+        binary: bin,
+        chrome,
+        profilesRoot: join(options.paths.home, 'browser-profiles'),
+      };
+      await runAgentBrowserAction(event.action, {
+        session: agentBrowserScopeOfScreen(event.scopeKey),
+        install,
+        cairnOrigins: [authenticated.serverUrl],
+        signal: options.signal,
+      });
     },
     onError: (error, sessionId) =>
       options.logger.machine(`OAR worker ${sessionId} failed: ${messageOf(error)}`),

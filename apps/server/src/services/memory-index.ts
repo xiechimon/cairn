@@ -1,12 +1,20 @@
 import type BetterSqlite3 from 'better-sqlite3';
 import type { Db } from '../db/client.js';
 import {
+  buildBigramMatchQuery,
+  clearCjkDualFts,
+  deleteCjkDualFts,
+  ensureCjkDualFts,
+  searchCjkDualFts,
+  tokenizeCjkBigrams,
+  upsertCjkDualFts,
+} from './cjk-fts5.js';
+import {
   listAllMemoryFiles,
   type MemoryDiskFile,
   type MemoryScope,
   memoryDocKey,
 } from './memory-file-layout.js';
-import { recallTerms } from './memory-recall.js';
 
 export interface MemoryFtsReconcileResult {
   scanned: number;
@@ -76,10 +84,11 @@ export function ensureMemoryFts(db: Db): void {
       tokenize='unicode61'
     )`);
   }
+  ensureCjkDualFts(sqlite);
 }
 
 export function memoryFtsTerms(text: string): string {
-  return [...recallTerms(text)].join(' ');
+  return tokenizeCjkBigrams(text).join(' ');
 }
 
 export function syncMemoryFile(db: Db, file: MemoryDiskFile): void {
@@ -128,6 +137,11 @@ export function syncMemoryFile(db: Db, file: MemoryDiskFile): void {
         file.size,
         file.updatedAt,
       );
+    upsertCjkDualFts(sqlite, {
+      docKey: file.docKey,
+      title: file.title,
+      content: file.content,
+    });
   });
   write();
 }
@@ -139,6 +153,7 @@ export function removeMemoryFileFromFts(db: Db, scope: MemoryScope, relPath: str
   const write = sqlite.transaction(() => {
     sqlite.prepare('DELETE FROM memory_fts WHERE docKey = ?').run(key);
     sqlite.prepare('DELETE FROM memory_fts_meta WHERE docKey = ?').run(key);
+    deleteCjkDualFts(sqlite, key);
   });
   write();
 }
@@ -176,9 +191,16 @@ export function rebuildMemoryIndex(
     if (teamId === undefined) {
       sqlite.prepare('DELETE FROM memory_fts').run();
       sqlite.prepare('DELETE FROM memory_fts_meta').run();
+      clearCjkDualFts(sqlite);
     } else {
+      const existingKeys = (
+        sqlite.prepare('SELECT docKey FROM memory_fts_meta WHERE teamId = ?').all(teamId) as {
+          docKey: string;
+        }[]
+      ).map((r) => r.docKey);
       sqlite.prepare('DELETE FROM memory_fts WHERE teamId = ?').run(teamId);
       sqlite.prepare('DELETE FROM memory_fts_meta WHERE teamId = ?').run(teamId);
+      clearCjkDualFts(sqlite, existingKeys);
     }
     for (const file of files) {
       const terms = memoryFtsTerms(`${file.title}\n${file.content}`);
@@ -213,6 +235,11 @@ export function rebuildMemoryIndex(
           file.size,
           file.updatedAt,
         );
+      upsertCjkDualFts(sqlite, {
+        docKey: file.docKey,
+        title: file.title,
+        content: file.content,
+      });
     }
   });
   write();
@@ -255,6 +282,7 @@ export function reconcileMemoryFts(
     if (byKey.has(meta.docKey)) continue;
     sqlite.prepare('DELETE FROM memory_fts WHERE docKey = ?').run(meta.docKey);
     sqlite.prepare('DELETE FROM memory_fts_meta WHERE docKey = ?').run(meta.docKey);
+    deleteCjkDualFts(sqlite, meta.docKey);
     removed += 1;
   }
   const orphanFts = (
@@ -267,27 +295,14 @@ export function reconcileMemoryFts(
   for (const row of orphanFts) {
     sqlite.prepare('DELETE FROM memory_fts WHERE docKey = ?').run(row.docKey);
     sqlite.prepare('DELETE FROM memory_fts_meta WHERE docKey = ?').run(row.docKey);
+    deleteCjkDualFts(sqlite, row.docKey);
     removed += 1;
   }
   return { scanned: files.length, synced, removed, rebuilt: false };
 }
 
-const MAX_FTS_QUERY_TERMS = 64;
-
-function escapeFtsTerm(term: string): string {
-  const clean = term.replaceAll('\0', '');
-  if (clean === '') return '';
-  return `"${clean.replaceAll('"', '""')}"`;
-}
-
 export function memoryFtsMatchQuery(query: string): string {
-  const terms: string[] = [];
-  for (const term of recallTerms(query)) {
-    const escaped = escapeFtsTerm(term);
-    if (escaped !== '') terms.push(escaped);
-    if (terms.length >= MAX_FTS_QUERY_TERMS) break;
-  }
-  return terms.join(' OR ');
+  return buildBigramMatchQuery(query);
 }
 
 export function searchMemoryFts(
@@ -325,7 +340,26 @@ export function searchMemoryFts(
          ${scopeSql}`,
     )
     .all(...params) as Array<Omit<MemoryFtsHit, 'score'>>;
-  const ranked = rows
+  const byDocKey = new Map(rows.map((row) => [row.docKey, row]));
+  const dualHits = searchCjkDualFts(sqlite, input.query);
+  for (const hit of dualHits) {
+    if (byDocKey.has(hit.docKey)) continue;
+    const extraParams: unknown[] = [hit.docKey, input.teamId];
+    if (typeof input.projectId === 'string') extraParams.push(input.projectId);
+    const extra = sqlite
+      .prepare(
+        `SELECT f.docKey, f.teamId, f.projectId, f.scope, f.relPath, f.title, f.content,
+                m.updatedAt, m.sha256, m.size, ? AS rank
+         FROM memory_fts f
+         JOIN memory_fts_meta m ON m.docKey = f.docKey
+         WHERE f.docKey = ?
+           AND f.teamId = ?
+           ${scopeSql}`,
+      )
+      .get(hit.rank, ...extraParams) as Omit<MemoryFtsHit, 'score'> | undefined;
+    if (extra !== undefined) byDocKey.set(extra.docKey, extra);
+  }
+  const ranked = [...byDocKey.values()]
     .map((row) => {
       const projectBoost =
         typeof input.projectId === 'string' && row.projectId === input.projectId ? 1.25 : 0;

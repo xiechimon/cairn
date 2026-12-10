@@ -91,6 +91,13 @@ export function servePageActivity(origin: string): void {
     desktopRuntime.pageActivity = {
       turnInFlight: activity.turnInFlight,
       dialogOpen: activity.dialogOpen,
+      ...(activity.activeAgentTurns !== undefined
+        ? { activeAgentTurns: activity.activeAgentTurns }
+        : {}),
+      ...(activity.liveLocalPtys !== undefined ? { liveLocalPtys: activity.liveLocalPtys } : {}),
+      ...(activity.unsentDraftCount !== undefined
+        ? { unsentDraftCount: activity.unsentDraftCount }
+        : {}),
     };
   });
 }

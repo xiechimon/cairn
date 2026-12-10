@@ -1,4 +1,5 @@
 import { STREAM_RESTART_CLOSE_CODE } from '@cairn/shared';
+import { openFastReconnectSse } from './sse-reconnect.js';
 
 export const SSE_SILENCE_WATCHDOG_MS = 30_000;
 
@@ -69,6 +70,48 @@ function eventSourceTransport(url: string, sink: StreamSourceSink): StreamSource
       return es.readyState;
     },
     close: () => es.close(),
+  };
+}
+
+export function fastReconnectSseTransport(
+  url: string,
+  sink: StreamSourceSink,
+  onCursorExpired?: () => void | Promise<void>,
+): StreamSource {
+  let state = 0;
+  const handle = openFastReconnectSse({
+    url,
+    credentials: 'include',
+    onOpen: () => {
+      state = 1;
+      sink.open();
+    },
+    onEvent: (frame) => {
+      sink.message(frame.data, frame.id ?? '');
+    },
+    onStateChange: (next) => {
+      if (next === 'open') state = 1;
+      else if (next === 'closed') state = 2;
+      else state = 0;
+    },
+    onCursorExpired: async () => {
+      await onCursorExpired?.();
+      state = 2;
+      sink.error();
+    },
+    onError: () => {
+      state = 2;
+      sink.error();
+    },
+  });
+  return {
+    get readyState() {
+      return state;
+    },
+    close: () => {
+      state = 2;
+      handle.close();
+    },
   };
 }
 
@@ -215,7 +258,13 @@ export function connect(
 
   function attach(target: string | StreamTarget): void {
     if (disposed) return;
-    const { url, transport = eventSourceTransport } =
+    const defaultTransport: StreamTransport =
+      typeof fetch === 'function' &&
+      (typeof EventSource === 'undefined' || String(EventSource).includes('[native code]'))
+        ? (targetUrl, targetSink) =>
+            fastReconnectSseTransport(targetUrl, targetSink, () => guards.reconcile())
+        : eventSourceTransport;
+    const { url, transport = defaultTransport } =
       typeof target === 'string' ? { url: target } : target;
     let source: StreamSource;
     let established = false;

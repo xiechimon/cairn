@@ -149,6 +149,7 @@ import {
   pollGithubConnectorDevice,
   startGithubConnectorDevice,
 } from './services/mcp-github-connector.js';
+import { parseMcpPaste } from './services/mcp-paste-parser.js';
 import {
   checkMcpConnector,
   connectorRow,
@@ -158,6 +159,7 @@ import {
   listMcpConnectors,
   listMcpServers,
   type McpConnectorDeps,
+  parseAndProbeMcpPaste,
   publicOAuthFetch,
   toConnectorRecord,
   updateMcpConnector,
@@ -254,6 +256,39 @@ export function createResourceRoutes(ctx: AppContext) {
       requireTeam(ctx, teamId);
       return c.json(listMcpServers({ mcpConfigPath: ctx.mcpConfigPath, db: ctx.db }, teamId));
     })
+
+    .post(
+      '/api/teams/:id/mcp-servers/parse-paste',
+      zodJson(
+        z.object({
+          input: z.string().min(1),
+          probe: z.boolean().optional(),
+          secrets: z.record(z.string(), z.string()).optional(),
+        }),
+      ),
+      async (c) => {
+        const teamId = c.req.param('id');
+        requireTeam(ctx, teamId);
+        const body = c.req.valid('json');
+        const parsedPreview = parseMcpPaste(body.input);
+        let isLoopbackHost = false;
+        if (parsedPreview.primary.kind === 'http' && parsedPreview.primary.url) {
+          const host = new URL(parsedPreview.primary.url).hostname
+            .replace(/^\[|\]$/g, '')
+            .toLowerCase();
+          isLoopbackHost = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+        }
+        return c.json(
+          await parseAndProbeMcpPaste(body.input, {
+            ...(body.probe !== undefined ? { probe: body.probe } : {}),
+            ...(body.secrets !== undefined ? { secrets: body.secrets } : {}),
+            probeOptions: {
+              fetchImpl: ctx.mcpFetch ?? (isLoopbackHost ? globalThis.fetch : publicOAuthFetch),
+            },
+          }),
+        );
+      },
+    )
 
     .get('/api/documents/:id/diff', (c) => {
       const against = c.req.query('againstVersion');

@@ -1,5 +1,6 @@
 import type {
   ComputerCall,
+  ComputerScreenRequest,
   MachineComputerFramesBody,
   MachineComputerFramesResponse,
   MachineOarSessionStatusBody,
@@ -199,6 +200,10 @@ export interface OarWorkerComputerReceiver {
 export interface OarWorkerStreamEventHandlerOptions {
   readonly dispatcher: Pick<OarWorkerSessionDispatcher, 'enqueue' | 'input'>;
   readonly onHello?: (connectionId: string) => void;
+  readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
+  readonly onBrowserAction?: (
+    event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   /** Receives normalized computer calls; malformed calls are reported through `onError`. */
@@ -237,6 +242,18 @@ export function createOarWorkerStreamEventHandler(
       }
       return;
     }
+    if (event.type === 'computer.screen') {
+      void Promise.resolve(options.onComputerScreen?.(event.channel)).catch((error: unknown) =>
+        options.onError?.(error),
+      );
+      return;
+    }
+    if (event.type === 'browser.action') {
+      void Promise.resolve(options.onBrowserAction?.(event)).catch((error: unknown) =>
+        options.onError?.(error),
+      );
+      return;
+    }
     if (event.type === 'oar.worker') options.dispatcher.enqueue(event);
     if (event.type === 'oar.worker.input') options.dispatcher.input(event);
   };
@@ -268,6 +285,10 @@ export interface OarWorkerMachineStreamOptions {
   readonly adapter?: Omit<OarWorkerAdapterOptions, 'append' | 'reportStatus'>;
   readonly onError?: (error: unknown, sessionId: string) => void;
   readonly onHello?: (connectionId: string) => void;
+  readonly onComputerScreen?: (channel: ComputerScreenRequest) => void | Promise<void>;
+  readonly onBrowserAction?: (
+    event: Extract<MachineStreamEvent, { type: 'browser.action' }>,
+  ) => void | Promise<void>;
   readonly onWake?: () => void;
   readonly onShutdown?: () => void;
   readonly onConnected?: () => void;
@@ -370,6 +391,10 @@ export function startOarWorkerMachineStream(
     ...(computer !== undefined ? { computer } : {}),
     onError: (error) => options.onError?.(error, ''),
     ...(options.onHello !== undefined ? { onHello: options.onHello } : {}),
+    ...(options.onComputerScreen !== undefined
+      ? { onComputerScreen: options.onComputerScreen }
+      : {}),
+    ...(options.onBrowserAction !== undefined ? { onBrowserAction: options.onBrowserAction } : {}),
     ...(options.onWake !== undefined ? { onWake: options.onWake } : {}),
     onShutdown: () => {
       shutdown.abort(new Error('the server told this Runner to stop'));

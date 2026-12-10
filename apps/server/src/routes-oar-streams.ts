@@ -846,7 +846,7 @@ export function createOarStreamRoutes(ctx: AppContext) {
         });
         const timer = setInterval(() => {
           conn.send({ data: '' });
-        }, 15_000);
+        }, 10_000);
         stream.onAbort(() => {
           clearInterval(timer);
           unsubscribe();

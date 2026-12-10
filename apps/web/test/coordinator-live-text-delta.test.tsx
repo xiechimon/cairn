@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createElement } from 'react';
@@ -66,5 +67,62 @@ describe('coordinator live text_delta streaming and handoff', () => {
       'utf8',
     );
     expect(supervisor).toContain('this.deps.convHub?.publishTextDelta(managed.threadId, event.text)');
+  });
+
+  test('ChiefStreamRow uses identical data-run and non-wrapping useResolvedTurnMachines across streaming and settled robot', () => {
+    const qc = new QueryClient();
+    const renderRow = (props: Parameters<typeof ChiefStreamRow>[0]) =>
+      renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client: qc },
+          createElement(
+            MemoryRouter,
+            null,
+            createElement(I18nProvider, {
+              initialLocale: 'zh',
+              children: createElement(
+                MessageScrollerProvider,
+                null,
+                createElement(MessageScroller, null, createElement(ChiefStreamRow, props)),
+              ),
+            }),
+          ),
+        ),
+      );
+
+    const streamingHtml = renderRow({
+      item: { kind: 'streaming', label: '正在回复…', text: '已派出 Worker 去查 demo-repo。' },
+      joinsPrev: true,
+      joinsNext: false,
+      started: ['t1'],
+    });
+    const settledHtml = renderRow({
+      item: {
+        kind: 'robot',
+        id: 'm1',
+        markdown: '已派出 Worker 去查 demo-repo。',
+        seconds: '',
+        machineIds: ['mach-1'],
+      },
+      entering: false,
+      joinsPrev: true,
+      joinsNext: false,
+      started: ['t1'],
+    });
+
+    const streamingRun = /data-testid="chief-streaming-text"\s+data-run="([^"]*)"/.exec(
+      streamingHtml,
+    )?.[1];
+    const settledRun = /data-testid="chief-reply"\s+data-run="([^"]*)"/.exec(settledHtml)?.[1];
+    expect(settledRun).toBe(streamingRun);
+
+    const rowsSrc = readFileSync(
+      resolve(import.meta.dirname, '../src/chief/chief-message-rows.tsx'),
+      'utf8',
+    );
+    expect(rowsSrc).toContain('hadStreamedTextRef');
+    expect(rowsSrc).toContain('useResolvedTurnMachines');
+    expect(rowsSrc).not.toContain('<TurnMachines');
   });
 });

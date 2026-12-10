@@ -68,6 +68,15 @@ import { newRecordId, nowMs } from '../lib/ids.js';
 import type { OAuthClientConfig } from '../lib/oauth-client.js';
 import { githubAppRegistration } from './github-app-registration.js';
 import { connectionToken, readGithubConnectionStatus } from './github-connection.js';
+import {
+  MCP_PASTE_PROBE_TIMEOUT_MS,
+  type ParsedMcpPasteResult,
+  type ParsedMcpServer,
+  type PasteProbeOptions,
+  type PasteProbeResult,
+  parseMcpPaste,
+  probeStdioTarget,
+} from './mcp-paste-parser.js';
 
 export interface McpServerDeps {
   mcpConfigPath: string;
@@ -1558,4 +1567,156 @@ async function runRefresh(
     },
     { behavior: 'immediate' },
   );
+}
+
+async function probePasteHttpTarget(
+  target: ParsedMcpServer,
+  opts: PasteProbeOptions,
+): Promise<PasteProbeResult> {
+  const timeoutMs = opts.timeoutMs ?? MCP_PASTE_PROBE_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const fetchFn = opts.fetchImpl ?? globalThis.fetch;
+
+  if (target.url === undefined) {
+    clearTimeout(timer);
+    return { status: 'error', statusReason: 'invalid_url', message: 'Missing MCP server URL' };
+  }
+
+  const client = new Client({ name: 'cairn-paste-probe', version: '0.1.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(target.url), {
+    requestInit: { headers: target.headers ?? {} },
+    fetch: (input, init) =>
+      fetchFn(input, {
+        ...init,
+        redirect: 'manual',
+        signal: init?.signal
+          ? AbortSignal.any([init.signal, controller.signal])
+          : controller.signal,
+      }),
+  });
+
+  try {
+    await client.connect(transport, { timeout: timeoutMs });
+    const listed = await client.request(
+      { method: 'tools/list', params: {} },
+      ListToolsResultSchema,
+      {
+        timeout: timeoutMs,
+      },
+    );
+    const tools = listed.tools as McpConnectorTool[];
+    return {
+      status: 'connected',
+      toolCount: tools.length,
+      tools,
+      message: `Connected (${tools.length} tools)`,
+    };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      return {
+        status: 'error',
+        statusReason: 'timeout',
+        message: `MCP handshake timed out after ${timeoutMs}ms`,
+      };
+    }
+    const code = err instanceof StreamableHTTPError ? err.code : undefined;
+    if (err instanceof UnauthorizedError || code === 401) {
+      return {
+        status: 'needs_reauth',
+        httpStatus: 401,
+        message: 'Authentication required (HTTP 401)',
+      };
+    }
+    if (code === 403) {
+      return {
+        status: 'needs_reauth',
+        httpStatus: 403,
+        message: 'Access forbidden — check API key or permissions (HTTP 403)',
+      };
+    }
+    if (typeof code === 'number' && code > 0) {
+      return {
+        status: 'error',
+        statusReason: `http_${code}`,
+        message: `Upstream MCP server returned HTTP ${code}`,
+      };
+    }
+    return {
+      status: 'error',
+      statusReason: 'unreachable',
+      message: err instanceof Error ? err.message : 'Unable to reach MCP server',
+    };
+  } finally {
+    clearTimeout(timer);
+    await client.close().catch(() => {});
+  }
+}
+
+export async function probeMcpPasteTarget(
+  target: ParsedMcpServer,
+  opts: PasteProbeOptions = {},
+): Promise<PasteProbeResult> {
+  if (target.kind === 'http') {
+    return probePasteHttpTarget(target, opts);
+  }
+  return probeStdioTarget(target, opts);
+}
+
+export interface ParseAndProbeMcpPasteResult {
+  parsed: ParsedMcpPasteResult;
+  probe: PasteProbeResult | null;
+}
+
+function substituteSecretPlaceholders(
+  raw: string,
+  secrets: Readonly<Record<string, string>>,
+): string {
+  return raw.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
+    const key = (a ?? b) as string;
+    const val = secrets[key];
+    return typeof val === 'string' && val !== '' ? val : m;
+  });
+}
+
+function hydrateTargetForProbe(
+  target: ParsedMcpServer,
+  secrets?: Readonly<Record<string, string>>,
+): ParsedMcpServer {
+  if (!secrets || Object.keys(secrets).length === 0) return target;
+  const nextHeaders = target.headers
+    ? Object.fromEntries(
+        Object.entries(target.headers).map(([k, v]) => [
+          k,
+          substituteSecretPlaceholders(v, secrets),
+        ]),
+      )
+    : undefined;
+  const nextEnv = target.env
+    ? Object.fromEntries(
+        Object.entries(target.env).map(([k, v]) => [k, substituteSecretPlaceholders(v, secrets)]),
+      )
+    : undefined;
+  return {
+    ...target,
+    ...(nextHeaders !== undefined ? { headers: nextHeaders } : {}),
+    ...(nextEnv !== undefined ? { env: nextEnv } : {}),
+  };
+}
+
+export async function parseAndProbeMcpPaste(
+  rawInput: string,
+  opts: {
+    probe?: boolean;
+    secrets?: Readonly<Record<string, string>>;
+    probeOptions?: PasteProbeOptions;
+  } = {},
+): Promise<ParseAndProbeMcpPasteResult> {
+  const parsed = parseMcpPaste(rawInput);
+  if (opts.probe !== true) {
+    return { parsed, probe: null };
+  }
+  const hydrated = hydrateTargetForProbe(parsed.primary, opts.secrets);
+  const probe = await probeMcpPasteTarget(hydrated, opts.probeOptions);
+  return { parsed, probe };
 }

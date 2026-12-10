@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import {
+  browserActionSchema,
   type ComputerRecord,
   computerControlLeaseSchema,
   openComputerScreenSchema,
@@ -92,5 +94,31 @@ export function createBrowserRoutes(ctx: AppContext) {
       const { leaseId } = c.req.valid('json');
       browserScreensOf(ctx).releaseControl(teamId, ctx.user.id, c.req.param('computerId'), leaseId);
       return c.json({ released: true });
-    });
+    })
+    .post(
+      '/api/teams/:teamId/computers/:computerId/browser-action',
+      zodJson(browserActionSchema),
+      (c) => {
+        const teamId = checkedTeam(c);
+        const computerId = c.req.param('computerId');
+        const row = ctx.db
+          .select()
+          .from(computer)
+          .where(and(eq(computer.id, computerId), eq(computer.teamId, teamId)))
+          .get();
+        if (!row || row.kind !== 'browser') throw new HttpError(404, 'browser not found');
+        if (!ctx.machineHub.isConnected(row.machineId)) {
+          throw new HttpError(409, 'the browser host is not connected');
+        }
+        const action = c.req.valid('json');
+        const sent = ctx.machineHub.sendToMachine(row.machineId, {
+          type: 'browser.action',
+          requestId: randomUUID(),
+          scopeKey: row.scopeKey,
+          action,
+        });
+        if (!sent) throw new HttpError(409, 'the browser host is not connected');
+        return c.json({ ok: true as const });
+      },
+    );
 }

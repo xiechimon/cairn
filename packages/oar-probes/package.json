@@ -22,7 +22,6 @@
     "@pierre/trees": "1.0.0",
     "better-sqlite3": "13.0.3",
     "esbuild-wasm": "0.28.2",
-    "ghostty-web": "0.4.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "sharp": "0.35.5",

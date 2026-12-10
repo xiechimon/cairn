@@ -16,6 +16,22 @@ import {
   ReadResourceRequestSchema,
   type ToolAnnotations,
 } from '@modelcontextprotocol/sdk/types.js';
+import {
+  McpResultGate,
+  McpResultGateError,
+  QUERY_RESULT_TOOL_DESCRIPTOR,
+  QUERY_RESULT_TOOL_NAME,
+  type QueryResultArgs,
+} from './mcp-result-gate.js';
+import {
+  buildEconomyToolsList,
+  MCP_CALL_TOOL_DESCRIPTOR,
+  MCP_CALL_TOOL_NAME,
+  MCP_SEARCH_TOOLS_DESCRIPTOR,
+  MCP_SEARCH_TOOLS_NAME,
+  searchToolsBm25f,
+  type ToolEconomyOptions,
+} from './mcp-tool-economy.js';
 import { ensurePrivateDir } from './private-fs.js';
 import {
   CAIRN_BUILTIN_SKILL_INSTRUCTIONS,
@@ -75,6 +91,8 @@ export interface HostToolDefinition {
   /** JSON Schema object the bridge validates a call's arguments against. */
   readonly inputSchema: Readonly<Record<string, unknown>>;
   readonly annotations?: ToolAnnotations;
+  /** When true, Claude Code keeps this tool loaded (`anthropic/alwaysLoad`) and non-Claude deferred mode keeps it in `tools/list`. */
+  readonly alwaysLoad?: boolean;
   readonly invoke: (arguments_: Readonly<Record<string, unknown>>) => unknown | Promise<unknown>;
 }
 
@@ -112,6 +130,7 @@ export interface StartHostToolsBridgeOptions {
   readonly instructions?: string;
   readonly serverName?: string;
   readonly acl?: HostToolsSessionAcl;
+  readonly toolEconomy?: ToolEconomyOptions;
   readonly signal?: AbortSignal;
 }
 
@@ -150,24 +169,27 @@ type Validation =
   | { readonly ok: true; readonly arguments: Record<string, unknown> }
   | { readonly ok: false; readonly message: string };
 
-function validateToolArguments(tool: HostToolDefinition, raw: unknown): Validation {
+function validateToolArguments(
+  toolName: string,
+  schema: Readonly<Record<string, unknown>>,
+  raw: unknown,
+): Validation {
   if (!isRecord(raw)) {
-    return { ok: false, message: `tool ${tool.name} requires an object arguments payload` };
+    return { ok: false, message: `tool ${toolName} requires an object arguments payload` };
   }
-  const schema = tool.inputSchema;
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const required = Array.isArray(schema.required)
     ? schema.required.filter((key): key is string => typeof key === 'string')
     : [];
   for (const key of required) {
     if (!(key in raw) || raw[key] === undefined) {
-      return { ok: false, message: `tool ${tool.name} is missing required argument ${key}` };
+      return { ok: false, message: `tool ${toolName} is missing required argument ${key}` };
     }
   }
   if (schema.additionalProperties === false) {
     for (const key of Object.keys(raw)) {
       if (!(key in properties)) {
-        return { ok: false, message: `tool ${tool.name} received undeclared argument ${key}` };
+        return { ok: false, message: `tool ${toolName} received undeclared argument ${key}` };
       }
     }
   }
@@ -268,8 +290,10 @@ function createSessionMcpServer(
   acl: HostToolsSessionAcl | undefined,
   resources: readonly HostResourceDefinition[],
   instructions: string | undefined,
+  toolEconomy: ToolEconomyOptions | undefined,
 ): Server {
   const permittedTools = tools.filter((tool) => isToolPermitted(tool, acl));
+  const resultGate = new McpResultGate();
   const server = new Server(
     { name: serverName, version: HOST_TOOLS_BRIDGE_VERSION },
     {
@@ -313,19 +337,39 @@ function createSessionMcpServer(
   }
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: permittedTools.map((tool) => ({
-      name: tool.name,
-      ...(tool.description !== undefined ? { description: tool.description } : {}),
-      inputSchema: tool.inputSchema as { type: 'object'; [key: string]: unknown },
-      ...(tool.annotations !== undefined ? { annotations: tool.annotations } : {}),
-    })),
+    tools: buildEconomyToolsList({
+      permittedTools,
+      clientName: server.getClientVersion()?.name,
+      economy: toolEconomy,
+      queryResultTool: QUERY_RESULT_TOOL_DESCRIPTOR,
+      hasStoredResults: resultGate.size > 0,
+    }),
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const name = request.params.name;
-    if (typeof name !== 'string' || name.trim() === '') {
-      throw new McpError(ErrorCode.InvalidParams, 'tools/call requires a tool name');
+  const executeHostTool = async (
+    name: string,
+    rawArguments: unknown,
+  ): Promise<{ content: Array<{ type: 'text'; text: string }>; isError?: boolean }> => {
+    if (name === QUERY_RESULT_TOOL_NAME) {
+      const validated = validateToolArguments(
+        QUERY_RESULT_TOOL_NAME,
+        QUERY_RESULT_TOOL_DESCRIPTOR.inputSchema,
+        rawArguments ?? {},
+      );
+      if (!validated.ok) {
+        throw new McpError(ErrorCode.InvalidParams, validated.message);
+      }
+      try {
+        const output = resultGate.query(validated.arguments as unknown as QueryResultArgs);
+        return { content: [{ type: 'text', text: output }] };
+      } catch (error) {
+        if (error instanceof McpResultGateError) {
+          throw new McpError(ErrorCode.InvalidParams, error.message);
+        }
+        throw error;
+      }
     }
+
     const tool = tools.find((candidate) => candidate.name === name);
     if (tool === undefined) {
       throw new McpError(ErrorCode.InvalidParams, `unknown tool: ${name}`);
@@ -333,14 +377,15 @@ function createSessionMcpServer(
     if (!isToolPermitted(tool, acl)) {
       throw new McpError(ErrorCode.InvalidParams, `tool ${name} is not permitted for this session`);
     }
-    const validated = validateToolArguments(tool, request.params.arguments ?? {});
+    const validated = validateToolArguments(tool.name, tool.inputSchema, rawArguments ?? {});
     if (!validated.ok) {
       throw new McpError(ErrorCode.InvalidParams, validated.message);
     }
     assertSecretAcl(tool.name, validated.arguments, acl);
     try {
       const output = await tool.invoke(validated.arguments);
-      return { content: [{ type: 'text', text: toolText(output) }] };
+      const gated = resultGate.gate(tool.name, toolText(output));
+      return { content: [{ type: 'text', text: gated.text }] };
     } catch (error) {
       if (error instanceof McpError) throw error;
       return {
@@ -348,6 +393,56 @@ function createSessionMcpServer(
         isError: true,
       };
     }
+  };
+
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const name = request.params.name;
+    if (typeof name !== 'string' || name.trim() === '') {
+      throw new McpError(ErrorCode.InvalidParams, 'tools/call requires a tool name');
+    }
+
+    if (name === MCP_SEARCH_TOOLS_NAME) {
+      const validated = validateToolArguments(
+        MCP_SEARCH_TOOLS_NAME,
+        MCP_SEARCH_TOOLS_DESCRIPTOR.inputSchema,
+        request.params.arguments ?? {},
+      );
+      if (!validated.ok) {
+        throw new McpError(ErrorCode.InvalidParams, validated.message);
+      }
+      const query = String(validated.arguments.query ?? '');
+      const limit =
+        typeof validated.arguments.limit === 'number' ? validated.arguments.limit : undefined;
+      const matches = searchToolsBm25f(permittedTools, query, limit);
+      return { content: [{ type: 'text', text: JSON.stringify({ matches }) }] };
+    }
+
+    if (name === MCP_CALL_TOOL_NAME) {
+      const validated = validateToolArguments(
+        MCP_CALL_TOOL_NAME,
+        MCP_CALL_TOOL_DESCRIPTOR.inputSchema,
+        request.params.arguments ?? {},
+      );
+      if (!validated.ok) {
+        throw new McpError(ErrorCode.InvalidParams, validated.message);
+      }
+      const targetName = String(validated.arguments.name ?? '');
+      if (targetName.trim() === '') {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `${MCP_CALL_TOOL_NAME} requires a target tool name`,
+        );
+      }
+      if (targetName === MCP_CALL_TOOL_NAME || targetName === MCP_SEARCH_TOOLS_NAME) {
+        throw new McpError(
+          ErrorCode.InvalidParams,
+          `cannot invoke meta-tool ${targetName} recursively`,
+        );
+      }
+      return executeHostTool(targetName, validated.arguments.arguments ?? {});
+    }
+
+    return executeHostTool(name, request.params.arguments ?? {});
   });
 
   return server;
@@ -452,6 +547,7 @@ export async function startHostToolsBridge(
       options.acl,
       resources,
       instructions,
+      options.toolEconomy,
     );
     activeServers.add(mcpServer);
     socket.on('close', () => {

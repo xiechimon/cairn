@@ -25,6 +25,21 @@ const run = promisify(execFile);
 const REQUEST_HEADERS = { 'User-Agent': 'Cairn-Desktop' };
 const NO_MANIFEST = 404;
 
+export type UpdateChannel = 'stable' | 'canary';
+export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'stable';
+
+export function normalizeUpdateChannel(value: unknown): UpdateChannel {
+  return value === 'canary' ? 'canary' : 'stable';
+}
+
+export function resolveChannelManifestUrl(
+  desktopManifestUrl: string,
+  channel: UpdateChannel = DEFAULT_UPDATE_CHANNEL,
+): string {
+  if (channel !== 'canary') return desktopManifestUrl;
+  return desktopManifestUrl.replace(/desktop-latest\.json$/, 'desktop-canary.json');
+}
+
 export const SIGNATURE_REFUSAL = 'the staged update is not signed by the Cairn certificate';
 
 export type VerifySignature = typeof verifyCairnSignature;
@@ -44,9 +59,11 @@ export async function fetchOfferedUpdate(
   runningVersion: string,
   arch: string = process.arch,
   platform: NodeJS.Platform = process.platform,
+  channel: UpdateChannel = normalizeUpdateChannel(process.env.CAIRN_UPDATE_CHANNEL),
 ): Promise<DesktopUpdate | null> {
   const { releasesBase, desktopManifestUrl } = resolveUpdateFeedBase(process.env);
-  const response = await fetch(desktopManifestUrl, { headers: REQUEST_HEADERS });
+  const manifestUrl = resolveChannelManifestUrl(desktopManifestUrl, channel);
+  const response = await fetch(manifestUrl, { headers: REQUEST_HEADERS });
   if (response.status === NO_MANIFEST) return null;
   if (!response.ok) throw new Error(`GitHub answered HTTP ${response.status}`);
   return desktopUpdateFrom(

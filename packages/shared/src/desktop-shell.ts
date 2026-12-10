@@ -391,12 +391,27 @@ export function isDesktopNotifyPayload(value: unknown): value is DesktopNotifyPa
 export interface DesktopActivity {
   turnInFlight: boolean;
   dialogOpen: boolean;
+  activeAgentTurns?: number;
+  liveLocalPtys?: number;
+  unsentDraftCount?: number;
+}
+
+function isOptionalNonNegativeInt(value: unknown): boolean {
+  return (
+    value === undefined || (typeof value === 'number' && Number.isInteger(value) && value >= 0)
+  );
 }
 
 export function isDesktopActivity(value: unknown): value is DesktopActivity {
   if (typeof value !== 'object' || value === null) return false;
   const activity = value as Partial<Record<keyof DesktopActivity, unknown>>;
-  return typeof activity.turnInFlight === 'boolean' && typeof activity.dialogOpen === 'boolean';
+  return (
+    typeof activity.turnInFlight === 'boolean' &&
+    typeof activity.dialogOpen === 'boolean' &&
+    isOptionalNonNegativeInt(activity.activeAgentTurns) &&
+    isOptionalNonNegativeInt(activity.liveLocalPtys) &&
+    isOptionalNonNegativeInt(activity.unsentDraftCount)
+  );
 }
 
 export interface DesktopRollbackNotice {
