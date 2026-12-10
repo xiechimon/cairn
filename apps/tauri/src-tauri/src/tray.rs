@@ -1,4 +1,3 @@
-use crate::host::HostMode;
 use std::sync::Mutex;
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -66,7 +65,7 @@ pub fn setup_tray(app: &App) -> tauri::Result<()> {
             "open" => focus_main_window(app),
             "switch_host" => {
                 focus_main_window(app);
-                let _ = app.emit("cairn:tray-switch-host", ());
+                let _ = app.emit("cairn:navigate", "/app/settings/machines");
             }
             "keep_awake" => {
                 let next = !crate::awake::is_awake(app);
@@ -111,12 +110,16 @@ pub fn sync_awake_indicator(app: &AppHandle, active: bool) {
     }
 }
 
-pub fn sync_host_mode(app: &AppHandle, mode: &HostMode) {
+pub fn sync_host_mode(app: &AppHandle, is_local: bool, host_name: Option<&str>) {
     let state = app.state::<TrayState>();
     if let Some(handles) = state.0.lock().expect("tray mutex poisoned").as_ref() {
-        let label = match mode {
-            HostMode::Local => "Host: Local",
-            HostMode::Remote => "Host: Remote",
+        let label = if is_local {
+            "Host: Local".to_string()
+        } else {
+            match host_name {
+                Some(h) if !h.is_empty() => format!("Host: Remote ({h})"),
+                _ => "Host: Remote".to_string(),
+            }
         };
         let _ = handles.host_label.set_text(label);
     }

@@ -6,6 +6,10 @@ mod tray;
 mod updater;
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
+
+const DESKTOP_USER_AGENT: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CairnDesktop/mac";
 
 #[tauri::command]
 fn set_window_controls_visible(_app: tauri::AppHandle, _visible: bool) {}
@@ -15,8 +19,30 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn send_notification(app: tauri::AppHandle, title: String, body: String) -> Result<(), String> {
+    app.notification()
+        .builder()
+        .title(&title)
+        .body(&body)
+        .show()
+        .map_err(|e| format!("Failed to show notification: {e}"))
+}
+
+#[tauri::command]
+fn get_boot_error(app: tauri::AppHandle) -> Option<sidecar::BootErrorPayload> {
+    sidecar::last_boot_error(&app)
+}
+
+#[tauri::command]
+async fn retry_boot(app: tauri::AppHandle) -> Result<String, String> {
+    let target = host::resolve_startup_target(&app);
+    sidecar::shutdown_all(&app);
+    sidecar::boot_host(&app, &target).await
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
@@ -27,28 +53,38 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::default().build())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+
+    if updater::updater_configured() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::default().build());
+    }
+
+    builder
         .manage(sidecar::SidecarState::default())
         .manage(awake::AwakeState::default())
         .manage(presence::PresenceState::default())
         .manage(tray::TrayState::default())
         .invoke_handler(tauri::generate_handler![
-            host::get_host_config,
-            host::set_host_config,
-            host::switch_to_local,
-            host::switch_to_remote,
+            host::host_status,
+            host::host_add_remote,
+            host::host_remove_remote,
+            host::host_switch,
+            host::host_set_resident,
             host::relaunch_app,
             awake::toggle_keep_awake,
             presence::get_presence_state,
+            updater::get_update_state,
             updater::check_for_updates,
             updater::install_update,
+            send_notification,
+            get_boot_error,
+            retry_boot,
             set_window_controls_visible,
             quit_app,
         ])
         .setup(|app| {
-            let mut builder = WebviewWindowBuilder::new(
+            let mut win_builder = WebviewWindowBuilder::new(
                 app,
                 "main",
                 WebviewUrl::App("index.html".into()),
@@ -56,24 +92,25 @@ pub fn run() {
             .title("Cairn")
             .inner_size(1280.0, 820.0)
             .min_inner_size(800.0, 600.0)
+            .user_agent(DESKTOP_USER_AGENT)
             .initialization_script(include_str!("bridge.js"));
 
             #[cfg(target_os = "macos")]
             {
-                builder = builder
+                win_builder = win_builder
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true);
             }
 
-            builder.build()?;
+            win_builder.build()?;
 
             tray::setup_tray(app)?;
             presence::start_listener(app.handle().clone());
 
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let config = host::load_config(&handle);
-                if let Err(err) = sidecar::boot_host(&handle, &config).await {
+                let target = host::resolve_startup_target(&handle);
+                if let Err(err) = sidecar::boot_host(&handle, &target).await {
                     eprintln!("[cairn-tauri] boot_host error: {err}");
                 }
             });

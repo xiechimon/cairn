@@ -8,7 +8,6 @@
   },
   "app": {
     "withGlobalTauri": true,
-    "macOSPrivateApi": true,
     "windows": [],
     "security": {
       "csp": null
@@ -24,10 +23,5 @@
       "minimumSystemVersion": "13.0"
     }
   },
-  "plugins": {
-    "updater": {
-      "pubkey": "",
-      "endpoints": ["https://github.com/xiechimon/cairn/releases/latest/download/latest.json"]
-    }
-  }
+  "plugins": {}
 }

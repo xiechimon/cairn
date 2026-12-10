@@ -2,3 +2,5 @@ src-tauri/target/
 src-tauri/resources/
 src-tauri/gen/
 .cache/
+!dist/
+!dist/**

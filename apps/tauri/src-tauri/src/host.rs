@@ -4,22 +4,57 @@ use tauri_plugin_store::StoreExt;
 use url::Url;
 
 const STORE_FILE: &str = "cairn-host.json";
-const CONFIG_KEY: &str = "host_config";
+const HOSTS_KEY: &str = "hosts";
+const LOCAL_ID: &str = "local";
+const REMOTE_URL_ENV: &str = "CAIRN_DESKTOP_REMOTE_URL";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum HostMode {
-    #[default]
-    Local,
-    Remote,
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteHost {
+    pub id: String,
+    pub name: String,
+    pub url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct HostConfig {
-    pub mode: HostMode,
-    pub host_url: Option<String>,
-    pub bearer_token: Option<String>,
+pub struct PersistedHosts {
+    pub active_id: String,
+    pub remotes: Vec<RemoteHost>,
+}
+
+impl Default for PersistedHosts {
+    fn default() -> Self {
+        Self {
+            active_id: LOCAL_ID.to_string(),
+            remotes: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopHostConnection {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopHostStatus {
+    pub active_id: String,
+    pub connections: Vec<DesktopHostConnection>,
+    pub resident_supported: bool,
+    pub resident_installed: bool,
+    pub attached_to_resident: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BootTarget {
+    Local,
+    Remote { id: String, url: String },
 }
 
 pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
@@ -38,67 +73,197 @@ pub fn validate_remote_url(raw: &str) -> Result<Url, String> {
     Ok(parsed)
 }
 
-pub fn load_config(app: &AppHandle) -> HostConfig {
-    let Ok(store) = app.store(STORE_FILE) else {
-        return HostConfig::default();
-    };
-    store
-        .get(CONFIG_KEY)
-        .and_then(|val| serde_json::from_value::<HostConfig>(val).ok())
-        .unwrap_or_default()
+pub fn normalize_origin(raw: &str) -> Result<String, String> {
+    let parsed = validate_remote_url(raw)?;
+    Ok(parsed.to_string().trim_end_matches('/').to_string())
 }
 
-pub fn save_config(app: &AppHandle, config: &HostConfig) -> Result<(), String> {
-    if config.mode == HostMode::Remote {
-        let raw = config.host_url.as_deref().unwrap_or("");
-        validate_remote_url(raw)?;
+fn slug_for_remote(url: &str, existing: &[RemoteHost]) -> String {
+    let parsed = Url::parse(url).ok();
+    let base = parsed
+        .as_ref()
+        .and_then(|u| u.host_str())
+        .unwrap_or("remote")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .to_string();
+    let prefix = if base.is_empty() {
+        "remote".to_string()
+    } else {
+        format!("remote-{base}")
+    };
+    let mut candidate = prefix.clone();
+    let mut n = 2usize;
+    while candidate == LOCAL_ID || existing.iter().any(|r| r.id == candidate) {
+        candidate = format!("{prefix}-{n}");
+        n += 1;
     }
+    candidate
+}
+
+pub fn load_persisted(app: &AppHandle) -> PersistedHosts {
+    let Ok(store) = app.store(STORE_FILE) else {
+        return PersistedHosts::default();
+    };
+    let mut persisted = store
+        .get(HOSTS_KEY)
+        .and_then(|val| serde_json::from_value::<PersistedHosts>(val).ok())
+        .unwrap_or_default();
+    if persisted.active_id != LOCAL_ID
+        && !persisted.remotes.iter().any(|r| r.id == persisted.active_id)
+    {
+        persisted.active_id = LOCAL_ID.to_string();
+    }
+    persisted
+}
+
+pub fn save_persisted(app: &AppHandle, hosts: &PersistedHosts) -> Result<(), String> {
     let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-    let value = serde_json::to_value(config).map_err(|e| e.to_string())?;
-    store.set(CONFIG_KEY, value);
+    let value = serde_json::to_value(hosts).map_err(|e| e.to_string())?;
+    store.set(HOSTS_KEY, value);
     store.save().map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn get_host_config(app: AppHandle) -> HostConfig {
-    load_config(&app)
+pub fn status_from_persisted(hosts: &PersistedHosts) -> DesktopHostStatus {
+    let mut connections = vec![DesktopHostConnection {
+        id: LOCAL_ID.to_string(),
+        kind: "local".to_string(),
+        name: "Local".to_string(),
+        url: None,
+    }];
+    for remote in &hosts.remotes {
+        connections.push(DesktopHostConnection {
+            id: remote.id.clone(),
+            kind: "remote".to_string(),
+            name: remote.name.clone(),
+            url: Some(remote.url.clone()),
+        });
+    }
+    DesktopHostStatus {
+        active_id: hosts.active_id.clone(),
+        connections,
+        resident_supported: false,
+        resident_installed: false,
+        attached_to_resident: false,
+    }
+}
+
+pub fn resolve_target(hosts: &PersistedHosts, env_remote: Option<&str>) -> BootTarget {
+    if let Some(raw) = env_remote {
+        if let Ok(origin) = normalize_origin(raw) {
+            return BootTarget::Remote {
+                id: "env-remote".to_string(),
+                url: origin,
+            };
+        }
+    }
+    if hosts.active_id != LOCAL_ID {
+        if let Some(remote) = hosts.remotes.iter().find(|r| r.id == hosts.active_id) {
+            return BootTarget::Remote {
+                id: remote.id.clone(),
+                url: remote.url.clone(),
+            };
+        }
+    }
+    BootTarget::Local
+}
+
+pub fn resolve_startup_target(app: &AppHandle) -> BootTarget {
+    let hosts = load_persisted(app);
+    let env_remote = std::env::var(REMOTE_URL_ENV).ok();
+    resolve_target(&hosts, env_remote.as_deref())
 }
 
 #[tauri::command]
-pub fn set_host_config(app: AppHandle, config: HostConfig) -> Result<HostConfig, String> {
-    save_config(&app, &config)?;
-    Ok(config)
+pub fn host_status(app: AppHandle) -> DesktopHostStatus {
+    let hosts = load_persisted(&app);
+    status_from_persisted(&hosts)
 }
 
 #[tauri::command]
-pub async fn switch_to_local(app: AppHandle) -> Result<HostConfig, String> {
-    let next = HostConfig {
-        mode: HostMode::Local,
-        host_url: None,
-        bearer_token: None,
-    };
-    save_config(&app, &next)?;
-    crate::sidecar::shutdown_all(&app);
-    crate::sidecar::boot_host(&app, &next).await?;
-    Ok(next)
-}
-
-#[tauri::command]
-pub async fn switch_to_remote(
+pub fn host_add_remote(
     app: AppHandle,
-    host_url: String,
-    bearer_token: Option<String>,
-) -> Result<HostConfig, String> {
-    let parsed = validate_remote_url(&host_url)?;
-    let next = HostConfig {
-        mode: HostMode::Remote,
-        host_url: Some(parsed.to_string().trim_end_matches('/').to_string()),
-        bearer_token: bearer_token.filter(|t| !t.trim().is_empty()),
+    name: String,
+    url: String,
+) -> Result<DesktopHostStatus, String> {
+    let origin = normalize_origin(&url)?;
+    let mut hosts = load_persisted(&app);
+    let display_name = if name.trim().is_empty() {
+        Url::parse(&origin)
+            .ok()
+            .and_then(|u| u.host_str().map(|s| s.to_string()))
+            .unwrap_or_else(|| "Remote".to_string())
+    } else {
+        name.trim().to_string()
     };
-    save_config(&app, &next)?;
+
+    if let Some(existing) = hosts.remotes.iter_mut().find(|r| r.url == origin) {
+        existing.name = display_name;
+    } else {
+        let id = slug_for_remote(&origin, &hosts.remotes);
+        hosts.remotes.push(RemoteHost {
+            id,
+            name: display_name,
+            url: origin,
+        });
+    }
+    save_persisted(&app, &hosts)?;
+    Ok(status_from_persisted(&hosts))
+}
+
+#[tauri::command]
+pub async fn host_remove_remote(
+    app: AppHandle,
+    id: String,
+) -> Result<DesktopHostStatus, String> {
+    if id == LOCAL_ID {
+        return Err("Cannot remove the local host.".into());
+    }
+    let mut hosts = load_persisted(&app);
+    let was_active = hosts.active_id == id;
+    hosts.remotes.retain(|r| r.id != id);
+    if was_active {
+        hosts.active_id = LOCAL_ID.to_string();
+    }
+    save_persisted(&app, &hosts)?;
+    if was_active {
+        crate::sidecar::shutdown_all(&app);
+        crate::sidecar::boot_host(&app, &BootTarget::Local).await?;
+    }
+    Ok(status_from_persisted(&hosts))
+}
+
+#[tauri::command]
+pub async fn host_switch(app: AppHandle, id: String) -> Result<DesktopHostStatus, String> {
+    let mut hosts = load_persisted(&app);
+    let target = if id == LOCAL_ID {
+        hosts.active_id = LOCAL_ID.to_string();
+        BootTarget::Local
+    } else {
+        let remote = hosts
+            .remotes
+            .iter()
+            .find(|r| r.id == id)
+            .cloned()
+            .ok_or_else(|| format!("Unknown host id '{id}'."))?;
+        hosts.active_id = remote.id.clone();
+        BootTarget::Remote {
+            id: remote.id,
+            url: remote.url,
+        }
+    };
+    save_persisted(&app, &hosts)?;
     crate::sidecar::shutdown_all(&app);
-    crate::sidecar::boot_host(&app, &next).await?;
-    Ok(next)
+    crate::sidecar::boot_host(&app, &target).await?;
+    Ok(status_from_persisted(&hosts))
+}
+
+#[tauri::command]
+pub fn host_set_resident(app: AppHandle, _enabled: bool) -> DesktopHostStatus {
+    let hosts = load_persisted(&app);
+    status_from_persisted(&hosts)
 }
 
 #[tauri::command]
@@ -115,17 +280,45 @@ mod tests {
     #[test]
     fn validates_http_and_https_urls() {
         assert!(validate_remote_url("https://cairn.example.com:8443").is_ok());
-        assert!(validate_remote_url("http://192.168.1.50:3000").is_ok());
+        assert!(validate_remote_url("http://100.106.216.59:5173/").is_ok());
         assert!(validate_remote_url("ftp://example.com").is_err());
         assert!(validate_remote_url("   ").is_err());
         assert!(validate_remote_url("not a url").is_err());
     }
 
     #[test]
-    fn default_host_config_is_local() {
-        let cfg = HostConfig::default();
-        assert_eq!(cfg.mode, HostMode::Local);
-        assert!(cfg.host_url.is_none());
-        assert!(cfg.bearer_token.is_none());
+    fn default_status_is_local_only() {
+        let persisted = PersistedHosts::default();
+        let status = status_from_persisted(&persisted);
+        assert_eq!(status.active_id, "local");
+        assert_eq!(status.connections.len(), 1);
+        assert_eq!(status.connections[0].kind, "local");
+        assert!(!status.resident_supported);
+    }
+
+    #[test]
+    fn resolves_env_override_over_persisted_local() {
+        let persisted = PersistedHosts::default();
+        let target = resolve_target(&persisted, Some("http://100.106.216.59:5173/"));
+        assert_eq!(
+            target,
+            BootTarget::Remote {
+                id: "env-remote".to_string(),
+                url: "http://100.106.216.59:5173".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn slug_avoids_collisions() {
+        let existing = vec![RemoteHost {
+            id: "remote-100-106-216-59".to_string(),
+            name: "gcloud".to_string(),
+            url: "http://100.106.216.59:5173".to_string(),
+        }];
+        assert_eq!(
+            slug_for_remote("http://100.106.216.59:8788", &existing),
+            "remote-100-106-216-59-2"
+        );
     }
 }

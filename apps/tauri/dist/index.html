@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cairn</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        display: grid;
+        place-items: center;
+        background: #0d0f12;
+        color: #e6e8ec;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      }
+      .boot {
+        text-align: center;
+        font-size: 14px;
+        opacity: 0.85;
+      }
+      .error-box {
+        display: none;
+        max-width: 440px;
+        padding: 20px 24px;
+        border-radius: 12px;
+        background: #171a20;
+        border: 1px solid #2b303a;
+        text-align: left;
+      }
+      .error-box.visible {
+        display: block;
+      }
+      .error-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 8px;
+      }
+      .error-msg {
+        font-size: 13px;
+        color: #a6adbb;
+        margin: 0 0 14px;
+        word-break: break-word;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-top: 10px;
+      }
+      input {
+        flex: 1;
+        padding: 7px 10px;
+        border-radius: 7px;
+        border: 1px solid #2e3440;
+        background: #0d0f12;
+        color: #e6e8ec;
+        font-size: 13px;
+      }
+      button {
+        padding: 7px 12px;
+        border-radius: 7px;
+        border: 1px solid #353b47;
+        background: #222630;
+        color: #e6e8ec;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: #e6e8ec;
+        color: #0d0f12;
+        border-color: #e6e8ec;
+        font-weight: 500;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot" class="boot">Starting Cairn…</div>
+    <div id="error-box" class="error-box">
+      <p class="error-title">Unable to connect to Cairn host</p>
+      <p id="error-msg" class="error-msg"></p>
+      <div class="row">
+        <input id="remote-url" type="url" placeholder="http://100.106.216.59:5173" />
+        <button id="connect-btn" class="primary">Connect</button>
+      </div>
+      <div class="row">
+        <button id="retry-btn">Retry</button>
+        <button id="local-btn">Switch to Local</button>
+      </div>
+    </div>
+    <script>
+      const bootEl = document.getElementById('boot');
+      const boxEl = document.getElementById('error-box');
+      const msgEl = document.getElementById('error-msg');
+      const urlEl = document.getElementById('remote-url');
+
+      function showError(payload) {
+        if (!payload || !payload.message) return;
+        bootEl.style.display = 'none';
+        boxEl.classList.add('visible');
+        msgEl.textContent = payload.message;
+        if (payload.hostUrl && !urlEl.value) urlEl.value = payload.hostUrl;
+      }
+
+      document.getElementById('connect-btn').addEventListener('click', async () => {
+        const url = urlEl.value.trim();
+        if (!url || !window.cairnDesktop?.host) return;
+        try {
+          const status = await window.cairnDesktop.host.addRemote({ name: 'Remote', url });
+          const target = status?.connections?.find((c) => c.kind === 'remote' && c.url === url.replace(/\/+$/, ''));
+          if (target) await window.cairnDesktop.host.switch(target.id);
+        } catch (err) {
+          showError({ message: String(err), hostUrl: url });
+        }
+      });
+
+      document.getElementById('retry-btn').addEventListener('click', async () => {
+        try {
+          await window.cairnDesktop?.boot?.retry();
+        } catch (err) {
+          showError({ message: String(err) });
+        }
+      });
+
+      document.getElementById('local-btn').addEventListener('click', async () => {
+        try {
+          await window.cairnDesktop?.host?.switch('local');
+        } catch (err) {
+          showError({ message: String(err) });
+        }
+      });
+
+      window.cairnDesktop?.boot?.onError(showError);
+      window.cairnDesktop?.boot?.getError().then(showError).catch(() => {});
+    </script>
+  </body>
+</html>

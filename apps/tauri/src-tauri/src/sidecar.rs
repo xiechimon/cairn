@@ -1,13 +1,17 @@
-use crate::host::{validate_remote_url, HostConfig, HostMode};
+use crate::host::{validate_remote_url, BootTarget};
+use serde::{Deserialize, Serialize};
+use std::fs;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
@@ -34,10 +38,30 @@ pub struct RunningSidecars {
     pub server: Option<ChildHandle>,
     pub runner: Option<ChildHandle>,
     pub origin: Option<String>,
+    pub last_boot_error: Option<BootErrorPayload>,
 }
 
 #[derive(Default)]
 pub struct SidecarState(pub Mutex<RunningSidecars>);
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootErrorPayload {
+    pub message: String,
+    pub active_id: String,
+    pub host_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnrollStartResponse {
+    enroll_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct EnrollConfirmResponse {
+    machine: serde_json::Value,
+}
 
 pub fn allocate_loopback_port() -> Result<u16, String> {
     let listener =
@@ -54,6 +78,16 @@ fn resources_root(app: &AppHandle) -> Result<PathBuf, String> {
         .resource_dir()
         .map_err(|e| format!("Failed to resolve resource_dir: {e}"))?;
     Ok(res_dir.join("resources"))
+}
+
+fn app_home_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Failed to resolve app_data_dir: {e}"))?;
+    fs::create_dir_all(&dir)
+        .map_err(|e| format!("Failed to create app_data_dir {}: {e}", dir.display()))?;
+    Ok(dir)
 }
 
 fn spawn_node_process(
@@ -106,6 +140,87 @@ async fn wait_for_server_health(origin: &str) -> Result<(), String> {
     Err(format!("Local Cairn server did not become healthy at {health_url}"))
 }
 
+async fn probe_remote_host(origin: &str) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(4))
+        .build()
+        .map_err(|e| format!("Failed to build remote probe client: {e}"))?;
+    let version_url = format!("{origin}/api/server/version");
+    if let Ok(resp) = client.get(&version_url).send().await {
+        if resp.status().is_success() || resp.status().as_u16() == 401 {
+            return Ok(());
+        }
+    }
+    match client.get(origin).send().await {
+        Ok(resp) if resp.status().as_u16() < 500 => Ok(()),
+        Ok(resp) => Err(format!("Remote host {origin} returned HTTP {}", resp.status())),
+        Err(err) => Err(format!("Cannot reach remote host {origin}: {err}")),
+    }
+}
+
+async fn ensure_local_runner_enrolled(origin: &str, cairn_home: &Path) -> Result<(), String> {
+    let machine_path = cairn_home.join("machine.json");
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|e| format!("Failed to build enroll client: {e}"))?;
+
+    if let Ok(raw) = fs::read_to_string(&machine_path) {
+        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(token) = json.get("token").and_then(|v| v.as_str()) {
+                let me_url = format!("{origin}/api/machine/me");
+                if let Ok(resp) = client.get(&me_url).bearer_auth(token).send().await {
+                    if resp.status().is_success() {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    let host_name = std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "cairn-mac".to_string());
+    let start_url = format!("{origin}/api/machine/enroll/start");
+    let started: EnrollStartResponse = client
+        .post(&start_url)
+        .json(&serde_json::json!({ "name": host_name }))
+        .send()
+        .await
+        .map_err(|e| format!("Local runner enroll/start failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Local runner enroll/start error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Invalid enroll/start response: {e}"))?;
+
+    let confirm_url = format!("{origin}/api/machine/enroll/confirm");
+    let confirmed: EnrollConfirmResponse = client
+        .post(&confirm_url)
+        .header("Origin", origin)
+        .header("Sec-Fetch-Site", "same-origin")
+        .json(&serde_json::json!({ "enrollId": started.enroll_id }))
+        .send()
+        .await
+        .map_err(|e| format!("Local runner enroll/confirm failed: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Local runner enroll/confirm error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Invalid enroll/confirm response: {e}"))?;
+
+    let encoded = serde_json::to_string_pretty(&confirmed.machine)
+        .map_err(|e| format!("Failed to serialize machine.json: {e}"))?;
+    fs::write(&machine_path, format!("{encoded}\n"))
+        .map_err(|e| format!("Failed to write {}: {e}", machine_path.display()))?;
+    #[cfg(unix)]
+    let _ = fs::set_permissions(&machine_path, fs::Permissions::from_mode(0o600));
+
+    Ok(())
+}
+
 fn navigate_main_window(app: &AppHandle, target_url: &str) -> Result<(), String> {
     let window = app
         .get_webview_window("main")
@@ -116,6 +231,20 @@ fn navigate_main_window(app: &AppHandle, target_url: &str) -> Result<(), String>
         .map_err(|e| format!("Failed to navigate main window: {e}"))
 }
 
+fn capability_id_for_origin(origin: &Url) -> String {
+    let scheme = origin.scheme();
+    let host = origin.host_str().unwrap_or("host");
+    let port = origin
+        .port_or_known_default()
+        .map(|p| p.to_string())
+        .unwrap_or_else(|| "0".to_string());
+    let sanitized: String = format!("host-{scheme}-{host}-{port}")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    sanitized
+}
+
 fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> {
     let scheme = origin.scheme();
     let host = origin.host_str().unwrap_or_default();
@@ -123,7 +252,8 @@ fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> 
         Some(port) => format!("{scheme}://{host}:{port}/*"),
         None => format!("{scheme}://{host}/*"),
     };
-    let cap = CapabilityBuilder::new("remote-host")
+    let cap_id = capability_id_for_origin(origin);
+    let cap = CapabilityBuilder::new(cap_id)
         .window("main")
         .remote(pattern)
         .permission("core:default")
@@ -137,35 +267,82 @@ fn grant_remote_capability(app: &AppHandle, origin: &Url) -> Result<(), String> 
         .map_err(|e| format!("Failed to register remote capability: {e}"))
 }
 
-pub async fn boot_host(app: &AppHandle, config: &HostConfig) -> Result<String, String> {
+fn record_boot_error(app: &AppHandle, payload: BootErrorPayload) {
+    {
+        let state = app.state::<SidecarState>();
+        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+        guard.last_boot_error = Some(payload.clone());
+    }
+    let _ = app.emit("cairn:boot-error", payload);
+}
+
+fn clear_boot_error(app: &AppHandle) {
+    let state = app.state::<SidecarState>();
+    let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+    guard.last_boot_error = None;
+}
+
+pub fn last_boot_error(app: &AppHandle) -> Option<BootErrorPayload> {
+    let state = app.state::<SidecarState>();
+    let guard = state.0.lock().expect("sidecar mutex poisoned");
+    guard.last_boot_error.clone()
+}
+
+pub async fn boot_host(app: &AppHandle, target: &BootTarget) -> Result<String, String> {
+    clear_boot_error(app);
     let res = resources_root(app)?;
+    let home_dir = app_home_dir(app)?;
     let node_bin = res.join("node");
     let runner_entry = res.join("runner").join("dist").join("cli.mjs");
     let parent_pid = std::process::id().to_string();
 
-    match config.mode {
-        HostMode::Local => {
+    match target {
+        BootTarget::Local => {
             let port = allocate_loopback_port()?;
             let origin = format!("http://127.0.0.1:{port}");
+            let parsed_origin = Url::parse(&origin).map_err(|e| e.to_string())?;
             let server_dir = res.join("server");
             let server_entry = server_dir.join("dist").join("index.mjs");
             let web_dir = server_dir.join("web");
             let port_str = port.to_string();
             let web_str = web_dir.to_string_lossy().to_string();
+            let home_str = home_dir.to_string_lossy().to_string();
+            let otel_file = home_dir.join("otel.env");
+            let otel_str = otel_file.to_string_lossy().to_string();
 
-            let server = spawn_node_process(
+            let mut envs = vec![
+                ("HOST", "127.0.0.1"),
+                ("PORT", port_str.as_str()),
+                ("CAIRN_HOME", home_str.as_str()),
+                ("CAIRN_AUTH", "off"),
+                ("CAIRN_WEB_DIR", web_str.as_str()),
+                ("CAIRN_DESKTOP_BUNDLED", "1"),
+                ("CAIRN_PARENT_PID", parent_pid.as_str()),
+            ];
+            if otel_file.exists() {
+                envs.push(("CAIRN_OTEL_ENV_FILE", otel_str.as_str()));
+            }
+
+            let server = match spawn_node_process(
                 &node_bin,
                 &server_entry,
                 &[],
-                &[
-                    ("HOST", "127.0.0.1"),
-                    ("PORT", &port_str),
-                    ("CAIRN_WEB_DIR", &web_str),
-                    ("CAIRN_DESKTOP_BUNDLED", "1"),
-                    ("CAIRN_PARENT_PID", &parent_pid),
-                ],
+                &envs,
                 &server_dir,
-            )?;
+            ) {
+                Ok(child) => child,
+                Err(err) => {
+                    record_boot_error(
+                        app,
+                        BootErrorPayload {
+                            message: err.clone(),
+                            active_id: "local".to_string(),
+                            host_url: None,
+                        },
+                    );
+                    return Err(err);
+                }
+            };
 
             {
                 let state = app.state::<SidecarState>();
@@ -174,64 +351,96 @@ pub async fn boot_host(app: &AppHandle, config: &HostConfig) -> Result<String, S
                 guard.origin = Some(origin.clone());
             }
 
-            wait_for_server_health(&origin).await?;
-
-            if runner_entry.exists() {
-                let runner = spawn_node_process(
-                    &node_bin,
-                    &runner_entry,
-                    &["start", "--foreground"],
-                    &[
-                        ("CAIRN_SERVER", &origin),
-                        ("CAIRN_DESKTOP_BUNDLED", "1"),
-                        ("CAIRN_PARENT_PID", &parent_pid),
-                    ],
-                    &res.join("runner"),
-                )?;
-                let state = app.state::<SidecarState>();
-                let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                guard.runner = Some(runner);
+            if let Err(err) = wait_for_server_health(&origin).await {
+                record_boot_error(
+                    app,
+                    BootErrorPayload {
+                        message: err.clone(),
+                        active_id: "local".to_string(),
+                        host_url: Some(origin.clone()),
+                    },
+                );
+                return Err(err);
             }
 
+            if runner_entry.exists() {
+                if let Err(err) = ensure_local_runner_enrolled(&origin, &home_dir).await {
+                    eprintln!("[cairn-tauri] local runner auto-enroll warning: {err}");
+                } else {
+                    let mut runner_envs = vec![
+                        ("CAIRN_HOME", home_str.as_str()),
+                        ("CAIRN_SERVER", origin.as_str()),
+                        ("CAIRN_DESKTOP_BUNDLED", "1"),
+                        ("CAIRN_PARENT_PID", parent_pid.as_str()),
+                    ];
+                    if otel_file.exists() {
+                        runner_envs.push(("CAIRN_OTEL_ENV_FILE", otel_str.as_str()));
+                    }
+                    if let Ok(runner) = spawn_node_process(
+                        &node_bin,
+                        &runner_entry,
+                        &["start", "--foreground", "--server", &origin],
+                        &runner_envs,
+                        &res.join("runner"),
+                    ) {
+                        let state = app.state::<SidecarState>();
+                        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+                        guard.runner = Some(runner);
+                    }
+                }
+            }
+
+            grant_remote_capability(app, &parsed_origin)?;
             navigate_main_window(app, &origin)?;
-            crate::tray::sync_host_mode(app, &HostMode::Local);
+            crate::tray::sync_host_mode(app, true, None);
             Ok(origin)
         }
-        HostMode::Remote => {
-            let raw_url = config
-                .host_url
-                .as_deref()
-                .ok_or_else(|| "Remote mode selected without hostUrl.".to_string())?;
-            let parsed = validate_remote_url(raw_url)?;
+        BootTarget::Remote { id, url } => {
+            let parsed = validate_remote_url(url)?;
             let origin = parsed.to_string().trim_end_matches('/').to_string();
+
+            if let Err(err) = probe_remote_host(&origin).await {
+                record_boot_error(
+                    app,
+                    BootErrorPayload {
+                        message: err.clone(),
+                        active_id: id.clone(),
+                        host_url: Some(origin),
+                    },
+                );
+                return Err(err);
+            }
 
             grant_remote_capability(app, &parsed)?;
 
             if runner_entry.exists() {
-                let mut envs = vec![
-                    ("CAIRN_SERVER", origin.as_str()),
-                    ("CAIRN_DESKTOP_BUNDLED", "1"),
-                    ("CAIRN_PARENT_PID", parent_pid.as_str()),
-                ];
-                let token_owned = config.bearer_token.clone().unwrap_or_default();
-                if !token_owned.is_empty() {
-                    envs.push(("CAIRN_TOKEN", token_owned.as_str()));
+                let remote_runner_home = home_dir.join("remote-runner");
+                let _ = fs::create_dir_all(&remote_runner_home);
+                let remote_home_str = remote_runner_home.to_string_lossy().to_string();
+                if remote_runner_home.join("machine.json").exists() {
+                    if let Ok(runner) = spawn_node_process(
+                        &node_bin,
+                        &runner_entry,
+                        &["start", "--foreground", "--server", &origin],
+                        &[
+                            ("CAIRN_HOME", remote_home_str.as_str()),
+                            ("CAIRN_SERVER", origin.as_str()),
+                            ("CAIRN_DESKTOP_BUNDLED", "1"),
+                            ("CAIRN_PARENT_PID", parent_pid.as_str()),
+                        ],
+                        &res.join("runner"),
+                    ) {
+                        let state = app.state::<SidecarState>();
+                        let mut guard = state.0.lock().expect("sidecar mutex poisoned");
+                        guard.runner = Some(runner);
+                        guard.origin = Some(origin.clone());
+                    }
                 }
-                let runner = spawn_node_process(
-                    &node_bin,
-                    &runner_entry,
-                    &["start", "--foreground"],
-                    &envs,
-                    &res.join("runner"),
-                )?;
-                let state = app.state::<SidecarState>();
-                let mut guard = state.0.lock().expect("sidecar mutex poisoned");
-                guard.runner = Some(runner);
-                guard.origin = Some(origin.clone());
             }
 
             navigate_main_window(app, &origin)?;
-            crate::tray::sync_host_mode(app, &HostMode::Remote);
+            let host_label = parsed.host_str().map(|s| s.to_string());
+            crate::tray::sync_host_mode(app, false, host_label.as_deref());
             Ok(origin)
         }
     }
@@ -257,5 +466,11 @@ mod tests {
     fn allocates_distinct_loopback_port() {
         let port = allocate_loopback_port().expect("ephemeral port allocation");
         assert!(port > 0);
+    }
+
+    #[test]
+    fn capability_id_is_deterministic_and_alphanumeric() {
+        let u = Url::parse("http://100.106.216.59:5173").unwrap();
+        assert_eq!(capability_id_for_origin(&u), "host-http-100-106-216-59-5173");
     }
 }
