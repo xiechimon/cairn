@@ -22,7 +22,7 @@ import {
 } from '../api/hooks.js';
 import { useLiveData } from '../api/provider.js';
 import { projectCreationBlocked, setupOpenStep } from '../board/first-run-checklist-model.js';
-import { SETUP_HREF, useFirstRunSetup } from '../board/first-run-setup.js';
+import { SETUP_HREF, setFirstRunSkipped, useFirstRunSetup } from '../board/first-run-setup.js';
 import { PROJECT_ICON_COMPONENTS } from '../board/project-icon-map.js';
 import { ProjectIconPicker } from '../board/project-icon-picker.js';
 import { FilterPicker } from '../components/filter-picker.js';
@@ -326,7 +326,15 @@ export function ProjectNewPage() {
               ? t('建项目前要先把模型配好，还差第 1 步：接入模型。')
               : t('建项目前要先把模型配好，还差第 2 步：确认设置。')}
           </p>
-          <FormActions primary={{ label: t('去完成设置'), onClick: () => navigate(SETUP_HREF) }} />
+          <FormActions
+            primary={{
+              label: t('去完成设置'),
+              onClick: () => {
+                setFirstRunSkipped(false);
+                navigate(SETUP_HREF);
+              },
+            }}
+          />
         </FormStack>
       </RouteDialog>
     );

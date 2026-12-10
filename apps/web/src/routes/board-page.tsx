@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   useApiMutations,
@@ -27,7 +27,9 @@ import {
   FirstRunFrame,
   FirstRunSetup,
   firstRunRemembered,
+  firstRunSkipped,
   rememberFirstRun,
+  setFirstRunSkipped,
   useFirstRunSetup,
 } from '../board/first-run-setup.js';
 import { type HomeBannerKind, pickHomeBanners } from '../board/home-banners.js';
@@ -174,6 +176,7 @@ export function BoardPage() {
   const devinLoginWarnings = useDevinLoginWarnings(now);
   const antigravityLoginWarnings = useAntigravityLoginWarnings(now);
   const setup = useFirstRunSetup({ onlyWhenEmpty: true });
+  const [setupSkipped, setSetupSkipped] = useState(firstRunSkipped);
   const bannerCandidates: { kind: HomeBannerKind; node: ReactNode }[] = [
     ...(backupWarning != null
       ? [{ kind: 'backup' as const, node: <BackupBanner key="backup" notice={backupWarning} /> }]
@@ -219,6 +222,7 @@ export function BoardPage() {
     projects: setup.projects,
     progress: setup.progress,
     macPending: setup.mac.pending,
+    skipped: setupSkipped,
   });
   const showSetup = setupHome && setupDecision === true;
   useEffect(() => {
@@ -243,6 +247,7 @@ export function BoardPage() {
       projects: setup.projects,
       remembered: firstRunRemembered(),
       failed: setup.failed,
+      skipped: setupSkipped,
     })
   ) {
     return (
@@ -257,7 +262,14 @@ export function BoardPage() {
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="min-h-0 flex-1">
-          <FirstRunSetup setup={setup} />
+          <FirstRunSetup
+            setup={setup}
+            onSkip={() => {
+              setFirstRunSkipped(true);
+              rememberFirstRun(false);
+              setSetupSkipped(true);
+            }}
+          />
         </div>
       </div>
     );

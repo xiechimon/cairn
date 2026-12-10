@@ -59,6 +59,7 @@ import {
 export const SETUP_HREF = '/app';
 
 export const FIRST_RUN_OPEN_KEY = 'cairn.firstRunOpen';
+const FIRST_RUN_SKIPPED_KEY = 'cairn.firstRunSkipped';
 
 export function firstRunRemembered(): boolean {
   return safeLocalStorage()?.getItem(FIRST_RUN_OPEN_KEY) === '1';
@@ -68,6 +69,19 @@ export function rememberFirstRun(open: boolean): void {
   try {
     if (open) safeLocalStorage()?.setItem(FIRST_RUN_OPEN_KEY, '1');
     else safeLocalStorage()?.removeItem(FIRST_RUN_OPEN_KEY);
+  } catch (error) {
+    console.debug('cairn: recoverable operation failed', error);
+  }
+}
+
+export function firstRunSkipped(): boolean {
+  return safeLocalStorage()?.getItem(FIRST_RUN_SKIPPED_KEY) === '1';
+}
+
+export function setFirstRunSkipped(skipped: boolean): void {
+  try {
+    if (skipped) safeLocalStorage()?.setItem(FIRST_RUN_SKIPPED_KEY, '1');
+    else safeLocalStorage()?.removeItem(FIRST_RUN_SKIPPED_KEY);
   } catch (error) {
     console.debug('cairn: recoverable operation failed', error);
   }
@@ -635,7 +649,13 @@ function Segments({
   );
 }
 
-export function FirstRunSetup({ setup }: { setup: Setup }) {
+export function FirstRunSetup({
+  setup,
+  onSkip,
+}: {
+  setup: Setup;
+  onSkip?: (() => void) | undefined;
+}) {
   const { t } = useI18n();
   const checks = useModelChecks(setup.teamId);
   const { deleteProvider } = useApiMutations(setup.teamId);
@@ -745,18 +765,32 @@ export function FirstRunSetup({ setup }: { setup: Setup }) {
             <InkSpiral drawn={(steps.indexOf(open) + 1) / (steps.length + 1)} size={150} />
           </div>
         </div>
-        {canConnectRemoteHost && !macOnly && (
+        {!macOnly && (canConnectRemoteHost || onSkip !== undefined) && (
           <div className="mt-5 flex flex-wrap items-center gap-2 lg:mt-auto lg:pt-6">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="pointer-coarse:h-11"
-              data-testid="first-run-connect-host"
-              onClick={() => setConnectHostOpen(true)}
-            >
-              {t('连接已有 Cairn 主机')}
-            </Button>
+            {canConnectRemoteHost && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="pointer-coarse:h-11"
+                data-testid="first-run-connect-host"
+                onClick={() => setConnectHostOpen(true)}
+              >
+                {t('连接已有 Cairn 主机')}
+              </Button>
+            )}
+            {onSkip !== undefined && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-content-secondary pointer-coarse:h-11 hover:text-foreground"
+                data-testid="first-run-skip"
+                onClick={onSkip}
+              >
+                {t('暂时跳过')}
+              </Button>
+            )}
           </div>
         )}
       </aside>

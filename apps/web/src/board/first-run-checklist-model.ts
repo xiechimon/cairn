@@ -147,7 +147,9 @@ export function holdFirstRunFrame(input: {
   projects: number | undefined;
   remembered: boolean;
   failed: boolean;
+  skipped?: boolean | undefined;
 }): boolean {
+  if (input.skipped === true) return false;
   if (!input.setupHome || input.decision !== undefined || input.failed) return false;
   return input.remembered || input.projects === 0;
 }
@@ -156,8 +158,10 @@ export function setupShown(input: {
   projects: number | undefined;
   progress: SetupProgress | undefined;
   macPending?: boolean | undefined;
+  skipped?: boolean | undefined;
 }): boolean | undefined {
   if (input.projects === undefined) return undefined;
+  if (input.skipped === true && input.macPending !== true) return false;
   if (input.projects > 0) return input.macPending === true;
   if (input.progress === undefined) return undefined;
   return resolvedSetupStep(input.progress) !== null;

@@ -777,6 +777,7 @@ export const EN: Record<string, string> = {
   选择任务: 'Choose a task',
   成功: 'Succeeded',
   跳过: 'Skip',
+  暂时跳过: 'Skip for now',
   已跳过: 'Skipped',
   已在对话里回复: 'Replied in chat',
   无更新: 'No update',

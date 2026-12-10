@@ -4,6 +4,7 @@ import {
   coordinatorCanAnswer,
   firstRunComplete,
   firstRunSteps,
+  holdFirstRunFrame,
   modelSides,
   modelSourceCount,
   modelsConfirmed,
@@ -75,10 +76,22 @@ test('the setup page opens the models step first, then confirm, then nothing', (
   expect(setupOpenStep({ models: both, confirmed: true })).toBeNull();
 });
 
-test('the setup page shows for a team with no projects until both steps are done, with no way to skip it', () => {
+test('the setup page shows for a team with no projects until both steps are done or skipped', () => {
   const progress = { models: none, confirmed: false };
   const base = { projects: 0, progress };
   expect(setupShown(base)).toBe(true);
+  expect(setupShown({ ...base, skipped: true })).toBe(false);
+  expect(setupShown({ ...base, skipped: true, macPending: true })).toBe(true);
+  expect(
+    holdFirstRunFrame({
+      setupHome: true,
+      decision: undefined,
+      projects: 0,
+      remembered: true,
+      failed: false,
+      skipped: true,
+    }),
+  ).toBe(false);
   expect(setupShown({ ...base, projects: 1 })).toBe(false);
   expect(setupShown({ ...base, projects: undefined })).toBeUndefined();
   expect(setupShown({ ...base, progress: undefined })).toBeUndefined();

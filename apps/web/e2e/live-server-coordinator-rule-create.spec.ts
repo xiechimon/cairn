@@ -24,7 +24,7 @@ test('a fresh install creates the coordinator rule in the UI and the Coordinator
 
   await page.goto(`${server.base}/app`);
   await expect(page.getByTestId('first-run-setup')).toBeVisible();
-  await expect(page.getByTestId('first-run-skip')).toHaveCount(0);
+  await expect(page.getByTestId('first-run-skip')).toBeVisible();
   await expect(page.getByTestId('home-c')).toHaveCount(0);
 
   const teams = (await (await fetch(`${server.base}/api/teams`)).json()) as { id: string }[];

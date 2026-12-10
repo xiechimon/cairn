@@ -342,14 +342,18 @@ test('the new-project dialog says which step is missing until setup is done', as
   await expect(page.getByTestId('first-run-setup')).toBeVisible();
 });
 
-test('setup cannot be skipped until the Coordinator has a model; a team with projects never sees the page', async ({ page }) => {
-  await open(page, fresh());
+test('setup can be skipped for now and stays skipped across reloads; a team with projects never sees the page', async ({ page }) => {
+  await open(page, { ...fresh(), bound: false });
   await expect(page.getByTestId('first-run-setup')).toBeVisible();
-  await expect(page.getByTestId('first-run-skip')).toHaveCount(0);
-  await expect(page.getByText('稍后再说')).toHaveCount(0);
+  await expect(page.getByTestId('first-run-skip')).toBeVisible();
+  await expect(page.getByTestId('first-run-skip')).toHaveText('暂时跳过');
+  await page.getByTestId('first-run-skip').click();
+  await expect(page.getByTestId('first-run-setup')).toHaveCount(0);
+  await expect(page.getByTestId('home-c')).toBeVisible();
+  await expect(page.getByTestId('setup-prompt')).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('first-run-setup')).toBeVisible();
-  await expect(page.getByTestId('home-c')).toHaveCount(0);
+  await expect(page.getByTestId('first-run-setup')).toHaveCount(0);
+  await expect(page.getByTestId('home-c')).toBeVisible();
 
   const other = await page.context().newPage();
   await open(other, { ...fresh(), projects: [PROJECT] });
