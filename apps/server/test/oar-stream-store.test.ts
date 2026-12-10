@@ -524,7 +524,11 @@ describe('OAR stream store', () => {
       records: Array.from({ length: 120 }, (_, i) => input(i, `msg-${i + 1}`)),
     });
     // Write-through append warms the cache on seq=1 without cold disk reloads.
-    const hotTail = await writer.read({ sessionId: session.id, viewKind: 'coordinator', limit: 10 });
+    const hotTail = await writer.read({
+      sessionId: session.id,
+      viewKind: 'coordinator',
+      limit: 10,
+    });
     expect(hotTail.records.map((r) => r.globalSeq)).toEqual([
       111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
     ]);
@@ -680,9 +684,9 @@ describe('OAR stream store', () => {
       runEpoch: 1,
       records: [input(0, 'old-1'), input(1, 'old-2'), input(2, 'old-3')],
     });
-    expect((await store.read({ sessionId: session.id, viewKind: 'worker', limit: 10 })).records).toHaveLength(
-      3,
-    );
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', limit: 10 })).records,
+    ).toHaveLength(3);
 
     // Atomic replacement (like backup restore): new inode and different content.
     const path = join(dir, `${session.id}.jsonl`);
@@ -707,6 +711,23 @@ describe('OAR stream store', () => {
     });
     expect(afterReplace.records.map((r) => [r.globalSeq, r.payload])).toEqual([
       [1, { text: 'restored-1' }],
+    ]);
+
+    // Subsequent append on the same store rebuilds positions from the replaced file rather than corrupting it.
+    await expect(
+      store.append({
+        sessionId: session.id,
+        runEpoch: 1,
+        records: [input(1, 'after-restore-2')],
+      }),
+    ).resolves.toMatchObject({ accepted: 1, duplicates: 0, lastGlobalSeq: 2 });
+    expect(
+      (await store.read({ sessionId: session.id, viewKind: 'worker', limit: 10 })).records.map(
+        (r) => [r.globalSeq, r.payload],
+      ),
+    ).toEqual([
+      [1, { text: 'restored-1' }],
+      [2, { text: 'after-restore-2' }],
     ]);
 
     // Truncation to empty file invalidates cache.
@@ -813,8 +834,9 @@ describe('OAR stream store', () => {
       await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 2, limit: 5 }),
     ).toMatchObject({ nextBeforeSeq: null });
     expect(
-      (await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 99, limit: 2 }))
-        .records.map((r) => r.globalSeq),
+      (
+        await store.read({ sessionId: session.id, viewKind: 'worker', beforeSeq: 99, limit: 2 })
+      ).records.map((r) => r.globalSeq),
     ).toEqual([3, 4]);
     expect(
       (await store.read({ sessionId: session.id, viewKind: 'worker', afterSeq: 4, limit: 5 }))
@@ -829,7 +851,12 @@ describe('OAR stream store', () => {
     const all = store.readAll(session.id);
     all.reverse();
     all.pop();
-    const page = await store.read({ sessionId: session.id, viewKind: 'worker', afterSeq: 0, limit: 10 });
+    const page = await store.read({
+      sessionId: session.id,
+      viewKind: 'worker',
+      afterSeq: 0,
+      limit: 10,
+    });
     page.records.reverse();
     expect(store.readAll(session.id).map((r) => r.globalSeq)).toEqual([1, 2, 3, 4]);
   });
@@ -838,7 +865,9 @@ describe('OAR stream store', () => {
     const { db, teamId } = world();
     const dir = streamDir();
     db.insert(machineTable)
-      .values(readyMachine({ id: 'm-1', teamId, name: 'm-1', online: true, claudeCodeReport: null }))
+      .values(
+        readyMachine({ id: 'm-1', teamId, name: 'm-1', online: true, claudeCodeReport: null }),
+      )
       .run();
     const writer = new OarStreamStore({ db, streamsDir: dir, now: () => 1_000 });
     const durableOpening = await writer.createSession({
