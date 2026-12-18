@@ -136,7 +136,11 @@ import {
   type SidePanelLifecycleContext,
   type SidePanelPane,
 } from './side-panel-panes.js';
-import { conversationPanelKey, sidePanelStore } from './side-panel-store.js';
+import {
+  conversationPanelKey,
+  resolveSidePanelVisibility,
+  sidePanelStore,
+} from './side-panel-store.js';
 import { SidePanelTabBar } from './side-panel-tab-bar.js';
 import { OpenedTaskDrawer, TaskStreamView } from './task-stream-view.js';
 import { TasksPanel, useDetailsListMemory } from './tasks-panel.js';
@@ -555,16 +559,13 @@ export const HomeC = memo(function HomeC({
   // A page opened without a pane in its URL starts with the drawer closed (the route sync below collapses a remembered
   // one), so its first frame must not draw the drawer open and slide it shut.
   const panelShown = panelShownStore && lastSyncRef.current !== null;
-  const activePane: SidePanelPane | null =
-    urlArtifact !== null
-      ? 'artifact'
-      : urlPane !== null
-        ? urlPane
-        : panelShown
-          ? convPanel.selected
-          : null;
-  const sidePanelVisible = paneShown && (urlArtifact !== null || urlPane !== null || panelShown);
-  const pane = sidePanelVisible ? activePane : null;
+  const { activePane, sidePanelVisible, pane } = resolveSidePanelVisibility({
+    paneShown,
+    urlArtifact,
+    urlPane,
+    panelShown,
+    convPanel,
+  });
   const preSplitScrollRef = useRef<{ top: number; userScrolledWhileOpen: boolean } | null>(null);
   const prevSidePanelVisibleRef = useRef(sidePanelVisible);
   useEffect(() => {
