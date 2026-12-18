@@ -1233,6 +1233,7 @@ export function useApiMutations(teamId: string | undefined) {
       ['tasks', teamId],
       ['chief', teamId],
       ['chiefThreads', teamId],
+      SCHEDULES_KEY,
     ]);
   };
   const invalidateTodoScopeWhenSettled = (todoId?: string) => {
@@ -1685,6 +1686,7 @@ export function useApiMutations(teamId: string | undefined) {
           ['chiefThreads', teamId],
           ['todos', teamId],
           ['tasks', teamId],
+          SCHEDULES_KEY,
         ]);
       },
       onError: (_error, _input, context) => {
