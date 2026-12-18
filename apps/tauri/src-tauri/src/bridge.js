@@ -13,11 +13,24 @@
   const listen = (event, cb) => {
     const ev = tauri()?.event;
     if (!ev) return () => {};
-    let unlisten = () => {};
-    ev.listen(event, (e) => cb(e.payload)).then((fn) => {
-      unlisten = fn;
+    let active = true;
+    let unlisten = null;
+    ev.listen(event, (e) => {
+      if (active) cb(e.payload);
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
     });
-    return () => unlisten();
+    return () => {
+      active = false;
+      if (unlisten !== null) {
+        unlisten();
+        unlisten = null;
+      }
+    };
   };
 
   const DEVICE_TOKEN_PREFIX = 'cairn_dev_';
@@ -457,7 +470,35 @@
         }
         invoke('set_app_theme', { theme }).catch(() => {});
       },
-      onFullScreenChange: () => () => {},
+      onFullScreenChange: (listener) => {
+        if (typeof listener !== 'function') return () => {};
+        let last = null;
+        const emitIfChanged = (next) => {
+          const value = next === true;
+          if (last === value) return;
+          last = value;
+          listener(value);
+        };
+        const unlisten = listen('cairn:fullscreen', (payload) => {
+          emitIfChanged(payload === true);
+        });
+        let active = true;
+        const syncFromWindow = () => {
+          const win = tauri()?.window?.getCurrentWindow?.();
+          if (!win || typeof win.isFullscreen !== 'function') return;
+          Promise.resolve(win.isFullscreen())
+            .then((value) => {
+              if (active) emitIfChanged(value === true);
+            })
+            .catch(() => {});
+        };
+        window.addEventListener('resize', syncFromWindow);
+        return () => {
+          active = false;
+          window.removeEventListener('resize', syncFromWindow);
+          unlisten();
+        };
+      },
     },
     windowControls: {
       setVisible: (visible) => {
