@@ -572,6 +572,9 @@ export function deleteSchedule(
 ): boolean {
   const row = deps.db.select().from(schedule).where(eq(schedule.id, id)).get();
   if (!row || row.teamId !== teamId) return false;
+  if (row.projectId !== null) {
+    assertProjectWritable(deps.db, teamId, row.projectId);
+  }
   deps.db.delete(schedule).where(eq(schedule.id, id)).run();
   notifyScheduleClock(deps.db, deps);
   return true;
