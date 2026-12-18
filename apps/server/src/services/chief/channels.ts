@@ -149,7 +149,7 @@ export function rewindChiefThread(
     if (!threadRow || threadRow.teamId !== teamId || isChiefSideThreadId(threadRow.id)) {
       throw new HttpError(404, `chief thread ${threadId}`);
     }
-    requireWritableThread(threadRow);
+    requireWritableThread(tx, threadRow);
     const anchor = tx
       .select()
       .from(chiefMessage)

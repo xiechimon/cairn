@@ -112,7 +112,7 @@ export function submitChiefMessage(
     if (!found || found.teamId !== teamId || isChiefSideThreadId(found.id)) {
       throw new HttpError(404, `chief thread ${body.threadId}`);
     }
-    requireWritableThread(found);
+    requireWritableThread(deps.db, found);
     threadRow = found;
   } else {
     threadRow = coordinatorThreadRow(deps, chiefRow);
@@ -276,7 +276,7 @@ export function answerChiefQuestion(
   }
   const threadRow = getChiefThread(deps, input.threadId);
   if (!threadRow) throw new HttpError(404, `chief thread ${input.threadId}`);
-  requireWritableThread(threadRow);
+  requireWritableThread(deps.db, threadRow);
   requireCoordinatorRule(deps, teamId);
   const projectId = waiting?.projectId ?? null;
   if (projectId !== null) requireUnarchivedProject(deps.db, projectId);

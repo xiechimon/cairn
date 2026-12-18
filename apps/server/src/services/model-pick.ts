@@ -17,15 +17,17 @@ import {
 import { and, desc, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, chiefMessage, provider, session } from '../db/schema.js';
-import { HttpError, notFound, taskArchived } from '../lib/errors.js';
+import { HttpError, notFound } from '../lib/errors.js';
 import {
   type ChiefDeps,
   getChiefThread,
   latestThreadTurnError,
+  requireWritableThread,
   rewindChiefThread,
 } from './chief.js';
 import { saveThreadModel } from './conversation-model-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
+import { assertTodoWritable } from './project-writable.js';
 import { taskRunnableSources } from './providers.js';
 import { readWaitingQuotaWaits } from './quota-classifier.js';
 import { releaseParkedSteps } from './quota-wait.js';
@@ -249,7 +251,7 @@ function stoppedBuild(deps: { db: Db }, buildId: string): StoppedTurn | null {
   }
   const todoRecord = getTodo(deps, row.todoId);
   if (!todoRecord) throw notFound(`todo ${row.todoId}`);
-  if (todoRecord.archivedAt != null) throw taskArchived();
+  assertTodoWritable(deps.db, todoRecord);
   if (todoRecord.latestBuildId !== buildId) return null;
   return stoppedOarSession(deps.db, todoRecord.teamId, buildId, null);
 }
@@ -371,6 +373,9 @@ export function pickChiefTurnModel(
   threadId: string,
   body: PickModelBody,
 ): { mode: 'released' | 'rerun' } {
+  const thread = getChiefThread(deps, threadId);
+  if (thread === undefined || thread.teamId !== teamId) throw notFound(`chief thread ${threadId}`);
+  requireWritableThread(deps.db, thread);
   const stopped = stoppedChiefTurn(deps, teamId, threadId);
   if (stopped === null) {
     throw new HttpError(409, 'The latest turn did not stop on its model', 'conflict');
