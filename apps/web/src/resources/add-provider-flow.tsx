@@ -5,6 +5,7 @@ import type { FoundProviderImport } from '../components/providers/found-provider
 import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { useI18n } from '../i18n/provider.js';
 import { describeError } from '../lib/error-copy.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { CreateProviderDialog } from './create-provider-dialog.js';
 import { type DeviceSignInKind, useDeviceSignIn } from './device-sign-in.js';
 
@@ -36,16 +37,12 @@ export function AddProviderFlow({
   const { t } = useI18n();
   const added = () => toastSuccess(t('已添加服务商'));
   const mutations = useApiMutations(teamId);
+  const active = useEmbeddedShellActive();
   const capabilities = useCapabilities(live);
-  const pickerOpen = inline || view === 'picker' || view === 'codex-sign-in';
+  const pickerOpen = inline || (active && (view === 'picker' || view === 'codex-sign-in'));
   const [picked, setPicked] = useState<DeviceSignInKind | null>(null);
-  const signInKind: DeviceSignInKind | null = !live
-    ? null
-    : view === 'codex-sign-in'
-      ? 'codex'
-      : pickerOpen
-        ? picked
-        : null;
+  const signInKind: DeviceSignInKind | null =
+    !live || !active ? null : view === 'codex-sign-in' ? 'codex' : pickerOpen ? picked : null;
   const signIn = useDeviceSignIn({
     kind: signInKind,
     start: { codex: mutations.startCodexDevice, xai: mutations.startXaiDevice },

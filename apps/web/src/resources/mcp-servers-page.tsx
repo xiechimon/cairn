@@ -33,6 +33,7 @@ import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { PageShell } from '../pages/shell.js';
 import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
 import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
@@ -149,6 +150,7 @@ export function McpServersPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
+  const active = useEmbeddedShellActive();
   const mutations = useApiMutations(teamId);
   const mcpQ = useMcpServers(teamId, live);
   const connectorsQ = useMcpConnectors(teamId, live);
@@ -219,6 +221,7 @@ export function McpServersPage() {
   });
 
   useEffect(() => {
+    if (!active) return;
     const oauth = searchParams.get('oauth');
     if (oauth === null) return;
     if (oauth === 'error') setNotice(landingNotice(t, searchParams.get('reason'), readAttempt()));
@@ -231,7 +234,7 @@ export function McpServersPage() {
     next.delete('reason');
     next.delete('connector');
     setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams, t]);
+  }, [active, searchParams, setSearchParams, t]);
 
   const startSignIn = (attempt: SignInAttempt) => {
     setNotice(null);
