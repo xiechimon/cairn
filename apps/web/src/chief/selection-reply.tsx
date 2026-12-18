@@ -90,16 +90,22 @@ function targetOf(container: HTMLElement): Target | null {
   };
 }
 
+function isTargetLive(target: Target): boolean {
+  return target.sourceElement.isConnected && target.conversation.contains(target.sourceElement);
+}
+
 export function SelectionReply({
   containerRef,
   bottomObstacleRef,
   enabled,
+  resetKey,
   onAddQuote,
   onSendQuote,
 }: {
   containerRef: RefObject<HTMLElement | null>;
   bottomObstacleRef?: RefObject<HTMLElement | null>;
   enabled: boolean;
+  resetKey?: string | number | null;
   onAddQuote: (draft: ReplyQuoteDraft, text: string) => void;
   onSendQuote: (draft: ReplyQuoteDraft, text: string) => void;
 }) {
@@ -122,6 +128,27 @@ export function SelectionReply({
     setBoxOpen(false);
     setText('');
   }, [containerRef]);
+
+  const resetKeyRef = useRef(resetKey);
+  useEffect(() => {
+    if (Object.is(resetKeyRef.current, resetKey)) return;
+    resetKeyRef.current = resetKey;
+    dismiss();
+  }, [resetKey, dismiss]);
+
+  useEffect(() => {
+    if (target === null) return;
+    if (!isTargetLive(target)) {
+      dismiss();
+      return;
+    }
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(() => {
+      if (!isTargetLive(target)) dismiss();
+    });
+    observer.observe(target.conversation, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [target, dismiss]);
 
   const openBox = useCallback(() => {
     if (target === null) return;
@@ -217,7 +244,7 @@ export function SelectionReply({
     [target],
   );
 
-  if (target === null || virtualAnchor === null) return null;
+  if (target === null || virtualAnchor === null || !isTargetLive(target)) return null;
   const draft = {
     sourceMessageId: target.sourceMessageId,
     quote: target.text,
@@ -238,6 +265,10 @@ export function SelectionReply({
     }
     if (event.key !== 'Enter' || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (!isTargetLive(target)) {
+      dismiss();
+      return;
+    }
     if (event.metaKey || event.ctrlKey) {
       if (text.trim() === '') return;
       onSendQuote(draft, text.trim());
@@ -331,7 +362,7 @@ export function SelectionReply({
                       className="size-7 flex-none cursor-pointer rounded-full [&_svg:not([class*='size-'])]:size-3.5"
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
-                        onAddQuote(draft, text.trim());
+                        if (isTargetLive(target)) onAddQuote(draft, text.trim());
                         dismiss();
                       }}
                     />
