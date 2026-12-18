@@ -11,7 +11,7 @@ import {
 export { isDirectOAuthOrigin };
 
 import { Ban } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '../api/client.js';
 import {
@@ -33,7 +33,7 @@ import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
-import { PageShell } from '../pages/shell.js';
+import { EmbeddedShell, PageShell } from '../pages/shell.js';
 import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
 import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
 import { ConnectAppsView } from './connect-apps/connect-apps-view.js';
@@ -181,7 +181,34 @@ export function McpServersPage() {
   const fixtureDevice = fixtureDialog?.kind === 'github-device' ? fixtureDialog.step : undefined;
   const fixtureGithub = connectors.find((c) => c.authKind === 'github-app');
 
-  const [layer, setLayer] = useState<Layer>('apps');
+  const shell = useContext(EmbeddedShell);
+  const setBreadcrumbTail = shell?.setBreadcrumbTail;
+  const layer: Layer = searchParams.get('tab') === 'custom-mcp' ? 'custom-mcp' : 'apps';
+
+  const openCustomMcp = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', 'custom-mcp');
+      return next;
+    });
+  }, [setSearchParams]);
+
+  const closeCustomMcp = useCallback(() => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('tab');
+      return next;
+    });
+  }, [setSearchParams]);
+
+  useEffect(() => {
+    if (layer !== 'custom-mcp') {
+      setBreadcrumbTail?.(null);
+      return;
+    }
+    setBreadcrumbTail?.({ label: t('自定义 MCP'), onBack: closeCustomMcp });
+    return () => setBreadcrumbTail?.(null);
+  }, [layer, closeCustomMcp, setBreadcrumbTail, t]);
   const [composioDialog, setComposioDialog] = useState<{
     open: boolean;
     targetApp: ComposioTargetApp | null;
@@ -433,7 +460,7 @@ export function McpServersPage() {
             onConnectCatalog={connectCatalog}
             onConnectComposio={connectComposio}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
-            onOpenPlugins={() => setLayer('custom-mcp')}
+            onOpenPlugins={openCustomMcp}
             catalogError={composioSnapshotError}
             onRetryCatalog={retryComposioSnapshot}
           />
@@ -443,7 +470,7 @@ export function McpServersPage() {
           <CustomMcpView
             customConnectors={customConnectors}
             local={local}
-            onBack={() => setLayer('apps')}
+            onBack={closeCustomMcp}
             onAddServer={() => setDialog({ kind: 'custom' })}
             onManageConnector={(connector) => setDialog({ kind: 'manage', connector })}
           />
