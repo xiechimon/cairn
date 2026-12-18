@@ -2,9 +2,10 @@ import { TASK_CLOSED } from '@cairn/shared';
 import { eq } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { build, todo } from '../db/schema.js';
-import { HttpError, taskArchived } from '../lib/errors.js';
+import { HttpError } from '../lib/errors.js';
 import { type BuildDeps, type BuildSteerResult, sendBuildSteer } from './builds.js';
 import { coalesceClientMessage, findClientMessage, removedFromQueue } from './client-message.js';
+import { assertTodoWritable } from './project-writable.js';
 import {
   markAsQueuedSend,
   type QueuedMessageRow,
@@ -64,7 +65,7 @@ export async function queueTaskMessage(
     if (replay !== undefined) return replay;
   }
   if (!row && sessionRow === undefined) throw new HttpError(404, `conversation ${conversationId}`);
-  if (task?.archivedAt != null) throw taskArchived();
+  if (task) assertTodoWritable(deps.db, task);
   if (task?.phase === 'closed')
     throw new HttpError(409, 'Task cannot accept a queued message', TASK_CLOSED);
   if (!task) throw new HttpError(409, 'Task cannot accept a queued message');
