@@ -17,12 +17,23 @@ export function FeedbackDialog({
   route?: string;
   errorSummary?: string;
 }) {
+  if (!open) return null;
+  return <FeedbackDialogBody onClose={onClose} route={route} errorSummary={errorSummary} />;
+}
+
+function FeedbackDialogBody({
+  onClose,
+  route,
+  errorSummary,
+}: {
+  onClose: () => void;
+  route?: string;
+  errorSummary?: string;
+}) {
   const { t } = useI18n();
   const submit = useSubmitFeedback();
   const [message, setMessage] = useState(errorSummary ?? '');
   const pending = submit.isPending;
-
-  if (!open) return null;
 
   const close = () => {
     if (!pending) onClose();
