@@ -58,6 +58,7 @@ import { githubConnectionInstallUrl } from './github-connection-device.js';
 import { dispatchHostedCleanup, enqueueHostedCleanup } from './hosted-cleanup.js';
 import { retireTodoDeliverables } from './machine-deliverables.js';
 import { moveProjectMemoriesToTeam } from './memory.js';
+import { retireEntityNotifications } from './notifications.js';
 import type { OarStreamStore } from './oar-stream-store.js';
 import type { OAuthClientConfig } from './oauth.js';
 import { pairedDeviceExists } from './paired-devices.js';
@@ -568,7 +569,14 @@ export function deleteProject(
     tx.delete(memoryEdit).where(eq(memoryEdit.projectId, id)).run();
     tx.delete(memoryFtsMeta).where(eq(memoryFtsMeta.projectId, id)).run();
     retireTodoDeliverables(deps.db, todoIds);
+    const threadIds = tx
+      .select({ id: chiefThread.id })
+      .from(chiefThread)
+      .where(eq(chiefThread.projectId, id))
+      .all()
+      .map((r) => r.id);
     retireTodoPushState(tx, row.teamId, todoIds);
+    retireEntityNotifications(tx, row.teamId, [...todoIds, ...threadIds]);
     tx.delete(schedule).where(eq(schedule.projectId, id)).run();
     tx.delete(secret).where(eq(secret.projectId, id)).run();
     tx.delete(mcpConnector).where(eq(mcpConnector.projectId, id)).run();

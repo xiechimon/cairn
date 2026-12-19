@@ -46,7 +46,7 @@ import {
   todoGithubLabelIds,
 } from './github-labels.js';
 import { retireTodoDeliverables } from './machine-deliverables.js';
-import { notifyTodo } from './notifications.js';
+import { notifyTodo, retireEntityNotifications } from './notifications.js';
 import { reconcileOwners } from './owner.js';
 import { assertPhaseTransition, canManualMovePhase } from './phase.js';
 import { isPersonalSpace } from './project-scope.js';
@@ -627,6 +627,7 @@ export function deleteTodo(deps: TodoDeps, id: string): boolean {
     db.delete(schedule).where(eq(schedule.todoId, id)).run();
     retireTodoDeliverables(db, [id]);
     retireTodoPushState(db, existing.teamId, [id]);
+    retireEntityNotifications(db, existing.teamId, [id]);
     db.delete(todo).where(eq(todo.id, id)).run();
   });
   return true;

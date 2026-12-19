@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, notExists, type SQL, sql } from 'drizzle-orm';
+import { and, eq, exists, isNotNull, isNull, notExists, or, type SQL, sql } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { Db } from '../db/client.js';
 import { chiefThread, notification, project, todo } from '../db/schema.js';
@@ -29,20 +29,42 @@ export function outsideArchivedThread(
 
 export function activeNotificationProject(db: Db): SQL | undefined {
   return and(
-    outsideArchivedThread(db, notification.entityId),
-    outsideArchivedProject(
-      db,
-      sql`coalesce(
-      (select ${todo.projectId} from ${todo} where ${todo.id} = ${notification.entityId}),
-      json_extract(${notification.entityRef}, '$.projectId')
-    )`,
+    or(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(todo)
+          .innerJoin(project, eq(project.id, todo.projectId))
+          .where(
+            and(
+              eq(todo.id, notification.entityId),
+              isNull(todo.archivedAt),
+              isNull(project.archivedAt),
+            ),
+          ),
+      ),
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(chiefThread)
+          .where(
+            and(
+              eq(chiefThread.id, notification.entityId),
+              isNull(chiefThread.archivedAt),
+              or(
+                isNull(chiefThread.projectId),
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(project)
+                    .where(and(eq(project.id, chiefThread.projectId), isNull(project.archivedAt))),
+                ),
+              ),
+            ),
+          ),
+      ),
     ),
-    outsideArchivedProject(
-      db,
-      sql`(
-      select ${chiefThread.projectId} from ${chiefThread} where ${chiefThread.id} = ${notification.entityId}
-    )`,
-    ),
+    outsideArchivedProject(db, sql`json_extract(${notification.entityRef}, '$.projectId')`),
   );
 }
 
