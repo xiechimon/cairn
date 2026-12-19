@@ -33,6 +33,7 @@ import type { GithubDeviceFixtureStep } from '../fixtures/records.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { PageShell } from '../pages/shell.js';
 import { ComposioKeyDialog, type ComposioTargetApp } from './connect-apps/composio-key-dialog.js';
 import { useComposioSnapshot } from './connect-apps/composio-snapshot.js';
@@ -146,6 +147,7 @@ function initialTarget(
 
 export function McpServersPage() {
   const { t } = useI18n();
+  const active = useEmbeddedShellActive();
   const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
@@ -451,7 +453,7 @@ export function McpServersPage() {
       </QueryBoundary>
 
       <McpConnectorDialog
-        target={dialog}
+        target={active ? dialog : null}
         live={live}
         teamId={teamId}
         onClose={() => setDialog(null)}
@@ -459,14 +461,14 @@ export function McpServersPage() {
       />
 
       <ComposioKeyDialog
-        open={composioDialog.open}
+        open={composioDialog.open && active}
         live={live}
         teamId={teamId}
         targetApp={composioDialog.targetApp}
         onClose={() => setComposioDialog({ open: false, targetApp: null })}
       />
 
-      {device !== null && (
+      {active && device !== null && (
         <GithubDeviceDialog
           key={device.run}
           live={live}
@@ -481,7 +483,7 @@ export function McpServersPage() {
         />
       )}
 
-      {signIn !== null && (
+      {active && signIn !== null && (
         <McpSignInDialog
           signIn={signIn}
           onLeave={() => signIn.attempt !== undefined && saveAttempt(signIn.attempt)}

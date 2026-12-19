@@ -30,6 +30,7 @@ import { toastError, toastSuccess } from '../components/ui/toaster.js';
 import { resolveScenario } from '../fixtures/scenario.js';
 import { useI18n } from '../i18n/provider.js';
 import { DeleteConfirm } from '../overlay/delete-confirm.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { PageShell } from '../pages/shell.js';
 import { GlobalInstructionsCard } from './global-instructions-card.js';
 import { SKILLS_HREF } from './hrefs.js';
@@ -77,6 +78,7 @@ export function shouldCheckSkillUpdates(
 
 export function SkillsPage() {
   const { t } = useI18n();
+  const active = useEmbeddedShellActive();
   const [searchParams, setSearchParams] = useSearchParams();
   const fixture = resolveScenario(searchParams);
   const { live, teamId } = useLiveData();
@@ -557,7 +559,7 @@ export function SkillsPage() {
       <Suspense
         fallback={
           <DelayedDialogFallback
-            open={createOpen}
+            open={createOpen && active}
             title={t('新建技能')}
             size="m"
             onClose={() => setCreateOpen(false)}
@@ -565,15 +567,15 @@ export function SkillsPage() {
           />
         }
       >
-        <SkillDialog open={createOpen} onClose={() => setCreateOpen(false)} />
+        <SkillDialog open={createOpen && active} onClose={() => setCreateOpen(false)} />
       </Suspense>
       <SkillImportDialog
-        open={importOpen}
+        open={importOpen && active}
         onClose={() => setImportOpen(false)}
         computerSkills={computerRows}
       />
       <DeleteConfirm
-        open={deleting !== null}
+        open={deleting !== null && active}
         title={t('删除技能？')}
         name={deleting?.name ?? ''}
         consequence={t('技能从 Cairn 移除，文件移到废纸篓；你自己的文件夹不动。')}

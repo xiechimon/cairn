@@ -38,6 +38,7 @@ import { blockDemoWrite } from '../demo/demo-gate.js';
 import { ChatMarkdown } from '../detail/chat-markdown.js';
 import { useI18n } from '../i18n/provider.js';
 import { markErrorSurfaced } from '../lib/mutation-error-report.js';
+import { useEmbeddedShellActive } from '../pages/embedded-shell.js';
 import { EmbeddedShell } from '../pages/shell.js';
 import { GithubMark } from './mcp-connector-icon.js';
 import { FORM_TEXTAREA_CLS } from './parts.js';
@@ -192,6 +193,7 @@ export function SkillDetailView({
   const mutations = useApiMutations(teamId);
   const qc = useQueryClient();
   const shell = useContext(EmbeddedShell);
+  const active = useEmbeddedShellActive();
   const setBreadcrumbTail = shell?.setBreadcrumbTail;
 
   const [activeFile, setActiveFile] = useState(SKILL_ENTRY_FILE);
@@ -612,7 +614,7 @@ export function SkillDetailView({
       <AlertDialogShell
         title={t('覆盖本地修改？')}
         ariaLabel={t('覆盖本地修改')}
-        open={confirmOverwrite}
+        open={confirmOverwrite && active}
         busy={mutations.refreshSkill.isPending}
         onClose={() => {
           if (!mutations.refreshSkill.isPending) setConfirmOverwrite(false);
