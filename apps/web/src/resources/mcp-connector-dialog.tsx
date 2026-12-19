@@ -652,6 +652,7 @@ export function CustomServerDialog({
   const [label, setLabel] = useState('');
   const [slug, setSlug] = useState('');
   const [headers, setHeaders] = useState<HeaderDraft[]>([]);
+  const [envRows, setEnvRows] = useState<HeaderDraft[]>([]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [useBrowserSignIn, setUseBrowserSignIn] = useState(false);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -663,7 +664,9 @@ export function CustomServerDialog({
   const trimmedUrl = url.trim();
   const urlValidation = trimmedUrl === '' ? null : validateMcpConnectorUrl(trimmedUrl);
   const urlError =
-    urlValidation !== null && !urlValidation.ok ? mcpUrlErrorMessage(t, urlValidation.issue) : null;
+    transport === 'http' && urlValidation !== null && !urlValidation.ok
+      ? mcpUrlErrorMessage(t, urlValidation.issue)
+      : null;
   const derived =
     transport === 'stdio'
       ? deriveServerIdentity(command ? `https://${command.split('/').pop() ?? 'stdio'}.local` : '')
@@ -671,12 +674,18 @@ export function CustomServerDialog({
   const effectiveLabel = label.trim() !== '' ? label.trim() : derived.label;
   const effectiveSlug = slug.trim() !== '' ? slug.trim() : derived.slug;
   const slugInvalid = slug.trim() !== '' && !mcpConnectorSlugSchema.safeParse(slug.trim()).success;
-  const filled = headers.filter((header) => header.name.trim() !== '' && header.value !== '');
+  const kvRows = transport === 'stdio' ? envRows : headers;
+  const setKvRows = transport === 'stdio' ? setEnvRows : setHeaders;
+  const filled = kvRows.filter((header) => header.name.trim() !== '' && header.value !== '');
+  const invalidEnvKey =
+    transport === 'stdio' &&
+    envRows.some((row) => row.value !== '' && !STDIO_ENV_KEY_RE.test(row.name.trim()));
   const effectiveProjectId = resolveEffectiveProjectId(scope, projectId, activeProjects);
   const valid =
     (transport === 'stdio' ? command.trim() !== '' : urlValidation?.ok === true) &&
     effectiveLabel !== '' &&
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
+    !invalidEnvKey &&
     (scope === 'global' || effectiveProjectId !== '');
 
   const toggleMachineId = (machineId: string) =>
@@ -710,7 +719,7 @@ export function CustomServerDialog({
         if (parsedEnv !== undefined) {
           const entries = Object.entries(parsedEnv);
           if (entries.length > 0) {
-            setHeaders(entries.map(([name, value]) => ({ name, value: String(value) })));
+            setEnvRows(entries.map(([name, value]) => ({ name, value: String(value) })));
             setAdvancedOpen(true);
           }
         }
@@ -786,7 +795,7 @@ export function CustomServerDialog({
   };
 
   const handlePrimary = () => {
-    if (useBrowserSignIn && filled.length === 0) {
+    if (transport === 'http' && useBrowserSignIn && filled.length === 0) {
       onSignIn({ kind: 'custom', slug: effectiveSlug, label: effectiveLabel, url: url.trim() });
       return;
     }
@@ -814,7 +823,11 @@ export function CustomServerDialog({
           <SegmentedTabs
             value={transport}
             label={t('连接方式')}
-            onChange={setTransport}
+            onChange={(next) => {
+              setTransport(next);
+              if (problem !== null) setProblem(null);
+              if (pasteError !== null) setPasteError(null);
+            }}
             options={[
               { value: 'http', label: t('远程 HTTP'), testId: 'mcp-transport-http' },
               { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
@@ -961,7 +974,7 @@ export function CustomServerDialog({
               </FormField>
               <KeyValueRowsField
                 label={transport === 'stdio' ? t('环境变量') : t('请求头')}
-                rows={headers}
+                rows={kvRows}
                 idPrefix="mcp-header"
                 nameAriaLabel={transport === 'stdio' ? t('变量名') : t('请求头名称')}
                 valueAriaLabel={transport === 'stdio' ? t('变量值') : t('请求头的值')}
@@ -971,8 +984,17 @@ export function CustomServerDialog({
                 addLabel={transport === 'stdio' ? t('添加环境变量') : t('添加请求头')}
                 namePlaceholder={transport === 'stdio' ? t('例如：API_KEY') : 'Authorization'}
                 valuePlaceholder={transport === 'stdio' ? t('例如：sk-…') : 'Bearer …'}
-                onChange={setHeaders}
+                onChange={setKvRows}
               />
+              {invalidEnvKey && (
+                <p
+                  role="alert"
+                  data-testid="mcp-env-key-error"
+                  className="-mt-2 m-0 text-ui text-destructive"
+                >
+                  {t('变量名须以字母或下划线开头，只能含字母、数字和下划线。')}
+                </p>
+              )}
               <MachineFilterField
                 machines={machines}
                 selectedMachineIds={selectedMachineIds}
