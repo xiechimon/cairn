@@ -6,6 +6,7 @@ export {
   latestThreadTurnError,
   pickedProjectOf,
   requireUnarchivedProject,
+  requireWritableChiefThread,
   safeTaskLink,
   type ThreadTurnErrorRecord,
   taskLink,

@@ -16,6 +16,7 @@ import { chiefMessage, chiefThread, coordinatorInput, todo } from '../db/schema.
 import { HttpError } from '../lib/errors.js';
 import { nowMs } from '../lib/ids.js';
 import { includingArchived } from './active-records.js';
+import { requireWritableChiefThread } from './chief/helpers.js';
 import { CHIEF_TURN_END_REASON, cancelPendingQuestions } from './chief-question-store.js';
 import { wakeCoordinator } from './coordinator-context.js';
 import {
@@ -249,7 +250,8 @@ export async function withdrawChiefMessage(
   threadId: string,
   messageId: string,
 ): Promise<{ ok: true }> {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableChiefThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const row = liveChiefSteps(deps.db, threadId).find((live) =>
     stepOwners(live).includes(messageId),
@@ -283,7 +285,8 @@ export function steerChiefMessage(
   threadId: string,
   messageId: string,
 ): { steered: boolean } {
-  requireThread(deps.db, teamId, threadId);
+  const thread = requireThread(deps.db, teamId, threadId);
+  requireWritableChiefThread(deps.db, thread);
   requireUserMessage(deps.db, threadId, messageId);
   const live = liveChiefSteps(deps.db, threadId);
   const running = live.find((row) => row.status === 'claimed');
