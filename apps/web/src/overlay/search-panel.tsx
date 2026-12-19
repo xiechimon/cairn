@@ -423,15 +423,9 @@ export function SearchPanel({
   const listOpen = q === '' || hitCount > 0 || searchFailed;
 
   return (
-    <DialogShell
-      open={open}
-      onClose={onClose}
-      viewportRoot
-      backdropClassName="search-scrim z-(--z-modal-scrim)"
-      zIndex="var(--z-modal)"
-    >
+    <DialogShell open={open} onClose={onClose} viewportRoot backdropClassName="search-scrim">
       <div
-        className={`search-panel fixed top-36.5 left-1/2 z-(--z-modal) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden max-sm:top-[calc(var(--titlebar-safe-top,0px)+1rem)] max-sm:max-h-[calc(100dvh-var(--titlebar-safe-top,0px)-2rem)] ${DIALOG_FACE}`}
+        className={`search-panel fixed top-36.5 left-1/2 z-(--z-dialog) flex max-h-110 w-160 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col overflow-hidden max-sm:top-[calc(var(--titlebar-safe-top,0px)+1rem)] max-sm:max-h-[calc(100dvh-var(--titlebar-safe-top,0px)-2rem)] ${DIALOG_FACE}`}
         role="dialog"
         aria-label={t('搜索')}
         onKeyDown={(event) => {
