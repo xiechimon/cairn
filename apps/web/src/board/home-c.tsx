@@ -867,6 +867,9 @@ export const HomeC = memo(function HomeC({
   const toggleMaximized = useCallback(() => {
     sidePanelStore.setMaximized(convKey, !convPanel.maximized);
   }, [convKey, convPanel.maximized]);
+  const exitMaximized = useCallback(() => {
+    sidePanelStore.setMaximized(convKey, false);
+  }, [convKey]);
   const activeChiefThreadId = live ? (chiefData.threadId ?? undefined) : undefined;
   useThreadPresence(teamId, activeChiefThreadId, activeChiefThreadId !== undefined);
   useMarkThreadRead(activeChiefThreadId);
@@ -1480,6 +1483,8 @@ export const HomeC = memo(function HomeC({
                   target={activeFile}
                   keptTargets={keptArtifacts}
                   active={isArtifactOpen && !layout.panelHidden}
+                  maximized={panelMaximized}
+                  onExitMaximized={exitMaximized}
                   closePanel={collapsePanel}
                 />
               </Suspense>
