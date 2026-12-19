@@ -249,7 +249,10 @@ export function DialogShell({
       onEscapeWhileNested();
       return;
     }
-    if (onEscapeWhileNested != null && details?.reason === 'outside-press') {
+    if (
+      details?.reason === 'outside-press' &&
+      (onEscapeWhileNested != null || ((viewportRoot || bare) && onBackdropClick != null))
+    ) {
       return;
     }
     onClose(details);
