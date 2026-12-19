@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { StringDecoder } from 'node:string_decoder';
+import { ProcessTree, type TreeMarker } from '../../process-tree.js';
 
 /**
  * Zero-dep stdio JSON-RPC 2.0 client for ACP v1 agents (the ETA
@@ -84,6 +86,7 @@ interface PendingRequest {
 }
 
 const STDERR_TAIL_LIMIT = 8 * 1024;
+export const ACP_TREE_ENV = 'CAIRN_ACP_TREE';
 
 type IncomingMessage = {
   jsonrpc?: unknown;
@@ -141,13 +144,17 @@ export class AcpProcess {
   private exitInfo: AcpExitInfo | undefined;
   private exitResolved = false;
   private readonly exitPromise: Promise<AcpExitInfo>;
+  private readonly treeMarker: TreeMarker;
+  private disposePromise: Promise<AcpExitInfo> | undefined;
 
   constructor(spec: AcpSpawnSpec, handlers: AcpProcessHandlers = {}) {
     this.spec = spec;
     this.handlers = handlers;
+    this.treeMarker = { env: ACP_TREE_ENV, value: randomUUID() };
     this.child = spawn(spec.command, spec.args ? [...spec.args] : [], {
       cwd: spec.cwd,
-      env: acpChildEnv(spec.env),
+      detached: process.platform !== 'win32',
+      env: { ...acpChildEnv(spec.env), [this.treeMarker.env]: this.treeMarker.value },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.pid = this.child.pid;
@@ -373,18 +380,41 @@ export class AcpProcess {
    * and await the exit so no orphan process survives the session.
    */
   async dispose(graceMs = 3000): Promise<AcpExitInfo> {
-    if (!this.exitResolved) {
-      this.child.stdin?.end();
-      this.child.kill('SIGTERM');
-      const escalate = setTimeout(() => {
-        if (!this.exitResolved) this.child.kill('SIGKILL');
-      }, graceMs);
-      escalate.unref?.();
-      try {
+    if (this.exitResolved) return this.exitInfo ?? { code: null, signal: null };
+    if (this.disposePromise !== undefined) return this.disposePromise;
+    this.disposePromise = this.runDispose(graceMs);
+    return this.disposePromise;
+  }
+
+  private async runDispose(graceMs: number): Promise<AcpExitInfo> {
+    this.child.stdin?.end();
+    if (this.pid !== undefined && process.platform !== 'win32') {
+      const tree = new ProcessTree(this.pid, this.treeMarker, graceMs);
+      await tree.kill();
+      if (!this.exitResolved) {
+        this.child.stdout?.destroy();
+        this.child.stderr?.destroy();
         await this.exitPromise;
-      } finally {
-        clearTimeout(escalate);
       }
+      return this.exitInfo ?? { code: null, signal: null };
+    }
+    this.child.kill('SIGTERM');
+    const escalate = setTimeout(() => {
+      if (this.exitResolved) return;
+      if (process.platform === 'win32' && this.pid !== undefined) {
+        spawn('taskkill', ['/pid', String(this.pid), '/T', '/F'], {
+          windowsHide: true,
+          stdio: 'ignore',
+        }).on('error', () => this.child.kill('SIGKILL'));
+        return;
+      }
+      this.child.kill('SIGKILL');
+    }, graceMs);
+    escalate.unref?.();
+    try {
+      await this.exitPromise;
+    } finally {
+      clearTimeout(escalate);
     }
     return this.exitInfo ?? { code: null, signal: null };
   }
