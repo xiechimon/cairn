@@ -3,12 +3,15 @@ import {
   machine,
   mcpConnector,
   oarSessionFollowup,
+  project,
   routingRule,
   session,
   skillState,
   team,
+  todo,
 } from '../db/schema.js';
 import { nowMs } from '../lib/ids.js';
+import { includingArchived } from './active-records.js';
 import type { MachineDeps } from './machine-deps.js';
 import { markOffline } from './machines.js';
 
@@ -34,6 +37,25 @@ export function deleteMachineRecord(
       .set({ machineId: null, updatedAt: now })
       .where(eq(routingRule.machineId, machineId))
       .run();
+    tx.update(project)
+      .set({ localMachineId: null })
+      .where(and(eq(project.teamId, teamId), eq(project.localMachineId, machineId)))
+      .run();
+
+    const overriddenTodos = tx
+      .select({ id: todo.id, v: todo.v, routeOverride: todo.routeOverride })
+      .from(todo)
+      .where(and(eq(todo.teamId, teamId), isNotNull(todo.routeOverride), includingArchived()))
+      .all();
+    for (const entry of overriddenTodos) {
+      if (entry.routeOverride?.machineId !== machineId) continue;
+      const { machineId: _removed, ...rest } = entry.routeOverride;
+      const nextOverride = Object.keys(rest).length > 0 ? rest : null;
+      tx.update(todo)
+        .set({ routeOverride: nextOverride, v: entry.v + 1 })
+        .where(eq(todo.id, entry.id))
+        .run();
+    }
 
     const connectors = tx
       .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
