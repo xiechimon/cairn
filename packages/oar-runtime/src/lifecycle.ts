@@ -175,6 +175,7 @@ export class OarWorkerLifecycle {
       this.disposalStarted = true;
       this.cleanupPending = true;
       this.disposal = this.finishDescendantCleanup();
+      this.disposal.catch(() => {});
     } else if (this.lifecyclePhase === 'warm_idle') {
       this.warmIdleState = this.clock.now();
       this.keepaliveTimer = this.clock.setTimer(this.keepaliveTtlMs, () =>
@@ -354,6 +355,7 @@ export class OarWorkerLifecycle {
     this.cleanupPending = true;
     this.persist?.(this.snapshot());
     this.disposal = this.runDispose();
+    this.disposal.catch(() => {});
     this.emitTransition(from, 'disposed');
   }
 
