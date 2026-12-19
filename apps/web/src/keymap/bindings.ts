@@ -70,11 +70,11 @@ export const KEYMAP = {
   'artifact.closeHistory': PAGE_ESCAPE,
   'desktop.shrink': PAGE_ESCAPE,
   'task.back': PAGE_ESCAPE,
-  'tasks.clearPicks': { keys: ['Escape'], when: [] },
+  'tasks.clearPicks': { keys: ['Escape'], when: ['!layer'] },
   // Enabled only while a sidebar row is lifted, so it takes Escape ahead of fields and layers: the row drops back.
   'sidebar.cancelDrag': { keys: ['Escape'], when: [], capture: true },
-  'selection.reply': { keys: ['R'], when: ['!editable'] },
-  'selection.dismiss': { keys: ['Escape'], when: ['!editable'] },
+  'selection.reply': { keys: ['R'], when: VIEWER },
+  'selection.dismiss': { keys: ['Escape'], when: VIEWER },
   'dialog.dismiss': { keys: ['Escape'], when: [] },
   'typing.focusField': { keys: ['Printable'], when: ['!editable'], native: true },
 } as const satisfies Record<string, KeyBinding>;
