@@ -8497,6 +8497,7 @@ exports[`body/envelope schema snapshots > createProjectBody > createProjectBody.
       ],
     },
     "name": {
+      "maxLength": 120,
       "minLength": 1,
       "type": "string",
     },
