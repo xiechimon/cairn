@@ -679,6 +679,12 @@ export function CustomServerDialog({
     mcpConnectorSlugSchema.safeParse(effectiveSlug).success &&
     (scope === 'global' || effectiveProjectId !== '');
 
+  const selectTransport = (next: 'http' | 'stdio') => {
+    setTransport(next);
+    if (next === 'stdio') setUseBrowserSignIn(false);
+    if (problem !== null) setProblem(null);
+  };
+
   const toggleMachineId = (machineId: string) =>
     setSelectedMachineIds((prev) =>
       prev.includes(machineId) ? prev.filter((id) => id !== machineId) : [...prev, machineId],
@@ -701,7 +707,7 @@ export function CustomServerDialog({
         parsed: { primary },
       } = await mutations.parseMcpPaste.mutateAsync(raw);
       if (primary.kind === 'stdio') {
-        setTransport('stdio');
+        selectTransport('stdio');
         if (primary.command) setCommand(primary.command);
         if (Array.isArray(primary.args)) setArgsText(primary.args.join(' '));
         if (primary.name !== '') setLabel(primary.name);
@@ -786,7 +792,7 @@ export function CustomServerDialog({
   };
 
   const handlePrimary = () => {
-    if (useBrowserSignIn && filled.length === 0) {
+    if (transport === 'http' && useBrowserSignIn && filled.length === 0) {
       onSignIn({ kind: 'custom', slug: effectiveSlug, label: effectiveLabel, url: url.trim() });
       return;
     }
@@ -814,7 +820,7 @@ export function CustomServerDialog({
           <SegmentedTabs
             value={transport}
             label={t('连接方式')}
-            onChange={setTransport}
+            onChange={selectTransport}
             options={[
               { value: 'http', label: t('远程 HTTP'), testId: 'mcp-transport-http' },
               { value: 'stdio', label: t('本机命令 (stdio)'), testId: 'mcp-transport-stdio' },
