@@ -72,6 +72,7 @@ import { type ChiefSurface, useChiefSurface } from './use-chief-surface.js';
 export interface ChiefRootApi {
   surface: ChiefSurface;
   pendingQuestions: OriginChiefQuestion[];
+  backgroundInert?: boolean;
 }
 
 export interface SettingsDialogProps {
@@ -558,8 +559,9 @@ export function ChiefRoot({
     () => ({
       surface,
       pendingQuestions,
+      backgroundInert: settings.open,
     }),
-    [surface, pendingQuestions],
+    [surface, pendingQuestions, settings.open],
   );
   const dialogMeta = routeDialogFallbackMeta(routeLocation.pathname, t);
   const [closingSettingsSection, setClosingSettingsSection] = useState<string | null>(null);
