@@ -2,7 +2,10 @@ import { and, desc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import type { AppContext } from './context.js';
 import { designVersion, todo } from './db/schema.js';
-import { readDesignVersionHtml, requireDesignVersion } from './services/artifact-versions.js';
+import {
+  readDesignVersionHtml,
+  requireProjectDesignVersion,
+} from './services/artifact-versions.js';
 import { previewHtmlResponse } from './services/preview-tokens.js';
 
 function extractPreviewToken(
@@ -30,18 +33,7 @@ export function createPreviewRoutes(ctx: AppContext): Hono {
       ) {
         return c.json({ error: 'Invalid or expired preview token' }, 401);
       }
-      const version = requireDesignVersion(ctx.db, ctx.team.id, versionId);
-      if (version.todoId === null) {
-        return c.json({ error: 'Design version does not belong to project' }, 404);
-      }
-      const todoRow = ctx.db
-        .select({ projectId: todo.projectId })
-        .from(todo)
-        .where(and(eq(todo.id, version.todoId), eq(todo.teamId, ctx.team.id)))
-        .get();
-      if (todoRow?.projectId !== projectId) {
-        return c.json({ error: 'Design version does not belong to project' }, 404);
-      }
+      const version = requireProjectDesignVersion(ctx.db, ctx.team.id, projectId, versionId);
       const html = readDesignVersionHtml(ctx.db, ctx.attachmentsDir, version);
       return previewHtmlResponse(html);
     })
@@ -53,7 +45,7 @@ export function createPreviewRoutes(ctx: AppContext): Hono {
         return c.json({ error: 'Invalid or expired preview token' }, 401);
       }
       if (rec.versionId !== undefined) {
-        const version = requireDesignVersion(ctx.db, ctx.team.id, rec.versionId);
+        const version = requireProjectDesignVersion(ctx.db, ctx.team.id, projectId, rec.versionId);
         const html = readDesignVersionHtml(ctx.db, ctx.attachmentsDir, version);
         return previewHtmlResponse(html);
       }

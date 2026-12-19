@@ -9,7 +9,7 @@ import {
 } from '@cairn/shared';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { attachment, designVersion } from '../db/schema.js';
+import { attachment, designVersion, todo } from '../db/schema.js';
 import { HttpError } from '../lib/errors.js';
 import { newRecordId } from '../lib/ids.js';
 
@@ -190,6 +190,27 @@ export function requireDesignVersion(db: Db, teamId: string, versionId: string):
     .get();
   if (!row) throw new HttpError(404, `design version ${versionId}`);
   return row;
+}
+
+export function requireProjectDesignVersion(
+  db: Db,
+  teamId: string,
+  projectId: string,
+  versionId: string,
+): VersionRow {
+  const version = requireDesignVersion(db, teamId, versionId);
+  if (version.todoId === null) {
+    throw new HttpError(404, 'Design version does not belong to project');
+  }
+  const todoRow = db
+    .select({ projectId: todo.projectId })
+    .from(todo)
+    .where(and(eq(todo.id, version.todoId), eq(todo.teamId, teamId)))
+    .get();
+  if (todoRow?.projectId !== projectId) {
+    throw new HttpError(404, 'Design version does not belong to project');
+  }
+  return version;
 }
 
 export function readDesignVersionHtml(

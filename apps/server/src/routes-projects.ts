@@ -28,6 +28,7 @@ import {
 } from './routes-helpers.js';
 import { answerProposal } from './services/action-proposals.js';
 import { executeAction, undoJournalEntry } from './services/action-registry.js';
+import { requireProjectDesignVersion } from './services/artifact-versions.js';
 import { listTeamProjects } from './services/bootstrap.js';
 import { toBuildRecord } from './services/builds.js';
 import { runDataMigrationOnce } from './services/data-migrations.js';
@@ -318,6 +319,9 @@ export function createProjectRoutes(ctx: AppContext) {
           : undefined;
       const ref =
         typeof raw?.ref === 'string' && raw.ref.trim() !== '' ? raw.ref.trim() : undefined;
+      if (versionId !== undefined) {
+        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
+      }
       const ttlMs =
         typeof raw?.ttlMs === 'number' && Number.isFinite(raw.ttlMs) && raw.ttlMs > 0
           ? Math.min(raw.ttlMs, 15 * 60_000)
@@ -354,6 +358,9 @@ export function createProjectRoutes(ctx: AppContext) {
         throw new HttpError(503, 'Preview token service unavailable');
       }
       const versionId = c.req.query('versionId')?.trim() || undefined;
+      if (versionId !== undefined) {
+        requireProjectDesignVersion(ctx.db, ctx.team.id, row.id, versionId);
+      }
       const ref = c.req.query('ref')?.trim() || undefined;
       const minted = ctx.previewTokens.issue({
         teamId: ctx.team.id,
