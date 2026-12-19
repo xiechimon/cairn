@@ -414,14 +414,20 @@ function startQueueTurn(deps: OarWorkerDispatchDeps, sessionId: string): boolean
 }
 
 async function beginMerge(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
-  if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
-  const target = mergeTargetOf(deps, sessionId);
-  const tested = target === null ? null : await testMerge(deps, target);
-  if (target !== null && tested?.kind === 'conflict') {
-    await handBackForMainCatchUp(deps, target, tested.conflict);
-    return;
+  try {
+    if (mergeConflictOf(deps.db, sessionId)?.state === 'stuck') clearMainCatchUp(deps, sessionId);
+    const target = mergeTargetOf(deps, sessionId);
+    const tested = target === null ? null : await testMerge(deps, target);
+    if (target !== null && tested?.kind === 'conflict') {
+      await handBackForMainCatchUp(deps, target, tested.conflict);
+      return;
+    }
+    await relayShipTurn(deps, sessionId);
+  } catch (error) {
+    endMerge(deps, sessionId);
+    advanceMergeQueueOfSession(deps, sessionId);
+    throw error;
   }
-  await relayShipTurn(deps, sessionId);
 }
 
 export function endMerge(
@@ -440,19 +446,13 @@ export function endMerge(
 async function relayShipTurn(deps: OarWorkerDispatchDeps, sessionId: string): Promise<void> {
   const pending = deps.store.readSessionMetadata(sessionId)?.pendingShip;
   if (pending == null) return;
-  try {
-    const { prompt } = shipPlanOf(deps, sessionId, pending.shipId);
-    await relayOarWorkerInput(
-      deps,
-      sessionId,
-      { text: prompt, clientMessageId: shipClientMessageId(pending.shipId) },
-      { origin: 'coordinator' },
-    );
-  } catch (error) {
-    endMerge(deps, sessionId);
-    advanceMergeQueueOfSession(deps, sessionId);
-    throw error;
-  }
+  const { prompt } = shipPlanOf(deps, sessionId, pending.shipId);
+  await relayOarWorkerInput(
+    deps,
+    sessionId,
+    { text: prompt, clientMessageId: shipClientMessageId(pending.shipId) },
+    { origin: 'coordinator' },
+  );
 }
 
 export async function continueMergeAfterCatchUp(
@@ -466,19 +466,26 @@ export async function continueMergeAfterCatchUp(
     clearMainCatchUp(deps, sessionId);
     return;
   }
-  const tested = await testMerge(deps.dispatchDeps, target);
-  if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
-    markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
+  try {
+    const tested = await testMerge(deps.dispatchDeps, target);
+    if (tested.kind === 'conflict' && tested.conflict.baseSha === caughtUp.baseSha) {
+      markMainCatchUpStuck(deps, sessionId, tested.conflict.files.join(', '));
+      endMerge(deps, sessionId);
+      advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
+      return;
+    }
+    if (tested.kind === 'conflict') {
+      await handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict);
+      return;
+    }
+    clearMainCatchUp(deps, sessionId);
+    await relayShipTurn(deps.dispatchDeps, sessionId);
+  } catch (error) {
+    clearMainCatchUp(deps, sessionId);
     endMerge(deps, sessionId);
     advanceMergeQueueOfSession(deps.dispatchDeps, sessionId);
-    return;
+    throw error;
   }
-  if (tested.kind === 'conflict') {
-    await handBackForMainCatchUp(deps.dispatchDeps, target, tested.conflict);
-    return;
-  }
-  clearMainCatchUp(deps, sessionId);
-  await relayShipTurn(deps.dispatchDeps, sessionId);
 }
 
 export function endMergeStoppedByOwner(
