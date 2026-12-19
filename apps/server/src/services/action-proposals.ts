@@ -600,11 +600,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
     status: ProposalStatus;
     expired: boolean;
     actionId: string | null;
+    targetId: string | null;
     switchedSessionId?: string;
   } = {
     status: 'pending',
     expired: false,
     actionId: null,
+    targetId: null,
   };
   deps.db.transaction(
     (tx) => {
@@ -633,6 +635,7 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
       }
       if (digest !== null) requireIntactCard(tx, row, digest);
       outcome.actionId = row.actionId;
+      outcome.targetId = row.targetId;
       if (row.expiresAt <= now) {
         closeProposal(tx, row, 'expired', null, null, now, locale);
         outcome.expired = true;
@@ -693,6 +696,13 @@ export function answerProposal(deps: AnswerDeps, input: AnswerInput): { status: 
   if (outcome.expired) throw new HttpError(409, `proposal ${input.proposalId} expired`);
   if (outcome.status === 'executed' && outcome.actionId === 'project.delete') {
     dispatchHostedCleanup(deps.db, deps.reposDir);
+    if (outcome.targetId !== null) {
+      const deletedProjectId = outcome.targetId;
+      deps.hub.publish(input.teamId, () => ({
+        type: 'project.updated',
+        projectId: deletedProjectId,
+      }));
+    }
   }
   if (outcome.switchedSessionId !== undefined) {
     deps.hub.publish(input.teamId, () => ({ type: 'session.updated' }));
