@@ -1,7 +1,8 @@
-import type {
-  AccountSwitchRunningSessionsMode,
-  AccountVendor,
-  ProviderRecord,
+import {
+  type AccountSwitchRunningSessionsMode,
+  type AccountVendor,
+  accountVendorSignsOutOnRemoval,
+  type ProviderRecord,
 } from '@cairn/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
@@ -652,12 +653,18 @@ function AccountRowMenu({
 
 function removalConsequence(
   identity: AccountIdentity,
-  vendor: string,
+  vendorId: AccountVendor,
   hosts: readonly AccountHost[],
   t: TFunc,
 ): string {
+  const vendor = VENDOR_MARKS[vendorId].name;
   const online = identity.places.filter((place) => place.host.online);
   const offline = identity.places.filter((place) => !place.host.online);
+  const keepsOwnLogin = (place: AccountPlace) =>
+    place.account.hostLogin === true && !accountVendorSignsOutOnRemoval(vendorId);
+  const signedOut = online.filter((place) => !keepsOwnLogin(place));
+  const signedOutWithTerminal = signedOut.filter((place) => place.account.hostLogin === true);
+  const kept = online.filter(keepsOwnLogin);
   const hostsByNext = new Map<string | null, AccountPlace[]>();
   for (const place of online) {
     if (place.slot.activeAccountId !== place.account.id) continue;
@@ -666,10 +673,19 @@ function removalConsequence(
     hostsByNext.set(key, [...(hostsByNext.get(key) ?? []), place]);
   }
   return [
-    online.length === 0
+    signedOut.length === 0
       ? ''
-      : t('{host} 上的 {vendor} 账号会退出登录，登录目录一并删除。', {
-          host: hostNames(online, hosts, t),
+      : t('{host} 上的 {vendor} 会退出登录。', { host: hostNames(signedOut, hosts, t), vendor }),
+    signedOutWithTerminal.length === 0
+      ? ''
+      : t('在 {host} 终端里使用的 {vendor} 也会一起退出。', {
+          host: hostNames(signedOutWithTerminal, hosts, t),
+          vendor,
+        }),
+    kept.length === 0
+      ? ''
+      : t('Cairn 不再在 {host} 上使用它，{host} 上 {vendor} 自己的登录保持不变。', {
+          host: hostNames(kept, hosts, t),
           vendor,
         }),
     ...[...hostsByNext].map(([next, places]) =>
@@ -1053,7 +1069,9 @@ export function AccountVendorDetail({
         title={t('移除账号？')}
         ariaLabel={t('移除账号')}
         name={target === null ? '' : accountName(target.lead.account, t)}
-        consequence={target === null ? '' : removalConsequence(target, name, accountHosts.hosts, t)}
+        consequence={
+          target === null ? '' : removalConsequence(target, vendor, accountHosts.hosts, t)
+        }
         confirmLabel={t('移除')}
         open={target !== null}
         onClose={() => setRemoving(null)}

@@ -67,6 +67,8 @@ Per-account directories under `~/.cairn/accounts/<vendor>/<accountId>` exist sol
 - conversation history directories are shared across accounts on the same runner wherever the runtime stores resumable per-session files, so mid-task account switches can resume in place;
 - removing an account unlinks its symlinks and deletes its private credentials without touching canonical or shared targets.
 
+Removing an account first runs the vendor's own logout (OAR `runtime.logout`) with that account's environment, so a host sign-in does not outlive its row. `ACCOUNT_VENDORS_WITH_RUNNER_LOGOUT` in `packages/shared` is the source the web confirm text reads; `apps/daemon/test/account-removal-signs-out.test.ts` holds it equal to the runtimes that have a logout. A sign-out that fails keeps the account when its sign-in lives outside the account directory (a host login, or CodeBuddy).
+
 ## Agent runtimes
 
 Cairn has two agent roles with different runtime needs.
