@@ -379,14 +379,13 @@ const catalogOptionsSchema = z.record(
     .regex(/^[^\p{Cc}]*$/u, 'no control characters'),
 );
 
-const stdioEnvSchema = z.record(
-  z
-    .string()
-    .min(1)
-    .max(200)
-    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
-  z.string().max(32_768),
-);
+const stdioEnvKeySchema = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+
+const stdioEnvSchema = z.record(stdioEnvKeySchema, z.string().max(32_768));
 
 export const createMcpConnectorBodySchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -436,6 +435,7 @@ export const patchMcpConnectorBodySchema = z
     command: z.string().trim().min(1).max(500).optional(),
     args: z.array(z.string().max(2000)).max(200).optional(),
     env: stdioEnvSchema.optional(),
+    keepEnvKeys: z.array(stdioEnvKeySchema).max(200).optional(),
     scope: mcpConnectorScopeSchema.optional(),
     projectId: recordId.nullable().optional(),
     enabled: z.boolean().optional(),
