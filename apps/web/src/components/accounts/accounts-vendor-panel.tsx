@@ -7,7 +7,7 @@ import type {
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { MoreHorizontal, Plus, Server } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useLiveData } from '../../api/provider.js';
 import {
@@ -183,7 +183,12 @@ function RenameField({
 }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState(label);
+  const cancelledRef = useRef(false);
   const commit = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      return;
+    }
     const next = draft.trim();
     onDone();
     if (next !== '' && next !== label) onSave(next);
@@ -194,14 +199,25 @@ function RenameField({
       aria-label={t('账号名称')}
       data-testid="account-rename-input"
       value={draft}
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setDraft(event.target.value)}
+      onFocus={(event) => {
+        cancelledRef.current = false;
+        event.currentTarget.select();
+      }}
+      onChange={(event) => {
+        cancelledRef.current = false;
+        setDraft(event.target.value);
+      }}
       onBlur={commit}
       onKeyDown={(event) => {
         if (isImeComposing(event)) return;
-        if (event.key === 'Enter') commit();
+        if (event.key === 'Enter') {
+          cancelledRef.current = false;
+          commit();
+        }
         if (event.key === 'Escape') {
+          event.preventDefault();
           event.stopPropagation();
+          cancelledRef.current = true;
           onDone();
         }
       }}
