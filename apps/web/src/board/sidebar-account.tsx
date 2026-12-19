@@ -102,18 +102,95 @@ export function SidebarAccountPanel(props: SidebarAccountPanelProps) {
   );
 }
 
+export interface SidebarAccountDialogsProps {
+  docsOpen: boolean;
+  onCloseDocs: () => void;
+  changingHost: boolean;
+  onOpenHostChange: () => void;
+  onCloseHostChange: () => void;
+}
+
+export function SidebarAccountDialogs({
+  docsOpen,
+  onCloseDocs,
+  changingHost,
+  onOpenHostChange,
+  onCloseHostChange,
+}: SidebarAccountDialogsProps) {
+  const { t } = useI18n();
+  const hostBridge = desktopHost();
+  const hostStatus = useCachedHostStatus(hostBridge);
+
+  useKeyCommand(
+    'host.change',
+    () => {
+      if (hostBridge === null) return false;
+      void loadCachedHostStatus(hostBridge).then((next) => {
+        if (next !== null) onOpenHostChange();
+      });
+      return undefined;
+    },
+    hostBridge !== null,
+  );
+
+  return (
+    <>
+      {hostBridge !== null && hostStatus !== null && (
+        <HostChangeDialog
+          open={changingHost}
+          status={hostStatus}
+          bridge={hostBridge}
+          onClose={onCloseHostChange}
+          onStatus={(next) => writeCachedHostStatus(hostBridge, next)}
+        />
+      )}
+      {docsOpen && (
+        <DialogShell
+          title={t('快捷键与工作台指南')}
+          open
+          size="s"
+          onClose={onCloseDocs}
+          footer={
+            <Button variant="primary" type="button" className={DIALOG_BUTTON} onClick={onCloseDocs}>
+              {t('关闭')}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-3 text-ui text-content-secondary">
+            <p className="m-0">
+              {t('左栏切换执行机与项目频道，点击顶栏居中胶囊展开右侧详情、内嵌浏览器与高级面板。')}
+            </p>
+            <div
+              data-testid="shortcut-list"
+              className="flex flex-col gap-2 rounded-(--radius-card) bg-card p-3 text-foreground"
+            >
+              {listedKeyCommands().map(({ id, title }) => (
+                <div key={id} className="flex items-center justify-between gap-2">
+                  <span>{t(title)}</span>
+                  <Kbd>{keyLabel(id)}</Kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </DialogShell>
+      )}
+    </>
+  );
+}
+
 export function SidebarAccount({
   compact = false,
+  onOpenDocs,
+  onChangeHost,
   onFeedback,
 }: {
   compact?: boolean;
+  onOpenDocs?: () => void;
+  onChangeHost?: () => void;
   onFeedback?: () => void;
 }) {
-  const { t } = useI18n();
   const { user } = useLiveData();
   const [open, setOpen] = useState(false);
-  const [docsOpen, setDocsOpen] = useState(false);
-  const [changingHost, setChangingHost] = useState(false);
 
   const displayName = user.displayName.trim() !== '' ? user.displayName : BRAND.manifestName;
   const avatarSrc = user.avatarUrl;
@@ -122,7 +199,7 @@ export function SidebarAccount({
 
   const openDocsModal = () => {
     setOpen(false);
-    setDocsOpen(true);
+    onOpenDocs?.();
   };
 
   const openFeedbackModal = () => {
@@ -132,21 +209,8 @@ export function SidebarAccount({
 
   const openHostChange = () => {
     setOpen(false);
-    setChangingHost(true);
+    onChangeHost?.();
   };
-
-  // The desktop app's 更换主机… (menu bar and tray) opens the same dialog.
-  useKeyCommand(
-    'host.change',
-    () => {
-      if (hostBridge === null) return false;
-      void loadCachedHostStatus(hostBridge).then((next) => {
-        if (next !== null) setChangingHost(true);
-      });
-      return undefined;
-    },
-    hostBridge !== null,
-  );
 
   const warmHostStatus = () => {
     void loadCachedHostStatus(hostBridge);
@@ -163,8 +227,6 @@ export function SidebarAccount({
             aria-label={compact ? displayName : undefined}
             onPointerEnter={warmHostStatus}
             onFocus={warmHostStatus}
-            // Plate-less at rest like Rex's footer icons; the shared press rules paint hover, press and menu-open. The
-            // avatar's centre sits 25px from the sidebar's left edge (the corner line).
             className={
               compact
                 ? 'size-9 justify-center rounded-full p-0 text-foreground'
@@ -191,55 +253,13 @@ export function SidebarAccount({
         <SidebarAccountPanel
           displayName={displayName}
           avatarSrc={avatarSrc}
-          {...(hostBridge !== null && hostStatus !== null ? { onChangeHost: openHostChange } : {})}
+          {...(hostBridge !== null && hostStatus !== null && onChangeHost !== undefined
+            ? { onChangeHost: openHostChange }
+            : {})}
           onOpenDocs={openDocsModal}
           onFeedback={openFeedbackModal}
         />
       </PopoverContent>
-      {hostBridge !== null && hostStatus !== null && (
-        <HostChangeDialog
-          open={changingHost}
-          status={hostStatus}
-          bridge={hostBridge}
-          onClose={() => setChangingHost(false)}
-          onStatus={(next) => writeCachedHostStatus(hostBridge, next)}
-        />
-      )}
-      {docsOpen && (
-        <DialogShell
-          title={t('快捷键与工作台指南')}
-          open
-          size="s"
-          onClose={() => setDocsOpen(false)}
-          footer={
-            <Button
-              variant="primary"
-              type="button"
-              className={DIALOG_BUTTON}
-              onClick={() => setDocsOpen(false)}
-            >
-              {t('关闭')}
-            </Button>
-          }
-        >
-          <div className="flex flex-col gap-3 text-ui text-content-secondary">
-            <p className="m-0">
-              {t('左栏切换执行机与项目频道，点击顶栏居中胶囊展开右侧详情、内嵌浏览器与高级面板。')}
-            </p>
-            <div
-              data-testid="shortcut-list"
-              className="flex flex-col gap-2 rounded-(--radius-card) bg-card p-3 text-foreground"
-            >
-              {listedKeyCommands().map(({ id, title }) => (
-                <div key={id} className="flex items-center justify-between gap-2">
-                  <span>{t(title)}</span>
-                  <Kbd>{keyLabel(id)}</Kbd>
-                </div>
-              ))}
-            </div>
-          </div>
-        </DialogShell>
-      )}
     </Popover>
   );
 }
