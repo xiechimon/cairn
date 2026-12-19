@@ -423,11 +423,13 @@ export function createSchedule(
       : null;
   const triggerSpec = isTriggerKind(input.kind) ? (input.triggerSpec ?? null) : null;
   const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
-  const nextRunAt = isTriggerKind(input.kind)
+  const enabled = input.enabled ?? true;
+  const computedNextRunAt = isTriggerKind(input.kind)
     ? waitTimeoutMs !== undefined
       ? now + waitTimeoutMs
       : null
     : computeNextRunAt(input.kind, at, tz, now, cron);
+  const nextRunAt = enabled ? computedNextRunAt : null;
   const values = {
     id,
     teamId: input.teamId,
@@ -438,7 +440,7 @@ export function createSchedule(
     at,
     cron,
     prompt: input.prompt ?? '',
-    enabled: input.enabled ?? true,
+    enabled,
     tz,
     triggerSpec,
     webhookTokenHash: webhook?.hash ?? null,
@@ -534,6 +536,9 @@ export function updateSchedule(
     triggerSpecChanged ||
     (isWebhook && input.rotateWebhook === true);
   const waitTimeoutMs = triggerSpec?.wait?.timeoutMs;
+  const validatedNextRunAt = isTriggerKind(input.kind)
+    ? null
+    : computeNextRunAt(input.kind, at, tz, now, cron);
   const nextRunAt = !enabled
     ? null
     : !timingChanged
@@ -544,7 +549,7 @@ export function updateSchedule(
           : waitTimeoutMs !== undefined
             ? now + waitTimeoutMs
             : null
-        : computeNextRunAt(input.kind, at, tz, now, cron);
+        : validatedNextRunAt;
   const webhookPatch = !isWebhook
     ? {
         webhookTokenHash: null,
