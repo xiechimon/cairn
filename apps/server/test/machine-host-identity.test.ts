@@ -5,7 +5,13 @@ import { eq } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { readyMachine } from '../../../packages/shared/test/fixtures/machine.js';
-import { machine as machineTable } from '../src/db/schema.js';
+import {
+  machine as machineTable,
+  mcpConnector,
+  project as projectTable,
+  session as sessionTable,
+  skillState,
+} from '../src/db/schema.js';
 import { seedLocalMachine } from '../src/services/machines.js';
 import {
   bootServer,
@@ -453,6 +459,101 @@ describe('one computer keeps one identity across runner homes and X.local / X na
       }
 
       expect(machineRow(s, remote.machineId)?.kind).toBe('remote');
+    } finally {
+      s.dispose();
+    }
+  });
+
+  test('migrates project.localMachineId, machineIds, and session.machineId when merging a duplicate machine row', async () => {
+    const s = bootServer({ claimHoldMs: 200 });
+    try {
+      const now = Date.now();
+      const first = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_A);
+      s.db
+        .update(machineTable)
+        .set({ online: false, lastSeenAt: now - 60_000 })
+        .where(eq(machineTable.id, first.machineId))
+        .run();
+
+      s.db
+        .insert(projectTable)
+        .values({
+          id: 'proj-merge-local',
+          teamId: s.team.id,
+          name: 'Local Merge Project',
+          repoKind: 'local',
+          localPath: '/tmp/local-merge',
+          localMachineId: first.machineId,
+          createdAt: now,
+        })
+        .run();
+
+      s.db
+        .insert(mcpConnector)
+        .values({
+          id: 'mcp-merge-pin',
+          teamId: s.team.id,
+          slug: 'merge-pin',
+          label: 'Merge Pin',
+          transport: 'http',
+          authKind: 'none',
+          enabled: true,
+          scope: 'global',
+          headerNames: [],
+          status: 'unchecked',
+          machineIds: [first.machineId],
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      s.db
+        .insert(skillState)
+        .values({
+          skillId: 'skill-merge-pin',
+          trackedSince: now,
+          enabled: true,
+          machineIds: [first.machineId],
+        })
+        .run();
+
+      s.db
+        .insert(sessionTable)
+        .values({
+          id: 'sess-merge-old',
+          teamId: s.team.id,
+          kind: 'worker',
+          runtime: 'claude',
+          machineId: first.machineId,
+          status: 'completed',
+          epochCursors: {},
+          createdAt: now - 10_000,
+          updatedAt: now - 5_000,
+        })
+        .run();
+
+      const second = await enrollThroughOwner(s, 'reinstall-mac', HOST_KEY_B, {
+        retireToken: first.token,
+      });
+      expect(second.machineId).not.toBe(first.machineId);
+      expect(machineRow(s, first.machineId)).toBeUndefined();
+
+      expect(
+        s.db.select().from(projectTable).where(eq(projectTable.id, 'proj-merge-local')).get()
+          ?.localMachineId,
+      ).toBe(second.machineId);
+      expect(
+        s.db.select().from(mcpConnector).where(eq(mcpConnector.id, 'mcp-merge-pin')).get()
+          ?.machineIds,
+      ).toEqual([second.machineId]);
+      expect(
+        s.db.select().from(skillState).where(eq(skillState.skillId, 'skill-merge-pin')).get()
+          ?.machineIds,
+      ).toEqual([second.machineId]);
+      expect(
+        s.db.select().from(sessionTable).where(eq(sessionTable.id, 'sess-merge-old')).get()
+          ?.machineId,
+      ).toBe(second.machineId);
     } finally {
       s.dispose();
     }

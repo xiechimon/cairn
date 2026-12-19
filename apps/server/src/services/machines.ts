@@ -31,7 +31,11 @@ import {
   computer,
   computerCall,
   machine,
+  mcpConnector,
+  project,
   routingRule,
+  session,
+  skillState,
   team,
   todo,
 } from '../db/schema.js';
@@ -928,14 +932,48 @@ function reassignMachineReferencesInTx(
   if (target.teamId !== dup.teamId) {
     throw new Error('cannot merge machines across teams');
   }
+  const now = nowMs();
+  db.update(session).set({ machineId: target.id }).where(eq(session.machineId, dup.id)).run();
   db.update(routingRule)
-    .set({ machineId: target.id, updatedAt: nowMs() })
+    .set({ machineId: target.id, updatedAt: now })
     .where(eq(routingRule.machineId, dup.id))
+    .run();
+  db.update(project)
+    .set({ localMachineId: target.id })
+    .where(and(eq(project.teamId, dup.teamId), eq(project.localMachineId, dup.id)))
     .run();
   db.update(team)
     .set({ defaultMachineId: target.id })
     .where(eq(team.defaultMachineId, dup.id))
     .run();
+  for (const row of db
+    .select({ id: mcpConnector.id, machineIds: mcpConnector.machineIds })
+    .from(mcpConnector)
+    .where(and(eq(mcpConnector.teamId, dup.teamId), isNotNull(mcpConnector.machineIds)))
+    .all()) {
+    if (!row.machineIds?.includes(dup.id)) continue;
+    const next = Array.from(
+      new Set(row.machineIds.map((entry) => (entry === dup.id ? target.id : entry))),
+    );
+    db.update(mcpConnector)
+      .set({ machineIds: next, updatedAt: now })
+      .where(eq(mcpConnector.id, row.id))
+      .run();
+  }
+  for (const row of db
+    .select({ skillId: skillState.skillId, machineIds: skillState.machineIds })
+    .from(skillState)
+    .where(isNotNull(skillState.machineIds))
+    .all()) {
+    if (!row.machineIds?.includes(dup.id)) continue;
+    const next = Array.from(
+      new Set(row.machineIds.map((entry) => (entry === dup.id ? target.id : entry))),
+    );
+    db.update(skillState)
+      .set({ machineIds: next })
+      .where(eq(skillState.skillId, row.skillId))
+      .run();
+  }
   for (const entry of db
     .select({ id: todo.id, v: todo.v, routeOverride: todo.routeOverride })
     .from(todo)
